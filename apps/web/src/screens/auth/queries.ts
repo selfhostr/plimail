@@ -1,6 +1,7 @@
 import { route } from '@plimail/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
+import { setExpectedUser } from '../../app/activeUser.ts';
 import { api } from '../../app/api.ts';
 import { safeRedirect } from './session.ts';
 
@@ -36,6 +37,8 @@ export function useFinishSignIn() {
   const queryClient = useQueryClient();
   const router = useRouter();
   return async (redirect?: string) => {
+    // The user the page shows changes: the next `auth.me` says who (multi-session, activeUser.ts).
+    setExpectedUser(null);
     queryClient.clear();
     await router.navigate({ href: safeRedirect(redirect), replace: true });
   };

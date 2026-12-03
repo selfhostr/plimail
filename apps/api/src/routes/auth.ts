@@ -69,6 +69,7 @@ import { retimeScheduler, syncIntervalChanged } from '../mail/syncInterval.ts';
 import { requestIsSecure } from '../middleware.ts';
 import type { Api } from '../route.ts';
 import { clearSessionCookie } from '../session.ts';
+import { dropFromBundle, endBundle, lockBundle } from './browserSessions.ts';
 import { byId, type Ctx, loose, sendingOff, str } from './helpers.ts';
 
 const SECOND_FACTOR_MS = 5 * 60 * 1000;
@@ -624,6 +625,8 @@ export function registerAuthRoutes(api: Api): void {
     }
     session.destroy();
     if (userId && sessionId) session.afterSave.push(() => deps.hub.closeSession(sessionId, 'Unauthorized'));
+    // The other users signed in on this browser stay signed in (multi-session).
+    if (sessionId) dropFromBundle(c, sessionId);
     c.header('Set-Cookie', clearSessionCookie(requestIsSecure(c, deps.config.trustProxy)), { append: true });
     clearDeviceCookie(c);
     if (userId) void deps.auth.mail.disconnectUser(userId);
@@ -655,6 +658,8 @@ export function registerAuthRoutes(api: Api): void {
     const id = session.id;
     // After the save: a socket that reconnects at once is then refused as locked.
     if (id) session.afterSave.push(() => deps.hub.closeSession(id, 'Locked'));
+    // The lock holds the whole browser: the other users signed in here are locked too (multi-session).
+    await lockBundle(c);
     return c.json({ ok: true as const });
   });
 
@@ -673,6 +678,8 @@ export function registerAuthRoutes(api: Api): void {
       // Only failures count, so a right PIN is never throttled; the 5th failure signs out.
       if (deps.auth.limiter.consume(failKey, UNLOCK_FAILS - 1, UNLOCK_WINDOW_MS).limited) {
         deps.auth.limiter.reset(failKey);
+        // Everyone signed in on this browser goes, or a switch would step around the lock.
+        await endBundle(c);
         c.get('session').destroy();
         return c.json({ error: 'Too many attempts', signedOut: true as const }, 401);
       }

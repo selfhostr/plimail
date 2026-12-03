@@ -156,6 +156,9 @@ export const sec = {
       session_revoked: 'Session déconnectée',
       sessions_revoked: 'Autres sessions déconnectées',
       identity_unlinked: 'Compte externe dissocié',
+      session_switch: 'Bascule vers ce compte dans un navigateur partagé',
+      session_parked: 'Autre utilisateur ajouté dans ce navigateur',
+      session_logout_other: 'Déconnecté depuis un autre compte du navigateur',
     } as Record<string, string>,
   },
   tokens: {

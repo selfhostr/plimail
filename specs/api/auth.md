@@ -240,6 +240,8 @@ There is no "log out everywhere" route in V1; it would bump the epoch the same w
 - No `userId` in the session (signed out, or only pending): close `1008 "Unauthorized"`.
 - `locked` session: close `1008 "Locked"`.
 - New: session revoked by its [epoch](#session-epoch), or user row gone: close `1008 "Unauthorized"`.
+- New: `?uid=` in the URL and a session of another user (see [Browser sessions](#browser-sessions)): close
+  `1008 "Unauthorized"`.
 - Otherwise the socket is tagged with `userId` and `sessionId`.
 
 New: every 60 seconds the hub re-reads the session of each open socket and closes it with the same
@@ -620,6 +622,114 @@ expired session answer `404 "Session not found"`. The current session:
 `400 "This is the current session: sign out instead"` (the frontend signs out with `auth.logout`).
 Otherwise the session row is deleted, its sockets are closed (`Unauthorized`), `session_revoked` is
 logged, and `200 { "ok": true }`.
+
+Source: new.
+
+## Browser sessions
+
+New (feedback on maildev, multi-session): several Plimail users signed in on one browser (a "private" and a
+"public" user of the same instance), switching between them without signing in again.
+
+- `connect.sid` is unchanged: it is the **active** session, the only one a request or a WebSocket acts for.
+  Every route, guard, rate limit and lockout works on it as before.
+- The bundle cookie `plimail.sessions` lists the other signed-in sessions of the browser: signed ids in the
+  `connect.sid` format (`s:<id>.<signature>`), comma-separated, URL-encoded; `Path=/`, `HttpOnly`,
+  `SameSite=Lax`, `Secure` as `connect.sid`, 7 days from its last write. At most 10 entries are read; an
+  entry whose signature does not verify is ignored. It exists only while the browser holds two or more
+  signed-in sessions, or one parked session and no active one (a user being added): a browser with one user
+  never gets it, so the single-session behaviour is unchanged.
+- Every read checks each entry against the store (unexpired, `userId` set, user row present, session epoch
+  current); dead entries are dropped from the cookie. Of two sessions of the same user, the active one (or
+  the first) is kept and the other is ended.
+- A session in the bundle is never ended by a sign-in over it (`regenerate`) nor by a switch away from it:
+  only a logout, a revocation (password change, admin, `auth.revokeSession`) or its idle expiry ends it.
+  A parked session is not touched while parked, so it expires after 7 days without being switched to.
+  A session not in the bundle (a pending second factor, a legacy browser) is ended by a sign-in as before.
+- Binding: the web app sends `X-Plimail-User: <user id it shows>` on its calls. When the active session's
+  user differs (another tab switched), every `/api` route answers `409 { "error": "Another user is active
+  in this browser", "code": "user_switched" }` and the page reloads. The WebSocket URL carries `?uid=<user
+  id>`; a session of another user is closed `1008 "Unauthorized"`. Both are optional: a client that sends
+  neither keeps the old behaviour.
+- Screen lock (security review B1, B2): [auth.lock](#authlock) locks the whole browser. Every signed-in
+  session of the bundle gets `locked: true` too (and its sockets close `1008 "Locked"`), so a sign-out on the
+  lock screen followed by a switch lands on the other user's own lock screen. The fifth wrong PIN of
+  [auth.unlock](#authunlock) ends every session of the bundle, not only the active one, and clears the cookie.
+- Re-authentication (B3): a session that leaves the active place (parked by `add`, switched away from) and
+  the session switched to lose `reauthAt`, so the 10-minute grace of `requireReauth` never crosses a
+  switch: a sensitive change right after one asks for the password.
+- Cap: when the checked list holds more than 5 users (a plain sign-in over the others), the last ones of the
+  bundle are ended on the server (sockets closed), never just left out of the cookie while alive.
+- Header required: on a browser with a bundle cookie, a mutating `/api` call of a signed-in session without
+  `X-Plimail-User` answers `428 { "error": "Missing required X-Plimail-User header", "code":
+  "user_required" }`. Sign-in steps (`auth.register`, `auth.login`, `/api/auth/2fa/*`, forgot and reset
+  password, passkey sign-in) and the browser-session routes are exempt.
+- `auth_events`: `session_parked` (the user parked by `add`), `session_switch` (on the user switched to,
+  `actor_username` = the user active before, null from the sign-in page), `session_logout_other` (on the user
+  signed out by handle, `actor_username` = the active user). A switch signs in without a credential: these
+  rows are the trace of who entered which account on a shared browser.
+- Switching does not close sockets: those of the session left stay bound to it (a tab still showing that
+  user). The push subscriptions of each user stay as they are (a browser subscribed by both users shows
+  the notifications of both).
+
+## auth.browserSessions
+
+`GET /api/auth/browser-sessions`. Auth: none (works signed out, for the sign-in page). Not reachable while
+the active session is locked (423).
+
+`200 { "sessions": [{ id, active, locked, user: AuthUser }], "max": 5 }`: the active session first when it
+is signed in, then the bundle's in order. `id` is the handle of [auth.sessions](#authsessions) (a hash of
+the session id). A session only waiting for its second factor is not listed. Rewrites the bundle cookie
+(dead entries out, the active session in when there are others).
+
+Source: new.
+
+## auth.addBrowserSession
+
+`POST /api/auth/browser-sessions/add`. Auth: session. No body.
+
+Puts the active session into the bundle and clears `connect.sid` without ending the session: the browser
+then has no active session and the sign-in page signs in the next user. `200 { "ok": true }`.
+`409 "Too many users signed in on this browser"` when 5 users are already signed in.
+
+Source: new.
+
+## auth.switchBrowserSession
+
+`POST /api/auth/browser-sessions/:id/switch`. Auth: none. No body.
+
+`:id` is a handle of [auth.browserSessions](#authbrowsersessions), looked up only among the sessions this
+browser's cookies carry: any other handle answers `404 "Session not found"`. The target becomes the
+active session (`connect.sid` is set to it); the session left goes into the bundle when signed in, and is
+ended when it was only a pending sign-in (the "add a user" step cancelled). Switching to the active one
+changes nothing. `200 { "user": AuthUser, "locked": boolean }`: a locked target shows the lock screen.
+No password is asked: the target session is already signed in. Refused with 423 while the active session
+is locked, so the screen lock cannot be stepped around.
+
+Source: new.
+
+## auth.logoutBrowserSession
+
+`POST /api/auth/browser-sessions/:id/logout`. Auth: none. Body (optional): `{ pushEndpoint?: string }`.
+
+Ends one session of the browser, by handle as above (`404 "Session not found"` otherwise), with the effects
+of [auth.logout](#authlogout) for that user: trusted device row of `mf_td` when it is this user's, the
+push subscription of `pushEndpoint`, the sockets of the session (`1008 "Unauthorized"`), the user's mail
+connections. When it is the active session, `connect.sid` and `mf_td` are cleared too. The other sessions
+stay. `200 { "ok": true, "wasActive": boolean }`.
+
+`auth.logout` itself also leaves the others signed in: it ends the active session only and removes it from
+the bundle.
+
+Source: new.
+
+## auth.logoutAllBrowserSessions
+
+`POST /api/auth/browser-sessions/logout-all`. Auth: none. Allowed while locked. Body (optional):
+`{ pushEndpoint?: string }`.
+
+Ends the active session and every session of the bundle cookie (checked or not), with the effects of
+[auth.logout](#authlogout) for each user, and clears `connect.sid`, `plimail.sessions` and `mf_td`.
+`200 { "ok": true, "count": number }` (signed-in users ended).
 
 Source: new.
 

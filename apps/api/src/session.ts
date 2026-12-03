@@ -7,6 +7,14 @@ import type { Context, MiddlewareHandler } from 'hono';
 
 export const SESSION_COOKIE = 'connect.sid';
 export const SESSION_IDLE_MS = 7 * 24 * 60 * 60 * 1000;
+/**
+ * The other signed-in sessions of this browser (multi-session, specs/api/auth.md#browser-sessions): a list of
+ * signed session ids in the `connect.sid` format, comma-separated, URL-encoded. `connect.sid` stays the one
+ * session every request acts for.
+ */
+export const BUNDLE_COOKIE = 'plimail.sessions';
+/** At most this many ids are read from the bundle cookie; the rest are ignored. */
+export const BUNDLE_MAX_IDS = 10;
 
 /** What a session may hold. Field names are the old backend's, see the table in specs/api/auth.md#session-data. */
 export type SessionData = {
@@ -175,6 +183,18 @@ export function readCookie(header: string | null | undefined, name: string): str
   return null;
 }
 
+/** The verified session ids of the bundle cookie, in order, without duplicates; forged entries are skipped. */
+export function bundleIdsFromCookieHeader(header: string | null | undefined, secret: string): string[] {
+  const raw = readCookie(header, BUNDLE_COOKIE);
+  if (!raw) return [];
+  const ids: string[] = [];
+  for (const part of raw.split(',').slice(0, BUNDLE_MAX_IDS)) {
+    const id = unsignSessionId(part.trim(), secret);
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
 /** Session id carried by a `Cookie` header, verified against the secret. */
 export function sessionIdFromCookieHeader(header: string | null | undefined, secret: string): string | null {
   const raw = readCookie(header, SESSION_COOKIE);
@@ -199,14 +219,29 @@ export class Session {
   unlocking = false;
   /** Run once the session is saved (or deleted) in the store, e.g. closing sockets after a lock. */
   readonly afterSave: Array<() => void> = [];
-  private readonly loaded: string;
-  private readonly existed: boolean;
+  /**
+   * Ids in this browser's bundle cookie: another signed-in user of the same browser. A sign-in over one of
+   * them (`regenerate`) or a switch away from it leaves it in the store; only a logout ends it.
+   */
+  private readonly retainedIds: Set<string>;
+  private loaded: string;
+  private existed: boolean;
 
-  constructor(id: string | null, data: SessionData) {
+  constructor(id: string | null, data: SessionData, retained: ReadonlySet<string> = new Set()) {
     this.id = id;
     this.data = data;
     this.existed = id !== null;
     this.loaded = JSON.stringify(data);
+    this.retainedIds = new Set(retained);
+  }
+
+  get retained(): ReadonlySet<string> {
+    return this.retainedIds;
+  }
+
+  /** Keeps `id` in the store when this request moves away from it (it goes into the bundle cookie). */
+  retain(id: string): void {
+    this.retainedIds.add(id);
   }
 
   get userId(): string | undefined {
@@ -215,10 +250,35 @@ export class Session {
 
   /** New id and empty data, as express-session's regenerate. Call before storing `userId` at sign-in. */
   regenerate(): void {
-    if (this.id) this.dropped.push(this.id);
+    this.release();
     this.id = null;
     this.data = {};
     this.destroyed = false;
+  }
+
+  /**
+   * Makes another stored session the one of this request (multi-session switch): the response sends its
+   * cookie. The current one is dropped unless the bundle retains it.
+   */
+  adopt(id: string, data: SessionData): void {
+    if (id !== this.id) this.release();
+    this.id = id;
+    this.data = data;
+    this.existed = true;
+    this.loaded = JSON.stringify(data);
+    this.destroyed = false;
+    this.unlocking = false;
+  }
+
+  /** Leaves the current session without ending it (it stays in the store, for the bundle); no cookie for it. */
+  detach(): void {
+    this.id = null;
+    this.data = {};
+    this.destroyed = true;
+  }
+
+  private release(): void {
+    if (this.id && !this.retainedIds.has(this.id)) this.dropped.push(this.id);
   }
 
   /**
@@ -283,15 +343,35 @@ export function clearSessionCookie(secure: boolean): string {
   ].join('; ');
 }
 
+/** A `Set-Cookie` value for the bundle cookie; an empty list removes it. Same attributes as `connect.sid`. */
+export function serializeBundleCookie(
+  ids: readonly string[],
+  secret: string,
+  secure: boolean,
+  now: number,
+): string {
+  const value = ids.map((id) => signSessionId(id, secret)).join(',');
+  return [
+    `${BUNDLE_COOKIE}=${ids.length ? encodeURIComponent(value) : ''}`,
+    'Path=/',
+    `Expires=${ids.length ? new Date(now + SESSION_IDLE_MS).toUTCString() : 'Thu, 01 Jan 1970 00:00:00 GMT'}`,
+    'HttpOnly',
+    ...(secure ? ['Secure'] : []),
+    'SameSite=Lax',
+  ].join('; ');
+}
+
 /** Loads the session before the handler, saves it after, and sends the rolling cookie. */
 export function sessionMiddleware(
   opts: SessionOptions,
 ): MiddlewareHandler<{ Variables: { session: Session } }> {
   const now = opts.now ?? Date.now;
   return async (c, next) => {
-    const id = sessionIdFromCookieHeader(c.req.header('cookie'), opts.secret);
+    const cookie = c.req.header('cookie');
+    const id = sessionIdFromCookieHeader(cookie, opts.secret);
     const stored = id ? await opts.store.get(id) : null;
-    const session = stored && id ? new Session(id, stored.data) : new Session(null, {});
+    const retained = new Set(bundleIdsFromCookieHeader(cookie, opts.secret));
+    const session = stored && id ? new Session(id, stored.data, retained) : new Session(null, {}, retained);
     c.set('session', session);
     await next();
 

@@ -76,6 +76,25 @@ const examples: Record<string, [number, unknown]> = {
   ],
   'auth.revokeOtherSessions': [200, { ok: true, revoked: 2 }],
   'auth.revokeSession': [400, { error: 'This is the current session: sign out instead' }],
+  'auth.browserSessions': [
+    200,
+    {
+      sessions: [
+        { id: '3f1d0c9b8a7e6d5c4b3a2918f7e6d5c4', active: true, locked: false, user: USER },
+        {
+          id: '9a8b7c6d5e4f30211203f4e5d6c7b8a9',
+          active: false,
+          locked: true,
+          user: { ...USER, id: '1b2c3d4e-5f60-4718-8a9b-0c1d2e3f4a5b', username: 'public', isAdmin: false },
+        },
+      ],
+      max: 5,
+    },
+  ],
+  'auth.addBrowserSession': [409, { error: 'Too many users signed in on this browser' }],
+  'auth.switchBrowserSession': [200, { user: USER, locked: false }],
+  'auth.logoutBrowserSession': [200, { ok: true, wasActive: false }],
+  'auth.logoutAllBrowserSessions': [200, { ok: true, count: 2 }],
   'auth.events': [
     200,
     {

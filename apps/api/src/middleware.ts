@@ -128,10 +128,45 @@ export const csrfGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
   return c.json({ error: 'Missing required X-Requested-With header' }, 403);
 };
 
+/**
+ * Sent by the web app with the id of the user its page shows. When another user's session is now the active
+ * one of the browser (switched in another tab), the request is refused instead of acting for that user.
+ */
+export const EXPECTED_USER_HEADER = 'x-plimail-user';
+export const USER_SWITCHED = 'user_switched';
+
+export const USER_REQUIRED = 'user_required';
+
+/** Sign-in steps and the browser-session routes act for nobody yet (or for the browser): no header needed. */
+const NO_EXPECTED_USER =
+  /^\/api\/(?:auth\/(?:register|login|2fa\/[a-z-]+(?:\/[a-z-]+)?|forgot-password|reset-password|browser-sessions(?:\/.*)?)|passkeys\/login\/(?:options|verify))\/?$/;
+
+export const expectedUserGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const expected = c.req.header(EXPECTED_USER_HEADER);
+  const session = c.get('session');
+  const userId = session.userId;
+  if (expected && userId && expected !== userId) {
+    return c.json({ error: 'Another user is active in this browser', code: USER_SWITCHED }, 409);
+  }
+  // A browser with several users (bundle cookie): a change must say which user it is for. Legacy browsers never
+  // get the bundle, so they are not asked.
+  if (
+    !expected &&
+    userId &&
+    session.retained.size > 0 &&
+    !CSRF_SAFE.has(c.req.method) &&
+    !NO_EXPECTED_USER.test(c.req.path)
+  ) {
+    return c.json({ error: 'Missing required X-Plimail-User header', code: USER_REQUIRED }, 428);
+  }
+  return next();
+};
+
 /** What a locked session may still reach: the lock screen, unlock, sign out. Compared without the query. */
 export const LOCK_ALLOWED = new Set([
   '/api/auth/unlock',
   '/api/auth/logout',
+  '/api/auth/browser-sessions/logout-all',
   '/api/auth/me',
   '/api/health',
   '/api/version',

@@ -88,6 +88,22 @@ const justified: readonly Exemption[] = [
       'a duplicate is turned back on by ON CONFLICT (201); the 409 is a defensive answer no request provokes',
   },
   {
+    route: 'auth.addBrowserSession',
+    want: 409,
+    reason: 'needs five users signed in on one client; apps/api browserSessions.test.ts covers it',
+  },
+  {
+    route: 'auth.switchBrowserSession',
+    want: 'success',
+    reason: 'needs a second user parked in the same cookie jar; apps/api browserSessions.test.ts covers it',
+  },
+  {
+    route: 'auth.logoutBrowserSession',
+    want: 'success',
+    reason:
+      'needs the handle of a session in the same cookie jar; apps/api browserSessions.test.ts covers it',
+  },
+  {
     route: 'auth.register',
     want: 'success',
     reason: 'registration closes after the first user, which the run signs in as (or registers) at bootstrap',

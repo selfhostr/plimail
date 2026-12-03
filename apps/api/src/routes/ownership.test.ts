@@ -967,6 +967,10 @@ const EXEMPT: Record<string, string> = {
   'calendar.dueReminders':
     'no id: reads only the session user’s events, read only, no CalDAV (calendar.test.ts, due reminders)',
   'auth.validateInvite': 'an invitation token, not a resource of a user',
+  'auth.switchBrowserSession':
+    'a handle from the browser’s own signed bundle cookie; a handle of another browser or user answers 404 (browserSessions.test.ts); no engine, SMTP or CalDAV',
+  'auth.logoutBrowserSession':
+    'a handle from the browser’s own signed bundle cookie; a handle of another browser or user answers 404 and ends nothing (browserSessions.test.ts); no engine, SMTP or CalDAV',
   'senderFavicons.get': 'a public domain name, not a resource of a user; no engine, SMTP or CalDAV',
   'notifications.markRead':
     'scoped by user_id in SQL; another user’s id is not marked (notifications.test.ts); no engine, SMTP or CalDAV',

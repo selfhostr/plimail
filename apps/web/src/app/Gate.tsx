@@ -4,6 +4,7 @@ import { useRouter } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useState } from 'react';
 import { forgetOffline, useOfflineMode } from '../offline/offline.ts';
 import { LockScreen } from '../screens/auth/LockScreen.tsx';
+import { listenForSwitch, setExpectedUser } from './activeUser.ts';
 import { useMe } from './api.ts';
 import s from './Gate.module.css';
 import { useLiveUpdates } from './live.ts';
@@ -21,7 +22,15 @@ export function Gate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (ready) setOpened(true);
   }, [ready]);
-  useLiveUpdates(ready);
+  const userId = me.data?.user.id;
+  // Every call of this page is for this user from now on, and a switch in another tab reloads it.
+  // (Cleared by the flows that change the user on purpose: sign-in, switch, add; not while `auth.me` reloads.)
+  useEffect(() => {
+    if (!userId) return;
+    setExpectedUser(userId);
+    return listenForSwitch();
+  }, [userId]);
+  useLiveUpdates(ready, userId);
   useOfflineMode(useQueryClient(), me.data?.user.id);
   const expired = me.error instanceof SessionExpiredError;
   // A dead session leaves no mail behind in the browser.
@@ -41,7 +50,8 @@ export function Gate({ children }: { children: ReactNode }) {
     <>
       {locked ? <LockScreen user={me.data?.user} /> : null}
       {showApp ? (
-        <div className={s.app} hidden={locked}>
+        // Keyed by user: a switch to another user mounts the app afresh, with no state of the previous one.
+        <div className={s.app} hidden={locked} key={userId}>
           {children}
         </div>
       ) : null}

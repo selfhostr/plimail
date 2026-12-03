@@ -3,7 +3,10 @@
 import { ApiError, NetworkError, route } from '@plimail/client';
 import { type QueryClient, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../app/api.ts';
+import { flagQueue, isOffline } from '../../offline/offline.ts';
+import { ot } from '../../offline/strings.ts';
 import { t } from '../../strings.ts';
+import { getMessageRoute, getThreadRoute, listMessagesRoute } from './actions/extended.ts';
 import { type Flags, keys, patchFlags, removeMessage } from './cache.ts';
 import type { Entry } from './items.ts';
 import { notify } from './Notices.tsx';
@@ -27,31 +30,35 @@ export function pageSize(offset: number): number {
  * One account's folder, the unified INBOX when `accountId` is absent, or the Snoozed view of every account
  * (`snoozed`), which the server always answers flat.
  */
-export type Scope = { accountId?: string; folder: string; snoozed?: boolean };
+export type Scope = { accountId?: string; folder: string; snoozed?: boolean; category?: string };
 
 /** The folder name the server gives the Snoozed view. */
 export const SNOOZED = 'Snoozed';
 
-export function listQuery(scope: Scope) {
+/** The list's query: one row per thread when `threaded` (« Regrouper en fils de discussion »), else per message. */
+export function listQuery(scope: Scope, threaded = true) {
   if (scope.snoozed) return { folder: SNOOZED };
   return {
     ...(scope.accountId ? { accountId: scope.accountId, folder: scope.folder } : { folder: 'INBOX' }),
-    threaded: 'true',
+    ...(scope.category ? { category: scope.category } : {}),
+    ...(threaded ? { threaded: 'true' } : {}),
   };
 }
 
 export function useMessageList(scope: Scope, enabled = true) {
-  const query = listQuery(scope);
+  // The list waits for the preferences, so that it is not asked threaded and then again flat.
+  const prefs = usePreferences();
+  const query = listQuery(scope, prefs.data?.threadedView ?? true);
   return useInfiniteQuery({
     queryKey: [...keys.lists, query],
     queryFn: ({ pageParam, signal }) =>
       api.call(
-        route('mail.listMessages'),
+        listMessagesRoute,
         { query: { ...query, limit: String(pageSize(pageParam)), offset: String(pageParam) } },
         { signal },
       ),
     initialPageParam: 0,
-    enabled,
+    enabled: enabled && !prefs.isPending,
     getNextPageParam: (last, pages) => {
       const loaded = pages.reduce((n, p) => n + p.messages.length, 0);
       return last.messages.length > 0 && loaded < last.total ? loaded : undefined;
@@ -63,8 +70,7 @@ export function threadQuery(threadId: string, unified: boolean) {
   const query = { id: threadId, ...(unified ? { unified: 'true' } : {}) };
   return {
     queryKey: [...keys.threads, query],
-    queryFn: ({ signal }: { signal: AbortSignal }) =>
-      api.call(route('mail.getThread'), { query }, { signal }),
+    queryFn: ({ signal }: { signal: AbortSignal }) => api.call(getThreadRoute, { query }, { signal }),
   };
 }
 
@@ -76,7 +82,7 @@ export function messageQuery(id: string) {
   return {
     queryKey: keys.message(id),
     queryFn: ({ signal }: { signal: AbortSignal }) =>
-      api.call(route('mail.getMessage'), { params: { id } }, { signal }),
+      api.call(getMessageRoute, { params: { id } }, { signal }),
     retry: retryUnlessGone,
   };
 }
@@ -293,6 +299,26 @@ function removalLabel(removal: Removal, n: number): string {
  * undo bar before they reach the server (`undo.ts`); a permanent delete is sent at once, after the caller
  * asked for confirmation.
  */
+/**
+ * Archive, move, delete, snooze and folder changes never wait for the network (a stale intent must not reach
+ * the server later): offline they are refused, and the user is told. True when the action may go on.
+ */
+export function requireNetwork(text: string = ot.needsNetwork): boolean {
+  if (!isOffline()) return true;
+  notify(text);
+  return false;
+}
+
+/** Offline or unreachable: the flag change waits in the queue, the cache keeps showing it. */
+function queueFlags(ids: string[], flags: Flags) {
+  const q = flagQueue();
+  for (const id of ids) {
+    if (flags.is_read !== undefined) void q.add({ messageId: id, flag: 'read', value: flags.is_read });
+    if (flags.is_starred !== undefined)
+      void q.add({ messageId: id, flag: 'starred', value: flags.is_starred });
+  }
+}
+
 export function useMailActions() {
   const qc = useQueryClient();
 
@@ -310,8 +336,17 @@ export function useMailActions() {
     void (async () => {
       await cancelFor(qc, ids);
       const undos = ids.map((id) => patchFlags(qc, id, flags));
+      if (isOffline()) {
+        queueFlags(ids, flags);
+        return;
+      }
       const write = afterFlagWrites(ids, () => sendFlags(ids, flags));
       await track(qc, ids, write).catch((err) => {
+        // The network went away under the request: the change waits instead of being lost.
+        if (err instanceof NetworkError) {
+          queueFlags(ids, flags);
+          return;
+        }
         for (const undo of undos) undo();
         notify(actionError(kind, err, ids.length));
       });
@@ -335,6 +370,7 @@ export function useMailActions() {
 
   const remove = (targets: Entry[], removal: Removal) => {
     if (targets.length === 0) return;
+    if (!requireNetwork()) return;
     const ids = targets.map((e) => e.id);
     const undos = new Map<string, () => void>();
     const putBack = (which: string[]) => {
@@ -358,6 +394,7 @@ export function useMailActions() {
   /** Deletes for good (Trash, Drafts): no hold, no undo. The caller has confirmed. */
   const removeForGood = (targets: Entry[]) => {
     if (targets.length === 0) return;
+    if (!requireNetwork()) return;
     const ids = targets.map((e) => e.id);
     const undos = new Map(ids.map((id) => [id, removeMessage(qc, id)]));
     void track(qc, ids, sendRemoval(ids, { kind: 'delete' })).catch((err) => {
@@ -368,6 +405,7 @@ export function useMailActions() {
 
   /** Sets a message aside until `until`; it leaves the list now and comes back then. */
   const snooze = (target: Entry, until: Date, whenLabel: string) => {
+    if (!requireNetwork()) return;
     const undo = removeMessage(qc, target.id);
     void track(
       qc,
@@ -383,6 +421,7 @@ export function useMailActions() {
   };
 
   const unsnooze = (target: Entry) => {
+    if (!requireNetwork()) return;
     const undo = removeMessage(qc, target.id);
     void track(qc, [target.id], api.call(route('mail.unsnooze'), { params: { id: target.id } })).then(
       () => notify(t.messages.done.unsnoozed, 'info'),

@@ -34,7 +34,10 @@ afterAll(() => {
   if (clientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight);
 });
 
-beforeAll(() => {
+beforeAll(async () => {
+  // Écrire is a lazy chunk (Tiptap): the first test would otherwise pay its cold transform inside a
+  // findBy window, which a loaded CI runner can stretch past any timeout. Load it once, up front.
+  await import('./ComposePane.tsx');
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 900 });
   Element.prototype.scrollTo ??= () => {};
   const empty = () => Object.assign([], { item: () => null }) as unknown as DOMRectList;
@@ -67,8 +70,8 @@ afterEach(() => {
 async function openNew() {
   const view = await renderApp('/mail');
   await userEvent.click(screen.getByRole('button', { name: 'Écrire' }));
-  const pane = await screen.findByRole('region', { name: 'Nouveau message' });
-  await within(pane).findByRole('combobox', { name: 'De' });
+  const pane = await screen.findByRole('region', { name: 'Nouveau message' }, { timeout: 5000 });
+  await within(pane).findByRole('combobox', { name: 'De' }, { timeout: 5000 });
   return { ...view, pane };
 }
 

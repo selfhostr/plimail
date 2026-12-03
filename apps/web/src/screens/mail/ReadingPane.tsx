@@ -12,10 +12,11 @@ import {
   Skeleton,
 } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { type MouseEvent, type ReactNode, useRef, useState } from 'react';
+import { type MouseEvent, type ReactNode, Suspense, useRef, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover, Separator } from 'react-aria-components';
 import { AccountTag, accountMarks } from '../../accounts/AccountDot.tsx';
 import { api, useAccounts } from '../../app/api.ts';
+import { InvitationCard } from '../../app/lazy.ts';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { Marked } from '../../search/Highlight.tsx';
@@ -23,10 +24,11 @@ import { type NotifyMenuKey, useNotifyMenu } from '../../settings/notifications/
 import { t } from '../../strings.ts';
 import { useReadAssistant } from '../ai/ReadAssistant.tsx';
 import { IcsAttachmentButton, isIcsAttachment } from '../calendar/IcsAttachment.tsx';
-import { InvitationCard } from '../calendar/InvitationCard.tsx';
 import { textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
 import { type Attachment, AttachmentPreview, attachmentUrl, previewKind } from './AttachmentPreview.tsx';
+import { type ExtraKey, extraItems, useExtra, useIsJunk } from './actions/ExtraHost.tsx';
+import { targetOf } from './actions/target.ts';
 import { useAutoRead } from './autoRead.ts';
 import { BodyFrame, type BodyTheme, openLink } from './BodyFrame.tsx';
 import type { Detail, ThreadMsg } from './cache.ts';
@@ -51,6 +53,7 @@ import p from './Popover.module.css';
 import {
   type MailActions,
   remoteImagesMode,
+  requireNetwork,
   SNOOZED,
   useBody,
   useMessage,
@@ -173,6 +176,18 @@ export function ReadingPane(props: Props) {
 
 type MenuKey = 'toggleRead' | 'snooze' | 'unsnooze' | 'move' | 'original' | 'unsubscribe' | NotifyMenuKey;
 
+const MENU_KEYS: readonly string[] = [
+  'toggleRead',
+  'snooze',
+  'unsnooze',
+  'move',
+  'original',
+  'unsubscribe',
+  'notifyThread',
+  'notifyVip',
+];
+const isMenuKey = (key: unknown): key is MenuKey => MENU_KEYS.includes(String(key));
+
 function Toolbar({
   detail,
   ai,
@@ -187,6 +202,9 @@ function Toolbar({
   ownAddresses,
 }: Props & { detail: Detail; ai: ReactNode }) {
   const entry = entryOfDetail(detail);
+  const extra = useExtra();
+  const target = targetOf(detail, entry, threadId);
+  const isJunk = useIsJunk(detail.account_id, detail.folder);
   const notifyMenu = useNotifyMenu({
     // A message alone in its thread has no thread id on its row: its thread key is its own Message-ID.
     threadId: threadId ?? detail.message_id,
@@ -211,6 +229,7 @@ function Toolbar({
         setPopover(key);
         return;
       case 'unsnooze':
+        if (!requireNetwork()) return;
         onLeave(entry);
         actions.unsnooze(entry);
         return;
@@ -258,7 +277,13 @@ function Toolbar({
         <MenuTrigger>
           <IconButton aria-label={m.more} icon={<IconMore />} />
           <Popover placement="bottom end" className={p.popover}>
-            <Menu className={p.menu} onAction={(key) => onAction(key as MenuKey)}>
+            <Menu
+              className={p.menu}
+              onAction={(key) => {
+                if (isMenuKey(key)) onAction(key);
+                else extra.run(key as ExtraKey, target, isJunk);
+              }}
+            >
               <MenuItem id="toggleRead" className={p.item}>
                 {detail.is_read ? m.markUnread : m.markRead}
               </MenuItem>
@@ -283,6 +308,7 @@ function Toolbar({
                   {detail.unsubscribed_at ? t.unsubscribe.done : t.unsubscribe.action}
                 </MenuItem>
               ) : null}
+              {extraItems(target, isJunk, (key) => extra.run(key, target, isJunk))}
               {notifyMenu.items.length > 0 ? <Separator className={p.separator} /> : null}
               {notifyMenu.items.map((item) => (
                 <MenuItem key={item.id} id={item.id} className={p.item}>
@@ -299,6 +325,7 @@ function Toolbar({
         isOpen={popover === 'snooze'}
         onOpenChange={(open) => setPopover(open ? 'snooze' : null)}
         onSnooze={(until, label) => {
+          if (!requireNetwork()) return;
           onLeave(entry);
           actions.snooze(entry, until, label);
         }}
@@ -647,7 +674,9 @@ function MessageView({
         </div>
       ) : null}
       {ai}
-      <InvitationCard messageId={m.id} />
+      <Suspense fallback={null}>
+        <InvitationCard messageId={m.id} />
+      </Suspense>
       {content}
       <ReactionList state={reactions} own={ownAddresses} />
       <AttachmentPreview messageId={m.id} attachment={preview} onClose={() => setPreview(null)} />

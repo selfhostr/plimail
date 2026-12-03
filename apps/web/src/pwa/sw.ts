@@ -1,8 +1,12 @@
 // The service worker: the application shell for a fast start, Web Push, and a clean update. It never caches
-// `/api`, `/ws` or a mail body (see `strategyFor`). Built to `/sw.js` by `vite.config.ts`.
+// `/api`, `/ws` or a mail body (see `strategyFor`). Offline, a body document the page saved in IndexedDB
+// answers a failed render request (`offlineRenderKey`). Built to `/sw.js` by `vite.config.ts`.
 import {
   appIsInForeground,
   cardFor,
+  OFFLINE_DB,
+  offlineRenderHeaders,
+  offlineRenderKey,
   PREFS_CACHE,
   PREFS_KEY,
   parsePrefs,
@@ -69,6 +73,33 @@ sw.addEventListener('message', ((event: {
   if (event.data?.type === 'VERSION') event.source?.postMessage({ type: 'VERSION', build: __BUILD_ID__ });
 }) as (e: never) => void);
 
+/** The body document the page saved for offline reading, if any. */
+async function savedRender(key: string): Promise<Response | null> {
+  try {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open(OFFLINE_DB.name, OFFLINE_DB.version);
+      // The page creates the stores; a worker that opens first finds none and answers nothing.
+      req.onupgradeneeded = () => req.transaction?.abort();
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    try {
+      if (!db.objectStoreNames.contains(OFFLINE_DB.renders)) return null;
+      const hit = await new Promise<{ html?: string; csp?: string } | undefined>((resolve, reject) => {
+        const req = db.transaction(OFFLINE_DB.renders, 'readonly').objectStore(OFFLINE_DB.renders).get(key);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      if (!hit?.html) return null;
+      return new Response(hit.html, { headers: offlineRenderHeaders(hit.csp) });
+    } finally {
+      db.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
 type FetchEv = {
   request: Request;
   respondWith(r: Promise<Response>): void;
@@ -78,6 +109,13 @@ type FetchEv = {
 sw.addEventListener('fetch', ((event: FetchEv) => {
   const { request } = event;
   const url = new URL(request.url);
+  const renderKey = offlineRenderKey(request, url, sw.location.origin);
+  if (renderKey) {
+    event.respondWith(
+      fetch(request).catch(async (err) => (await savedRender(renderKey)) ?? Promise.reject(err)),
+    );
+    return;
+  }
   const strategy = strategyFor(request, url, sw.location.origin);
   if (strategy === 'network') return;
 

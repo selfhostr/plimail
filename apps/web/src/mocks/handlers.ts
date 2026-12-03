@@ -12,6 +12,7 @@ import { calendarMoreHandlers } from './calendarMore.ts';
 import { composeHandlers, signatureSwitch } from './compose.ts';
 import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
+import { mailActionHandlers } from './mailActions2.ts';
 import { mailExtraHandlers } from './mailExtras.ts';
 import * as mail from './mailFixtures.ts';
 import { notifyRulesHandlers, withNotificationFolders } from './notifyRules.ts';
@@ -48,14 +49,17 @@ export const mailHandlers = [
   http.get(path('mail.listMessages'), ({ request }) => {
     const q = new URL(request.url).searchParams;
     if (q.get('folder') === 'Snoozed') return HttpResponse.json(mail.snoozedList(new Date()));
-    return HttpResponse.json(
-      (perf.active() ? perf.threadedList : mail.threadedList)(new Date(), {
-        accountId: q.get('accountId'),
-        folder: q.get('folder'),
-        offset: Number(q.get('offset') ?? 0),
-        limit: Number(q.get('limit') ?? 50),
-      }),
-    );
+    const query = {
+      accountId: q.get('accountId'),
+      folder: q.get('folder'),
+      category: q.get('category'),
+      offset: Number(q.get('offset') ?? 0),
+      limit: Number(q.get('limit') ?? 50),
+    };
+    // Without `threaded=true` the server answers one row per message (the perf mailbox stays threaded).
+    if (q.get('threaded') !== 'true' && !perf.active())
+      return HttpResponse.json(mail.flatList(new Date(), query));
+    return HttpResponse.json((perf.active() ? perf.threadedList : mail.threadedList)(new Date(), query));
   }),
   http.get(path('mail.getThread'), ({ request }) =>
     HttpResponse.json(
@@ -147,6 +151,7 @@ export const mailHandlers = [
     return HttpResponse.json({ ok: true });
   }),
   ...mailExtraHandlers,
+  ...mailActionHandlers,
 ];
 
 /**

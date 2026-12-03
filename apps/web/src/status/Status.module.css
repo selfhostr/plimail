@@ -124,3 +124,13 @@
   font-size: var(--fs-md);
   text-decoration: none;
 }
+
+/* A queued change the server refused: said until closed. */
+.refusal {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--c-warning-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

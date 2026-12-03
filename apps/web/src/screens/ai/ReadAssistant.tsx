@@ -3,10 +3,10 @@
 
 import type { AiRunInput, ReadAction } from '@plimail/contract';
 import { Button } from '@plimail/ui';
-import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
+import { type ReactNode, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
+import { EventProposal, TasksProposal } from '../../app/lazy.ts';
 import s from './Ai.module.css';
 import { AiMenu, type AiMenuItem } from './AiMenu.tsx';
-import { EventProposal, TasksProposal } from './Proposals.tsx';
 import { useAiRun, useAiSettings } from './queries.ts';
 import { ResultPanel } from './ResultPanel.tsx';
 import { languageLabel, languages, ta } from './strings.ts';
@@ -109,9 +109,13 @@ export function useReadAssistant(message: Message | undefined, { onReplyDraft }:
         }
         structured={
           done && action === 'tasks' ? (
-            <TasksProposal tasks={done.tasks ?? []} messageId={message.messageId} />
+            <Suspense fallback={null}>
+              <TasksProposal tasks={done.tasks ?? []} messageId={message.messageId} />
+            </Suspense>
           ) : done && action === 'event' ? (
-            <EventProposal event={done.event ?? null} />
+            <Suspense fallback={null}>
+              <EventProposal event={done.event ?? null} />
+            </Suspense>
           ) : undefined
         }
         actions={

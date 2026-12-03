@@ -31,6 +31,7 @@ const tokenOf = (ctx: Ctx) => {
   const url = stored<string>(ctx, 'calendarPublicUrl');
   return { token: url.slice(url.lastIndexOf('/') + 1) };
 };
+const NEW_RECURRENCE = 'new route (#49, recurrence): the old backend has none';
 
 type Occurrence = { eventId: string; summary: string };
 
@@ -379,6 +380,62 @@ export default defineFixtures({
         // The invitation goes out through the lab account's SMTP, the lab's Mailpit.
         attendees: [{ email: `guest.${ctx.runId}@contract.plimail.test`, name: 'Guest' }],
       }),
+    },
+  ],
+  'calendar.recurrenceSupport': { legacySkip: NEW_RECURRENCE },
+  'calendar.getEventRecurrence': [
+    { name: 'not found', params: { eventId: NO_ID }, expectStatus: 404, legacySkip: NEW_RECURRENCE },
+    { name: 'ok', phase: 'write', params: event, legacySkip: NEW_RECURRENCE },
+  ],
+  'calendar.setEventRecurrence': [
+    {
+      name: 'not found',
+      phase: 'write',
+      params: { eventId: NO_ID },
+      body: { rule: null },
+      expectStatus: 404,
+      legacySkip: NEW_RECURRENCE,
+    },
+    {
+      name: 'a rank no month always has',
+      phase: 'write',
+      params: event,
+      body: { rule: { freq: 'MONTHLY', interval: 1, byDay: [{ n: 5, day: 'TH' }] } },
+      expectStatus: 400,
+      legacySkip: NEW_RECURRENCE,
+    },
+    {
+      name: 'this and the following is not written',
+      phase: 'write',
+      params: event,
+      body: { rule: null, scope: 'following', recurrenceId: '2099-01-01T09:00:00Z' },
+      expectStatus: 400,
+      legacySkip: NEW_RECURRENCE,
+    },
+    {
+      name: 'an event with guests',
+      phase: 'write',
+      params: async (ctx) => ({ eventId: await plantedEvent(ctx) }),
+      body: { rule: { freq: 'DAILY', interval: 1 } },
+      expectStatus: 409,
+      legacySkip: NEW_RECURRENCE,
+    },
+    {
+      name: 'ok',
+      phase: 'write',
+      params: event,
+      body: {
+        rule: {
+          freq: 'WEEKLY',
+          interval: 1,
+          byDay: [
+            { n: null, day: 'MO' },
+            { n: null, day: 'WE' },
+          ],
+          count: 4,
+        },
+      },
+      legacySkip: NEW_RECURRENCE,
     },
   ],
   'calendar.dueReminders': [

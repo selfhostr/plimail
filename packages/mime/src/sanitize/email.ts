@@ -1,13 +1,6 @@
 // Received email HTML, sanitized once before it is stored. See ./index.ts for the rules.
 import sanitizeHtml from 'sanitize-html';
-import {
-  emptyRemoteCssUrls,
-  mapStyleBlocks,
-  neutralizeScriptCss,
-  REMOTE_URL,
-  rewriteCssUrls,
-  upgradeCssHttp,
-} from './css.ts';
+import { mapStyleBlocks, neutralizeScriptCss, parkRemoteCssUrls, upgradeCssHttp } from './css.ts';
 import { declaresLightOnly, setDarkSchemeAside } from './darkScheme.ts';
 import { toBrowserTree } from './html5.ts';
 import { dropLocalCssUrls, keptSrcset, keptUrl } from './localUrls.ts';
@@ -266,18 +259,11 @@ function emailOptions(draft: boolean): sanitizeHtml.IOptions {
 
 const EMAIL_OPTIONS = emailOptions(false);
 
-// <style> text at store time: http(s) url()s emptied and remote @imports dropped, so a stylesheet
-// loads nothing from the sender wherever the body is shown, CSP or not. A remote URL written as
-// is and protocol-relative stays for serve time, as before; one that is remote only once escapes
-// are decoded or the URL is parsed (`\68ttps://`, `https:\\host`) is emptied too.
-const storedCss = (css: string): string =>
-  neutralizeScriptCss(
-    upgradeCssHttp(
-      rewriteCssUrls(emptyRemoteCssUrls(css), (kind, _url, token) =>
-        kind === 'import' ? '' : REMOTE_URL.test(token.value) ? token.text : token.before + token.after,
-      ),
-    ),
-  );
+// <style> text at store time: remote URLs parked (./css.ts), so a stylesheet loads nothing from
+// the sender wherever the body is shown, CSP or not, while serve time can still block them (and
+// say so) or route them through the image proxy. http:// is upgraded first, so what is parked is
+// what the proxy fetches.
+const storedCss = (css: string): string => neutralizeScriptCss(parkRemoteCssUrls(upgradeCssHttp(css)));
 const DRAFT_OPTIONS = emailOptions(true);
 
 export function sanitizeEmail(received: string, options: SanitizeEmailOptions = {}): string {

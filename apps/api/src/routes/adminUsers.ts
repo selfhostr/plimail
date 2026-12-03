@@ -5,6 +5,7 @@ import { sql } from 'kysely';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp } from '../auth/http.ts';
 import { hashPassword, looksLikeEmail, normalizeUsername, passwordProblem } from '../auth/password.ts';
+import { deleteRecoveryCodes } from '../auth/recoveryCodes.ts';
 import { bumpSessionEpoch } from '../auth/sessionEpoch.ts';
 import type { Api, RouteOptions } from '../route.ts';
 import {
@@ -215,6 +216,7 @@ export function registerAdminUserRoutes(api: Api): void {
           .where('id', '=', id)
           .execute();
         await trx.deleteFrom('api_tokens').where('user_id', '=', id).execute();
+        await deleteRecoveryCodes(trx, id);
       });
       await logAdminChange(c, 'admin_totp_disable', { id, username: before.username });
       return c.json({ ok: true as const });

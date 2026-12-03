@@ -73,6 +73,9 @@ const sendError = (c: C, err: unknown) => {
   return answer(c, err.status, { error: err.message, ...(err.code ? { code: err.code } : {}) });
 };
 
+/** Immediate and held sends a user may start in a minute (scheduled sends have their own 30, in Postgres). */
+export const SENDS_PER_MINUTE = 30;
+
 /** The JSON body as express.json() read it: `{}` for anything that is not JSON. Null: malformed. */
 async function readJson(c: C): Promise<Record<string, unknown> | null> {
   if (!/^application\/(?:[\w.+-]+\+)?json\b/i.test(c.req.header('content-type') ?? '')) return {};
@@ -113,6 +116,17 @@ export function registerMailSendRoutes(api: Api): void {
       const userId = c.get('userId');
       const body = await readJson(c);
       if (body === null) return answer(c, 400, { error: 'Invalid JSON body' });
+      // `accountId and to required` stays the first answer: only a send that has both is counted.
+      const rate = missingSendFields(body)
+        ? null
+        : c.get('deps').mailAccounts.rateLimiter.consume(`send:${userId}`, SENDS_PER_MINUTE, 60_000);
+      if (rate?.limited) {
+        c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
+        return answer(c, 429, {
+          error: 'Too many messages sent in a short time. Try again in a minute.',
+          code: 'rate_limited',
+        });
+      }
       const result = await svc.outbox.send(userId, body, c.req.header('x-idempotency-key'), async (input) => {
         const resolved = await resolveIdentity(svc, userId, input, { log });
         const forwarded = await resolveForwarded(svc, userId, input);

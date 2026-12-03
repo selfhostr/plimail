@@ -14,10 +14,12 @@ import { t } from '../../strings.ts';
 import { type Actions, ActionsContext, type Answer } from './actions.ts';
 import s from './Calendar.module.css';
 import {
+  calendarBody,
   createBody,
   type Draft,
   draftFromOccurrence,
   draftProblem,
+  duplicateBody,
   isUnchanged,
   moveBody,
   needsWireRule,
@@ -382,6 +384,18 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
       setFormError(null);
       const draft = draftFromOccurrence(o, zone);
       setForm({ draft, initial: draft });
+    },
+    duplicate: (o) => {
+      setNotice(null);
+      const body = duplicateBody(o, zone);
+      if (!body) return;
+      create.mutateAsync(body).then(finishWrite, (err) => setNotice(writeError(err)));
+    },
+    changeCalendar: (o, calendarId) => {
+      setNotice(null);
+      update
+        .mutateAsync({ eventId: o.eventId, body: calendarBody(calendarId) })
+        .then(finishWrite, (err) => setNotice(writeError(err)));
     },
     remove: (o) => setPending({ kind: 'delete', target: targetOf(o), fromForm: false }),
     move: (o, start, end) => {

@@ -19,6 +19,11 @@ export const AuthUser = z.object({
 
 export const SignedInBody = z.object({ user: AuthUser });
 
+/** `auth.enrollmentEnable`: the sign-in, plus the recovery codes of the new authenticator (shown this once). */
+export const EnrolledBody = SignedInBody.extend({ recoveryCodes: z.array(z.string()) });
+/** `totp.enable`: the recovery codes of the new authenticator, shown this once. */
+export const TotpEnabledBody = OkBody.extend({ recoveryCodes: z.array(z.string()) });
+
 /** `GET /api/auth/me`: the sign-in user plus what the app start needs. */
 export const MeUser = AuthUser.extend({
   hasPassword: z.boolean(),
@@ -97,6 +102,8 @@ export const Preferences = z.object({
   weekStart: z.enum(['monday', 'sunday', 'saturday']).optional(),
   /** New key: the calendar a new event goes to (an id from `calendar.listCalendars`). Absent or empty: the last one used. */
   defaultCalendarId: z.string().optional(),
+  /** New key: whether the Tâches screen is on (nav, palette, shortcuts, `/tasks`). Absent: off. */
+  tasksEnabled: z.boolean().optional(),
   /** New key: the user's saved searches ("smart folders"), replaced as a whole. Absent: none. */
   savedSearches: z.array(z.object({ id: z.string(), name: z.string(), q: z.string() })).optional(),
 });
@@ -261,7 +268,7 @@ export const authRoutes = defineRoutes([
     path: '/api/auth/2fa/enrollment/enable',
     auth: 'none',
     body: z.object({ code: z.string() }),
-    responses: { 200: SignedInBody, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody },
+    responses: { 200: EnrolledBody, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody },
     spec: `${SPEC}#authenrollmentenable`,
   },
   {
@@ -599,7 +606,7 @@ export const authRoutes = defineRoutes([
     path: '/api/totp/enable',
     auth: 'session',
     body: z.object({ code: z.string() }),
-    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody },
+    responses: { 200: TotpEnabledBody, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody },
     spec: `${SPEC}#totpenable`,
   },
   {
@@ -615,7 +622,7 @@ export const authRoutes = defineRoutes([
     method: 'POST',
     path: '/api/totp/disable',
     auth: 'session',
-    body: PasswordConfirm,
+    body: PasswordConfirm.extend({ code: z.string() }),
     responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 429: ErrorBody },
     spec: `${SPEC}#totpdisable`,
   },

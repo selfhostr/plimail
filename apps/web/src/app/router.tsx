@@ -2,6 +2,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  Navigate,
   Outlet,
   type RouterHistory,
   redirect,
@@ -24,6 +25,7 @@ import { CATEGORY_IDS } from '../screens/mail/actions/categories.ts';
 import { useOpenByMessageId } from '../screens/mail/byMessageId.ts';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
+import { usePreferencesQuery } from '../settings/prefs.ts';
 import { legacySections, type PartId, resolveSection } from '../settings/sections.tsx';
 import { Shell } from '../shell/Shell.tsx';
 import { Gate } from './Gate.tsx';
@@ -259,6 +261,14 @@ const contacts = createRoute({
   },
 });
 
+/** The Tâches screen is off by default: `/tasks` goes to the mail until Réglages turns it on. */
+function TasksGate({ children }: { children: ReactNode }) {
+  const prefs = usePreferencesQuery();
+  // The screen stays mounted while the preferences load (they are nearly always cached already): its own
+  // keys must be bound before the app's, as they were.
+  return prefs.data && prefs.data.tasksEnabled !== true ? <Navigate to="/mail" replace /> : <>{children}</>;
+}
+
 const tasks = createRoute({
   getParentRoute: () => root,
   path: '/tasks',
@@ -269,7 +279,13 @@ const tasks = createRoute({
   }),
   loader: () => load(TasksPage, TasksNav),
   wrapInSuspense: true,
-  component: () => <TasksPage />,
+  component: function Tasks() {
+    return (
+      <TasksGate>
+        <TasksPage />
+      </TasksGate>
+    );
+  },
 });
 
 const settings = createRoute({

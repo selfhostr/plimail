@@ -127,8 +127,10 @@ a.row[data-selected] {
 
 .chips {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--space-2);
+  min-width: 0;
+  overflow: hidden;
 }
 
 .chip {
@@ -137,10 +139,12 @@ a.row[data-selected] {
   gap: var(--space-3);
   height: 26px;
   padding: 0 var(--space-5);
+  flex-shrink: 0;
   border-radius: 13px;
   background: var(--c-line);
   color: var(--c-ink);
   font-size: var(--fs-sm);
+  white-space: nowrap;
 }
 
 .note {

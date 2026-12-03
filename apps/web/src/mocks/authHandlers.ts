@@ -8,6 +8,7 @@
 import { type RouteId, route } from '@plimail/client';
 import { HttpResponse, http } from 'msw';
 import * as fx from './fixtures.ts';
+import { security } from './settings/security.ts';
 
 type SessionState = 'signedIn' | 'signedOut' | 'locked';
 
@@ -33,10 +34,10 @@ export function resetMockSession(next: SessionState = 'signedIn') {
 const CODE = '123456';
 const json = (body: unknown, status = 200) => HttpResponse.json(body as never, { status });
 const err = (status: number, error: string, extra: object = {}) => json({ error, ...extra }, status);
-const signedIn = () => {
+const signedIn = (extra: object = {}) => {
   state = 'signedIn';
   const { hasPassword: _p, hasLockPin: _l, locked: _k, ...user } = fx.me;
-  return json({ user });
+  return json({ user, ...extra });
 };
 
 function on(id: RouteId, resolve: (request: Request) => Response | Promise<Response>) {
@@ -65,7 +66,9 @@ export function authHandlers() {
   return [
     on('auth.me', () => {
       if (state === 'signedOut') return err(401, 'Not authenticated');
-      return json({ user: { ...fx.me, hasLockPin: true, locked: state === 'locked' } });
+      // Two-factor follows what Réglages > Sécurité did in this page, and starts as the fixture says.
+      const totpEnabled = security.totpTouched ? security.totpEnabled : fx.me.totpEnabled;
+      return json({ user: { ...fx.me, totpEnabled, hasLockPin: true, locked: state === 'locked' } });
     }),
     on('auth.registrationStatus', () => json({ open: true, internalAuthDisabled: false })),
     on('passkeys.status', () => json({ available: true, rpId: 'localhost' })),
@@ -94,7 +97,7 @@ export function authHandlers() {
     on('auth.enrollmentSetup', () => json({ secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', qrCode: QR })),
     on('auth.enrollmentEnable', async (request) =>
       (await body(request)).code === CODE
-        ? signedIn()
+        ? signedIn({ recoveryCodes: ['a1b2c-d3e4f', 'g5h6j-k7m8n'] })
         : err(400, 'Invalid code, check your device clock and try again.'),
     ),
     on('auth.logout', () => {

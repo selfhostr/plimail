@@ -47,6 +47,10 @@ export const a = {
     secret: 'Ou saisissez cette clé à la main',
     enrollSubmit: 'Activer et se connecter',
     enrollLoading: 'Préparation du code…',
+    codesTitle: 'Vos codes de secours',
+    codesHint:
+      "Gardez-les en lieu sûr : ils ne seront plus affichés. Chaque code ne sert qu'une fois, à la place du code de l'application.",
+    codesDone: "J'ai noté mes codes",
   },
 
   register: {

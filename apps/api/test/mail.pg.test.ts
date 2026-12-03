@@ -58,6 +58,17 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
   }
 
   /** One message, on the fake server and in the database at the same UID. */
+  /** Stores the fake server's UIDVALIDITY of INBOX on the folder row, as a sync would; returns it. */
+  async function knownUidValidity(uid: number): Promise<number> {
+    const uidValidity = deps.engine.ref(acc, 'INBOX', uid).uidValidity ?? 0;
+    await q('UPDATE folders SET uid_validity = $1 WHERE account_id = $2 AND path = $3', [
+      uidValidity,
+      acc,
+      'INBOX',
+    ]);
+    return uidValidity;
+  }
+
   async function msg(path: string, fields: Row = {}, accountId = acc) {
     const messageId = 'message_id' in fields ? (fields.message_id as string | null) : `m${++n}@example.org`;
     const uid = deps.engine.seed(accountId, path, {
@@ -1198,6 +1209,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
     it('answers ok and keeps the rows read when the server has not taken the change yet', async () => {
       // The engine throws once its retries fail, and replays the operation on reconnect.
       const a = await msg('INBOX');
+      await knownUidValidity(a.uid);
       deps.engine.failNext('markAllRead', new Error('connection lost'));
       const { status, data } = await call('POST', '/api/mail/mark-all-read', { accountId: acc });
       expect([status, data]).toEqual([200, { ok: true }]);
@@ -1219,7 +1231,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       } as never;
       ({ app } = createTestApp(deps, { routes: [mailRoutes(runtime, net.outbound)] }));
       const marks = () => lines.filter((l) => String(l.msg).includes('mark'));
-      await msg('INBOX');
+      await knownUidValidity((await msg('INBOX')).uid);
       deps.engine.failNext('markAllRead', new Error('connection lost'));
       await call('POST', '/api/mail/mark-all-read', { accountId: acc });
       expect(marks()).toEqual([{ level: 'warn', msg: 'mark-all-read failed, left to the engine to replay' }]);
@@ -1231,6 +1243,50 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       );
       await call('POST', '/api/mail/mark-all-read', { accountId: acc });
       expect(marks()).toEqual([{ level: 'error', msg: 'mark-all-read failed and will not be retried' }]);
+    });
+
+    it('sends nothing to the server for a folder with no known UIDVALIDITY, and logs it', async () => {
+      const lines: Array<{ level: string; msg: unknown }> = [];
+      const at = (level: string) => (_obj: unknown, msg?: unknown) => void lines.push({ level, msg });
+      deps.log = { warn: at('warn'), error: at('error'), info: at('info'), debug: at('debug') } as never;
+      ({ app } = createTestApp(deps, { routes: [mailRoutes(runtime, net.outbound)] }));
+      const a = await msg('INBOX');
+      expect((await call('POST', '/api/mail/mark-all-read', { accountId: acc })).status).toBe(200);
+      expect((await rowById(a.id))?.is_read).toBe(true);
+      expect(deps.engine.calls.some((c) => c.method === 'markAllRead')).toBe(false);
+      expect(lines.filter((l) => String(l.msg).includes('mark-all-read'))).toEqual([
+        { level: 'error', msg: 'mark-all-read not sent to the server: the folder has no known UIDVALIDITY' },
+      ]);
+    });
+
+    it('never sends a ceiling read under one UIDVALIDITY with another', async () => {
+      // A sync renumbers the folder (new UIDVALIDITY, old rows gone, one commit) right after the first
+      // statement of the request: the ceiling and the UIDVALIDITY sent must still come from the same side.
+      const a = await msg('INBOX');
+      const v1 = await knownUidValidity(a.uid);
+      const v2 = v1 + 1000;
+      let renumbered = false;
+      deps.db = db.withPlugin({
+        transformQuery: (args) => args.node,
+        transformResult: async (args) => {
+          // after the first statement that read the folder's UIDs (ownership checks come before it)
+          const row = args.result.rows[0] as Row | undefined;
+          if (!renumbered && row && ('uid' in row || 'uid_ceiling' in row)) {
+            renumbered = true;
+            await pool.query(
+              `WITH gone AS (DELETE FROM messages WHERE account_id = $1 AND folder = 'INBOX')
+               UPDATE folders SET uid_validity = $2 WHERE account_id = $1 AND path = 'INBOX'`,
+              [acc, v2],
+            );
+          }
+          return args.result;
+        },
+      });
+      ({ app } = createTestApp(deps, { routes: [mailRoutes(runtime, net.outbound)] }));
+      expect((await call('POST', '/api/mail/mark-all-read', { accountId: acc })).status).toBe(200);
+      expect(renumbered).toBe(true);
+      const sent = deps.engine.calls.filter((c) => c.method === 'markAllRead').map((c) => c.args[2]);
+      expect(sent).toEqual([{ uidCeiling: a.uid, uidValidity: v1 }]);
     });
 
     it('INV-03: a delete moves to Trash under a new id, so a replay cannot expunge the copy', async () => {

@@ -342,7 +342,7 @@ describe('markAllRead', () => {
     const engine = new FakeMailEngine();
     const a = engine.seed('acc', 'INBOX', { messageId: 'a@x' });
     const late = engine.seed('acc', 'INBOX', { messageId: 'late@x' });
-    const { uidValidity } = engine.ref('acc', 'INBOX', a);
+    const uidValidity = engine.ref('acc', 'INBOX', a).uidValidity ?? 0;
     const bracket: string[] = [];
     const marker = { begin: () => bracket.push('begin'), end: () => bracket.push('end') };
     expect(await engine.markAllRead('acc', 'INBOX', { uidCeiling: a, uidValidity, marker })).toEqual({

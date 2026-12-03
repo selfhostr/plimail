@@ -100,14 +100,16 @@ export type FetchBodyOptions = { background?: boolean };
 /** `fetchHeaders(ref, { withFlags: true })`: the header block and the server's flags, from one FETCH. */
 export type HeadersWithFlags = { headers: Uint8Array; flags: string[] };
 
-export type MarkAllReadOptions = {
-  /**
-   * Only messages up to this UID: what the user saw when they clicked. Default: the highest UID the cache
-   * holds, read before anything reaches the server. 0 marks nothing.
-   */
-  uidCeiling?: number;
-  /** The UIDVALIDITY the ceiling belongs to (default: the cache's). A folder renumbered since is refused. */
-  uidValidity?: number;
+/**
+ * A UID ceiling and the UIDVALIDITY it belongs to, read together (one snapshot of the cache): only messages
+ * up to this UID, what the user saw when they clicked, and refused when the folder was renumbered since.
+ * Both or neither: without them the engine reads both from its cache in one query. 0 marks nothing.
+ */
+export type MarkAllReadCeiling =
+  | { uidCeiling: number; uidValidity: number }
+  | { uidCeiling?: never; uidValidity?: never };
+
+export type MarkAllReadOptions = MarkAllReadCeiling & {
   onProgress?: (done: number, total: number) => void;
   /**
    * The caller's bracket around the operation, not an identifier: `begin` when the engine takes it, `end`
@@ -259,7 +261,8 @@ export interface MailEngine {
   /**
    * `\Seen` on the folder's unseen messages up to a UID ceiling, so mail that arrives meanwhile stays
    * unread. Rows the cache holds as unread when the server search runs are skipped: the caller marks its
-   * rows read first. Refused (read-only mode, folder renumbered since the ceiling) by throwing. Durable: when
+   * rows read first. Refused (read-only mode, folder renumbered since the ceiling, no UIDVALIDITY known for
+   * the folder: `MessageMismatchError` with `unprovable`) by throwing. Durable: when
    * the retries fail it throws, keeps the caller's rows read in the cache and replays the operation once the
    * account is connected again (see `MarkAllReadOptions.marker`).
    */

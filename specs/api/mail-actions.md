@@ -238,8 +238,13 @@ missing from `moved`, `deleted` or `archived` is shown again.
   uids that are unread in the database again by then; the whole write is retried after 5 s and 30 s;
   count refresh once it ends (`imapManager.js` l. 7486-7575).
 - New backend: the rows first, then one `MailEngine.markAllRead(accountId, folder, { uidCeiling,
-  uidValidity })` in the background: `uidCeiling` is the highest uid the database update covered,
-  `uidValidity` the folder row's (left out when unknown, the engine then takes the cache's). The engine runs
+  uidValidity })` in the background: `uidCeiling` is the highest uid of the rows marked, `uidValidity` the
+  folder row's, both read in the same statement as the update (one snapshot: a sync that renumbers the
+  folder commits the new UIDVALIDITY and the removal of the old rows together, so a ceiling of one
+  numbering never leaves with the other). A folder with no known UIDVALIDITY gets no IMAP pass: the rows
+  stay read in the database and the API logs an error (`mark-all-read not sent to the server`). The
+  contract takes the ceiling and the UIDVALIDITY together or neither (then the engine reads both from its
+  cache in one query, and refuses with `MessageMismatchError` `unprovable` when it has no UIDVALIDITY). The engine runs
   the old pass (UNSEEN up to the ceiling, chunks of 500, retries, skips uids unread in the database again)
   and refuses a folder renumbered since. The `200 { "ok": true }` therefore means "recorded", not "done on
   the server": the server may confirm much later. When the retries fail the engine keeps the rows read in

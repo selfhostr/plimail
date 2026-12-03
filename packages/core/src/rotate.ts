@@ -30,6 +30,8 @@ export const ENCRYPTED_COLUMNS: readonly EncryptedColumn[] = [
   { table: 'carddav_accounts', key: 'id', column: 'password', kind: 'text' },
   // the user's own AI provider key (#244)
   { table: 'user_ai_settings', key: 'user_id', column: 'api_key', kind: 'text' },
+  // the HMAC key of the TOTP recovery codes, row `totp_recovery_codes` (#283)
+  { table: 'instance_keys', key: 'name', column: 'value', kind: 'text' },
   { table: 'ai_codex_credentials', key: 'singleton', column: 'encrypted_payload', kind: 'text' },
   // OAuth client secrets, Todoist tokens, CardDAV passwords
   { table: 'integration_config', key: 'id', column: 'config', kind: 'jsonb' },

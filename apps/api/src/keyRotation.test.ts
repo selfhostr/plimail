@@ -40,6 +40,8 @@ describe('main.ts', () => {
 // ENCRYPTED_COLUMNS only: a column left out keeps the old key and turns unreadable once ENCRYPTION_KEY_PREVIOUS
 // is removed. A new encrypt() call fails the test below until its columns are named here and listed there.
 const ENCRYPTING_FILES: Record<string, string[]> = {
+  'apps/api/src/ai/key.ts': ['user_ai_settings.api_key'],
+  'apps/api/src/auth/recoveryCodes.ts': ['instance_keys.value'],
   'apps/api/src/auth/totp.ts': ['users.totp_secret'],
   'apps/api/src/oauth/tokens.ts': ['email_accounts.oauth_access_token', 'email_accounts.oauth_refresh_token'],
   'apps/api/src/routes/accounts.ts': ['email_accounts.auth_pass', 'email_accounts.smtp_auth_pass'],

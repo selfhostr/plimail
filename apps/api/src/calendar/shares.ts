@@ -4,7 +4,7 @@
 // back. A typed `email_address` alone, an alias, or an address a CalDAV server lists never counts.
 // - At creation, the share is bound when exactly one other user holds a proof for the address.
 // - A share nobody could be bound to is bound when a proof appears (`syncSharesFor`, run when the user verifies
-//   an address and when they list the shares made to them).
+//   an address and when they list the shares made to them, best effort: the calendar reads never run it).
 // - A bound user sees the share only while they hold the proof; a binding to a user without one (the 0019
 //   backfill bound shares to holders of unproven addresses) gives way to the one user who proves the address,
 //   and the share is pending again for that user.
@@ -85,6 +85,7 @@ export const shareAddress = (email: string): string => normalizeAddress(email) ?
 export async function syncShareBindings(db: Database, addresses: string[]): Promise<void> {
   const wanted = [...new Set(addresses.map(shareAddress))];
   if (!wanted.length) return;
+  await normalizeStoredShareAddresses(db);
   const holders = await verifiedAddressHolders(db, wanted);
   const shares = await sharing(db)
     .selectFrom('calendar_shares as s')
@@ -123,6 +124,29 @@ export async function syncShareBindings(db: Database, addresses: string[]): Prom
         .where('id', '=', sh.id)
         .execute();
     });
+  }
+}
+
+/**
+ * Shares stored before addresses were normalized kept a non-ASCII domain as typed: rewritten once in the form the
+ * proofs use (IDNA), so they can match. Idempotent; a row whose normalized form is already shared on the same
+ * calendar is left as it is (that share exists under the new form).
+ */
+export async function normalizeStoredShareAddresses(db: Database): Promise<void> {
+  const rows = await sharing(db)
+    .selectFrom('calendar_shares')
+    .select(['id', 'email'])
+    .where(sql<boolean>`email !~ '^[ -~]*$'`)
+    .execute();
+  for (const r of rows) {
+    const next = normalizeAddress(r.email);
+    if (!next || next === r.email) continue;
+    await sql`
+      UPDATE calendar_shares s SET email = ${next}
+      WHERE s.id = ${r.id} AND s.email = ${r.email}
+        AND NOT EXISTS (
+          SELECT 1 FROM calendar_shares o WHERE o.calendar_id = s.calendar_id AND o.email = ${next}
+        )`.execute(db);
   }
 }
 
@@ -218,7 +242,6 @@ export type SharedCalendarRow = {
  * and only while the user proves the share's address.
  */
 export async function sharedWithUser(db: Database, userId: string): Promise<SharedCalendarRow[]> {
-  await syncSharesFor(db, userId);
   const rows = await sharing(db)
     .selectFrom('calendar_shares as s')
     .innerJoin('calendars as c', 'c.id', 's.calendar_id')

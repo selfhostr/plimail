@@ -5,18 +5,9 @@ import { t } from '../../strings.ts';
 import { type Draft, draftProblem, type Repeat, withStart } from './draft.ts';
 import s from './EventForm.module.css';
 import { Guests } from './Guests.tsx';
+import { ReminderEditor } from './ReminderEditor.tsx';
 
-const REMINDERS = [null, 0, 5, 10, 15, 30, 60, 1440] as const;
 const REPEATS: Repeat[] = ['NONE', 'DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'];
-
-function reminderLabel(minutes: number | null): string {
-  const r = t.agenda.form.reminders;
-  if (minutes === null) return r.none;
-  if (minutes === 0) return r.atStart;
-  if (minutes === 60) return r.hour;
-  if (minutes === 1440) return r.day;
-  return r.minutes(minutes);
-}
 
 type Props = {
   draft: Draft;
@@ -54,9 +45,6 @@ export function EventForm({
     : [...calendars.filter((c) => c.id === draft.calendarId), ...writable];
   const problem = tried ? draftProblem(draft, zone) : null;
   const set = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
-  const reminders = (REMINDERS as readonly (number | null)[]).includes(draft.reminder)
-    ? [...REMINDERS]
-    : [...REMINDERS, draft.reminder];
   const f = t.agenda.form;
   const message =
     error ??
@@ -187,24 +175,13 @@ export function EventForm({
               </select>
             </div>
 
-            <div className={s.row}>
-              <label className={s.label} htmlFor={`${id}-rem`}>
-                {f.reminder}
-              </label>
-              <select
-                id={`${id}-rem`}
-                className={s.input}
-                value={draft.reminder === null ? '' : String(draft.reminder)}
-                onChange={(e) =>
-                  set({ reminder: e.currentTarget.value === '' ? null : Number(e.currentTarget.value) })
-                }
-              >
-                {reminders.map((m) => (
-                  <option key={m ?? 'none'} value={m === null ? '' : String(m)}>
-                    {reminderLabel(m)}
-                  </option>
-                ))}
-              </select>
+            <div className={s.row} data-top>
+              <span className={s.label}>{f.reminder}</span>
+              <ReminderEditor
+                value={draft.reminders}
+                onChange={(reminders) => set({ reminders })}
+                zone={zone}
+              />
             </div>
 
             <div className={s.row}>

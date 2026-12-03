@@ -5,6 +5,7 @@ import type { CreateEventBody, UpdateEventBody } from '@plimail/contract';
 import type { z } from 'zod';
 import type { Occurrence } from '../../app/api.ts';
 import { allDaySpan } from './layout.ts';
+import { legacyMinutes, type Reminder, relative, sameReminders } from './reminders.ts';
 import { addDays, instantAt, isoDay, parseIsoDay, wall } from './zone.ts';
 
 export type Repeat = 'NONE' | 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
@@ -29,7 +30,10 @@ export type Draft = {
   /** The last day of an all-day event, included. */
   endDay: string;
   endTime: string;
-  reminder: number | null;
+  /** Every reminder; `reminderMinutes` of the contract holds the first relative one, the rest travels by `calendar.setEventReminders`. */
+  reminders: Reminder[];
+  /** The reminders the server holds were read, so that a save knows whether it has to rewrite them. */
+  remindersLoaded: boolean;
   repeat: Repeat;
   attendees: Guest[];
   organizerIsMe: boolean;
@@ -66,7 +70,8 @@ const EMPTY: Draft = {
   startTime: '09:00',
   endDay: '',
   endTime: '10:00',
-  reminder: null,
+  reminders: [],
+  remindersLoaded: true,
   repeat: 'NONE',
   attendees: [],
   organizerIsMe: true,
@@ -107,7 +112,9 @@ export function draftFromOccurrence(o: Occurrence, zone: string): Draft {
     description: o.description ?? '',
     calendarId: o.calendarId,
     allDay: o.allDay,
-    reminder: o.reminderMinutes,
+    reminders: o.reminderMinutes === null ? [] : [relative(o.reminderMinutes)],
+    // The other reminders come from `calendar.getEventReminders` once the form is open.
+    remindersLoaded: false,
     repeat: (o.recurrence && FREQS.has(o.recurrence.freq) ? o.recurrence.freq : 'NONE') as Repeat,
     attendees: o.attendees.flatMap((a) => (a.email ? [{ email: a.email, name: a.name }] : [])),
     organizerIsMe: o.organizerIsMe || o.organizer === null,
@@ -195,7 +202,7 @@ export function createBody(d: Draft, zone: string): CreateBody | null {
     timezone: zone,
     recurrence: ruleOf(d),
     attendees: guests(d.attendees),
-    reminderMinutes: d.reminder,
+    reminderMinutes: legacyMinutes(d.reminders),
   };
 }
 
@@ -211,7 +218,8 @@ export function updateBody(d: Draft, initial: Draft, zone: string, scope: 'this'
   if (d.summary.trim() !== initial.summary.trim()) body.summary = d.summary.trim();
   if (d.location.trim() !== initial.location.trim()) body.location = d.location.trim() || null;
   if (d.description.trim() !== initial.description.trim()) body.description = d.description.trim() || null;
-  if (d.reminder !== initial.reminder) body.reminderMinutes = d.reminder;
+  if (legacyMinutes(d.reminders) !== legacyMinutes(initial.reminders))
+    body.reminderMinutes = legacyMinutes(d.reminders);
   if (d.calendarId !== initial.calendarId) body.calendarId = d.calendarId;
   const datesChanged =
     d.allDay !== initial.allDay ||
@@ -241,7 +249,11 @@ export function updateBody(d: Draft, initial: Draft, zone: string, scope: 'this'
 /** True when saving would change nothing. */
 export function isUnchanged(d: Draft, initial: Draft, zone: string): boolean {
   const body = updateBody(d, initial, zone, 'all');
-  return !!body && Object.keys(body).every((k) => k === 'lang' || k === 'scope');
+  return (
+    !!body &&
+    Object.keys(body).every((k) => k === 'lang' || k === 'scope') &&
+    sameReminders(d.reminders, initial.reminders)
+  );
 }
 
 /**

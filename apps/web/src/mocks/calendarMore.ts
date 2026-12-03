@@ -2,7 +2,13 @@
 // invitation answer, on fixtures: enough to drive the invitation card and the calendar management by hand.
 import { route } from '@plimail/client';
 import { HttpResponse, http } from 'msw';
-import { calRoutes, type SharedWithMeT, type ShareT, shRoutes } from '../screens/calendar/localRoutes.ts';
+import {
+  calRoutes,
+  remRoutes,
+  type SharedWithMeT,
+  type ShareT,
+  shRoutes,
+} from '../screens/calendar/localRoutes.ts';
 import * as fx from './fixtures.ts';
 
 function sampleInvitation(method: 'REQUEST' | 'CANCEL' | 'REPLY') {
@@ -96,7 +102,57 @@ export function resetShares() {
   publicLink = null;
 }
 
+/** Reminders the mock server holds beyond what the fixtures carry, by event id, and the defaults by calendar. */
+const eventReminders = new Map<string, unknown[]>();
+const reminderDefaults = new Map<string, unknown[]>();
+
 export const calendarMoreHandlers = [
+  http.get(at(remRoutes.get.path), ({ params }) => {
+    const id = String(params.eventId);
+    const own = eventReminders.get(id);
+    if (own) return HttpResponse.json({ reminders: own });
+    const found = fx.mockupWeekEvents().find((e) => e.eventId === id);
+    const minutes = found?.reminderMinutes;
+    return HttpResponse.json({
+      reminders: typeof minutes === 'number' ? [{ kind: 'relative', minutes }] : [],
+    });
+  }),
+  http.put(at(remRoutes.set.path), async ({ request, params }) => {
+    const b = (await request.json()) as { reminders: unknown[] };
+    eventReminders.set(String(params.eventId), b.reminders);
+    return HttpResponse.json({ ok: true });
+  }),
+  http.get(at(remRoutes.defaults.path), () =>
+    HttpResponse.json({
+      defaults: [...reminderDefaults].map(([calendarId, reminders]) => ({ calendarId, reminders })),
+    }),
+  ),
+  http.put(at(remRoutes.setDefaults.path), async ({ request, params }) => {
+    const b = (await request.json()) as { reminders: unknown[] };
+    reminderDefaults.set(String(params.id), b.reminders);
+    return HttpResponse.json({ ok: true });
+  }),
+  // The browser tests set `__mockDue` to get a reminder that came due a minute ago for an event in ten minutes.
+  http.get(at(remRoutes.due.path), () => {
+    if (!(globalThis as { __mockDue?: boolean }).__mockDue) return HttpResponse.json({ reminders: [] });
+    const start = new Date(Date.now() + 10 * 60_000);
+    return HttpResponse.json({
+      reminders: [
+        {
+          key: 'due-1',
+          eventId: '00000000-0000-4000-8000-0000000d0e01',
+          calendarId: fx.calendars[0]?.id,
+          recurrenceId: null,
+          summary: 'Point shadow run',
+          location: 'Visio',
+          allDay: false,
+          start: start.toISOString(),
+          end: new Date(start.getTime() + 3_600_000).toISOString(),
+          at: new Date(Date.now() - 60_000).toISOString(),
+        },
+      ],
+    });
+  }),
   http.get(at(shRoutes.list.path), () => HttpResponse.json({ shares, publicLink })),
   http.post(at(shRoutes.add.path), async ({ request }) => {
     const b = (await request.json()) as { email: string; permission: 'read' | 'write' };

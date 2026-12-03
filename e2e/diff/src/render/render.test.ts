@@ -149,6 +149,26 @@ describe('render rules "better on purpose" (issue #49)', () => {
     );
   });
 
+  it('explains the subject of subject-missing-and-long cut to 500 characters, and only that cut', () => {
+    const long = 'Very long subject '.repeat(60).trim();
+    expect(
+      run('subject-missing-and-long', snap(long, '<p>x</p>'), snap(long.slice(0, 500), '<p>x</p>'))
+        .unexplained,
+    ).toBe(0);
+    // cut elsewhere, or another text: still reported
+    expect(
+      run('subject-missing-and-long', snap(long, '<p>x</p>'), snap(long.slice(0, 499), '<p>x</p>'))
+        .unexplained,
+    ).toBeGreaterThan(0);
+    expect(
+      run('subject-missing-and-long', snap(long, '<p>x</p>'), snap(`x${long.slice(0, 499)}`, '<p>x</p>'))
+        .unexplained,
+    ).toBeGreaterThan(0);
+    expect(
+      run('cjk-plain', snap(long, '<p>x</p>'), snap(long.slice(0, 500), '<p>x</p>')).unexplained,
+    ).toBeGreaterThan(0);
+  });
+
   it('explains the concatenated inline parts of cjk-mixed, and only those values', () => {
     const old = withBody(snap('s', '<p>日本</p>'), '한국', '<p>日本</p>', '한국');
     const neu = withBody(snap('s', '<p>日本</p>'), '日本\n\n한국', '<p>日本</p><div>한국</div>', '日本 한국');

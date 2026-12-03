@@ -312,3 +312,109 @@ describe('search', () => {
     expect(got?.length).toBeGreaterThanOrEqual(2);
   });
 });
+
+// ── Search parity with the SQL search it replaced ──────────────────────────────────────────
+
+describe('search parity with the earlier SQL search', () => {
+  // A verbatim copy of the WHERE clause main built before the engine search (operators, words, scope),
+  // itself held to the old backend by G2. Same parser: it lived in this file's sibling, now in @plimail/imap.
+  const like = (v: string) => `%${v.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const not = (c: RawBuilder<unknown>, neg: boolean) => (neg ? sql`NOT coalesce((${c}), false)` : c);
+  const word = (v: string, neg: boolean) =>
+    not(
+      sql`(m.from_name ILIKE ${like(v)} OR m.from_email ILIKE ${like(v)} OR m.subject ILIKE ${like(v)}
+      OR m.search_vector @@ plainto_tsquery('english', ${v})
+      OR CASE WHEN numnode(plainto_tsquery('english', ${v})) > 0
+        THEN to_tsvector('english', coalesce(m.body_text, '')) @@ plainto_tsquery('english', ${v})
+        ELSE to_tsvector('simple', left(coalesce(m.body_text, ''), 600000)) @@ plainto_tsquery('simple', ${v})
+      END)`,
+      neg,
+    );
+  const filter = (key: string, v: string, neg: boolean): RawBuilder<unknown> | null => {
+    if (key === 'from') return not(sql`(m.from_name ILIKE ${like(v)} OR m.from_email ILIKE ${like(v)})`, neg);
+    if (key === 'subject') return not(sql`m.subject ILIKE ${like(v)}`, neg);
+    if (key === 'is' && v === 'unread') return not(sql`m.is_read = false`, neg);
+    if (key === 'is' && v === 'starred') return not(sql`m.is_starred = true`, neg);
+    return null;
+  };
+  const TRASH = sql`NOT EXISTS (SELECT 1 FROM folders f WHERE f.account_id = m.account_id AND f.path = m.folder
+    AND (f.special_use = '\\Trash' OR lower(f.name) LIKE '%trash%' OR lower(f.name) LIKE '%deleted%'))`;
+
+  async function earlier(q: string): Promise<string[]> {
+    const conds: RawBuilder<unknown>[] = [];
+    let scope: RawBuilder<unknown> = TRASH;
+    const rest = q.replace(
+      /(-?)\b(from|subject|is|in):(\S+)/gi,
+      (_a, neg: string, key: string, v: string) => {
+        const value = v.toLowerCase();
+        if (key === 'in') {
+          scope =
+            value === 'all'
+              ? TRASH
+              : sql`(lower(m.folder) = ${value} OR lower(m.folder) LIKE ${`%/${value}`})`;
+        } else {
+          const c = filter(key, value, neg === '-');
+          if (c) conds.push(c);
+        }
+        return ' ';
+      },
+    );
+    const words = rest.split(/\s+/).filter((w) => w && w !== '-');
+    for (const w of words.slice(0, 10)) {
+      const neg = w.startsWith('-');
+      const v = neg ? w.slice(1) : w;
+      if (v.length > 1) conds.push(word(v, neg));
+    }
+    if (conds.length === 0) return [];
+    const { rows } = await sql<{ id: string }>`
+      SELECT m.id FROM messages m
+      WHERE m.account_id = ANY(${[A1, A2]}::uuid[]) AND m.is_deleted = false AND ${scope}
+        AND ${sql.join(conds, sql` AND `)}
+      ORDER BY m.date DESC NULLS LAST, m.id`.execute(t.db);
+    return rows.map((r) => r.id);
+  }
+  const now = async (q: string) =>
+    ((await searchMessages(t.db, { userId: USER, q, limit: 500, offset: 0 })) ?? []).map(
+      (m) => m.id as string,
+    );
+
+  // Same answer, page order included: whole words, operators, negations, scope, stop words, short words.
+  for (const q of [
+    'budget',
+    'Quarterly budget',
+    'the',
+    'and',
+    'xylophone',
+    'in:archive xylophone',
+    'in:all xylophone',
+    'subject:quarterly',
+    'subject:budget -nothing',
+    'from:sender',
+    'is:unread budget',
+    '-budget subject:quarterly',
+    'Sender 3',
+    'a b c d e f g h i j budget',
+    'zzzz',
+  ]) {
+    it(`answers "${q}" as before`, async () => {
+      expect(await now(q)).toEqual(await earlier(q));
+    });
+  }
+
+  it('finds more where the old one needed a whole word, never less (substring, stems)', async () => {
+    // "budg" is no English word: the old full text found nothing in bodies, the substring finds both.
+    for (const q of ['budg', 'roadm', 'holiday', 'budgets']) {
+      const before = await earlier(q);
+      const after = await now(q);
+      expect(after, q).toEqual(expect.arrayContaining(before));
+    }
+    expect((await now('budg')).length).toBeGreaterThan((await earlier('budg')).length);
+  });
+
+  it('excludes at least what the old one excluded for a negated word', async () => {
+    for (const q of ['-budget', '-the', '-plain']) {
+      const before = new Set(await earlier(q));
+      for (const id of await now(q)) expect(before.has(id), q).toBe(true);
+    }
+  });
+});

@@ -9,7 +9,7 @@ same path as a fresh install at startup: `ensureBaseSchema` (`src/baseline.ts`) 
 dump (`packages/core/test/schema.sql`) in one transaction, then `applyMigrations` (our additive migrations,
 including `sessions`), and returns `{ db, pool, close }`.
 
-- Without `PLIMAIL_TEST_DATABASE_URL`, it is an in-process PGlite (with `pg_trgm`). This is what `pnpm test` and CI use.
+- Without `PLIMAIL_TEST_DATABASE_URL`, it is an in-process PGlite (with `pg_trgm` and `unaccent`). This is what `pnpm test` and CI use.
 - With it, it creates a throwaway database (`plimail_test_<random>`) on that server and drops it in `close()`.
   Each call gets its own empty database, so tests do not see each other's rows and never touch existing databases.
 

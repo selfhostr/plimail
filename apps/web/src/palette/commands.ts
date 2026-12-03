@@ -6,6 +6,7 @@ import { p as pg } from '../pages/strings.ts';
 import { folderLabel, sidebarFolders } from '../shell/folders.ts';
 import { folderHref } from '../shell/MailNav.tsx';
 import { t } from '../strings.ts';
+import { ts } from '../syncstatus/strings.ts';
 import type { CommandId } from './bus.ts';
 
 export type Group = 'actions' | 'go' | 'settings';
@@ -18,6 +19,8 @@ export type Command = {
   keywords?: string;
   /** A second line: the account of a folder. */
   hint?: string;
+  /** Shown as coming, not offered: no screen does it yet. */
+  soon?: boolean;
 } & ({ to: string } | { run: CommandId; to: string });
 
 /** Lowercase, accents and case folded away: "ecrire" finds "Écrire". */
@@ -58,8 +61,18 @@ export function buildCommands(
       keywords: 'nouveau mail message rédiger',
       run: 'compose',
       to: '/mail',
+      // Nothing listens to `compose` until the compose screen lands (#224), which drops this.
+      soon: true,
     },
     { id: 'newTask', group: 'actions', label: p.newTask, keywords: 'todo tâche ajouter', to: '/tasks' },
+    {
+      id: 'newList',
+      group: 'actions',
+      label: p.newList,
+      keywords: 'tâches liste todo ajouter',
+      run: 'newList',
+      to: '/tasks',
+    },
     {
       id: 'newEvent',
       group: 'actions',
@@ -122,5 +135,13 @@ export function buildCommands(
       to: `/settings/${s}`,
     });
   }
+  list.push({
+    id: 'settings:status',
+    group: 'settings',
+    label: ts.nav,
+    hint: t.settings,
+    keywords: ts.paletteKeywords,
+    to: '/status',
+  });
   return list;
 }

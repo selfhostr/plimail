@@ -4,21 +4,28 @@ import { randomUUID } from 'node:crypto';
 import {
   applyEdit,
   buildEvent,
+  type EventReminder,
   eventLoopYielder,
+  eventReminders,
   eventTimes,
   expandResourceAsync,
   inviteContent,
   inviteInfo,
   kyselySyncStore,
+  MAX_REMINDER_MINUTES,
   occurrenceOnly,
+  REMINDER_REACH_MS,
+  remindersBetween,
   removeOccurrence,
   roleOf,
   searchEvents,
+  setEventReminders,
 } from '@plimail/calendar';
 import { calendarRoutes } from '@plimail/contract';
 import { decrypt, encrypt } from '@plimail/core';
 import { isSmtpDisabledError } from '@plimail/smtp';
 import type { Context } from 'hono';
+import { sql } from 'kysely';
 import { davRoute } from '../addressBooks/davSlots.ts';
 import { InvitationService } from '../calendar/invitations.ts';
 import { calendarRuntime } from '../calendar/runtime.ts';
@@ -54,6 +61,12 @@ import type { AppEnv } from '../env.ts';
 import { unreachableAnswer } from '../remoteDavErrors.ts';
 import type { Api, RouteModule } from '../route.ts';
 import { calendarWritesOff, sendingOff } from './helpers.ts';
+
+/** The widest window of `calendar.dueReminders` (the web asks for about three days). */
+const MAX_REMINDER_WINDOW_MS = 31 * 86_400_000;
+
+/** Where `calendar.setReminderDefaults` keeps them: `users.preferences`, `{ [calendarId]: Reminder[] }`. */
+const DEFAULTS_KEY = 'calendarReminderDefaults';
 
 const R = Object.fromEntries(calendarRoutes.map((r) => [r.id, r])) as {
   [K in (typeof calendarRoutes)[number] as K['id']]: K;
@@ -93,6 +106,16 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
   const limit = searchLimiter();
   // The routes that ask the CalDAV server run at most DAV_PER_USER at once per user (the others wait).
   const dav = davRoute(api);
+
+  // The zone the user chose for the calendar (PATCH /api/auth/preferences `calendarTimezone`), if any.
+  async function preferredZone(userId: string): Promise<string | null> {
+    const row = await db
+      .selectFrom('users')
+      .select(sql<unknown>`preferences->'calendarTimezone'`.as('tz'))
+      .where('id', '=', userId)
+      .executeTakeFirst();
+    return typeof row?.tz === 'string' && row.tz.length < 100 ? row.tz : null;
+  }
 
   // Plaintext HTTP only for a genuinely private address the admin allowed; the client enforces it again on
   // every connection, redirects included.
@@ -543,6 +566,176 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       return c.json({ events }, 200);
     },
     { onInvalid: messages({}, 'Invalid date range') },
+  );
+
+  // A reminder is due before (or after) its occurrence: the rows read reach that far around the window.
+  api.route(
+    R['calendar.dueReminders'],
+    async (c, { query }) => {
+      const userId = c.get('userId');
+      const fromMs = Date.parse(query.from);
+      const toMs = Date.parse(query.to);
+      if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs <= fromMs)
+        return bad(c, 'Invalid date range');
+      if (toMs - fromMs > MAX_REMINDER_WINDOW_MS) return bad(c, 'Date range too large');
+      const floatingTz =
+        query.tz === undefined ? await preferredZone(userId) : query.tz.length < 100 ? query.tz : null;
+      const rows = await db
+        .selectFrom('calendar_events as e')
+        .innerJoin('calendars as c', 'c.id', 'e.calendar_id')
+        .select(['e.id', 'e.calendar_id', 'e.ical'])
+        .where('e.user_id', '=', userId)
+        .where('c.visible', '=', true)
+        .where('c.ignored', '=', false)
+        .where('e.ical', 'ilike', '%BEGIN:VALARM%')
+        .where('e.range_start', '<', new Date(toMs + REMINDER_REACH_MS))
+        .where((eb) =>
+          eb.or([
+            eb('e.range_end', 'is', null),
+            eb('e.range_end', '>', new Date(fromMs - REMINDER_REACH_MS)),
+          ]),
+        )
+        .execute();
+      const reminders = [];
+      const pause = eventLoopYielder();
+      for (const row of rows) {
+        await pause();
+        try {
+          for (const due of await remindersBetween(row.ical, fromMs, toMs, { floatingTz }, pause)) {
+            reminders.push({
+              key: `${row.id}|${due.recurrenceId ?? ''}|${Math.floor(Date.parse(due.at) / 60_000)}`,
+              eventId: row.id,
+              calendarId: row.calendar_id,
+              ...due,
+            });
+          }
+        } catch (err) {
+          deps.log.warn({ err, eventId: row.id }, 'calendar: could not read the reminders of an event');
+        }
+      }
+      reminders.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+      return c.json({ reminders }, 200);
+    },
+    { onInvalid: messages({}, 'Invalid date range') },
+  );
+
+  // ── Reminders of one event, and the defaults of each calendar ──
+
+  api.route(
+    R['calendar.getEventReminders'],
+    async (c, { params, query }) => {
+      const event = await writes.event(c.get('userId'), params.eventId);
+      if (!event) return c.json({ error: 'Event not found' }, 404);
+      const recurrenceId = query.recurrenceId || null;
+      if (recurrenceId !== null && !RID_RE.test(recurrenceId))
+        return c.json({ error: 'Event not found' }, 404);
+      try {
+        return c.json({ reminders: eventReminders(event.ical, recurrenceId) }, 200);
+      } catch (err) {
+        deps.log.warn({ err, eventId: event.id }, 'calendar: could not read the reminders of an event');
+        return c.json({ error: 'Event not found' }, 404);
+      }
+    },
+    { onInvalid: idFirst('eventId') },
+  );
+
+  dav(
+    R['calendar.setEventReminders'],
+    async (c, { params, body }) => {
+      if (!UUID_RE.test(params.eventId)) return notFound(c);
+      const off = calendarWritesOff(c);
+      if (off) return off;
+      const userId = c.get('userId');
+      const event = await writes.event(userId, params.eventId);
+      if (!event) return c.json({ error: 'Event not found' }, 404);
+      if (event.read_only) return fail(c, readOnly());
+      const scope = body.scope === 'this' ? 'this' : 'all';
+      const recurrenceId = body.recurrenceId ?? null;
+      if (recurrenceId !== null && !RID_RE.test(recurrenceId)) return bad(c, 'Invalid occurrence');
+      if (scope === 'this' && !recurrenceId) return bad(c, 'Editing one occurrence needs its id');
+      const reminders: EventReminder[] = [];
+      for (const r of body.reminders) {
+        if (r.kind === 'relative') reminders.push(r);
+        else {
+          const ms = Date.parse(r.at);
+          if (!Number.isFinite(ms)) return bad(c, 'Invalid reminder');
+          reminders.push({ kind: 'absolute', at: new Date(ms).toISOString() });
+        }
+      }
+      try {
+        const ical = setEventReminders(event.ical, reminders, { scope, recurrenceId });
+        const creds = await writes.credentialsFor(event);
+        const etag = await writes.versionOf(event, creds);
+        await writes.putKeepingMarkers(event.href, ical, creds, etag);
+        await writes.storeFromServer(event.calendar_id, event.user_id, event.href, ical, creds);
+        return c.json({ ok: true as const }, 200);
+      } catch (err) {
+        return fail(c, await writeFailure(deps, err, event.account_id));
+      }
+    },
+    { onInvalid: idFirst('eventId', messages({ recurrenceId: 'Invalid occurrence' }, 'Invalid reminder')) },
+  );
+
+  api.route(R['calendar.listReminderDefaults'], async (c) => {
+    const userId = c.get('userId');
+    const [row, calendars] = await Promise.all([
+      db
+        .selectFrom('users')
+        .select(sql<unknown>`preferences->${DEFAULTS_KEY}`.as('defaults'))
+        .where('id', '=', userId)
+        .executeTakeFirst(),
+      db.selectFrom('calendars').select('id').where('user_id', '=', userId).execute(),
+    ]);
+    const stored =
+      row?.defaults && typeof row.defaults === 'object' && !Array.isArray(row.defaults)
+        ? (row.defaults as Record<string, unknown>)
+        : {};
+    // A calendar removed since, or an entry the server did not write itself, is left out.
+    const defaults = [];
+    for (const { id } of calendars) {
+      const list = stored[id];
+      if (!Array.isArray(list)) continue;
+      const reminders = list.flatMap((r) => {
+        const minutes = (r as { kind?: unknown; minutes?: unknown } | null)?.minutes;
+        return (r as { kind?: unknown } | null)?.kind === 'relative' &&
+          Number.isInteger(minutes) &&
+          (minutes as number) >= 0 &&
+          (minutes as number) <= MAX_REMINDER_MINUTES
+          ? [{ kind: 'relative' as const, minutes: minutes as number }]
+          : [];
+      });
+      if (reminders.length) defaults.push({ calendarId: id, reminders });
+    }
+    return c.json({ defaults }, 200);
+  });
+
+  api.route(
+    R['calendar.setReminderDefaults'],
+    async (c, { params, body }) => {
+      const userId = c.get('userId');
+      if (!UUID_RE.test(params.id)) return notFound(c);
+      if (body.reminders.some((r) => r.kind !== 'relative')) {
+        return bad(c, 'Default reminders must be relative');
+      }
+      const calendar = await loadCalendar(db, userId, params.id);
+      if (!calendar) return c.json({ error: 'Calendar not found' }, 404);
+      const minutes = [...new Set(body.reminders.flatMap((r) => (r.kind === 'relative' ? [r.minutes] : [])))];
+      const current = sql`COALESCE(preferences->${DEFAULTS_KEY}, '{}'::jsonb)`;
+      const next = minutes.length
+        ? sql`${current} || jsonb_build_object(${calendar.id}::text, ${JSON.stringify(
+            minutes.map((m) => ({ kind: 'relative', minutes: m })),
+          )}::jsonb)`
+        : sql`${current} - ${calendar.id}::text`;
+      await db
+        .updateTable('users')
+        .set({
+          preferences: sql`jsonb_set(COALESCE(preferences, '{}'::jsonb), ${`{${DEFAULTS_KEY}}`}::text[], ${next})`,
+        })
+        .where('id', '=', userId)
+        .execute();
+      return c.json({ ok: true as const }, 200);
+    },
+    { onInvalid: idFirst('id', messages({}, 'Invalid reminder')) },
   );
 
   api.route(

@@ -24,7 +24,10 @@ const ev = (over: Partial<Extract<EngineEvent, { type: 'new_messages' }>> = {}):
   ...over,
 });
 
-function setup(env: NodeJS.ProcessEnv = {}, opts: { muted?: boolean; max?: number; fail?: number } = {}) {
+function setup(
+  env: NodeJS.ProcessEnv = {},
+  opts: { folders?: string[]; muted?: boolean; max?: number; fail?: number } = {},
+) {
   const sent: string[] = [];
   const removed: number[][] = [];
   const warns: string[] = [];
@@ -35,7 +38,12 @@ function setup(env: NodeJS.ProcessEnv = {}, opts: { muted?: boolean; max?: numbe
       { id: 2, endpoint: 'https://push.test/2', p256dh: 'k', auth: 'a' },
     ],
     removeIds: async (ids: number[]) => void removed.push(ids),
-    accountState: async () => ({ userId: 'u1', muted: opts.muted ?? false, enabled: true }),
+    accountState: async () => ({
+      userId: 'u1',
+      muted: opts.muted ?? false,
+      enabled: true,
+      folders: opts.folders ?? ['INBOX'],
+    }),
     unreadCount: async () => 3,
   };
   const log = { warn: (_o: unknown, msg?: string) => void warns.push(msg ?? ''), error: () => {} };
@@ -71,6 +79,40 @@ describe('startBusPush', () => {
     s.bus.publish('u1', ev());
     await s.settle();
     expect(s.sent).toEqual(['https://push.test/1', 'https://push.test/2']);
+  });
+
+  it('pushes a folder the account notifies about, from its new mail, and no other', async () => {
+    const s = setup({}, { folders: ['INBOX', 'Work'], max: 5 });
+    s.bus.publish('u1', ev({ folder: 'Work', alertMessages: [], alertCount: 0 }));
+    s.bus.publish('u1', ev({ folder: 'Archive', alertMessages: [], alertCount: 0 }));
+    await s.settle();
+    expect(s.sent).toEqual(['https://push.test/1', 'https://push.test/2']);
+  });
+
+  it('a folder the account does not notify about never uses the rate budget', async () => {
+    const s = setup({}, { max: 1 });
+    for (let i = 0; i < 5; i++) s.bus.publish('u1', ev({ folder: 'Sent', alertMessages: [], alertCount: 0 }));
+    s.bus.publish('u1', ev());
+    await s.settle();
+    expect(s.sent).toHaveLength(2);
+  });
+
+  it('INBOX mail the account does not notify about never uses the rate budget either', async () => {
+    const s = setup({}, { folders: ['Clients'], max: 1 });
+    for (let i = 0; i < 5; i++) s.bus.publish('u1', ev());
+    s.bus.publish('u1', ev({ folder: 'Clients' }));
+    await s.settle();
+    expect(s.sent).toHaveLength(2);
+    expect(s.warns).toEqual([]);
+  });
+
+  it('keeps PUSH_DISABLED and the mute for a notified folder', async () => {
+    const off = setup({ PUSH_DISABLED: '1' }, { folders: ['Work'] });
+    off.bus.publish('u1', ev({ folder: 'Work' }));
+    const muted = setup({}, { folders: ['Work'], muted: true });
+    muted.bus.publish('u1', ev({ folder: 'Work' }));
+    await off.settle();
+    expect([...off.sent, ...muted.sent]).toEqual([]);
   });
 
   it('ignores other folders, other events and empty alerts', async () => {

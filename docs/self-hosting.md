@@ -30,6 +30,42 @@ the variables the code reads. The compose snippet below is the same thing writte
 are also read by Compose itself in `docker-compose.example.yml`: `PLIMAIL_TAG` (image tag, default `latest`)
 and `PORT` (published on `127.0.0.1`, default `3000`).
 
+## PostgreSQL rights and disk
+
+**Rights.** The database user should own the database and the `messages` table; it does not need to be a
+superuser. At start, Plimail runs `CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public` and the same
+for `pg_trgm` (mail search). Both are trusted extensions, so the owner of the database may create them. When
+the user may not (a managed PostgreSQL, a user that does not own the database), Plimail still starts: search
+works, slower, and without `unaccent` it does not ignore accents. The log then says `search extensions or
+indexes missing` with the SQL to run. Have an administrator run it once, in the Plimail database, then restart
+Plimail:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+```
+
+Only the extensions are for the administrator to create: leave the `public.plimail_*` functions to
+Plimail. Created by another role, they belong to it, and the start fails with `must be owner of function`
+when Plimail replaces them (drop them, or give them to the Plimail user with `ALTER FUNCTION ... OWNER TO`).
+
+Extensions already installed in another schema (`extensions`, on some providers) are fine: Plimail uses
+them where they are.
+
+**Disk.** The search index takes about 1.5 times the text it covers: about 3 KB per message with a 2 KB
+body, so about 300 MB per 100 000 messages, and up to about 1.5 GB per 100 000 with 10 KB bodies (only the
+first 50 000 characters of a body are indexed), plus two small ones on the subject and the sender (about
+20 MB per 100 000 messages). Check the free space before the update that brings
+search. The index is built in the background after the first start (about a minute per 100 000
+messages); search works meanwhile, only slower. If Plimail stops during that build, PostgreSQL cancels it
+within 2 seconds (`client_connection_check_interval`, PostgreSQL 14+ on Linux) and the next start builds it
+again, so a restart never waits for it.
+
+**Major upgrade of PostgreSQL.** The search index depends on the `unaccent` rules, which can change from
+one major version to the next. Plimail notices at the next start and rebuilds it in the background, with
+search slower until it is done. After changing the PostgreSQL image without a major upgrade (another
+base distribution, say), rebuild it by hand: `REINDEX INDEX CONCURRENTLY idx_messages_search_trgm;`.
+
 ## Minimal compose
 
 The image is built by `.github/workflows/image.yml` and published as `ghcr.io/selfhostr/plimail`
@@ -100,34 +136,46 @@ Required: `SESSION_SECRET`, `ENCRYPTION_KEY`, a database (`DATABASE_URL`, or `DB
 variables), and `APP_URL` (when `NODE_ENV=production`, which the image sets). An invalid value stops the
 process at start with a message on stderr; values are never printed.
 
-| Variable                                           | Effect                                                                                                                            | Default                                                             |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `SESSION_SECRET`                                   | Signs session cookies. At least 32 characters.                                                                                    | required                                                            |
-| `ENCRYPTION_KEY`                                   | AES-256-GCM key for stored passwords, tokens and SMTP settings. Exactly 64 hex characters.                                        | required                                                            |
-| `DATABASE_URL`                                     | Full PostgreSQL URL. Wins over the `DB_*` variables.                                                                              | none                                                                |
-| `DB_HOST`, `DB_PORT`                               | PostgreSQL address.                                                                                                               | `postgres`, `5432`                                                  |
-| `DB_USER`, `DB_NAME`                               | PostgreSQL user and database.                                                                                                     | `mailflow`, `mailflow`                                              |
-| `DB_PASSWORD`                                      | PostgreSQL password; required without `DATABASE_URL`.                                                                             | required                                                            |
-| `APP_URL`                                          | Public URL, no trailing slash. The WebSocket only accepts browsers from this origin.                                              | required in production                                              |
-| `PORT`                                             | HTTP listen port.                                                                                                                 | `3000`                                                              |
-| `TRUST_PROXY_HOPS`                                 | Number of reverse proxies in front of the API. See below.                                                                         | `1`                                                                 |
-| `FRONTEND_URL`                                     | CORS origin when the frontend is served elsewhere (development).                                                                  | `APP_URL`, else `http://localhost:5173`                             |
-| `NODE_ENV`                                         | Only `production` matters: it makes `APP_URL` mandatory. The image sets it.                                                       | `production` in the image                                           |
-| `PLIMAIL_STATIC_DIR`                               | Directory with the built frontend; empty means the default.                                                                       | `public`                                                            |
-| `LOG_LEVEL`                                        | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`, lowercase; anything else stops the start.                         | `info`                                                              |
-| `ALLOW_PRIVATE_IMAP_HOSTS`                         | `1` or `true` lets accounts use mail servers on private addresses and non-standard ports.                                         | off                                                                 |
-| `IMAP_MAX_PERSISTENT_PER_HOST`                     | Accounts per server that keep a permanent (IDLE) connection; the others poll.                                                     | unlimited                                                           |
-| `SMTP_EHLO_NAME`                                   | Name announced in the SMTP `EHLO`.                                                                                                | host of `APP_URL` if it is a dotted name, else the mailer's default |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`            | Web Push key pair; push is off unless both are set.                                                                               | none                                                                |
-| `VAPID_SUBJECT`                                    | Contact claim in the push token.                                                                                                  | `APP_URL`, else `mailto:admin@mailflow.local`                       |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`         | OAuth client used to refresh tokens of linked Gmail accounts.                                                                     | none                                                                |
-| `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT_ID` | Same for Microsoft accounts.                                                                                                      | none, none, `common`                                                |
-| `INVITE_CATCHUP`                                   | `0` or `false` turns off the one-time catch-up of calendar invitations in recent mail after start.                                | on                                                                  |
-| `PUSH_RELAY_URL`, `PUSH_RELAY_TOKEN`               | Push relay of the native apps (both or neither; https URL, token of 32 characters or more; read only when the VAPID pair is set). | none                                                                |
-| `HEALTH_TOKEN`                                     | Bearer token (32 characters or more) that unlocks per-account detail on `/api/health`.                                            | off                                                                 |
-| `UPDATE_CHECK_DISABLED`                            | `1`, `true`, `yes` or `on` turns off the release check (no outbound request).                                                     | off                                                                 |
-| `UPDATE_CHECK_REPO`                                | `owner/name` queried for the latest release.                                                                                      | the project's repository                                            |
-| `APP_VERSION`, `BUILD_SHA`                         | Shown in the admin "about" data.                                                                                                  | `0.1.0`, none                                                       |
+| Variable                                                                                  | Effect                                                                                                                                               | Default                                                             |
+| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `SESSION_SECRET`                                                                          | Signs session cookies. At least 32 characters.                                                                                                       | required                                                            |
+| `ENCRYPTION_KEY`                                                                          | AES-256-GCM key for stored passwords, tokens and SMTP settings. Exactly 64 hex characters.                                                           | required                                                            |
+| `DATABASE_URL`                                                                            | Full PostgreSQL URL. Wins over the `DB_*` variables.                                                                                                 | none                                                                |
+| `DB_HOST`, `DB_PORT`                                                                      | PostgreSQL address.                                                                                                                                  | `postgres`, `5432`                                                  |
+| `DB_USER`, `DB_NAME`                                                                      | PostgreSQL user and database.                                                                                                                        | `mailflow`, `mailflow`                                              |
+| `DB_PASSWORD`                                                                             | PostgreSQL password; required without `DATABASE_URL`.                                                                                                | required                                                            |
+| `PG_POOL_MAX`                                                                             | Connections of the PostgreSQL pool (1 to 1000).                                                                                                      | `10`                                                                |
+| `PG_STATEMENT_TIMEOUT_MS`                                                                 | Longest a query may run, in ms; `0` for no limit. Migrations are exempt.                                                                             | `30000`                                                             |
+| `APP_URL`                                                                                 | Public URL, no trailing slash. The WebSocket only accepts browsers from this origin.                                                                 | required in production                                              |
+| `PORT`                                                                                    | HTTP listen port.                                                                                                                                    | `3000`                                                              |
+| `TRUST_PROXY_HOPS`                                                                        | Number of reverse proxies in front of the API. See below.                                                                                            | `1`                                                                 |
+| `FRONTEND_URL`                                                                            | CORS origin when the frontend is served elsewhere (development).                                                                                     | `APP_URL`, else `http://localhost:5173`                             |
+| `NODE_ENV`                                                                                | Only `production` matters: it makes `APP_URL` mandatory. The image sets it.                                                                          | `production` in the image                                           |
+| `PLIMAIL_STATIC_DIR`                                                                      | Directory with the built frontend; empty means the default.                                                                                          | `public`                                                            |
+| `LOG_LEVEL`                                                                               | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`, lowercase; anything else stops the start.                                            | `info`                                                              |
+| `ALLOW_PRIVATE_IMAP_HOSTS`                                                                | `1` or `true` lets accounts use mail servers on private addresses and non-standard ports.                                                            | off                                                                 |
+| `IMAP_MAX_PERSISTENT_PER_HOST`                                                            | Accounts per server that keep a permanent (IDLE) connection; the others poll.                                                                        | unlimited                                                           |
+| `IMAP_IDLE_PROBE_SECONDS`                                                                 | How often an idling account checks that IDLE really reports new mail (see Troubleshooting). `0` = off.                                               | `30`                                                                |
+| `SMTP_EHLO_NAME`                                                                          | Name announced in the SMTP `EHLO`.                                                                                                                   | host of `APP_URL` if it is a dotted name, else the mailer's default |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`                                                   | Web Push key pair; push is off unless both are set.                                                                                                  | none                                                                |
+| `VAPID_SUBJECT`                                                                           | Contact claim in the push token.                                                                                                                     | `APP_URL`, else `mailto:admin@mailflow.local`                       |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                                                | OAuth client used to refresh tokens of linked Gmail accounts.                                                                                        | none                                                                |
+| `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT_ID`                                        | Same for Microsoft accounts.                                                                                                                         | none, none, `common`                                                |
+| `INVITE_CATCHUP`                                                                          | `0` or `false` turns off the one-time catch-up of calendar invitations in recent mail after start.                                                   | on                                                                  |
+| `PUSH_RELAY_URL`, `PUSH_RELAY_TOKEN`                                                      | Push relay of the native apps (both or neither; https URL, token of 32 characters or more; read only when the VAPID pair is set).                    | none                                                                |
+| `HEALTH_TOKEN`                                                                            | Bearer token (32 characters or more) that unlocks per-account detail on `/api/health`.                                                               | off                                                                 |
+| `UPDATE_CHECK_DISABLED`                                                                   | `1`, `true`, `yes` or `on` turns off the release check (no outbound request).                                                                        | off                                                                 |
+| `UPDATE_CHECK_REPO`                                                                       | `owner/name` queried for the latest release.                                                                                                         | the project's repository                                            |
+| `APP_VERSION`, `BUILD_SHA`                                                                | Shown in the admin "about" data.                                                                                                                     | `0.1.0`, none                                                       |
+| `AI_PROVIDERS`                                                                            | AI assistant providers offered to users, in order: `ollama`, `openai-compatible`, `mistral`, `anthropic`. See [`CONFIG.md`](CONFIG.md#ai-assistant). | none: assistant off                                                 |
+| `AI_OLLAMA_URL`, `AI_OPENAI_COMPATIBLE_URL`                                               | Your own Ollama or OpenAI-compatible server; without it each user gives an `https` address.                                                          | none                                                                |
+| `AI_OPENAI_COMPATIBLE_LOCAL`                                                              | `1` or `true` shows that OpenAI-compatible server as local.                                                                                          | off                                                                 |
+| `AI_OLLAMA_MODEL`, `AI_OPENAI_COMPATIBLE_MODEL`, `AI_MISTRAL_MODEL`, `AI_ANTHROPIC_MODEL` | Model used when a user leaves the model empty.                                                                                                       | see `CONFIG.md`                                                     |
+| `AI_TIMEOUT_SECONDS`                                                                      | Longest provider call, 5 to 600 seconds.                                                                                                             | `120`                                                               |
+| `AI_RUNS_PER_HOUR`                                                                        | Assistant requests per user per hour, 1 to 100000.                                                                                                   | `60`                                                                |
+
+Behind PgBouncer, set `PG_STATEMENT_TIMEOUT_MS=0` (or add `statement_timeout` to its
+`ignore_startup_parameters`): the timeout is sent as a startup parameter, which PgBouncer refuses otherwise.
 
 Safeguard switches for trial runs on a copy of real data (`SMTP_DISABLED`, `IMAP_READ_ONLY`,
 `CALDAV_READ_ONLY`, `CARDDAV_READ_ONLY`, `SIEVE_READ_ONLY`, `OAUTH_REFRESH_DISABLED`, `PUSH_DISABLED`) are not
@@ -207,3 +255,39 @@ send that was still being held.
 
 A crash (an uncaught exception or an unhandled promise rejection) is logged at `fatal` and runs the same
 stop, then the process exits with code 1, so the restart policy brings it back.
+
+## Troubleshooting
+
+### New mail shows up late although the account is "idle"
+
+plimail keeps one IMAP IDLE connection per account, so new mail should appear within a second or two. If it
+appears only after up to 30 seconds (or at the next sync interval) while the account health still says
+`idle`, the mail server is not pushing it. plimail checks for this: every `IMAP_IDLE_PROBE_SECONDS` (30 by
+default) it compares `STATUS INBOX` on a pooled connection that is already open and idle with what IDLE
+announced. The check never opens a connection and never keeps one open by itself: when the account has no
+idle pooled connection (nothing used it for about 4 minutes), that check is skipped. A miss logs a warning
+with `"signal":"idle_deaf"` ("IDLE missed new mail"), counts in the account's engine health (`idleProbe.misses`)
+and fetches the mail at once.
+
+With Dovecot the usual cause is the inotify limit. Dovecot watches each mailbox with an inotify instance per
+IMAP process; when the user it runs as (often uid 1000, shared with every other process of that uid on the
+host, containers included) has used up `fs.inotify.max_user_instances` (128 on many distributions), it logs
+
+```
+Warning: Inotify instance limit for user 1000 (UID vmail) exceeded, disabling. Increase /proc/sys/fs/inotify/max_user_instances
+```
+
+and falls back to looking at the mailbox on its own every 30 seconds. Raise the limits on the host that runs
+Dovecot (they are per host, not per container):
+
+```bash
+sysctl fs.inotify.max_user_instances fs.inotify.max_user_watches   # current values
+sudo sysctl -w fs.inotify.max_user_instances=1024
+sudo sysctl -w fs.inotify.max_user_watches=524288
+# keep them across reboots
+printf 'fs.inotify.max_user_instances = 1024\nfs.inotify.max_user_watches = 524288\n' | sudo tee /etc/sysctl.d/60-inotify.conf
+```
+
+Then restart Dovecot (new IMAP processes pick up an instance). Each idling IMAP session needs one instance,
+so count at least one per connected plimail account plus your other mail clients. Other servers that never
+push new mail show the same warning; plimail still gets the mail through this check and the sync interval.

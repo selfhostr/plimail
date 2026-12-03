@@ -32,9 +32,13 @@ import {
 import { useReorderAccounts } from '../accounts/useOrder.ts';
 import { type Account, type Folder, useAccounts, useFolders, useUnreadCounts } from '../app/api.ts';
 import { openCompose } from '../screens/compose/store.ts';
+import { AccountRow, FolderNavItem, MailViewsNav } from '../screens/mail/FolderNav.tsx';
 import { SmartFolders } from '../search/SmartFolders.tsx';
 import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
+import type { AccountHealth } from '../syncstatus/health.ts';
+import { HealthTooltip, SyncDot } from '../syncstatus/SyncDot.tsx';
+import { useAccountHealths } from '../syncstatus/useHealth.ts';
 import { useCollapsedFolders } from './collapsed.ts';
 import { ancestorsOf, type FolderRole, folderCount, folderLabel, folderRole, folderTree } from './folders.ts';
 import s from './Shell.module.css';
@@ -58,6 +62,7 @@ export function folderHref(accountId: string, path: string): string {
 export function MailNav() {
   const accounts = useAccounts();
   const unread = useUnreadCounts();
+  const { health } = useAccountHealths();
   const pathname = useRouterState({ select: (st) => st.location.pathname });
   const params = useParams({ strict: false }) as { account?: string; folder?: string };
   // Open by default: the first account, and the one whose folder is shown. A choice made is kept.
@@ -102,6 +107,7 @@ export function MailNav() {
         >
           {t.allInboxes}
         </NavItem>
+        <MailViewsNav />
         <div className={s.spacer} />
         {accounts.isPending ? (
           <AccountsSkeleton />
@@ -115,6 +121,7 @@ export function MailNav() {
               key={a.id}
               account={a}
               unread={accountUnread(unread.data, a.id)}
+              health={health[a.id]}
               isOpen={isOpen(a, i)}
               onToggle={() => setAccountOpen(a.id, !isOpen(a, i))}
               activeFolder={params.account === a.id ? params.folder : undefined}
@@ -136,6 +143,7 @@ export function MailNav() {
 function AccountFolders(props: {
   account: Account;
   unread: AccountUnread;
+  health: AccountHealth | undefined;
   isOpen: boolean;
   onToggle: () => void;
   activeFolder: string | undefined;
@@ -144,8 +152,9 @@ function AccountFolders(props: {
   /** `slot`: `to` is a gap between rows (a drop), not the row's new index (a key). */
   onMove: (id: string, to: number, slot?: boolean) => void;
 }) {
-  const { account, unread, isOpen, onToggle, activeFolder, index, count, onMove } = props;
+  const { account, unread, health, isOpen, onToggle, activeFolder, index, count, onMove } = props;
   const panelId = useId();
+  const stateId = useId();
   const folders = useFolders(account.id, isOpen);
   const [drag, setDrag] = useState<'over-before' | 'over-after' | 'dragging' | null>(null);
   const badge = unreadText(unread);
@@ -163,6 +172,30 @@ function AccountFolders(props: {
     // The slot the row takes once lifted out: before this row, or after it.
     onMove(dragged, after ? index + 1 : index, true);
   };
+  const button = (
+    <AriaButton
+      className={s.account}
+      aria-expanded={isOpen}
+      aria-controls={isOpen ? panelId : undefined}
+      aria-describedby={health ? stateId : undefined}
+      aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+      aria-description={count > 1 ? m.reorder.hint : undefined}
+      onPress={onToggle}
+      onKeyDown={onKey}
+    >
+      <span aria-hidden="true" className={s.chevron}>
+        {isOpen ? '▾' : '▸'}
+      </span>
+      <AccountDot color={account.color} />
+      <span className={s.accountName}>{account.name}</span>
+      {health && <SyncDot level={health.level} />}
+      {badge ? (
+        <Badge className={s.accountCount} label={unreadSpoken(unread)}>
+          {badge}
+        </Badge>
+      ) : null}
+    </AriaButton>
+  );
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the drag is a mouse shortcut, Alt + arrows does the same from the keyboard
     <div
@@ -189,26 +222,18 @@ function AccountFolders(props: {
       onDragLeave={() => setDrag((d) => (d === 'dragging' ? d : null))}
       onDrop={onDrop}
     >
-      <AriaButton
-        className={s.account}
-        aria-expanded={isOpen}
-        aria-controls={isOpen ? panelId : undefined}
-        aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-        aria-description={count > 1 ? m.reorder.hint : undefined}
-        onPress={onToggle}
-        onKeyDown={onKey}
-      >
-        <span aria-hidden="true" className={s.chevron}>
-          {isOpen ? '▾' : '▸'}
-        </span>
-        <AccountDot color={account.color} />
-        <span className={s.accountName}>{account.name}</span>
-        {badge ? (
-          <Badge className={s.accountCount} label={unreadSpoken(unread)}>
-            {badge}
-          </Badge>
-        ) : null}
-      </AriaButton>
+      <AccountRow accountId={account.id} accountName={account.name}>
+        {health ? (
+          <>
+            <HealthTooltip health={health}>{button}</HealthTooltip>
+            <span id={stateId} className="sr-only">
+              {health.label}
+            </span>
+          </>
+        ) : (
+          button
+        )}
+      </AccountRow>
       {isOpen && (
         <div id={panelId} className={s.folders}>
           {folders.isPending ? (
@@ -258,16 +283,15 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
             <span className={s.noselectLabel}>{folderLabel(f)}</span>
           </AriaButton>
         ) : (
-          <NavItem
+          <FolderNavItem
+            folder={f}
             href={folderHref(accountId, f.path)}
             icon={roleIcon[folderRole(f)]}
             count={folderCount(f)}
             countLabel={t.unread}
             isActive={activeFolder === f.path}
             className={s.folderLink}
-          >
-            {folderLabel(f)}
-          </NavItem>
+          />
         )}
       </div>
     );

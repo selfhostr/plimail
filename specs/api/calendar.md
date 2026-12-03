@@ -828,9 +828,13 @@ owner's rows, read as they were last synced. A share with `permission: 'write'` 
 `400 { code: 'write_unavailable' }` rather than accepted and silently read-only. Events the owner marked
 `CLASS:PRIVATE` or `CLASS:CONFIDENTIAL` are left out of shared calendars and of the public feed.
 
-A share names an address (lower case). Its recipient is whoever has a mail account with that address; an
-address that a CalDAV server merely lists for someone grants nothing. `kind` is `user` when an account of the
-instance has the address, `email` otherwise. A share starts `pending`; the recipient accepts it
+A share names an address (lower case). It is bound when it is made to its recipient: the one other user of
+the instance with a mail account at that address (`calendar_share_recipients`, migration
+`0019_calendar_share_recipients`). The address of a mail account is typed by its user and proved by nothing,
+so a user who adds the address later, or holds it too, gets nothing: an address no user or several users hold
+binds the share to nobody (to reach that person, remove the share and add it again once they are the only one
+with the address). An address that a CalDAV server merely lists for someone grants nothing. `kind` is `user`
+when the share is bound to a user, `email` otherwise. A share starts `pending`; the recipient accepts it
 (`calendar.answerShare`) and it becomes `active`, which adds the calendar to `calendar.listCalendars`
 (`readOnly: true`, `accountId` = the share id, `accountName` = the owner) and its events to
 `calendar.listEvents`. Removing the share, or the calendar, takes it away at once.
@@ -871,12 +875,12 @@ revoked token.
 
 ## calendar.listSharedWithMe
 
-`GET /api/calendar/shared-with-me`: the shares addressed to the user's mail addresses, pending and active.
+`GET /api/calendar/shared-with-me`: the shares bound to the user, pending and active.
 
 ## calendar.answerShare
 
 `POST /api/calendar/shared-with-me/:id` `{ accept }`. Accepting activates the share; refusing deletes it. 404 for
-a share not addressed to the user.
+a share not bound to the user.
 
 ## calendar.leaveShare
 

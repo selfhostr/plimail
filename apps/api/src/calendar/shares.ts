@@ -1,6 +1,9 @@
 // Calendar sharing (specs/api/calendar.md#sharing): shares and public links live in Postgres, because CalDAV has
-// no sharing standard. A share names an address; its recipient is whoever owns that address as a mail account of
-// theirs (never an address a CalDAV server merely lists, which a remote server could claim).
+// no sharing standard. A share names an address and is bound, when it is made, to the one other user of the
+// instance with a mail account at that address (`calendar_share_recipients`). Only that user ever sees it. A mail
+// account's address is typed by its user and proved by nothing, so who holds an address later, or holds it too,
+// gets nothing; an address no user or several users hold binds nobody. An address a CalDAV server merely lists
+// never counts.
 import type { Database } from '@plimail/core';
 import { type ColumnType, type Generated, sql } from 'kysely';
 import { FALLBACK_COLOR } from './store.ts';
@@ -14,7 +17,12 @@ type SharesTable = {
   created_at: Generated<Date>;
 };
 type LinksTable = { calendar_id: string; token: string; created_at: Generated<Date> };
-type Tables = { calendar_shares: SharesTable; calendar_public_links: LinksTable };
+type RecipientsTable = { share_id: string; user_id: string };
+type Tables = {
+  calendar_shares: SharesTable;
+  calendar_public_links: LinksTable;
+  calendar_share_recipients: RecipientsTable;
+};
 
 export const sharing = (db: Database) => db.withTables<Tables>();
 
@@ -41,38 +49,43 @@ export async function ownedCalendar(db: Database, userId: string, calendarId: st
   );
 }
 
-/** Who owns each address, from the mail accounts of this instance (the one used to tell `user` from `email`). */
-async function accountHolders(db: Database, emails: string[]) {
-  if (!emails.length) return new Map<string, { userId: string; name: string | null }>();
+/**
+ * The user a new share to `email` is for: the one user other than the owner with a mail account at that address,
+ * or null when there is none or more than one (an address is not proved, so a second claimant voids it).
+ */
+export async function recipientFor(db: Database, ownerId: string, email: string): Promise<string | null> {
   const rows = await db
-    .selectFrom('email_accounts as e')
-    .innerJoin('users as u', 'u.id', 'e.user_id')
-    .select([sql<string>`lower(e.email_address)`.as('email'), 'u.id as user_id', 'u.display_name'])
-    .where(sql<boolean>`lower(e.email_address) = ANY(${emails}::text[])`)
+    .selectFrom('email_accounts')
+    .select('user_id')
+    .distinct()
+    .where(sql<boolean>`lower(email_address) = ${email}`)
+    .where('user_id', '<>', ownerId)
+    .limit(2)
     .execute();
-  const out = new Map<string, { userId: string; name: string | null }>();
-  for (const r of rows) if (!out.has(r.email)) out.set(r.email, { userId: r.user_id, name: r.display_name });
-  return out;
+  return rows.length === 1 ? (rows[0]?.user_id ?? null) : null;
 }
 
 type ShareRow = { id: string; email: string; permission: string; status: string };
 
 export async function viewShares(db: Database, rows: ShareRow[]): Promise<ShareView[]> {
-  const holders = await accountHolders(
-    db,
-    rows.map((r) => r.email),
-  );
-  return rows.map((r) => {
-    const holder = holders.get(r.email);
-    return {
-      id: r.id,
-      kind: holder ? 'user' : 'email',
-      email: r.email,
-      name: holder?.name ?? null,
-      permission: r.permission === 'write' ? 'write' : 'read',
-      status: r.status === 'active' ? 'active' : 'pending',
-    };
-  });
+  const ids = rows.map((r) => r.id);
+  const bound = ids.length
+    ? await sharing(db)
+        .selectFrom('calendar_share_recipients as r')
+        .innerJoin('users as u', 'u.id', 'r.user_id')
+        .select(['r.share_id', 'u.display_name'])
+        .where('r.share_id', 'in', ids)
+        .execute()
+    : [];
+  const names = new Map(bound.map((b) => [b.share_id, b.display_name]));
+  return rows.map((r) => ({
+    id: r.id,
+    kind: names.has(r.id) ? 'user' : 'email',
+    email: r.email,
+    name: names.get(r.id) ?? null,
+    permission: r.permission === 'write' ? 'write' : 'read',
+    status: r.status === 'active' ? 'active' : 'pending',
+  }));
 }
 
 export async function sharesOf(db: Database, calendarId: string): Promise<ShareView[]> {
@@ -83,6 +96,31 @@ export async function sharesOf(db: Database, calendarId: string): Promise<ShareV
     .orderBy('created_at')
     .execute();
   return viewShares(db, rows);
+}
+
+/** A new share, bound to its recipient (recipientFor) in the same transaction; undefined when it exists. */
+export async function insertShare(
+  db: Database,
+  ownerId: string,
+  share: { calendarId: string; email: string; permission: string },
+): Promise<ShareRow | undefined> {
+  return db.transaction().execute(async (trx) => {
+    const row = await sharing(trx)
+      .insertInto('calendar_shares')
+      .values({ calendar_id: share.calendarId, email: share.email, permission: share.permission })
+      .onConflict((oc) => oc.columns(['calendar_id', 'email']).doNothing())
+      .returning(['id', 'email', 'permission', 'status'])
+      .executeTakeFirst();
+    if (!row) return undefined;
+    const recipient = await recipientFor(trx, ownerId, share.email);
+    if (recipient) {
+      await sharing(trx)
+        .insertInto('calendar_share_recipients')
+        .values({ share_id: row.id, user_id: recipient })
+        .execute();
+    }
+    return row;
+  });
 }
 
 /** The addresses of the user's own mail accounts, lower case. */
@@ -108,12 +146,11 @@ export type SharedCalendarRow = {
 
 /** The shares addressed to the user (pending and active) on calendars that are still there. */
 export async function sharedWithUser(db: Database, userId: string): Promise<SharedCalendarRow[]> {
-  const addresses = await ownMailAddresses(db, userId);
-  if (!addresses.length) return [];
   const rows = await sharing(db)
     .selectFrom('calendar_shares as s')
     .innerJoin('calendars as c', 'c.id', 's.calendar_id')
     .innerJoin('users as o', 'o.id', 'c.user_id')
+    .innerJoin('calendar_share_recipients as r', 'r.share_id', 's.id')
     .select([
       's.id as share_id',
       'c.id as calendar_id',
@@ -126,7 +163,7 @@ export async function sharedWithUser(db: Database, userId: string): Promise<Shar
       's.permission',
       's.status',
     ])
-    .where(sql<boolean>`s.email = ANY(${addresses}::text[])`)
+    .where('r.user_id', '=', userId)
     .where('c.ignored', '=', false)
     .where('c.user_id', '<>', userId)
     .orderBy('s.created_at')
@@ -147,15 +184,14 @@ export const publicShared = (r: SharedCalendarRow) => ({
 
 /** One share addressed to the user, by the share's id: absent when it is someone else's. */
 export async function shareForUser(db: Database, userId: string, shareId: string) {
-  const addresses = await ownMailAddresses(db, userId);
-  if (!addresses.length) return null;
   return (
     (await sharing(db)
       .selectFrom('calendar_shares as s')
       .innerJoin('calendars as c', 'c.id', 's.calendar_id')
+      .innerJoin('calendar_share_recipients as r', 'r.share_id', 's.id')
       .select(['s.id', 's.status'])
       .where('s.id', '=', shareId)
-      .where(sql<boolean>`s.email = ANY(${addresses}::text[])`)
+      .where('r.user_id', '=', userId)
       .where('c.user_id', '<>', userId)
       .executeTakeFirst()) ?? null
   );

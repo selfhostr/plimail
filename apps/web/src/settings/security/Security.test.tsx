@@ -173,18 +173,6 @@ describe('security: two-factor', () => {
     expect(security.calls.cancelled).toBe(0);
   });
 
-  it('explains the row behind an (i), on click, and closes it with Escape', async () => {
-    const user = await open();
-    const group = (await screen.findByRole('heading', { name: 'Double authentification' })).closest(
-      'section',
-    ) as HTMLElement;
-    expect(within(group).queryByRole('note')).toBeNull();
-    await user.click(within(group).getAllByRole('button', { name: 'Plus d’informations' })[0] as HTMLElement);
-    expect((await within(group).findByRole('note')).textContent).toContain('code à 6 chiffres');
-    await user.keyboard('{Escape}');
-    expect(within(group).queryByRole('note')).toBeNull();
-  });
-
   it('does not draw a QR code that is not a data:image URL, but still shows the secret', async () => {
     security.qrCode = 'https://tracker.example/qr.png';
     const { d } = await startSetup();

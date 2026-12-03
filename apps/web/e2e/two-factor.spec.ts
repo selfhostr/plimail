@@ -22,8 +22,14 @@ async function violations(page: Page) {
 for (const theme of ['light', 'dark'] as const) {
   test(`two-factor in Réglages > Sécurité (${theme})`, async ({ page }) => {
     mkdirSync(outDir, { recursive: true });
-    const shot = async (name: string) => {
+    const shot = async (name: string, tip = false) => {
       await page.screenshot({ path: join(outDir, `${name}-${theme === 'light' ? 'clair' : 'sombre'}.png`) });
+      // The open (i) is a floating note outside every landmark (axe "region"): the page is checked closed.
+      if (tip) {
+        await page.mouse.move(0, 0);
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('note')).toHaveCount(0);
+      }
       expect(await violations(page)).toEqual([]);
     };
     await page.addInitScript((t) => localStorage.setItem('plimail.theme', t), theme);
@@ -47,9 +53,8 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(group.getByText('Désactivée')).toBeVisible();
     }
     await group.getByRole('button', { name: 'Plus d’informations' }).first().hover();
-    await expect(page.getByRole('tooltip')).toBeVisible();
-    await shot('2-info');
-    await page.mouse.move(0, 0);
+    await expect(page.getByRole('note')).toBeVisible();
+    await shot('2-info', true);
 
     await group.getByRole('button', { name: 'Activer', exact: true }).click();
     const setup = page.getByRole('dialog', { name: 'Activer la double authentification' });

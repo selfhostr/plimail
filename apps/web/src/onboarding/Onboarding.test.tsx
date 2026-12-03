@@ -152,10 +152,10 @@ describe('first run', () => {
     expect(screen.getByRole('button', { name: 'Continuer en arrière-plan' })).toBeTruthy();
   });
 
-  it('says every folder is synced when the server cannot limit them yet (404)', async () => {
+  it('says the choice could not be saved and lets the user go on without it', async () => {
     server.use(
       http.put('*/api/accounts/:id/synced-folders', () =>
-        HttpResponse.json({ error: 'Not found' }, { status: 404 }),
+        HttpResponse.json({ error: 'Unknown folder: X' }, { status: 400 }),
       ),
     );
     const user = userEvent.setup();
@@ -163,7 +163,9 @@ describe('first run', () => {
     await connect(user, 'secret');
     await screen.findByRole('list', { name: 'Dossiers à synchroniser' });
     await user.click(screen.getByRole('button', { name: 'Continuer' }));
-    expect(await screen.findByText(/tous sont synchronisés/)).toBeTruthy();
+    expect((await screen.findByRole('alert')).textContent).toContain('Impossible d’enregistrer ce choix');
+    await user.click(screen.getByRole('button', { name: 'Continuer sans choisir' }));
+    expect(await screen.findByRole('progressbar')).toBeTruthy();
   });
 
   it('shows an account error during the first sync with a way back, never silently', async () => {

@@ -1026,7 +1026,6 @@ export const t = {
     foldersError: 'Impossible de lister les dossiers.',
     foldersNone: 'Choisis au moins un dossier.',
     foldersSaveError: 'Impossible d’enregistrer ce choix.',
-    foldersUnsupported: 'Ce serveur ne sait pas encore limiter les dossiers : tous sont synchronisés.',
     skipChoice: 'Continuer sans choisir',
     syncTitle: 'Première synchronisation',
     syncWaiting: 'Connexion à la boîte, les premiers mails arrivent…',

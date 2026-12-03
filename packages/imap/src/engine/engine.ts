@@ -700,16 +700,7 @@ export class ImapMailEngine implements MailEngine {
   async fetchParts(ref: MessageRef, partIds: string[]): Promise<FetchedPart[]> {
     return this.onServerMessage(ref, async (client) => {
       const msg = found(await client.fetchOne(String(ref.uid), { bodyStructure: true }, { uid: true }));
-      const parts = new Map<string, MessageStructureObject>();
-      const walk = (node: MessageStructureObject | undefined) => {
-        if (!node) return;
-        if (node.part) parts.set(node.part, node);
-        for (const child of node.childNodes ?? []) walk(child);
-      };
-      walk(msg?.bodyStructure);
-      // a single-part message has no part number in its structure, but part 1 is its body
-      if (msg?.bodyStructure && !msg.bodyStructure.part && !msg.bodyStructure.childNodes)
-        parts.set('1', msg.bodyStructure);
+      const parts = structureParts(msg?.bodyStructure);
       const out: FetchedPart[] = [];
       for (const partId of partIds) {
         const node = parts.get(partId);
@@ -725,6 +716,50 @@ export class ImapMailEngine implements MailEngine {
           data: new Uint8Array(Buffer.concat(chunks)),
         });
       }
+      return out;
+    });
+  }
+
+  /**
+   * One window of a part's bytes (`BODY.PEEK[part]<start.length>`), for the attachment stream of the API:
+   * each window is its own short lease with the same checks as `fetchRaw`, so a slow HTTP client never holds
+   * an IMAP session. `binary` asks `BINARY.PEEK` (RFC 3516, part of IMAP4rev2) when the server has it: the
+   * server then removes the transfer encoding and `start` counts decoded bytes; `binary: true` in the answer
+   * says it did. `meta` adds the part's type, transfer encoding and encoded size from BODYSTRUCTURE in the
+   * same FETCH. Null when the message has no such part. Not part of `MailEngine` (an extra the API probes).
+   */
+  async readPartWindow(
+    ref: MessageRef,
+    partId: string,
+    window: { start: number; length: number; binary?: boolean; meta?: boolean },
+  ): Promise<PartWindow | null> {
+    return this.onServerMessage(ref, async (client) => {
+      const msg = found(
+        await client.fetchOne(
+          String(ref.uid),
+          {
+            uid: true,
+            bodyStructure: true,
+            bodyParts: [{ key: partId, start: window.start, maxLength: window.length }],
+          },
+          { uid: true, ...(window.binary ? { binary: true } : {}) },
+        ),
+      );
+      if (!msg) throw new NotFoundError(`no message at UID ${ref.uid} in ${ref.folder}`);
+      const node = structureParts(msg.bodyStructure).get(partId);
+      if (!node) return null;
+      const key = partId.toLowerCase();
+      const bytes = msg.bodyParts?.get(key) ?? msg.bodyParts?.get(partId);
+      const out: PartWindow = {
+        bytes: bytes ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : new Uint8Array(0),
+        binary: msg.binaryParts?.has(key) === true || msg.binaryParts?.has(partId) === true,
+      };
+      if (window.meta)
+        out.meta = {
+          type: node.type || 'application/octet-stream',
+          encoding: node.encoding ? node.encoding.toLowerCase() : null,
+          size: typeof node.size === 'number' ? node.size : null,
+        };
       return out;
     });
   }
@@ -1744,4 +1779,25 @@ export class ImapMailEngine implements MailEngine {
 
 function issuedKey(accountId: string, folder: string, uid: number): string {
   return `${accountId}\u0000${folder}\u0000${uid}`;
+}
+
+/** One window of a part (`readPartWindow`). */
+export type PartWindow = {
+  bytes: Uint8Array;
+  /** The server removed the transfer encoding (FETCH BINARY). */
+  binary: boolean;
+  meta?: { type: string; encoding: string | null; size: number | null };
+};
+
+/** Part number to node of a BODYSTRUCTURE; a single-part message has no number, but part 1 is its body. */
+function structureParts(root: MessageStructureObject | undefined): Map<string, MessageStructureObject> {
+  const parts = new Map<string, MessageStructureObject>();
+  const walk = (node: MessageStructureObject | undefined) => {
+    if (!node) return;
+    if (node.part) parts.set(node.part, node);
+    for (const child of node.childNodes ?? []) walk(child);
+  };
+  walk(root);
+  if (root && !root.part && !root.childNodes) parts.set('1', root);
+  return parts;
 }

@@ -37,6 +37,9 @@ export const at = {
   onSieve: 'Actif sur le serveur de messagerie',
   onPlimail: 'Actif, envoyé par Plimail',
   savedOff: 'Enregistré, désactivé.',
+  pending: (reason: string) =>
+    `Désactivé ici, mais le serveur de messagerie n'a pas pu être modifié (${reasonText(reason)}) : sa réponse automatique reste active jusqu'à ce que Plimail y parvienne. Nouvel essai toutes les 15 minutes.`,
+  retried: 'Plimail réessaie le serveur toutes les 15 minutes et lui confie la réponse dès que possible.',
   why: (reason: string) => `Le serveur ne répond pas lui-même : ${reasonText(reason)}`,
 
   needBody: 'Écris le message de la réponse.',

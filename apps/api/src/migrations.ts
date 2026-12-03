@@ -398,7 +398,9 @@ const APP_MIGRATIONS: Migration[] = [
         engine_reason  TEXT,
         enabled_at     TIMESTAMPTZ,
         scan_cursor    TIMESTAMPTZ,
-        updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        sieve_pending  BOOLEAN NOT NULL DEFAULT FALSE,
+        sieve_retry_at TIMESTAMPTZ
       )`,
       'CREATE INDEX IF NOT EXISTS mail_autoreply_settings_user_idx ON mail_autoreply_settings (user_id)',
       `CREATE TABLE IF NOT EXISTS mail_autoreply_log (

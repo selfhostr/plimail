@@ -4,7 +4,12 @@
 import { autoreplyRoutes } from '@plimail/contract';
 import type { Context } from 'hono';
 import type { AccountRow } from '../accounts/store.ts';
-import { AutoreplySieveError, applyAutoreply, validateSettings } from '../autoreply/service.ts';
+import {
+  AutoreplySieveError,
+  applyAutoreply,
+  findServerVacation,
+  validateSettings,
+} from '../autoreply/service.ts';
 import type { SieveReason } from '../autoreply/sieveVacation.ts';
 import { type AutoreplyRow, DEFAULT_SETTINGS, getSettings } from '../autoreply/store.ts';
 import type { AppEnv } from '../env.ts';
@@ -35,7 +40,13 @@ const STATUS: Record<SieveReason, 400 | 409 | 502 | 503> = {
 };
 
 function view(accountId: string, row: AutoreplyRow | null) {
-  const s = row ?? { ...DEFAULT_SETTINGS, engine: null, engineReason: null, updatedAt: null };
+  const s = row ?? {
+    ...DEFAULT_SETTINGS,
+    engine: null,
+    engineReason: null,
+    updatedAt: null,
+    sievePending: false,
+  };
   return {
     accountId,
     enabled: s.enabled,
@@ -51,6 +62,7 @@ function view(accountId: string, row: AutoreplyRow | null) {
     engine: s.engine,
     engineReason: s.engineReason,
     updatedAt: s.updatedAt ? s.updatedAt.toISOString() : null,
+    sievePending: s.sievePending,
   };
 }
 
@@ -66,7 +78,20 @@ export function registerAutoreplyRoutes(api: Api): void {
   api.route(get, async (c, { params }) => {
     const row = await account(c, params.accountId);
     if (!row) return c.json(NOT_FOUND, 404);
-    return c.json(view(row.id, await getSettings(deps.db, row.id)), 200);
+    const stored = await getSettings(deps.db, row.id);
+    if (stored) return c.json(view(row.id, stored), 200);
+    // No settings yet: a vacation already on the server (old backend, server filters) is shown and kept in
+    // step. One ManageSieve read, within the same per-user budget as the saves; past it, the defaults.
+    const userId = c.get('userId');
+    const limit = deps.mailAccounts.rateLimiter.consume(
+      `autoreply:${userId}`,
+      AUTOREPLY_SAVES_PER_MINUTE,
+      60_000,
+    );
+    const found = limit.limited
+      ? null
+      : await findServerVacation({ db: deps.db, sieve: appSieve(deps), log: deps.log }, row, userId);
+    return c.json(view(row.id, found), 200);
   });
 
   api.route(

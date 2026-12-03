@@ -83,6 +83,22 @@ describe('decide', () => {
     expect(verdict(raw)).toEqual({ reply: false, reason });
   });
 
+  it('replies to the envelope sender (Return-Path), not to the From', () => {
+    expect(verdict(head(['Return-Path: <envelope@mta.example>'], ['return-path']))).toEqual({
+      reply: true,
+      sender: 'envelope@mta.example',
+      recipient: 'ann@example.org',
+    });
+  });
+
+  it('skips a message with no Return-Path (copied in, never delivered), or ours as envelope sender', () => {
+    expect(verdict(head([], ['return-path']))).toEqual({ reply: false, reason: 'no_return_path' });
+    expect(verdict(head(['Return-Path: <ann@work.example>'], ['return-path']))).toEqual({
+      reply: false,
+      reason: 'own_address',
+    });
+  });
+
   it('replies when Auto-Submitted is "no" and Precedence is something else', () => {
     expect(verdict(head(['Auto-Submitted: no', 'Precedence: first-class'])).reply).toBe(true);
   });

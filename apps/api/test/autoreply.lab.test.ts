@@ -129,8 +129,10 @@ describe.skipIf(!url)('out-of-office reply (lab)', () => {
     );
   };
   /** Delivers over LMTP and waits until the engine synced the row. */
+  /** Delivers over LMTP with the From address as envelope sender (Dovecot writes it as Return-Path). */
   const arrive = async (raw: string, subject: string) => {
-    await deliver(box.user, raw);
+    const from = /^From:.*?<?([^<>\s]+@[^<>\s]+)>?\s*$/m.exec(raw)?.[1];
+    await deliver(box.user, raw, from ? { from } : {});
     await until(
       async () =>
         (

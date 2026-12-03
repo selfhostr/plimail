@@ -222,7 +222,8 @@ Source: `backend/src/routes/sieve.js` l. 118-189.
 ## sieve.saveVacation
 
 `PUT /api/sieve/:accountId/vacation`. Session. Body `{ "vacation": Reply, "activate"?: boolean = true,
-"replaceActive"?: boolean = false, "overwrite"?: boolean = false }`.
+"replaceActive"?: boolean = false, "overwrite"?: boolean = false }`. After a successful save, the out-of-office
+reply settings of the account follow it (specs/api/autoreply.md, "A vacation already on the server").
 
 Like `sieve.saveRules`, with the reply checked first (`400 { error, code: "invalid_vacation" }`, also for a
 `vacation` that is not an object). A falsy `start` or `end` of any type (`null`, `""`, `0`, `false`) is no date,

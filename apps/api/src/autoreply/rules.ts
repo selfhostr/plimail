@@ -12,6 +12,7 @@ export type SkipReason =
   | 'mailing_list'
   | 'suppressed'
   | 'null_return_path'
+  | 'no_return_path'
   | 'not_direct_recipient'
   | 'spam'
   | 'report';
@@ -139,10 +140,14 @@ export function decide(headers: HeaderFields, ctx: DecideContext): Decision {
   const suppress = (headers.get('x-auto-response-suppress') ?? []).join(',').toLowerCase();
   if (/\b(all|oof|autoreply)\b/.test(suppress)) return { reply: false, reason: 'suppressed' };
 
+  // The reply goes to the envelope sender, never to a From that may be someone else's address (backscatter);
+  // a message without Return-Path (copied in by a client, not delivered) gets none.
   const returnPath = headers.get('return-path');
   if (returnPath?.some((v) => /^<\s*>$/.test(v.trim()))) return { reply: false, reason: 'null_return_path' };
-  const returnAddr = addressesOf(returnPath?.[0]);
-  if (returnAddr[0] && isNoReplySender(returnAddr[0])) return { reply: false, reason: 'no_reply_sender' };
+  const envelope = addressesOf(returnPath?.[0])[0];
+  if (!envelope) return { reply: false, reason: 'no_return_path' };
+  if (own.has(envelope)) return { reply: false, reason: 'own_address' };
+  if (isNoReplySender(envelope)) return { reply: false, reason: 'no_reply_sender' };
 
   const type = (first(headers, 'content-type') ?? '').toLowerCase();
   if (/^multipart\/report\b/.test(type) || /^message\/(delivery-status|disposition-notification)/.test(type))
@@ -160,7 +165,7 @@ export function decide(headers: HeaderFields, ctx: DecideContext): Decision {
   ];
   if (!direct.some((a) => own.has(a))) return { reply: false, reason: 'not_direct_recipient' };
   const recipient = direct.find((a) => own.has(a)) as string;
-  return { reply: true, sender, recipient };
+  return { reply: true, sender: envelope, recipient };
 }
 
 /** `YYYY-MM-DD` of `at` in `timeZone` (IANA); the UTC date when the zone is unknown. */

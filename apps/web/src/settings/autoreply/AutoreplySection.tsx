@@ -27,6 +27,9 @@ import { at } from './strings.ts';
 type Mode = Autoreply['mode'];
 type SubjectMode = Autoreply['subjectMode'];
 
+/** Failures after which the server is tried again by itself (autoreply/service.ts TRANSIENT_REASONS). */
+const RETRIED = new Set(['unavailable', 'auth_failed', 'failed', 'rejected', 'read_only']);
+
 export const autoreplyKey = (accountId: string) => ['autoreply.get', { accountId }] as const;
 
 const browserZone = () => {
@@ -172,8 +175,16 @@ function AutoreplyForm({ accountId, value }: { accountId: string; value: Autorep
         {state}
         <Toggle aria-label={at.on} checked={enabled} onChange={setEnabled} />
       </Row>
+      {value.sievePending && (
+        <Status tone="warn" live>
+          {at.pending(value.engineReason ?? '')}
+        </Status>
+      )}
       {value.enabled && value.engine === 'plimail' && value.engineReason && (
-        <Note>{at.why(value.engineReason)}</Note>
+        <Note>
+          {at.why(value.engineReason)}
+          {value.mode === 'auto' && RETRIED.has(value.engineReason) ? ` ${at.retried}` : ''}
+        </Note>
       )}
       <div className={s.fields}>
         <div className={s.dates}>

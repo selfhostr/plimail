@@ -32,10 +32,28 @@ no `date` and `relational` while the reply has dates (`no_dates`), Plimail's scr
 (`plimail_edited`, it is never overwritten here), another script is active and cannot include Plimail's
 (`other_active`), or the server refused the script (`rejected`, `failed`).
 
-**Never two replies.** While a Sieve reply is on (`engine: "sieve"`, `enabled: true`), any save writes the Sieve
-side first: a save that turns it off, changes it, or moves it to Plimail writes the Sieve vacation (off, behind
-`if false`, its text kept) and stores the settings only once that worked. If the server cannot be written then,
-the save answers the error and nothing changes (no fallback: the server would go on answering).
+**Never two replies.** While a Sieve reply is on (`engine: "sieve"`, `enabled: true`, or its turning off still
+pending), any save writes the Sieve side first: a save that changes it or moves it to Plimail writes the Sieve
+vacation (off, behind `if false`, its text kept) and stores the settings only once that worked. If the server
+cannot be written then, the save answers the error and nothing changes (no fallback: the server would go on
+answering). Turning it **off** is the exception: it is stored at once even when the server cannot be written,
+with `sievePending: true` and the reason in `engineReason`; the page says that the server's reply stays active
+until Plimail can write it, and the responder tries again every 15 minutes (below).
+
+**A vacation already on the server.** The old backend and the server filters screen wrote the vacation of
+Plimail's script without any settings row. When an IMAP, non-OAuth account has no row, `autoreply.get` and the
+first `autoreply.update` read Plimail's script on the server (read only); a vacation found there becomes the row,
+`engine: "sieve"`, `enabled` as on the server, its subject, text, dates and days. So the page shows it, turning
+the reply off turns it off on the server, and Plimail never answers beside it. A server that cannot be read is
+treated as having none (logged). `sieve.saveVacation` (`PUT /api/sieve/:accountId/vacation`) keeps the row in
+step: a vacation it turns on makes the row run on Sieve with that text (Plimail stops answering); one it turns
+off turns off a row that runs on Sieve. A raw script written with `sieve.saveScript` is not read back.
+
+**Sieve upkeep.** Every 15 minutes the responder writes again the Sieve side of rows marked `sievePending`, and,
+in `auto` mode, tries Sieve again for a reply that fell back to Plimail after a failure that may pass
+(`unavailable`, `auth_failed`, `failed`, `rejected`, `read_only`): once written, the row moves to Sieve. A row
+saved meanwhile is never overwritten (the write is checked against it and marked pending again). A failed try
+waits 15 minutes.
 
 Differences between the engines, on purpose and documented on the page:
 
@@ -45,6 +63,9 @@ Differences between the engines, on purpose and documented on the page:
   and the original subject).
 - The Sieve reply is plain text; Plimail sends the HTML message too when there is one, else an HTML copy of the
   text.
+- The two keep separate "already answered" memories: when the reply moves from Plimail to Sieve, a sender
+  Plimail answered within the last `intervalDays` may get one more reply from the server (and the other way
+  round). Accepted: at most one extra reply per sender per move.
 
 ## When Plimail replies
 
@@ -52,14 +73,21 @@ Once a minute, and 2 s after a `new_messages` event for an INBOX, for each accou
 Plimail (`engine: "plimail"`, account enabled):
 
 1. **Guards.** With `SMTP_DISABLED` or `IMAP_READ_ONLY` (the shadow run), nothing is sent, and the floor (below)
-   moves to now: mail that arrived while sending was off is never answered later. Outside the period (today,
-   in `timeZone`, before `startDate` or after `endDate`) nothing is sent and the floor moves to now as well.
-2. **Which mail.** INBOX rows only (mail a server rule filed away, Junk/spam, and every other folder are never
-   answered), not deleted, synced after the floor (`enabled_at`: when the reply was last turned on) and after the
-   scan cursor minus 10 minutes, dated within the last 3 days (a folder synced anew after a UIDVALIDITY reset does
-   not answer old mail), 200 per account per look, oldest first.
-3. **Cheap checks** on the row: no sender, the account's own address or alias, a no-reply sender (below), a row
-   marked bulk, or a sender answered within `intervalDays`: no reply.
+   moves to now: mail that arrived while sending was off is never answered later, even when its row is synced
+   again. Outside the period (today, in `timeZone`, before `startDate` or after `endDate`) nothing is sent and the
+   floor moves to now as well.
+2. **Which mail: arrival, never sync time.** A message's arrival is its `date` column, the server's INTERNALDATE
+   (kept by MOVE and COPY); `synced_at` changes on every upsert, resync and move and only drives the scan. A row
+   is answered only when it is in INBOX (mail a server rule filed away, Junk/spam and every other folder never
+   are), not deleted, has a date, **arrived after the floor** (`enabled_at`, when the reply was last turned on or
+   moved past by a guard, less 5 minutes of clock skew), arrived within the last 3 days, and **reached INBOX
+   within 30 minutes of its arrival** (`synced_at <= date + 30 min`). So mail synced again after a UIDVALIDITY
+   reset, re-upserted, or moved into INBOX later by the user or another client (out of Junk or Archive) is
+   never answered; neither is mail that arrived while Plimail was down for more than 30 minutes (Sieve covers
+   that case when the server has it). The scan reads rows synced after the scan cursor minus 10 minutes, 200 per
+   account per look, oldest first.
+3. **Cheap checks** on the row: no sender, the account's own address or alias, a no-reply sender (below), or a
+   row marked bulk: no reply.
 4. **Header checks** on the header block the mail server holds (one FETCH): no reply when
    - `From` is missing or has more than one address; it is the account's address or an alias;
    - the sender or the `Return-Path` is a robot: local part `noreply`, `no-reply`, `no_reply`, `donotreply`,
@@ -72,17 +100,29 @@ Plimail (`engine: "plimail"`, account enabled):
    - `Return-Path: <>` (a bounce);
    - `Content-Type` is `multipart/report` or a delivery or disposition notification;
    - `X-Spam-Flag`, `X-Spam-Status` or `X-Spam` starts with `yes`;
+   - there is no `Return-Path` (a message copied in by a client, never delivered), or it is ours;
    - none of the addresses in `To` and `Cc` is the account's address or an alias (Bcc, a list address, a
      forward): only a direct recipient is answered.
-5. **One reply per sender.** The log row `(account, sender)` is claimed in one statement (insert, or update when
-   the last reply is older than `intervalDays`); only the process that wins sends. Hourly cap: 30 replies per
-   account (counted in the log); the rest waits for the next hour.
+     The reply goes to the **envelope sender**, the `Return-Path` address the server recorded at delivery (RFC 3834
+     section 4, as Sieve vacation does), never to `From` when they differ: a forged `From` gets no backscatter. The
+     per-sender window is keyed on that address.
+5. **One reply per sender.** The claim is one transaction under a per-account lock that every claimer takes: it
+   checks that the reply is still on and runs on Plimail (a save that turns it off or moves it to Sieve stops a
+   run in flight at its next message), that the account sent fewer than 30 replies in the last hour (a hard cap
+   across processes; the rest waits), then inserts the log row `(account, sender)`, or updates it when the last
+   reply is older than `intervalDays`. Only the winner sends.
 6. **Send** through the account's SMTP connector (the same path as every send: admin connection policy,
    `SMTP_DISABLED`, 421 retry): From the address the mail was sent to (the account, or the alias with its name),
    To the sender, subject per `subjectMode` (`custom`: `subject`; `reply`: `Re: ` and the original subject, once),
    headers `Auto-Submitted: auto-replied`, `X-Auto-Response-Suppress: All`, `In-Reply-To` (the Message-ID) and
    `References` (the message's references, the newest 19, then its Message-ID), text and HTML parts. No copy in
    Sent. A send that fails gives the log slot back and is not tried again for that message.
+   **Envelope sender**: the account's (or the alias's) address, not the null sender `<>` RFC 3834 suggests: many
+   submission servers refuse `<>` from an authenticated user. Loops are then held back by the per-sender window,
+   our `Auto-Submitted: auto-replied` (which other responders honour) and the skip rules above.
+7. **Shutdown.** The responder stops starting new looks at the first shutdown step; the engine step waits at
+   most 2 s for a reply in flight, after which the responder writes nothing more to the database (a send cut
+   there keeps its claim: that sender is not answered again within the window).
 
 Log rows older than 31 days are removed.
 
@@ -91,18 +131,20 @@ Log rows older than 31 days are removed.
 Migration `0018_mail_autoreply`, two new tables (additive; the old backend ignores them):
 
 - `mail_autoreply_settings`: one row per account (`account_id` primary key, `ON DELETE CASCADE`): the settings,
-  `mode`, `engine` and `engine_reason`, `enabled_at` (the floor), `scan_cursor`, `updated_at`.
+  `mode`, `engine` and `engine_reason`, `enabled_at` (the floor), `scan_cursor`, `updated_at`, `sieve_pending`
+  and `sieve_retry_at` (the Sieve upkeep).
 - `mail_autoreply_log`: `(account_id, sender)` primary key, `sender` in lower case, `last_replied_at`.
 
 ## autoreply.get
 
-`GET /api/autoreply/:accountId`. Session. Never connects to the mail server.
+`GET /api/autoreply/:accountId`. Session. Reads the mail server only when the account has no settings row yet
+(see "A vacation already on the server"; one ManageSieve read, counted in the save rate limit, skipped past it).
 
 - `404 { "error": "Not found" }`: `:accountId` not a UUID, not the user's, or not an IMAP account.
 - `200 Autoreply`: `{ accountId, enabled, startDate, endDate, timeZone, subjectMode, subject, bodyText, bodyHtml,
-  intervalDays, mode, engine, engineReason, updatedAt }`. Before the first save: `enabled: false`, no dates,
+  intervalDays, mode, engine, engineReason, updatedAt, sievePending }`. Before the first save: `enabled: false`, no dates,
   `timeZone: "UTC"`, `subjectMode: "custom"`, empty texts, `bodyHtml: null`, `intervalDays: 7`, `mode: "auto"`,
-  `engine: null`, `engineReason: null`, `updatedAt: null`.
+  `engine: null`, `engineReason: null`, `updatedAt: null`, `sievePending: false`.
 
 ## autoreply.update
 
@@ -127,7 +169,8 @@ Then `404` as for `autoreply.get`, then `429 { code: "rate_limited" }` past 10 s
 log in to the mail server), then the save described in "Where the reply runs". Errors of the Sieve side, when it
 must be written: `400 sieve_oauth|sieve_not_imap|sieve_no_vacation|sieve_no_dates`,
 `409 sieve_other_active|sieve_plimail_edited`, `502 sieve_unavailable|sieve_auth_failed|sieve_rejected|sieve_failed`,
-`503 sieve_read_only`; nothing is stored then.
+`503 sieve_read_only`; nothing is stored then. A save that turns the reply off is never refused for these: it is
+stored with `sievePending: true` (see "Never two replies").
 
 Turning the reply on (or moving it from Sieve to Plimail) sets the floor to now: Plimail never answers mail that
 arrived before.

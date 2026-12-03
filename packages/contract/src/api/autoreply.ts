@@ -44,6 +44,11 @@ export const Autoreply = z.object({
   /** Why `auto` did not take Sieve (e.g. `unavailable`, `other_active`, `html`), null otherwise. */
   engineReason: z.string().nullable(),
   updatedAt: z.string().nullable(),
+  /**
+   * The reply was turned off here but the mail server could not be reached: its Sieve vacation still answers
+   * until Plimail writes it (tried again every 15 minutes). `engineReason` says why.
+   */
+  sievePending: z.boolean(),
 });
 export type Autoreply = z.infer<typeof Autoreply>;
 

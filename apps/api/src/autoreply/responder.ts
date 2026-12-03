@@ -29,8 +29,6 @@ import {
   ownAddresses,
   pruneLog,
   releaseReply,
-  repliedWithin,
-  repliesLastHour,
   setCursor,
   setFloor,
 } from './store.ts';
@@ -42,6 +40,24 @@ export const MAX_REPLIES_PER_HOUR = 30;
 const LOOKBACK_MS = 10 * 60_000;
 /** Mail dated older than this is not answered, even when it is synced now (a reset folder synced anew). */
 const MAX_AGE_MS = 3 * 24 * 3600_000;
+/**
+ * Arrival is the row's `date` (the server's INTERNALDATE, kept by MOVE and COPY), never `synced_at`, which
+ * every upsert, resync and move sets anew. Mail must have arrived after the floor (less this clock skew)...
+ */
+export const ARRIVAL_SKEW_MS = 5 * 60_000;
+/**
+ * ...and have reached INBOX within this delay of its arrival: a row that shows up later is mail moved in from
+ * another folder (Junk, Archive) or synced anew, never new mail.
+ */
+export const ARRIVAL_LAG_MS = 30 * 60_000;
+/** How often the Sieve side is written again (pending) or tried again (auto mode after a failure). */
+export const SIEVE_RETRY_MS = 15 * 60_000;
+
+/**
+ * The floor stored when mail must never be answered (sending off, outside the period): the scan subtracts the
+ * skew from `enabled_at`, so it is added here and mail that arrived before `now` stays below the floor.
+ */
+const floorAt = (now: Date) => new Date(now.getTime() + ARRIVAL_SKEW_MS);
 const BATCH = 200;
 const SEEN_MAX = 20_000;
 
@@ -58,6 +74,8 @@ export type ResponderDeps = {
   pokeDelayMs?: number;
   maxPerHour?: number;
   now?: () => Date;
+  /** Writes the pending Sieve sides and retries Sieve in auto mode (service.ts maintainSieve). */
+  sieveMaintenance?: () => Promise<void>;
 };
 
 export type ResponderReport = { sent: number; skipped: number; failed: number; off: boolean };
@@ -93,6 +111,8 @@ export class AutoreplyResponder {
   #stopping = false;
   #unsubscribe: (() => void) | undefined;
   #poke: NodeJS.Timeout | undefined;
+  #dead = false;
+  #lastSieve = 0;
   /** Rows already decided in this process (the lookback reads them again). */
   readonly #seen = new Set<string>();
 
@@ -115,12 +135,36 @@ export class AutoreplyResponder {
     });
   }
 
-  async stop(): Promise<void> {
+  /** Stops the timers and the event poke; a run in flight ends after its current message. Synchronous. */
+  halt(): void {
     this.#stopping = true;
     if (this.#timer) clearInterval(this.#timer);
     if (this.#poke) clearTimeout(this.#poke);
+    this.#poke = undefined;
     this.#unsubscribe?.();
-    await this.#running?.catch(() => {});
+  }
+
+  /**
+   * Halts, then waits for the run in flight at most `budgetMs`. After that the responder touches the database
+   * no more (the pool is about to close): a send still in flight is not recorded as failed, its claim stays.
+   */
+  async stop(budgetMs = 3_000): Promise<boolean> {
+    this.halt();
+    const running = this.#running?.catch(() => {});
+    if (!running) {
+      this.#dead = true;
+      return true;
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const done = await Promise.race([
+      running.then(() => true),
+      new Promise<false>((r) => {
+        timer = setTimeout(() => r(false), budgetMs);
+      }),
+    ]);
+    clearTimeout(timer);
+    this.#dead = true;
+    return done;
   }
 
   /** One look at every account, never two at once (a call during a run asks for one more after it). */
@@ -151,11 +195,16 @@ export class AutoreplyResponder {
     const env = this.#deps.env ?? process.env;
     const now = this.#deps.now?.() ?? new Date();
     const report: ResponderReport = { sent: 0, skipped: 0, failed: 0, off: false };
+    if (this.#dead) return report;
+    if (this.#deps.sieveMaintenance && now.getTime() - this.#lastSieve >= SIEVE_RETRY_MS) {
+      this.#lastSieve = now.getTime();
+      await this.#deps.sieveMaintenance().catch((err) => log.warn({ err }, 'autoreply: Sieve upkeep failed'));
+    }
     const rows = await activePlimailRows(db);
     if (rows.length === 0) return report;
     if (smtpDisabled(env) || imapReadOnly(env)) {
       // sending is off: what arrives now is never answered, not even once sending is back
-      for (const row of rows) await setFloor(db, row.accountId, now);
+      for (const row of rows) await setFloor(db, row.accountId, floorAt(now));
       report.off = true;
       return report;
     }
@@ -176,7 +225,7 @@ export class AutoreplyResponder {
     const { db, log } = this.#deps;
     if (!inPeriod(row, now)) {
       // outside the period: mail that arrives now is not answered when the period starts
-      await setFloor(db, row.accountId, now);
+      await setFloor(db, row.accountId, floorAt(now));
       return;
     }
     const enabledAt = row.enabledAt ?? now;
@@ -188,8 +237,10 @@ export class AutoreplyResponder {
       FROM messages m
       LEFT JOIN folders f ON f.account_id = m.account_id AND f.path = m.folder
       WHERE m.account_id = ${row.accountId} AND m.folder = 'INBOX' AND m.is_deleted = false
-        AND m.synced_at > ${since} AND m.synced_at >= ${enabledAt}
-        AND (m.date IS NULL OR m.date > ${new Date(now.getTime() - MAX_AGE_MS)})
+        AND m.synced_at > ${since}
+        AND m.date IS NOT NULL
+        AND m.date >= ${new Date(Math.max(enabledAt.getTime() - ARRIVAL_SKEW_MS, now.getTime() - MAX_AGE_MS))}
+        AND m.synced_at <= m.date + make_interval(secs => ${ARRIVAL_LAG_MS / 1000})
       ORDER BY m.synced_at, m.id
       LIMIT ${BATCH}`.execute(db);
     if (found.length === 0) return;
@@ -198,7 +249,7 @@ export class AutoreplyResponder {
     let reached: Date | null = null;
     let account: Awaited<ReturnType<SendStore['account']>> | undefined;
     for (const m of found) {
-      if (this.#stopping) break;
+      if (this.#stopping || this.#dead) break;
       const synced = new Date(m.synced_at);
       if (this.#seen.has(m.id)) {
         reached = synced;
@@ -210,16 +261,6 @@ export class AutoreplyResponder {
         report.skipped++;
         reached = synced;
         continue;
-      }
-      if (await repliedWithin(db, row.accountId, from, row.intervalDays)) {
-        this.#done(m.id);
-        report.skipped++;
-        reached = synced;
-        continue;
-      }
-      if ((await repliesLastHour(db, row.accountId)) >= (this.#deps.maxPerHour ?? MAX_REPLIES_PER_HOUR)) {
-        log.warn({ accountId: row.accountId }, 'autoreply: hourly cap reached, the rest waits');
-        break;
       }
       const ref: MessageRef = {
         accountId: row.accountId,
@@ -246,7 +287,19 @@ export class AutoreplyResponder {
       }
       account ??= await this.#deps.store.account(row.userId, row.accountId);
       if (!account) return;
-      const claim = await claimReply(db, row.accountId, verdict.sender, row.intervalDays);
+      if (this.#stopping) break;
+      const claim = await claimReply(
+        db,
+        row.accountId,
+        verdict.sender,
+        row.intervalDays,
+        this.#deps.maxPerHour ?? MAX_REPLIES_PER_HOUR,
+      );
+      if (!claim.claimed && claim.why === 'stopped') return; // turned off or moved to Sieve meanwhile
+      if (!claim.claimed && claim.why === 'capped') {
+        log.warn({ accountId: row.accountId }, 'autoreply: hourly cap reached, the rest waits');
+        break;
+      }
       this.#done(m.id);
       reached = synced;
       if (!claim.claimed) {
@@ -281,14 +334,15 @@ export class AutoreplyResponder {
         log.info({ accountId: row.accountId }, 'autoreply: reply sent');
       } catch (err) {
         report.failed++;
-        await releaseReply(db, row.accountId, verdict.sender, claim.previous).catch(() => {});
+        if (!this.#dead)
+          await releaseReply(db, row.accountId, verdict.sender, claim.previous).catch(() => {});
         log.warn(
           { accountId: row.accountId, code: (err as { code?: unknown }).code },
           'autoreply: reply not sent',
         );
       }
     }
-    if (reached) await setCursor(db, row.accountId, reached);
+    if (reached && !this.#dead) await setCursor(db, row.accountId, reached);
   }
 
   #done(id: string): void {

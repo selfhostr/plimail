@@ -117,3 +117,17 @@ export async function writeSieveVacation(
     throw sieveReason(err);
   }
 }
+
+/** The vacation of Plimail's script on the account's server, null when there is none. Read only. */
+export async function readSieveVacation(sieve: AccountSieve, account: AccountRow): Promise<Vacation | null> {
+  if (account.protocol !== 'imap') return null;
+  try {
+    return await sieve.run(account, async (session) => {
+      const scripts = await session.listScripts();
+      if (!scripts.some((s) => s.name === PLIMAIL_SIEVE_SCRIPT)) return null;
+      return readScript(await session.getScript(PLIMAIL_SIEVE_SCRIPT)).filters?.vacation ?? null;
+    });
+  } catch (err) {
+    throw sieveReason(err);
+  }
+}

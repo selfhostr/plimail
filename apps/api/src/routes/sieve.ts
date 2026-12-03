@@ -24,6 +24,7 @@ import {
 import type { Context } from 'hono';
 import type { z } from 'zod';
 import type { AccountRow } from '../accounts/store.ts';
+import { recordSieveVacation } from '../autoreply/store.ts';
 import type { AppEnv } from '../env.ts';
 import { mappingsOf, roleFolder } from '../mail/store.ts';
 import type { Api, InputPart } from '../route.ts';
@@ -400,6 +401,10 @@ export function registerSieveRoutes(api: Api): void {
             replaceActive: body.replaceActive === true,
           }),
         );
+        // The out-of-office reply page reads the same vacation: keep its settings in step (one engine).
+        if (answer.status === 200) {
+          await recordSieveVacation(deps.db, { accountId: row.id, userId: c.get('userId') }, vacation.value);
+        }
         return c.json(answer.body as never, answer.status);
       } catch (err) {
         return failure(c, err, row.id);

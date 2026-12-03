@@ -108,4 +108,30 @@ describe('Répondeur', () => {
       expect(within(group).getByRole('alert').textContent).toContain('sa réponse actuelle reste active'),
     );
   });
+
+  it('says when the reply is off here but the server could not be changed yet', async () => {
+    server.use(
+      http.get('*/api/autoreply/:accountId', ({ params }) =>
+        HttpResponse.json({
+          accountId: String(params.accountId),
+          enabled: false,
+          startDate: null,
+          endDate: null,
+          timeZone: 'UTC',
+          subjectMode: 'custom',
+          subject: 'Away',
+          bodyText: 'Away.',
+          bodyHtml: null,
+          intervalDays: 7,
+          mode: 'auto',
+          engine: 'sieve',
+          engineReason: 'unavailable',
+          updatedAt: '2026-12-03T10:00:00.000Z',
+          sievePending: true,
+        }),
+      ),
+    );
+    const { group } = await open();
+    expect(within(group).getByText(/reste active jusqu'à ce que Plimail y parvienne/)).toBeTruthy();
+  });
 });

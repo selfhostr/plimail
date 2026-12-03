@@ -22,6 +22,7 @@ const empty = (accountId: string): Autoreply => ({
   engine: null,
   engineReason: null,
   updatedAt: null,
+  sievePending: false,
 });
 
 function initial(): Map<string, Autoreply> {

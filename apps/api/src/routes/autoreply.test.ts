@@ -1,10 +1,13 @@
 import { autoreplyRoutes } from '@plimail/contract';
 import { encrypt } from '@plimail/core';
+import { generateScript } from '@plimail/sieve';
 import type { Hono } from 'hono';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AccountRow } from '../accounts/store.ts';
+import { maintainSieve } from '../autoreply/service.ts';
 import { addUser, createPgliteDb, type PgliteDb } from '../calendar/testDb.ts';
 import type { AppEnv } from '../env.ts';
+import { appSieve } from '../sieve/accountSieve.ts';
 import { type FakeSieve, startFakeSieve } from '../sieve/fakeManageSieve.ts';
 import {
   createTestApp,
@@ -15,6 +18,7 @@ import {
   type TestDeps,
 } from '../testing.ts';
 import { registerAutoreplyRoutes } from './autoreply.ts';
+import { registerSieveRoutes } from './sieve.ts';
 
 const ACCOUNT = '21111111-2222-4333-8444-555555555555';
 const POP = '21111111-2222-4333-8444-777777777777';
@@ -119,6 +123,27 @@ function call(method: string, path: string, body?: unknown, who = cookie) {
   });
 }
 
+/** A fake server holding the old backend's vacation, on, in Plimail's script. */
+const legacy = () => {
+  const extensions = ['fileinto', 'imap4flags', 'vacation', 'date', 'relational'];
+  const content = generateScript(
+    {
+      rules: [],
+      vacation: {
+        enabled: true,
+        subject: 'Old away',
+        body: 'Back soon.',
+        start: null,
+        end: '2027-01-10',
+        days: 4,
+        addresses: [],
+      },
+    },
+    { extensions },
+  );
+  return { extensions, scripts: { plimail: content }, active: 'plimail' };
+};
+
 const reply = (over: Record<string, unknown> = {}) => ({
   enabled: true,
   startDate: '2026-12-20',
@@ -140,7 +165,7 @@ describe('contract', () => {
 });
 
 describe('autoreply.get', () => {
-  it('answers the defaults before any save, without connecting', async () => {
+  it('answers the defaults before any save, reading the server once and writing nothing', async () => {
     const s = await boot();
     const res = await call('GET', `/${ACCOUNT}`);
     expect(res.status).toBe(200);
@@ -151,8 +176,42 @@ describe('autoreply.get', () => {
       mode: 'auto',
       engine: null,
       updatedAt: null,
+      sievePending: false,
     });
-    expect(s.connections).toBe(0);
+    expect(s.connections).toBe(1);
+    expect(s.commands).not.toContain('PUTSCRIPT');
+  });
+
+  it('shows a vacation already on the server (old backend) and keeps it as the Sieve reply', async () => {
+    const s = await boot(legacy());
+    const body = await jsonOf(await call('GET', `/${ACCOUNT}`));
+    expect(body).toMatchObject({
+      enabled: true,
+      engine: 'sieve',
+      subject: 'Old away',
+      bodyText: 'Back soon.',
+      intervalDays: 4,
+      endDate: '2027-01-10',
+    });
+    expect(s.commands).not.toContain('PUTSCRIPT');
+    // read once: the row exists now, the next GET does not connect
+    const before = s.connections;
+    await call('GET', `/${ACCOUNT}`);
+    expect(s.connections).toBe(before);
+  });
+
+  it('turns an old server vacation off before Plimail answers, even without a prior GET', async () => {
+    const s = await boot(legacy());
+    const res = await call('PUT', `/${ACCOUNT}`, reply({ mode: 'plimail' }));
+    expect(await jsonOf(res)).toMatchObject({ enabled: true, engine: 'plimail' });
+    expect(s.scripts.get('plimail')).toMatch(/^if (allof \()?false/m);
+  });
+
+  it('turns an old server vacation off when the reply is turned off', async () => {
+    const s = await boot(legacy());
+    const res = await call('PUT', `/${ACCOUNT}`, reply({ enabled: false }));
+    expect(await jsonOf(res)).toMatchObject({ enabled: false, engine: 'sieve', sievePending: false });
+    expect(s.scripts.get('plimail')).toMatch(/^if (allof \()?false/m);
   });
 
   it('is 404 for another user, a POP3 account or a bad id, and 401 without a session', async () => {
@@ -226,7 +285,7 @@ describe('autoreply.update', () => {
     const res = await call('PUT', `/${ACCOUNT}`, reply({ bodyHtml: '<p>Away<script>x</script></p>' }));
     const body = await jsonOf(res);
     expect(body).toMatchObject({ engine: 'plimail', engineReason: 'html', bodyHtml: '<p>Away</p>' });
-    expect(s.connections).toBe(0);
+    expect(s.commands).not.toContain('PUTSCRIPT');
   });
 
   it('refuses mode sieve when the server cannot, and stores nothing', async () => {
@@ -280,5 +339,90 @@ describe('autoreply.update', () => {
     });
     expect(res.status).toBe(502);
     expect((await jsonOf(await call('GET', `/${ACCOUNT}`))).subject).toBe('Away until January 4');
+
+    // turning it off still works here, with the server marked as pending and the reason
+    const off = await app2.request(`/api/autoreply/${ACCOUNT}`, {
+      method: 'PUT',
+      headers: { ...JSON_HEADERS, cookie },
+      body: JSON.stringify(reply({ enabled: false })),
+    });
+    expect(off.status).toBe(200);
+    expect(await jsonOf(off)).toMatchObject({
+      enabled: false,
+      engine: 'sieve',
+      sievePending: true,
+      engineReason: 'unavailable',
+    });
+  });
+});
+
+describe('the Sieve upkeep', () => {
+  const upkeep = () =>
+    maintainSieve(
+      {
+        db: pg.db,
+        sieve: appSieve(deps),
+        log: deps.log,
+        trashFolder: async () => null,
+        account: (u, a) => deps.mailAccounts.store.find(u, a),
+      },
+      60_000,
+    );
+
+  it('writes a pending turn-off once the server answers again', async () => {
+    const s = await boot();
+    await call('PUT', `/${ACCOUNT}`, reply());
+    await pg.pool.query(`UPDATE mail_autoreply_settings SET enabled = false, sieve_pending = true`);
+    await upkeep();
+    expect(s.scripts.get('plimail')).toMatch(/^if allof \(false,/m);
+    expect(await jsonOf(await call('GET', `/${ACCOUNT}`))).toMatchObject({ sievePending: false });
+  });
+
+  it('moves an auto reply to Sieve when the server came back, and backs off while it is down', async () => {
+    await boot({}, false);
+    await call('PUT', `/${ACCOUNT}`, reply());
+    await upkeep();
+    const row = await pg.pool.query('SELECT engine, sieve_retry_at FROM mail_autoreply_settings');
+    expect(row.rows[0]).toMatchObject({ engine: 'plimail' });
+    expect(row.rows[0].sieve_retry_at).not.toBeNull();
+
+    await pg.pool.query('UPDATE mail_autoreply_settings SET sieve_retry_at = NULL');
+    await sieve?.close();
+    const s = await boot();
+    await upkeep();
+    expect(await jsonOf(await call('GET', `/${ACCOUNT}`))).toMatchObject({
+      engine: 'sieve',
+      engineReason: null,
+    });
+    expect(s.scripts.get('plimail')).toContain('vacation :days 5');
+  });
+});
+
+describe('the server filters route', () => {
+  it('keeps the reply settings in step when it writes the vacation', async () => {
+    await boot();
+    const app2 = createTestApp(deps, { routes: [registerAutoreplyRoutes, registerSieveRoutes] }).app;
+    const res = await app2.request(`/api/sieve/${ACCOUNT}/vacation`, {
+      method: 'PUT',
+      headers: { ...JSON_HEADERS, cookie },
+      body: JSON.stringify({
+        vacation: {
+          enabled: true,
+          subject: 'Via filters',
+          body: 'Out.',
+          start: null,
+          end: null,
+          days: 3,
+          addresses: [],
+        },
+      }),
+    });
+    expect(res.status).toBe(200);
+    expect(await jsonOf(await call('GET', `/${ACCOUNT}`))).toMatchObject({
+      enabled: true,
+      engine: 'sieve',
+      subject: 'Via filters',
+      intervalDays: 3,
+    });
   });
 });

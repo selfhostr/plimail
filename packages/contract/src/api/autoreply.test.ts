@@ -47,6 +47,7 @@ describe('autoreply contract', () => {
       engine: 'plimail',
       engineReason: 'unavailable',
       updatedAt: '2026-12-03T12:00:00.000Z',
+      sievePending: false,
     };
     expect(Autoreply.parse(stored)).toEqual(stored);
     expect(AutoreplyInput.safeParse({ ...stored, mode: undefined }).success).toBe(true);

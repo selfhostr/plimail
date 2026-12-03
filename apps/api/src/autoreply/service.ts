@@ -4,17 +4,23 @@
 // do so stops the save.
 import type { Database, Logger } from '@plimail/core';
 import { sanitizeComposeBody } from '@plimail/mime';
+import type { Vacation } from '@plimail/sieve';
 import type { AccountRow } from '../accounts/store.ts';
 import type { AccountSieve } from '../sieve/accountSieve.ts';
 import { isTimeZone } from './rules.ts';
-import { type SieveUnusable, toVacation, writeSieveVacation } from './sieveVacation.ts';
+import { readSieveVacation, type SieveUnusable, toVacation, writeSieveVacation } from './sieveVacation.ts';
 import {
   type AutoreplyEngine,
   type AutoreplyRow,
   type AutoreplySettings,
   getSettings,
+  importSieveVacation,
+  markSievePending,
   ownAddresses,
   saveSettings,
+  sieveRetryLater,
+  sieveWork,
+  sieveWritten,
 } from './store.ts';
 
 export const MAX_SUBJECT = 200;
@@ -121,22 +127,31 @@ export async function applyAutoreply(
   userId: string,
   next: AutoreplySettings,
 ): Promise<AutoreplyRow> {
-  const prev = await getSettings(deps.db, account.id);
-  // a Sieve reply that is on: the server answers with it until it is rewritten
-  const sieveLive = prev?.engine === 'sieve' && prev.enabled;
+  const prev = (await findServerVacation(deps, account, userId)) ?? (await getSettings(deps.db, account.id));
+  // a Sieve reply that is on, or may still be (its turning off is pending): the server answers with it
+  const sieveLive = prev?.engine === 'sieve' && (prev.enabled || prev.sievePending);
   const addresses = await ownAddresses(deps.db, account.id);
   const write = async (settings: AutoreplySettings) =>
     writeSieveVacation(deps.sieve, account, toVacation(settings, addresses), await deps.trashFolder(account));
 
   let engine: AutoreplyEngine | null = prev?.engine ?? null;
   let engineReason: string | null = prev?.engineReason ?? null;
+  let sievePending = false;
 
   if (!next.enabled) {
     if (prev?.engine === 'sieve') {
       try {
         await write(next);
+        engineReason = null;
       } catch (err) {
-        throw new AutoreplySieveError(err as SieveUnusable);
+        // Off here at once; the server keeps answering until Plimail can write it (retried, and said so).
+        const why = err as SieveUnusable;
+        deps.log.warn(
+          { accountId: account.id, reason: why.reason },
+          'autoreply: turned off here, the server vacation is still on (retried later)',
+        );
+        sievePending = true;
+        engineReason = why.reason;
       }
     }
   } else {
@@ -169,5 +184,73 @@ export async function applyAutoreply(
     }
     engine = onSieve ? 'sieve' : 'plimail';
   }
-  return saveSettings(deps.db, { accountId: account.id, userId, engine, engineReason }, next);
+  return saveSettings(deps.db, { accountId: account.id, userId, engine, engineReason, sievePending }, next);
+}
+
+/** Sieve failures that may pass: auto mode tries Sieve again for them. */
+export const TRANSIENT_REASONS = ['unavailable', 'auth_failed', 'failed', 'rejected', 'read_only'] as const;
+
+/** Whether the account could have a Sieve vacation at all (nothing is sent to find out). */
+const sieveCapable = (account: AccountRow) => account.protocol === 'imap' && !account.oauth_provider;
+
+/**
+ * The vacation of Plimail's script on the server, when the account has no settings row yet (one written by the
+ * old backend or by the server filters screen): recorded as a reply that runs on Sieve, so the page shows it and
+ * a save turns it off before Plimail answers. Returns the row then, null otherwise. Never throws: a server that
+ * cannot be read is logged and treated as having none.
+ */
+export async function findServerVacation(
+  deps: Pick<ApplyDeps, 'db' | 'sieve' | 'log'>,
+  account: AccountRow,
+  userId: string,
+): Promise<AutoreplyRow | null> {
+  if (!sieveCapable(account) || (await getSettings(deps.db, account.id))) return null;
+  let found: Vacation | null;
+  try {
+    found = await readSieveVacation(deps.sieve, account);
+  } catch (err) {
+    deps.log.info(
+      { accountId: account.id, reason: (err as SieveUnusable).reason },
+      'autoreply: server vacation not read',
+    );
+    return null;
+  }
+  if (!found) return null;
+  await importSieveVacation(deps.db, { accountId: account.id, userId }, found);
+  return getSettings(deps.db, account.id);
+}
+
+/**
+ * The upkeep the responder runs every 15 minutes: writes the Sieve side of the rows marked pending (a turn-off
+ * the server did not take), and in auto mode tries Sieve again after a failure that may have passed. A row
+ * saved meanwhile is never overwritten: the write is checked against it and marked pending again.
+ */
+export async function maintainSieve(
+  deps: ApplyDeps & { account(userId: string, accountId: string): Promise<AccountRow | null> },
+  retryMs: number,
+): Promise<void> {
+  for (const row of await sieveWork(deps.db, TRANSIENT_REASONS)) {
+    const account = await deps.account(row.userId, row.accountId);
+    if (!account) continue;
+    const addresses = await ownAddresses(deps.db, account.id);
+    const pending = row.sievePending;
+    const settings = pending ? { ...row, enabled: row.engine === 'sieve' && row.enabled } : row;
+    try {
+      await writeSieveVacation(
+        deps.sieve,
+        account,
+        toVacation(settings, addresses),
+        await deps.trashFolder(account),
+      );
+    } catch (err) {
+      deps.log.info(
+        { accountId: row.accountId, reason: (err as SieveUnusable).reason },
+        'autoreply: Sieve still not written',
+      );
+      await sieveRetryLater(deps.db, row.accountId, retryMs);
+      continue;
+    }
+    if (!(await sieveWritten(deps.db, row, !pending))) await markSievePending(deps.db, row.accountId);
+    else deps.log.info({ accountId: row.accountId, pending }, 'autoreply: Sieve side written');
+  }
 }

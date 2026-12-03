@@ -1,5 +1,5 @@
 import type Mail from 'nodemailer/lib/mailer/index.js';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccountRow } from '../accounts/store.ts';
 import { addUser, createPgliteDb, type PgliteDb } from '../calendar/testDb.ts';
 import { AutoreplyResponder, type ResponderDeps } from './responder.ts';
@@ -53,20 +53,24 @@ function responder(over: Partial<ResponderDeps> = {}) {
 }
 
 /** A message delivered to Ann's INBOX now (synced now), with these headers. */
-async function arrive(from: string, extra: string[] = [], to = 'ann@example.org') {
+async function arrive(
+  from: string,
+  extra: string[] = [],
+  to = 'ann@example.org',
+  /** Arrival (INTERNALDATE) this long before now; the row is synced now. */
+  arrivedAgoMs = 0,
+) {
   uid++;
   const id = `<m${uid}@example.net>`;
-  blocks.set(
-    uid,
-    [`From: ${from}`, `To: ${to}`, `Subject: Hello ${uid}`, `Message-ID: ${id}`, ...extra, '', ''].join(
-      '\r\n',
-    ),
-  );
   const email = /<([^>]+)>/.exec(from)?.[1] ?? from;
+  const returnPath = extra.some((l) => /^return-path:/i.test(l)) ? [] : [`Return-Path: <${email}>`];
+  const head = [...returnPath, `From: ${from}`, `To: ${to}`, `Subject: Hello ${uid}`, `Message-ID: ${id}`];
+  blocks.set(uid, [...head, ...extra, '', ''].join('\r\n'));
   await pg.pool.query(
     `INSERT INTO messages (account_id, uid, folder, message_id, subject, from_email, date, synced_at)
-     VALUES ($1, $2, 'INBOX', $3, $4, $5, NOW(), clock_timestamp())`,
-    [ACCOUNT, uid, id, `Hello ${uid}`, email],
+     VALUES ($1, $2, 'INBOX', $3, $4, $5, clock_timestamp() - make_interval(secs => $6::float8 / 1000),
+       clock_timestamp())`,
+    [ACCOUNT, uid, id, `Hello ${uid}`, email, arrivedAgoMs],
   );
   return id;
 }
@@ -194,6 +198,85 @@ describe('autoreply responder', () => {
     for (const n of [1, 2, 3]) await arrive(`p${n}@example.net`);
     await responder({ maxPerHour: 2 }).tick();
     expect(sent).toHaveLength(2);
+  });
+
+  it('never answers mail that arrived before it was turned on, even when its row is synced again', async () => {
+    await enable();
+    // arrived an hour before the reply was turned on; its row is upserted again now (fresh synced_at)
+    await pg.pool.query(`UPDATE mail_autoreply_settings SET enabled_at = NOW() - interval '10 minutes'`);
+    await arrive('old@example.net', [], 'ann@example.org', 70 * 60_000);
+    await pg.pool.query(`UPDATE messages SET synced_at = date + interval '1 minute'`);
+    await responder().tick();
+    expect(sent).toEqual([]);
+  });
+
+  it('never answers mail moved into INBOX later (out of Junk or Archive)', async () => {
+    await enable();
+    await pg.pool.query(`UPDATE mail_autoreply_settings SET enabled_at = NOW() - interval '1 day'`);
+    // arrived 2 hours ago (into Junk), moved to INBOX now: a new INBOX row with the old INTERNALDATE
+    await arrive('junk@example.net', [], 'ann@example.org', 2 * 3600_000);
+    await arrive('fresh@example.net');
+    await responder().tick();
+    expect(sent.map((m) => m.to)).toEqual(['fresh@example.net']);
+  });
+
+  it('never answers later what arrived while sending was off, even synced again', async () => {
+    await enable();
+    await arrive('off@example.net');
+    env = { SMTP_DISABLED: '1' };
+    await responder().tick();
+    env = {};
+    await pg.pool.query(`UPDATE messages SET synced_at = clock_timestamp()`);
+    await responder().tick();
+    expect(sent).toEqual([]);
+  });
+
+  it('replies to the envelope sender, and not at all without one', async () => {
+    await enable();
+    await arrive('Spoofed <victim@example.net>', ['Return-Path: <real@sender.example>']);
+    await arrive('Copied <copied@example.net>', ['X-Note: no envelope']);
+    blocks.set(uid, (blocks.get(uid) ?? '').replace(/^Return-Path:.*\r\n/im, ''));
+    await responder().tick();
+    expect(sent.map((m) => m.to)).toEqual(['real@sender.example']);
+  });
+
+  it('stops sending as soon as the reply is turned off during a run', async () => {
+    await enable();
+    for (const n of [1, 2, 3]) await arrive(`q${n}@example.net`);
+    const r = responder({
+      smtp: async () => async (mail) => {
+        sent.push(mail);
+        // the user turns it off while the first reply is on its way
+        await pg.pool.query('UPDATE mail_autoreply_settings SET enabled = false');
+        return { accepted: [String(mail.to)], rejected: [] } as never;
+      },
+    });
+    await r.tick();
+    expect(sent.map((m) => m.to)).toEqual(['q1@example.net']);
+  });
+
+  it('stops within its budget at shutdown, and touches the database no more', async () => {
+    await enable();
+    await arrive('slow@example.net');
+    let release: (() => void) | undefined;
+    const r = responder({
+      smtp: async () => async () => {
+        await new Promise<void>((done) => {
+          release = done;
+        });
+        throw new Error('cut');
+      },
+    });
+    const run = r.run();
+    await vi.waitFor(() => expect(release).toBeDefined());
+    const started = Date.now();
+    expect(await r.stop(50)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(1000);
+    release?.();
+    await run;
+    // the failed send is not released once stopped: no database write after stop
+    const { rows } = await pg.pool.query('SELECT sender FROM mail_autoreply_log');
+    expect(rows).toEqual([{ sender: 'slow@example.net' }]);
   });
 
   it('ignores accounts whose reply runs on Sieve, or is off', async () => {

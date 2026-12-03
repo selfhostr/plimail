@@ -45,4 +45,14 @@ describe('describeFailure', () => {
       'weird failure 42',
     );
   });
+
+  it('tells a port and encryption mismatch, and a closed port, apart from a silent server', () => {
+    expect(describeFailure({ code: 'connection', raw: 'error:0A00010B:SSL routines::wrong version number', email }).kind).toBe(
+      'tls_mismatch',
+    );
+    expect(describeFailure({ code: 'connection', raw: 'connect ECONNREFUSED 127.0.0.1:993', email })).toMatchObject({
+      kind: 'port_closed',
+      action: 'server',
+    });
+  });
 });

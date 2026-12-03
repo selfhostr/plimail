@@ -6,6 +6,8 @@ import { useOnline } from '../status/useOnline.ts';
 import { t } from '../strings.ts';
 import { appPasswordLinks, appPasswordProvider, describeFailure, type FailureView } from './errors.ts';
 import s from './Onboarding.module.css';
+import { ProviderHelp } from './ProviderHelp.tsx';
+import { portHint } from './providerHelp.ts';
 
 /** What the connection test said, as a failure the person can act on; null while it has not failed. */
 export function failureOf(test: Test | null, email: string): FailureView | null {
@@ -140,6 +142,7 @@ export function ServerStep({
           )}
         </div>
       )}
+      <ProviderHelp email={email} />
       {oauth}
       <Field
         label={t.onboarding.password}
@@ -158,6 +161,7 @@ export function ServerStep({
       </Field>
       <details className={s.details} open={manual || serverWrong || undefined}>
         <summary>{t.onboarding.server}</summary>
+        <p className={s.notice}>{t.onboarding.serverExplain}</p>
         <Text label={t.onboarding.username} value={draft.user} onChange={(v) => set('user', v)} />
         <Text
           label={t.onboarding.imapHost}
@@ -180,7 +184,7 @@ export function ServerStep({
           value={draft.smtpPort}
           onChange={(v) => set('smtpPort', v)}
         />
-        <Field label={t.onboarding.smtpSecurity}>
+        <Field label={t.onboarding.smtpSecurity} hint={portHint('smtp', draft.smtpPort, draft.smtpSecurity) ?? undefined}>
           <select
             className={s.input}
             aria-label={t.onboarding.smtpSecurity}

@@ -68,6 +68,33 @@ function operation(route: RouteContract): ZodOpenApiOperationObject {
   return op;
 }
 
+type Json = { [key: string]: unknown };
+const isNull = (s: unknown) => JSON.stringify(s) === '{"type":"null"}';
+
+/**
+ * `anyOf: [X, {type: null}]` as `type: [X's type, 'null']` wherever X is one plain type (a `$ref` to a
+ * primitive component is inlined for that). Same meaning, but it is the nullable form that client generators
+ * understand: swift-openapi-generator drops an `anyOf` with `null` and, with it, the whole property.
+ */
+function nullableAsTypeArray(node: unknown, schemas: Record<string, Json>): unknown {
+  if (Array.isArray(node)) return node.map((n) => nullableAsTypeArray(n, schemas));
+  if (!node || typeof node !== 'object') return node;
+  const out: Json = {};
+  for (const [k, v] of Object.entries(node)) out[k] = nullableAsTypeArray(v, schemas);
+  const anyOf = out.anyOf;
+  if (!Array.isArray(anyOf) || anyOf.length !== 2 || !anyOf.some(isNull)) return out;
+  let inner = anyOf.find((s) => !isNull(s)) as Json;
+  if (typeof inner.$ref === 'string') inner = schemas[inner.$ref.split('/').pop() ?? ''] ?? inner;
+  if (typeof inner.type !== 'string' || inner.anyOf || inner.$ref) return out;
+  const { anyOf: _, ...rest } = out;
+  const merged: Json = { ...rest, ...inner, type: [inner.type, 'null'] };
+  if ('const' in inner) {
+    merged.enum = [inner.const, null];
+    delete merged.const;
+  } else if (Array.isArray(inner.enum)) merged.enum = [...inner.enum, null];
+  return merged;
+}
+
 export function buildDocument() {
   const paths: ZodOpenApiPathsObject = {};
   const routes = Object.entries(contract)
@@ -82,7 +109,7 @@ export function buildDocument() {
     if (paths[path][method]) throw new Error(`two routes for ${route.method} ${route.path}`);
     paths[path][method] = operation(route);
   }
-  return createDocument(
+  const doc = createDocument(
     {
       openapi: '3.1.0',
       info: {
@@ -114,6 +141,7 @@ export function buildDocument() {
       },
     },
   );
+  return nullableAsTypeArray(doc, (doc.components?.schemas ?? {}) as Record<string, Json>);
 }
 
 const text = `${JSON.stringify(buildDocument(), null, 2)}\n`;

@@ -1819,41 +1819,37 @@
                     "pattern": "^[^\\x00-\\x1f\\x7f]*$"
                   },
                   "name": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "family": {
-                            "type": "string",
-                            "maxLength": 200,
-                            "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-                          },
-                          "given": {
-                            "type": "string",
-                            "maxLength": 200,
-                            "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-                          },
-                          "additional": {
-                            "type": "string",
-                            "maxLength": 200,
-                            "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-                          },
-                          "prefixes": {
-                            "type": "string",
-                            "maxLength": 100,
-                            "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-                          },
-                          "suffixes": {
-                            "type": "string",
-                            "maxLength": 100,
-                            "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-                          }
-                        }
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "family": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "pattern": "^[^\\x00-\\x1f\\x7f]*$"
                       },
-                      {
-                        "type": "null"
+                      "given": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+                      },
+                      "additional": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+                      },
+                      "prefixes": {
+                        "type": "string",
+                        "maxLength": 100,
+                        "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+                      },
+                      "suffixes": {
+                        "type": "string",
+                        "maxLength": 100,
+                        "pattern": "^[^\\x00-\\x1f\\x7f]*$"
                       }
-                    ]
+                    }
                   },
                   "emails": {
                     "maxItems": 50,
@@ -1912,16 +1908,12 @@
                     }
                   },
                   "organization": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 500,
-                        "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 500,
+                    "pattern": "^[^\\x00-\\x1f\\x7f]*$"
                   },
                   "categories": {
                     "maxItems": 50,
@@ -1993,26 +1985,18 @@
                     ]
                   },
                   "note": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 10000
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 10000
                   },
                   "photo": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 600000
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 600000
                   },
                   "etag": {
                     "type": [
@@ -3826,13 +3810,41 @@
                   "type": "object",
                   "properties": {
                     "config": {
-                      "anyOf": [
-                        {
-                          "$ref": "#/components/schemas/SystemEmailConfig"
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "host": {
+                          "type": "string"
                         },
-                        {
-                          "type": "null"
+                        "port": {
+                          "type": "number"
+                        },
+                        "tls": {
+                          "type": "string"
+                        },
+                        "user": {
+                          "type": "string"
+                        },
+                        "pass": {
+                          "type": "string"
+                        },
+                        "fromName": {
+                          "type": "string"
+                        },
+                        "fromEmail": {
+                          "type": "string"
                         }
+                      },
+                      "required": [
+                        "host",
+                        "port",
+                        "tls",
+                        "user",
+                        "pass",
+                        "fromName",
+                        "fromEmail"
                       ]
                     }
                   },
@@ -9131,15 +9143,11 @@
                     "type": "string"
                   },
                   "displayName": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 200
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
                   },
                   "ignored": {
                     "type": "boolean"
@@ -10396,13 +10404,82 @@
                   "type": "object",
                   "properties": {
                     "rule": {
-                      "anyOf": [
-                        {
-                          "$ref": "#/components/schemas/WireRule"
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "freq": {
+                          "type": "string",
+                          "enum": [
+                            "DAILY",
+                            "WEEKLY",
+                            "MONTHLY",
+                            "YEARLY"
+                          ]
                         },
-                        {
-                          "type": "null"
+                        "interval": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000
+                        },
+                        "byDay": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "n": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "day": {
+                                "$ref": "#/components/schemas/WeekDay"
+                              }
+                            },
+                            "required": [
+                              "n",
+                              "day"
+                            ]
+                          }
+                        },
+                        "byMonthDay": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "count": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10000
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "until": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
+                      },
+                      "required": [
+                        "freq",
+                        "interval"
                       ]
                     },
                     "exceptions": {
@@ -10471,13 +10548,82 @@
                 "type": "object",
                 "properties": {
                   "rule": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/components/schemas/WireRule"
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "freq": {
+                        "type": "string",
+                        "enum": [
+                          "DAILY",
+                          "WEEKLY",
+                          "MONTHLY",
+                          "YEARLY"
+                        ]
                       },
-                      {
-                        "type": "null"
+                      "interval": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1000
+                      },
+                      "byDay": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "n": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "day": {
+                              "$ref": "#/components/schemas/WeekDay"
+                            }
+                          },
+                          "required": [
+                            "n",
+                            "day"
+                          ]
+                        }
+                      },
+                      "byMonthDay": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "count": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "until": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
                       }
+                    },
+                    "required": [
+                      "freq",
+                      "interval"
                     ]
                   },
                   "scope": {
@@ -10849,13 +10995,218 @@
                   "type": "object",
                   "properties": {
                     "invitation": {
-                      "anyOf": [
-                        {
-                          "$ref": "#/components/schemas/MessageInvitation"
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "key": {
+                          "type": "string"
                         },
-                        {
-                          "type": "null"
+                        "uid": {
+                          "type": "string"
+                        },
+                        "recurrenceId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "sequence": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "mail",
+                            "calendar"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "NEEDS-ACTION",
+                            "ACCEPTED",
+                            "DECLINED",
+                            "TENTATIVE"
+                          ]
+                        },
+                        "answeredAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "summary": {
+                          "type": "string"
+                        },
+                        "location": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "description": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "allDay": {
+                          "type": "boolean"
+                        },
+                        "start": {
+                          "type": "string"
+                        },
+                        "end": {
+                          "type": "string"
+                        },
+                        "timezone": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "isRecurring": {
+                          "type": "boolean"
+                        },
+                        "organizer": {
+                          "$ref": "#/components/schemas/Person"
+                        },
+                        "invitedAs": {
+                          "type": "string"
+                        },
+                        "messageId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "messageIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "accountId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "accountEmail": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "accountName": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "eventId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "calendarId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "readOnly": {
+                          "type": "boolean"
+                        },
+                        "conflicts": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/InvitationConflict"
+                          }
+                        },
+                        "method": {
+                          "type": "string",
+                          "enum": [
+                            "REQUEST",
+                            "CANCEL",
+                            "REPLY"
+                          ]
+                        },
+                        "updated": {
+                          "type": "boolean"
+                        },
+                        "previousStart": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "replier": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "email": {
+                                  "type": "string"
+                                },
+                                "status": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "email",
+                                "status"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
+                      },
+                      "required": [
+                        "key",
+                        "uid",
+                        "recurrenceId",
+                        "sequence",
+                        "source",
+                        "status",
+                        "answeredAt",
+                        "summary",
+                        "location",
+                        "description",
+                        "allDay",
+                        "start",
+                        "end",
+                        "timezone",
+                        "isRecurring",
+                        "organizer",
+                        "invitedAs",
+                        "messageId",
+                        "messageIds",
+                        "accountId",
+                        "accountEmail",
+                        "accountName",
+                        "eventId",
+                        "calendarId",
+                        "readOnly",
+                        "conflicts",
+                        "method",
+                        "updated",
+                        "previousStart",
+                        "replier"
                       ]
                     }
                   },
@@ -10924,15 +11275,11 @@
                     "maxLength": 1000
                   },
                   "recurrenceId": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 40
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 40
                   },
                   "calendarId": {
                     "type": "string"
@@ -11071,15 +11418,11 @@
                     "maxLength": 1000
                   },
                   "recurrenceId": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 40
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 40
                   },
                   "status": {
                     "type": "string",
@@ -11281,13 +11624,21 @@
                       }
                     },
                     "publicLink": {
-                      "anyOf": [
-                        {
-                          "$ref": "#/components/schemas/PublicLink"
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "url": {
+                          "type": "string"
                         },
-                        {
-                          "type": "null"
+                        "createdAt": {
+                          "type": "string"
                         }
+                      },
+                      "required": [
+                        "url",
+                        "createdAt"
                       ]
                     }
                   },
@@ -13821,16 +14172,12 @@
                       "const": true
                     },
                     "uid": {
-                      "anyOf": [
-                        {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
@@ -14367,14 +14714,12 @@
                     "type": "string"
                   },
                   "parentPath": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/components/schemas/MailFolderName"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1,
+                    "maxLength": 255
                   }
                 },
                 "required": [
@@ -17722,13 +18067,88 @@
                   "type": "object",
                   "properties": {
                     "draft": {
-                      "anyOf": [
-                        {
-                          "$ref": "#/components/schemas/DraftRow"
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
                         },
-                        {
-                          "type": "null"
+                        "account_id": {
+                          "type": "string"
+                        },
+                        "folder": {
+                          "type": "string"
+                        },
+                        "uid": {
+                          "type": "number"
+                        },
+                        "uid_validity": {
+                          "type": [
+                            "number",
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "message_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "subject": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "from_email": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "to_addresses": {},
+                        "cc_addresses": {},
+                        "bcc_addresses": {},
+                        "in_reply_to": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "thread_references": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "thread_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "has_attachments": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        "attachments_complete": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
                         }
+                      },
+                      "required": [
+                        "id",
+                        "account_id",
+                        "folder",
+                        "uid",
+                        "message_id"
                       ]
                     },
                     "body": {
@@ -18645,15 +19065,11 @@
                 "type": "object",
                 "properties": {
                   "editToken": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                   },
                   "takeover": {
                     "type": "boolean"
@@ -18836,15 +19252,11 @@
                     "type": "boolean"
                   },
                   "editToken": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                   }
                 }
               }
@@ -22390,100 +22802,76 @@
                     "pattern": "^[^\\x00-\\x1f\\x7f]*$"
                   },
                   "description": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 20000
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 20000
                   },
                   "start": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "value": {
-                            "type": "string",
-                            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}Z?)?$"
-                          },
-                          "dateOnly": {
-                            "type": "boolean"
-                          },
-                          "tzid": {
-                            "anyOf": [
-                              {
-                                "type": "string",
-                                "maxLength": 100,
-                                "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          }
-                        },
-                        "required": [
-                          "value",
-                          "dateOnly"
-                        ]
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "value": {
+                        "type": "string",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}Z?)?$"
                       },
-                      {
-                        "type": "null"
+                      "dateOnly": {
+                        "type": "boolean"
+                      },
+                      "tzid": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 100,
+                        "pattern": "^[^\\x00-\\x1f\\x7f]*$"
                       }
+                    },
+                    "required": [
+                      "value",
+                      "dateOnly"
                     ]
                   },
                   "due": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "value": {
-                            "type": "string",
-                            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}Z?)?$"
-                          },
-                          "dateOnly": {
-                            "type": "boolean"
-                          },
-                          "tzid": {
-                            "anyOf": [
-                              {
-                                "type": "string",
-                                "maxLength": 100,
-                                "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          }
-                        },
-                        "required": [
-                          "value",
-                          "dateOnly"
-                        ]
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "value": {
+                        "type": "string",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}Z?)?$"
                       },
-                      {
-                        "type": "null"
+                      "dateOnly": {
+                        "type": "boolean"
+                      },
+                      "tzid": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 100,
+                        "pattern": "^[^\\x00-\\x1f\\x7f]*$"
                       }
+                    },
+                    "required": [
+                      "value",
+                      "dateOnly"
                     ]
                   },
                   "status": {
                     "$ref": "#/components/schemas/TaskStatus"
                   },
                   "priority": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 9
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1,
+                    "maximum": 9
                   },
                   "categories": {
                     "maxItems": 50,
@@ -22495,64 +22883,44 @@
                     }
                   },
                   "parentUid": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 500,
-                        "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 500,
+                    "pattern": "^[^\\x00-\\x1f\\x7f]*$"
                   },
                   "messageId": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 998,
-                        "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 998,
+                    "pattern": "^[^\\x00-\\x1f\\x7f]*$"
                   },
                   "rrule": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 500,
-                        "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 500,
+                    "pattern": "^[^\\x00-\\x1f\\x7f]*$"
                   },
                   "reminderMinutes": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 525600
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 525600
                   },
                   "sortOrder": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "minimum": -9007199254740991,
-                        "maximum": 9007199254740991
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
                   },
                   "etag": {
                     "type": "string",
@@ -22816,23 +23184,53 @@
                       ]
                     },
                     "start": {
-                      "anyOf": [
-                        {
-                          "$ref": "#/components/schemas/TaskDate"
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "value": {
+                          "type": "string"
                         },
-                        {
-                          "type": "null"
+                        "dateOnly": {
+                          "type": "boolean"
+                        },
+                        "tzid": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
+                      },
+                      "required": [
+                        "value",
+                        "dateOnly",
+                        "tzid"
                       ]
                     },
                     "due": {
-                      "anyOf": [
-                        {
-                          "$ref": "#/components/schemas/TaskDate"
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "value": {
+                          "type": "string"
                         },
-                        {
-                          "type": "null"
+                        "dateOnly": {
+                          "type": "boolean"
+                        },
+                        "tzid": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
+                      },
+                      "required": [
+                        "value",
+                        "dateOnly",
+                        "tzid"
                       ]
                     },
                     "status": {
@@ -22845,16 +23243,12 @@
                       ]
                     },
                     "priority": {
-                      "anyOf": [
-                        {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
                     },
                     "categories": {
                       "type": "array",
@@ -22881,28 +23275,20 @@
                       ]
                     },
                     "reminderMinutes": {
-                      "anyOf": [
-                        {
-                          "type": "integer",
-                          "minimum": 0,
-                          "maximum": 9007199254740991
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     },
                     "sortOrder": {
-                      "anyOf": [
-                        {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
                     },
                     "advanced": {
                       "type": "boolean"
@@ -25432,15 +25818,11 @@
             ]
           },
           "signature_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "created_at": {
             "type": "string"
@@ -25481,17 +25863,14 @@
             "type": "boolean"
           },
           "mode": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "idle",
-                  "poll"
-                ]
-              },
-              {
-                "type": "null"
-              }
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "idle",
+              "poll",
+              null
             ]
           },
           "lastSyncAt": {
@@ -25637,48 +26016,32 @@
             "type": "boolean"
           },
           "provider": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 40
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40
           },
           "model": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 200
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200
           },
           "baseUrl": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 2000
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000
           },
           "apiKey": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 4000
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4000
           },
           "translateTo": {
             "type": "string",
@@ -25724,28 +26087,20 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           },
           "aliasId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           },
           "signatureId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -25918,16 +26273,12 @@
             "type": "string"
           },
           "domain_count": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -26195,26 +26546,18 @@
             "maxLength": 1000
           },
           "location": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 100000
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100000
           },
           "description": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 100000
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100000
           },
           "allDay": {
             "type": "boolean"
@@ -26226,13 +26569,53 @@
             "type": "string"
           },
           "recurrence": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EventRecurrenceInput"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "freq": {
+                "type": "string",
+                "enum": [
+                  "DAILY",
+                  "WEEKLY",
+                  "MONTHLY",
+                  "YEARLY"
+                ]
               },
-              {
-                "type": "null"
+              "interval": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "until": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "count": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
+            },
+            "required": [
+              "freq"
             ]
           },
           "attendees": {
@@ -26257,16 +26640,12 @@
             }
           },
           "reminderMinutes": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 100000
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100000
           }
         },
         "required": [
@@ -26320,14 +26699,18 @@
             "type": "string"
           },
           "composeFont": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ComposeFont"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "family": {
+                "type": "string"
               },
-              {
-                "type": "null"
+              "size": {
+                "type": "string"
               }
-            ]
+            }
           },
           "editedSignature": {
             "type": [
@@ -26525,16 +26908,12 @@
             ]
           },
           "interval": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 1000
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 1000
           },
           "until": {
             "type": [
@@ -26543,16 +26922,12 @@
             ]
           },
           "count": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 10000
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 10000
           }
         },
         "required": [
@@ -26617,16 +26992,12 @@
         "type": "object",
         "properties": {
           "totalCount": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
           "revision": {
             "$ref": "#/components/schemas/BigintString"
@@ -26635,14 +27006,12 @@
             "$ref": "#/components/schemas/BigintString"
           },
           "observedAt": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IsoDateTime"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           },
           "stale": {
             "type": "boolean"
@@ -26700,17 +27069,13 @@
         ]
       },
       "MailAddressList": {
-        "anyOf": [
-          {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MailAddress"
-            }
-          },
-          {
-            "type": "null"
-          }
-        ]
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "$ref": "#/components/schemas/MailAddress"
+        }
       },
       "MailBulkDeleteFailReason": {
         "type": "string",
@@ -26796,14 +27161,12 @@
             ]
           },
           "date": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IsoDateTime"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           },
           "snippet": {
             "type": [
@@ -26835,17 +27198,13 @@
             "type": "string"
           },
           "delivery_addresses": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
           },
           "category": {
             "$ref": "#/components/schemas/StoredCategory"
@@ -26878,14 +27237,12 @@
             "type": "boolean"
           },
           "snooze_until": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IsoDateTime"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           },
           "snoozed_folder": {
             "type": [
@@ -26977,21 +27334,17 @@
         ]
       },
       "PgpField": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "encrypted": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "encrypted"
-            ]
-          },
-          {
-            "type": "null"
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "encrypted": {
+            "type": "string"
           }
+        },
+        "required": [
+          "encrypted"
         ]
       },
       "PgpLookupBody": {
@@ -27094,25 +27447,21 @@
             ]
           },
           "due": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "value": {
-                    "type": "string"
-                  },
-                  "dateOnly": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "value",
-                  "dateOnly"
-                ]
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "value": {
+                "type": "string"
               },
-              {
-                "type": "null"
+              "dateOnly": {
+                "type": "boolean"
               }
+            },
+            "required": [
+              "value",
+              "dateOnly"
             ]
           }
         },
@@ -27166,14 +27515,12 @@
             ]
           },
           "date": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IsoDateTime"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           },
           "is_read": {
             "type": "boolean"
@@ -27254,16 +27601,12 @@
             ]
           },
           "count": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -27355,41 +27698,37 @@
             "pattern": "^[^\\x00-\\x1f\\x7f]*$"
           },
           "name": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "family": {
-                    "type": "string",
-                    "maxLength": 200,
-                    "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-                  },
-                  "given": {
-                    "type": "string",
-                    "maxLength": 200,
-                    "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-                  },
-                  "additional": {
-                    "type": "string",
-                    "maxLength": 200,
-                    "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-                  },
-                  "prefixes": {
-                    "type": "string",
-                    "maxLength": 100,
-                    "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-                  },
-                  "suffixes": {
-                    "type": "string",
-                    "maxLength": 100,
-                    "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-                  }
-                }
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "family": {
+                "type": "string",
+                "maxLength": 200,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$"
               },
-              {
-                "type": "null"
+              "given": {
+                "type": "string",
+                "maxLength": 200,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+              },
+              "additional": {
+                "type": "string",
+                "maxLength": 200,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+              },
+              "prefixes": {
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+              },
+              "suffixes": {
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$"
               }
-            ]
+            }
           },
           "emails": {
             "maxItems": 50,
@@ -27448,16 +27787,12 @@
             }
           },
           "organization": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 500,
-                "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$"
           },
           "categories": {
             "maxItems": 50,
@@ -27529,26 +27864,18 @@
             ]
           },
           "note": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 10000
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
           },
           "photo": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 600000
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 600000
           }
         }
       },
@@ -28161,14 +28488,12 @@
             ]
           },
           "date": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IsoDateTime"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           },
           "snippet": {
             "type": [
@@ -28200,17 +28525,13 @@
             "type": "string"
           },
           "delivery_addresses": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
           },
           "thread_id": {
             "type": [
@@ -28292,14 +28613,18 @@
             "type": "string"
           },
           "composeFont": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ComposeFont"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "family": {
+                "type": "string"
               },
-              {
-                "type": "null"
+              "size": {
+                "type": "string"
               }
-            ]
+            }
           },
           "editedSignature": {
             "type": [
@@ -28461,33 +28786,27 @@
             "type": "boolean"
           },
           "mfa_enforcement": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "off",
-                  "required"
-                ]
-              },
-              {
-                "type": "null"
-              }
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "off",
+              "required",
+              null
             ]
           },
           "mfa_device_trust": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "never",
-                  "7d",
-                  "30d",
-                  "permanent"
-                ]
-              },
-              {
-                "type": "null"
-              }
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "never",
+              "7d",
+              "30d",
+              "permanent",
+              null
             ]
           },
           "custom_css": {
@@ -28676,13 +28995,52 @@
                 }
               },
               "vacation": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/SieveVacation"
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
                   },
-                  {
-                    "type": "null"
+                  "subject": {
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": "string"
+                  },
+                  "start": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "end": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "days": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "addresses": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
                   }
+                },
+                "required": [
+                  "enabled",
+                  "subject",
+                  "body",
+                  "start",
+                  "end",
+                  "days",
+                  "addresses"
                 ]
               },
               "content": {
@@ -28807,17 +29165,14 @@
             "$ref": "#/components/schemas/SyncState"
           },
           "mode": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "idle",
-                  "poll"
-                ]
-              },
-              {
-                "type": "null"
-              }
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "idle",
+              "poll",
+              null
             ]
           },
           "connected": {
@@ -28827,16 +29182,12 @@
             "type": "boolean"
           },
           "pollIntervalSec": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "exclusiveMinimum": 0,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
           },
           "lastSyncAt": {
             "type": [
@@ -28985,100 +29336,76 @@
             "pattern": "^[^\\x00-\\x1f\\x7f]*$"
           },
           "description": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 20000
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 20000
           },
           "start": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "value": {
-                    "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}Z?)?$"
-                  },
-                  "dateOnly": {
-                    "type": "boolean"
-                  },
-                  "tzid": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 100,
-                        "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "value",
-                  "dateOnly"
-                ]
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "value": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}Z?)?$"
               },
-              {
-                "type": "null"
+              "dateOnly": {
+                "type": "boolean"
+              },
+              "tzid": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 100,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$"
               }
+            },
+            "required": [
+              "value",
+              "dateOnly"
             ]
           },
           "due": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "value": {
-                    "type": "string",
-                    "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}Z?)?$"
-                  },
-                  "dateOnly": {
-                    "type": "boolean"
-                  },
-                  "tzid": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 100,
-                        "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "value",
-                  "dateOnly"
-                ]
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "value": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}Z?)?$"
               },
-              {
-                "type": "null"
+              "dateOnly": {
+                "type": "boolean"
+              },
+              "tzid": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 100,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$"
               }
+            },
+            "required": [
+              "value",
+              "dateOnly"
             ]
           },
           "status": {
             "$ref": "#/components/schemas/TaskStatus"
           },
           "priority": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 9
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 9
           },
           "categories": {
             "maxItems": 50,
@@ -29090,64 +29417,44 @@
             }
           },
           "parentUid": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 500,
-                "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$"
           },
           "messageId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 998,
-                "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 998,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$"
           },
           "rrule": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 500,
-                "pattern": "^[^\\x00-\\x1f\\x7f]*$"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$"
           },
           "reminderMinutes": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 525600
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 525600
           },
           "sortOrder": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         }
       },
@@ -29165,15 +29472,11 @@
             "pattern": "^[^\\x00-\\x1f\\x7f]*$"
           },
           "color": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^#[0-9a-fA-F]{6}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^#[0-9a-fA-F]{6}$"
           }
         },
         "required": [
@@ -29189,15 +29492,11 @@
             "pattern": "^[^\\x00-\\x1f\\x7f]*$"
           },
           "color": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^#[0-9a-fA-F]{6}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^#[0-9a-fA-F]{6}$"
           }
         },
         "required": [
@@ -29235,15 +29534,11 @@
             "type": "boolean"
           },
           "smtp_host": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 253
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 253
           },
           "smtp_port": {
             "$ref": "#/components/schemas/PortInput"
@@ -29260,26 +29555,18 @@
             "maxLength": 1000
           },
           "smtp_auth_user": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 320
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 320
           },
           "smtp_auth_pass": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 1000
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 1000
           }
         }
       },
@@ -29296,30 +29583,26 @@
             ]
           },
           "rule": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "conditionLogic": {},
-                  "conditions": {
-                    "maxItems": 20,
-                    "type": "array",
-                    "items": {}
-                  },
-                  "actions": {
-                    "type": "array",
-                    "items": {}
-                  },
-                  "stopProcessing": {}
-                },
-                "required": [
-                  "conditions",
-                  "actions"
-                ]
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "conditionLogic": {},
+              "conditions": {
+                "maxItems": 20,
+                "type": "array",
+                "items": {}
               },
-              {
-                "type": "null"
-              }
+              "actions": {
+                "type": "array",
+                "items": {}
+              },
+              "stopProcessing": {}
+            },
+            "required": [
+              "conditions",
+              "actions"
             ]
           }
         },
@@ -29415,14 +29698,12 @@
             ]
           },
           "date": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IsoDateTime"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           },
           "snippet": {
             "type": [
@@ -29454,17 +29735,13 @@
             "type": "string"
           },
           "delivery_addresses": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
           },
           "thread_id": {
             "type": "string"
@@ -29629,14 +29906,12 @@
             ]
           },
           "date": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IsoDateTime"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           },
           "snippet": {
             "type": [
@@ -29668,17 +29943,13 @@
             "type": "string"
           },
           "delivery_addresses": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
           },
           "thread_id": {
             "type": [
@@ -29702,14 +29973,12 @@
             ]
           },
           "unsubscribed_at": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IsoDateTime"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           },
           "is_bulk": {
             "type": [
@@ -29880,30 +30149,22 @@
             "type": "boolean"
           },
           "auto_cc_addresses": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
           },
           "auto_bcc_addresses": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
           },
           "signature": {
             "type": [
@@ -29939,26 +30200,18 @@
             "maxLength": 1000
           },
           "location": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 100000
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100000
           },
           "description": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 100000
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100000
           },
           "allDay": {
             "type": "boolean"
@@ -29970,13 +30223,53 @@
             "type": "string"
           },
           "recurrence": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EventRecurrenceInput"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "freq": {
+                "type": "string",
+                "enum": [
+                  "DAILY",
+                  "WEEKLY",
+                  "MONTHLY",
+                  "YEARLY"
+                ]
               },
-              {
-                "type": "null"
+              "interval": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "until": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "count": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
+            },
+            "required": [
+              "freq"
             ]
           },
           "attendees": {
@@ -30001,16 +30294,12 @@
             }
           },
           "reminderMinutes": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 100000
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100000
           },
           "scope": {
             "type": "string"
@@ -30073,14 +30362,18 @@
             "type": "string"
           },
           "composeFont": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ComposeFont"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "family": {
+                "type": "string"
               },
-              {
-                "type": "null"
+              "size": {
+                "type": "string"
               }
-            ]
+            }
           },
           "editedSignature": {
             "type": [
@@ -30261,16 +30554,12 @@
               "type": "object",
               "properties": {
                 "n": {
-                  "anyOf": [
-                    {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
                 },
                 "day": {
                   "$ref": "#/components/schemas/WeekDay"
@@ -30291,16 +30580,12 @@
             }
           },
           "count": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 10000
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 10000
           },
           "until": {
             "type": [
@@ -30634,16 +30919,12 @@
             "maximum": 9007199254740991
           },
           "totalBytes": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991
           },
           "done": {
             "type": "boolean"
@@ -30944,16 +31225,12 @@
             ]
           },
           "imap_port": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
           "imap_tls": {
             "type": [
@@ -30971,16 +31248,12 @@
             ]
           },
           "smtp_port": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
           "smtp_tls": {
             "type": [
@@ -31001,17 +31274,14 @@
             ]
           },
           "oauth_provider": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "microsoft",
-                  "google"
-                ]
-              },
-              {
-                "type": "null"
-              }
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "microsoft",
+              "google",
+              null
             ]
           },
           "oauth_public_client": {
@@ -31057,16 +31327,12 @@
             ]
           },
           "sort_order": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
           "folder_mappings": {
             "type": "object",
@@ -31082,15 +31348,11 @@
             ]
           },
           "signature_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "signature_enabled": {
             "type": "boolean"
@@ -31206,16 +31468,12 @@
             ]
           },
           "imap_port": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
           "imap_tls": {
             "type": [
@@ -31233,16 +31491,12 @@
             ]
           },
           "smtp_port": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
           "smtp_tls": {
             "type": [
@@ -31263,17 +31517,14 @@
             ]
           },
           "oauth_provider": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "microsoft",
-                  "google"
-                ]
-              },
-              {
-                "type": "null"
-              }
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "microsoft",
+              "google",
+              null
             ]
           },
           "oauth_public_client": {
@@ -31319,16 +31570,12 @@
             ]
           },
           "sort_order": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
           "folder_mappings": {
             "type": "object",
@@ -31344,15 +31591,11 @@
             ]
           },
           "signature_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "signature_enabled": {
             "type": "boolean"
@@ -31568,16 +31811,12 @@
             "type": "string"
           },
           "retryAfter": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -31611,16 +31850,12 @@
             "const": "ai_quota"
           },
           "retryAfter": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -31645,13 +31880,43 @@
             }
           },
           "event": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProposedEvent"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "summary": {
+                "type": "string"
               },
-              {
-                "type": "null"
+              "start": {
+                "type": "string"
+              },
+              "end": {
+                "type": "string"
+              },
+              "allDay": {
+                "type": "boolean"
+              },
+              "location": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
+            },
+            "required": [
+              "summary",
+              "start",
+              "end",
+              "allDay",
+              "location",
+              "description"
             ]
           }
         },
@@ -31856,16 +32121,12 @@
             ]
           },
           "user_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
           "actor_username": {
             "type": [
@@ -31956,13 +32217,31 @@
             "$ref": "#/components/schemas/DiscoveredServer"
           },
           "smtp": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DiscoveredServer"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "host": {
+                "type": "string"
               },
-              {
-                "type": "null"
+              "port": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "tls": {
+                "type": "string",
+                "enum": [
+                  "SSL",
+                  "STARTTLS"
+                ]
               }
+            },
+            "required": [
+              "host",
+              "port",
+              "tls"
             ]
           },
           "username": {
@@ -31975,17 +32254,14 @@
             ]
           },
           "oauth": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "google",
-                  "microsoft"
-                ]
-              },
-              {
-                "type": "null"
-              }
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "google",
+              "microsoft",
+              null
             ]
           },
           "caldavUrl": {
@@ -33656,52 +33932,36 @@
             "type": "boolean"
           },
           "total_count": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
           "unread_count": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
           "cached_total_count": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
           "cached_unread_count": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
           "counts_known": {
             "type": "boolean"
@@ -33710,24 +33970,19 @@
             "type": "boolean"
           },
           "server_counts_at": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IsoDateTime"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           },
           "status_attempt_revision": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BigintString"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^\\d+$"
           },
           "synced": {
             "type": "boolean"
@@ -33762,16 +34017,12 @@
                 "type": "string"
               },
               "newUid": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
               }
             },
             "required": [
@@ -33892,17 +34143,14 @@
             }
           },
           "pgp": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "encrypted",
-                  "signed"
-                ]
-              },
-              {
-                "type": "null"
-              }
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "encrypted",
+              "signed",
+              null
             ]
           },
           "hasBlockedRemoteImages": {
@@ -34036,14 +34284,12 @@
             ]
           },
           "date": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IsoDateTime"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           },
           "snippet": {
             "type": [
@@ -34075,17 +34321,13 @@
             "type": "string"
           },
           "delivery_addresses": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
           },
           "category": {
             "$ref": "#/components/schemas/StoredCategory"
@@ -34103,14 +34345,12 @@
             ]
           },
           "unsubscribed_at": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IsoDateTime"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           }
         },
         "required": [
@@ -34292,32 +34532,28 @@
             ]
           },
           "replier": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "email": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name",
-                  "email",
-                  "status"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "name": {
+                "type": [
+                  "string",
+                  "null"
                 ]
               },
-              {
-                "type": "null"
+              "email": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
               }
+            },
+            "required": [
+              "name",
+              "email",
+              "status"
             ]
           }
         },
@@ -34514,13 +34750,27 @@
             ]
           },
           "organizer": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Person"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
-              {
-                "type": "null"
+              "email": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
+            },
+            "required": [
+              "name",
+              "email"
             ]
           },
           "attendees": {
@@ -34530,16 +34780,12 @@
             }
           },
           "reminderMinutes": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
           "recurrenceId": {
             "type": [
@@ -34551,13 +34797,49 @@
             "type": "boolean"
           },
           "recurrence": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Recurrence"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "freq": {
+                "type": "string",
+                "enum": [
+                  "DAILY",
+                  "WEEKLY",
+                  "MONTHLY",
+                  "YEARLY"
+                ]
               },
-              {
-                "type": "null"
+              "interval": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "until": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "count": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
+            },
+            "required": [
+              "freq",
+              "interval",
+              "until",
+              "count"
             ]
           },
           "recurrenceCustom": {
@@ -35484,13 +35766,33 @@
             "type": "string"
           },
           "name": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RemoteContactName"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "family": {
+                "type": "string"
               },
-              {
-                "type": "null"
+              "given": {
+                "type": "string"
+              },
+              "additional": {
+                "type": "string"
+              },
+              "prefixes": {
+                "type": "string"
+              },
+              "suffixes": {
+                "type": "string"
               }
+            },
+            "required": [
+              "family",
+              "given",
+              "additional",
+              "prefixes",
+              "suffixes"
             ]
           },
           "emails": {
@@ -35560,13 +35862,33 @@
             "type": "string"
           },
           "name": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RemoteContactName"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "family": {
+                "type": "string"
               },
-              {
-                "type": "null"
+              "given": {
+                "type": "string"
+              },
+              "additional": {
+                "type": "string"
+              },
+              "prefixes": {
+                "type": "string"
+              },
+              "suffixes": {
+                "type": "string"
               }
+            },
+            "required": [
+              "family",
+              "given",
+              "additional",
+              "prefixes",
+              "suffixes"
             ]
           },
           "emails": {
@@ -35729,14 +36051,12 @@
             ]
           },
           "date": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IsoDateTime"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           },
           "snippet": {
             "type": [
@@ -35768,17 +36088,13 @@
             "type": "string"
           },
           "delivery_addresses": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
           },
           "category": {
             "$ref": "#/components/schemas/StoredCategory"
@@ -35796,14 +36112,12 @@
             ]
           },
           "unsubscribed_at": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IsoDateTime"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           },
           "thread_id": {
             "type": [
@@ -35898,13 +36212,17 @@
             "type": "boolean"
           },
           "category": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RuleCategory"
-              },
-              {
-                "type": "null"
-              }
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "primary",
+              "newsletter",
+              "promotion",
+              "automated",
+              "social",
+              null
             ]
           },
           "notify": {
@@ -36061,33 +36379,210 @@
             ]
           },
           "summary": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ScheduledSummary"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "subject": {
+                "type": "string"
               },
-              {
-                "type": "null"
+              "to": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "ccCount": {
+                "type": "number"
+              },
+              "bccCount": {
+                "type": "number"
+              },
+              "snippet": {
+                "type": "string"
+              },
+              "attachmentCount": {
+                "type": "number"
               }
+            },
+            "required": [
+              "subject",
+              "to",
+              "ccCount",
+              "bccCount",
+              "snippet",
+              "attachmentCount"
             ]
           },
           "result": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ScheduledSentResult"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "sentFolder": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
-              {
-                "type": "null"
+              "messageId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sentCopySaved": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "sentCopyReason": {
+                "type": "string"
+              },
+              "rejected": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "deferred": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "lateReason": {
+                "type": "string"
               }
+            },
+            "required": [
+              "sentFolder",
+              "messageId",
+              "sentCopySaved",
+              "rejected",
+              "deferred"
             ]
           },
           "spec": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ScheduledSpec"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "v": {
+                "type": "number"
               },
-              {
-                "type": "null"
+              "messageId": {
+                "type": "string"
+              },
+              "aliasId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "to": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "cc": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "bcc": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "subject": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              },
+              "bodyIsHtml": {
+                "type": "boolean"
+              },
+              "quotedBody": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "quotedBodyHtml": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "signature": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "plaintextEmail": {
+                "type": "boolean"
+              },
+              "inReplyTo": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "references": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "priority": {
+                "type": "string",
+                "enum": [
+                  "high",
+                  "normal",
+                  "low"
+                ]
+              },
+              "readReceipt": {
+                "type": "boolean"
+              },
+              "composeFont": {
+                "$ref": "#/components/schemas/ComposeFont"
+              },
+              "compose": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
               }
+            },
+            "required": [
+              "v",
+              "messageId",
+              "aliasId",
+              "to",
+              "cc",
+              "bcc",
+              "subject",
+              "body",
+              "bodyIsHtml",
+              "quotedBody",
+              "quotedBodyHtml",
+              "signature",
+              "plaintextEmail",
+              "inReplyTo",
+              "references",
+              "priority"
             ]
           },
           "attachments": {
@@ -36190,23 +36685,91 @@
             ]
           },
           "summary": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ScheduledSummary"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "subject": {
+                "type": "string"
               },
-              {
-                "type": "null"
+              "to": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "ccCount": {
+                "type": "number"
+              },
+              "bccCount": {
+                "type": "number"
+              },
+              "snippet": {
+                "type": "string"
+              },
+              "attachmentCount": {
+                "type": "number"
               }
+            },
+            "required": [
+              "subject",
+              "to",
+              "ccCount",
+              "bccCount",
+              "snippet",
+              "attachmentCount"
             ]
           },
           "result": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ScheduledSentResult"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "sentFolder": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
-              {
-                "type": "null"
+              "messageId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sentCopySaved": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "sentCopyReason": {
+                "type": "string"
+              },
+              "rejected": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "deferred": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "lateReason": {
+                "type": "string"
               }
+            },
+            "required": [
+              "sentFolder",
+              "messageId",
+              "sentCopySaved",
+              "rejected",
+              "deferred"
             ]
           }
         },
@@ -36306,13 +36869,27 @@
             ]
           },
           "organizer": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Person"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
-              {
-                "type": "null"
+              "email": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
+            },
+            "required": [
+              "name",
+              "email"
             ]
           },
           "attendees": {
@@ -36322,16 +36899,12 @@
             }
           },
           "reminderMinutes": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
           "recurrenceId": {
             "type": [
@@ -36343,13 +36916,49 @@
             "type": "boolean"
           },
           "recurrence": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Recurrence"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "freq": {
+                "type": "string",
+                "enum": [
+                  "DAILY",
+                  "WEEKLY",
+                  "MONTHLY",
+                  "YEARLY"
+                ]
               },
-              {
-                "type": "null"
+              "interval": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "until": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "count": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
+            },
+            "required": [
+              "freq",
+              "interval",
+              "until",
+              "count"
             ]
           },
           "recurrenceCustom": {
@@ -37137,23 +37746,53 @@
             ]
           },
           "start": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TaskDate"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "value": {
+                "type": "string"
               },
-              {
-                "type": "null"
+              "dateOnly": {
+                "type": "boolean"
+              },
+              "tzid": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
+            },
+            "required": [
+              "value",
+              "dateOnly",
+              "tzid"
             ]
           },
           "due": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TaskDate"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "value": {
+                "type": "string"
               },
-              {
-                "type": "null"
+              "dateOnly": {
+                "type": "boolean"
+              },
+              "tzid": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
+            },
+            "required": [
+              "value",
+              "dateOnly",
+              "tzid"
             ]
           },
           "status": {
@@ -37166,16 +37805,12 @@
             ]
           },
           "priority": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
           "categories": {
             "type": "array",
@@ -37202,28 +37837,20 @@
             ]
           },
           "reminderMinutes": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991
           },
           "sortOrder": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -37356,16 +37983,12 @@
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             },
             "additionalProperties": {
-              "anyOf": [
-                {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
-                {
-                  "type": "null"
-                }
-              ]
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
             }
           },
           "snapshots": {
@@ -37804,14 +38427,12 @@
             ]
           },
           "date": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IsoDateTime"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           },
           "snippet": {
             "type": [
@@ -37843,17 +38464,13 @@
             "type": "string"
           },
           "delivery_addresses": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -38005,14 +38622,18 @@
             "type": "string"
           },
           "composeFont": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ComposeFont"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "family": {
+                "type": "string"
               },
-              {
-                "type": "null"
+              "size": {
+                "type": "string"
               }
-            ]
+            }
           },
           "editedSignature": {
             "type": [

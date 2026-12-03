@@ -4,12 +4,18 @@
 // migration agreed on #49 (option A, https://github.com/selfhostr/plimail/issues/49#issuecomment-7321830393):
 // NULL `messages.is_deleted` become false, and duplicate recovery addresses are resolved. See docs/GATES.md
 // (G4, Migrations) for what to count and backfill before the cutover.
-import { CORE_MIGRATIONS, type Database } from '@plimail/core';
+import {
+  buildConcurrentIndexes,
+  CORE_MIGRATIONS,
+  type Database,
+  type Logger,
+  searchSetupGaps,
+} from '@plimail/core';
 import { sql } from 'kysely';
 
 export type Migration = { name: string; statements: string[] };
 
-// apps/api and @plimail/core share one numbering (0006 and 0007 are core's): the name gives the order.
+// apps/api and @plimail/core share one numbering (0006 and 0015 are core's): the name gives the order.
 const APP_MIGRATIONS: Migration[] = [
   {
     // specs/api/auth.md#storage-in-postgres: sessions move from Redis to Postgres.
@@ -218,6 +224,32 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // specs/api/auth.md#totprecoverycodes: one row per TOTP recovery code (new: the old backend had none).
+    // Only a keyed hash of each code is kept, plus a keyed hash of the TOTP secret the codes were made for,
+    // so codes left behind by the old backend after a rollback (it ignores the table) never work with a
+    // secret enabled later. Used codes keep their row (`used_at`) until the next set replaces them.
+    name: '0011_totp_recovery_codes',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS totp_recovery_codes (
+        id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        code_hash    TEXT NOT NULL,
+        secret_hash  TEXT NOT NULL,
+        used_at      TIMESTAMPTZ,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (user_id, code_hash)
+      )`,
+      // Instance-wide random keys, each stored encrypted under ENCRYPTION_KEY (`enc:v1`). Row
+      // `totp_recovery_codes` is the HMAC key of the codes above, made on the first generation. A key
+      // rotation re-encrypts `value`, so the codes survive it (a key derived from ENCRYPTION_KEY would not).
+      `CREATE TABLE IF NOT EXISTS instance_keys (
+        name         TEXT PRIMARY KEY,
+        value        TEXT NOT NULL,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    ],
+  },
+  {
     // specs/api/auth.md#session-epoch: bumped by a password change, a reset or an admin password set; a
     // session signed in under an older value is revoked. A table beside `users` (no row = epoch 0), so
     // `users` is untouched and the old backend ignores it after a rollback.
@@ -257,6 +289,24 @@ const APP_MIGRATIONS: Migration[] = [
         WHERE message_id IS NOT NULL`,
     ],
   },
+  {
+    // specs/api/ai.md#storage: per-user settings of the AI assistant (new: the old backend had one
+    // instance-wide configuration in system_settings). Off by default; `api_key` is encrypted like the IMAP
+    // passwords. The old backend ignores the table after a rollback.
+    name: '0014_user_ai_settings',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS user_ai_settings (
+        user_id       UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        enabled       BOOLEAN NOT NULL DEFAULT FALSE,
+        provider      TEXT,
+        model         TEXT,
+        base_url      TEXT,
+        api_key       TEXT,
+        translate_to  TEXT,
+        updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    ],
+  },
 ];
 
 /**
@@ -278,6 +328,9 @@ const LOCK_KEY = 7_361_204_919;
  */
 export async function applyMigrations(db: Database): Promise<void> {
   await db.transaction().execute(async (trx) => {
+    // The pool's statement_timeout (PG_STATEMENT_TIMEOUT_MS) is for requests: a long migration (an index on
+    // a large table, a backfill) must not be cancelled half way. Lifted for this transaction only.
+    await sql`SET LOCAL statement_timeout = 0`.execute(trx);
     await sql`SELECT pg_advisory_xact_lock(${LOCK_KEY})`.execute(trx);
     for (const m of MIGRATIONS) {
       for (const statement of m.statements) await sql.raw(statement).execute(trx);
@@ -323,4 +376,43 @@ export async function logDisplacedRecoveryEmails(
       '. Drop table recovery_email_displaced once they have been told.',
   );
   return rows.length;
+}
+
+type SetupGaps = Awaited<ReturnType<typeof searchSetupGaps>>;
+
+/**
+ * Builds the indexes that are too slow for the startup transaction (the search indexes of
+ * @plimail/core, about a minute per 100 000 messages with bodies) without blocking writes, then
+ * analyzes the table. Called after applyMigrations and not awaited: search works meanwhile, only slower.
+ * First, one warning when the database role could not create the search extensions or does not own
+ * `messages`, with the SQL an administrator runs (search works without, accents are not ignored without
+ * unaccent and it scans the messages without pg_trgm or the indexes). Never rejects, it logs.
+ */
+export async function buildIndexesInBackground(
+  db: Database,
+  log: Pick<Logger, 'info' | 'warn' | 'error'>,
+  build: (db: Database) => Promise<string[] | null> = buildConcurrentIndexes,
+  gaps: (db: Database) => Promise<SetupGaps> = searchSetupGaps,
+): Promise<void> {
+  try {
+    const found = await gaps(db);
+    if (found.statements.length > 0) {
+      log.warn(
+        { extensions: found.extensions, notOwned: found.notOwned, sql: found.statements.join(' ') },
+        'search extensions or indexes missing: run `sql` in the Plimail database as a superuser or the owner ' +
+          'of messages, then restart; search works meanwhile, slower, and without unaccent it minds accents',
+      );
+    }
+  } catch (err) {
+    log.error({ err }, 'could not check the search extensions');
+  }
+  const started = Date.now();
+  try {
+    const built = await build(db);
+    if (built === null) log.info('search indexes: another process is building them');
+    else if (built.length > 0) log.info({ built, ms: Date.now() - started }, 'search indexes built');
+  } catch (err) {
+    // The next start tries again (an index left INVALID is dropped and built anew).
+    log.error({ err }, 'search indexes not built: search works, but scans the messages');
+  }
 }

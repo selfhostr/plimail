@@ -3,6 +3,7 @@
 // that run the sync layer, the backoff ladders and the health checks.
 import type { Logger } from '@plimail/core';
 import { type ExistsEvent, ImapFlow } from 'imapflow';
+import { readOnlyClient } from '../readonly.ts';
 import { AccountErrors } from './accountErrors.ts';
 import { Cooldowns, reconnectDelayMs } from './backoff.ts';
 import { Connector, forceClose, type Lookup } from './connect.ts';
@@ -44,6 +45,11 @@ export type ConnectionManagerOptions = {
   lookup?: Lookup;
   /** Access tokens of OAuth accounts; without it they log in with the stored token and never refresh. */
   tokens?: TokenProvider;
+  /**
+   * IMAP_READ_ONLY (shadow run): the persistent session opens INBOX with EXAMINE, so idling never changes
+   * anything on the server (not even `\Recent`). Off by default: that session also writes INBOX flags.
+   */
+  readOnly?: boolean;
 };
 
 type Mode = 'persistent' | 'poll-only';
@@ -124,6 +130,7 @@ export class ConnectionManager {
   private readonly tick: TickHandler | undefined;
   private readonly maxPersistent: number;
   private readonly log: Logger | undefined;
+  private readonly readOnly: boolean;
   private healthTimer: ReturnType<typeof setInterval> | null = null;
   private idleProbeTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -136,6 +143,7 @@ export class ConnectionManager {
     this.tick = opts.tick;
     this.maxPersistent = opts.maxPersistentPerHost ?? Number.POSITIVE_INFINITY;
     this.log = opts.logger;
+    this.readOnly = opts.readOnly ?? false;
     this.cooldowns = new Cooldowns(this.t);
     this.errors = new AccountErrors(this.t.accountErrorMinStreak);
     this.background = new KeyedSemaphore(this.t.backgroundConnMaxPerHost);
@@ -269,7 +277,8 @@ export class ConnectionManager {
     const client = a.client;
     if (!client) throw new Error('IMAP account is not connected');
     try {
-      return await withTimeout(fn(client), timeoutMs, 'IMAP command on the persistent connection timed out');
+      const handed = this.readOnly ? readOnlyClient(client) : client;
+      return await withTimeout(fn(handed), timeoutMs, 'IMAP command on the persistent connection timed out');
     } catch (err) {
       if (!client.usable || (err instanceof Error && err.name === 'TimeoutError'))
         this.dropPersistent(a, client, extractImapError(err));
@@ -618,7 +627,7 @@ export class ConnectionManager {
     }
   }
 
-  /** Opens, selects INBOX (IDLE needs a selected mailbox) and registers the persistent connection. */
+  /** Opens, selects INBOX (IDLE needs a selected mailbox; EXAMINE in read-only mode) and registers the persistent connection. */
   private async openPersistent(a: Account): Promise<ImapFlow | null> {
     const gen = a.generation;
     if (!this.admitReconnect(a)) return null;
@@ -626,7 +635,11 @@ export class ConnectionManager {
     try {
       const client = await this.connector.open(a.creds, 'persistent', a.profile, { accountId: a.id });
       try {
-        await withTimeout(client.mailboxOpen('INBOX'), this.t.connectTimeoutMs, 'SELECT INBOX timed out');
+        await withTimeout(
+          client.mailboxOpen('INBOX', { readOnly: this.readOnly }),
+          this.t.connectTimeoutMs,
+          `${this.readOnly ? 'EXAMINE' : 'SELECT'} INBOX timed out`,
+        );
       } catch (err) {
         forceClose(client);
         throw err;

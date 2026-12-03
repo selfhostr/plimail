@@ -605,8 +605,7 @@ button).
 
 - `200 { "ok": true, "alreadyRunning": boolean }`. When one is already running for the account nothing new
   starts and `alreadyRunning` is true: one this route started, or the walk the engine starts by itself
-  after the first INBOX fill of a new account (#122, read from the engine's `reindexRunning` when it has
-  one).
+  after the first INBOX fill of a new account (#122, read from `MailEngine.reindexRunning`).
 - `404 Account not found`: unknown account, or account not enabled, or not IMAP.
 - `500 Failed to start reindex`.
 

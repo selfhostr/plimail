@@ -7,9 +7,10 @@ import { PGP_ENCRYPTED_SNIPPET } from '@plimail/mime';
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bridgeEngineToBus } from '../src/engineBridge.ts';
+import { MessageMismatchError } from '../src/fakeEngine.ts';
 import { MailRuntime } from '../src/mail/context.ts';
 import { type FakeNet, fakeOutbound, PNG } from '../src/mail/fakeOutbound.ts';
-import { SEARCH_TIMEOUT_MS } from '../src/mail/search.ts';
+import { SEARCH_TIMEOUT_MS, searchMessages } from '../src/mail/search.ts';
 import { mailRoutes } from '../src/routes/mail.ts';
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../src/testing.ts';
@@ -57,6 +58,17 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
   }
 
   /** One message, on the fake server and in the database at the same UID. */
+  /** Stores the fake server's UIDVALIDITY of INBOX on the folder row, as a sync would; returns it. */
+  async function knownUidValidity(uid: number): Promise<number> {
+    const uidValidity = deps.engine.ref(acc, 'INBOX', uid).uidValidity ?? 0;
+    await q('UPDATE folders SET uid_validity = $1 WHERE account_id = $2 AND path = $3', [
+      uidValidity,
+      acc,
+      'INBOX',
+    ]);
+    return uidValidity;
+  }
+
   async function msg(path: string, fields: Row = {}, accountId = acc) {
     const messageId = 'message_id' in fields ? (fields.message_id as string | null) : `m${++n}@example.org`;
     const uid = deps.engine.seed(accountId, path, {
@@ -908,21 +920,22 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       });
       const other = await msg('Drafts');
       const fake = fakeAt('Drafts', other.uid, acc);
-      fake.headers = `Message-ID: <${other.messageId}>\r\nBcc: c@x`;
+      fake.headers = Buffer.from(`Message-ID: <${other.messageId}>\r\nBcc: c@x`);
       expect((await get(`/api/mail/messages/${other.id}/bcc`)).data).toEqual({
         bcc: [{ name: '', email: 'c@x' }],
       });
-      fake.headers = 'Message-ID: <someone-else@x>\r\nBcc: c@x';
+      fake.headers = Buffer.from('Message-ID: <someone-else@x>\r\nBcc: c@x');
       expect((await get(`/api/mail/messages/${other.id}/bcc`)).status).toBe(409);
-      fake.headers = '';
+      fake.headers = Buffer.from('');
       expect((await get(`/api/mail/messages/${other.id}/bcc`)).status).toBe(502);
     });
 
     it('reads Bcc like the old parser, and without a Message-ID on the row never answers 409', async () => {
       const draft = await msg('Drafts', { message_id: null, bcc_addresses: null });
       const fake = fakeAt('Drafts', draft.uid, acc);
-      fake.headers =
-        'Message-ID: <a@x>\r\nBcc: =?UTF-8?Q?Jos=C3=A9?= <J@X.org>, undisclosed-recipients:;\r\nBcc: k@x.org';
+      fake.headers = Buffer.from(
+        'Message-ID: <a@x>\r\nBcc: =?UTF-8?Q?Jos=C3=A9?= <J@X.org>, undisclosed-recipients:;\r\nBcc: k@x.org',
+      );
       expect(await get(`/api/mail/messages/${draft.id}/bcc`)).toMatchObject({
         status: 200,
         data: {
@@ -936,11 +949,13 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
 
     it('repairs a missing subject from the server headers, and only a missing one', async () => {
       const m = await msg('INBOX', { subject: null });
-      fakeAt('INBOX', m.uid, acc).headers = `Message-ID: <${m.messageId}>\r\nSubject: =?UTF-8?Q?Caf=C3=A9?=`;
+      fakeAt('INBOX', m.uid, acc).headers = Buffer.from(
+        `Message-ID: <${m.messageId}>\r\nSubject: =?UTF-8?Q?Caf=C3=A9?=`,
+      );
       expect((await get(`/api/mail/messages/${m.id}/headers`)).data.subject).toBe('Café');
       expect((await rowById(m.id))?.subject).toBe('Café');
       const kept = await msg('INBOX', { subject: 'Shown' });
-      fakeAt('INBOX', kept.uid, acc).headers = 'Subject: Other';
+      fakeAt('INBOX', kept.uid, acc).headers = Buffer.from('Subject: Other');
       expect((await get(`/api/mail/messages/${kept.id}/headers`)).data.subject).toBe('Shown');
     });
 
@@ -1075,6 +1090,99 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((await s('a b c d e f g h i j acme')).data.messages).toEqual([]);
     });
 
+    it('searches through the engine: accents, Chinese in a body, recipients of any shape', async () => {
+      const accent = await msg('INBOX', { subject: 'Réunion des élèves' });
+      const cjk = await msg('INBOX', { subject: 'Weather', body_text: '今天天气很好，我们去公园吧。' });
+      const toObject = await msg('INBOX', {
+        subject: 'Odd recipients',
+        to_addresses: { email: 'carol@corp.example' }, // an object, not an array: no recipient, no error
+      });
+      const toText = await msg('INBOX', { subject: 'Text recipients', to_addresses: '"carol@corp.example"' });
+      const toCc = await msg('INBOX', {
+        subject: 'Cc recipient',
+        to_addresses: [{ name: 'Bob', email: 'bob@x.org' }],
+        cc_addresses: [{ name: 'Carol Été', email: 'carol@corp.example' }],
+      });
+      const ids = async (query: string) => {
+        const res = await get(`/api/search?q=${encodeURIComponent(query)}`);
+
+        expect([query, res.status]).toEqual([query, 200]);
+        return res.data.messages.map((m) => m.id);
+      };
+      expect(await ids('eleve')).toEqual([accent.id]);
+      expect(await ids('ÉLÈVES réunion')).toEqual([accent.id]);
+      expect(await ids('天气')).toEqual([cjk.id]);
+      expect(await ids('to:carol')).toEqual([toCc.id]);
+      expect(await ids('to:ete')).toEqual([toCc.id]);
+      // The odd rows break the contract (To is an array), so they are read without the route's response check.
+      const odd = await searchMessages(db, {
+        userId,
+        q: 'subject:recipients -to:carol',
+        limit: 50,
+        offset: 0,
+      });
+      expect(odd?.map((m) => m.id)).toEqual([toText.id, toObject.id]);
+      // The row shape the front reads is unchanged: the search columns plus the account and the thread.
+      const { data } = await get('/api/search?q=eleve');
+      expect(data).toEqual({ messages: [expect.any(Object)], query: 'eleve' });
+      expect(Object.keys(data.messages[0] as Row).sort()).toEqual(
+        [
+          'id',
+          'uid',
+          'folder',
+          'message_id',
+          'subject',
+          'from_name',
+          'from_email',
+          'to_addresses',
+          'cc_addresses',
+          'reply_to',
+          'in_reply_to',
+          'thread_references',
+          'date',
+          'snippet',
+          'is_read',
+          'is_starred',
+          'has_attachments',
+          'account_id',
+          'account_name',
+          'account_email',
+          'account_color',
+          'delivery_addresses',
+          'thread_id',
+        ].sort(),
+      );
+    });
+
+    it("never shows another user's messages, even with their account id", async () => {
+      const mine = await msg('INBOX', { subject: 'Shared secret word zebracorn' });
+      const ownerCookie = cookie;
+      const [other] = await q(`INSERT INTO users (username, password_hash) VALUES ($1, 'x') RETURNING id`, [
+        `mail-test-other-${Date.now()}-${++n}`,
+      ]);
+      const otherId = other?.id as string;
+      deps.users.add(otherId);
+      const otherCookie = await loginCookie(deps, { userId: otherId });
+      const search = async (who: string, accountId?: string) => {
+        const path = `/api/search?q=zebracorn${accountId ? `&accountId=${accountId}` : ''}`;
+        const res = await app.request(path, { headers: { cookie: who } });
+        expect(res.status).toBe(200);
+        return (await res.json()) as { messages: Row[]; query?: string };
+      };
+      // No account at all: the empty answer.
+      expect(await search(otherCookie)).toEqual({ messages: [] });
+      expect(await search(otherCookie, acc)).toEqual({ messages: [] });
+      // With an account of their own, and the owner's account id passed: their own scope only.
+      const [theirs] = await q(
+        `INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'B', $2) RETURNING id`,
+        [otherId, `b-${++n}@example.org`],
+      );
+      expect(await search(otherCookie, acc)).toEqual({ messages: [], query: 'zebracorn' });
+      await msg('INBOX', { subject: 'zebracorn too' }, theirs?.id as string);
+      expect((await search(otherCookie, acc)).messages.map((m) => m.account_id)).toEqual([theirs?.id]);
+      expect((await search(ownerCookie)).messages.map((m) => m.id)).toEqual([mine.id]);
+    });
+
     it('answers 503 when Postgres cancels a search past its timeout', async () => {
       await msg('INBOX', { subject: 'Slow search' });
       runtime.searchTimeoutMs = 300;
@@ -1160,6 +1268,118 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((await rowById(a.id))?.is_read).toBe(true);
       expect((await counts('INBOX'))?.unread_count).toBe(0);
       expect(events).toEqual([{ type: 'sync_complete', accountId: acc }]);
+    });
+
+    it('marks the server read with one markAllRead, bounded by the rows the user saw', async () => {
+      const a = await msg('INBOX');
+      await msg('INBOX', { is_read: true });
+      // On the server, not synced yet: the user never saw it, so it stays unread.
+      const late = deps.engine.seed(acc, 'INBOX', { messageId: 'late@example.org' });
+      const { uidValidity } = deps.engine.ref(acc, 'INBOX', a.uid);
+      await q('UPDATE folders SET uid_validity = $1 WHERE account_id = $2 AND path = $3', [
+        uidValidity,
+        acc,
+        'INBOX',
+      ]);
+      const [top] = await q(
+        'SELECT max(uid) AS max FROM messages WHERE account_id = $1 AND folder = $2 AND NOT is_deleted',
+        [acc, 'INBOX'],
+      );
+      expect((await call('POST', '/api/mail/mark-all-read', { accountId: acc })).status).toBe(200);
+      expect(deps.engine.calls.filter((c) => c.method === 'markAllRead').map((c) => c.args)).toEqual([
+        [acc, 'INBOX', { uidCeiling: Number(top?.max), uidValidity }],
+      ]);
+      expect(deps.engine.calls.some((c) => c.method === 'setFlags')).toBe(false);
+      const seen = (uid: number) =>
+        deps.engine
+          .messages(acc, 'INBOX')
+          .find((m) => m.uid === uid)
+          ?.flags.has('\\Seen');
+      expect(seen(a.uid)).toBe(true);
+      expect(seen(late)).toBe(false);
+    });
+
+    it('answers ok and keeps the rows read when the server has not taken the change yet', async () => {
+      // The engine throws once its retries fail, and replays the operation on reconnect.
+      const a = await msg('INBOX');
+      await knownUidValidity(a.uid);
+      deps.engine.failNext('markAllRead', new Error('connection lost'));
+      const { status, data } = await call('POST', '/api/mail/mark-all-read', { accountId: acc });
+      expect([status, data]).toEqual([200, { ok: true }]);
+      expect(deps.engine.calls.filter((c) => c.method === 'markAllRead')).toHaveLength(1);
+      expect((await rowById(a.id))?.is_read).toBe(true);
+      expect((await counts('INBOX'))?.unread_count).toBe(0);
+    });
+
+    it('logs a pass the engine queued as a warning, a refused one as an error', async () => {
+      const lines: Array<{ level: string; msg: unknown }> = [];
+      const at = (level: string) => (_obj: unknown, msg?: unknown) => void lines.push({ level, msg });
+      deps.log = {
+        warn: at('warn'),
+        error: at('error'),
+        info: at('info'),
+        debug: at('debug'),
+        trace: at('trace'),
+        fatal: at('fatal'),
+      } as never;
+      ({ app } = createTestApp(deps, { routes: [mailRoutes(runtime, net.outbound)] }));
+      const marks = () => lines.filter((l) => String(l.msg).includes('mark'));
+      await knownUidValidity((await msg('INBOX')).uid);
+      deps.engine.failNext('markAllRead', new Error('connection lost'));
+      await call('POST', '/api/mail/mark-all-read', { accountId: acc });
+      expect(marks()).toEqual([{ level: 'warn', msg: 'mark-all-read failed, left to the engine to replay' }]);
+      lines.length = 0;
+      await msg('INBOX');
+      deps.engine.failNext(
+        'markAllRead',
+        new MessageMismatchError('INBOX was renumbered', 'uidvalidity_changed'),
+      );
+      await call('POST', '/api/mail/mark-all-read', { accountId: acc });
+      expect(marks()).toEqual([{ level: 'error', msg: 'mark-all-read failed and will not be retried' }]);
+    });
+
+    it('sends nothing to the server for a folder with no known UIDVALIDITY, and logs it', async () => {
+      const lines: Array<{ level: string; msg: unknown }> = [];
+      const at = (level: string) => (_obj: unknown, msg?: unknown) => void lines.push({ level, msg });
+      deps.log = { warn: at('warn'), error: at('error'), info: at('info'), debug: at('debug') } as never;
+      ({ app } = createTestApp(deps, { routes: [mailRoutes(runtime, net.outbound)] }));
+      const a = await msg('INBOX');
+      expect((await call('POST', '/api/mail/mark-all-read', { accountId: acc })).status).toBe(200);
+      expect((await rowById(a.id))?.is_read).toBe(true);
+      expect(deps.engine.calls.some((c) => c.method === 'markAllRead')).toBe(false);
+      expect(lines.filter((l) => String(l.msg).includes('mark-all-read'))).toEqual([
+        { level: 'error', msg: 'mark-all-read not sent to the server: the folder has no known UIDVALIDITY' },
+      ]);
+    });
+
+    it('never sends a ceiling read under one UIDVALIDITY with another', async () => {
+      // A sync renumbers the folder (new UIDVALIDITY, old rows gone, one commit) right after the first
+      // statement of the request: the ceiling and the UIDVALIDITY sent must still come from the same side.
+      const a = await msg('INBOX');
+      const v1 = await knownUidValidity(a.uid);
+      const v2 = v1 + 1000;
+      let renumbered = false;
+      deps.db = db.withPlugin({
+        transformQuery: (args) => args.node,
+        transformResult: async (args) => {
+          // after the first statement that read the folder's UIDs (ownership checks come before it)
+          const row = args.result.rows[0] as Row | undefined;
+          if (!renumbered && row && ('uid' in row || 'uid_ceiling' in row)) {
+            renumbered = true;
+            await pool.query(
+              `WITH gone AS (DELETE FROM messages WHERE account_id = $1 AND folder = 'INBOX')
+               UPDATE folders SET uid_validity = $2 WHERE account_id = $1 AND path = 'INBOX'`,
+              [acc, v2],
+            );
+          }
+          return args.result;
+        },
+      });
+      ({ app } = createTestApp(deps, { routes: [mailRoutes(runtime, net.outbound)] }));
+      expect((await call('POST', '/api/mail/mark-all-read', { accountId: acc })).status).toBe(200);
+      expect(renumbered).toBe(true);
+      const sent = deps.engine.calls.filter((c) => c.method === 'markAllRead').map((c) => c.args[2]);
+      expect(sent).toEqual([{ uidCeiling: a.uid, uidValidity: v1 }]);
     });
 
     it('INV-03: a delete moves to Trash under a new id, so a replay cannot expunge the copy', async () => {
@@ -2236,6 +2456,20 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       const ok = await get(`/api/mail/messages/${m.id}/body?prefetch=1`);
       expect(ok.status).toBe(200);
       expect(ok.data.html).toContain('<p>');
+    });
+
+    it('fetches a prefetch in the background and a read in the foreground', async () => {
+      const pre = await msg('INBOX');
+      const read = await msg('INBOX');
+      expect((await get(`/api/mail/messages/${pre.id}/body?prefetch=1`)).status).toBe(200);
+      expect((await get(`/api/mail/messages/${read.id}/body`)).status).toBe(200);
+      const opts = deps.engine.calls
+        .filter((c) => c.method === 'fetchBody')
+        .map((c) => [(c.args[0] as { uid: number }).uid, c.args[1]]);
+      expect(opts).toEqual([
+        [pre.uid, { background: true }],
+        [read.uid, { background: false }],
+      ]);
     });
   });
 });

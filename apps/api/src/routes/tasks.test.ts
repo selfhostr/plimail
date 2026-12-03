@@ -172,6 +172,215 @@ describe('/api/tasks', () => {
     expect(done).toMatchObject({ advanced: true, status: 'NEEDS-ACTION', start: { value: '2026-12-02' } });
   });
 
+  it('writes the repeat, the reminder and the order, and reads them back', async () => {
+    const { list, tasks, taskUrl } = await seeded();
+    const created = await call('POST', `/api/tasks/lists/${list.id}/tasks`, {
+      summary: 'Water the plants',
+      due: { value: '2026-12-04', dateOnly: true },
+      rrule: 'FREQ=WEEKLY;BYDAY=MO',
+      reminderMinutes: 15,
+      sortOrder: 1024,
+    });
+    expect(created.status).toBe(201);
+    expect(await jsonOf(created)).toMatchObject({
+      rrule: 'FREQ=WEEKLY;BYDAY=MO',
+      reminderMinutes: 15,
+      sortOrder: 1024,
+    });
+
+    const garage = tasks.find((t: { uid: string }) => t.uid === 't1');
+    expect(garage).toMatchObject({ rrule: null, reminderMinutes: null, sortOrder: null });
+    const updated = await jsonOf(
+      await call('PUT', `/api/tasks/items/${garage.id}`, {
+        etag: garage.etag,
+        due: { value: '2026-12-06T09:00:00Z', dateOnly: false },
+        rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH',
+        reminderMinutes: 90,
+        sortOrder: 2048,
+      }),
+    );
+    expect(updated).toMatchObject({
+      rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH',
+      reminderMinutes: 90,
+      sortOrder: 2048,
+    });
+    const stored = dav.lists.values().next().value?.tasks.get(taskUrl)?.ical ?? '';
+    expect(stored).toContain('X-OTHER-CLIENT:keep me');
+    expect(stored).toContain('TRIGGER;RELATED=END:-PT1H30M');
+    expect(stored).toContain('X-APPLE-SORT-ORDER:2048');
+
+    // Left out: kept. Null: removed.
+    const kept = await jsonOf(
+      await call('PUT', `/api/tasks/items/${garage.id}`, { etag: updated.etag, summary: 'Call' }),
+    );
+    expect(kept).toMatchObject({
+      rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH',
+      reminderMinutes: 90,
+      sortOrder: 2048,
+    });
+    const cleared = await jsonOf(
+      await call('PUT', `/api/tasks/items/${garage.id}`, {
+        etag: kept.etag,
+        rrule: null,
+        reminderMinutes: null,
+        sortOrder: null,
+      }),
+    );
+    expect(cleared).toMatchObject({ rrule: null, reminderMinutes: null, sortOrder: null });
+    expect(dav.lists.values().next().value?.tasks.get(taskUrl)?.ical).not.toMatch(/VALARM|RRULE|SORT-ORDER/);
+  });
+
+  it('a due date removed takes the reminder and an unanchored repeat with it', async () => {
+    const { list } = await seeded();
+    const made = await jsonOf(
+      await call('POST', `/api/tasks/lists/${list.id}/tasks`, {
+        summary: 'Rent',
+        due: { value: '2026-12-25', dateOnly: true },
+        rrule: 'FREQ=MONTHLY',
+        reminderMinutes: 60,
+      }),
+    );
+    const after = await jsonOf(
+      await call('PUT', `/api/tasks/items/${made.id}`, { etag: made.etag, due: null }),
+    );
+    expect(after).toMatchObject({ due: null, rrule: null, reminderMinutes: null });
+  });
+
+  it('refuses a repeat or a reminder it cannot write, before any write', async () => {
+    const { list, tasks } = await seeded();
+    const garage = tasks.find((t: { uid: string }) => t.uid === 't1');
+    const before = dav.calls.length;
+    const cases: [unknown, string][] = [
+      [{ summary: 'x', rrule: 'FREQ=DAILY' }, 'A repeating task needs a start or due date'],
+      [{ summary: 'x', reminderMinutes: 10 }, 'A reminder needs a due date'],
+      [
+        { summary: 'x', due: { value: '2026-12-25', dateOnly: true }, rrule: 'FREQ=HOURLY' },
+        'A task repeats daily, weekly, monthly or yearly',
+      ],
+      [
+        { summary: 'x', due: { value: '2026-12-25', dateOnly: true }, rrule: 'FREQ=DAILY;X-EVIL=1' },
+        'Invalid repeat rule',
+      ],
+    ];
+    for (const [body, error] of cases) {
+      const res = await call('POST', `/api/tasks/lists/${list.id}/tasks`, body);
+      expect(res.status, JSON.stringify(body)).toBe(400);
+      expect(await jsonOf(res)).toEqual({ error });
+    }
+    for (const body of [
+      { reminderMinutes: -1 },
+      { reminderMinutes: 600_000 },
+      { sortOrder: 1.5 },
+      { rrule: 'FREQ=DAILY\nX:1' },
+    ]) {
+      const res = await call('POST', `/api/tasks/lists/${list.id}/tasks`, { summary: 'x', ...body });
+      expect(res.status, JSON.stringify(body)).toBe(400);
+    }
+    expect(dav.calls.length).toBe(before);
+    const upd = await call('PUT', `/api/tasks/items/${garage.id}`, {
+      etag: garage.etag,
+      rrule: 'FREQ=DAILY',
+    });
+    expect(upd.status).toBe(400);
+    expect(dav.calls.slice(before).map((c) => c.method)).not.toContain('PUT');
+  });
+
+  it('renames a list and sets or removes its color', async () => {
+    const { list, listUrl } = await seeded();
+    const res = await call('PUT', `/api/tasks/lists/${list.id}`, { name: '  House  ', color: '#112233' });
+    expect(res.status).toBe(200);
+    expect(await jsonOf(res)).toEqual({ ...list, name: 'House', color: '#112233' });
+    expect(dav.calls.filter((c) => c.method === 'PROPPATCH').map((c) => c.url)).toEqual([listUrl]);
+    const bare = await jsonOf(
+      await call('PUT', `/api/tasks/lists/${list.id}`, { name: 'House', color: null }),
+    );
+    expect(bare.color).toBeNull();
+    const kept = await jsonOf(await call('PUT', `/api/tasks/lists/${list.id}`, { name: 'Home' }));
+    expect(kept).toMatchObject({ name: 'Home', color: null });
+    expect((await call('PUT', `/api/tasks/lists/${list.id}`, { name: '' })).status).toBe(400);
+    expect((await call('PUT', `/api/tasks/lists/${list.id}`, { name: 'a\u0007' })).status).toBe(400);
+  });
+
+  it('deletes a list with its tasks; its id is then not found', async () => {
+    const { list, listUrl } = await seeded();
+    const res = await call('DELETE', `/api/tasks/lists/${list.id}`);
+    expect(res.status).toBe(200);
+    expect(await jsonOf(res)).toEqual({ ok: true });
+    expect(dav.calls.filter((c) => c.method === 'DELETE').map((c) => c.url)).toEqual([listUrl]);
+    expect(dav.lists.has(listUrl)).toBe(false);
+    expect((await call('GET', `/api/tasks/lists/${list.id}/tasks`)).status).toBe(404);
+    expect((await call('DELETE', `/api/tasks/lists/${list.id}`)).status).toBe(404);
+  });
+
+  it('refuses to delete a list that is also a calendar, and to change a read-only one', async () => {
+    dav.addList('Personal', { components: ['VEVENT', 'VTODO'] });
+    dav.addList('Everything', { components: [] });
+    dav.addList('Shared', { readOnly: true });
+    const { lists } = await jsonOf(await call('GET', '/api/tasks/lists'));
+    const byName = (n: string) => lists.find((l: { name: string }) => l.name === n);
+    for (const name of ['Personal', 'Everything']) {
+      const res = await call('DELETE', `/api/tasks/lists/${byName(name).id}`);
+      expect(res.status).toBe(409);
+      expect((await jsonOf(res)).code).toBe('calendar_list');
+    }
+    // A calendar may still be renamed.
+    expect((await call('PUT', `/api/tasks/lists/${byName('Personal').id}`, { name: 'Me' })).status).toBe(200);
+    for (const res of [
+      await call('DELETE', `/api/tasks/lists/${byName('Shared').id}`),
+      await call('PUT', `/api/tasks/lists/${byName('Shared').id}`, { name: 'Mine' }),
+    ]) {
+      expect(res.status).toBe(409);
+      expect((await jsonOf(res)).code).toBe('read_only_list');
+    }
+    expect(dav.calls.filter((c) => c.method === 'DELETE')).toEqual([]);
+    expect(dav.calls.filter((c) => c.method === 'PROPPATCH')).toHaveLength(1);
+  });
+
+  it('a repeat rule no day satisfies is a 400, never a hang, and nothing is written', async () => {
+    const { list, listUrl } = await seeded();
+    const never = 'FREQ=DAILY;BYMONTHDAY=31;BYMONTH=2';
+    const created = await call('POST', `/api/tasks/lists/${list.id}/tasks`, {
+      summary: 'Never',
+      due: { value: '2026-12-25', dateOnly: true },
+      rrule: 'FREQ=YEARLY;BYMONTHDAY=31;BYMONTH=2',
+    });
+    expect(created.status).toBe(400);
+    expect(await jsonOf(created)).toEqual({ error: 'This repeat rule gives no date to repeat on' });
+    // BYMONTH is YEARLY only: ical.js does not keep to it in other rules.
+    const daily = await call('POST', `/api/tasks/lists/${list.id}/tasks`, {
+      summary: 'Never',
+      due: { value: '2026-12-25', dateOnly: true },
+      rrule: never,
+    });
+    expect(daily.status).toBe(400);
+    expect(await jsonOf(daily)).toEqual({ error: 'A daily rule cannot use BYMONTH' });
+    // A rule whose walk is dear is refused within the time bound, not after seconds of a blocked loop.
+    const t1 = Date.now();
+    const dear = await call('POST', `/api/tasks/lists/${list.id}/tasks`, {
+      summary: 'Dear',
+      due: { value: '2026-01-06', dateOnly: true },
+      rrule: 'FREQ=YEARLY;BYSETPOS=-366;BYDAY=MO,TU,WE,TH,FR,SA,SU;BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12',
+    });
+    expect(Date.now() - t1).toBeLessThan(1000);
+    expect(dear.status).toBe(400);
+    expect(await jsonOf(dear)).toEqual({ error: 'This repeat rule takes too long to work out' });
+    // Another client wrote it: completing answers 400 at once and leaves the task as it was.
+    const url = dav.addTask(listUrl, vtodo('t9', 'Foreign', `DTSTART;VALUE=DATE:20261201\r\nRRULE:${never}`));
+    const before = dav.lists.get(listUrl)?.tasks.get(url)?.ical;
+    const { tasks } = await jsonOf(await call('GET', `/api/tasks/lists/${list.id}/tasks`));
+    const foreign = tasks.find((t: { uid: string }) => t.uid === 't9');
+    const t0 = Date.now();
+    const done = await call('POST', `/api/tasks/items/${foreign.id}/complete`, { etag: foreign.etag });
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(done.status).toBe(400);
+    // Which bound of the walk stops it first (candidates or time) depends on the load of the machine.
+    expect([
+      'This repeat rule gives no date to repeat on',
+      'This repeat rule takes too long to work out',
+    ]).toContain((await jsonOf(done)).error);
+    expect(dav.lists.get(listUrl)?.tasks.get(url)?.ical).toBe(before);
+  });
+
   it('a task needs a title', async () => {
     const { list } = await seeded();
     expect((await call('POST', `/api/tasks/lists/${list.id}/tasks`, {})).status).toBe(400);
@@ -243,6 +452,8 @@ describe('/api/tasks', () => {
       call('PUT', `/api/tasks/items/${t.id}`, { etag: t.etag, summary: 'x' }),
       call('POST', `/api/tasks/items/${t.id}/complete`, { etag: t.etag }),
       call('DELETE', `/api/tasks/items/${t.id}?etag=${encodeURIComponent(t.etag)}`),
+      call('PUT', `/api/tasks/lists/${list.id}`, { name: 'Renamed' }),
+      call('DELETE', `/api/tasks/lists/${list.id}`),
     ];
     for (const res of await Promise.all(writes)) {
       expect(res.status).toBe(503);
@@ -262,8 +473,12 @@ describe('/api/tasks', () => {
       call('PUT', `/api/tasks/items/${t.id}`, { etag: t.etag }, 'bob'),
       call('POST', `/api/tasks/items/${t.id}/complete`, { etag: t.etag }, 'bob'),
       call('DELETE', `/api/tasks/items/${t.id}?etag=x`, undefined, 'bob'),
+      call('PUT', `/api/tasks/lists/${list.id}`, { name: 'Mine now' }, 'bob'),
+      call('DELETE', `/api/tasks/lists/${list.id}`, undefined, 'bob'),
       call('GET', `/api/tasks/lists/${offServer}/tasks`),
       call('PUT', `/api/tasks/items/${offServer}`, { etag: 'x' }),
+      call('PUT', `/api/tasks/lists/${offServer}`, { name: 'x' }),
+      call('DELETE', `/api/tasks/lists/${offServer}`),
     ];
     for (const res of await Promise.all(requests)) {
       expect(res.status).toBe(404);
@@ -301,6 +516,10 @@ describe('/api/tasks', () => {
       ...taskIds.map((id) => call('DELETE', `/api/tasks/items/${id}?etag=x`)),
       ...listIds.map((id) => call('GET', `/api/tasks/lists/${id}/tasks`)),
       ...listIds.map((id) => call('POST', `/api/tasks/lists/${id}/tasks`, { summary: 'x' })),
+      ...listIds.map((id) => call('PUT', `/api/tasks/lists/${id}`, { name: 'x' })),
+      ...listIds.map((id) => call('DELETE', `/api/tasks/lists/${id}`)),
+      // A task's address is not a list (the first id is the list itself).
+      ...taskIds.slice(1).map((id) => call('DELETE', `/api/tasks/lists/${id}`)),
     ];
     for (const res of await Promise.all(requests)) expect(res.status).toBe(404);
     // At most a discovery to refresh the known lists; never a read or write of the address given.

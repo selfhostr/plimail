@@ -27,6 +27,7 @@ function Version() {
     queryKey: ['system.update'],
     queryFn: ({ signal }) => api.call(route('system.update'), {}, { signal }),
   });
+  const [checkedAt, setCheckedAt] = useState<Date | null>(null);
   const u = update.data;
   const safeUrl = u?.url?.startsWith('https://') ? u.url : null;
   return (
@@ -57,7 +58,12 @@ function Version() {
             {a.release}
           </a>
         )}
-        <TextButton onPress={() => void update.refetch()} isDisabled={update.isFetching}>
+        {checkedAt && !update.isFetching && <Status tone="muted">{a.checkedAt(checkedAt)}</Status>}
+        <TextButton
+          // The answer is often the same "À jour" as before: the time says the check did happen.
+          onPress={() => void update.refetch().then(() => setCheckedAt(new Date()))}
+          isDisabled={update.isFetching}
+        >
           {update.isFetching ? a.checking : a.check}
         </TextButton>
       </Row>

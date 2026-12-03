@@ -352,6 +352,11 @@ describe('configCheckRequested', () => {
     expect(configCheckRequested(argv(), { PLIMAIL_CHECK_CONFIG: ' Shadow ' })).toBe('shadow');
   });
 
+  it('is schema for --check-config=schema or PLIMAIL_CHECK_CONFIG=schema', () => {
+    expect(configCheckRequested(argv('--check-config=schema'), {})).toBe('schema');
+    expect(configCheckRequested(argv(), { PLIMAIL_CHECK_CONFIG: 'schema' })).toBe('schema');
+  });
+
   it('never reads an unknown --check-config= value as a normal start', () => {
     expect(configCheckRequested(argv('--check-config=cutovr'), {})).toBe('invalid');
     expect(configCheckRequested(argv('--check-config='), {})).toBe('invalid');

@@ -6,6 +6,7 @@ import type { ImapFlow, ImapFlowOptions } from 'imapflow';
 import type { Timings } from './constants.ts';
 import { extractImapError, isConnectionRefusal, TimeoutError } from './errors.ts';
 import { isOAuthAccount, oauthLogin, type TokenProvider } from './oauth.ts';
+import { withTimeout } from './pool.ts';
 import type { ProviderProfile } from './profiles.ts';
 import { KeyedSemaphore } from './semaphore.ts';
 import { TokenGate } from './tokenGate.ts';
@@ -129,7 +130,13 @@ export class Connector {
 
   private async resolve(host: string, policy: HostPolicy): Promise<Address[]> {
     const literal = isIP(host);
-    const addresses = literal ? [{ address: host, family: literal }] : await this.lookup(host);
+    const addresses = literal
+      ? [{ address: host, family: literal }]
+      : await withTimeout(
+          this.lookup(host),
+          this.t.resolveTimeoutMs,
+          `IMAP host resolution timeout after ${Math.round(this.t.resolveTimeoutMs / 1000)}s`,
+        );
     if (addresses.length === 0) throw new Error(`IMAP host ${host} did not resolve`);
     if (!policy.allowPrivateHosts && addresses.some((a) => isBlockedAddress(a.address))) {
       throw new Error(`IMAP host ${host} resolves to a private address`);

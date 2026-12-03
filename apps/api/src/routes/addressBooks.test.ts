@@ -136,6 +136,22 @@ describe('/api/address-books', () => {
     expect((await pg.pool.query('SELECT 1 FROM carddav_accounts')).rows).toEqual([]);
   });
 
+  it('answers one sentence when the server cannot be reached, never the socket reason (port probing)', async () => {
+    for (const failWith of [
+      'Could not reach the CardDAV server: connect ECONNREFUSED 93.184.216.34:22',
+      'CardDAV server did not respond (timed out)',
+    ]) {
+      dav.state.failWith = failWith;
+      const res = await call('POST', '/api/address-books/accounts', {
+        serverUrl: `${dav.origin}/`,
+        username: 'a',
+        password: 'b',
+      });
+      expect(res.status).toBe(400);
+      expect(await jsonOf(res)).toEqual({ error: 'Could not reach the CardDAV server' });
+    }
+  });
+
   it('filters the list, gives the photo only as a data URI', async () => {
     const { book, contacts } = await seeded();
     const { contacts: found } = await jsonOf(

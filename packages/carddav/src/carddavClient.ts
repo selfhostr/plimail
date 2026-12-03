@@ -191,6 +191,9 @@ const cardsOf = (known: Known): Record<string, string | null> =>
 
 export type WriteResult = { url: string; etag: string | null };
 
+/** Origins remembered as Basic at most; past it the oldest is asked for its challenge again. */
+export const BASIC_ORIGINS_MAX = 1000;
+
 export class CarddavClient {
   readonly #transport: CarddavTransport;
   // Origins that asked for Basic: they get it up front from then on. An unknown origin is first
@@ -200,6 +203,11 @@ export class CarddavClient {
 
   constructor(transport: CarddavTransport) {
     this.#transport = transport;
+  }
+
+  /** Origins known to take Basic up front (tests). */
+  get basicOriginsHeld(): number {
+    return this.#basicOrigins.size;
   }
 
   async #request(
@@ -266,7 +274,11 @@ export class CarddavClient {
       }
       all.Authorization = basic;
       res = await send();
-      if (res.status !== 401) this.#basicOrigins.add(target.origin);
+      if (res.status !== 401) {
+        this.#basicOrigins.add(target.origin);
+        if (this.#basicOrigins.size > BASIC_ORIGINS_MAX)
+          this.#basicOrigins.delete(this.#basicOrigins.values().next().value as string);
+      }
     }
     if (res.status === 401) {
       await discard(res);

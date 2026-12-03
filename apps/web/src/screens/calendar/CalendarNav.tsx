@@ -3,10 +3,12 @@ import { useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { useCalendars } from '../../app/api.ts';
 import { t } from '../../strings.ts';
+import { CalendarMenu, HiddenCalendars, NewCalendarMenu } from './CalendarManage.tsx';
 import s from './CalendarNav.module.css';
 import { Next, Prev } from './icons.tsx';
 import { useNow } from './now.ts';
 import { useSetCalendarVisible } from './queries.ts';
+import { SharedWithMe } from './SharedWithMe.tsx';
 import { anchorOf, searchFor, useAgendaSearch } from './week.ts';
 import {
   addDays,
@@ -85,7 +87,7 @@ export function CalendarNav({ zone = browserZone(), firstDay = 1 }: { zone?: str
                 aria-current={isToday ? 'date' : undefined}
                 data-today={isToday || undefined}
                 data-week={(inMonth && inPeriod && !isToday) || undefined}
-                isDisabled={!inMonth}
+                data-outside={!inMonth || undefined}
                 onPress={() => void navigate({ to: '/calendar', search: searchFor(view, d) })}
               >
                 {dayNumber(d)}
@@ -95,27 +97,32 @@ export function CalendarNav({ zone = browserZone(), firstDay = 1 }: { zone?: str
         </div>
       </section>
 
+      <div className={s.headingRow}>
+        <p aria-hidden="true" className={s.heading}>
+          {t.agenda.calendars}
+        </p>
+        <NewCalendarMenu />
+      </div>
       {list.length > 0 && (
-        <>
-          <p aria-hidden="true" className={s.heading}>
-            {t.agenda.calendars}
-          </p>
-          <fieldset className={s.calendars}>
-            <legend className="sr-only">{t.agenda.calendars}</legend>
-            {list.map((c) => (
-              <label key={c.id} className={s.item}>
-                <input
-                  type="checkbox"
-                  className={s.check}
-                  checked={c.visible}
-                  onChange={(e) => setVisible.mutate({ id: c.id, visible: e.currentTarget.checked })}
-                />
-                <span className={s.name}>{c.displayName ?? c.name}</span>
-              </label>
-            ))}
-          </fieldset>
-        </>
+        <fieldset className={s.calendars}>
+          <legend className="sr-only">{t.agenda.calendars}</legend>
+          {list.map((c) => (
+            <label key={c.id} className={s.item}>
+              <input
+                type="checkbox"
+                className={s.check}
+                style={{ accentColor: c.color }}
+                checked={c.visible}
+                onChange={(e) => setVisible.mutate({ id: c.id, visible: e.currentTarget.checked })}
+              />
+              <span className={s.name}>{c.displayName ?? c.name}</span>
+              <CalendarMenu calendar={c} />
+            </label>
+          ))}
+        </fieldset>
       )}
+      <HiddenCalendars />
+      <SharedWithMe />
     </>
   );
 }

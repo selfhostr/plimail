@@ -178,6 +178,29 @@ const justified: readonly Exemption[] = [
     want: 'success',
     reason: 'only for a scheduled send in the uncertain state, which the lab cannot produce',
   },
+  {
+    route: 'calendar.createCalendar',
+    want: 403,
+    reason: 'needs a CalDAV server that refuses MKCALENDAR (no right to create); the lab Radicale allows it',
+  },
+  {
+    route: 'calendar.deleteCalendar',
+    want: 403,
+    reason:
+      'needs a calendar the server marks read-only or refuses to delete; the lab Radicale deletes anything',
+  },
+  {
+    route: 'calendar.addInvitation',
+    want: 403,
+    reason:
+      'needs a CalDAV server that refuses the write (no right on the calendar); the lab Radicale allows it',
+  },
+  {
+    route: 'calendar.addInvitation',
+    want: 409,
+    reason:
+      'needs a CalDAV object already at that URL that the run has not synced, or a second call in flight',
+  },
   { route: 'rules.test', want: 'success', reason: 'V1.1: the rules engine is not wired (answers empty)' },
   {
     route: 'sieve.saveScript',
@@ -189,4 +212,15 @@ const justified: readonly Exemption[] = [
 export const exemptions: readonly Exemption[] = [...justified, ...baseline];
 
 /** V1 events the contract run cannot provoke in the lab. */
-export const wsExemptions: readonly WsExemption[] = [];
+export const wsExemptions: readonly WsExemption[] = [
+  {
+    event: 'exists_hint',
+    reason:
+      'the engine emits it, but apps/api drops it on purpose (ws/mapEvent.ts): the frontend ignores it, so no client can ever see it',
+  },
+  {
+    event: 'rules_run_complete',
+    reason:
+      'sent when rules.run finishes, but main.ts wires no rules engine yet (#87): the route answers 503 (rules.run is newSkip). Remove this line with that skip',
+  },
+];

@@ -137,6 +137,9 @@ are not listed (unreadable, or past the size cap), as `addressBooks.list` does.
   nothing stored.
 - The server is asked first (discovery, then the listing of the address book home). Any failure (no answer,
   401, not CardDAV, a redirect to another origin): `400 { "error": <the client's message> }`, nothing stored.
+  A server that cannot be reached (refused, reset, timed out) is always
+  `400 { "error": "Could not reach the CardDAV server" }`, without the socket reason (logged): the URL may name
+  any public host and port, and the reason would tell which ports are open. The old backend appended it.
   An unexpected failure: `400 { "error": "Could not check the CardDAV server" }`.
 - 200: the `CarddavAccount`. `name` defaults to the server's host name (trimmed, max 100). The same server and
   username again replaces the password and name and clears `lastError`. The first sync runs in the

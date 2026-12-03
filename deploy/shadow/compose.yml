@@ -19,6 +19,7 @@ name: plimail-shadow
 services:
   db:
     image: postgres:16
+    shm_size: 256mb
     environment:
       POSTGRES_USER: plimail
       POSTGRES_PASSWORD: plimail

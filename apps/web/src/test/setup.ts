@@ -3,9 +3,16 @@ process.env.TZ = 'Europe/Zurich';
 
 import { cleanup } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll } from 'vitest';
+import { resetAccountOpen } from '../accounts/collapsed.ts';
+import { resetMailExtras } from '../mocks/mailExtras.ts';
 import { resetMailMock } from '../mocks/mailFixtures.ts';
+import { resetOnboardingMock } from '../mocks/onboardingMock.ts';
+import { resetPerfMock } from '../mocks/perfFixtures.ts';
 import { resetReactionsMock } from '../mocks/reactions.ts';
 import { server } from '../mocks/server.ts';
+import { resetSyncMock } from '../mocks/syncStatusFixtures.ts';
+import { resetNotices } from '../screens/mail/Notices.tsx';
+import { resetUndo } from '../screens/mail/undo.ts';
 
 const realFetch = globalThis.fetch;
 
@@ -22,8 +29,16 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   server.resetHandlers();
+  resetUndo();
+  resetNotices();
   resetMailMock();
+  resetPerfMock();
+  resetMailExtras();
+  resetOnboardingMock();
+  (globalThis as { __mockNoAccounts?: boolean }).__mockNoAccounts = false;
   resetReactionsMock();
+  resetSyncMock();
+  resetAccountOpen();
 });
 afterAll(() => {
   server.close();

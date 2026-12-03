@@ -103,7 +103,20 @@ export default defineFixtures({
   ],
   'addressBooks.syncAccount': [
     { name: 'not found', params: { id: NO_ID }, expectStatus: 404, legacySkip: NEW },
-    { name: 'ok', params: async (ctx) => (await ensureBook(ctx), account(ctx)), legacySkip: NEW },
+    {
+      name: 'ok',
+      // Adding the account starts a sync of its own: wait until it ends, so this one is not refused with 409.
+      before: async (ctx) => {
+        await ensureBook(ctx);
+        for (let n = 0; n < 30; n++) {
+          const probe = await ctx.http.post(`/api/address-books/accounts/${account(ctx).id}/sync`);
+          if (probe.status !== 409) return;
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+      },
+      params: async (ctx) => (await ensureBook(ctx), account(ctx)),
+      legacySkip: NEW,
+    },
   ],
   'addressBooks.removeAccount': [
     { name: 'not found', params: { id: NO_ID }, expectStatus: 404, legacySkip: NEW },

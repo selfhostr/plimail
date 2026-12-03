@@ -4,7 +4,7 @@ import { route } from '@plimail/client';
 import type { AccountAlias, AccountWithAliases, CalendarAccount } from '@plimail/contract';
 import type { RequestHandler } from 'msw';
 import type { z } from 'zod';
-import { abRoute, type CarddavAccount } from '../../settings/kit/addressBooks.ts';
+import type { CarddavAccount } from '../../settings/kit/addressBooks.ts';
 import * as fx from '../fixtures.ts';
 import { body, fail, mockRoute } from './route.ts';
 
@@ -20,11 +20,14 @@ let passwords: Record<string, string> = {};
 let caldav: Cal[] = [];
 let carddav: CarddavAccount[] = [];
 let next = 1;
+/** Ids of the accounts created through the mock, for `createdMailAccounts`. */
+const created = new Set<string>();
 /** What the mock saw, newest last: tests read the bodies the screen sent. */
 export const accountCalls: { route: string; id?: string; body?: unknown }[] = [];
 
 function seed() {
   next = 1;
+  created.clear();
   accountCalls.length = 0;
   mail = fx.accounts.map((acc) => ({ ...acc, aliases: [...acc.aliases] }));
   const proton = mail[3];
@@ -82,6 +85,9 @@ seed();
 /** The mock server's own set of accounts, for tests that need a count. */
 export const mailAccountCount = () => mail.length;
 
+/** The accounts added since the last reset, for the first-run flow (which starts with none). */
+export const createdMailAccounts = () => mail.filter((m) => created.has(m.id));
+
 const find = (id: string | readonly string[] | undefined) => mail.find((x) => x.id === id);
 const norm = (h: string | null | undefined) => (h ?? '').trim().toLowerCase().replace(/\.+$/, '');
 
@@ -112,6 +118,7 @@ export const accountsHandlers: RequestHandler[] = [
       aliases: [],
     };
     passwords[acc.id] = String(b.auth_pass ?? '');
+    created.add(acc.id);
     mail = [...mail, acc];
     const { aliases: _a, ...plain } = acc;
     return plain;
@@ -158,6 +165,33 @@ export const accountsHandlers: RequestHandler[] = [
     acc.sync_error_code = null;
     acc.last_sync = new Date().toISOString();
     return { ok: true, connection: 'connected' };
+  }),
+  // Saves nothing. The password "wrong" is refused by IMAP; a host that starts with "slow" is unreachable; an
+  // SMTP host that starts with "badsmtp" refuses the login. A saved account keeps its password and host.
+  mockRoute(route('accounts.test'), async ({ request }) => {
+    const b = await body<Body>(request);
+    accountCalls.push({ route: 'accounts.test', body: b });
+    const saved = typeof b.accountId === 'string' ? find(b.accountId) : undefined;
+    if (typeof b.accountId === 'string' && !saved) return fail(404, 'Account not found');
+    const pass = typeof b.auth_pass === 'string' ? b.auth_pass : saved ? passwords[saved.id] : '';
+    const imapHost = String(b.imap_host ?? saved?.imap_host ?? '');
+    if (!imapHost) return fail(400, 'imap_host is required');
+    const imap = imapHost.startsWith('slow')
+      ? { ok: false, code: 'connection', error: 'connect ETIMEDOUT' }
+      : imapHost.includes('introuvable')
+        ? { ok: false, code: 'connection', error: `getaddrinfo ENOTFOUND ${imapHost}` }
+        : imapHost.includes('cert') && b.imap_skip_tls_verify !== true
+          ? { ok: false, code: 'connection', error: 'self-signed certificate' }
+          : pass === 'wrong'
+            ? { ok: false, code: 'auth_failed', error: 'Invalid credentials (Failure)' }
+            : { ok: true };
+    const smtpHost = (b.smtp_host as string | null | undefined) ?? null;
+    const smtp = !smtpHost
+      ? null
+      : smtpHost.startsWith('badsmtp')
+        ? { ok: false, code: 'auth_failed', error: '535 Authentication failed' }
+        : { ok: true };
+    return { ok: true, imap, smtp };
   }),
   mockRoute(route('accounts.autodiscover'), async ({ request }) => {
     const { email } = await body<{ email: string }>(request);
@@ -318,8 +352,8 @@ export const accountsHandlers: RequestHandler[] = [
   }),
 
   // CardDAV
-  mockRoute(abRoute('addressBooks.listAccounts'), () => carddav),
-  mockRoute(abRoute('addressBooks.addAccount'), async ({ request }) => {
+  mockRoute(route('addressBooks.listAccounts'), () => carddav),
+  mockRoute(route('addressBooks.addAccount'), async ({ request }) => {
     const b = await body<{ serverUrl?: string; username?: string; password?: string; name?: string }>(
       request,
     );
@@ -339,7 +373,7 @@ export const accountsHandlers: RequestHandler[] = [
     carddav = [...carddav, acc];
     return acc;
   }),
-  mockRoute(abRoute('addressBooks.updateAccount'), async ({ params, request }) => {
+  mockRoute(route('addressBooks.updateAccount'), async ({ params, request }) => {
     const b = await body<{ name?: string }>(request);
     accountCalls.push({ route: 'addressBooks.updateAccount', id: String(params.id), body: b });
     const acc = carddav.find((x) => x.id === params.id);
@@ -347,14 +381,14 @@ export const accountsHandlers: RequestHandler[] = [
     if (b.name) acc.name = b.name;
     return acc;
   }),
-  mockRoute(abRoute('addressBooks.syncAccount'), ({ params }) => {
+  mockRoute(route('addressBooks.syncAccount'), ({ params }) => {
     const acc = carddav.find((x) => x.id === params.id);
     if (!acc) return fail(404, 'Account not found');
     accountCalls.push({ route: 'addressBooks.syncAccount', id: acc.id });
     acc.lastSyncAt = new Date().toISOString();
     return { ok: true, account: acc };
   }),
-  mockRoute(abRoute('addressBooks.removeAccount'), ({ params }) => {
+  mockRoute(route('addressBooks.removeAccount'), ({ params }) => {
     accountCalls.push({ route: 'addressBooks.removeAccount', id: String(params.id) });
     if (!carddav.some((x) => x.id === params.id)) return fail(404, 'Account not found');
     carddav = carddav.filter((x) => x.id !== params.id);

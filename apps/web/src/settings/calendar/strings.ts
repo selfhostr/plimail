@@ -24,5 +24,6 @@ export const c = {
   weeks: { monday: 'Lundi', sunday: 'Dimanche', saturday: 'Samedi' },
   defaultCalendar: 'Agenda par défaut',
   defaultCalendarHint: "Celui d'un nouvel événement. Sinon, le dernier agenda utilisé.",
+  tasks: 'Afficher les tâches',
   lastUsed: 'Le dernier utilisé',
 };

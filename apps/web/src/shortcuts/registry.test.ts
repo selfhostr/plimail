@@ -1,8 +1,9 @@
 import { renderHook } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAgendaKeys } from '../screens/calendar/keys.ts';
 import { shortcutOf } from '../screens/mail/keyboard.ts';
-import { defs, defsFor, lookup, type Scope, scopeOf } from './registry.ts';
+import { setTasksEnabled } from './enabled.ts';
+import { allDefs, defs, defsFor, lookup, type Scope, scopeOf } from './registry.ts';
 
 const key = (k: string) => ({
   key: k,
@@ -16,6 +17,19 @@ const key = (k: string) => ({
 
 const press = (k: string) =>
   document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+
+beforeEach(() => setTasksEnabled(true));
+afterEach(() => setTasksEnabled(false));
+
+describe('the Tâches shortcuts', () => {
+  it('are not there while the screen is off', () => {
+    setTasksEnabled(false);
+    expect(lookup('mail', ['g', 't'])).toEqual({ exact: null, prefix: false });
+    expect(lookup('tasks', ['j']).exact).toBeNull();
+    expect(defsFor('mail').flatMap((g) => g.defs.map((d) => d.id))).not.toContain('go.tasks');
+    expect(allDefs().find((g) => g.scope === 'tasks')?.defs).toEqual([]);
+  });
+});
 
 describe('the registry', () => {
   it('has one entry per id', () => {

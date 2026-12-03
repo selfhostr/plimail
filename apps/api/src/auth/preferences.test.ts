@@ -12,6 +12,12 @@ describe('normalizePreferencesPatch', () => {
     });
   });
 
+  it('keeps tasksEnabled as a boolean, and reads it as off until it is set', () => {
+    expect(normalizePreferencesPatch({ tasksEnabled: true })).toEqual({ set: { tasksEnabled: true } });
+    expect(normalizePreferencesPatch({ tasksEnabled: 'false' })).toEqual({ set: { tasksEnabled: false } });
+    expect(effectivePreferences({}).tasksEnabled).toBeUndefined();
+  });
+
   it('ignores unknown keys and null values', () => {
     expect(normalizePreferencesPatch({ nope: 1, theme: null, font: null })).toEqual({ set: {} });
   });

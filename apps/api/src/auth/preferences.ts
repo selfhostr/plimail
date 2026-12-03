@@ -40,6 +40,7 @@ const BOOLEAN_KEYS = [
   'categorizationEnabled',
   'showMobileAvatars',
   'gravatarAvatars',
+  'tasksEnabled',
   'showMessagePreviews',
   ...STRICT_BOOLEANS,
 ];

@@ -95,6 +95,8 @@ export const Preferences = z.object({
   weekStart: z.enum(['monday', 'sunday', 'saturday']).optional(),
   /** New key: the calendar a new event goes to (an id from `calendar.listCalendars`). Absent or empty: the last one used. */
   defaultCalendarId: z.string().optional(),
+  /** New key: whether the Tâches screen is on (nav, palette, shortcuts, `/tasks`). Absent: off. */
+  tasksEnabled: z.boolean().optional(),
   /** New key: the user's saved searches ("smart folders"), replaced as a whole. Absent: none. */
   savedSearches: z.array(z.object({ id: z.string(), name: z.string(), q: z.string() })).optional(),
 });

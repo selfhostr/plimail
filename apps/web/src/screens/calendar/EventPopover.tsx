@@ -3,6 +3,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
+  useEffect,
   useRef,
   useState,
 } from 'react';
@@ -57,13 +58,30 @@ export function EventPopover({
   draggable = false,
   dayDrag,
 }: Props) {
-  const { zone, move, moveDays } = useActions();
+  const { zone, move, moveDays, claimOpen } = useActions();
   const o = segment.occurrence;
   const title = o.summary || t.agenda.untitled;
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLElement>(null);
+  // React Aria focuses the dialog before the popover is placed, misses, and tries again half a second later:
+  // until then Échap and Tab go nowhere. Once placed (the next frame), the focus goes in.
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => {
+      if (!dialog.current?.contains(document.activeElement)) dialog.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
   const drag = useRef<Drag | null>(null);
   const justDragged = useRef(false);
+  // A search that led here asks for this occurrence's details: they come up, and the event is brought into view.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `claimOpen` changes with the screen, not with the id
+  useEffect(() => {
+    if (!claimOpen(o.id)) return;
+    button.current?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+    setOpen(true);
+  }, [o.id]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const dayState = useRef<DayDrag | null>(null);
   const [dayPreview, setDayPreview] = useState<{
@@ -220,7 +238,7 @@ export function EventPopover({
         // Inside <main>, so the open dialog is still within a landmark.
         UNSTABLE_portalContainer={document.getElementById('main') ?? undefined}
       >
-        <Dialog aria-label={title} className={s.dialog}>
+        <Dialog ref={dialog} aria-label={title} className={s.dialog}>
           <EventDetails occurrence={o} calendar={calendar} close={() => setOpen(false)} />
         </Dialog>
       </Popover>

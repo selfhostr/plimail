@@ -5,8 +5,11 @@ import { IconClose, IconTrash, Skeleton } from '@plimail/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type DragEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { defaultIdentity, type Identity, identitiesOf, identityOption } from '../../accounts/identities.ts';
+import { replyIdentity } from '../../accounts/reply.ts';
 import { type Account, api, useAccounts } from '../../app/api.ts';
 import { t } from '../../strings.ts';
+import { textToDoc, useComposeAssistant } from '../ai/ComposeAssistant.tsx';
 import { Attachments, type Upload } from './Attachments.tsx';
 import s from './Compose.module.css';
 import { ConfirmSend } from './ConfirmSend.tsx';
@@ -54,27 +57,6 @@ import { tc } from './strings.ts';
 
 /** How long typing pauses before the draft is saved. */
 export const AUTOSAVE_MS = 2_000;
-
-type Identity = { value: string; label: string; accountId: string; email: string };
-
-export function identitiesOf(accounts: Account[]): Identity[] {
-  return accounts
-    .filter((a) => a.enabled)
-    .flatMap((a) => [
-      {
-        value: `account:${a.id}`,
-        label: `${a.name} · ${a.email_address}`,
-        accountId: a.id,
-        email: a.email_address,
-      },
-      ...a.aliases.map((al) => ({
-        value: `alias:${al.id}:${a.id}`,
-        label: `${al.name || a.name} · ${al.email}`,
-        accountId: a.id,
-        email: al.email,
-      })),
-    ]);
-}
 
 function titleOf(mode: ComposeMode, draft: ComposeDraft | undefined): string {
   const reply = draft ? draft.reply : null;
@@ -181,8 +163,7 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
   }
 
   const identities = identitiesOf(accounts.data);
-  const preferred = prefs.data?.defaultSender;
-  const fallback = identities.find((i) => i.value === preferred)?.value ?? identities[0]?.value ?? 'account:';
+  const fallback = defaultIdentity(identities, prefs.data?.defaultSender)?.value ?? 'account:';
   let initial = session.restore ?? { ...emptyDraft(fallback), ...session.prefill };
   if (needsMessage && message.data) {
     const m = message.data;
@@ -194,14 +175,9 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
       initial = savedDraftOf(m, body.data ?? undefined, from, files.data ?? []);
     } else {
       const own = new Set(identities.map((i) => i.email.trim().toLowerCase()));
-      const addressed = [...(m.to_addresses ?? []), ...(m.cc_addresses ?? [])].map((a) =>
-        a.email.trim().toLowerCase(),
-      );
-      const from =
-        inAccount.find((i) => i.value.startsWith('alias:') && addressed.includes(i.email.toLowerCase()))
-          ?.value ??
-        inAccount[0]?.value ??
-        fallback;
+      // The address the mail was sent to wins; a mail in an account that cannot send uses the default.
+      const received = replyIdentity(m, accounts.data);
+      const from = identities.some((i) => i.value === received) ? (received ?? fallback) : fallback;
       initial = {
         ...replyDraft(session.mode as Exclude<ComposeMode, 'new'>, m, body.data ?? undefined, own, from),
         // A reply written by the assistant starts with its text.
@@ -222,13 +198,23 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
   );
 }
 
-function HeaderButtons({ onAttach, onClose }: { onAttach?: () => void; onClose: () => void }) {
+function HeaderButtons({
+  ai,
+  onAttach,
+  onClose,
+}: {
+  ai?: ReactNode;
+  onAttach?: () => void;
+  onClose: () => void;
+}) {
   return (
     <>
-      {/* Inert for now: AI assist is not part of V1 (docs/FRONTEND-PLAN.md §1). */}
-      <button type="button" className={s.iconBtn} aria-label={t.composer.ai} aria-disabled="true">
-        <IconSparkle />
-      </button>
+      {/* The assistant needs the editor: while the form loads, its button is shown inert. */}
+      {ai ?? (
+        <button type="button" className={s.iconBtn} aria-label={t.composer.ai} aria-disabled="true">
+          <IconSparkle />
+        </button>
+      )}
       <Button className={s.iconBtn} aria-label={t.composer.attach} onPress={onAttach}>
         <IconPaperclip />
       </Button>
@@ -598,6 +584,20 @@ export function ComposeForm(props: {
     });
   };
 
+  // The assistant works on the editor's text; until the editor exists, on the draft's.
+  const assistant = useComposeAssistant(
+    {
+      getText: () => editor?.getText({ blockSeparator: '\n' }) ?? draftRef.current.text,
+      replace: (text) => {
+        editor?.commands.setContent(textToDoc(text), { emitUpdate: true });
+      },
+      insert: (text) => {
+        editor?.chain().focus().insertContent(textToDoc(text).content).run();
+      },
+    },
+    { triggerClassName: s.iconBtn },
+  );
+
   const status =
     error ??
     (save.kind === 'saving'
@@ -639,7 +639,11 @@ export function ComposeForm(props: {
     >
       <header className={s.header}>
         <h2 className={s.title}>{title}</h2>
-        <HeaderButtons onAttach={() => fileInput.current?.click()} onClose={() => void close()} />
+        <HeaderButtons
+          ai={assistant.menu}
+          onAttach={() => fileInput.current?.click()}
+          onClose={() => void close()}
+        />
       </header>
       <input
         ref={fileInput}
@@ -677,7 +681,7 @@ export function ComposeForm(props: {
           >
             {identities.map((i) => (
               <option key={i.value} value={i.value}>
-                {i.label}
+                {identityOption(i)}
               </option>
             ))}
           </select>
@@ -731,6 +735,7 @@ export function ComposeForm(props: {
           />
         </div>
 
+        {assistant.panel}
         {editor ? <Toolbar editor={editor} /> : <div className={s.toolbar} />}
 
         {/* A click below the text puts the caret at its end, as in a page. */}

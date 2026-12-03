@@ -263,7 +263,9 @@ persistent tick, poll-only tick) goes through one recorder that:
 It does not repeat an unchanged `(code, text)`. A recoverable connection refusal is reported from the
 second consecutive failure; authentication and configuration failures at once. A success (sync, not
 just login) clears the error in the database and emits `account_connected`, only on an error to clear
-transition. Refusals back off (INV-17) instead of retrying every tick.
+transition or on the first success of a session (a persistent connection, or poll-only mode). A connect,
+a reconnect or entering poll-only emits nothing by itself, so after a restart (the shown error is kept in
+memory, the stored one in the database) a session whose ticks fail never clears the stored error. Refusals back off (INV-17) instead of retrying every tick.
 
 **Why.** `AGENTS.md`: "an account that stops syncing must show up in logs, health checks and an
 `account_error` event". Before the single recorder only the cold connect path recorded errors, so of
@@ -511,6 +513,11 @@ closes the socket.
 
 **New-mail alerts only for new unread mail.** `new_messages` lists rows that are new to the database
 and unread; a message re-filed by a move, a read message, flag-only changes and backfill do not alert.
+A message another client moved into a folder is told by its Message-ID (dropped from another folder of the
+account within the last 10 minutes, or cached in another folder by a row written before those 10 minutes) and
+is not listed for a non-INBOX folder either, so it never pushes there. A copy written within the 10 minutes is
+not proof of a move: the server may file one new mail in two folders (a Gmail label, a Sieve `fileinto :copy`),
+so it is listed, and mail moved within minutes of its arrival alerts once rather than never. INBOX is not filtered this way: Gmail files one message in several folders.
 Toasts and sounds are for INBOX only (or mail a "Notify me" rule filed elsewhere, V1.1), and nothing
 alerts for a muted account (mute read fresh from the database, so it applies without reconnect).
 

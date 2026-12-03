@@ -223,7 +223,7 @@ and add) and on checks the new backend makes on purpose (new preference keys, th
 CardDAV non-vCard body, ManageSieve script refusal, SVG served as octet-stream), the reply to an invitation the
 new side has already added, and the first sync stamp of the empty u4 account (about a second later). Render: the
 subject cut to 500 characters (INV-14, #329). Explained by narrow rules (a new `pair` condition for "one lower" and
-"cut to 500"); second pass: HAR 0 (300 explained), contract 0 (546), render 0.
+"cut to 500"); second pass: HAR 0 (300 explained), contract 0 (546), render 0; a fresh third pass: HAR 0 after one more call of the login page after the logout (explained once per route, as in run 9), contract 0.
 
 **Left.**
 

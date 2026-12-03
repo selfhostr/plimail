@@ -783,6 +783,12 @@ describe('shipped allowlist, G2 run 10: counts of #273, new routes and checks si
     expect(har([inbox(2)], [inbox(3)])).toBe(1);
   });
 
+  it('one more or one less call of the login page after the logout, once per route', () => {
+    const page = [get('/api/auth/registration-status', {}), get('/api/auth/oidc/providers', [])];
+    expect(har([...page, ...page], page)).toBe(0);
+    expect(har([...page, ...page, ...page], page)).toBe(2);
+  });
+
   it('two more badge calls at most, never a missing one', () => {
     const c = get('/api/mail/unread-counts', { total: 1 });
     expect(har([c], [c, c, c])).toBe(0);

@@ -658,14 +658,16 @@ export const explained: readonly Rule[] = [
     reason:
       'the logout answer is cut by the navigation to the login page it triggers: the browser records it without its body on one side or the other (both backends answer `{ ok: true, endSessionUrl: null }`, specs/api/auth.md#authlogout). G2 run 9',
   },
-  {
-    route: 'passkeys.status',
-    source: 'har',
-    kind: ['missing-call', 'extra-call'],
-    times: 1,
-    reason:
-      'the login page shown after the logout (above) may start once more while the navigation settles: the browser records one more status call, cut without its body, on one side only. Once only (G2 run 9)',
-  },
+  ...['passkeys.status', 'auth.registrationStatus', 'oidc.providers'].map(
+    (route): Rule => ({
+      route,
+      source: 'har',
+      kind: ['missing-call', 'extra-call'],
+      times: 1,
+      reason:
+        'the login page shown after the logout (above) may start once more while the navigation settles: the browser records one more call of that page, cut without its body, on one side only. Once per route (G2 runs 9 and 10)',
+    }),
+  ),
   {
     route: 'passkeys.loginOptions',
     source: 'har',

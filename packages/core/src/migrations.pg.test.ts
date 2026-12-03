@@ -29,11 +29,15 @@ const silent = {
 
 /**
  * `db` with a hook on each raw statement, by its fixed text (the fragments around the parameters):
- * `before` may replace the statement, `after` runs once it returned, before the caller sees the result.
+ * `before` may replace the statement, `after` runs (and is awaited) once it returned, before the caller sees
+ * the result.
  */
 function hook(
   db: Database,
-  o: { before?: (text: string) => RootOperationNode | undefined; after?: (text: string) => void },
+  o: {
+    before?: (text: string) => RootOperationNode | undefined;
+    after?: (text: string) => void | Promise<void>;
+  },
 ): Database {
   const texts = new WeakMap<object, string>();
   const plugin: KyselyPlugin = {
@@ -43,7 +47,7 @@ function hook(
       return o.before?.(text) ?? node;
     },
     async transformResult({ result, queryId }) {
-      o.after?.(texts.get(queryId) ?? '');
+      await o.after?.(texts.get(queryId) ?? '');
       return result;
     },
   };
@@ -877,10 +881,12 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     ];
     const stop = new AbortController();
     let cancels = 0;
+    let lookups = 0;
     const hooked = hook(db, {
-      // The stop comes just as the stamp of the first index is sent.
+      // The stop comes just as the lookup of the second index is sent, after the first is built and stamped
+      // (a stamp may be cancelled: it can wait for a lock on the index).
       before: (text) => {
-        if (text.startsWith('COMMENT ON INDEX')) stop.abort();
+        if (text.includes("obj_description(c.oid, 'pg_class')") && ++lookups === 2) stop.abort();
         if (text.includes('pg_cancel_backend')) cancels++;
         return undefined;
       },
@@ -889,7 +895,7 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     const err = await buildConcurrentIndexes(hooked, ix, stop.signal).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(IndexBuildStopped);
     expect(Date.now() - started).toBeLessThan(5_000);
-    // The stamp was not cancelled: the first index is built and counts as built.
+    // The lookup was not cancelled: the first index is built and counts as built.
     expect((err as IndexBuildStopped).built).toEqual(['idx_messages_fast']);
     expect(String((err as Error).cause)).not.toContain('canceling statement');
     expect(cancels).toBeGreaterThanOrEqual(1);
@@ -900,6 +906,147 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     expect(rows[0].stamp).toBe(want);
     // No build of the slow index began, not even one cancelled at once (it would be left INVALID).
     expect((await indexesLike(pool, 'idx_messages_')).map((r) => r.name)).toEqual(['idx_messages_fast']);
+  }, 60_000);
+
+  /** How many statements like `prefix%` wait for a lock in this database. */
+  async function waitingOnLock(pool: pg.Pool, prefix: string) {
+    const { rows } = await pool.query(
+      `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database()
+       AND state = 'active' AND wait_event_type = 'Lock' AND query LIKE $1`,
+      [`${prefix}%`],
+    );
+    return rows[0].n as number;
+  }
+
+  /** What `run` settled with, or 'still running' after `ms`: a build that ignores its stop fails the case. */
+  function within<T>(run: Promise<T>, ms: number) {
+    return Promise.race([run, new Promise<'still running'>((r) => setTimeout(() => r('still running'), ms))]);
+  }
+
+  it('cancels a restamp waiting for a lock on the index on its signal, and the next start restamps', async () => {
+    const first = await database('restampwait');
+    await first.pool.query(MESSAGES);
+    await migrate(first.pool);
+    const { db } = await database('restampwait', { pool: { dbPoolMax: 2, dbStatementTimeoutMs: 500 } });
+    await buildConcurrentIndexes(db);
+    const wants = new Map<string, string>();
+    const legacies = new Map<string, string>();
+    for (const ix of SEARCH_INDEXES) {
+      const { legacy, want } = await stampOf(first.pool, ix);
+      wants.set(ix.name, want);
+      legacies.set(ix.name, legacy);
+      await first.pool.query(`COMMENT ON INDEX ${ix.name} IS '${legacy}'`);
+    }
+    const oids = async () =>
+      (
+        await first.pool.query(`SELECT string_agg(oid::text, ',' ORDER BY relname) AS o FROM pg_class
+          WHERE relname LIKE 'idx_messages_search_%'`)
+      ).rows[0].o as string;
+    const before = await oids();
+    // Another session holds a lock on the third index (DDL on it, here an uncommitted COMMENT): its restamp
+    // waits, past the pool's statement_timeout since the build lifts it.
+    const blocked = SEARCH_INDEXES[2] as ConcurrentIndex;
+    const blocker = await first.pool.connect();
+    await blocker.query('BEGIN');
+    await blocker.query(`COMMENT ON INDEX ${blocked.name} IS 'blocker'`);
+    const stop = new AbortController();
+    const run = buildConcurrentIndexes(db, SEARCH_INDEXES, stop.signal).catch((err: unknown) => err);
+    try {
+      for (let i = 0; i < 100 && (await waitingOnLock(first.pool, 'COMMENT ON INDEX')) === 0; i++)
+        await new Promise((r) => setTimeout(r, 50));
+      await new Promise((r) => setTimeout(r, 1000));
+      expect(await waitingOnLock(first.pool, 'COMMENT ON INDEX')).toBe(1);
+      const started = Date.now();
+      stop.abort();
+      const err = await within(run, 10_000);
+      expect(err).toBeInstanceOf(IndexBuildStopped);
+      expect(Date.now() - started).toBeLessThan(5_000);
+      expect((err as IndexBuildStopped).built).toEqual([]);
+      expect(String((err as Error).cause)).toContain('canceling statement');
+      expect(await waitingOnLock(first.pool, 'COMMENT ON INDEX')).toBe(0);
+      const lock = await first.pool.query(
+        'SELECT pg_try_advisory_lock(7361204920) AS ok, pg_advisory_unlock(7361204920)',
+      );
+      expect(lock.rows[0].ok).toBe(true);
+    } finally {
+      await blocker.query('ROLLBACK');
+      blocker.release();
+      await run;
+    }
+    const stamps = async () =>
+      (
+        await first.pool.query(`SELECT c.relname AS name, obj_description(c.oid, 'pg_class') AS stamp
+          FROM pg_class c WHERE c.relname LIKE 'idx_messages_search_%' ORDER BY 1`)
+      ).rows as { name: string; stamp: string }[];
+    // The cancelled restamp rolled back: the old-format stamp stays, still trusted. Those after it were
+    // never reached.
+    const order = SEARCH_INDEXES.map((ix) => ix.name);
+    for (const { name, stamp } of await stamps()) {
+      expect(stamp).toBe(order.indexOf(name) < 2 ? wants.get(name) : legacies.get(name));
+    }
+    // The next start rebuilds nothing and restamps the rest.
+    expect(await buildConcurrentIndexes(db)).toEqual([]);
+    expect(await oids()).toBe(before);
+    for (const { name, stamp } of await stamps()) expect(stamp).toBe(wants.get(name));
+  }, 60_000);
+
+  it('cancels the stamp of a new index waiting for a lock on it, and the next start builds it again', async () => {
+    const first = await database('stampwait');
+    await first.pool.query(MESSAGES);
+    await first.pool.query(
+      `INSERT INTO messages (subject, date) SELECT 'M' || n, now() FROM generate_series(1, 50) n`,
+    );
+    const { db } = await database('stampwait', { pool: { dbPoolMax: 2, dbStatementTimeoutMs: 500 } });
+    const ix = [{ name: 'idx_messages_plain', table: 'messages', definition: '(lower(subject))' }];
+    const blocker = await first.pool.connect();
+    // As soon as the index is built, another session locks it: the stamp after the build waits.
+    const hooked = hook(db, {
+      after: async (text) => {
+        if (!text.startsWith('CREATE INDEX CONCURRENTLY')) return;
+        await blocker.query('BEGIN');
+        await blocker.query(`COMMENT ON INDEX idx_messages_plain IS 'blocker'`);
+      },
+    });
+    const stop = new AbortController();
+    const run = buildConcurrentIndexes(hooked, ix, stop.signal).catch((err: unknown) => err);
+    try {
+      for (let i = 0; i < 100 && (await waitingOnLock(first.pool, 'COMMENT ON INDEX')) === 0; i++)
+        await new Promise((r) => setTimeout(r, 50));
+      await new Promise((r) => setTimeout(r, 1000));
+      expect(await waitingOnLock(first.pool, 'COMMENT ON INDEX')).toBe(1);
+      const started = Date.now();
+      stop.abort();
+      const err = await within(run, 10_000);
+      expect(err).toBeInstanceOf(IndexBuildStopped);
+      expect(Date.now() - started).toBeLessThan(5_000);
+      expect((err as IndexBuildStopped).built).toEqual([]);
+      expect(await waitingOnLock(first.pool, 'COMMENT ON INDEX')).toBe(0);
+      const lock = await first.pool.query(
+        'SELECT pg_try_advisory_lock(7361204920) AS ok, pg_advisory_unlock(7361204920)',
+      );
+      expect(lock.rows[0].ok).toBe(true);
+    } finally {
+      await blocker.query('ROLLBACK');
+      blocker.release();
+      await run;
+    }
+    const state = async () =>
+      (
+        await first.pool.query(`SELECT c.relname AS name, i.indisvalid AS valid, c.oid::int AS oid,
+          obj_description(c.oid, 'pg_class') AS stamp
+          FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
+          WHERE c.relname LIKE 'idx_messages_plain%' ORDER BY 1`)
+      ).rows as { name: string; valid: boolean; oid: number; stamp: string | null }[];
+    // What the stop left: the index built, valid, without a stamp. Never trusted as current.
+    const left = await state();
+    expect(left.map((r) => [r.name, r.valid, r.stamp])).toEqual([['idx_messages_plain', true, null]]);
+    // The next start builds it again beside, swaps, stamps it and analyzes the table.
+    expect(await buildConcurrentIndexes(db, ix)).toEqual(['idx_messages_plain']);
+    const { want } = await stampOf(first.pool, ix[0] as ConcurrentIndex);
+    const after = await state();
+    expect(after.map((r) => [r.name, r.valid, r.stamp])).toEqual([['idx_messages_plain', true, want]]);
+    expect(after[0]?.oid).not.toBe(left[0]?.oid);
+    expect(await buildConcurrentIndexes(db, ix)).toEqual([]);
   }, 60_000);
 
   it('keeps the COST of the search text, so the planner knows a row is expensive to check', async () => {

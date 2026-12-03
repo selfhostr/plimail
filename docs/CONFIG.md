@@ -217,7 +217,8 @@ Notes:
 
 | Variable                   | Role                                                                                                                                                                                    | Default                                                                                                  | Accepted values                                       | Reader                                                                         | Sensitive |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------ | --------- |
-| `ALLOW_PRIVATE_IMAP_HOSTS` | Lets people add mail servers on local, private or reserved addresses, and lets the account forms use non-standard ports (a mail host other than 143/993 for IMAP and 465/587 for SMTP). | off                                                                                                      | exactly `1` or `true`; any other value is off         | `apps/api` (`main.ts`: ports, and the host policy it hands `createMailEngine`) | no        |
+| `ALLOW_PRIVATE_IMAP_HOSTS` | Lets people add mail servers on local, private or reserved addresses. Ports stay the standard ones (143/993 for IMAP, 465/587 for SMTP) unless `ALLOW_NONSTANDARD_PORTS` or `allow_nonstandard_ports` says otherwise. | off                                                                                                      | exactly `1` or `true`; any other value is off         | `apps/api` (`main.ts`: the host policy it hands `createMailEngine`) | no        |
+| `ALLOW_NONSTANDARD_PORTS` | Lets the account forms use any port, and a CalDAV or CardDAV server on a private address be reached on a port other than 80 or 443, like the admin setting `allow_nonstandard_ports`. | off                                                                                                      | exactly `1` or `true`; any other value is off         | `apps/api` (`main.ts`: ports; `calendar/transport.ts`) | no        |
 | `SMTP_EHLO_NAME`           | Name announced in the SMTP `EHLO`.                                                                                                                                                      | host name of `APP_URL` if it is a dotted name and not an IPv4 literal, else the mailer library's default | any non-empty string (trimmed); blank counts as unset | `packages/smtp` (`ehloName`), `apps/api/src/send/sending.ts`                   | no        |
 
 Notes:
@@ -228,7 +229,10 @@ Notes:
   `specs/api/accounts.md`, "Ports and hosts policy".
 - The mail engine reads `allow_insecure_tls` and `allow_private_hosts` before every IMAP connection
   (`engineHostPolicy`, `apps/api/src/engineWiring.ts`, through the same 30 s cache); `ALLOW_PRIVATE_IMAP_HOSTS`
-  allows private hosts whatever the setting says. There is no environment variable for TLS verification.
+  allows private hosts whatever the setting says, on the standard ports only (`ALLOW_NONSTANDARD_PORTS` opens the
+  others). There is no environment variable for TLS verification.
+- CalDAV and CardDAV reach a private address only on port 80 or 443 unless `allow_nonstandard_ports` or
+  `ALLOW_NONSTANDARD_PORTS` is on (`apps/api/src/calendar/transport.ts`, on every request and redirect).
 - HTTP fetches the backend makes itself (autoconfig, CalDAV discovery) use a fetch that refuses private
   targets unless the instance allows them (`apps/api/src/accounts/safeFetch.ts`).
 
@@ -459,7 +463,7 @@ of them (for `INVITE_CATCHUP`, `1` or unset means on).
 | Rule         | Variables                                                                                                                                                                                    | Off                                            | On                                               |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------ |
 | `failClosed` | `OAUTH_REFRESH_DISABLED`, `PUSH_DISABLED`, `IMAP_READ_ONLY` (push and engine); `CARDDAV_READ_ONLY`; `SMTP_DISABLED` and `CALDAV_READ_ONLY` in their packages; `SIEVE_READ_ONLY` (`apps/api`) | unset, empty, `0`, `false` (trimmed, any case) | anything else                                    |
-| `strict`     | `ALLOW_PRIVATE_IMAP_HOSTS`, `PLIMAIL_CHECK_CONFIG`                                                                                                                                           | anything but the two on values                 | exactly `1` or `true`                            |
+| `strict`     | `ALLOW_PRIVATE_IMAP_HOSTS`, `ALLOW_NONSTANDARD_PORTS`, `PLIMAIL_CHECK_CONFIG`                                                                                                                                         | anything but the two on values                 | exactly `1` or `true`                            |
 | `words`      | `UPDATE_CHECK_DISABLED`                                                                                                                                                                      | anything but the on values                     | `1`, `true`, `yes`, `on` (any case, not trimmed) |
 | `defaultOn`  | `INVITE_CATCHUP`                                                                                                                                                                             | `0`, `false` (trimmed, any case)               | unset or anything else                           |
 | (scripts)    | `CONTRACT_SEED`, `CONTRACT_AUTH_PROBE`, `LAB_RESET`, `RENDER_SEED`                                                                                                                           | exactly `0`                                    | anything else                                    |
@@ -479,7 +483,8 @@ Stricter than before:
   refuses to start. The level names are pino's (`fatal`, `trace`, `silent` are new).
 - `SESSION_SECRET` must be 32 characters or more and `PORT`/`DB_PORT` are range checked at start.
 - `APP_URL` is mandatory with `NODE_ENV=production`.
-- `ALLOW_PRIVATE_IMAP_HOSTS` also accepts `1`.
+- `ALLOW_PRIVATE_IMAP_HOSTS` also accepts `1`, and no longer opens non-standard ports (`ALLOW_NONSTANDARD_PORTS`,
+  new, does).
 - `IMAP_MAX_PERSISTENT_PER_HOST` fractions are rounded down (the old backend parsed an integer prefix).
 
 Removed:

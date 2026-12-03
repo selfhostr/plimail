@@ -5,7 +5,7 @@ import { createDb, EventBus, netMeter } from '@plimail/core';
 import { createMailEngine } from '@plimail/imap';
 import { createNewMailNotifier, loadVapid, PushStore, webPushSender } from '@plimail/push';
 import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
-import { createAccountsDeps } from './accounts/deps.ts';
+import { anyPortFromEnv, createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
 import { createAiServices } from './ai/services.ts';
 import { createApp } from './app.ts';
@@ -26,7 +26,6 @@ import {
 import { calendarRuntime } from './calendar/runtime.ts';
 import { createCalendarServices } from './calendar/wire.ts';
 import { systemCategoryListDeps } from './categories/sources.ts';
-import { envFlag } from './config.ts';
 import { installCrashHandlers, installSignalHandlers } from './crash.ts';
 import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
 import { createEngineWithHooks, createWsHub, engineHostPolicy } from './engineWiring.ts';
@@ -154,7 +153,7 @@ try {
 const mailAccounts = createAccountsDeps({
   store: new PgAccountStore(db),
   encryptionKey: config.encryptionKey,
-  allowAnyPort: envFlag(process.env.ALLOW_PRIVATE_IMAP_HOSTS),
+  allowAnyPort: anyPortFromEnv(process.env),
 });
 // The engine publishes its events on the bus for each account's owner: bridgeEngineToBus on top
 // would deliver every event twice. IMAP_READ_ONLY and the other IMAP_* settings come from process.env.

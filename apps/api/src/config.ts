@@ -18,7 +18,8 @@ export function parseTrustProxyHops(raw: string | undefined): number {
 /**
  * How an on/off environment variable is read. One helper, four rules, each the legacy rule of the
  * variables that use it (documented in docs/CONFIG.md, "Boolean switches"):
- * - `strict`: on only for exactly `1` or `true` (`ALLOW_PRIVATE_IMAP_HOSTS`, `PLIMAIL_CHECK_CONFIG`).
+ * - `strict`: on only for exactly `1` or `true` (`ALLOW_PRIVATE_IMAP_HOSTS`, `ALLOW_NONSTANDARD_PORTS`,
+ *   `PLIMAIL_CHECK_CONFIG`).
  * - `failClosed`: on for any value but empty, `0` or `false` (trimmed, any case); for safeguards
  *   (`SMTP_DISABLED`, `OAUTH_REFRESH_DISABLED`, `PUSH_DISABLED`, `SIEVE_READ_ONLY`, `IMAP_READ_ONLY` as seen by push).
  * - `words`: on for `1`, `true`, `yes` or `on` (any case, no trimming) (`UPDATE_CHECK_DISABLED`).

@@ -12,7 +12,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 // A port nothing listens on: a request that got past the check would fail with a connection error.
 const URL_ = 'http://127.0.0.1:9/dav/ann/book/card.vcf';
-const policy = { allowPrivate: true, plaintextPrivateOnly: false };
+const policy = { allowPrivate: true, plaintextPrivateOnly: false, privateAnyPort: true };
 
 describe('CARDDAV_READ_ONLY', () => {
   it('fails closed: any value but empty, 0 or false', () => {
@@ -39,7 +39,10 @@ describe('CARDDAV_READ_ONLY', () => {
         CarddavReadOnlyError,
       );
       await expect(
-        carddavTransport(async () => ['192.0.2.1']).fetch(URL_, { method }, policy),
+        carddavTransport(
+          async () => ['192.0.2.1'],
+          async () => true,
+        ).fetch(URL_, { method }, policy),
       ).rejects.toBeInstanceOf(CarddavReadOnlyError);
     }
   });

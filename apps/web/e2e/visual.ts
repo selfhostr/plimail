@@ -44,6 +44,23 @@ export function sideBySide(images: PNG[], gap = 24): PNG {
   return out;
 }
 
+export type Rect = { x: number; y: number; width: number; height: number };
+
+/** Paints the same flat colour over `rects` in both images: what was added on purpose is then not a drift. */
+export function maskOut(png: PNG, rects: readonly Rect[]) {
+  for (const r of rects) {
+    for (let y = Math.max(0, Math.floor(r.y)); y < Math.min(png.height, Math.ceil(r.y + r.height)); y++) {
+      for (let x = Math.max(0, Math.floor(r.x)); x < Math.min(png.width, Math.ceil(r.x + r.width)); x++) {
+        const i = (y * png.width + x) * 4;
+        png.data[i] = 255;
+        png.data[i + 1] = 0;
+        png.data[i + 2] = 255;
+        png.data[i + 3] = 255;
+      }
+    }
+  }
+}
+
 /** Compares two PNGs of the same size and writes `<name>-mockup|app|diff|side-by-side.png` and `<name>.json`. */
 export function compare(name: string, mockupPng: Buffer, appPng: Buffer) {
   mkdirSync(outDir, { recursive: true });

@@ -1,19 +1,23 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
+import { preferences } from '../mocks/fixtures.ts';
+import { server } from '../mocks/server.ts';
 import { closeLayer } from '../palette/openState.ts';
+import { setShortcutsEnabled, shortcutsEnabled } from '../shortcuts/enabled.ts';
 import { renderApp } from '../test/renderApp.tsx';
 import { shortcutRows } from './ShortcutsHelp.tsx';
 
 afterEach(() => {
   closeLayer();
-  localStorage.clear();
+  setShortcutsEnabled(true);
 });
 
 describe('the shortcuts help', () => {
   it('opens on ? and lists every shortcut of the app', async () => {
     const user = userEvent.setup();
-    await renderApp('/calendar');
+    await renderApp('/mail');
     await user.keyboard('?');
     const dialog = await screen.findByRole('dialog', { name: 'Raccourcis clavier' });
     const text = dialog.textContent ?? '';
@@ -35,9 +39,14 @@ describe('the shortcuts help', () => {
   });
 
   it('is off when the Raccourcis setting is off', async () => {
-    localStorage.setItem('plimail.settings.local', JSON.stringify({ shortcuts: false }));
+    server.use(
+      http.get('*/api/auth/preferences', () =>
+        HttpResponse.json({ ...preferences, shortcutsEnabled: false }),
+      ),
+    );
     const user = userEvent.setup();
     await renderApp('/calendar');
+    await waitFor(() => expect(shortcutsEnabled()).toBe(false));
     await user.keyboard('?');
     expect(screen.queryByRole('dialog')).toBeNull();
     // The palette is not a single-key shortcut: it stays.
@@ -54,7 +63,7 @@ describe('the shortcuts help', () => {
   });
 
   it('lists the keys the mail list answers to', () => {
-    const keys = shortcutRows().flatMap((g) => g.rows.flatMap((r) => r.keys.flat()));
+    const keys = shortcutRows('mail').flatMap((g) => g.rows.flatMap((r) => r.keys.flat()));
     for (const key of ['j', 'k', 'Entrée', 'o', 'e', '#', 's', '?']) expect(keys).toContain(key);
   });
 });

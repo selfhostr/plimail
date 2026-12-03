@@ -3,21 +3,6 @@
   color: var(--c-warning-ink);
 }
 
-.colorInput {
-  width: 44px;
-  height: 34px;
-  padding: 2px;
-  border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-item);
-  background: var(--c-surface-2);
-  cursor: pointer;
-}
-
-.colorInput:focus-visible {
-  outline: 2px solid var(--c-ink);
-  outline-offset: 1px;
-}
-
 .fieldGroup {
   display: flex;
   flex-direction: column;
@@ -80,4 +65,29 @@
 /* A button inside the form keeps its own width instead of stretching. */
 .start {
   align-self: flex-start;
+}
+
+.probes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.probe {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* A failure names the server's reason, which can be long: it wraps instead of leaving the dialog. */
+.probe > span {
+  align-items: flex-start;
+  white-space: normal;
+}
+
+.probe > span::before {
+  margin-top: 0.45em;
 }

@@ -245,6 +245,7 @@ export default defineFixtures({
       name: 'invalid answer',
       params: async (ctx) => ({ eventId: await plantedEvent(ctx) }),
       body: { status: 'MAYBE' },
+      invalidInput: true,
       expectStatus: 400,
     },
     {

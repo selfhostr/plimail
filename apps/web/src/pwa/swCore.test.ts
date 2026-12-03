@@ -1,0 +1,124 @@
+import { describe, expect, it } from 'vitest';
+import {
+  appIsInForeground,
+  cardFor,
+  parsePrefs,
+  parsePush,
+  strategyFor,
+  targetPath,
+  unreadCountOf,
+} from './swCore.ts';
+
+const origin = 'https://mail.example.test';
+const get = (path: string, mode = 'cors') =>
+  strategyFor({ method: 'GET', mode }, new URL(path, origin), origin);
+
+describe('what the worker caches', () => {
+  it('never touches the API, the socket or other backend paths, even for a navigation', () => {
+    for (const path of [
+      '/api/mail/messages',
+      '/api/mail/messages/1/body',
+      '/ws',
+      '/oauth/callback',
+      '/carddav/x',
+    ])
+      expect(get(path)).toBe('network');
+    expect(get('/api/mail/messages/1/render', 'navigate')).toBe('network');
+  });
+
+  it('never caches a write or another origin', () => {
+    expect(
+      strategyFor({ method: 'POST', mode: 'cors' }, new URL('/assets/index-abc123.js', origin), origin),
+    ).toBe('network');
+    expect(
+      strategyFor(
+        { method: 'GET', mode: 'cors' },
+        new URL('https://cdn.test/assets/index-abc123.js'),
+        origin,
+      ),
+    ).toBe('network');
+  });
+
+  it('caches the hashed build files, the page and the icons', () => {
+    expect(get('/assets/index-D3adB33f.js')).toBe('immutable');
+    expect(get('/assets/Inter-wght-latin-Ab12Cd34.woff2')).toBe('immutable');
+    expect(get('/mail/abc/INBOX', 'navigate')).toBe('shell-page');
+    expect(get('/manifest.webmanifest')).toBe('shell-file');
+    expect(get('/icon-512.png')).toBe('shell-file');
+  });
+
+  it('leaves everything else to the network', () => {
+    expect(get('/something-else.json')).toBe('network');
+    expect(get('/assets/readme.txt')).toBe('network');
+  });
+});
+
+describe('the notification', () => {
+  const one = {
+    title: 'Alice <alice@x.test>',
+    body: 'Facture de mars',
+    icon: '/icon-512.png',
+    badge: '/badge-96.png',
+    url: '/?m=m-1',
+    messageId: 'm-1',
+  };
+
+  it('shows the sender and the subject, one tag per message, and opens that message', () => {
+    const card = cardFor(one, { hideContent: false });
+    expect(card.title).toBe('Alice <alice@x.test>');
+    expect(card.options.body).toBe('Facture de mars');
+    expect(card.options.tag).toBe('msg:m-1');
+    expect(card.options.data).toEqual({ path: '/mail?m=m-1', messageId: 'm-1' });
+  });
+
+  it('with the content hidden, shows neither the sender nor the subject', () => {
+    const card = cardFor(one, { hideContent: true });
+    expect(card.title).toBe('Plimail');
+    expect(card.options.body).toBe('Nouveau message');
+    expect(JSON.stringify(card)).not.toMatch(/Alice|Facture/);
+  });
+
+  it('turns the server count text into French, hidden or not', () => {
+    const many = { title: 'Bob', body: '3 new messages', url: '/' };
+    expect(cardFor(many, { hideContent: false }).options.body).toBe('3 nouveaux messages');
+    expect(cardFor(many, { hideContent: true }).title).toBe('Plimail');
+    expect(cardFor(many, { hideContent: false }).options.tag).toBeUndefined();
+  });
+
+  it('only follows a path on this site', () => {
+    expect(targetPath('https://evil.test/')).toBe('/mail');
+    expect(targetPath('//evil.test/x')).toBe('/mail');
+    expect(targetPath(undefined)).toBe('/mail');
+    expect(targetPath('/')).toBe('/mail');
+    expect(targetPath('/?m=a%20b')).toBe('/mail?m=a%20b');
+    expect(targetPath('/calendar')).toBe('/calendar');
+  });
+
+  it('survives a payload that is not JSON', () => {
+    expect(parsePush('not json')).toEqual({});
+    expect(parsePush(null)).toEqual({});
+    expect(cardFor(parsePush('[]'), { hideContent: false }).title).toBe('Plimail');
+  });
+});
+
+describe('when to stay quiet', () => {
+  it('a visible window is the app in the foreground', () => {
+    expect(appIsInForeground([{ visibilityState: 'visible', focused: true }])).toBe(true);
+    expect(appIsInForeground([{ visibilityState: 'hidden', focused: false }])).toBe(false);
+    expect(appIsInForeground([])).toBe(false);
+  });
+
+  it('reads the unread count only when it is a count', () => {
+    expect(unreadCountOf({ unreadCount: 4 })).toBe(4);
+    expect(unreadCountOf({ unreadCount: 0 })).toBe(0);
+    expect(unreadCountOf({})).toBeNull();
+    expect(unreadCountOf({ unreadCount: -1 })).toBeNull();
+    expect(unreadCountOf({ unreadCount: '3' })).toBeNull();
+  });
+
+  it('reads the preferences, with a broken value meaning the default', () => {
+    expect(parsePrefs('{"hideContent":true}')).toEqual({ hideContent: true });
+    expect(parsePrefs('{')).toEqual({ hideContent: false });
+    expect(parsePrefs(null)).toEqual({ hideContent: false });
+  });
+});

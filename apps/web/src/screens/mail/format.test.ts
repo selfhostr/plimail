@@ -62,6 +62,16 @@ describe('people', () => {
     ).toBe('noe@selfhostr.ch, Sophie Martin');
   });
 
+  it('names the receiving mailbox by its address, never by the name the account carries', () => {
+    const own = new Set(['yeti@x.test']);
+    expect(
+      recipients(
+        [[{ name: 'Yeti SRL', email: 'Yeti@x.test' }], [{ name: 'Sophie Martin', email: 's@x.test' }]],
+        own,
+      ),
+    ).toBe('Yeti@x.test, Sophie Martin');
+  });
+
   it('takes the first letter for the avatar', () => {
     expect(initial('mathieu')).toBe('M');
     expect(initial('Élodie')).toBe('É');

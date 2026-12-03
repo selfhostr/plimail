@@ -99,11 +99,17 @@ export function initial(label: string): string {
   return letter ? letter.toLocaleUpperCase(LOCALE) : '?';
 }
 
-/** "noe@selfhostr.ch, Sophie Martin": names when known, else addresses. */
-export function recipients(lists: ({ name: string; email: string }[] | null)[]): string {
+/**
+ * "noe@selfhostr.ch, Sophie Martin": names when known, else addresses. One of the user's own addresses is always
+ * the address: that is the mailbox that received the mail, not the name the account carries.
+ */
+export function recipients(
+  lists: ({ name: string; email: string }[] | null)[],
+  own: ReadonlySet<string> = new Set(),
+): string {
   return lists
     .flatMap((l) => l ?? [])
-    .map((a) => a.name.trim() || a.email)
+    .map((a) => (own.has(a.email.trim().toLowerCase()) ? a.email : a.name.trim() || a.email))
     .filter(Boolean)
     .join(', ');
 }

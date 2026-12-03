@@ -319,6 +319,11 @@ describe('reading pane menu', () => {
     await user.click(await link(bankRow));
     await user.click(await screen.findByRole('button', { name: "Plus d'actions" }));
     const menu = await screen.findByRole('menu');
+    const items = within(menu).getAllByRole('menuitem');
+    expect(items.every((item) => item.querySelector('svg[data-menu-icon]'))).toBe(true);
+    // Print is one of the first entries, right under move.
+    const names = items.map((item) => item.textContent ?? '');
+    expect(names.findIndex((n) => /^Imprimer$/.test(n))).toBeLessThan(5);
     expect(within(menu).getByRole('menuitem', { name: /Imprimer/ })).toBeTruthy();
     expect(within(menu).getByRole('menuitem', { name: /Télécharger \(\.eml\)/ })).toBeTruthy();
     expect(within(menu).getByRole('menuitem', { name: /Créer une règle/ })).toBeTruthy();

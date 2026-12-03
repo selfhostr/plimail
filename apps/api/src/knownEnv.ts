@@ -11,6 +11,8 @@ export const KNOWN_ENV = [
   'DB_USER',
   'DB_PASSWORD',
   'DB_NAME',
+  'PG_POOL_MAX',
+  'PG_STATEMENT_TIMEOUT_MS',
   'APP_URL',
   'FRONTEND_URL',
   'PORT',
@@ -20,6 +22,7 @@ export const KNOWN_ENV = [
   'LOG_LEVEL',
   'ALLOW_PRIVATE_IMAP_HOSTS',
   'IMAP_MAX_PERSISTENT_PER_HOST',
+  'IMAP_IDLE_PROBE_SECONDS',
   'SMTP_EHLO_NAME',
   'INVITE_CATCHUP',
   'VAPID_PUBLIC_KEY',
@@ -45,6 +48,16 @@ export const KNOWN_ENV = [
   'PUSH_DISABLED',
   'SIEVE_READ_ONLY',
   'PLIMAIL_CHECK_CONFIG',
+  'AI_PROVIDERS',
+  'AI_OLLAMA_URL',
+  'AI_OPENAI_COMPATIBLE_URL',
+  'AI_OPENAI_COMPATIBLE_LOCAL',
+  'AI_OLLAMA_MODEL',
+  'AI_OPENAI_COMPATIBLE_MODEL',
+  'AI_MISTRAL_MODEL',
+  'AI_ANTHROPIC_MODEL',
+  'AI_TIMEOUT_SECONDS',
+  'AI_RUNS_PER_HOUR',
 ] as const;
 
 /** Prefixes of variables used by tests and tooling, never by the server: not flagged as unknown. */

@@ -46,6 +46,15 @@ describe('judgeConfigCheck', () => {
     expect(judgeConfigCheck({ exitCode: 1, output: 'config ok\n' }).accepted).toBe(false);
   });
 
+  it('expects schema ok as the last line for the schema mode', () => {
+    const run = { exitCode: 0, output: 'config ok\nschema ok\n' };
+    expect(judgeConfigCheck(run, [], 'schema ok').accepted).toBe(true);
+    expect(judgeConfigCheck({ exitCode: 0, output: 'config ok\n' }, [], 'schema ok').accepted).toBe(false);
+    expect(
+      judgeConfigCheck({ exitCode: 1, output: 'config ok\nschema ok\n' }, [], 'schema ok').accepted,
+    ).toBe(false);
+  });
+
   it('lists the problems and reports a leaked value', () => {
     const run = {
       exitCode: 1,

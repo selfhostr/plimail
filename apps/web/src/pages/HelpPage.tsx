@@ -42,12 +42,12 @@ export function HelpPage() {
           <h2 id="help-shortcuts" className={s.heading}>
             {p.help.shortcuts}
           </h2>
-          {shortcutRows().map((g) => (
+          {shortcutRows('all').map((g) => (
             <section key={g.title} aria-label={g.title} className={k.group}>
               <h3 className={k.groupTitle}>{g.title}</h3>
               <dl className={k.rows}>
                 {g.rows.map((r) => (
-                  <div key={r.label} className={k.row}>
+                  <div key={r.id} className={k.row}>
                     <dt className={k.label}>{r.label}</dt>
                     <dd className={k.keys}>
                       {r.keys.map((seq, i) => (

@@ -479,7 +479,7 @@ Source: `backend/src/routes/scheduled.js:87-93`, `backend/src/services/scheduled
 
 Who: the engine, when a full backfill of every folder of an account starts: `POST
 /api/accounts/:id/reindex`, and by itself after the first INBOX fill of a new account (#122, once per
-process; the reindex route then answers `alreadyRunning: true`). Frontend: progress
+process; the reindex route then answers `alreadyRunning: true`, read from `MailEngine.reindexRunning`). Frontend: progress
 `{ synced: 0, total: null }` for that account (settings UI).
 
 Source: `backend/src/services/imapManager.js:5843-5850`, `frontend/src/hooks/useWebSocket.js:214-217`.
@@ -571,6 +571,15 @@ Who: the public secure-message reply route. The feature is removed in V1: never 
 
 Source: `backend/src/routes/secureMessagesPublic.js:134`, `frontend/src/hooks/useWebSocket.js:327-340`.
 
+### notification
+
+`{ "type": "notification", "id": "<uuid>", "kind": "rule_failed" | "ai_quota" }`
+
+Who: `apps/api`, when it adds a server notification for the user (`specs/api/notifications.md`). New in the
+rewrite, the old frontend ignores it; the new web client reads `notifications.list` again.
+
+Source: none in the old backend (asked on #49, 2026-12-02 18:22).
+
 ## Scope in V1
 
 | Event                                                                                                                                                    | Emitted by the new backend               | Producer                            |
@@ -582,6 +591,7 @@ Source: `backend/src/routes/secureMessagesPublic.js:134`, `frontend/src/hooks/us
 | `mail_import_progress`                                                                                                                                   | no (mail-transfer is not in the V1 list) | `apps/api`                          |
 | `rules_run_complete`                                                                                                                                     | yes, at the end of `rules.run`           | `apps/api` rules route              |
 | `secure_message_reply`                                                                                                                                   | no (removed)                             |                                     |
+| `notification`                                                                                                                                           | yes, when a notification is added        | `apps/api` notifications            |
 
 The contract keeps every event the frontend handles, so a schema exists even for events V1 never
 sends (`WsEventsNotSentInV1` in `ws.ts`).
@@ -597,7 +607,9 @@ here.
 the semantics written on `EngineEvent`. G8 stays with `apps/api` (it owns the snooze scheduler). Of the
 other gaps below, `start()` idempotence, `AccountHealth.mode`, `emptyFolder`, `syncFolders` and the
 typing of `on()` are in the interface; the count refresh after a mutation and `forgetAccountError` are
-still open. The table below is kept as the record of the old draft.
+still open. Since the engine batch of #163 the interface also has `markAllRead`, `fetchBody(ref, {
+background })`, `fetchHeaders(ref, { withFlags })`, `reindexRunning`, `applyInboxRules` and the health
+verdict (`state`, `problem`, `lastSyncAgeMs`). The table below is kept as the record of the old draft.
 
 **Event mapping.**
 
@@ -672,8 +684,9 @@ no engine event is needed.
 
 - **`start()` must be idempotent.** Every socket connect calls `connectAllForUser`; the API will call
   `engine.start(accountId)` for each account of the user on every WebSocket connect.
-- **`AccountHealth` has no mode.** An account in poll-only mode (over the per-host persistent budget)
-  legitimately has `idling: false`; a health check asserting IDLE needs `mode: 'idle' | 'poll'`
+- **`AccountHealth` has no mode: closed.** An account in poll-only mode (over the per-host persistent
+  budget) legitimately has `idling: false`: `AccountHealth` has `mode: 'idle' | 'poll' | null`, and the
+  health check reads the engine's `problem` (IDLE missing on several checks in a row) instead of `idling`
   (INV-09).
 - **No folder empty.** `POST /api/mail/folders/empty` expunges a whole folder. `MailEngine.remove(refs)`
   with every ref of the folder works but is slow on large folders; an `emptyFolder(accountId, folder)`

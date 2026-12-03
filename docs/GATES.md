@@ -214,9 +214,19 @@ our side (folder rename), fixed in the same PR; #155 made its subject selectors 
 backend: 436 passed, 4 skipped, 0 failed on the fake engine (#113); the mail domains on the real engine run in
 CI since #147.
 
+**Run 10 (2026-12-02)**, on origin/main 1c438bf1 alone (#149 and the ~25 API PRs since run 9 merged). First
+pass: HAR 41, contract 39, render 3 unexplained, none a bug. HAR: the INBOX count one lower on the new side right
+after the journey's read, move or delete (#273 counts again within a second, the old monitor at its next STATUS),
+one or two more badge calls, STATUS counters, Sent counted after the send. Contract: cases added by the coverage
+work (#295, #332) on new routes (`sync.status`, `accounts.test`, calendar create and delete, the invitation card
+and add) and on checks the new backend makes on purpose (new preference keys, the recovery address password,
+CardDAV non-vCard body, ManageSieve script refusal, SVG served as octet-stream), the reply to an invitation the
+new side has already added, and the first sync stamp of the empty u4 account (about a second later). Render: the
+subject cut to 500 characters (INV-14, #329). Explained by narrow rules (a new `pair` condition for "one lower" and
+"cut to 500"); second pass: HAR 0 (300 explained), contract 0 (546), render 0; a fresh third pass: HAR 0 after one more call of the login page after the logout (explained once per route, as in run 9), contract 0.
+
 **Left.**
 
-- Run 9 on `main` alone (#149, #272, #274 and #150 are merged) to confirm run 8's 0 unexplained.
 - Record `legacy.har.json` again if the old image changes.
 
 ## G3, shadow run (runbook)
@@ -250,7 +260,7 @@ docker build -t plimail-ts:shadow .
       is measured.
 - [x] #171 (engine applies the admin TLS and private-host policy). Without it STARTTLS stays opportunistic and
       `imap_skip_tls_verify` skips certificate checks whatever the admin decided: not acceptable on real accounts.
-- [x] #172 (bounded regex rules), #173 (core migrations). [ ] #187 (search indexes, see G4).
+- [x] #172 (bounded regex rules), #173 (core migrations), #187 (search indexes, see G4; landed by the search takeover #358).
 - [ ] #351 (guarded launcher, supersedes #107) merged. There is no manual path: start the run with `./start.sh` only.
 - [ ] `.env` from `env.example`: `ENCRYPTION_KEY` is the production one (or `KEYS_FROM_CONTAINER` names the old
       backend's container), `COMPARE_DB_PASSWORD` is the one of the read-only `shadow_ro` role created as
@@ -319,7 +329,10 @@ docker logs plimail-shadow-api-1 2>&1 | grep -E 'IMAP_READ_ONLY|SMTP_DISABLED|CA
 
 A folder that differs in one loop run is normal right after new mail (two backends sync seconds apart). A folder
 that differs in two loop runs in a row (15 minutes apart, `./compare.sh` prints it as PERSISTENT) is a real gap:
-report it on issue #24.
+report it on issue #24, after one check. A `missing_in_new` difference can be the old backend lagging, not the new
+one: the old backend does not watch `Archive` (and other folders it only polls), so it keeps an expunged message
+for a while. Before reporting, look at the folder on the mail server itself (a read-only `UID SEARCH ALL` or
+`STATUS`): if the server agrees with the shadow, it is legacy lag, not a finding.
 
 ### How to measure
 
@@ -395,14 +408,15 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       `SMTP_DISABLED` absent. In the admin settings, "Email système" is filled and its test button succeeds. Since
       #151 reset mails go through it only and without it nothing is sent (the route still answers 200): nobody
       could reset a password. Send one reset by hand.
-- [ ] **Disk for search (only once #187/#204 are merged).** Main still searches with the old backend's indexes
-      (`idx_messages_search_vector`, `idx_messages_body`, the three `*_trgm`) and builds no new search index. When
-      laupernoe's search batch lands, the GIN search index `idx_messages_search_trgm` (built in the background
+- [ ] **Disk for search.** Since the search takeover (#358, merged 2026-12-03) the GIN search index `idx_messages_search_trgm` (built in the background
       after the start, see Migrations below) takes about 1.5 times the text of the mails: about 300 MB per 100 000
       messages of 2 KB, up to about 1.5 GB with 10 KB bodies. Check free space on the PostgreSQL volume first.
-      Postgres then needs the `unaccent` and `pg_trgm` extensions, created `WITH SCHEMA public` by `0007` (trusted:
-      the database owner is enough); a managed Postgres without CREATE rights needs them created beforehand (one
-      already installed in another schema, such as `extensions`, is left there and used). After a major
+      Postgres then needs the `unaccent` and `pg_trgm` extensions, created `WITH SCHEMA public` by `0015` (trusted:
+      the database owner is enough). A role that may not create them no longer stops the start: the log says
+      `search extensions or indexes missing` with the SQL to run as an administrator, then restart (search works
+      meanwhile, slower, and minds accents without `unaccent`). One already installed in another schema, such as
+      `extensions`, is left there and used. Check before the switch, on the production database, as the
+      Plimail role: `SELECT extname FROM pg_extension WHERE extname IN ('unaccent', 'pg_trgm');`. After a major
       PostgreSQL upgrade the indexes are dropped and built again at the next start (each carries the major
       version it was built on).
 - [ ] **Shadow guards removed.** Automatic: the cutover preflight below checks it. None of `SMTP_DISABLED`,
@@ -420,35 +434,49 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       start-up check (secrets, database variables, `APP_URL`, `TRUST_PROXY_HOPS`, `HEALTH_TOKEN`) without opening
       the database, and in this mode also fails on a shadow guard left on or a missing `HEALTH_TOKEN`
       ([CONFIG.md](CONFIG.md#checking-a-configuration-without-starting)); exit 1 lists the problems, never the
-      values. Plain `--check-config` prints those two as `warning:` lines only. `cutover.sh` and `cutover-check` call it; `cutover.sh` no
+      values. Plain `--check-config` prints those two as `warning:` lines only. `cutover.sh` and `cutover-check` call it, then the schema check below; `cutover.sh` no
       longer greps the boot log for `database migrations failed` (the base schema check fails first since #165,
       and that grep missed `HEALTH_TOKEN`).
 - [ ] **Old backend schema level.** The production database must have every migration of
       `apps/api/src/oldMigrations.ts` in `schema_migrations`: an older one is refused at start (exit 1, the
       missing migrations named; upgrade the old backend and start it once first), unknown extra ones only warn.
-      Check it before the switch with `--check-config=schema` (opens the database, reads only, prints `schema ok`).
+      Automatic: after the configuration preflight, `cutover.sh` runs
+      `docker compose run --rm --no-deps -T -e 'PGOPTIONS=-c default_transaction_read_only=on' plimail node dist/server.mjs --check-config=schema`
+      with the new image on the compose network: it opens the production database in a read-only session (a
+      write fails in Postgres), applies nothing, and must exit 0 with `schema ok` last; otherwise the script stops
+      before the dump and the switch, nothing changed, and prints the refusal (the missing migrations named).
+      An unreachable database fails after 10 s. Its `warning:` lines (unknown extra migrations) are printed and
+      do not stop it. `cutover-check` runs the same check against the old backend's database before the switch.
+      At start, a refusal is logged as `database schema refused: ...` (not `base schema not applied`).
 - [ ] **Graceful stop.** `stop_grace_period: 30s` on the `plimail` service. On SIGTERM the backend delivers held
       ("undo send") messages and forces the exit at `FORCE_EXIT_MS` (28 s, `packages/smtp/src/shutdown.ts`).
 - [ ] **Migrations.** On `main` (2026-12-02, `apps/api/src/migrations.ts` and `packages/core/src/migrations.ts`),
       run in name order: `0001_sessions` (#64), `0002_default_system_settings` (#96, inserts missing defaults),
       `0003_messages_is_deleted_not_null` and `0004_users_recovery_email_unique` (#208, the only two that change
       data, see below), `0005_recovery_email_changes` (#153), `0005_user_session_epochs` (#227),
-      `0006_pending_flag_pushes` (#173, core), `0008_carddav_address_books` (#196) and
-      `0012_messages_read_indexes` (#289). There is no 0007, 0009, 0010 or 0011 on `main`. All are idempotent
+      `0006_pending_flag_pushes` (#173, core), `0008_carddav_address_books` (#196),
+      `0009_folder_sync_exclusions` (#260, core), `0012_messages_read_indexes` (#289) and `0015_search_functions`
+      (#358, core). There is no 0007, 0010, 0011, 0013 or 0014 on `main`. All are idempotent
       (no migrations table) and run in one transaction at start, before the server listens, so their time
       counts against `HEALTH_TIMEOUT`.
-      `0007_search_functions` is **not on `main`**: it comes with laupernoe's search batch (#187, #204, both
-      open on 2026-12-02). Once merged,
-      it creates `unaccent` and `pg_trgm` `WITH SCHEMA public` and the `IMMUTABLE` functions
-      `public.plimail_fold`, `public.plimail_search_text` and `public.plimail_search_recipients`; it builds no
-      index, so it is quick. The two search indexes (`idx_messages_search_trgm`, GIN about 1.5 times the text, and
-      `idx_messages_search_order`) are then built afterwards in the background, `CREATE INDEX CONCURRENTLY`, one
-      process at a time (advisory lock), without blocking writes: the server is healthy before they exist and
-      search is correct but slow until then. The log says `search indexes built` (with the time) or `search
-      indexes not built` (the next start tries again; an index left INVALID is dropped and rebuilt). Check this
-      paragraph against the merged code before the cutover. The old search indexes (`idx_messages_search_vector`,
-      the three `*_trgm`) stay as long as a return to the old backend is possible. 0003 and 0004 (#208, which
-      superseded #110; decision on #49) are the ones that change data, and 0012 the one that indexes `messages`:
+      `0015_search_functions` (the search takeover #358: laupernoe's search batch from #204 with the API part
+      of #187) creates `unaccent` and `pg_trgm` `WITH SCHEMA public`
+      when the role may (else it warns, see Disk for search) and the `IMMUTABLE` functions `public.plimail_fold`,
+      `public.plimail_search_text` and `public.plimail_search_recipients`; it builds no index, so it is quick.
+      The search indexes (`idx_messages_search_trgm`, GIN about 1.5 times the text, `idx_messages_search_order`,
+      and the small GIN `idx_messages_search_subject` and `idx_messages_search_from`, about 45 MB together per
+      250 000 messages) are then built in the background, `CREATE INDEX CONCURRENTLY`, one process at a time
+      (advisory lock), without blocking writes: the server is healthy before they exist and search is correct but
+      slow until then. The log says `search indexes built` (with the time, `ANALYZE messages` included; 64 s for
+      the whole build on 250 000 messages in the lab) or `search indexes not built` (the next start tries again;
+      an index left INVALID is dropped and rebuilt; a stale one is rebuilt beside it, then renamed). A restart
+      during the build does not wait for it: the build's connection is checked every 2 s
+      (`client_connection_check_interval`) and PostgreSQL cancels an orphan build, which would otherwise hold
+      its lock on `messages` and make the next start's 0012 wait or deadlock. Time the build on a restored,
+      production-sized copy. The old
+      search indexes (`idx_messages_search_vector`, the three `*_trgm`) stay as long as a return to the old
+      backend is possible. 0003 and 0004 (#208, which superseded #110; decision on #49) are the ones that change
+      data, and 0012 the one that indexes `messages`:
   - [ ] **0012 builds two indexes at boot.** `idx_messages_thread_page` and `idx_messages_account_message_id_lower`
         are plain `CREATE INDEX` (CONCURRENTLY is not allowed in the transaction): a SHARE lock on `messages`
         while they build (writes wait, reads go on). Measured on the lab: 0.35 s and 0.53 s for 251 594 rows
@@ -495,11 +523,11 @@ the dump loses everything written since the cutover and is a decision, not a scr
 - Data written by the new backend stays, and is read by the old one (`cutover-check` reverse proves it).
 - Added tables: `sessions` (0001), `recovery_email_displaced` (0004), `recovery_email_changes` and
   `user_session_epochs` (0005), `pending_flag_pushes` (0006), `carddav_accounts`, `carddav_books` and
-  `carddav_cards` (0008), with their indexes; the `mail_invites` markers the new backend writes in the old
-  table; the read indexes of 0012 and, once #187/#204 are merged, the new search functions and indexes stay and are harmless to
+  `carddav_cards` (0008), `folder_sync_exclusions` (0009), with their indexes; the `mail_invites` markers the new backend writes in the old
+  table; the read indexes of 0012 and the search functions (0015) and indexes stay and are harmless to
   the old backend (the old search indexes were kept). To get the disk back after a rollback that is meant to last:
-  `DROP INDEX CONCURRENTLY IF EXISTS idx_messages_search_trgm;` then the same for `idx_messages_search_order`
-  (CONCURRENTLY takes one index per statement and runs outside a transaction). Leave the `plimail_*` functions and the extensions:
+  `DROP INDEX CONCURRENTLY IF EXISTS idx_messages_search_trgm;` then the same for `idx_messages_search_order`,
+  `idx_messages_search_subject` and `idx_messages_search_from` (CONCURRENTLY takes one index per statement and runs outside a transaction). Leave the `plimail_*` functions and the extensions:
   they cost nothing and a new start would need them again.
 - `messages.is_deleted` stays NOT NULL and the unique index on `lower(users.recovery_email)` stays (0003/0004):
   the old backend never writes NULL there, but on an address already used it answers 500 on
@@ -526,13 +554,13 @@ a login, a send and a receive by hand, logs quiet for an hour.
 
 ## Status at a glance
 
-| Gate | Command (short)                                    | Last known result                                                                                      | Blocking                                          |
-| ---- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
-| G0   | `pnpm test:contract`, CI `contract`                | 2026-12-01: 222 pass, 0 fail on the old backend (#57); new backend in CI since 2026-12-02 (#113, #147) | none, done                                        |
-| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; 2026-12-01: load 0 lost, 0 errors (#128); 2026-12-02: read indexes (#254, #289)          | per PR                                            |
-| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | 2026-12-02, run 9 (main 0aa471a3 + #149): HAR 0, contract 0, render 0 (#302)                           | a run on main after the API merges since 0aa471a3 |
-| G3   | `deploy/shadow`, `e2e/api-soak`                    | 2026-12-02: soak 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap; lab rehearsal 2 h PASS (#315)                  | #351, prerequisites above, a night                |
-| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: fwd 37/0/1, rev 18/0, roll fwd 4/0/1                                                       | check-list above (0012 timing), G2, G3            |
+| Gate | Command (short)                                    | Last known result                                                                                      | Blocking                               |
+| ---- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| G0   | `pnpm test:contract`, CI `contract`                | 2026-12-01: 222 pass, 0 fail on the old backend (#57); new backend in CI since 2026-12-02 (#113, #147) | none, done                             |
+| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; 2026-12-01: load 0 lost, 0 errors (#128); 2026-12-02: read indexes (#254, #289)          | per PR                                 |
+| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | 2026-12-02, run 10 (main 1c438bf1): HAR 0, contract 0, render 0 (#367)                                 | a run after the next API merges        |
+| G3   | `deploy/shadow`, `e2e/api-soak`                    | 2026-12-02: soak 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap; lab rehearsal 2 h PASS (#315)                  | #351, prerequisites above, a night     |
+| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: fwd 37/0/1, rev 18/0, roll fwd 4/0/1                                                       | check-list above (0012 timing), G2, G3 |
 
 Updated on 2026-12-02 at 23:00 (open and merged states of every PR cited checked on GitHub that day, against
 `main` at 14376309). Update the date and the results when a gate moves.

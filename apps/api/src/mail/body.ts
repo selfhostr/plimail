@@ -340,16 +340,18 @@ async function engineMarked(db: Database, row: BodyRow): Promise<boolean> {
 
 /**
  * Fetches the body from the engine, embeds its inline images, sanitizes and stores it (only over the
- * row as read, so a newer body or a reused UID is never overwritten). Throws engine errors.
+ * row as read, so a newer body or a reused UID is never overwritten). Throws engine errors. `background`: a
+ * hover prefetch (`prefetch=1`), which the engine runs at low priority without counting it as user activity.
  */
 export async function fetchBodyInto(
   db: Database,
   ops: MailOps,
   row: BodyRow,
   timeoutMs: number,
+  opts: { background?: boolean } = {},
 ): Promise<BodyRow> {
   const ref = refOf(row);
-  const fetched = await withTimeout(ops.fetchBody(ref), timeoutMs);
+  const fetched = await withTimeout(ops.fetchBody(ref, opts), timeoutMs);
   let html: string | null = null;
   let complete = true;
   let inlined = new Set<string>();
@@ -479,6 +481,29 @@ const formatList = (v: unknown) =>
   addressesOf(v)
     .map((a) => (a.name ? `"${a.name.replace(/["\\]/g, '')}" <${a.email}>` : a.email))
     .join(', ');
+
+const strictUtf8 = new TextDecoder('utf-8', { fatal: true });
+const win1252 = new TextDecoder('windows-1252');
+
+/**
+ * The header block as text, line by line: UTF-8 when the line is valid UTF-8, else Windows-1252 (the
+ * policy of `@plimail/mime`'s header reader), so a raw 8-bit Latin-1 line never turns into U+FFFD.
+ */
+export function headerText(block: Uint8Array): string {
+  const lines: string[] = [];
+  let start = 0;
+  for (let i = 0; i <= block.length; i++) {
+    if (i !== block.length && block[i] !== 0x0a) continue;
+    const line = block.subarray(start, i);
+    try {
+      lines.push(strictUtf8.decode(line));
+    } catch {
+      lines.push(win1252.decode(line));
+    }
+    start = i + 1;
+  }
+  return lines.join('\n');
+}
 
 /** Headers rebuilt from the stored row, when the server gave none. */
 export function headersFromRow(row: BodyRow): string {

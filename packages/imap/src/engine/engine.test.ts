@@ -1255,6 +1255,26 @@ describe('ImapMailEngine hardening', () => {
       await t.engine.shutdown();
     });
 
+    it('sends nothing without a UIDVALIDITY to check, and takes a ceiling only with its UIDVALIDITY', async () => {
+      const order: string[] = [];
+      const { client, stored } = inbox(order, [3]);
+      const t = setup({ client });
+      await t.engine.start('a');
+      // a cache that never stored the folder's UIDVALIDITY: the UIDs could not be checked on the server
+      t.ceilings.set('a/INBOX', { uidCeiling: 10, uidValidity: null });
+      await expect(t.engine.markAllRead('a', 'INBOX')).rejects.toMatchObject({
+        name: 'MessageMismatchError',
+        code: 'unprovable',
+      });
+      // a ceiling alone would be checked against whatever the cache holds now: refused before any read
+      await expect(t.engine.markAllRead('a', 'INBOX', { uidCeiling: 4 } as never)).rejects.toThrow(
+        'uidCeiling and uidValidity go together',
+      );
+      expect(order).toEqual([]);
+      expect(stored).toEqual([]);
+      await t.engine.shutdown();
+    });
+
     it('refuses a folder renumbered since the ceiling was taken, without retrying', async () => {
       const order: string[] = [];
       const { client, stored } = inbox(order, [3], 8);

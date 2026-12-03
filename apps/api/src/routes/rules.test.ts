@@ -18,6 +18,7 @@ beforeEach(async () => {
   kit.runner.moves.clear();
   kit.runner.failFor = null;
   kit.runner.gate = null;
+  kit.runner.busy.clear();
   vi.restoreAllMocks();
 });
 
@@ -332,8 +333,22 @@ describe('rules.run', () => {
     kit.runner.failFor = accountId;
     release();
     const [, event] = await completion(spy);
-    expect(event).toEqual({ type: 'rules_run_complete', ok: true, processed: 0, matched: 0 });
+    // a failed account is reported, never read as "nothing matched"
+    expect(event).toEqual({ type: 'rules_run_complete', ok: false });
     await vi.waitFor(async () => expect((await send('POST', '/api/rules/run', {})).status).toBe(202));
+  });
+
+  test('rows another run is handling count neither as looked at nor as matched', async () => {
+    const spy = vi.spyOn(kit.deps.hub, 'send');
+    await createRule();
+    const busy = await addMessage();
+    const moved = await addMessage();
+    await addMessage();
+    kit.runner.busy.add(busy);
+    kit.runner.moves.add(moved);
+    expect((await send('POST', '/api/rules/run', { accountId })).status).toBe(202);
+    const [, event] = await completion(spy);
+    expect(event).toEqual({ type: 'rules_run_complete', ok: true, processed: 2, matched: 1 });
   });
 
   test("someone else's account is 404", async () => {

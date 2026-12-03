@@ -248,4 +248,24 @@ describe('markAllRead', () => {
     expect(search).not.toHaveBeenCalled();
     expect(add).not.toHaveBeenCalled();
   });
+  it('refuses as unprovable when the client has no open mailbox to read the UIDVALIDITY from', async () => {
+    const search = vi.fn(async () => [1]);
+    const add = vi.fn(async () => true);
+    const client = lockable({ search, messageFlagsAdd: add });
+    let leases = 0;
+    await expect(
+      markAllRead(
+        async (_a, fn) => {
+          leases++;
+          return fn(client);
+        },
+        'a',
+        'INBOX',
+        { uidCeiling: 5, uidValidity: 7, retryDelaysMs: [0, 0] },
+      ),
+    ).rejects.toMatchObject({ name: 'MessageMismatchError', code: 'unprovable' });
+    expect(leases).toBe(1);
+    expect(search).not.toHaveBeenCalled();
+    expect(add).not.toHaveBeenCalled();
+  });
 });

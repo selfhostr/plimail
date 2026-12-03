@@ -79,8 +79,10 @@ on stderr, exit 1, after the `Invalid configuration:` block when there is one (o
 are on (`Not ready for a shadow run:` followed by one `  - <GUARD> is off` line each, exit 1), and does not
 warn about them. `apps/api/src/shadowCompose.test.ts` checks that `deploy/shadow/compose.yml` sets all seven.
 
-`--check-config=schema` is the only mode that opens the database (read only, it applies nothing). After the
-checks of plain `--check-config`, it checks what a start would refuse: tables without `users`, or a database of
+`--check-config=schema` is the only mode that opens the database (read only, it applies nothing). It uses its
+own connection with `default_transaction_read_only=on` and reads inside a `READ ONLY` transaction, so Postgres
+itself refuses any write; a database that does not answer fails after 10 s (`the database could not be read:
+... connection timeout`, exit 1). After the checks of plain `--check-config`, it checks what a start would refuse: tables without `users`, or a database of
 the old backend whose `schema_migrations` lacks one of `apps/api/src/oldMigrations.ts` (named on stderr, exit 1:
 upgrade the old backend and start it once first). Migrations it does not know are `warning:` lines. It prints
 `schema ok` as the last line on stdout and exits 0.

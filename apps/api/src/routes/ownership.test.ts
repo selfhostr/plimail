@@ -744,6 +744,18 @@ const CASES: Record<string, Case> = {
     req: (v) => patch(`/api/calendar/events/${v.eventId}`, { title: 'u' }),
   },
   'calendar.deleteEvent': { error: EVENT, req: (v) => del(`/api/calendar/events/${v.eventId}`) },
+  'calendar.getEventReminders': {
+    error: EVENT,
+    req: (v) => get(`/api/calendar/events/${v.eventId}/reminders`),
+  },
+  'calendar.setEventReminders': {
+    error: EVENT,
+    req: (v) => put(`/api/calendar/events/${v.eventId}/reminders`, { reminders: [] }),
+  },
+  'calendar.setReminderDefaults': {
+    error: 'Calendar not found',
+    req: (v) => put(`/api/calendar/calendars/${v.calendarId}/reminder-defaults`, { reminders: [] }),
+  },
   'calendar.replyEvent': {
     error: EVENT,
     req: (v) => post(`/api/calendar/events/${v.eventId}/reply`, { status: 'ACCEPTED' }),

@@ -13,6 +13,7 @@ import {
   readBootConfig,
   runConfigCheck,
   SHADOW_GUARD_VARIABLES,
+  shadowIssues,
 } from './bootConfig.ts';
 import { PUSH_DISABLED_BOOT_LINE } from './push/guard.ts';
 import { SIEVE_READ_ONLY_BOOT_LINE } from './sieve/readOnly.ts';
@@ -284,6 +285,50 @@ describe('cutover mode', () => {
   });
 });
 
+describe('shadow mode', () => {
+  const allOn = Object.fromEntries(SHADOW_GUARD_VARIABLES.map((name) => [name, '1']));
+  const run = (env: Record<string, string | undefined>) => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = runConfigCheck(
+      env,
+      { stdout: (l) => void out.push(l), stderr: (l) => void err.push(l) },
+      'shadow',
+    );
+    return { code, out, err: err.join('\n') };
+  };
+
+  it('passes when every guard is on, without warning about them', () => {
+    expect(shadowIssues({ ...valid, ...allOn })).toEqual([]);
+    expect(run({ ...valid, ...allOn })).toEqual({ code: 0, out: ['config ok'], err: '' });
+  });
+
+  it.each(SHADOW_GUARD_VARIABLES)('fails when %s is missing or off, naming it', (name) => {
+    for (const value of [undefined, '', '0', 'false', ' FALSE ']) {
+      const r = run({ ...valid, ...allOn, [name]: value });
+      expect(r.code).toBe(1);
+      expect(r.out).toEqual([]);
+      expect(r.err).toBe(
+        `Not ready for a shadow run:\n  - ${name} is off: a shadow run needs every guard on (set it to 1)`,
+      );
+    }
+  });
+
+  it('reads every guard as fail-closed: any other value is on', () => {
+    for (const value of ['1', 'true', 'yes', 'on', 'x']) {
+      const env = Object.fromEntries(SHADOW_GUARD_VARIABLES.map((name) => [name, value]));
+      expect(shadowIssues(env)).toEqual([]);
+    }
+  });
+
+  it('lists configuration problems and every guard that is off in one run', () => {
+    const r = run({ ...valid, SESSION_SECRET: 'short' });
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/^Invalid configuration:/);
+    for (const name of SHADOW_GUARD_VARIABLES) expect(r.err).toContain(`  - ${name} is off`);
+  });
+});
+
 describe('configCheckRequested', () => {
   const argv = (...a: string[]) => ['node', 'server.mjs', ...a];
   it('is start for --check-config or PLIMAIL_CHECK_CONFIG=1/true', () => {
@@ -300,6 +345,16 @@ describe('configCheckRequested', () => {
     expect(configCheckRequested(argv('--check-config=cutover'), {})).toBe('cutover');
     expect(configCheckRequested(argv(), { PLIMAIL_CHECK_CONFIG: 'cutover' })).toBe('cutover');
     expect(configCheckRequested(argv(), { PLIMAIL_CHECK_CONFIG: ' Cutover ' })).toBe('cutover');
+  });
+
+  it('is shadow for --check-config=shadow or PLIMAIL_CHECK_CONFIG=shadow', () => {
+    expect(configCheckRequested(argv('--check-config=shadow'), {})).toBe('shadow');
+    expect(configCheckRequested(argv(), { PLIMAIL_CHECK_CONFIG: ' Shadow ' })).toBe('shadow');
+  });
+
+  it('is schema for --check-config=schema or PLIMAIL_CHECK_CONFIG=schema', () => {
+    expect(configCheckRequested(argv('--check-config=schema'), {})).toBe('schema');
+    expect(configCheckRequested(argv(), { PLIMAIL_CHECK_CONFIG: 'schema' })).toBe('schema');
   });
 
   it('never reads an unknown --check-config= value as a normal start', () => {
@@ -387,6 +442,18 @@ describe('main.ts --check-config', () => {
     const plain = await runMain(['--check-config'], { ...valid, HEALTH_TOKEN: undefined });
     expect(plain).toMatchObject({ code: 0, stdout: 'config ok\n' });
     expect(plain.stderr).toContain(`warning: ${HEALTH_TOKEN_MISSING}`);
+  }, 30_000);
+
+  it('--check-config=shadow exits 1 on a guard that is off, before the database', async () => {
+    const before = connections;
+    const on = Object.fromEntries(SHADOW_GUARD_VARIABLES.map((name) => [name, '1']));
+    const r = await runMain(['--check-config=shadow'], { ...valid, ...on, CARDDAV_READ_ONLY: '0' });
+    expect(r).toMatchObject({ code: 1, stdout: '' });
+    expect(r.stderr).toContain('Not ready for a shadow run');
+    expect(r.stderr).toContain('CARDDAV_READ_ONLY is off');
+    expect(connections).toBe(before);
+    const ok = await runMain(['--check-config=shadow'], { ...valid, ...on });
+    expect(ok).toMatchObject({ code: 0, stdout: 'config ok\n', stderr: '' });
   }, 30_000);
 
   it('exits 1 on an unknown mode without opening the database', async () => {

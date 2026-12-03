@@ -353,6 +353,52 @@ describe('PUT /api/sieve/:accountId/vacation', () => {
   });
 });
 
+describe('flags that are not booleans (as the old router)', () => {
+  const rule = { field: 'subject', contains: 'invoice', action: 'move', folder: 'Invoices' };
+
+  it('reads null as false and any truthy value as true, never a 400', async () => {
+    const s = await boot({ scripts: { roundcube: 'keep;' }, active: 'roundcube' });
+    const off = await call('PUT', `/${ACCOUNT}/rules`, { rules: [rule], activate: null });
+    expect(off.status).toBe(200);
+    expect(s.active).toBe('roundcube');
+    const on = await call('PUT', `/${ACCOUNT}/vacation`, {
+      vacation,
+      activate: 1,
+      replaceActive: 'yes',
+      overwrite: 0,
+    });
+    expect([on.status, (await json(on)).active]).toEqual([200, 'plimail']);
+    expect(s.active).toBe('plimail');
+    const raw = await call('PUT', `/${ACCOUNT}/scripts/mine`, {
+      content: 'keep;',
+      activate: 'no',
+      replaceActive: 'y',
+    });
+    expect(raw.status).toBe(200);
+    expect(s.active).toBe('mine');
+    const set = await call('POST', `/${ACCOUNT}/active`, { name: 'roundcube', replaceActive: null });
+    expect(set.status).toBe(409);
+  });
+
+  it('reads a falsy non-string date as no date', async () => {
+    await boot();
+    const res = await call('PUT', `/${ACCOUNT}/vacation`, {
+      vacation: { ...vacation, start: 0, end: false },
+    });
+    expect(res.status).toBe(200);
+    const state = await json(await call('GET', `/${ACCOUNT}`));
+    expect(state.plimail.vacation).toMatchObject({ start: null, end: null });
+  });
+
+  it('still refuses a reply sent as a list (intended: the old one stored an empty reply)', async () => {
+    const s = await boot();
+    const res = await call('PUT', `/${ACCOUNT}/vacation`, { vacation: [] });
+    expect(res.status).toBe(400);
+    expect(await json(res)).toEqual({ error: 'Invalid out-of-office reply', code: 'invalid_vacation' });
+    expect(s.connections).toBe(0);
+  });
+});
+
 describe('raw scripts', () => {
   it('overwrites a script Plimail did not write only once confirmed, with CRLF line ends', async () => {
     const s = await boot({ scripts: { roundcube: 'keep;' } });

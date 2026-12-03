@@ -4,6 +4,10 @@
 export const defaultTimings = {
   /** Persistent, reconnect, fresh-login, poll-only and pool connects. */
   connectTimeoutMs: 30_000,
+  /** Host resolution before a connect (INV-18). */
+  resolveTimeoutMs: 15_000,
+  /** Folder LIST of a folder list sync (INV-18). */
+  folderListTimeoutMs: 20_000,
   /** Per-host concurrent handshakes (bounds the open rate, not open connections). */
   connectConcurrencyPerHost: 3,
   /** Per-host connections for background work (poll-only ticks, backfill, STATUS). */
@@ -36,6 +40,16 @@ export const defaultTimings = {
   healthCheckMs: 90_000,
   staleSyncWarnMs: 5 * 60_000,
   idleMissWarnStreak: 3,
+  /**
+   * IDLE deafness probe (SPEC rule 37a): while the persistent session idles, STATUS INBOX on a pooled session
+   * this often, compared with what IDLE announced. 0 turns it off. Dovecot without inotify looks at the
+   * mailbox every 30 s on its own, a server that never looks is only caught by this or the interval tick.
+   */
+  idleProbeMs: 30_000,
+  /** How long an EXISTS still in flight gets after the probe saw new mail, before IDLE counts as deaf. */
+  idleProbeGraceMs: 5_000,
+  /** The probe's STATUS, pool lease included. */
+  idleProbeTimeoutMs: 10_000,
   flagsDebounceMs: 500,
   expungeDebounceMs: 1_500,
   defaultConnectStaggerMs: 200,

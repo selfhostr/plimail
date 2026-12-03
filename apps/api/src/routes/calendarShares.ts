@@ -1,9 +1,11 @@
 // Calendar sharing (specs/api/calendar.md#sharing): shares by address, the read-only ICS link, and the
 // calendars other people shared with the user. Stored in Postgres (calendar/shares.ts).
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { calendarRoutes } from '@plimail/contract';
 import type { Context } from 'hono';
 import { sql } from 'kysely';
+import { clientIp } from '../auth/http.ts';
+import { rateLimitAddress } from '../auth/limits.ts';
 import {
   EMAIL_RE,
   mergeIcs,
@@ -31,6 +33,19 @@ const WRITE_UNAVAILABLE = {
 } as const;
 const MIN_TARGET_QUERY = 2;
 const MAX_TARGETS = 8;
+/** Public feed fetches per minute, per link and per client address (calendar apps poll every few minutes). */
+const FEED_PER_TOKEN_PER_MINUTE = 30;
+const FEED_PER_ADDRESS_PER_MINUTE = 60;
+/** `calendar.shareTargets` lookups per minute and user: it lists the instance's accounts. */
+const TARGETS_PER_MINUTE = 30;
+const sha256 = (text: string) => createHash('sha256').update(text).digest('base64url');
+
+/** True when `If-None-Match` names `etag` (or is `*`); weak and strong forms compare alike. */
+export function etagMatches(header: string | undefined, etag: string): boolean {
+  if (!header) return false;
+  const bare = (t: string) => t.trim().replace(/^W\//, '');
+  return header.split(',').some((t) => t.trim() === '*' || bare(t) === bare(etag));
+}
 
 export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
   const { deps } = api;
@@ -128,9 +143,25 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
     return c.json({ ok: true as const }, 200);
   });
 
+  /** 429 with `Retry-After` once `key` went past `max` hits this minute, else null. */
+  const limited = (c: Context<AppEnv>, key: string, max: number) => {
+    const rate = deps.auth.limiter.consume(key, max, 60_000);
+    if (!rate.limited) return null;
+    c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
+    return c.json({ error: 'Too many requests, try again in a minute' }, 429);
+  };
+
   api.route(R['calendar.publicFeed'], async (c, { params }) => {
+    // Per address first, so guessing tokens is bounded too; then per link (the key is a hash, never the token).
+    const byAddress = limited(c, `ics:ip:${rateLimitAddress(clientIp(c))}`, FEED_PER_ADDRESS_PER_MINUTE);
+    if (byAddress) return byAddress;
     const token = params.token.replace(/\.ics$/i, '');
-    const link = /^[A-Za-z0-9_-]{20,100}$/.test(token)
+    const wellFormed = /^[A-Za-z0-9_-]{20,100}$/.test(token);
+    if (wellFormed) {
+      const byToken = limited(c, `ics:token:${sha256(token)}`, FEED_PER_TOKEN_PER_MINUTE);
+      if (byToken) return byToken;
+    }
+    const link = wellFormed
       ? await sharing(db)
           .selectFrom('calendar_public_links as l')
           .innerJoin('calendars as c', 'c.id', 'l.calendar_id')
@@ -144,22 +175,26 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
       .selectFrom('calendar_events')
       .select('ical')
       .where('calendar_id', '=', link.calendar_id)
+      .orderBy('id')
       .execute();
-    return new Response(
-      mergeIcs(
-        link.name,
-        rows.map((r) => r.ical),
-      ),
-      {
-        status: 200,
-        headers: {
-          'Content-Type': 'text/calendar; charset=utf-8',
-          'Cache-Control': 'no-store',
-          'X-Robots-Tag': 'noindex',
-          'Referrer-Policy': 'no-referrer',
-        },
-      },
+    const body = await mergeIcs(
+      link.name,
+      rows.map((r) => r.ical),
     );
+    // The feed's own hash: a calendar app that sends it back gets a 304 and no body.
+    const etag = `"${sha256(body)}"`;
+    const headers = {
+      ETag: etag,
+      // `no-cache`: a client may keep the feed but asks again (with If-None-Match); `private`: no shared cache.
+      'Cache-Control': 'private, no-cache',
+      'X-Robots-Tag': 'noindex',
+      'Referrer-Policy': 'no-referrer',
+    };
+    if (etagMatches(c.req.header('if-none-match'), etag)) return new Response(null, { status: 304, headers });
+    return new Response(body, {
+      status: 200,
+      headers: { ...headers, 'Content-Type': 'text/calendar; charset=utf-8' },
+    });
   });
 
   // ── Calendars shared with the user ──
@@ -194,6 +229,8 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
   api.route(
     R['calendar.shareTargets'],
     async (c, { query }) => {
+      const tooMany = limited(c, `share-targets:${c.get('userId')}`, TARGETS_PER_MINUTE);
+      if (tooMany) return tooMany;
       const q = query.q.trim().toLowerCase();
       if (q.length < MIN_TARGET_QUERY) return c.json({ error: 'Type at least 2 characters' }, 400);
       // Accounts of this instance, by mail address or name: the person sharing picks from these.

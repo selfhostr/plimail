@@ -263,7 +263,9 @@ persistent tick, poll-only tick) goes through one recorder that:
 It does not repeat an unchanged `(code, text)`. A recoverable connection refusal is reported from the
 second consecutive failure; authentication and configuration failures at once. A success (sync, not
 just login) clears the error in the database and emits `account_connected`, only on an error to clear
-transition. Refusals back off (INV-17) instead of retrying every tick.
+transition or on the first success of a session (a persistent connection, or poll-only mode). A connect,
+a reconnect or entering poll-only emits nothing by itself, so after a restart (the shown error is kept in
+memory, the stored one in the database) a session whose ticks fail never clears the stored error. Refusals back off (INV-17) instead of retrying every tick.
 
 **Why.** `AGENTS.md`: "an account that stops syncing must show up in logs, health checks and an
 `account_error` event". Before the single recorder only the cold connect path recorded errors, so of

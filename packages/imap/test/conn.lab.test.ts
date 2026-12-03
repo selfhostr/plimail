@@ -109,7 +109,12 @@ describe('ConnectionManager on Dovecot', () => {
     await until(() => m.health(USER).idling, 15_000, 'reconnect and IDLE');
     expect(m.health(USER).connected).toBe(true);
     expect(first?.usable).toBe(false);
-    expect(events.filter((e) => e.type === 'account_connected').length).toBeGreaterThanOrEqual(2);
+    // the new session announces itself after its first successful tick, not at login (INV-11)
+    await until(
+      () => events.filter((e) => e.type === 'account_connected').length >= 2,
+      15_000,
+      'account_connected after the reconnect',
+    );
 
     // and the new session really receives pushes
     const before = events.filter((e) => e.type === 'exists_hint').length;

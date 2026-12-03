@@ -607,6 +607,26 @@
   color: var(--c-ink);
   font: var(--fs-md) var(--font-ui);
   white-space: nowrap;
+  animation: toast-in var(--motion-base) var(--motion-standard);
+}
+
+.toast[data-leaving] {
+  pointer-events: none;
+  animation: toast-out var(--motion-base) var(--motion-standard) forwards;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 
 .toastDot {
@@ -835,11 +855,25 @@
   background: var(--c-surface-raised);
   box-shadow: var(--shadow-float);
   overflow: hidden;
+  transform-origin: bottom right;
+  /* Folding to the bar and unfolding: the height and the width move, the content follows the clip. */
+  transition:
+    height var(--motion-slow) var(--motion-standard),
+    width var(--motion-slow) var(--motion-standard);
+  animation: window-in var(--motion-slow) var(--motion-standard);
 }
 
+@keyframes window-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+}
+
+/* The bar is the header alone: its height, not `auto`, so that the fold can be animated. */
 .window[data-minimized="true"] {
   width: min(340px, calc(100vw - 32px));
-  height: auto;
+  height: 48px;
 }
 
 .window[data-maximized="true"] {
@@ -876,7 +910,15 @@
 }
 
 .window[data-minimized="true"] .pane > :not(.header) {
-  display: none;
+  visibility: hidden;
+}
+
+.window .pane > :not(.header) {
+  transition: visibility 0s linear var(--motion-slow);
+}
+
+.window[data-minimized="false"] .pane > :not(.header) {
+  transition-delay: 0s;
 }
 
 .window[data-minimized="true"] .header {

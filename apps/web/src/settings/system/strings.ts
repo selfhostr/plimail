@@ -1,5 +1,13 @@
 // Texts of Réglages > Système: the administration link, À propos and Quoi de neuf.
 export const y = {
+  diagTitle: 'Rapport de diagnostic',
+  diagInfo:
+    'Versions, état de la synchronisation de chaque compte et erreurs récentes. Aucun mot de passe, jeton, adresse ni message n’y figure.',
+  diagMake: 'Générer le rapport',
+  diagRefresh: 'Générer à nouveau',
+  diagCopy: 'Copier le rapport',
+  diagCopied: 'Rapport copié.',
+  diagCopyFailed: 'Le navigateur a refusé la copie : sélectionnez le texte et copiez-le à la main.',
   adminTitle: 'Administration du serveur',
   adminOpen: 'Ouvrir',
   adminOpenLabel: "Ouvrir l'administration",

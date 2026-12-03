@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { AiRuns } from './ai/services.ts';
 import { MailRuntime } from './mail/context.ts';
 import { createShutdown, MAIL_DRAIN_MS, STEP_BUDGET_MS } from './shutdown.ts';
 
@@ -13,6 +14,7 @@ function parts() {
       cancelBoot: () => void calls.push('cancelBoot'),
       stopIndexBuild: async () => void calls.push('stopIndexBuild'),
       closeSockets: () => void calls.push('sockets'),
+      abortStreams: () => void calls.push('abortStreams'),
       flushSends: step('flushSends'),
       closeServer: step('server'),
       flushHeld: async (ms: number) => void calls.push(`flushHeld:${ms}`),
@@ -37,6 +39,7 @@ describe('createShutdown', () => {
       'cancelBoot',
       'stopIndexBuild',
       'sockets',
+      'abortStreams',
       'flushSends',
       'server',
       'flushHeld:27000',
@@ -93,6 +96,7 @@ describe('createShutdown', () => {
       'cancelBoot',
       'stopIndexBuild',
       'sockets',
+      'abortStreams',
       'flushSends',
       'failed:closeServer:Error',
       'flushHeld:27000',
@@ -290,5 +294,39 @@ describe('createShutdown', () => {
       'exit:0',
     ]);
     expect(runtime.pendingCount).toBe(0);
+  });
+
+  it('aborts an AI stream first, so the server closes at once instead of after its 120 s', async () => {
+    vi.useFakeTimers();
+    try {
+      const { calls, parts: p } = parts();
+      const runs = new AiRuns();
+      // A streamed AI answer: the connection stays open until the provider ends (120 s) or the run aborts.
+      const stream = new AbortController();
+      runs.track(stream);
+      const streamEnd = new Promise<void>((resolve) => {
+        const t = setTimeout(resolve, 120_000);
+        stream.signal.addEventListener('abort', () => {
+          clearTimeout(t);
+          resolve();
+        });
+      });
+      createShutdown({
+        ...p,
+        abortStreams: () => runs.abortAll(),
+        closeServer: async () => {
+          await streamEnd;
+          calls.push('server');
+        },
+      })();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(stream.signal.aborted).toBe(true);
+      expect(calls).toContain('server');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls.at(-1)).toBe('exit:0');
+      expect(calls.some((c) => c.startsWith('failed:'))).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

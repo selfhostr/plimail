@@ -81,20 +81,23 @@ describe('message list', () => {
     expect(calls).toContain('GET /api/mail/messages');
   });
 
-  it('shows the sender’s favicon, or a person when there is none', async () => {
+  it('shows the sender’s favicon, or an initial on a stable color when there is none', async () => {
     await renderApp('/mail');
     const bankImg = rowOf(await link(bankRow)).querySelector('img');
     expect(bankImg?.getAttribute('src')).toBe('/api/sender-favicons/raiffeisen.ch');
     // A person on a mail provider: no favicon asked.
     const sophie = rowOf(await link(/^Sophie Martin,/));
     expect(sophie.querySelector('img')).toBeNull();
-    expect(sophie.querySelector('svg circle')).toBeTruthy();
+    const initial = sophie.querySelector('[data-avatar-initial]') as HTMLElement;
+    expect(initial.textContent).toBe('S');
+    expect(initial.style.background).toMatch(/^hsl\(/);
     // A reserved domain (.test): the server would answer 400, so nothing is asked.
     expect(rowOf(await link(threadRow)).querySelector('img')).toBeNull();
     // A domain without favicon: the person once the image fails.
     const img = rowOf(await link(bankRow)).querySelector('img');
     fireEvent.error(img as HTMLImageElement);
     expect(rowOf(await link(bankRow)).querySelector('img')).toBeNull();
+    expect(rowOf(await link(bankRow)).querySelector('[data-avatar-initial]')).toBeTruthy();
   });
 
   it('opens a thread under its row, newest first', async () => {

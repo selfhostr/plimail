@@ -2,6 +2,7 @@
 // label is read as UTF-8 when the bytes are valid UTF-8, else as windows-1252. A corpus of mixed
 // cases, built byte by byte, with exact expected strings.
 import { describe, expect, it } from 'vitest';
+import { c1ToWindows1252, isWindows1252Label, trimPartialUtf8 } from './charset.ts';
 import { parseMessage } from './parse.ts';
 
 const latin1 = (s: string) => Buffer.from(s, 'latin1');
@@ -204,5 +205,36 @@ describe('INV-13 body parts', () => {
     expect(parsed.attachments.map((a) => [a.partId, a.filename, a.size])).toEqual([
       ['2', 'a.pdf', pdf.length],
     ]);
+  });
+});
+
+describe('windows-1252 repair helpers', () => {
+  it('knows the labels WHATWG reads as windows-1252', () => {
+    for (const label of ['iso-8859-1', 'ISO-8859-1', ' latin1 ', 'us-ascii', 'windows-1252', 'cp1252', 'l1'])
+      expect(isWindows1252Label(label), label).toBe(true);
+    for (const label of ['utf-8', 'iso-8859-15', 'koi8-r', 'x-made-up', '', null, undefined])
+      expect(isWindows1252Label(label), String(label)).toBe(false);
+  });
+
+  it('reads C1 controls again as windows-1252', () => {
+    expect(c1ToWindows1252('J\u0092ai \u0093ok\u0094 \u0080 \u0085')).toBe('J’ai “ok” € …');
+    // the five bytes windows-1252 leaves undefined stay what they were
+    expect(c1ToWindows1252('\u0081\u008d\u008f\u0090\u009d')).toBe('\u0081\u008d\u008f\u0090\u009d');
+    expect(c1ToWindows1252('café ’')).toBe('café ’');
+  });
+
+  it('drops a UTF-8 character cut at the end, and only that', () => {
+    const s = utf8('J’ai \u{1f600}');
+    const dec = (b: Uint8Array) => Buffer.from(b).toString('utf8');
+    for (let cut = 1; cut <= 4; cut++)
+      expect(dec(trimPartialUtf8(s.subarray(0, s.length - cut)))).toBe('J’ai ');
+    expect(dec(trimPartialUtf8(s))).toBe('J’ai \u{1f600}');
+    const quote = utf8('J’');
+    expect(dec(trimPartialUtf8(quote.subarray(0, 2)))).toBe('J');
+    expect(dec(trimPartialUtf8(quote.subarray(0, 3)))).toBe('J');
+    expect(dec(trimPartialUtf8(quote))).toBe('J’');
+    // a stray byte that is not the start of a cut character is kept (it decodes as it did before)
+    expect(trimPartialUtf8(latin1('caf\xe9 ok'))).toHaveLength(7);
+    expect(trimPartialUtf8(new Uint8Array())).toHaveLength(0);
   });
 });

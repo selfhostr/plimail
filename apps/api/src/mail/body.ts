@@ -622,7 +622,7 @@ export function servedAttachmentType(declared: string | null | undefined): strin
  */
 export const attachmentSafetyHeaders = {
   'X-Content-Type-Options': 'nosniff',
-  'Content-Security-Policy': "sandbox; default-src 'none'",
+  'Content-Security-Policy': "sandbox; default-src 'none'; base-uri 'none'",
   'Cross-Origin-Resource-Policy': 'same-origin',
 } as const;
 
@@ -701,7 +701,7 @@ export function bytesMatchPreviewType(type: string, bytes: Uint8Array): boolean 
  * iframe's `sandbox` attribute, not this header.
  */
 export const PREVIEW_CSP =
-  "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox; frame-ancestors 'self'";
+  "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; sandbox; frame-ancestors 'self'";
 
 /** Distinct names in one ZIP: `a.pdf`, `a (2).pdf`, `a (3).pdf`. */
 export function uniqueNames(names: string[]): string[] {

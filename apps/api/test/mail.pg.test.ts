@@ -792,7 +792,9 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
         expect(res.status).toBe(200);
         expect(res.headers.get('content-type')).toBe('application/octet-stream');
         expect(res.headers.get('content-disposition')).toMatch(/^attachment;/);
-        expect(res.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'");
+        expect(res.headers.get('content-security-policy')).toBe(
+          "sandbox; default-src 'none'; base-uri 'none'",
+        );
         expect(res.headers.get('x-content-type-options')).toBe('nosniff');
       }
     });
@@ -826,7 +828,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
         `attachment; filename="a.pdf"; filename*=UTF-8''a.pdf`,
       );
       expect(one.headers.get('content-type')).toBe('application/pdf');
-      expect(one.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'");
+      expect(one.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'; base-uri 'none'");
       expect(one.headers.get('x-content-type-options')).toBe('nosniff');
       expect((await get(`/api/mail/messages/${m.id}/attachments/9`)).data).toEqual({
         error: 'Attachment not found',
@@ -836,7 +838,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect(zip.status).toBe(200);
       expect(zip.headers.get('content-type')).toBe('application/zip');
       expect(new TextDecoder('latin1').decode(zip.data as unknown as Uint8Array)).toContain('a (2).pdf');
-      expect(zip.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'");
+      expect(zip.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'; base-uri 'none'");
       const raw = await get(`/api/mail/messages/${m.id}/raw.eml`);
       expect(raw.headers.get('content-type')).toBe('message/rfc822');
       expect(raw.headers.get('content-disposition')).toContain('Invoice.eml');
@@ -884,7 +886,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
         expect(res.headers.get('cache-control')).toBe('private, no-store');
         expect(res.headers.get('cross-origin-resource-policy')).toBe('same-origin');
         expect(res.headers.get('content-security-policy')).toBe(
-          "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox; frame-ancestors 'self'",
+          "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; sandbox; frame-ancestors 'self'",
         );
       }
       // Without the flag, the same file is still a download.

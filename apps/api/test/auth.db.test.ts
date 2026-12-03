@@ -345,6 +345,21 @@ describe('second factor', () => {
     expect(ok.body.user.username).toBe('alice');
   });
 
+  it('refuses the sign-in, rather than offering enrollment, when the code to a recovery email is not sent', async () => {
+    const { app, deps } = build();
+    const { b } = await register(app, 'alice');
+    await setRecoveryEmail(app, deps, b, 'alice@example.com');
+    await db.insertInto('system_settings').values({ key: 'mfa_enforcement', value: 'required' }).execute();
+    deps.auth.mailer.fail = true;
+    const c = new Browser(app);
+    const login = await c.post('/api/auth/login', { username: 'alice', password: 'password-123' });
+    expect(login.status).toBe(503);
+    expect(login.body.requiresMFAEnrollment).toBeUndefined();
+    // The password alone does not let anyone set up their own second factor on the account.
+    expect((await c.get('/api/auth/2fa/enrollment/setup')).status).not.toBe(200);
+    expect((await c.get('/api/auth/me')).status).toBe(401);
+  });
+
   it('forces enrollment when 2FA is required and no code can be mailed', async () => {
     const { app } = build();
     await register(app, 'alice');

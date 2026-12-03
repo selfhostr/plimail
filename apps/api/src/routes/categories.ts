@@ -28,18 +28,36 @@ const SOURCE_NOT_FOUND = 'Source not found';
 export const LIST_FETCHES_PER_MINUTE = 10;
 /** URL sources a user may keep: each holds up to 512 KB of fetched domains. */
 export const MAX_URL_SOURCES = 50;
+/** Manual and built-in sources a user may keep: the engine loads them all each time it classifies. */
+export const MAX_LISTED_SOURCES = 5000;
 const RECATEGORIZE_REFUSED = 'Account not found or categorization not enabled';
 
 /** Work started after the answer (the first fetch of a URL list, Recategorize); awaitable in tests. */
 export class CategoryTasks {
   private readonly pending = new Set<Promise<unknown>>();
+  private readonly stopper = new AbortController();
   /** Accounts with a Recategorize under way. */
   readonly recategorizing = new Set<string>();
 
-  run(log: Logger, what: string, task: () => Promise<unknown>): void {
+  get pendingCount(): number {
+    return this.pending.size;
+  }
+
+  /**
+   * Starts `task` in the background; after `close` it is dropped (the server is stopping). The task gets a
+   * signal aborted by `close`: it stops at its next check and writes nothing more.
+   */
+  run(log: Logger, what: string, task: (signal: AbortSignal) => Promise<unknown>): void {
+    if (this.stopper.signal.aborted) {
+      log.warn(`${what} not started: the server is stopping`);
+      return;
+    }
+    const signal = this.stopper.signal;
     const p = Promise.resolve()
-      .then(task)
-      .catch((err: unknown) => log.warn({ err }, `${what} failed`))
+      .then(() => task(signal))
+      .catch((err: unknown) => {
+        if (!signal.aborted) log.warn({ err }, `${what} failed`);
+      })
       .finally(() => this.pending.delete(p));
     this.pending.add(p);
   }
@@ -47,6 +65,34 @@ export class CategoryTasks {
   async idle(): Promise<void> {
     while (this.pending.size > 0) await Promise.allSettled([...this.pending]);
   }
+
+  /** Waits for the tasks under way, at most `budgetMs`; true when none is left. Never rejects. */
+  async drain(budgetMs: number): Promise<boolean> {
+    if (this.pending.size === 0) return true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), Math.max(0, budgetMs));
+    });
+    const ok = await Promise.race([this.idle().then(() => true as const), late]);
+    clearTimeout(timer);
+    return ok;
+  }
+
+  /** At shutdown: aborts the tasks, refuses new ones, and waits at most `budgetMs` for them to settle. */
+  close(budgetMs: number): Promise<boolean> {
+    this.stopper.abort();
+    return this.drain(budgetMs);
+  }
+}
+
+/** Rejects once `signal` aborts, so a task stops waiting on work it cannot cancel. */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
 }
 
 const fail = (c: Context<AppEnv>, status: 400 | 404 | 409 | 429, error: string) => c.json({ error }, status);
@@ -70,8 +116,11 @@ export function categoryRoutes(tasks = new CategoryTasks()): RouteModule {
     }
 
     /** Fetches a URL source's list and stores the outcome; the engine reads the domains again. */
-    async function refresh(userId: string, id: string, url: string) {
-      const { domains, error } = await fetchDomainList(lists, url);
+    async function refresh(userId: string, id: string, url: string, signal?: AbortSignal) {
+      const fetching = fetchDomainList(lists, url);
+      const { domains, error } = await (signal ? untilAborted(fetching, signal) : fetching);
+      // A fetch that ends after the stop began writes nothing: the pool is closing.
+      signal?.throwIfAborted();
       await store.storeFetch(id, domains, error);
       engine.invalidateCategories(userId);
       return { domains, error };
@@ -102,6 +151,8 @@ export function categoryRoutes(tasks = new CategoryTasks()): RouteModule {
           if ((await store.countUrlSourcesBesides(userId, value)) >= MAX_URL_SOURCES) {
             return fail(c, 400, `Too many URL sources (max ${MAX_URL_SOURCES})`);
           }
+        } else if ((await store.countListedSourcesBesides(userId, type.data, value)) >= MAX_LISTED_SOURCES) {
+          return fail(c, 400, `Too many sources (max ${MAX_LISTED_SOURCES})`);
         }
         let label: string | null = null;
         if (body.label !== undefined && body.label !== null) {
@@ -124,7 +175,7 @@ export function categoryRoutes(tasks = new CategoryTasks()): RouteModule {
         }
         engine.invalidateCategories(userId);
         if (type.data === 'url')
-          tasks.run(log, 'category list fetch', () => refresh(userId, source.id, value));
+          tasks.run(log, 'category list fetch', (signal) => refresh(userId, source.id, value, signal));
         return c.json({ source }, 201);
       },
       { onInvalid: (c) => fail(c, 400, 'Invalid sourceType') },

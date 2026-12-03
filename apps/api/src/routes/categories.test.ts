@@ -1,11 +1,11 @@
 // Settings > Categories on PGlite with the real schema, the fake engine writing categories with
 // packages/imap's own queries. specs/api/categories.md.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FetchOutcome } from '../accounts/safeFetch.ts';
 import { parseDomainList } from '../categories/sources.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../testing.ts';
-import { CategoryTasks, categoryRoutes } from './categories.ts';
+import { CategoryTasks, categoryRoutes, MAX_LISTED_SOURCES } from './categories.ts';
 
 const XRW = { 'X-Requested-With': 'Plimail', 'content-type': 'application/json' };
 const NO_ID = '6f1c1a54-8c7e-4c55-9d43-1b1f0b6a7f10';
@@ -269,6 +269,39 @@ describe('category sources', () => {
     await tasks.idle();
   });
 
+  it('keeps at most 5000 manual and built-in sources per user, re-adding one of them still works', async () => {
+    await q(
+      `INSERT INTO category_list_sources (user_id, source_type, value)
+       SELECT $1::uuid, 'manual', 'd' || g || '.example.org' FROM generate_series(1, $2::int - 1) g
+       UNION ALL SELECT $1::uuid, 'builtin', 'social_networks'`,
+      [userId, MAX_LISTED_SOURCES],
+    );
+    for (const body of [
+      { sourceType: 'manual', value: 'new.example.org' },
+      { sourceType: 'builtin', value: 'developer_platforms' },
+    ]) {
+      const res = await call('POST', '/api/categories/sources', body);
+      expect([res.status, await res.json()]).toEqual([400, { error: 'Too many sources (max 5000)' }]);
+    }
+    const again = await call('POST', '/api/categories/sources', {
+      sourceType: 'manual',
+      value: 'd7.example.org',
+    });
+    expect(again.status).toBe(201);
+    const set = await call('POST', '/api/categories/sources', {
+      sourceType: 'builtin',
+      value: 'social_networks',
+    });
+    expect(set.status).toBe(201);
+    // URL sources have their own cap.
+    const url = await call('POST', '/api/categories/sources', {
+      sourceType: 'url',
+      value: 'https://l.example.org/one',
+    });
+    expect(url.status).toBe(201);
+    await tasks.idle();
+  });
+
   it('refuses to refresh a manual source, and anything not the user', async () => {
     const add = await call('POST', '/api/categories/sources', { sourceType: 'manual', value: 'x.org' });
     const { source } = (await add.json()) as { source: { id: string } };
@@ -362,6 +395,78 @@ describe('recategorize', () => {
     await tasks.idle();
     expect(deps.engine.calls.filter((c) => c.method === 'recategorize')).toHaveLength(1);
     expect(tasks.recategorizing.size).toBe(0);
+  });
+});
+
+describe('CategoryTasks at shutdown', () => {
+  const log = { warn: () => {} } as never;
+
+  it('drain waits for a task at most its budget, close aborts it and refuses new ones', async () => {
+    vi.useFakeTimers();
+    try {
+      const t2 = new CategoryTasks();
+      let seen: AbortSignal | undefined;
+      t2.run(log, 'stuck', (signal) => {
+        seen = signal;
+        return new Promise<void>((_r, reject) =>
+          signal.addEventListener('abort', () => reject(signal.reason)),
+        );
+      });
+      const drained = t2.drain(1_000);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await drained).toBe(false);
+      expect(t2.pendingCount).toBe(1);
+      const closed = t2.close(1_000);
+      expect(seen?.aborted).toBe(true);
+      expect(await closed).toBe(true);
+      expect(t2.pendingCount).toBe(0);
+      let started = false;
+      t2.run(log, 'late', async () => {
+        started = true;
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(started).toBe(false);
+      expect(t2.pendingCount).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('close gives up on a task that ignores the abort after its budget', async () => {
+    vi.useFakeTimers();
+    try {
+      const t2 = new CategoryTasks();
+      t2.run(log, 'deaf', () => new Promise<void>(() => {}));
+      const closed = t2.close(500);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(await closed).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a list fetch still running at the stop writes nothing once aborted', async () => {
+    let release = (_o: FetchOutcome) => {};
+    deps.categoryLists.fetchList = async (url) => {
+      fetched.push(url);
+      return new Promise<FetchOutcome>((r) => {
+        release = r;
+      });
+    };
+    const res = await call('POST', '/api/categories/sources', {
+      sourceType: 'url',
+      value: 'https://lists.example.org/slow.txt',
+    });
+    expect(res.status).toBe(201);
+    await vi.waitFor(() => expect(fetched).toHaveLength(1));
+    expect(await tasks.close(1_000)).toBe(true);
+    release({ ok: true, text: 'late.example.org\n' });
+    await new Promise((r) => setTimeout(r, 10));
+    const [row] = await q(
+      'SELECT last_fetched_at, resolved_domains FROM category_list_sources WHERE user_id = $1',
+      [userId],
+    );
+    expect(row.last_fetched_at).toBeNull();
   });
 });
 

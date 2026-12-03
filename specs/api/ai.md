@@ -267,7 +267,9 @@ refused for concurrency or a 404 does not.
   request carries the key), the answer capped at 4 MB.
 - The operator's own address (`AI_OLLAMA_URL`, `AI_OPENAI_COMPATIBLE_URL`) is fetched directly (plain http
   and private addresses allowed), redirects not followed, same cap.
-- Both stop at `AI_TIMEOUT_SECONDS` (from the request to the last byte) and when the client goes away.
+- Both stop at `AI_TIMEOUT_SECONDS` (from the request to the last byte) and when the client goes away, and at
+  shutdown: the stop aborts every run in flight first (a stream ends with its `error` event, a JSON run
+  fails), before the server waits for its connections, and a run started after that is aborted at once.
 - No vendor SDK: raw HTTP, so the guard sees every connection.
 - Anthropic: `anthropic-version: 2023-06-01`, `max_tokens` 16000, no sampling parameters; a
   `stop_reason: refusal` is `502 ai_provider_error`.

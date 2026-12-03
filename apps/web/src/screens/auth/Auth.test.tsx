@@ -96,7 +96,7 @@ describe('sign-in page', () => {
     await u.type(screen.getByLabelText('Code'), '123456');
     await u.click(screen.getByRole('button', { name: 'Vérifier' }));
     await heading('Connexion');
-    expect(screen.getByRole('alert').textContent).toBe('Le délai est dépassé. Reconnecte-toi.');
+    expect(screen.getByRole('alert').textContent).toBe('Le délai est dépassé. Reconnectez-vous.');
   });
 
   it('takes an e-mailed code and can send a new one', async () => {
@@ -148,7 +148,7 @@ describe('a session that expires or locks while the app is open', () => {
     const page = `/mail/${fx.accounts[0]?.id}/INBOX`;
     const { router } = await renderApp(page);
     await heading('Connexion');
-    expect(screen.getByRole('status').textContent).toMatch(/Ta session a expiré/);
+    expect(screen.getByRole('status').textContent).toMatch(/Votre session a expiré/);
     expect(router.state.location.search).toEqual({ redirect: page, notice: 'expired' });
 
     server.resetHandlers();
@@ -242,25 +242,27 @@ describe('account recovery', () => {
 
     const u = user();
     await u.type(screen.getByLabelText('Nouveau mot de passe'), 'long enough');
-    await u.type(screen.getByLabelText('Confirme le mot de passe'), 'long enougH');
+    await u.type(screen.getByLabelText('Confirmez le mot de passe'), 'long enougH');
     await u.click(screen.getByRole('button', { name: 'Changer le mot de passe' }));
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Les deux mots de passe ne sont pas identiques.',
     );
 
-    await u.clear(screen.getByLabelText('Confirme le mot de passe'));
-    await u.type(screen.getByLabelText('Confirme le mot de passe'), 'long enough');
+    await u.clear(screen.getByLabelText('Confirmez le mot de passe'));
+    await u.type(screen.getByLabelText('Confirmez le mot de passe'), 'long enough');
     await u.click(screen.getByRole('button', { name: 'Changer le mot de passe' }));
     await heading('Connexion');
     expect(sent).toEqual({ token: 's3cr3t-token', password: 'long enough' });
-    expect(screen.getByRole('status').textContent).toBe('Mot de passe changé. Connecte-toi avec le nouveau.');
+    expect(screen.getByRole('status').textContent).toBe(
+      'Mot de passe changé. Connectez-vous avec le nouveau.',
+    );
   });
 
   it('says when the reset link is dead', async () => {
     await renderApp('/?reset_token=expired');
     const u = user();
     await u.type(await screen.findByLabelText('Nouveau mot de passe'), 'long enough');
-    await u.type(screen.getByLabelText('Confirme le mot de passe'), 'long enough');
+    await u.type(screen.getByLabelText('Confirmez le mot de passe'), 'long enough');
     await u.click(screen.getByRole('button', { name: 'Changer le mot de passe' }));
     expect(await screen.findByText('Ce lien a expiré ou a déjà servi.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Demander un nouveau lien' })).toBeTruthy();
@@ -305,7 +307,7 @@ describe('registration', () => {
     const u = user();
     await u.type(screen.getByLabelText("Nom d'utilisateur"), 'marc');
     await u.type(screen.getByLabelText('Mot de passe'), 'long enough');
-    await u.type(screen.getByLabelText('Confirme le mot de passe'), 'long enough');
+    await u.type(screen.getByLabelText('Confirmez le mot de passe'), 'long enough');
     await u.click(screen.getByRole('button', { name: 'Créer le compte' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
     expect(sent).toEqual({ username: 'marc', password: 'long enough', inviteToken: 'invitation' });
@@ -322,15 +324,15 @@ describe('registration', () => {
     const u = user();
     await u.type(await screen.findByLabelText("Nom d'utilisateur"), 'pris');
     await u.type(screen.getByLabelText('Mot de passe'), 'court');
-    await u.type(screen.getByLabelText('Confirme le mot de passe'), 'court');
+    await u.type(screen.getByLabelText('Confirmez le mot de passe'), 'court');
     await u.click(screen.getByRole('button', { name: 'Créer le compte' }));
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Le mot de passe doit faire 8 caractères au moins.',
     );
     await u.clear(screen.getByLabelText('Mot de passe'));
-    await u.clear(screen.getByLabelText('Confirme le mot de passe'));
+    await u.clear(screen.getByLabelText('Confirmez le mot de passe'));
     await u.type(screen.getByLabelText('Mot de passe'), 'long enough');
-    await u.type(screen.getByLabelText('Confirme le mot de passe'), 'long enough');
+    await u.type(screen.getByLabelText('Confirmez le mot de passe'), 'long enough');
     await u.click(screen.getByRole('button', { name: 'Créer le compte' }));
     await waitFor(() =>
       expect(screen.getByRole('alert').textContent).toBe("Ce nom d'utilisateur est déjà pris."),

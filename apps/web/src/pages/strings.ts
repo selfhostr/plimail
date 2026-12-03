@@ -10,17 +10,17 @@ export const p = {
   error: {
     title: "Quelque chose s'est mal passé",
     description:
-      'Plimail a rencontré une erreur inattendue. Tes mails ne sont pas touchés. Recharge la page, ou retourne au courrier.',
+      'Plimail a rencontré une erreur inattendue. Vos mails ne sont pas touchés. Rechargez la page, ou retournez au courrier.',
     details: 'Détails techniques',
     id: "Identifiant de l'erreur",
     kind: "Type d'erreur",
     where: 'Écran',
     version: 'Version',
     noPrivate:
-      "Ni le contenu de tes mails, ni ton adresse, ni le texte du message d'erreur ne figurent dans ce rapport.",
+      "Ni le contenu de vos mails, ni votre adresse, ni le texte du message d'erreur ne figurent dans ce rapport.",
     copy: 'Copier le rapport',
     copied: 'Rapport copié.',
-    copyFailed: 'Impossible de copier : sélectionne le texte du rapport à la main.',
+    copyFailed: 'Impossible de copier : sélectionnez le texte du rapport à la main.',
     reportLabel: 'Rapport',
   },
   help: {
@@ -29,7 +29,7 @@ export const p = {
     shortcuts: 'Raccourcis clavier',
     search: 'Opérateurs de recherche',
     searchHint:
-      'Tape-les dans le champ de recherche. Mets un tiret devant pour exclure (-from:newsletter) et des guillemets pour une phrase (from:"Jean Dupont").',
+      'Tapez-les dans le champ de recherche. Mettez un tiret devant pour exclure (-from:newsletter) et des guillemets pour une phrase (from:"Jean Dupont").',
     operators: [
       { op: 'from:', text: 'Expéditeur : nom ou adresse contient' },
       { op: 'to:', text: 'Destinataire (À ou Cc) : nom ou adresse contient' },
@@ -47,29 +47,29 @@ export const p = {
     questions: [
       {
         q: 'Comment ajouter un compte ?',
-        a: 'Ouvre Réglages, puis Comptes, puis Ajouter un compte. Donne ton adresse : Plimail devine le serveur, et te demande seulement le mot de passe quand il ne le trouve pas.',
+        a: 'Ouvrez Réglages, puis Comptes, puis Ajouter un compte. Donnez votre adresse : Plimail devine le serveur, et vous demande seulement le mot de passe quand il ne le trouve pas.',
       },
       {
         q: "Qu'est-ce qu'un mot de passe d'application ?",
-        a: "Gmail, iCloud, Outlook et d'autres refusent ton mot de passe habituel pour les logiciels de messagerie. Dans les réglages de sécurité de ton fournisseur, crée un mot de passe d'application (souvent après avoir activé la double authentification), et colle-le dans Plimail à la place.",
+        a: "Gmail, iCloud, Outlook et d'autres refusent votre mot de passe habituel pour les logiciels de messagerie. Dans les réglages de sécurité de votre fournisseur, créez un mot de passe d'application (souvent après avoir activé la double authentification), et collez-le dans Plimail à la place.",
       },
       {
         q: 'Pourquoi les images sont-elles bloquées ?',
-        a: "Une image distante peut dire à l'expéditeur que tu as ouvert le mail, et d'où. Plimail les bloque par défaut. Le bandeau au-dessus du mail permet de les afficher une fois, ou toujours pour cet expéditeur.",
+        a: "Une image distante peut dire à l'expéditeur que vous avez ouvert le mail, et d'où. Plimail les bloque par défaut. Le bandeau au-dessus du mail permet de les afficher une fois, ou toujours pour cet expéditeur.",
       },
       {
         q: "Comment fonctionne l'envoi programmé ?",
-        a: "Dans l'écran Écrire, choisis une date et une heure à côté du bouton Envoyer. Le mail part du serveur à l'heure dite, même si Plimail est fermé. Tu le retrouves, et tu peux l'annuler, dans le dossier Programmés tant qu'il n'est pas parti.",
+        a: "Dans l'écran Écrire, choisissez une date et une heure à côté du bouton Envoyer. Le mail part du serveur à l'heure dite, même si Plimail est fermé. Vous le retrouvez, et vous pouvez l'annuler, dans le dossier Programmés tant qu'il n'est pas parti.",
       },
       {
         q: "Que fait l'IA de mes données ?",
-        a: "Rien tant que tu n'as pas activé l'assistant dans Réglages, puis Assistant IA. Une fois actif, le texte du mail ouvert (ou du brouillon) n'est envoyé au modèle que quand tu lances une action, et seulement au fournisseur que tu as choisi. Aucun mail n'est envoyé en arrière-plan.",
+        a: "Rien tant que vous n’avez pas activé l'assistant dans Réglages, puis Assistant IA. Une fois actif, le texte du mail ouvert (ou du brouillon) n'est envoyé au modèle que quand vous lancez une action, et seulement au fournisseur que vous avez choisi. Aucun mail n'est envoyé en arrière-plan.",
       },
     ],
   },
   about: {
     title: 'À propos',
-    sub: 'Plimail, un webmail unifié que tu héberges toi-même.',
+    sub: 'Plimail, un webmail unifié que vous hébergez vous-même.',
     versions: 'Versions',
     web: 'Application web',
     server: 'Serveur',

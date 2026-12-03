@@ -78,7 +78,7 @@ describe('sender', () => {
     });
     expect(
       await within(reading()).findByText(
-        'Mathieu Roux est dans tes contacts avec mathieu@selfhostr.test, mais ce mail vient de mathieu.roux@freemail.test.',
+        'Mathieu Roux est dans vos contacts avec mathieu@selfhostr.test, mais ce mail vient de mathieu.roux@freemail.test.',
       ),
     ).toBeTruthy();
   });
@@ -134,7 +134,7 @@ describe('links', () => {
 
     expect(click(a)).toBe(true);
     const dialog = await screen.findByRole('alertdialog', {
-      name: 'Ce lien ne mène peut-être pas où tu crois',
+      name: 'Ce lien ne mène peut-être pas où vous croyez',
     });
     expect(
       within(dialog).getByText('Le texte du lien affiche www.paypal.com, mais il mène à paypa1-secure.test.'),

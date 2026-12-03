@@ -415,6 +415,36 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // specs/api/calendar.md#sharing: the recipient of a share is the user it was bound to when it was made, not
+    // whoever has a mail account with its address when it is read (an address is typed, never proved). A share
+    // without a row here is for nobody: no user, or more than one, had the address then. New tables only, the
+    // old backend ignores them after a rollback. Shares made before are bound once, to the one user holding the
+    // address: the marker table makes later starts skip it, or a later claim of the address would still capture
+    // a share. Everything here runs in the one migration transaction.
+    name: '0019_calendar_share_recipients',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS calendar_share_recipients (
+        share_id  UUID PRIMARY KEY REFERENCES calendar_shares(id) ON DELETE CASCADE,
+        user_id   UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE
+      )`,
+      'CREATE INDEX IF NOT EXISTS calendar_share_recipients_user_idx ON calendar_share_recipients (user_id)',
+      `CREATE TABLE IF NOT EXISTS calendar_share_recipients_backfill (
+        id       INTEGER PRIMARY KEY CHECK (id = 1),
+        done_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      `INSERT INTO calendar_share_recipients (share_id, user_id)
+        SELECT s.id, min(e.user_id::text)::uuid
+        FROM calendar_shares s
+        JOIN calendars c ON c.id = s.calendar_id
+        JOIN email_accounts e ON lower(e.email_address) = s.email AND e.user_id <> c.user_id
+        WHERE NOT EXISTS (SELECT 1 FROM calendar_share_recipients_backfill)
+        GROUP BY s.id
+        HAVING count(DISTINCT e.user_id) = 1
+        ON CONFLICT (share_id) DO NOTHING`,
+      'INSERT INTO calendar_share_recipients_backfill (id) VALUES (1) ON CONFLICT (id) DO NOTHING',
+    ],
+  },
+  {
     // specs/api/accounts.md#address-verification: proof that the user receives mail at an account's address,
     // by a code the system email sends there, and the codes sent lately (for the send limits, which must
     // outlive an account that is removed and added again). Two new tables, nothing existing touched: the old

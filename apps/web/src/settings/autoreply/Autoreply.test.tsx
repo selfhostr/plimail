@@ -86,7 +86,7 @@ describe('Répondeur', () => {
     const body = within(group).getByRole('textbox', { name: 'Message' });
     await user.clear(body);
     await user.click(within(group).getByRole('button', { name: 'Enregistrer' }));
-    expect(within(group).getByRole('alert').textContent).toContain('Écris le message');
+    expect(within(group).getByRole('alert').textContent).toContain('Écrivez le message');
     await user.type(body, 'Absent.');
     const days = within(group).getByRole('spinbutton', { name: /Jours entre deux réponses/ });
     await user.clear(days);

@@ -852,6 +852,59 @@ describe('ImapMailEngine guarantees', () => {
     await t.engine.shutdown();
   });
 
+  it('readPartWindow reads one window of a part, BINARY when asked, with the part meta and the ref checks', async () => {
+    const { client } = fakeClient({
+      folders: { INBOX: [{ uid: 1, messageId: '<a@x>' }] },
+      uidValidity: { INBOX: 7 },
+    });
+    const structure = {
+      type: 'multipart/mixed',
+      childNodes: [
+        { part: '1', type: 'text/plain', encoding: '7bit', size: 4 },
+        { part: '2', type: 'image/png', encoding: 'BASE64', size: 1000 },
+      ],
+    };
+    const asked: Array<{ query: unknown; options: unknown }> = [];
+    Object.assign(client, {
+      fetchOne: async (
+        _uid: string,
+        query: { bodyParts?: Array<{ key: string; start: number }> },
+        options: { binary?: boolean },
+      ) => {
+        asked.push({ query, options });
+        const req = query.bodyParts?.[0];
+        return {
+          uid: 1,
+          bodyStructure: structure,
+          bodyParts: new Map([[req?.key ?? '', Buffer.from(`at ${req?.start}`)]]),
+          ...(options.binary ? { binaryParts: new Set([req?.key]) } : {}),
+        };
+      },
+    });
+    const t = setup({ client });
+    await t.engine.start('a');
+    const w = await t.engine.readPartWindow(ref(1, '<a@x>', 7), '2', {
+      start: 10,
+      length: 5,
+      binary: true,
+      meta: true,
+    });
+    expect(Buffer.from(w?.bytes ?? []).toString()).toBe('at 10');
+    expect(w).toMatchObject({ binary: true, meta: { type: 'image/png', encoding: 'base64', size: 1000 } });
+    expect(asked.at(-1)).toEqual({
+      query: { uid: true, bodyStructure: true, bodyParts: [{ key: '2', start: 10, maxLength: 5 }] },
+      options: { uid: true, binary: true },
+    });
+    const plain = await t.engine.readPartWindow(ref(1, '<a@x>', 7), '2', { start: 0, length: 5 });
+    expect(plain).toMatchObject({ binary: false });
+    expect(plain?.meta).toBeUndefined();
+    expect(await t.engine.readPartWindow(ref(1, '<a@x>', 7), '9', { start: 0, length: 5 })).toBeNull();
+    await expect(
+      t.engine.readPartWindow(ref(1, '<b@x>', 7), '2', { start: 0, length: 5 }),
+    ).rejects.toMatchObject({ code: 'mismatch' });
+    await t.engine.shutdown();
+  });
+
   it('a read whose pooled session dropped under it is tried once more on a fresh login', async () => {
     const { client } = fakeClient({
       folders: { INBOX: [{ uid: 1, messageId: '<a@x>' }] },

@@ -2,7 +2,6 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
-  lazyRouteComponent,
   Outlet,
   type RouterHistory,
   redirect,
@@ -10,11 +9,9 @@ import {
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
-import { isAdminSectionId } from '../admin/strings.ts';
+import { isAdminSectionId } from '../admin/sections.ts';
 import { FirstRun } from '../onboarding/FirstRun.tsx';
-import { AboutPage } from '../pages/AboutPage.tsx';
 import { ErrorView } from '../pages/ErrorView.tsx';
-import { HelpPage } from '../pages/HelpPage.tsx';
 import { NotFound } from '../pages/NotFound.tsx';
 import { AuthWatcher } from '../screens/auth/AuthWatcher.tsx';
 import { LoginPage } from '../screens/auth/LoginPage.tsx';
@@ -25,29 +22,33 @@ import { parseAgendaSearch } from '../screens/calendar/week.ts';
 import { CATEGORY_IDS } from '../screens/mail/actions/categories.ts';
 import { useOpenByMessageId } from '../screens/mail/byMessageId.ts';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
-import { ScheduledScreen } from '../screens/mail/ScheduledScreen.tsx';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { isSectionId } from '../settings/sections.tsx';
 import { Shell } from '../shell/Shell.tsx';
-import { StatusPage } from '../syncstatus/StatusPage.tsx';
 import { Gate } from './Gate.tsx';
-
-// Mail is the first screen: it ships in the entry. The others are their own chunks, loaded by the route
-// before it renders (`loader`), and fetched ahead once the app is idle (`preloadScreens`).
-const CalendarScreen = lazyRouteComponent(() => import('../screens/calendar/Calendar.tsx'), 'CalendarScreen');
-const ContactsPage = lazyRouteComponent(() => import('../screens/contacts/ContactsPage.tsx'), 'ContactsPage');
-const TasksPage = lazyRouteComponent(() => import('../screens/tasks/TasksPage.tsx'), 'TasksPage');
-const AttachmentsScreen = lazyRouteComponent(
-  () => import('../screens/mail/actions/AttachmentsScreen.tsx'),
-  'AttachmentsScreen',
-);
-const SettingsPage = lazyRouteComponent(() => import('../settings/SettingsPage.tsx'), 'SettingsPage');
-const AdminPage = lazyRouteComponent(() => import('../admin/AdminPage.tsx'), 'AdminPage');
-const screens = [CalendarScreen, ContactsPage, TasksPage, SettingsPage, AdminPage];
+import {
+  AboutPage,
+  AdminNav,
+  AdminPage,
+  AttachmentsScreen,
+  CalendarNav,
+  CalendarScreen,
+  ContactsNav,
+  ContactsPage,
+  HelpPage,
+  load,
+  preloadLazy,
+  ScheduledScreen,
+  SettingsNav,
+  SettingsPage,
+  StatusPage,
+  TasksNav,
+  TasksPage,
+} from './lazy.ts';
 
 /** Fetches the code of every screen but mail, for a first visit without a wait. */
 export function preloadScreens(): Promise<unknown> {
-  return Promise.all(screens.map((s) => s.preload?.()));
+  return preloadLazy();
 }
 
 /** Lets React Aria links (`href`) navigate through the router instead of reloading the page. */
@@ -175,12 +176,16 @@ const mailSnoozed = createRoute({
 const mailScheduled = createRoute({
   getParentRoute: () => root,
   path: '/mail/scheduled',
+  loader: () => load(ScheduledScreen),
+  wrapInSuspense: true,
   component: ScheduledScreen,
 });
 
 const mailAttachments = createRoute({
   getParentRoute: () => root,
   path: '/mail/attachments',
+  loader: () => load(AttachmentsScreen),
+  wrapInSuspense: true,
   component: AttachmentsScreen,
 });
 
@@ -212,7 +217,7 @@ const calendar = createRoute({
   // (the week when absent); `new` asks for the new event form. The zone and the first day of the week come
   // from Réglages > Agenda.
   validateSearch: parseAgendaSearch,
-  loader: () => CalendarScreen.preload?.(),
+  loader: () => load(CalendarScreen, CalendarNav),
   wrapInSuspense: true,
   component: function Calendar() {
     const view = useCalendarView();
@@ -232,7 +237,7 @@ const contacts = createRoute({
     ...(raw.new === '1' || raw.new === 1 || raw.new === true ? { new: true as const } : {}),
     ...(raw.import === '1' || raw.import === 1 || raw.import === true ? { import: true as const } : {}),
   }),
-  loader: () => ContactsPage.preload?.(),
+  loader: () => load(ContactsPage, ContactsNav),
   wrapInSuspense: true,
   component: function Contacts() {
     return <ContactsPage search={contacts.useSearch()} />;
@@ -247,7 +252,7 @@ const tasks = createRoute({
     ...(typeof search.list === 'string' && search.list !== '' ? { list: search.list } : {}),
     ...(typeof search.task === 'string' && search.task !== '' ? { task: search.task } : {}),
   }),
-  loader: () => TasksPage.preload?.(),
+  loader: () => load(TasksPage, TasksNav),
   wrapInSuspense: true,
   component: () => <TasksPage />,
 });
@@ -268,7 +273,7 @@ const settingsSection = createRoute({
       throw redirect({ to: '/settings/$section', params: { section: 'general' } });
     }
   },
-  loader: () => SettingsPage.preload?.(),
+  loader: () => load(SettingsPage, SettingsNav),
   wrapInSuspense: true,
   component: function SettingsSection() {
     const { section } = settingsSection.useParams();
@@ -276,8 +281,20 @@ const settingsSection = createRoute({
   },
 });
 
-const help = createRoute({ getParentRoute: () => root, path: '/help', component: HelpPage });
-const about = createRoute({ getParentRoute: () => root, path: '/about', component: AboutPage });
+const help = createRoute({
+  getParentRoute: () => root,
+  path: '/help',
+  loader: () => load(HelpPage),
+  wrapInSuspense: true,
+  component: HelpPage,
+});
+const about = createRoute({
+  getParentRoute: () => root,
+  path: '/about',
+  loader: () => load(AboutPage),
+  wrapInSuspense: true,
+  component: AboutPage,
+});
 const admin = createRoute({
   getParentRoute: () => root,
   path: '/admin',
@@ -294,7 +311,7 @@ const adminSection = createRoute({
       throw redirect({ to: '/admin/$section', params: { section: 'users' } });
     }
   },
-  loader: () => AdminPage.preload?.(),
+  loader: () => load(AdminPage, AdminNav),
   wrapInSuspense: true,
   component: function AdminSection() {
     const { section } = adminSection.useParams();
@@ -308,6 +325,8 @@ const status = createRoute({
   path: '/status',
   validateSearch: (raw: Record<string, unknown>): { account?: string } =>
     typeof raw.account === 'string' && raw.account ? { account: raw.account } : {},
+  loader: () => load(StatusPage),
+  wrapInSuspense: true,
   component: function Status() {
     const { account } = status.useSearch();
     return <StatusPage key={account ?? ''} focus={account} />;

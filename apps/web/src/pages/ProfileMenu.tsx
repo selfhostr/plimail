@@ -1,7 +1,7 @@
 // The profile at the foot of the left column opens a small menu: Réglages, Aide, À propos, Quoi de neuf.
 import { useNavigate } from '@tanstack/react-router';
 import { Button, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
-import { ad } from '../admin/strings.ts';
+import { adminTitle } from '../admin/sections.ts';
 import { useMe } from '../app/api.ts';
 import { showLayer } from '../palette/openState.ts';
 import s from './ProfileMenu.module.css';
@@ -52,7 +52,7 @@ export function ProfileMenu({
           </MenuItem>
           {isAdmin && (
             <MenuItem id="admin" className={s.item}>
-              {ad.title}
+              {adminTitle}
             </MenuItem>
           )}
           <MenuItem id="news" className={s.item}>

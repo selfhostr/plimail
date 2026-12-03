@@ -109,7 +109,14 @@ export const screens: Screen[] = [
     exclude: ['section[aria-label="Liste des contacts"]'],
   },
   { name: 'Colonne de gauche (Tâches)', url: '/tasks', scope: SIDEBAR_TOP },
-  { name: 'Tâches', url: '/tasks', scope: 'main', sample: 3 },
+  {
+    name: 'Tâches',
+    url: '/tasks',
+    scope: 'main',
+    sample: 3,
+    // The drag handle is for the keyboard: the mouse drags the row itself.
+    keyboard: ['[aria-label^="Déplacer : "]'],
+  },
   { name: 'Colonne de gauche (Réglages)', url: '/settings/general', scope: SIDEBAR_TOP },
   ...settingsSections.map((id) => ({ name: `Réglages › ${id}`, url: `/settings/${id}`, scope: 'main' })),
   { name: 'Colonne de gauche (Administration)', url: '/admin/users', scope: SIDEBAR_TOP },

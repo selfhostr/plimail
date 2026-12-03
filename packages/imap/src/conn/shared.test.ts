@@ -646,7 +646,9 @@ describe('SharedConnections', () => {
     await expect(s.conn.start('b')).resolves.toBe(false);
     expect(s.conn.mailboxOf('b')).toBe(s.conn.mailboxOf('a'));
     expect(s.conn.health('b')).toMatchObject({ connected: false, state: 'reconnecting' });
-    expect(() => s.conn.withClient('b', async () => 1)).toThrow(/not connected/);
+    // a rejected promise, never a synchronous throw
+    await expect(s.conn.withClient('b', async () => 1)).rejects.toThrow(/not connected/);
+    await expect(s.conn.withFreshLogin('b', async () => 1)).rejects.toThrow(/not connected/);
     expect(s.conn.probeState('b').connection).toBeNull();
     await s.conn.syncNow('a');
     expect(s.ticks.map((t) => t.accountId)).not.toContain('b');
@@ -742,5 +744,58 @@ describe('SharedConnections', () => {
     await expect(m.checkLogin('x', creds({ pass: 'wrong' }))).rejects.toThrow();
     expect(f.server.failed).toBe(2);
     await m.shutdown();
+  });
+  // ---- round 3: a waiting account shows why, and never gets a session it did not open
+
+  it('an account whose proof stays inconclusive shows an error after the 4th retry, cleared when it passes', async () => {
+    const s = setup({ accounts: { a: creds(), b: creds() } });
+    await s.conn.start('a');
+    await vi.advanceTimersByTimeAsync(1_000);
+    // the server refuses every new login (its per-user limit); a's session goes on
+    s.server.refuse = 1_000;
+    await s.conn.start('b');
+    await vi.advanceTimersByTimeAsync(8 * 60_000);
+    expect(s.of('b')).toEqual([]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    const errors = s.of('b').filter((e) => e.type === 'account_error');
+    expect(errors).toMatchObject([{ code: 'connection' }]);
+    expect(errors[0]?.type === 'account_error' && errors[0].error).toMatch(
+      /could not check the credentials with the server: .*Too many simultaneous connections/,
+    );
+    expect(s.conn.health('b')).toMatchObject({
+      connected: false,
+      state: 'failed',
+      lastErrorCode: 'connection',
+    });
+    expect(s.conn.health('a')).toMatchObject({ connected: true, lastError: null });
+    // once only, not at every retry
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(s.of('b').filter((e) => e.type === 'account_error')).toHaveLength(1);
+    // the server takes logins again: the proof passes, b says so and joins the one session
+    s.server.refuse = 0;
+    await vi.advanceTimersByTimeAsync(15 * 60_000);
+    expect(s.of('b').filter((e) => e.type === 'account_connected').length).toBeGreaterThanOrEqual(1);
+    expect(s.conn.health('b')).toMatchObject({ connected: true, lastError: null });
+    expect(s.persistent()).toHaveLength(1);
+    await s.conn.shutdown();
+  });
+
+  it('a waiting account never rides a session nobody proved: a still-open one is closed first', async () => {
+    const s = setup({ accounts: { a: creds(), b: creds() } });
+    await s.conn.start('a');
+    const [old] = s.persistent();
+    s.server.refuse = 1;
+    await s.conn.start('b');
+    // a's proof lapses as well (the state the retry must never trust): nobody proven, session still open
+    const internals = s.conn as unknown as { members: Map<string, { pending: boolean }> };
+    const a = internals.members.get('a');
+    if (a) a.pending = true;
+    s.ticks.length = 0;
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(old?.closed).toBe(true);
+    const ticksB = s.ticks.filter((t) => t.accountId === 'b');
+    expect(ticksB.length).toBeGreaterThan(0);
+    expect(ticksB.every((t) => t.client !== (old as unknown as ImapFlow))).toBe(true);
+    await s.conn.shutdown();
   });
 });

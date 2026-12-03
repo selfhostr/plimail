@@ -130,6 +130,8 @@ type Member = {
   pending: boolean;
   proofAttempts: number;
   proofTimer: ReturnType<typeof setTimeout> | null;
+  /** Shown once its proof stayed inconclusive PROOF_ERROR_AFTER attempts; cleared when it passes. */
+  proofError: string | null;
 };
 
 const DEFAULT_MEMBER_FAIL_AFTER = 3;
@@ -138,6 +140,8 @@ const DEFAULT_REVERIFY_MS = 15 * 60_000;
 const PROOF_FRESH_MS = 60_000;
 /** Retries of an inconclusive proof: 30 s, 1, 2, 5, then every 15 min. */
 const PROOF_RETRY_MS = [30_000, 60_000, 120_000, 300_000, 900_000] as const;
+/** Inconclusive proofs in a row (the first and three retries, about 8.5 min) before the account shows why. */
+const PROOF_ERROR_AFTER = 4;
 /** A join that found the mailbox's tick ending without it tries again this often, then waits for the next tick. */
 const JOIN_RETRY_MS = 100;
 const JOIN_ATTEMPTS = 3;
@@ -239,11 +243,16 @@ export class SharedConnections {
     await this.inner.shutdown();
   }
 
+  // a waiting account gets a rejected promise, never a synchronous throw
   readonly withClient: MailboxConnections['withClient'] = (accountId, fn, opts) =>
-    this.inner.withClient(this.mailbox(accountId), fn, opts);
+    this.members.get(accountId)?.pending
+      ? Promise.reject(notConnected())
+      : this.inner.withClient(this.mailbox(accountId), fn, opts);
 
   readonly withFreshLogin: MailboxConnections['withFreshLogin'] = (accountId, fn, opts) =>
-    this.inner.withFreshLogin(this.mailbox(accountId), fn, opts);
+    this.members.get(accountId)?.pending
+      ? Promise.reject(notConnected())
+      : this.inner.withFreshLogin(this.mailbox(accountId), fn, opts);
 
   /**
    * The mailbox's health, with what is the account's own on a shared mailbox: its last good sync, and its
@@ -256,7 +265,12 @@ export class SharedConnections {
       return {
         ...h,
         state: 'reconnecting',
-        problem: "waiting to check the account's credentials with the server",
+        problem: m.proofError
+          ? `error: ${m.proofError}`
+          : "waiting to check the account's credentials with the server",
+        ...(m.proofError
+          ? { state: 'failed' as const, lastError: m.proofError, lastErrorCode: 'connection' as const }
+          : {}),
         mode: 'persistent',
         connected: false,
         idling: false,
@@ -362,7 +376,7 @@ export class SharedConnections {
   private mailbox(accountId: string): string {
     const m = this.members.get(accountId);
     // not proved yet: nothing of the mailbox's session is handed to it
-    if (m?.pending) throw new Error('IMAP account is not connected');
+    if (m?.pending) throw notConnected();
     return m?.group.id ?? accountId;
   }
 
@@ -412,7 +426,7 @@ export class SharedConnections {
     else {
       const held = this.groups.get(ident.id);
       if (ident.shareable && held && this.proven(held) > 0 && !this.freshProof(accountId, ident.key)) {
-        const outcome = await this.prove(accountId, creds);
+        const { outcome } = await this.prove(accountId, creds);
         // a start that ran meanwhile attached it already
         const raced = this.members.get(accountId);
         if (raced) return raced.group;
@@ -452,6 +466,7 @@ export class SharedConnections {
       pending,
       proofAttempts: 0,
       proofTimer: null,
+      proofError: null,
     };
     this.members.set(accountId, m);
     if (pending) this.scheduleProof(m);
@@ -472,10 +487,13 @@ export class SharedConnections {
    * One login with the account's own credentials, closed at once (never while the account's own backoff
    * runs). `refused`: the IMAP server refused the secret; `inconclusive`: anything else.
    */
-  private async prove(accountId: string, creds: ImapCredentials): Promise<'ok' | 'refused' | 'inconclusive'> {
+  private async prove(
+    accountId: string,
+    creds: ImapCredentials,
+  ): Promise<{ outcome: 'ok' | 'refused' | 'inconclusive'; text?: string }> {
     try {
       await this.inner.checkLogin(accountId, creds, { recordAuth: true });
-      return 'ok';
+      return { outcome: 'ok' };
     } catch (err) {
       const text = extractImapError(err);
       const refused = fromImapServer(err) && failureClass(text) === 'auth';
@@ -485,7 +503,7 @@ export class SharedConnections {
           ? 'the server refused the account secret: it gets IMAP connections of its own'
           : 'account login check inconclusive: it waits before riding its mailbox session',
       );
-      return refused ? 'refused' : 'inconclusive';
+      return { outcome: refused ? 'refused' : 'inconclusive', text };
     }
   }
 
@@ -519,10 +537,21 @@ export class SharedConnections {
       return;
     }
     const g = m.group;
-    // nobody on the mailbox proved its secret any more: this account's own connect is the proof
-    const outcome = this.proven(g) === 0 ? 'ok' : await this.prove(accountId, creds);
+    let outcome: 'ok' | 'refused' | 'inconclusive' = 'ok';
+    let reason: string | undefined;
+    if (this.proven(g) === 0) {
+      // nobody on the mailbox proved its secret any more: this account's own connect is the proof, on a
+      // session of its own, never on the one a former account opened
+      if (this.inner.health(g.id).connected || this.inner.probeState(g.id).connection)
+        await this.inner.stop(g.id);
+    } else ({ outcome, text: reason } = await this.prove(accountId, creds));
     if (!still()) return;
     if (outcome === 'inconclusive') {
+      if (m.proofAttempts >= PROOF_ERROR_AFTER && m.proofError === null) {
+        // an account that never syncs must say why (sync_error, WS), like any account that cannot connect
+        m.proofError = `could not check the credentials with the server: ${reason ?? 'unknown error'}`;
+        this.emit({ type: 'account_error', accountId, error: m.proofError, code: 'connection' });
+      }
       this.scheduleProof(m);
       return;
     }
@@ -535,6 +564,10 @@ export class SharedConnections {
     if (this.proven(g) > 0) this.proved.set(accountId, { key: m.identity, at: Date.now() });
     m.pending = false;
     m.proofAttempts = 0;
+    if (m.proofError !== null) {
+      m.proofError = null;
+      this.emit({ type: 'account_connected', accountId });
+    }
     this.log?.info({ accountId, mailbox: g.id }, 'account shares the IMAP connections of its mailbox');
     const ok = await this.inner.start(g.id);
     if (this.members.get(accountId) !== m || !m.needsInitial) return;
@@ -854,6 +887,10 @@ function mergeCreds(a: ImapCredentials, b: ImapCredentials): ImapCredentials {
   )
     out.syncIntervalMs = b.syncIntervalMs;
   return out;
+}
+
+function notConnected(): Error {
+  return new Error('IMAP account is not connected');
 }
 
 /** What an IMAP server said (imapflow's errors), as opposed to the database, SMTP or anything else. */

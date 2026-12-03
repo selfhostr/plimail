@@ -349,9 +349,7 @@ export class ConnectionManager {
           const text = extractImapError(err);
           if (opts.recordAuth && failureClass(text) === 'auth') {
             this.cooldowns.auth(accountId);
-            const change = this.errors.record(accountId, text, { email: creds.email ?? null });
-            if (change?.kind === 'error')
-              this.emit({ type: 'account_error', accountId, error: change.text, code: change.code });
+            this.recordError({ id: accountId, creds }, text, err);
           }
           throw err;
         }
@@ -1017,7 +1015,7 @@ export class ConnectionManager {
     this.recordError(a, text, err);
   }
 
-  private recordError(a: Account, text: string, err?: unknown): void {
+  private recordError(a: Pick<Account, 'id' | 'creds'>, text: string, err?: unknown): void {
     const change = this.errors.record(a.id, text, {
       oauthProvider: a.creds.oauthProvider ?? null,
       oauthTenant: a.creds.oauthTenant ?? null,

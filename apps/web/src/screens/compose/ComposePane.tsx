@@ -805,12 +805,6 @@ export function ComposeForm(props: {
         </div>
 
         {assistant.panel}
-        {editor ? (
-          <Toolbar editor={editor} onAttach={() => fileInput.current?.click()} />
-        ) : (
-          <div className={s.toolbar} />
-        )}
-
         {/* A click below the text puts the caret at its end, as in a page. */}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: the editor inside is the keyboard target. */}
         <div
@@ -852,6 +846,12 @@ export function ComposeForm(props: {
             }}
           />
         </div>
+
+        {editor ? (
+          <Toolbar editor={editor} onAttach={() => fileInput.current?.click()} />
+        ) : (
+          <div className={s.toolbar} />
+        )}
 
         <footer className={s.footer}>
           <span className={error ? s.statusError : s.status} role={error ? 'alert' : 'status'}>

@@ -4,6 +4,7 @@ import type {
   AccountPatch,
   AccountRow,
   AccountStore,
+  AddressVerificationRow,
   AliasInput,
   AliasRow,
   ConnectionSettings,
@@ -304,5 +305,36 @@ export class PgAccountStore implements AccountStore {
       allowInsecureTls: on('allow_insecure_tls'),
       allowNonstandardPorts: on('allow_nonstandard_ports'),
     };
+  }
+
+  async addressVerifications(accountIds: string[]): Promise<AddressVerificationRow[]> {
+    if (!accountIds.length) return [];
+    const { rows } = await sql<AddressVerificationRow>`
+      SELECT account_id, user_id, address, verified_at, code_hash, code_expires_at, attempts, sent_at, sends,
+             sends_since
+      FROM email_account_verifications
+      WHERE account_id = ANY(${accountIds}::uuid[])`.execute(this.db);
+    return rows.map((r) => ({ ...r, attempts: Number(r.attempts), sends: Number(r.sends) }));
+  }
+
+  async putAddressVerification(r: AddressVerificationRow): Promise<void> {
+    await sql`
+      INSERT INTO email_account_verifications
+        (account_id, user_id, address, verified_at, code_hash, code_expires_at, attempts, sent_at, sends, sends_since)
+      VALUES (${r.account_id}, ${r.user_id}, ${r.address}, ${r.verified_at}, ${r.code_hash}, ${r.code_expires_at},
+              ${r.attempts}, ${r.sent_at}, ${r.sends}, ${r.sends_since})
+      ON CONFLICT (account_id) DO UPDATE SET
+        user_id = EXCLUDED.user_id, address = EXCLUDED.address, verified_at = EXCLUDED.verified_at,
+        code_hash = EXCLUDED.code_hash, code_expires_at = EXCLUDED.code_expires_at,
+        attempts = EXCLUDED.attempts, sent_at = EXCLUDED.sent_at, sends = EXCLUDED.sends,
+        sends_since = EXCLUDED.sends_since`.execute(this.db);
+  }
+
+  async countVerificationAttempt(accountId: string): Promise<number> {
+    const { rows } = await sql<{ attempts: number }>`
+      UPDATE email_account_verifications SET attempts = attempts + 1
+      WHERE account_id = ${accountId}
+      RETURNING attempts`.execute(this.db);
+    return Number(rows[0]?.attempts ?? 0);
   }
 }

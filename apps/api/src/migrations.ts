@@ -414,6 +414,29 @@ const APP_MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS mail_autoreply_log_recent_idx ON mail_autoreply_log (account_id, last_replied_at)',
     ],
   },
+  {
+    // specs/api/accounts.md#address-verification: proof that the user receives mail at an account's address,
+    // by a code the system email sends there. A new table, nothing existing touched: the old backend ignores it
+    // after a rollback. `address` is the address the proof is for (lower case): the account counts as verified
+    // only while its own address is that one. It goes with the account (ON DELETE CASCADE).
+    name: '0020_account_address_verifications',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS email_account_verifications (
+        account_id       UUID PRIMARY KEY REFERENCES email_accounts(id) ON DELETE CASCADE,
+        user_id          UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        address          TEXT NOT NULL,
+        verified_at      TIMESTAMPTZ,
+        code_hash        TEXT,
+        code_expires_at  TIMESTAMPTZ,
+        attempts         INTEGER NOT NULL DEFAULT 0,
+        sent_at          TIMESTAMPTZ,
+        sends            INTEGER NOT NULL DEFAULT 0,
+        sends_since      TIMESTAMPTZ,
+        CONSTRAINT email_account_verifications_address_lower CHECK (address = lower(address))
+      )`,
+      'CREATE INDEX IF NOT EXISTS email_account_verifications_address_idx ON email_account_verifications (address) WHERE verified_at IS NOT NULL',
+    ],
+  },
 ];
 
 /**

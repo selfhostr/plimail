@@ -120,6 +120,24 @@ export type ConnectionSettings = {
   allowNonstandardPorts: boolean;
 };
 
+/** The proof that the user receives mail at an account's address (specs/api/accounts.md#address-verification). */
+export type AddressVerificationRow = {
+  account_id: string;
+  user_id: string;
+  /** The address the code was sent to, or proven, lower case. */
+  address: string;
+  verified_at: Date | null;
+  /** HMAC of the pending code; null once used or when none was sent. */
+  code_hash: string | null;
+  code_expires_at: Date | null;
+  /** Wrong codes entered against the pending code. */
+  attempts: number;
+  sent_at: Date | null;
+  /** Codes sent since `sends_since` (the hourly budget). */
+  sends: number;
+  sends_since: Date | null;
+};
+
 export interface AccountStore {
   /** The user's accounts, by `sort_order` then `created_at`. */
   list(userId: string): Promise<AccountRow[]>;
@@ -159,4 +177,11 @@ export interface AccountStore {
 
   /** `system_settings` values (`allow_private_hosts`, ...). */
   connectionSettings(): Promise<ConnectionSettings>;
+
+  /** The address proofs of these accounts. */
+  addressVerifications(accountIds: string[]): Promise<AddressVerificationRow[]>;
+  /** Writes the proof row of an account, replacing the one it had. */
+  putAddressVerification(row: AddressVerificationRow): Promise<void>;
+  /** Counts one wrong code against the pending one; the attempts after it. */
+  countVerificationAttempt(accountId: string): Promise<number>;
 }

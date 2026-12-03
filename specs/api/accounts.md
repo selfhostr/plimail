@@ -50,6 +50,7 @@ What `GET`, `POST` and `PUT` return (the old `SAFE_FIELDS`). Credentials and OAu
 | `created_at`                              | ISO timestamp                 |                                                                                                                                                                                                          |
 | `categorization_enabled`                  | boolean                       | V1.1 feature flag, see `v1-1-empty.md`                                                                                                                                                                   |
 | `auto_cc_addresses`, `auto_bcc_addresses` | string[]                      | automatic recipients, see below                                                                                                                                                                          |
+| `verified`                                | boolean                       | true once the user proved they receive mail at `email_address`, see Address verification. New, absent from the old backend |
 
 `GET /api/accounts` adds `aliases` (array of alias objects, oldest first) to each account. `POST` and `PUT`
 return the account without `aliases`.
@@ -643,3 +644,55 @@ choice, no column and no route.
 - **Rollback.** The old backend ignores `folder_sync_exclusions` and syncs every folder again.
 
 Source: none in the old backend (new route, #49). Storage: core migration `0009_folder_sync_exclusions`.
+
+## Address verification
+
+New in the new backend; the old backend had none. `email_address` is free text at `accounts.create`, and a
+successful IMAP login proves nothing about it (the user chooses the server). Any feature that grants access by
+address (calendar sharing first) must not trust `email_address` alone: it asks
+`isVerifiedAddressOf(db, userId, address)` (`apps/api/src/accounts/addressVerification.ts`), or reads the
+verified addresses with `verifiedAddressesOf` / `verifiedAddressHolders` from the same file.
+
+- **Proof.** A code of 8 digits goes to `email_address` through the instance's **system email** (the admin's
+  `system_email_config`), never through the account's own SMTP server: that server is the user's choice and
+  would see the code. The user types the code back. The proof is for the address it was sent to: an account
+  whose address is not that one is not verified.
+- **Limits.** A code is valid 30 minutes and allows 5 wrong tries, then a new one must be sent. One send per
+  minute and 5 per hour per account. A new send replaces the pending code.
+- **Storage.** `email_account_verifications` (migration `0020_account_address_verifications`): one row per
+  account (`ON DELETE CASCADE`), the address (lower case), `verified_at`, an HMAC of the pending code (keyed
+  with `ENCRYPTION_KEY`), its expiry and the counters. The code itself is never stored.
+- Accounts created before this have `verified: false` until their user verifies them.
+
+## accounts.sendVerification
+
+`POST /api/accounts/:id/verification`. Session. No body. Sends a new code to the account's address.
+
+- `200 { "sent": true, "expires_at": ISO timestamp }`.
+- `400 { "error": "This account has no valid address", "code": "invalid_address" }`.
+- `401`. `404 { "error": "Account not found" }` (INV-24).
+- `409 { "error": "This address is already verified", "code": "already_verified" }`.
+- `429 { "error": ..., "code": "verification_rate_limited" }` with `Retry-After` (seconds).
+- `502 { "error": "The code could not be sent", "code": "verification_send_failed" }`: the system email
+  server refused it.
+- `503 { "error": "Address verification needs the system email, which is not set up", "code":
+  "system_email_unavailable" }`, also while `SMTP_DISABLED` is on.
+
+Source: none in the old backend (new route).
+
+## accounts.confirmVerification
+
+`POST /api/accounts/:id/verification/confirm`. Session. Body `{ "code": string }` (1 to 32 characters;
+spaces and dashes are ignored).
+
+- `200 { "verified": true }`, also when the address is already verified.
+- `400 { "error": "This code is not the right one", "code": "verification_code_invalid", "attempts_left":
+  number }`. `400 { "error": "Invalid body: ..." }` for a missing code.
+- `401`. `404 { "error": "Account not found" }` (INV-24).
+- `409 { "error": "No code is pending for this address; send a new one", "code": "verification_not_pending" }`:
+  none sent, expired, or sent to another address.
+- `429 { "error": "Too many wrong codes; send a new one", "code": "verification_attempts" }`: the pending code
+  is dropped.
+
+Source: none in the old backend (new route).
+

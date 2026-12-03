@@ -4,6 +4,7 @@
 import { createWsManager, type WsManager } from '@plimail/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
+import { closeForEvent } from '../pwa/closeRead.ts';
 import { createEventBatcher } from './eventBatch.ts';
 import { syncStoreFor } from './sync.ts';
 
@@ -19,7 +20,10 @@ export function useLiveUpdates(enabled: boolean) {
     const batcher = createEventBatcher(queryClient, (event) => sync.dispatch(event));
     const manager: WsManager = createWsManager({
       url: wsUrl(window.location),
-      onEvent: (event) => batcher.push(event),
+      onEvent: (event) => {
+        closeForEvent(event);
+        batcher.push(event);
+      },
       invalidateAll: () => {
         batcher.flush();
         void queryClient.invalidateQueries();

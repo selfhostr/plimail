@@ -18,6 +18,7 @@ import { NotFound } from '../pages/NotFound.tsx';
 import { parseAgendaSearch } from '../screens/calendar/week.ts';
 import { useOpenByMessageId } from '../screens/mail/byMessageId.ts';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
+import { ScheduledScreen } from '../screens/mail/ScheduledScreen.tsx';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { isSectionId } from '../settings/sections.tsx';
 import { Shell } from '../shell/Shell.tsx';
@@ -99,6 +100,23 @@ const mail = createRoute({
     useOpenByMessageId(messageId);
     return <MailScreen key="unified" scope={{ folder: 'INBOX' }} openId={m} q={q} acc={acc} />;
   },
+});
+
+/** "Plus tard": snoozed mail of every account. */
+const mailSnoozed = createRoute({
+  getParentRoute: () => root,
+  path: '/mail/snoozed',
+  validateSearch: mailSearch,
+  component: function SnoozedMail() {
+    const { m } = mailSnoozed.useSearch();
+    return <MailScreen key="snoozed" scope={{ folder: 'Snoozed', snoozed: true }} openId={m} />;
+  },
+});
+
+const mailScheduled = createRoute({
+  getParentRoute: () => root,
+  path: '/mail/scheduled',
+  component: ScheduledScreen,
 });
 
 const mailFolder = createRoute({
@@ -216,6 +234,8 @@ const adminSection = createRoute({
 export const routeTree = root.addChildren([
   index,
   mail,
+  mailSnoozed,
+  mailScheduled,
   mailFolder,
   calendar,
   contacts,

@@ -373,6 +373,7 @@ export const t = {
     reading: 'Lecture',
     search: 'Rechercher',
     yesterday: 'Hier',
+    older: 'Plus anciens',
     noDate: 'Sans date',
     me: 'Moi',
     noSender: '(sans expéditeur)',

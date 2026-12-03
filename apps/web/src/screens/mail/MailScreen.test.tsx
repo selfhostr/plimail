@@ -73,7 +73,7 @@ describe('message list', () => {
       'Mathieu (3), Re: shadow run G3, 09:52, non lu, selfhostr', // the unified list says the account
     );
     expect(within(list()).getByText("Aujourd'hui")).toBeTruthy();
-    expect(within(list()).getByText('Hier')).toBeTruthy();
+    expect(within(list()).getByText('Plus anciens')).toBeTruthy();
     expect(within(list()).getByText('Distribution effectuée : colis de Digitec')).toBeTruthy();
     expect(within(list()).queryByText(/Votre envoi a été distribué/)).toBeNull();
     expect(rowOf(await link(bankRow)).hasAttribute('data-unread')).toBe(true);

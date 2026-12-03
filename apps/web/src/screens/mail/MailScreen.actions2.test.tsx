@@ -85,6 +85,23 @@ describe('context menu', () => {
   });
 });
 
+describe('read state in the context menu', () => {
+  it('offers the opposite of the current state, and applies it', async () => {
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    const readMenu = await contextMenuOn(/^Recraft,/);
+    expect(within(readMenu).getByRole('menuitem', { name: 'Marquer comme non lu' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    const menu = await contextMenuOn(bankRow);
+    await user.click(within(menu).getByRole('menuitem', { name: 'Marquer comme lu' }));
+    await waitFor(async () =>
+      expect(
+        ((await link(/^Banque Raiffeisen/)).closest('[data-row]') as HTMLElement).hasAttribute('data-unread'),
+      ).toBe(false),
+    );
+  });
+});
+
 describe('pin', () => {
   it('pins at once, sends it, and shows the mark', async () => {
     await renderApp('/mail');

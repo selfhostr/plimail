@@ -187,7 +187,7 @@ describe('bottom bar', () => {
   it('shows the profile menu and the four apps with the current one marked', async () => {
     await renderApp('/mail');
     const profile = await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ });
-    expect(profile.textContent).toBe('NNoéProfil et réglages');
+    expect(profile.textContent).toBe('N');
     const apps = within(screen.getByRole('navigation', { name: 'Applications' })).getAllByRole('link');
     expect(apps.map((a) => [a.getAttribute('aria-label'), a.getAttribute('aria-current')])).toEqual([
       ['Courrier', 'page'],

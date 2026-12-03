@@ -14,7 +14,7 @@
   background: none;
   text-align: left;
   cursor: pointer;
-  flex: 1;
+  flex: none;
   align-items: center;
   gap: var(--space-5);
   min-width: 0;
@@ -54,15 +54,10 @@
   font-weight: var(--fw-semibold);
 }
 
-.name {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 .apps {
   display: flex;
   gap: var(--space-2);
+  margin-left: auto;
 }
 
 /* The compact column (Shell.module.css): the profile and the apps stack as icons. */
@@ -76,10 +71,6 @@
 :global([data-compact]) .profile {
   flex: none;
   justify-content: center;
-}
-
-:global([data-compact]) .name {
-  display: none;
 }
 
 :global([data-compact]) .apps {

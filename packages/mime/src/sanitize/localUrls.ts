@@ -59,9 +59,12 @@ export function keptSrcset(value: string, pass: LocalUrlPass): string | null {
 
 // --- CSS ---------------------------------------------------------------------------------------
 
-const URL_TOKEN = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"'()]*))\s*\)/gi;
+// A url( or a string ends at its closing character or at the end of the text: the browser closes
+// what is still open there, so `url(x` as the last thing of a style loads x. `(?=(\s*))\1` takes
+// the blanks once, without backtracking into them.
+const URL_TOKEN = /url\((?=(\s*))\1(?:"([^"]*)(?:"|$)|'([^']*)(?:'|$)|([^\s"'()]*))(?=(\s*))\5(?:\)|$)/gi;
 const IMPORT_RULE =
-  /@import\s*(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"'()]*))\s*\)|"([^"]*)"|'([^']*)')[^;]*;?/gi;
+  /@import(?=(\s*))\1(?:url\((?=(\s*))\2(?:"([^"]*)(?:"|$)|'([^']*)(?:'|$)|([^\s"'()]*))(?=(\s*))\6(?:\)|$)|"([^"]*)(?:"|$)|'([^']*)(?:'|$))[^;]*;?/gi;
 // Functions whose quoted strings are image URLs.
 const IMAGE_FUNCTION = /(?:-webkit-)?image-set\(|\bimage\(|\bsrc\(|cross-fade\(/gi;
 
@@ -98,10 +101,10 @@ function editImageFunctionStrings(css: string, edit: (value: string, quote: stri
 // strings blanked, protocol-relative ones rewritten at store time.
 function rewriteLocalCss(css: string, pass: LocalUrlPass): string {
   const withImports = css.replace(IMPORT_RULE, (rule, ...g: Array<string | undefined>) => {
-    const target = g.slice(0, 5).find((v) => v !== undefined) ?? '';
+    const target = [g[2], g[3], g[4], g[6], g[7]].find((v) => v !== undefined) ?? '';
     return keptUrl(target, pass) === null ? '' : rule;
   });
-  const withUrls = withImports.replace(URL_TOKEN, (token, dq?: string, sq?: string, bare?: string) => {
+  const withUrls = withImports.replace(URL_TOKEN, (token, _sp, dq?: string, sq?: string, bare?: string) => {
     const value = dq ?? sq ?? bare ?? '';
     const kept = keptUrl(value, pass);
     if (kept === null) return 'url()';

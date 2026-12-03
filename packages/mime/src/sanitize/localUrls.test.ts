@@ -117,6 +117,38 @@ describe('keptUrl and dropLocalCssUrls', () => {
     }
   });
 
+  it('drops a url( or @import left open at the end of the text', () => {
+    for (const css of [
+      `.x{background:url(${PROXY}`,
+      `.x{background:url( ${PROXY}  `,
+      `.x{background:url("${PROXY}`,
+      `.x{background:url('${PROXY}`,
+      '.x{background:url(attachments/2',
+      `@import url(${PROXY}`,
+      `@import "${PROXY}`,
+      `.x{background:url(\\69mage?u=x`,
+    ]) {
+      for (const pass of ['store', 'serve'] as const) {
+        const out = dropLocalCssUrls(css, pass);
+        expect(out, css).not.toMatch(/image\?u=|attachments|69mage/);
+      }
+    }
+    const out = clean(`<style>.x{background:url(${PROXY}</style><p class="x">x</p>`);
+    expect(out).not.toContain('image?u=');
+    expect(clean(`<p style="background:url(${PROXY}">x</p>`)).not.toContain('image?u=');
+    expect(dropLocalImageRefs(`<style>.x{background:url(${PROXY}</style>`)).not.toContain('image?u=');
+  });
+
+  it('keeps a remote url( left open, and reads many blanks in linear time', () => {
+    expect(dropLocalCssUrls('.x{background:url(https://a.example/x.png', 'serve')).toBe(
+      '.x{background:url(https://a.example/x.png',
+    );
+    const css = `.x{background:url(${' '.repeat(100_000)}x;@import${' '.repeat(100_000)}x`;
+    const t = performance.now();
+    dropLocalCssUrls(css, 'store');
+    expect(performance.now() - t).toBeLessThan(100);
+  });
+
   it('leaves CSS without URLs untouched', () => {
     const css = 'p{color:#111;font-family:"Segoe UI",sans-serif;content:"\\201C"}';
     expect(dropLocalCssUrls(css, 'store')).toBe(css);

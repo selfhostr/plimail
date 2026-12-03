@@ -7,8 +7,13 @@ import { describe, expect, it } from 'vitest';
 
 const root = join(import.meta.dirname, '..');
 
-/** `file (relative to src)` to the literals it may keep, each with the reason. Empty: nothing needs one today. */
-const ALLOWED: Record<string, string[]> = {};
+/** `file (relative to src)` to the literals it may keep, each with the reason. */
+const ALLOWED: Record<string, string[]> = {
+  // The page behind a previewed PDF: the viewer draws white sheets, in either theme.
+  'screens/mail/Preview.module.css': ['#ffffff'],
+  // The print sheet: ink on paper whatever the theme on screen.
+  'screens/mail/actions/Extra.module.css': ['#fff', '#000', '#999', '#555'],
+};
 
 function stylesheets(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>

@@ -1535,6 +1535,372 @@ V1: `404 "Identity not found"` (there is none to unlink).
 
 Source: `backend/src/routes/oidc.js:291-310`
 
+## QR sign-in
+
+New (request of the web and iOS clients on #49, 2026-12-03): sign a new device in without typing a username,
+a password and a second factor, by scanning a QR code with a device that is already signed in. Two flows:
+
+- **A. Pair a phone from a signed-in browser.** The browser shows a QR holding the server URL and a one-time
+  pairing code. The native app scans it, the browser confirms, and the app receives a
+  [device token](#device-tokens) (the long-lived, revocable bearer credential of `auth.deviceLogin`).
+- **B. Sign a browser in from a signed-in phone** (as Discord does). The sign-in page shows a QR holding
+  only a request id. The browser keeps a secret that is not in the QR and waits. The app scans the QR,
+  shows who is asking (browser, system, address, approximate place, time) and the user approves or denies.
+  The browser that holds the secret then gets a normal session cookie.
+
+Both flows are a known phishing vector, so every rule below is part of the contract, not an option.
+
+### Threat model
+
+| Threat                                                                                                                                                       | Answer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Someone photographs or screenshots the QR (shoulder surfing, screen sharing, a screenshot sent around)                                                       | The QR alone completes nothing. A: the code is single use, lives 60 s, and the browser that showed it must confirm the device by name, platform and address before any token exists; a code scanned twice is cancelled for both scanners. B: completing needs the `codeVerifier` the browser kept (PKCE-like, RFC 7636 S256): a third party holding the id cannot obtain the session even after the user approves.                                                                                                                                                           |
+| Guessing a code or an id                                                                                                                                     | 256 random bits each (43 base64url characters); unknown values count against the address's sign-in budget.                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Brute-forcing a verifier                                                                                                                                     | The verifier also has 256 bits; each request accepts 5 wrong verifiers and is then cancelled; each wrong one also counts against the sign-in budget.                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Replay                                                                                                                                                       | Codes and ids are single use: a completed or cancelled request is deleted; the token or session is issued once, by an atomic state change, and a second completion finds nothing.                                                                                                                                                                                                                                                                                                                                                                                            |
+| Real-time relay (the "Discord QR" attack: an attacker opens the real sign-in page and shows its QR on a phishing site to the victim, who scans and approves) | This cannot be stopped by binding alone, since the attacker's browser holds the verifier. The defences are on the approval screen: it shows the requesting address, approximate place, browser and system, says whether the request comes from the same network as the phone, and states that Plimail never asks to scan a code that someone sent you. Approval is never automatic and needs an explicit tap (and the lock PIN when the user has one). Every approval is logged and notified, and the session it creates is listed in `auth.sessions` and revocable at once. |
+| A request approved by the wrong account                                                                                                                      | B: the first signed-in user who scans a request owns it; any other user (or another session of the same user) gets `404` on it. The browser receives a session of the approving user only.                                                                                                                                                                                                                                                                                                                                                                                   |
+| A stolen, unlocked phone approving sign-ins                                                                                                                  | The app gates its approval screen behind its own lock. Server side, when the user has a lock PIN, approval needs it (shared failure budget with [auth.unlock](#authunlock)); a locked browser session cannot approve (423).                                                                                                                                                                                                                                                                                                                                                  |
+| A second factor stepped around                                                                                                                               | See [Second factor and policy](#second-factor-and-policy).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| A QR of another server (a lookalike instance)                                                                                                                | The QR carries the server origin. The app refuses a flow B QR whose origin is not the server it is signed in to, and shows the origin of a flow A QR before pairing.                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Memory exhaustion by creating requests                                                                                                                       | Per-address and per-user creation limits, and at most 10 000 open requests in all (`503` beyond).                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+
+### Storage and lifetimes
+
+Requests live in memory in the API process (as the rate limits, open question 2: one API process), behind a
+small interface (`apps/api/src/auth/qrStore.ts`) so a Postgres table can replace it. A restart cancels the
+open requests; the user scans again. Codes, ids and verifiers are kept only as SHA-256. No migration.
+
+| Flow | Value           | Format                                                                              | Lifetime                                                                                                       |
+| ---- | --------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| A    | pairing `code`  | 43 base64url characters (32 random bytes)                                           | 60 s to be claimed; once claimed the pairing lives 120 s from the claim, for the confirmation and the exchange |
+| A    | pairing `id`    | 43 base64url characters, a different random value                                   | as the pairing; never in the QR                                                                                |
+| B    | request `id`    | 43 base64url characters (32 random bytes)                                           | 120 s from creation; after an approval, 30 s more for the browser to complete                                  |
+| A, B | `codeVerifier`  | 43 to 128 characters of `[A-Za-z0-9._~-]` (RFC 7636)                                | kept by the client that created the challenge (the phone for A, the browser for B)                             |
+| A, B | `codeChallenge` | base64url of SHA-256 of the verifier, 43 characters (S256 only, `plain` is refused) | sent once, at claim (A) or creation (B)                                                                        |
+
+The browser of flow B keeps its verifier in memory (or `sessionStorage` for a reload), never in a URL or in
+`localStorage`. A finished request (completed, denied, cancelled, expired) answers `404` to every route
+30 s after it ended, then it is forgotten.
+
+### QR payloads
+
+The QR content is a URL on the server's own origin (`APP_URL`), with the secret part in the fragment so that a
+phone camera that opens it in a browser never sends it to the server:
+
+- A: `<APP_URL>/qr#pair=<code>`
+- B: `<APP_URL>/qr#login=<id>`
+
+The API returns the exact string as `qrPayload`; clients render it as is. The web route `/qr` only tells the
+visitor to scan the code with the Plimail app. Without `APP_URL` the origin of the request is used.
+
+### Approval screen data
+
+Shown by the phone (B) and by the browser (A), as `QrRequester`:
+
+| Field         | Type                                                          | Meaning                                                                                                                            |
+| ------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `ip`          | string or `null`                                              | the client address of the requesting device ([client address](#rate-limits) rules)                                                 |
+| `location`    | `{ city: string or null, country: string or null }` or `null` | approximate place of `ip`. `null` while the server has no IP location database (V1, see open question 8) and for private addresses |
+| `browser`     | string or `null`                                              | e.g. `Firefox 140`, read from the `User-Agent` (no dependency, a short list of known names)                                        |
+| `os`          | string or `null`                                              | e.g. `Windows`, `macOS`, `Linux`, `Android`, `iOS`                                                                                 |
+| `userAgent`   | string or `null`                                              | the raw `User-Agent`, 512 characters at most                                                                                       |
+| `sameNetwork` | boolean                                                       | the requester's address equals the approver's (IPv6 on its /64). `false` deserves a warning on the screen                          |
+
+Required wording on the approval screen (both apps and the web): the address and place in large text, the
+time of the request, the account being signed in to, and the line "Only approve if you are signing in
+yourself, on a device in front of you. Plimail never asks you to scan a code someone sent you." The
+**Deny** button is the default; nothing is approved without a tap.
+
+### Second factor and policy
+
+- B: the browser gets a fully signed-in session (no second factor asked) because the approval comes from a
+  session that completed every factor its sign-in required, and the approval needs the lock PIN when the user
+  has one. When `mfa_enforcement = 'required'` and the approving account has no second factor at all (TOTP
+  off, no passkey, no recovery email: a session signed in before the policy changed),
+  [auth.qrLoginApprove](#authqrloginapprove) answers `403 { "code": "mfa_required" }`: the user must set a
+  second factor up first.
+- A: the same rule applies to [auth.qrPairCreate](#authqrpaircreate) (a device token outlives the session
+  that created it).
+- `internal_auth_disabled` does not turn QR sign-in off: it is not a password sign-in (SSO is V1.1).
+- Trusted devices (`mf_td`) are neither read nor set by these flows.
+
+### Screen lock, multi-session, device tokens
+
+- A locked session gets `423` on every route here (the [screen lock gate](#request-chain)); none of these
+  routes is on its allow list.
+- Device sessions cannot be locked on the server (the app locks itself), which is why approval asks for the
+  lock PIN when the user has one.
+- B ends in [completeSignIn](#session) like `auth.login`: the session id is regenerated. On a browser with
+  [browser sessions](#browser-sessions) (multi-session), this is a sign-in like any other: the active session
+  goes into the bundle and is not ended, and [auth.qrLoginPoll](#authqrloginpoll) is a sign-in step (exempt
+  from `X-Plimail-User`). With a bearer token, it is a cookie sign-in step (`400 bearer_not_allowed`).
+- The routes with `Auth: none` here need `X-Requested-With` like any mutating route (native apps send
+  `X-Requested-With: PlimailApp`).
+
+### Events and notification
+
+`auth_events` rows (fire and forget, as everywhere):
+
+| Event               | When                                                           | `user_id`, `username` | `actor_username` | `ip`         | `success` |
+| ------------------- | -------------------------------------------------------------- | --------------------- | ---------------- | ------------ | --------- |
+| `qr_pair_claimed`   | a phone claims a pairing code                                  | the user              | null             | phone        | true      |
+| `qr_pair_contested` | a code is claimed a second time (the pairing is cancelled)     | the user              | null             | second phone | false     |
+| `qr_pair_approved`  | the browser confirms                                           | the user              | null             | browser      | true      |
+| `qr_pair_denied`    | the browser denies or cancels                                  | the user              | null             | browser      | false     |
+| `device_login`      | the phone receives its token (same type as `auth.deviceLogin`) | the user              | null             | phone        | true      |
+| `qr_login_scanned`  | a signed-in device scans a flow B request                      | the user              | null             | approver     | true      |
+| `qr_login_approved` | the approver approves                                          | the user              | null             | approver     | true      |
+| `qr_login_denied`   | the approver denies                                            | the user              | null             | approver     | false     |
+| `qr_login_success`  | the browser completes and gets its session                     | the user              | null             | browser      | true      |
+| `qr_verifier_fail`  | a wrong `codeVerifier` (A or B)                                | the user, when known  | null             | caller       | false     |
+
+When a flow completes, the user gets a server notification (`notifications.list`, kind `new_sign_in`,
+announced on `/ws` as `notification`): title "New sign-in from a QR code", detail
+"<browser> on <os> from <ip> (<place>)" for B, "<device name> (<platform>) from <ip>" for A. The
+web client must accept the new kind before the backend sends it (its own `NotificationKind` enum).
+
+Flow A also announces each change of a pairing to the user's sockets as
+`{ "type": "qr_pairing", "id": <pairing id>, "status": <status> }` (see `specs/ws.md`), so the browser that
+shows the QR needs no polling (the long-poll of [auth.qrPairStatus](#authqrpairstatus) is the fallback).
+
+### Revocation
+
+- A device paired by A is a normal device: listed by [auth.listDevices](#authlistdevices), revoked by
+  [auth.revokeDevice](#authrevokedevice), ended by any epoch bump.
+- A browser signed in by B is a normal session: listed by [auth.sessions](#authsessions), ended by
+  [auth.revokeSession](#authrevokesession) or `auth.revokeOtherSessions`.
+- Pending requests: the user denies them; logging out the session that created a pairing (A) or that
+  scanned a request (B) cancels it; an epoch bump (password change, reset, admin) between approval and
+  completion makes the completion fail (`404`): the token or session is never issued under an old epoch.
+
+### Rate limits
+
+| Name                     | Key                         | Limit                                                                 | Used by                                                                                                                                |
+| ------------------------ | --------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| pairing creation         | user id                     | 10 per 15 min                                                         | `auth.qrPairCreate`                                                                                                                    |
+| sign-in budget           | client address              | as [Rate limits](#rate-limits)                                        | `auth.qrPairClaim` (unknown code), wrong verifiers of `auth.qrPairExchange` and `auth.qrLoginPoll`; a success hands its hit back       |
+| verifier failures        | request                     | 5, then the request is cancelled                                      | `auth.qrPairExchange`, `auth.qrLoginPoll`                                                                                              |
+| sign-in request creation | client address              | 30 per 15 min                                                         | `auth.qrLoginCreate` (a sign-in page left open makes 8 in 15 min)                                                                      |
+| scans                    | user id                     | 20 per 15 min                                                         | `auth.qrLoginScan`                                                                                                                     |
+| PIN failures             | user id (`unlock:<userId>`) | 5 per 15 min, shared with `auth.unlock`; the 5th cancels the request  | `auth.qrLoginApprove`                                                                                                                  |
+| open requests            | whole server                | 10 000                                                                | `auth.qrPairCreate`, `auth.qrLoginCreate`: `503 { "error": "Too many pending QR sign-ins, try again in a minute", "code": "qr_busy" }` |
+| waiting long-polls       | request                     | 1 (a new one answers the previous one with the current state at once) | `auth.qrPairStatus`, `auth.qrPairExchange`, `auth.qrLoginPoll`                                                                         |
+
+A limited request answers `429` with `Retry-After`, `{ "error": "Too many attempts. Please try again later." }`.
+
+### Long-poll
+
+`wait` is a whole number of seconds from 0 to 25 (default 0, anything else `400 "wait must be 0 to 25"`).
+The answer comes as soon as the state differs from the one the caller last saw (`after` for
+`auth.qrPairStatus`, `waiting` or `scanned` for the others), or when `wait` runs out, with the state at that
+time. Clients poll again at once on a waiting answer. The flow B browser cannot use `/ws` (it has no session
+yet), so long-poll is its only channel.
+
+## auth.qrPairCreate
+
+`POST /api/auth/qr/pairings`. Auth: session (browser cookie or device token). No body. Flow A, step 1.
+
+Creates a pairing for the session user and cancels any open pairing this session created before (one per
+session). Checks, in order: pairing creation limit `429`; [policy](#second-factor-and-policy)
+`403 { "error": "Set up two-factor authentication before pairing a device", "code": "mfa_required" }`;
+open requests `503 qr_busy`; device cap of `auth.deviceLogin` (50 active devices)
+`409 { "error": "Too many devices are signed in. Sign one out in Settings > Security.", "code": "too_many_devices" }`.
+
+`200 { "id": string, "code": string, "qrPayload": string, "expiresAt": ISO, "expiresIn": 60 }`. The web shows
+`qrPayload` as a QR and counts down `expiresIn`; it offers a new code when it runs out. `id` is for the
+status, approve and deny routes; `code` is only for the QR.
+
+Source: new.
+
+## auth.qrPairStatus
+
+`GET /api/auth/qr/pairings/:id?wait=<0-25>&after=<status>`. Auth: session. Flow A, the browser waiting.
+
+Only the session that created the pairing sees it (INV-24): another session, another user, an unknown or a
+forgotten id: `404 "Pairing not found"`. `after`, when given, is one of the statuses below, else `400`.
+
+`200 QrPairing`:
+
+```json
+{
+  "id": "…",
+  "status": "waiting" | "claimed" | "approved" | "completed" | "denied" | "expired",
+  "reason": null | "denied" | "contested" | "too_many_attempts" | "replaced" | "signed_out",
+  "createdAt": "ISO",
+  "expiresAt": "ISO",
+  "device": null | { "name": string, "platform": "android" | "ios" | "other", "claimedAt": "ISO", "requester": QrRequester }
+}
+```
+
+- `waiting`: shown, not scanned yet. `claimed`: a phone scanned it; `device` says which, the browser now
+  shows the confirmation (name, platform, address, place, `sameNetwork`, time) with Approve and Deny.
+- `approved`: confirmed, the phone has not fetched its token yet. `completed`: the phone holds its token;
+  the web shows "<device name> connected" and reloads `auth.listDevices`.
+- `denied` with `reason`: `denied` (by the user), `contested` (scanned by two phones, cancelled: the web
+  says the code may have been seen by someone else), `too_many_attempts` (wrong verifiers), `replaced` (a
+  newer pairing of this session), `signed_out`.
+- `expired`: not claimed in 60 s, or not finished within 120 s of the claim.
+
+Source: new.
+
+## auth.qrPairClaim
+
+`POST /api/auth/qr/pairings/claim`. Auth: none. Flow A, step 2 (the phone, not signed in).
+
+Body `{ "code": string, "codeChallenge": string, "codeChallengeMethod"?: "S256", "deviceName": string,
+"platform": "android" | "ios" | "other" }`. The app makes a fresh verifier for each scan.
+
+Order: sign-in budget `429`; `code` not 43 base64url characters, `codeChallenge` not 43 base64url
+characters, `codeChallengeMethod` other than `S256`: `400`; `deviceName` and `platform` as
+`auth.deviceLogin` (`400 "deviceName is required (1 to 100 characters)"`,
+`400 "platform must be one of android, ios, other"`); unknown, expired or finished code:
+`404 { "error": "Pairing code not found or expired", "code": "expired" }` (the budget hit is kept);
+a code already claimed: the pairing is cancelled (`reason: contested`, `qr_pair_contested` logged, the
+browser told) and this caller gets the same `404`. Otherwise the pairing becomes `claimed` with the device's
+name, platform, address and `User-Agent`, `qr_pair_claimed` is logged, the budget hit is handed back.
+
+`200 { "id": string, "status": "claimed", "expiresAt": ISO, "expiresIn": number }`. The app then shows
+"Confirm on your computer" and calls [auth.qrPairExchange](#authqrpairexchange). The answer says nothing
+about the account (the holder of a photographed code learns nothing).
+
+Source: new.
+
+## auth.qrPairApprove
+
+`POST /api/auth/qr/pairings/:id/approve`. Auth: session. No body. Flow A, step 3 (the browser).
+
+Only the session that created the pairing (INV-24, `404 "Pairing not found"` otherwise). Not `claimed`:
+`409 { "error": "Nothing to approve", "code": "not_claimed" }` (still `waiting`, or already decided);
+expired: `404`. Otherwise the pairing becomes `approved` with the session's epoch (the token will be issued
+under it), `qr_pair_approved` is logged, `qr_pairing` is sent. `200 { "ok": true }`.
+
+Source: new.
+
+## auth.qrPairDeny
+
+`POST /api/auth/qr/pairings/:id/deny`. Auth: session. No body. Flow A (the browser): deny a claimed pairing
+or cancel a waiting or approved one.
+
+Same lookup as approve. A pairing already `completed`: `409 { "error": "The device is already connected:
+revoke it in the device list", "code": "completed" }`. Otherwise `denied` (`reason: denied`),
+`qr_pair_denied` logged, `qr_pairing` sent. `200 { "ok": true }`.
+
+Source: new.
+
+## auth.qrPairExchange
+
+`POST /api/auth/qr/pairings/exchange`. Auth: none. Flow A, step 4 (the phone waits for its token).
+
+Body `{ "id": string, "codeVerifier": string, "wait"?: 0-25 }` (`id` from the claim answer).
+
+Order: malformed body `400`; unknown or forgotten id `404 { "error": "Pairing not found or expired",
+"code": "expired" }`; verifier whose S256 is not the claimed challenge: `qr_verifier_fail`, a hit on the
+sign-in budget, `403 { "error": "Wrong verifier", "code": "wrong_verifier" }`, and the fifth cancels the
+pairing (`too_many_attempts`); then by status:
+
+- `claimed`: waits up to `wait` seconds, then `200 { "status": "claimed", "expiresAt": ISO }`.
+- `approved`: the device is created as [auth.deviceLogin](#authdevicelogin) does (`device_tokens` row under
+  the epoch of the approval, mail connections started), atomically with the pairing becoming `completed`
+  (a second exchange finds nothing to issue), `device_login` logged, the `new_sign_in` notification added,
+  `qr_pairing` sent, and
+  `200 { "status": "completed", "token": string, "device": Device, "user": AuthUser }`, the token shown once.
+  The approval's epoch is no longer the user's (password changed meanwhile): `404 expired`. 50 devices
+  already: `409 too_many_devices`.
+- `denied`: `403 { "error": "The pairing was refused on the computer", "code": "denied" }`.
+- `expired`, `completed`: `404 expired`.
+
+Source: new.
+
+## auth.qrLoginCreate
+
+`POST /api/auth/qr/logins`. Auth: none (the sign-in page). Flow B, step 1.
+
+Body `{ "codeChallenge": string, "codeChallengeMethod"?: "S256" }`: the browser draws a verifier, keeps it,
+and sends its S256. Order: creation limit of the address `429`; malformed challenge or method `400`; open
+requests `503 qr_busy`. The request records the browser's address, `User-Agent` and time (the approval
+screen data).
+
+`200 { "id": string, "qrPayload": string, "expiresAt": ISO, "expiresIn": 120 }`. The page shows the QR,
+calls [auth.qrLoginPoll](#authqrloginpoll) in a loop, and creates a new request (new verifier) when it expires.
+
+Source: new.
+
+## auth.qrLoginPoll
+
+`POST /api/auth/qr/logins/:id/poll`. Auth: none. Flow B, the browser waiting and completing. A sign-in step.
+
+Body `{ "codeVerifier": string, "wait"?: 0-25 }` (the verifier goes in the body, never in a URL that proxies
+log). Order: malformed `400`; unknown or forgotten id `404 { "error": "Sign-in request not found or expired",
+"code": "expired" }`; wrong verifier as in [auth.qrPairExchange](#authqrpairexchange) (`403
+wrong_verifier`, the fifth cancels); then by status:
+
+- `waiting` (not scanned) or `scanned` (a phone shows the approval screen): waits up to `wait` seconds,
+  then `200 { "status": "waiting" | "scanned", "expiresAt": ISO }`. The page shows "Check your phone"
+  on `scanned`; it never learns which account scanned.
+- `approved`: the request is consumed atomically (single use) and the browser is signed in as the
+  approving user, as [completeSignIn](#session) does (new session id, `sessionEpoch` = the approval's epoch,
+  `signInIp` and `signInUserAgent` of this browser, mail connections started). `qr_login_success` is logged,
+  the `new_sign_in` notification added. `200 { "status": "approved", "user": AuthUser }` with `Set-Cookie`.
+  The user is gone or the epoch moved since the approval: `404 expired`, nothing signed in.
+- `denied`: `403 { "error": "The sign-in was refused on the phone", "code": "denied" }`, then forgotten.
+- `expired`: `404 expired`.
+
+Source: new.
+
+## auth.qrLoginScan
+
+`POST /api/auth/qr/logins/:id/scan`. Auth: session (device token or browser cookie). No body. Flow B, step 2.
+
+Scan limit `429`; [policy](#second-factor-and-policy) is checked at approval, not here. The first session
+that scans a `waiting` request binds it to itself (its user and session): status `scanned`,
+`qr_login_scanned` logged. A request bound to another session (another user, or another device of the same
+user), unknown, finished or expired: `404 "Sign-in request not found"` (INV-24; an attacker who scans a
+captured QR first only blocks it, the browser then shows a new one). Scanning it again from the same session
+answers it again.
+
+`200 QrLoginRequest`:
+
+```json
+{
+  "id": "…",
+  "status": "scanned",
+  "createdAt": "ISO",
+  "expiresAt": "ISO",
+  "requester": QrRequester,
+  "pinRequired": boolean
+}
+```
+
+`pinRequired` is true when the user has a lock PIN: the approval screen asks for it.
+
+Source: new.
+
+## auth.qrLoginApprove
+
+`POST /api/auth/qr/logins/:id/approve`. Auth: session. Body `{ "pin"?: string }`. Flow B, step 3.
+
+Only the session that scanned the request (`404 "Sign-in request not found"` otherwise, INV-24). Order:
+locked browser session `423` (gate); not `scanned` (already decided): `409 { "error": "Already decided",
+"code": "already_decided" }`; policy `403 mfa_required`; when the user has a lock PIN: missing
+`403 { "error": "Enter your lock PIN to approve", "code": "pin_required" }`, wrong
+`403 { "error": "Incorrect PIN", "code": "wrong_pin" }` (counts on `unlock:<userId>`; the fifth cancels the
+request and answers `429`). Otherwise the request becomes `approved` with the approving user and the
+session's epoch (`sessionEpoch`, or the device's), and 30 s more to complete; `qr_login_approved` is logged.
+`200 { "ok": true }`. The approval never signs the approver's own session out or changes it.
+
+Source: new.
+
+## auth.qrLoginDeny
+
+`POST /api/auth/qr/logins/:id/deny`. Auth: session. No body. Flow B.
+
+Same lookup as approve. Not `scanned`: `409 already_decided`. Otherwise `denied`, `qr_login_denied` logged.
+`200 { "ok": true }`. The app also offers "This was not me", which denies and opens the session list
+([auth.sessions](#authsessions)) so the user can check nothing else got in.
+
+Source: new.
+
 ## Open questions
 
 1. **Sessions table.** The `sessions` table above is new (additive). It is created by `apps/api`
@@ -1569,3 +1935,8 @@ Source: `backend/src/routes/oidc.js:291-310`
      generates a set; `totp.enable` keeps answering `{ ok }`), used at the TOTP step of the sign-in.
    - _App passwords_ (`/api/app-passwords`). Nothing authenticates with them today; their only possible
      user is the CardDAV server (Basic auth with the account password). Left until a client needs them.
+8. **Approximate place of an address** ([QR sign-in](#qr-sign-in)). `location` is `null` in V1: no IP
+   location database ships with the server. Proposal: an optional `GEOIP_DB` setting pointing at a
+   MaxMind-format city database the admin provides (DB-IP Lite or GeoLite2, both free with attribution),
+   read with the `maxmind` package (MIT). Until then the approval screen shows the address and
+   `sameNetwork` only.

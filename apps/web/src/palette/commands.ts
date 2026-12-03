@@ -40,7 +40,6 @@ export const settingSections = [
   'accounts',
   'signatures',
   'rules',
-  'autoreply',
   'notifications',
   'calendar',
   'contacts',
@@ -131,13 +130,19 @@ export function buildCommands(
       keywords: 'raccourcis faq documentation aide',
       to: '/help',
     },
-    { id: 'go:about', group: 'go', label: pg.menu.about, keywords: 'version licence crédits', to: '/about' },
+    {
+      id: 'go:about',
+      group: 'go',
+      label: pg.menu.about,
+      keywords: 'version licence crédits',
+      to: '/settings/about',
+    },
     {
       id: 'whatsnew',
       group: 'go',
       label: pg.menu.news,
       keywords: 'nouveautés version mise à jour',
-      to: '/about',
+      to: '/settings/whats-new',
     },
   );
   for (const s of settingSections) {

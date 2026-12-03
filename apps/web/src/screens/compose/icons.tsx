@@ -73,3 +73,59 @@ export const IconChipClose = () => (
     <path d="M7 7l10 10M17 7 7 17" />
   </Svg>
 );
+
+export const IconChevronDown = () => (
+  <Svg size="sm">
+    <path d="m6 9 6 6 6-6" />
+  </Svg>
+);
+
+export const IconMinimize = () => (
+  <Svg size="sm">
+    <path d="M5 19h14" />
+  </Svg>
+);
+
+export const IconMaximize = () => (
+  <Svg size="sm">
+    <rect x="5" y="5" width="14" height="14" rx="2" />
+  </Svg>
+);
+
+export const IconRestore = () => (
+  <Svg size="sm">
+    <path d="M9 5h8a2 2 0 0 1 2 2v8M5 9h10a0 0 0 0 1 0 0v8a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z" />
+  </Svg>
+);
+
+export const IconChevronUp = () => (
+  <Svg size="sm">
+    <path d="m6 15 6-6 6 6" />
+  </Svg>
+);
+
+export const IconUnderline = () => (
+  <Svg size="sm">
+    <path d="M7 5v6a5 5 0 0 0 10 0V5M5 20h14" />
+  </Svg>
+);
+
+export const IconOrderedList = () => (
+  <Svg size="sm">
+    <path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1v4M4 13.5c0-1 2.5-1 2.5 0 0 1-2.5 1.5-2.5 2.5h2.5M4 19.5h2l-1 1.2a1 1 0 1 1-1 1" />
+  </Svg>
+);
+
+export const IconColor = () => (
+  <Svg size="sm">
+    <path d="m6 17 6-12 6 12M8.5 12h7" />
+    <path d="M5 21h14" />
+  </Svg>
+);
+
+export const IconEmoji = () => (
+  <Svg size="sm">
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M8.5 14a4 4 0 0 0 7 0M9 9.5h.01M15 9.5h.01" />
+  </Svg>
+);

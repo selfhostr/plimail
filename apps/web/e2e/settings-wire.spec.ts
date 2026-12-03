@@ -58,7 +58,7 @@ for (const theme of themes) {
 
   test(`${theme} autoreply: the out-of-office reply`, async ({ page }) => {
     mkdirSync(outDir, { recursive: true });
-    await open(page, 'autoreply', 'Répondeur', theme);
+    await open(page, 'mail', 'Courrier', theme);
     await page.getByRole('heading', { name: 'Réponse automatique' }).first().scrollIntoViewIfNeeded();
     await page.screenshot({ path: join(outDir, `autoreply-${theme}.png`) });
     expect(await violations(page)).toEqual([]);

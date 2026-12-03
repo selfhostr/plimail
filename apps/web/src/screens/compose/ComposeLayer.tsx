@@ -2,7 +2,7 @@
 // "Écrire", and `c` in the mail through shortcuts/GlobalKeys.tsx), `mailto:` links (in the app, or `/mail?mailto=…` as a registered handler opens it), and the bar
 // that follows a send ("Envoyé · Annuler" for the undo window).
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { useEffect, useEffectEvent, useRef } from 'react';
+import { lazy, Suspense, useEffect, useEffectEvent, useRef } from 'react';
 import { Button } from 'react-aria-components';
 import { useCommand } from '../../palette/bus.ts';
 import { t } from '../../strings.ts';
@@ -10,6 +10,9 @@ import s from './Compose.module.css';
 import { undoHeldSend } from './held.ts';
 import { openMailto } from './mailto.ts';
 import { useCompose } from './store.ts';
+
+// The window and the editor behind it (Tiptap) load when the first message is opened, not with the page.
+const ComposeWindow = lazy(() => import('./ComposeWindow.tsx').then((m) => ({ default: m.ComposeWindow })));
 
 /** How long a bar without undo stays. */
 const TOAST_MS = 5_000;
@@ -50,7 +53,7 @@ function useComposeEntries() {
   }, [mailtoParam, navigate]);
 }
 
-function SendToast() {
+export function SendToast() {
   const toast = useCompose((st) => st.toast);
   const dismiss = useCompose((st) => st.dismissToast);
   useEffect(() => {
@@ -88,5 +91,15 @@ function SendToast() {
 
 export function ComposeLayer() {
   useComposeEntries();
-  return <SendToast />;
+  const open = useCompose((st) => st.session !== null);
+  return (
+    <>
+      {open ? (
+        <Suspense fallback={null}>
+          <ComposeWindow />
+        </Suspense>
+      ) : null}
+      <SendToast />
+    </>
+  );
 }

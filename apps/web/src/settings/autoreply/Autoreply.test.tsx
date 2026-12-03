@@ -23,7 +23,8 @@ async function open() {
 describe('Répondeur', () => {
   it('shows the reply of the first account, and where it runs', async () => {
     const { group } = await open();
-    expect(screen.getByRole('heading', { level: 1, name: 'Répondeur' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Courrier' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Répondeur' })).toBeTruthy();
     expect(within(group).getByRole('switch', { name: 'Répondeur activé' })).toHaveProperty('checked', true);
     expect(within(group).getByText('Actif sur le serveur de messagerie')).toBeTruthy();
     expect(within(group).getByRole('textbox', { name: 'Objet' })).toHaveProperty(

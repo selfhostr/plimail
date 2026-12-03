@@ -39,7 +39,7 @@ import { t } from '../strings.ts';
 import { emitCommand } from './bus.ts';
 import { buildCommands, type Command, type Group, matches } from './commands.ts';
 import { GlobalHits, globalTarget, isGlobalId } from './GlobalHits.tsx';
-import { closeLayer, showLayer, useLayer } from './openState.ts';
+import { closeLayer, useLayer } from './openState.ts';
 import s from './Palette.module.css';
 
 const HITS = 5;
@@ -137,7 +137,6 @@ function Body() {
     if (!command) return;
     void navigate({ to: command.to as never });
     if ('run' in command) requestAnimationFrame(() => emitCommand(command.run));
-    if (command.id === 'whatsnew') showLayer('whatsnew');
     if (command.id === 'newTask') focusWhenThere(TASK_FIELD);
   };
 

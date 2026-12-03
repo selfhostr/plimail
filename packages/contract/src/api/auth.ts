@@ -84,6 +84,8 @@ export const Preferences = z.object({
     .object({ addresses: z.array(z.string()).optional(), domains: z.array(z.string()).optional() })
     .optional(),
   favoriteFolders: z.array(z.unknown()).optional(),
+  /** Folders hidden from the left column, as `accountId:path`. Absent: none. */
+  hiddenFolders: z.array(z.unknown()).optional(),
   listSort: z.record(z.string(), ListSortEntry).optional(),
   defaultSender: z.string().optional(),
   customCss: z.string().optional(),
@@ -91,6 +93,8 @@ export const Preferences = z.object({
   calendarTimezone: z.string().optional(),
   /** New key: the first day of the calendar week. Absent: `monday`. */
   weekStart: z.enum(['monday', 'sunday', 'saturday']).optional(),
+  /** New key: the calendar a new event goes to (an id from `calendar.listCalendars`). Absent or empty: the last one used. */
+  defaultCalendarId: z.string().optional(),
   /** New key: the user's saved searches ("smart folders"), replaced as a whole. Absent: none. */
   savedSearches: z.array(z.object({ id: z.string(), name: z.string(), q: z.string() })).optional(),
 });

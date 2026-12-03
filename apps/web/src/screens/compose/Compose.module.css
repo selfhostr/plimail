@@ -192,7 +192,7 @@
   align-items: center;
   gap: var(--space-1);
   height: 44px;
-  margin-top: var(--space-3);
+  border-top: 1px solid var(--c-line);
 }
 
 .toolBtn {
@@ -802,4 +802,146 @@
 .quoteToggle:focus-visible {
   outline: 2px solid var(--c-ink);
   outline-offset: 2px;
+}
+
+/* The floating window: bottom right of the app, over the page. Placed by these rules until it is dragged,
+   then by its own coordinates (ComposeWindow.tsx). */
+.window {
+  position: fixed;
+  right: var(--space-12);
+  bottom: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: min(620px, calc(100vw - 32px));
+  height: min(700px, calc(100vh - 24px));
+  border: 1px solid var(--c-line-strong);
+  border-bottom: 0;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  background: var(--c-surface-raised);
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+}
+
+.window[data-minimized="true"] {
+  width: min(340px, calc(100vw - 32px));
+  height: auto;
+}
+
+.window[data-maximized="true"] {
+  inset: 32px;
+  width: auto;
+  height: auto;
+  border-bottom: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+}
+
+.window .pane {
+  min-height: 0;
+}
+
+.window .header {
+  height: 48px;
+  padding: 0 var(--space-3) 0 var(--space-7);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.window[data-maximized="true"] .header {
+  cursor: default;
+}
+
+.window .title {
+  font-size: var(--fs-base);
+}
+
+.window .form {
+  max-width: none;
+  padding: var(--space-1) var(--space-7) 0;
+}
+
+.window[data-minimized="true"] .pane > :not(.header) {
+  display: none;
+}
+
+.window[data-minimized="true"] .header {
+  border-bottom: 0;
+}
+
+/* The page of a window of its own: the form as the whole page. */
+.popup {
+  display: flex;
+  height: 100dvh;
+  background: var(--c-surface-raised);
+  color: var(--c-ink);
+}
+
+.popup .header {
+  padding-left: var(--space-8);
+}
+
+.popup .form {
+  padding: var(--space-1) var(--space-8) 0;
+}
+
+.popupDone {
+  margin: auto;
+  color: var(--c-ink-2);
+  font: var(--fs-base) var(--font-ui);
+}
+
+.menu {
+  padding: var(--space-2);
+  outline: none;
+}
+
+.popItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  white-space: nowrap;
+}
+
+.toolSep {
+  width: 1px;
+  height: 18px;
+  margin: 0 var(--space-3);
+  background: var(--c-line-strong);
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(4, 28px);
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.swatch {
+  width: 28px;
+  height: 28px;
+  border: 2px solid transparent;
+  border-radius: var(--radius-round);
+  cursor: pointer;
+  outline: none;
+}
+
+.swatch[data-current] {
+  border-color: var(--c-ink);
+}
+
+.swatch[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.emojiDialog {
+  padding: 0;
+  outline: none;
+}
+
+.emojiWait {
+  margin: var(--space-8);
+  color: var(--c-ink-2);
+  font: var(--fs-md) var(--font-ui);
 }

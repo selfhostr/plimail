@@ -52,7 +52,7 @@ export function RulesSection() {
         <Group title={rt.vacation}>
           <Note>
             {rt.vacationMoved}{' '}
-            <Link to="/settings/$section" params={{ section: 'autoreply' }}>
+            <Link to="/settings/$section" params={{ section: 'mail' }} hash="autoreply">
               {rt.vacationMovedLink}
             </Link>
           </Note>

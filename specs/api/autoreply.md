@@ -1,6 +1,6 @@
 # Out-of-office reply API (autoreply)
 
-Settings > Répondeur edits, per mail account, an automatic reply sent while the user is away: a period, a
+Réglages > Courrier > Répondeur (`/settings/mail#autoreply`, `/settings/autoreply` redirects there) edits, per mail account, an automatic reply sent while the user is away: a period, a
 subject, a message, and at most one reply per sender every N days. New in the new backend (the old one only
 had the Sieve reply of `specs/api/sieve.md`). Mounted at `/api/autoreply`. Every route needs a session
 (`401 { "error": "Not authenticated" }` otherwise). Errors are `{ "error": string, "code"?: string }`.

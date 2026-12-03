@@ -28,3 +28,16 @@ export function installCrashHandlers(
   proc.on('unhandledRejection', (reason) => crash('unhandledRejection', reason));
   proc.on('uncaughtException', (err, origin) => crash('uncaughtException', err, origin));
 }
+
+type SignalProcess = { on(event: 'SIGTERM' | 'SIGINT', listener: () => void): unknown };
+
+/**
+ * SIGTERM and SIGINT start the graceful stop. `on`, not `once`: a second signal (tini forwards each
+ * `docker stop` retry, an impatient Ctrl-C) would otherwise find no listener and kill Node at once,
+ * losing the held sends still being flushed. The stop itself runs once whatever the count.
+ */
+export function installSignalHandlers(proc: SignalProcess, stop: () => void): void {
+  // Wrapped: Node passes the signal name, which is not an exit code.
+  proc.on('SIGTERM', () => stop());
+  proc.on('SIGINT', () => stop());
+}

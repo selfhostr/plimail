@@ -22,9 +22,17 @@ beforeAll(async () => {
     [ACC, rows[0].id],
   );
   await t.pool.query(
-    `INSERT INTO messages (account_id, uid, folder, message_id, subject, date)
-     SELECT $1, g, 'INBOX', '<' || g || '@Example.TEST>', 's' || g, now() - g * interval '1 hour'
+    `INSERT INTO messages (account_id, uid, folder, message_id, subject, date, is_read)
+     SELECT $1, g, 'INBOX', '<' || g || '@Example.TEST>', 's' || g, now() - g * interval '1 hour', g % 10 <> 0
      FROM generate_series(1, 50) g`,
+    [ACC],
+  );
+  // Unread mail in another folder, as in a real mailbox: on PostgreSQL (not PGlite) the old
+  // idx_messages_read (is_read alone) is otherwise as cheap as the folder's partial index.
+  await t.pool.query(
+    `INSERT INTO messages (account_id, uid, folder, message_id, subject, date, is_read)
+     SELECT $1, g, 'Archive', '<a' || g || '@Example.TEST>', 'a' || g, now() - g * interval '1 hour', false
+     FROM generate_series(1, 2000) g`,
     [ACC],
   );
   await t.pool.query('VACUUM ANALYZE messages');
@@ -52,7 +60,7 @@ describe('idx_messages_thread_page', () => {
     SELECT m.thread_key, count(*) FILTER (WHERE m.is_starred)::int AS starred, max(m.date) AS last_date
     FROM messages m
     WHERE m.is_deleted = false AND m.account_id = ${ACC} AND m.folder = ${'INBOX'}
-      ${unread ? sql`AND coalesce(m.is_read, false) = false` : sql``} AND ${NOT_PLACEHOLDER}
+      ${unread ? sql`AND m.is_read = false` : sql``} AND ${NOT_PLACEHOLDER}
     GROUP BY m.thread_key`;
 
   it('serves the grouping of a threaded list from the index alone', async () => {
@@ -61,6 +69,21 @@ describe('idx_messages_thread_page', () => {
 
   it('and with the unread filter', async () => {
     expect(await planOf(page(true))).toMatch(/Index Only Scan using idx_messages_thread_page/);
+  });
+});
+
+describe('idx_messages_list_unread', () => {
+  // The flat unread list (mail/lists.ts, unreadOnly): its filter must imply the index predicate
+  // `is_deleted = false AND is_read = false`; `coalesce(is_read, false) = false` did not, and the planner
+  // walked idx_messages_list and filtered every read message instead.
+  it('serves the flat unread list of one folder', async () => {
+    const plan = await planOf(sql`
+      SELECT m.id FROM messages m
+      WHERE m.is_deleted = false AND m.account_id = ${ACC} AND m.folder = ${'INBOX'} AND m.is_read = false
+        AND ${NOT_PLACEHOLDER}
+      ORDER BY m.date DESC NULLS FIRST, m.id
+      LIMIT 50`);
+    expect(plan).toMatch(/idx_messages_list_unread/);
   });
 });
 

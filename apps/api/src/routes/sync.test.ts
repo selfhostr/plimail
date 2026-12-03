@@ -111,6 +111,9 @@ describe('sync.status', () => {
       lastSyncAt: '2026-12-02T18:00:00.000Z',
       lastError: null,
       cooldownUntil: null,
+      state: 'polling',
+      problem: null,
+      lastSyncAgeMs: 0,
     });
     const body = (await (await w.get(ann.cookie)).json()) as { accounts: Row[] };
     expect(body.accounts[0]).toMatchObject({

@@ -57,6 +57,7 @@ describe('installCrashHandlers', () => {
       forceExitMs: 28_000,
       stopTimers: () => {},
       cancelBoot: () => {},
+      stopIndexBuild: async () => {},
       closeSockets: () => {},
       flushSends: async () => void calls.push('flushSends'),
       closeServer: async () => {},

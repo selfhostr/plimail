@@ -14,6 +14,13 @@ const range = () => ({
   to: new Date(Date.now() + 30 * DAY).toISOString(),
   tz: TZ,
 });
+/** The window the web polls reminders with: from two hours ago to three days ahead. */
+const soon = () => ({
+  from: new Date(Date.now() - 2 * 3600_000).toISOString(),
+  to: new Date(Date.now() + 3 * DAY).toISOString(),
+  tz: TZ,
+});
+const NEW_REMINDERS = 'new route (#49, event reminders): the old backend has none';
 const calendarAccount = (ctx: Ctx) => ({ id: stored<string>(ctx, 'calendarAccount') });
 const event = (ctx: Ctx) => ({ eventId: stored<string>(ctx, 'event') });
 
@@ -217,6 +224,94 @@ export default defineFixtures({
         // The invitation goes out through the lab account's SMTP, the lab's Mailpit.
         attendees: [{ email: `guest.${ctx.runId}@contract.plimail.test`, name: 'Guest' }],
       }),
+    },
+  ],
+  'calendar.dueReminders': [
+    { name: 'before any account', query: soon, legacySkip: NEW_REMINDERS },
+    {
+      name: 'range too large',
+      query: { from: new Date(0).toISOString(), to: new Date().toISOString() },
+      expectStatus: 400,
+      legacySkip: NEW_REMINDERS,
+    },
+    {
+      // createEvent comes first in the contract order: its events start in two days with a 15 minute reminder.
+      name: 'with the events of the run',
+      phase: 'write',
+      query: soon,
+      after: (ctx, body) => {
+        const reminders = (body as { reminders: { summary: string }[] }).reminders;
+        if (!reminders.some((r) => r.summary.includes(ctx.runId)))
+          throw new Error(`no reminder of the run's events: ${JSON.stringify(reminders)}`);
+      },
+      legacySkip: NEW_REMINDERS,
+    },
+  ],
+  'calendar.getEventReminders': [
+    { name: 'not found', params: { eventId: NO_ID }, expectStatus: 404, legacySkip: NEW_REMINDERS },
+    {
+      // createEvent's event (write phase) has a 15 minute reminder.
+      name: 'ok',
+      phase: 'write',
+      params: event,
+      after: (_ctx, body) => {
+        const reminders = (body as { reminders: { kind: string; minutes?: number }[] }).reminders;
+        if (!reminders.some((r) => r.kind === 'relative' && r.minutes === 15))
+          throw new Error(`the 15 minute reminder is missing: ${JSON.stringify(reminders)}`);
+      },
+      legacySkip: NEW_REMINDERS,
+    },
+  ],
+  'calendar.setEventReminders': [
+    {
+      name: 'not found',
+      params: { eventId: NO_ID },
+      body: { reminders: [] },
+      expectStatus: 404,
+      legacySkip: NEW_REMINDERS,
+    },
+    {
+      name: 'more than five',
+      params: event,
+      body: { reminders: [0, 5, 10, 15, 30, 60].map((minutes) => ({ kind: 'relative', minutes })) },
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: NEW_REMINDERS,
+    },
+    {
+      name: 'ok',
+      params: event,
+      body: () => ({
+        reminders: [
+          { kind: 'relative', minutes: 15 },
+          { kind: 'relative', minutes: 1440 },
+          { kind: 'absolute', at: new Date(Date.now() + DAY).toISOString() },
+        ],
+      }),
+      legacySkip: NEW_REMINDERS,
+    },
+  ],
+  'calendar.listReminderDefaults': [{ name: 'ok', legacySkip: NEW_REMINDERS }],
+  'calendar.setReminderDefaults': [
+    {
+      name: 'not found',
+      params: { id: NO_ID },
+      body: { reminders: [] },
+      expectStatus: 404,
+      legacySkip: NEW_REMINDERS,
+    },
+    {
+      name: 'absolute',
+      params: async (ctx) => ({ id: await calendarId(ctx) }),
+      body: { reminders: [{ kind: 'absolute', at: '2099-03-01T08:00:00.000Z' }] },
+      expectStatus: 400,
+      legacySkip: NEW_REMINDERS,
+    },
+    {
+      name: 'ok',
+      params: async (ctx) => ({ id: await calendarId(ctx) }),
+      body: { reminders: [{ kind: 'relative', minutes: 10 }] },
+      legacySkip: NEW_REMINDERS,
     },
   ],
   'calendar.updateEvent': [

@@ -44,6 +44,13 @@
   line-height: 1.45;
 }
 
+.groupTitleLine {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
 /* A row of Reglages.dc.html: label and hint on the left, the control on the right. */
 .row {
   display: grid;
@@ -90,7 +97,7 @@
   font-size: var(--fs-base);
 }
 
-.lbl > span:first-child {
+.lbl > span:first-child:not([data-info]) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -212,6 +219,12 @@
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
+}
+
+.fieldLabelLine {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .fieldLabel {

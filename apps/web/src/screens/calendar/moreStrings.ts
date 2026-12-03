@@ -32,6 +32,13 @@ export const tc = {
     readOnly: "Cet agenda est en lecture seule : l'invitation n'y a pas été ajoutée.",
     noCalendar: "Aucun agenda ne permet d'ajouter l'événement.",
   },
+  ctx: {
+    event: (title: string) => `Actions de l'événement ${title}`,
+    duplicate: 'Dupliquer',
+    moveTo: "Changer d'agenda",
+    answer: 'Répondre',
+    readOnly: 'Lecture seule',
+  },
   manage: {
     menu: (name: string) => `Options de l'agenda ${name}`,
     rename: 'Renommer',

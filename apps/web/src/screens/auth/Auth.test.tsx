@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -115,11 +115,18 @@ describe('sign-in page', () => {
   it('sets up the authenticator when the server requires one', async () => {
     const { router } = await renderApp('/login');
     const u = await signIn('enroll');
-    await heading('Active la vérification en deux étapes');
+    await heading('Activez la vérification en deux étapes');
     expect(await screen.findByRole('img', { name: /Code QR/ })).toBeTruthy();
     expect(screen.getByText('JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP')).toBeTruthy();
     await u.type(screen.getByLabelText('Code'), '123456');
     await u.click(screen.getByRole('button', { name: 'Activer et se connecter' }));
+    // Forced enrollment: the recovery codes are shown once before the app opens.
+    await heading('Vos codes de secours');
+    expect(
+      within(screen.getByRole('list', { name: 'Codes de secours' })).getAllByRole('listitem'),
+    ).toHaveLength(2);
+    expect(router.state.location.pathname).toBe('/login');
+    await u.click(screen.getByRole('button', { name: "J'ai noté mes codes" }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
   });
 

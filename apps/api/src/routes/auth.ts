@@ -39,9 +39,10 @@ import {
 } from '../auth/password.ts';
 import { effectivePreferences, normalizePreferencesPatch } from '../auth/preferences.ts';
 import {
-  deleteRecoveryCodes,
   normalizeRecoveryCode,
   recoveryCodesStatus,
+  recoveryKey,
+  replaceRecoveryCodes,
   useRecoveryCode,
 } from '../auth/recoveryCodes.ts';
 import {
@@ -596,21 +597,24 @@ export function registerAuthRoutes(api: Api): void {
     if (!(await verifyTotp(secret, normalizeCode(body.code), deps.auth.now()))) {
       return c.json({ error: 'Invalid code, check your device clock and try again.' }, 400);
     }
-    await deps.db.transaction().execute(async (trx) => {
+    const hmacKey = await recoveryKey(deps.db, deps.config.encryptionKey, deps.log, { create: true });
+    if (!hmacKey) throw new Error('TOTP recovery code key missing after creation');
+    const recoveryCodes = await deps.db.transaction().execute(async (trx) => {
       await trx
         .updateTable('users')
         .set({ totp_secret: encryptTotpSecret(secret, deps.config.encryptionKey), totp_enabled: true })
         .where('id', '=', pending.userId)
         .execute();
-      // Codes of an earlier secret would no longer match anyway; they go.
-      await deleteRecoveryCodes(trx, pending.userId);
+      // Codes of an earlier secret would no longer match anyway; the new set replaces them and the
+      // answer shows it this once.
+      return replaceRecoveryCodes(trx, hmacKey, pending.userId, secret);
     });
     const user = await selectUser(c, pending.userId);
     if (!user) return c.json({ error: 'Authentication failed' }, 401);
     const answer = await completeSignIn(c, user, 'totp_success', pendingEpoch(c, user));
     budget.release();
     deps.auth.limiter.reset(`totp:${pending.userId}`);
-    return c.json(answer);
+    return c.json({ ...answer, recoveryCodes });
   });
 
   api.route(loose(R['auth.logout']), async (c, { body }) => {

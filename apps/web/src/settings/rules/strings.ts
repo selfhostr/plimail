@@ -114,7 +114,6 @@ export const rt = {
 
   // Adresses bloquées
   blocked: 'Adresses bloquées',
-  blockedHint: 'Le courrier de ces adresses va directement à la corbeille.',
   blockedList: 'Adresses bloquées',
   block: 'Bloquer une adresse',
   blockTitle: 'Bloquer une adresse',

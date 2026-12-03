@@ -286,7 +286,11 @@ describe('second factor', () => {
     const { b } = await register(app, 'alice');
     const setup = await b.get('/api/totp/setup');
     const code = await generate({ secret: setup.body.secret, epoch: Math.floor(now / 1000) });
-    expect((await b.post('/api/totp/enable', { code })).body).toEqual({ ok: true });
+    const enabled = await b.post('/api/totp/enable', { code });
+    expect(enabled.body.ok).toBe(true);
+    // The codes of the new authenticator come with the answer, once.
+    expect(enabled.body.recoveryCodes).toHaveLength(10);
+    expect((await b.get('/api/totp/recovery-codes')).body).toMatchObject({ remaining: 10 });
     const row = await db
       .selectFrom('users')
       .select(['totp_secret', 'totp_enabled'])
@@ -305,7 +309,19 @@ describe('second factor', () => {
     expect((await b.post('/api/totp/disable', { password: 'wrong-password' })).body).toEqual({
       error: 'Incorrect password',
     });
-    expect((await b.post('/api/totp/disable', { password: 'password-123' })).body).toEqual({ ok: true });
+    // The password alone does not turn it off: the authenticator (or a recovery code) must agree.
+    expect((await b.post('/api/totp/disable', { password: 'password-123' })).body).toEqual({
+      error: 'Code required',
+    });
+    const wrong = await b.post('/api/totp/disable', { password: 'password-123', code: '000000' });
+    expect([wrong.status, wrong.body]).toEqual([403, { error: 'Invalid code' }]);
+    expect((await b.get('/api/auth/me')).body.user.totpEnabled).toBe(true);
+    // A recovery code works once, like the authenticator.
+    const [spare] = enabled.body.recoveryCodes;
+    expect((await b.post('/api/totp/disable', { password: 'password-123', code: spare })).body).toEqual({
+      ok: true,
+    });
+    expect((await b.get('/api/auth/me')).body.user.totpEnabled).toBe(false);
     expect(deps.auth.mailer.sent).toEqual([]);
   });
 
@@ -359,6 +375,7 @@ describe('second factor', () => {
     const code = await generate({ secret: setup.body.secret, epoch: Math.floor(now / 1000) });
     const r = await c.post('/api/auth/2fa/enrollment/enable', { code });
     expect(r.body.user).toMatchObject({ username: 'alice', totpEnabled: true });
+    expect(r.body.recoveryCodes).toHaveLength(10);
   });
 });
 

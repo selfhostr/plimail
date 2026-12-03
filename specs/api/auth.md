@@ -279,20 +279,22 @@ New (native apps, Android and iOS): a long-lived, revocable credential per devic
 
 - **Token.** `plmd_` followed by 43 base64url characters (32 random bytes, 256 bits), returned once by
   [auth.deviceLogin](#authdevicelogin) and never again. Only its SHA-256 (hex) is stored.
-- **Table** (migration `0023_device_tokens`, `apps/api/src/migrations.ts`, a new table the old backend
+- **Table** (migration `0024_device_tokens`, `apps/api/src/migrations.ts`, a new table the old backend
   ignores): `device_tokens (id UUID PK, user_id UUID NOT NULL -> users ON DELETE CASCADE, token_hash TEXT
   NOT NULL UNIQUE, name TEXT NOT NULL, platform TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0, created_at
   TIMESTAMPTZ, last_used_at TIMESTAMPTZ, last_ip TEXT, revoked_at TIMESTAMPTZ)`.
 - **Valid** while `revoked_at` is NULL, `epoch` equals the user's [session epoch](#session-epoch), and the
   token was used (else created) in the last 90 days. `last_used_at` and `last_ip` are rewritten at most
   once a minute per device, after the answer.
-- **Precedence.** A request whose `Authorization` header says `Bearer` is authenticated by the token alone:
+- **Precedence.** A request whose `Authorization` header is `Bearer plmd_...` (well formed or not) is
+  authenticated by the token alone. Another bearer value is not a device token: the request goes on as
+  without one (the monitoring `HEALTH_TOKEN` of `/api/health` keeps working). For a device token:
   - with a `connect.sid` cookie as well: `400 { "error": "Send either the session cookie or a bearer token,
     not both", "code": "ambiguous_credentials" }`, whatever the token (other cookies do not count);
   - on a cookie sign-in step (`auth.register`, `auth.login`, `auth.deviceLogin`, the `/api/auth/2fa/...`
     routes, `passkeys.loginOptions`, `passkeys.loginVerify`): `400 { "error": "Already signed in with a
     device token", "code": "bearer_not_allowed" }`;
-  - a malformed, unknown, revoked, idle or outdated token: `401 { "error": "Not authenticated", "code":
+  - a malformed, unknown, revoked, idle or outdated device token: `401 { "error": "Not authenticated", "code":
     "invalid_token" }` with `WWW-Authenticate: Bearer error="invalid_token"`, on every `/api` path
     (including `auth: none` ones), so the app knows to sign in again;
   - otherwise the routes see a session built from the device (`userId`, `username`, `isAdmin`,
@@ -386,7 +388,7 @@ invites (id UUID PK, email VARCHAR(255) NOT NULL, token VARCHAR(64) UNIQUE NOT N
   used_at TIMESTAMPTZ, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())
 push_subscriptions (id SERIAL PK, user_id UUID NOT NULL -> users ON DELETE CASCADE, endpoint TEXT NOT NULL,
   p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW(), UNIQUE (user_id, endpoint))
--- new (apps/api 0023): native app tokens, see Device tokens
+-- new (apps/api 0024): native app tokens, see Device tokens
 device_tokens (id UUID PK, user_id UUID NOT NULL -> users ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL, platform TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL
   DEFAULT NOW(), last_used_at TIMESTAMPTZ, last_ip TEXT, revoked_at TIMESTAMPTZ)

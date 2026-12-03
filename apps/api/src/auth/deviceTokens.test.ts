@@ -22,10 +22,12 @@ describe('device tokens', () => {
     expect(bearerToken('Bearer')).toBeNull();
     expect(bearerToken('Bearer a b')).toBeNull();
     expect(bearerToken(undefined)).toBeNull();
-    expect(isBearerHeader('Bearer')).toBe(true);
-    expect(isBearerHeader('Bearer a b')).toBe(true);
+    expect(isBearerHeader('Bearer plmd_')).toBe(true);
+    expect(isBearerHeader('bearer plmd_x y')).toBe(true);
+    // Another bearer value (the monitoring token of /api/health) is not a device token attempt.
+    expect(isBearerHeader('Bearer some-health-token')).toBe(false);
+    expect(isBearerHeader('Bearer')).toBe(false);
     expect(isBearerHeader('Basic x')).toBe(false);
-    expect(isBearerHeader('Bearerish x')).toBe(false);
   });
 
   it('give sockets and requests a session id that no cookie session can have', () => {

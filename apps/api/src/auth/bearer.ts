@@ -1,6 +1,7 @@
 // `Authorization: Bearer <device token>` on `/api` (specs/api/auth.md#device-tokens): the native apps'
-// alternative to the session cookie. Precedence: a request with a bearer header is authenticated by the token
-// alone. It must not also carry the session cookie (400 `ambiguous_credentials`): one request, one identity.
+// alternative to the session cookie. Only a bearer value starting `plmd_` is ours (others, such as the
+// monitoring token of /api/health, go the cookie way untouched). Precedence: a request with a device token is
+// authenticated by the token alone. It must not also carry the session cookie (400 `ambiguous_credentials`): one request, one identity.
 // A bad token answers 401 `invalid_token` on every path, so the app knows to sign in again. The session the
 // routes see is built from the token and never stored: no cookie is ever sent on such a request.
 import type { MiddlewareHandler } from 'hono';

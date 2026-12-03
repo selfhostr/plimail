@@ -242,13 +242,15 @@ describe('Authorization: Bearer', () => {
   it('an unknown, malformed or revoked token answers 401 invalid_token on every path', async () => {
     await user('ann');
     const token = await signIn();
-    for (const bad of [`plmd_${'A'.repeat(43)}`, 'garbage', '']) {
+    for (const bad of [`plmd_${'A'.repeat(43)}`, 'plmd_short', 'plmd_x y']) {
       const r = await call('GET', '/api/auth/me', { headers: { Authorization: `Bearer ${bad}` } });
       expect(r).toMatchObject({ status: 401, body: { code: 'invalid_token' } });
       expect(r.res.headers.get('www-authenticate')).toContain('invalid_token');
     }
     const health = await call('GET', '/api/health', { token: `plmd_${'A'.repeat(43)}` });
     expect(health.status).toBe(401);
+    // Another bearer value is not ours: /api/health reads it as its monitoring token.
+    expect((await call('GET', '/api/health', { token: 'monitoring-token' })).status).toBe(200);
     await t.pool.query('UPDATE device_tokens SET revoked_at = NOW()');
     expect((await call('GET', '/api/auth/me', { token })).body.code).toBe('invalid_token');
   });

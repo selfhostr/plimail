@@ -143,4 +143,37 @@ describe('createShutdown', () => {
       vi.useRealTimers();
     }
   });
+
+  it('lets a request in flight finish for the time left minus what the later steps reserve', async () => {
+    vi.useFakeTimers();
+    try {
+      const { calls, parts: p } = parts();
+      // A send without undo window through a slow relay: the request ends 8 s into the stop.
+      const reserved = STEP_BUDGET_MS.closeEngine + STEP_BUDGET_MS.drainBackground + STEP_BUDGET_MS.closePool;
+      createShutdown({
+        ...p,
+        closeServer: () =>
+          new Promise<void>((resolve) =>
+            setTimeout(() => {
+              calls.push('server');
+              resolve();
+            }, 8_000),
+          ),
+      })();
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(calls).toContain('server');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls.at(-1)).toBe('exit:0');
+      expect(calls.some((c) => c.startsWith('failed:'))).toBe(false);
+      // The cap itself: the time left (27 s with a clock that does not move) minus the reserve.
+      const { calls: hung, parts: q } = parts();
+      createShutdown({ ...q, closeServer: () => new Promise<void>(() => {}) })();
+      await vi.advanceTimersByTimeAsync(27_000 - reserved - 1);
+      expect(hung).not.toContain('failed:closeServer:StepTimeout');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(hung).toContain('failed:closeServer:StepTimeout');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

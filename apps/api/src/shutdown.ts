@@ -28,9 +28,12 @@ export type ShutdownParts = {
  * after the senders exist, so a signal during the boot start still flushes held and scheduled sends.
  * The returned function takes the exit code (0 for a signal, 1 for a crash); the highest one received wins.
  */
-/** The longest each closing step may take (also bounded by the time left before the forced exit). */
+/**
+ * The longest each closing step after the server may take (also bounded by the time left before the forced
+ * exit). The server, which waits for requests in flight (a send without undo window, a bulk move), gets
+ * the time left minus what these steps keep for themselves: never less than a request had before.
+ */
 export const STEP_BUDGET_MS = {
-  closeServer: 5_000,
   closeEngine: 10_000,
   drainBackground: 5_000,
   closePool: 2_000,
@@ -58,7 +61,8 @@ async function runStep(
       },
       Math.max(0, budgetMs),
     );
-    timer.unref?.();
+    // Not unref'd: a step hung on a promise no handle holds must still time out, be logged and let the
+    // next steps run, instead of Node exiting 0 on an empty event loop. Cleared when the step ends.
   });
   const done = (async () => {
     try {
@@ -102,7 +106,8 @@ export function createShutdown(parts: ShutdownParts): (code?: number) => void {
     }
     void (async () => {
       await step('flushSends', () => parts.flushSends());
-      await step('closeServer', () => parts.closeServer(), STEP_BUDGET_MS.closeServer);
+      const reserved = STEP_BUDGET_MS.closeEngine + STEP_BUDGET_MS.drainBackground + STEP_BUDGET_MS.closePool;
+      await step('closeServer', () => parts.closeServer(), Math.max(0, left() - reserved));
       await step('flushHeld', () => parts.flushHeld(left()));
       await step('closeEngine', () => parts.closeEngine(), STEP_BUDGET_MS.closeEngine);
       await step('drainBackground', () => parts.drainBackground(), STEP_BUDGET_MS.drainBackground);

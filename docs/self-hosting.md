@@ -123,6 +123,9 @@ process at start with a message on stderr; values are never printed.
 | `UPDATE_CHECK_REPO`                                | `owner/name` queried for the latest release.                                                                                      | the project's repository                                            |
 | `APP_VERSION`, `BUILD_SHA`                         | Shown in the admin "about" data.                                                                                                  | `0.1.0`, none                                                       |
 
+Behind PgBouncer, set `PG_STATEMENT_TIMEOUT_MS=0` (or add `statement_timeout` to its
+`ignore_startup_parameters`): the timeout is sent as a startup parameter, which PgBouncer refuses otherwise.
+
 Safeguard switches for trial runs on a copy of real data (`SMTP_DISABLED`, `IMAP_READ_ONLY`,
 `CALDAV_READ_ONLY`, `CARDDAV_READ_ONLY`, `SIEVE_READ_ONLY`, `OAUTH_REFRESH_DISABLED`, `PUSH_DISABLED`) are not
 needed in normal use. They all fail closed (any value but empty, `0` or `false` turns them on; `IMAP_READ_ONLY`

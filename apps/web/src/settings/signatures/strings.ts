@@ -1,5 +1,15 @@
 // The texts of Réglages > Signatures.
 export const sg = {
+  templates: 'Modèles de réponse',
+  templatesInfo:
+    'Des textes prêts à insérer dans un message, depuis le bouton « Modèles » de la fenêtre d’écriture.',
+  newTemplate: 'Nouveau modèle',
+  editTemplate: 'Modifier le modèle',
+  templatesEmpty: 'Aucun modèle pour l’instant.',
+  templatePlaceholder: 'Remerciements, Rendez-vous…',
+  templateContent: 'Texte du modèle',
+  deleteTemplateTitle: (name: string) => `Supprimer le modèle « ${name} » ?`,
+  deleteTemplateBody: 'Cette action est définitive.',
   library: 'Bibliothèque',
   listLabel: 'Signatures',
   newSignature: 'Nouvelle signature',

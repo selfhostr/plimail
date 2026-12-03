@@ -22,10 +22,13 @@ export function usePointMenu() {
 export function PointPopover({
   point,
   onClose,
+  label,
   children,
 }: {
   point: MenuPoint;
   onClose: () => void;
+  /** The popover's accessible name (a dialog with no name fails the accessibility check). */
+  label: string;
   children: ReactNode;
 }) {
   const anchor = useRef<HTMLSpanElement>(null);
@@ -42,6 +45,7 @@ export function PointPopover({
         onOpenChange={(open) => {
           if (!open) onClose();
         }}
+        aria-label={label}
         placement="bottom start"
         className={d.popover}
       >

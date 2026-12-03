@@ -49,7 +49,7 @@ order.
 | `attachments`                  | `{ filename, content, contentType?, encoding? }[]` | `content` is base64. At most 100 (`Too many attachments (max 100)`), filename required (`attachments[i].filename is required`), content a string (`attachments[i].content must be a base64 string`). `encoding: 'base64'` is sent by the frontend and ignored       |
 | `forwardedAttachments`         | `{ messageId: uuid, part: string }[]`              | parts of messages the user owns, fetched from IMAP at send time. At most 100                                                                                                                                                                                        |
 | `forwardedMessages`            | uuid[]                                             | whole messages attached as `message/rfc822` (`.eml`, raw source, every header kept). At most 20                                                                                                                                                                     |
-| `pgp`                          | `{ encrypted: string }`                            | **V1.1**: see "PGP fields" below                                                                                                                                                                                                                                    |
+| `pgp`                          | `{ encrypted } or { signed: { content, signature } }` | see "PGP field" below                                                                                                                                                                                                                                    |
 
 **25 MB total** (26 214 400 bytes) over uploads (decoded size, `ceil(len * 0.75)`), forwarded parts
 and forwarded messages: `Total attachment size exceeds 25 MB` (400). Forwarded parts are first checked
@@ -234,16 +234,24 @@ one process serves an instance); the old backend's `503` when its Redis store wa
 any more. After a crash a held send that was still pending reads `unknown`, not `lost`.
 Source: `routes/send.js` l. 43-67, 85-110, 127-139.
 
-### PGP fields (V1.1)
+### PGP field
 
-The frontend can send `pgp: { encrypted: "-----BEGIN PGP MESSAGE-----..." }` on `/api/mail/send`,
-`/api/mail/scheduled` (POST and PUT) and `/api/mail/draft`, with the body, quoted text, signature and
-files emptied because they are inside the ciphertext. It does so only when the user's encryption mode
-is PGP, which needs keys from `/api/pgp` (V1.1-empty in the new backend), so in V1 it should never
-happen. The new backend **must refuse** a non-null `pgp` field with `400 { "error": "Encrypted messages are not supported yet" }`:
-ignoring it would send or store a message with an empty body. The old behaviour (RFC 3156
-multipart/encrypted, 35 MB armor cap, files refused next to the ciphertext) is out of V1.
-Source: `outgoingMail.js` l. 41-73, 602-633; `frontend/src/utils/pgpSend.js` l. 179.
+`/api/mail/send` takes `pgp: { encrypted: "-----BEGIN PGP MESSAGE-----..." }` or `pgp: { signed: { content, signature } }`,
+made by the browser (OpenPGP.js; keys: `specs/api/pgp.md`). The body, quoted text, signature and files are emptied
+because they are inside: the encrypted ciphertext of the whole MIME entity (RFC 3156 section 4, rendered as
+`multipart/encrypted`), or the MIME entity (`content`, base64, exactly the bytes that were signed) with its armored
+detached `signature` (section 5, rendered as `multipart/signed; micalg=pgp-sha256`, the entity written byte for
+byte so the signature holds). The outer headers are the message's own (`From`, `To`, `Cc`, `Subject`, threading);
+Bcc is never a header of a PGP message, only the SMTP envelope. `attachments`, `forwardedAttachments`,
+`forwardedMessages` and `uploadedAttachments` next to a `pgp` field are refused (`400 An encrypted message carries
+its attachments inside the encryption`): nothing is sent in the clear beside the ciphertext. A malformed value is
+`400 pgp.encrypted must be an armored OpenPGP message` (`pgp.signed must be a MIME entity and its armored
+signature`), at most 35 MB of armor.
+
+`/api/mail/scheduled` (POST and PUT) and `/api/mail/draft` still refuse a non-null `pgp` with
+`400 { "error": "Encrypted messages are not supported yet" }`: ignoring it would store a message with an empty body,
+and storing the content would defeat the encryption. The Sent copy is the message as sent (without Bcc).
+Source: `outgoingMail.js` l. 41-73, 602-633; `frontend/src/utils/pgpSend.js`; new in the signed variant.
 
 Secure (password-protected) messages are removed: the frontend's protected send calls
 `/api/secure-messages` first, which fails, so it never reaches `/api/mail/send`.
@@ -589,7 +597,7 @@ draft on IMAP, replacing the previous copy.
 - `includeIdentity`? `true`: the answer carries the new Message-ID.
 - `fromScheduled`? `{ id, editToken }`: "Unschedule": the scheduled message being edited is deleted
   once the draft is stored (only while that edit hold is still the caller's).
-- `pgp`? V1.1, refuse (see "PGP fields").
+- `pgp`? refused (see "PGP field").
 
 **Behaviour**:
 

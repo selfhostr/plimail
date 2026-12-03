@@ -87,6 +87,7 @@ import {
   type FolderSyncOptions,
   type FolderSyncResult,
   type NewMessagesHook,
+  type StatusCadence,
   type SyncDeps,
   syncFolder,
   syncFolderList,
@@ -575,6 +576,15 @@ export class ImapMailEngine implements MailEngine {
   /** A reindex of the account is running (the reindex route answers `alreadyRunning` with it). */
   reindexRunning(accountId: string): boolean {
     return this.reindexes.has(accountId);
+  }
+
+  /**
+   * The STATUS cadence measured for the account (rule 76: the API judges `counts_stale` by it). Not part of
+   * `MailEngine`: apps/api reads it from this class when it runs the real engine, and keeps the fixed
+   * allowances otherwise.
+   */
+  statusCadence(accountId: string): StatusCadence | null {
+    return this.scheduler.cadence(accountId);
   }
 
   health(accountId: string): EngineHealth {

@@ -38,17 +38,6 @@ const redirect =
 
 /** Routes that are not the default `404 not_available`, by contract id. */
 const SPECIAL: Record<string, Answer> = {
-  'pgp.listKeys': json({ keys: [] }),
-  'pgp.listKeyring': json({ keys: [] }),
-  'pgp.lookup': (c, body) => {
-    // One entry per requested address, as sent and lowercased: never `error: true`.
-    const results: Record<string, { source: null; keys: [] }> = {};
-    for (const email of (body as { emails: string[] }).emails) {
-      results[email] = { source: null, keys: [] };
-      results[email.toLowerCase()] = { source: null, keys: [] };
-    }
-    return c.json({ results }, 200);
-  },
   'contactGroups.list': json({ groups: [] }),
   'contactGroups.suggest': json({ groups: [] }),
   'apiTokens.self': (c) => c.json({ error: 'This endpoint needs an API token' }, 401),
@@ -72,8 +61,6 @@ const SPECIAL: Record<string, Answer> = {
   'oauth.googleCallback': redirect(OAUTH_REDIRECT),
   'oidc.start': redirect(OIDC_REDIRECT),
   'oidc.callback': redirect(OIDC_REDIRECT),
-  // 409, not 404: the browser reads it as "a key for this address exists elsewhere" and stops generating keys.
-  'pgp.addKey': (c) => c.json(NOT_AVAILABLE, 409),
   // The only AI route that answers 200: every AI control reads `enabled`.
   'ai.status': json({
     enabled: false,
@@ -102,10 +89,6 @@ const ADMIN = new Set([
   'backup.download',
 ]);
 
-/** The old `pgp.lookup` answer to a body without up to 50 strings of at most 320 characters in `emails`. */
-const lookupInvalid = (c: Context<AppEnv>) =>
-  c.json({ error: 'emails must be an array of at most 50 addresses' }, 400);
-
 /**
  * Registers every route of `v11EmptyRoutes` except `skip` (default: the PGP routes V1 implements).
  * Pass the ids another module registers, e.g. the OIDC redirects, to avoid the double registration error.
@@ -120,7 +103,6 @@ export function registerV11EmptyRoutes(api: Api, skip: ReadonlySet<string> = PGP
       ...(ADMIN.has(contract.id) ? { guard: 'admin' as const } : {}),
       // The fixed answer reads no body: an upload or a malformed body gets it too.
       ...(special ? {} : { rawBody: true }),
-      ...(contract.id === 'pgp.lookup' ? { onInvalid: lookupInvalid } : {}),
     });
   }
 }

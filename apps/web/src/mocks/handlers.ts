@@ -22,6 +22,7 @@ import { applyPreferencesPatch } from './preferences.ts';
 import * as reactions from './reactions.ts';
 import { searchContacts } from './safetyFixtures.ts';
 import { settingsHandlers } from './settings/index.ts';
+import { pgpRawHandlers } from './settings/pgp.ts';
 import { syncHandlers, syncSocket } from './syncStatusFixtures.ts';
 import * as tasksFx from './tasksFixtures.ts';
 
@@ -286,16 +287,27 @@ function contactWrites() {
 }
 
 /** The preferences the mock server holds: a PATCH changes them, so a reload shows what was saved. */
-let preferences: Record<string, unknown> = { ...fx.preferences };
+let preferences: Record<string, unknown> = { ...fx.preferences, ...mockTheme() };
 /** The bodies of the PATCH requests it received, oldest first. */
 export const preferencePatches: Record<string, unknown>[] = [];
+/** `localStorage['plimail.mock.theme']` = `light` starts the mock account on the light theme (screenshots, QA). */
+function mockTheme(): Record<string, unknown> {
+  try {
+    return globalThis.localStorage?.getItem('plimail.mock.theme') === 'light'
+      ? { theme: 'selfhostr-light' }
+      : {};
+  } catch {
+    return {};
+  }
+}
 export function resetPreferences() {
-  preferences = { ...fx.preferences };
+  preferences = { ...fx.preferences, ...mockTheme() };
   preferencePatches.length = 0;
 }
 
 export const handlers = [
   signatureSwitch,
+  ...pgpRawHandlers,
   ...syncHandlers,
   ...calendarWriteHandlers(),
   ...calendarMoreHandlers,

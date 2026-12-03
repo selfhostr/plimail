@@ -11,6 +11,7 @@
     "test:db": "vitest run --config vitest.db.config.ts",
     "coverage": "vitest run --coverage && pnpm --filter @plimail/smtp --filter @plimail/calendar coverage",
     "perf": "node test/perf/perf.ts",
+    "perf:dbcalls": "node test/perf/dbcalls.ts",
     "load": "node test/load/run.ts"
   },
   "dependencies": {
@@ -31,6 +32,7 @@
     "hono": "^4.13.23",
     "kysely": "^0.29.9",
     "nodemailer": "^10.6.2",
+    "openpgp": "^6.3.2",
     "otplib": "^13.6.0",
     "qrcode": "^1.5.4",
     "ws": "^8.23.1",

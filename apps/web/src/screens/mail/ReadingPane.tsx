@@ -12,11 +12,13 @@ import {
   Skeleton,
 } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { type MouseEvent, type ReactNode, Suspense, useRef, useState } from 'react';
+import { type MouseEvent, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover, Separator } from 'react-aria-components';
 import { AccountTag, accountMarks } from '../../accounts/AccountDot.tsx';
 import { api, useAccounts } from '../../app/api.ts';
 import { InvitationCard } from '../../app/lazy.ts';
+import { PgpBody, pgpSigns } from '../../pgp/PgpReader.tsx';
+import { usePgpReading } from '../../pgp/reader.ts';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { Marked } from '../../search/Highlight.tsx';
@@ -61,6 +63,8 @@ import {
   useThread,
 } from './queries.ts';
 import s from './ReadingPane.module.css';
+import { FindBar } from './FindBar.tsx';
+import { ReadReceipt } from './Receipt.tsx';
 import { attachmentRisk, plainName, saveFile } from './safety/attachments.ts';
 import { IconAlert } from './safety/icons.tsx';
 import type { LinkInfo } from './safety/links.ts';
@@ -120,6 +124,23 @@ export function entryOfDetail(d: Shown): Entry {
 
 export function ReadingPane(props: Props) {
   const { id } = props;
+  const pane = useRef<HTMLElement>(null);
+  const [find, setFind] = useState<{ key: number } | null>(null);
+  // Ctrl/⌘ F searches the open message instead of the page (frames forward their keys to the document).
+  useEffect(() => {
+    if (!id) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'f' || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if ((e.target as Element | null)?.closest?.('[role=dialog],form')) return;
+      e.preventDefault();
+      setFind((f) => ({ key: (f?.key ?? 0) + 1 }));
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [id]);
+  // Another message, another search.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the message is the trigger
+  useEffect(() => setFind(null), [id]);
   const message = useMessage(id);
   const detail = message.data?.id === id ? message.data : undefined;
 
@@ -138,7 +159,10 @@ export function ReadingPane(props: Props) {
   });
 
   return (
-    <section className={s.pane} aria-label={t.messages.reading}>
+    <section ref={pane} className={s.pane} aria-label={t.messages.reading}>
+      {find && id ? (
+        <FindBar pane={pane.current} focusKey={find.key} onClose={() => setFind(null)} />
+      ) : null}
       {!id ? (
         <div className={s.empty}>
           <EmptyState
@@ -467,7 +491,12 @@ function MessageView({
   const meta = [to ? `${t.messages.to} ${to}` : '', count > 1 ? t.messages.count(count) : '']
     .filter(Boolean)
     .join(', ');
-  const attachments = loaded?.attachments ?? [];
+  // An encrypted message lists its ciphertext as an attachment, a signed one its signature file: neither is a file.
+  const attachments = (loaded?.attachments ?? []).filter(
+    (a) =>
+      !(loaded?.pgp === 'encrypted') &&
+      !(loaded?.pgp === 'signed' && a.type.toLowerCase() === 'application/pgp-signature'),
+  );
   const mode = remoteImagesMode(prefs.data as Record<string, unknown> | undefined);
   // Only `ask` offers to show them: with `never` the bar would offer what the setting refuses.
   const askImages = !!loaded?.hasBlockedRemoteImages && mode === 'ask' && !images;
@@ -479,6 +508,11 @@ function MessageView({
     body: loaded,
     ownAddresses,
   });
+  const pgpReading = usePgpReading(m.id, loaded?.pgp ?? null, m.from_email ?? null);
+  const signs = [
+    ...(loaded?.pgp ? safe.signs.filter((x) => x.key !== 'encrypted' && x.key !== 'signed') : safe.signs),
+    ...pgpSigns(pgpReading),
+  ];
   const risky = attachments
     .map((a) => ({ a, risk: attachmentRisk(a) }))
     .filter((x) => x.risk !== null)
@@ -521,6 +555,8 @@ function MessageView({
         <Skeleton width="40%" />
       </div>
     );
+  } else if (pgpReading.kind === 'encrypted') {
+    content = <PgpBody reading={pgpReading} />;
   } else {
     content = (
       <BodyFrame
@@ -560,7 +596,7 @@ function MessageView({
               {t.messages.replyTo(replyTo)}
             </span>
           ) : null}
-          {onFold ? null : <SenderSigns signs={safe.signs} authentication={safe.authentication} />}
+          {onFold ? null : <SenderSigns signs={signs} authentication={safe.authentication} />}
         </span>
         {mark ? (
           <span className={s.metaLine}>
@@ -585,7 +621,7 @@ function MessageView({
             <button type="button" className={s.foldButton} aria-expanded onClick={onFold}>
               {senderRow}
             </button>
-            <SenderSigns signs={safe.signs} authentication={safe.authentication} />
+            <SenderSigns signs={signs} authentication={safe.authentication} />
           </>
         ) : (
           senderRow
@@ -602,6 +638,7 @@ function MessageView({
         {toolbar ? <div className={s.actions}>{toolbar}</div> : null}
       </div>
       <SenderNotice notice={safe.notice} />
+      <ReadReceipt messageId={m.id} />
       {askImages ? (
         <section className={s.images} aria-label={t.images.blocked}>
           <IconImage size="sm" />

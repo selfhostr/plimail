@@ -478,6 +478,19 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       An unreachable database fails after 10 s. Its `warning:` lines (unknown extra migrations) are printed and
       do not stop it. `cutover-check` runs the same check against the old backend's database before the switch.
       At start, a refusal is logged as `database schema refused: ...` (not `base schema not applied`).
+- [ ] **Sequences after any data copy.** The switch itself copies no data, but every database that was loaded
+      from another one (a restored copy, a rehearsal, a staging instance such as maildev, a `pg_restore
+      --data-only`, `COPY` or `INSERT ... SELECT`) must have its sequences moved past the rows they number
+      right after the load, before the backend starts on it. Otherwise inserts on owned ids collide, and
+      `folder_status_revision` stays below `folders.server_count_revision`: new STATUS samples are then dropped
+      and folder counts freeze (seen on maildev, #49). The step, generic over every sequence of `public` (owned,
+      `nextval` defaults, and the free-standing `folder_status_revision`), only ever moves a sequence forward and
+      is idempotent:
+      `docker compose exec -T postgres psql -U mailflow -d mailflow -v ON_ERROR_STOP=1 -1 < apps/api/scripts/resync-sequences.sql`.
+      Automatic check: `--check-config=schema` (run by `cutover.sh` and `cutover-check`) refuses a database with
+      a sequence behind its column, naming it and the column, so the switch stops before the dump with nothing
+      changed; run the script, then `cutover.sh` again. A full `pg_dump`/`pg_restore` (as `deploy/shadow`
+      does) carries the sequence values and passes as is.
 - [ ] **Graceful stop.** `stop_grace_period: 30s` on the `plimail` service. On SIGTERM the backend delivers held
       ("undo send") messages and forces the exit at `FORCE_EXIT_MS` (28 s, `packages/smtp/src/shutdown.ts`).
 - [ ] **Migrations.** On `main` (2026-12-02, `apps/api/src/migrations.ts` and `packages/core/src/migrations.ts`),

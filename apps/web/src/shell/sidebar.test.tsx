@@ -50,7 +50,7 @@ describe('the left column', () => {
     await renderApp('/mail');
     expect(await screen.findByRole('link', { name: /^Toutes les boîtes/ })).toBeTruthy();
     const perso = await screen.findByRole('link', { name: /^Perso/ });
-    expect(perso.textContent).toBe('PE');
+    expect(perso.querySelector('[aria-hidden]')?.textContent).toBe('PE');
     expect(perso.getAttribute('href')).toMatch(/^\/mail\/[^/]+\/INBOX$/i);
     expect(perso.textContent).not.toContain('~');
     await user.click(screen.getByRole('button', { name: 'Écrire' }));
@@ -68,5 +68,8 @@ describe('the left column', () => {
     expect(initials('  é')).toBe('É');
     expect(onColor('#ffffff')).toBe('#07080a');
     expect(onColor('#10204a')).toBe('#ffffff');
+    // Mid blues and reds that a luminance cut-off sent to white (contrast 3.2) now read black (AA).
+    expect(onColor('#4f8cff')).toBe('#07080a');
+    expect(onColor('#e06340')).toBe('#07080a');
   });
 });

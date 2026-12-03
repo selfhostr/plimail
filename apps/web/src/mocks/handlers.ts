@@ -19,6 +19,7 @@ import { notifyRulesHandlers, withNotificationFolders } from './notifyRules.ts';
 import { listAccounts, onboardingHandlers, setBroadcaster } from './onboardingMock.ts';
 import * as perf from './perfFixtures.ts';
 import { applyPreferencesPatch } from './preferences.ts';
+import { qrHandlers } from './qrHandlers.ts';
 import * as reactions from './reactions.ts';
 import { searchContacts } from './safetyFixtures.ts';
 import { settingsHandlers } from './settings/index.ts';
@@ -319,6 +320,7 @@ export const handlers = [
   syncSocket(live),
   mock('system.version', () => ({ version: '0.1.0', sha: '9a3f1c7d2e4b5a60' })),
   ...authHandlers(),
+  ...qrHandlers(),
   mock('auth.getPreferences', () => preferences),
   http.patch(`*${contractRoute('auth.patchPreferences').path}`, async ({ request }) => {
     const patch = (await request.json()) as Record<string, unknown>;

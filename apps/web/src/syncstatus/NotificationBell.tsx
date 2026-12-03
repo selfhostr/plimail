@@ -17,6 +17,28 @@ import { useNow } from './useHealth.ts';
 
 const levelDot = { error: 'error', warn: 'warn', info: 'off' } as const;
 
+/** A phone: a new sign-in by QR code. Sits where the level dot sits for the other items. */
+function IconSignIn() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={14}
+      height={14}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+      className={s.noticeIcon}
+    >
+      <rect x="7" y="2.5" width="10" height="19" rx="2.5" />
+      <path d="M11 18.5h2" />
+    </svg>
+  );
+}
+
 function IconBell() {
   return (
     <svg
@@ -147,7 +169,7 @@ export function NotificationBell() {
             <ul className={s.notices}>
               {notices.map((n) => (
                 <li key={n.id} className={[s.notice, !n.read && s.unread].filter(Boolean).join(' ')}>
-                  <SyncDot level={levelDot[n.level]} />
+                  {n.kind === 'new_sign_in' ? <IconSignIn /> : <SyncDot level={levelDot[n.level]} />}
                   <div className={s.noticeBody}>
                     <span className={s.noticeTitle}>
                       {n.title}

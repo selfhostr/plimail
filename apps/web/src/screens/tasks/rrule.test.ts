@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseIsoDay } from '../calendar/zone.ts';
-import { anchorOf, dayNote, repeatProblem, ruleOfTask, rruleOfRule, untilValue } from './rrule.ts';
+import { anchorOf, dayNote, repeatProblem, rruleOfRule, ruleOfTask, untilValue } from './rrule.ts';
 
 const day = (s: string) => parseIsoDay(s) as Date;
 const date = (value: string, dateOnly = true, tzid: string | null = null) => ({ value, dateOnly, tzid });
@@ -60,7 +60,9 @@ describe('rruleOfRule', () => {
 
   it('writes back what it read', () => {
     expect(round('FREQ=DAILY', '2026-12-01')).toBe('FREQ=DAILY');
-    expect(round('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH', '2026-12-03')).toBe('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH');
+    expect(round('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH', '2026-12-03')).toBe(
+      'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH',
+    );
     expect(round('FREQ=MONTHLY;BYDAY=2TH', '2026-12-10')).toBe('FREQ=MONTHLY;BYDAY=2TH');
     expect(round('FREQ=MONTHLY;BYDAY=-1TH', '2026-12-31')).toBe('FREQ=MONTHLY;BYDAY=-1TH');
     expect(round('FREQ=DAILY;COUNT=5', '2026-12-01')).toBe('FREQ=DAILY;COUNT=5');
@@ -74,12 +76,12 @@ describe('rruleOfRule', () => {
 
   it('writes UNTIL with the value type of the date: a date, UTC, or floating', () => {
     expect(round('FREQ=DAILY;UNTIL=20270105', '2026-12-01')).toBe('FREQ=DAILY;UNTIL=20270105');
-    expect(round('FREQ=DAILY;UNTIL=20270105T090000Z', '2026-12-01T09:00:00Z', date('2026-12-01T09:00:00Z', false))).toBe(
-      'FREQ=DAILY;UNTIL=20270105T090000Z',
-    );
-    expect(round('FREQ=DAILY;UNTIL=20270105T090000', '2026-12-01T09:00:00', date('2026-12-01T09:00:00', false))).toBe(
-      'FREQ=DAILY;UNTIL=20270105T090000',
-    );
+    expect(
+      round('FREQ=DAILY;UNTIL=20270105T090000Z', '2026-12-01T09:00:00Z', date('2026-12-01T09:00:00Z', false)),
+    ).toBe('FREQ=DAILY;UNTIL=20270105T090000Z');
+    expect(
+      round('FREQ=DAILY;UNTIL=20270105T090000', '2026-12-01T09:00:00', date('2026-12-01T09:00:00', false)),
+    ).toBe('FREQ=DAILY;UNTIL=20270105T090000');
   });
 });
 
@@ -106,7 +108,9 @@ describe('edge cases', () => {
     const start = day('2026-12-03');
     const r = ruleOfTask('FREQ=DAILY', start);
     if (r.state !== 'ok') throw new Error('not read');
-    expect(repeatProblem({ ...r.rule, end: { kind: 'until', until: '2026-12-01' } }, start)).toBe('untilBeforeStart');
+    expect(repeatProblem({ ...r.rule, end: { kind: 'until', until: '2026-12-01' } }, start)).toBe(
+      'untilBeforeStart',
+    );
     expect(repeatProblem({ ...r.rule, interval: 0 }, start)).toBe('interval');
     expect(repeatProblem({ ...r.rule, end: { kind: 'count', count: 0 } }, start)).toBe('count');
   });

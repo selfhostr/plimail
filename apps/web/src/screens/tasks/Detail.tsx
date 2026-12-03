@@ -3,16 +3,16 @@ import { IconClose, IconTrash } from '@plimail/ui';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { t } from '../../strings.ts';
+import { trc } from '../calendar/moreStrings.ts';
+import { RecurrenceEditor } from '../calendar/RecurrenceEditor.tsx';
+import type { Rule } from '../calendar/recurrence.ts';
 import type { useTaskWrites } from './api.ts';
 import type { Task, TaskList } from './contract.ts';
 import d from './Detail.module.css';
 import { joinDue, splitDue } from './detailModel.ts';
 import { MailChip } from './MailChip.tsx';
-import { anchorOf, dayNote, repeatProblem, ruleOfTask, rruleOfRule, type TaskRule } from './rrule.ts';
-import { RecurrenceEditor } from '../calendar/RecurrenceEditor.tsx';
-import { trc } from '../calendar/moreStrings.ts';
-import type { Rule } from '../calendar/recurrence.ts';
 import { isDone, subtasksOf } from './model.ts';
+import { anchorOf, dayNote, repeatProblem, rruleOfRule, ruleOfTask, type TaskRule } from './rrule.ts';
 
 type Writes = ReturnType<typeof useTaskWrites>;
 
@@ -258,7 +258,9 @@ function Repeat(props: { task: Task; hasDue: boolean; readOnly: boolean; writes:
   const { task, hasDue, readOnly, writes } = props;
   const date = task.due ?? task.start;
   const anchor = anchorOf(task);
-  const parsed: TaskRule = anchor ? ruleOfTask(task.rrule, anchor) : { state: task.rrule ? 'unsupported' : 'none' };
+  const parsed: TaskRule = anchor
+    ? ruleOfTask(task.rrule, anchor)
+    : { state: task.rrule ? 'unsupported' : 'none' };
   // What the editor holds before it is a rule the server can take (an interval being typed): kept here, sent
   // when it is complete, and dropped as soon as the task's own rule changes under it.
   const [draft, setDraft] = useState<{ base: string | null; rule: Rule | null } | null>(null);

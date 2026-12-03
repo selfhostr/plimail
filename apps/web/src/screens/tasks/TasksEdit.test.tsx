@@ -143,16 +143,23 @@ describe('the detail of a task', () => {
     await user.selectOptions(repeat, 'Tous les jours');
     await waitFor(() => expect(stored('Payer la facture Swisscom').rrule).toBe('FREQ=DAILY'));
     await user.selectOptions(repeat, 'Personnalisé…');
-    fireEvent.change(await within(panel).findByLabelText('Intervalle de répétition'), { target: { value: '2' } });
+    fireEvent.change(await within(panel).findByLabelText('Intervalle de répétition'), {
+      target: { value: '2' },
+    });
     await waitFor(() => expect(stored('Payer la facture Swisscom').rrule).toMatch(/^FREQ=DAILY;INTERVAL=2$/));
     await user.selectOptions(within(panel).getByLabelText('Unité de répétition'), 'semaines');
     await user.click(await within(panel).findByRole('button', { name: 'lundi' }));
     await waitFor(() =>
       expect(stored('Payer la facture Swisscom').rrule).toMatch(/^FREQ=WEEKLY;INTERVAL=2;BYDAY=.*MO/),
     );
-    await user.selectOptions(within(panel).getByLabelText('Fin de la répétition'), 'Après un nombre d’occurrences');
+    await user.selectOptions(
+      within(panel).getByLabelText('Fin de la répétition'),
+      'Après un nombre d’occurrences',
+    );
     await waitFor(() => expect(stored('Payer la facture Swisscom').rrule).toMatch(/;COUNT=10$/));
-    expect(within(panel).getByLabelText('Résumé de la répétition').textContent).toMatch(/Toutes les 2 semaines.*10 fois/);
+    expect(within(panel).getByLabelText('Résumé de la répétition').textContent).toMatch(
+      /Toutes les 2 semaines.*10 fois/,
+    );
     await user.selectOptions(repeat, 'Jamais');
     await waitFor(() => expect(stored('Payer la facture Swisscom').rrule).toBeNull());
   });
@@ -167,7 +174,9 @@ describe('the detail of a task', () => {
     await openTasks();
     const panel = await openDetail(user, 'Payer la facture Swisscom');
     await user.selectOptions(within(panel).getByLabelText('Répétition'), 'Tous les jours');
-    expect((await screen.findAllByRole('alert')).map((a) => a.textContent).join()).toMatch(/ne tombe jamais à une date/);
+    expect((await screen.findAllByRole('alert')).map((a) => a.textContent).join()).toMatch(
+      /ne tombe jamais à une date/,
+    );
     expect(stored('Payer la facture Swisscom').rrule).toBeNull();
   });
 
@@ -177,7 +186,9 @@ describe('the detail of a task', () => {
     await openTasks();
     const panel = await openDetail(user, 'Payer la facture Swisscom');
     await user.selectOptions(within(panel).getByLabelText('Fin de la répétition'), 'À une date');
-    fireEvent.change(within(panel).getByLabelText('Date de fin de la répétition'), { target: { value: '2020-01-01' } });
+    fireEvent.change(within(panel).getByLabelText('Date de fin de la répétition'), {
+      target: { value: '2020-01-01' },
+    });
     expect((await within(panel).findByRole('alert')).textContent).toMatch(/finir avant le début/);
     expect(stored('Payer la facture Swisscom').rrule).not.toContain('2020');
   });
@@ -188,7 +199,9 @@ describe('the detail of a task', () => {
     await openTasks();
     const panel = await openDetail(user, 'Payer la facture Swisscom');
     expect(within(panel).getByText(/conservée telle quelle/)).toBeTruthy();
-    expect(within(panel).getByLabelText('Répétition personnalisée').textContent).toBe('FREQ=MONTHLY;BYMONTHDAY=-1');
+    expect(within(panel).getByLabelText('Répétition personnalisée').textContent).toBe(
+      'FREQ=MONTHLY;BYMONTHDAY=-1',
+    );
     expect(stored('Payer la facture Swisscom').rrule).toBe('FREQ=MONTHLY;BYMONTHDAY=-1');
   });
 
@@ -197,7 +210,9 @@ describe('the detail of a task', () => {
     await openTasks();
     const panel = await openDetail(user, 'Envoyer les photos à Sophie');
     fireEvent.change(within(panel).getByLabelText('Date d’échéance'), { target: { value: '' } });
-    await waitFor(() => expect(within(panel).getByText(/Choisis une date d’échéance pour répéter/)).toBeTruthy());
+    await waitFor(() =>
+      expect(within(panel).getByText(/Choisis une date d’échéance pour répéter/)).toBeTruthy(),
+    );
     expect(within(panel).queryByLabelText('Répétition')).toBeNull();
   });
 

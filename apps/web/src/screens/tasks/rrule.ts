@@ -7,14 +7,14 @@
 // leap years only. The adapter writes them as asked (an explicit BYMONTHDAY) and the panel says so, instead of
 // refusing them as the agenda does.
 import {
+  fromWire,
   type Problem,
   problemOf,
   type Rule,
-  type WireRule,
-  fromWire,
   toWire,
-  type Weekday,
   WEEKDAYS,
+  type Weekday,
+  type WireRule,
   weekdayOf,
 } from '../calendar/recurrence.ts';
 import { parseIsoDay } from '../calendar/zone.ts';
@@ -117,7 +117,9 @@ function untilDateTime(day: string, time: string, tzid: string | null, utc: bool
         .formatToParts(new Date(at))
         .map((x) => [x.type, Number(x.value)]),
     ) as Record<string, number>;
-    return Date.UTC(p.year as number, (p.month as number) - 1, p.day as number, p.hour, p.minute, p.second) - at;
+    return (
+      Date.UTC(p.year as number, (p.month as number) - 1, p.day as number, p.hour, p.minute, p.second) - at
+    );
   };
   let at = wall - offsetAt(wall);
   at = wall - offsetAt(at);

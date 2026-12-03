@@ -349,6 +349,74 @@ describe('ai.run: the stored key is bound to its user', () => {
   });
 });
 
+describe('ai.run: the stored key is bound to its provider and address', () => {
+  // The same database write could leave the ciphertext alone and point the victim's row at another
+  // provider or address instead: the key must not follow it.
+  const rewrite = (userId: string, set: string, values: unknown[]) =>
+    t.pool.query(`UPDATE user_ai_settings SET ${set} WHERE user_id = $1`, [userId, ...values]);
+  const compatible = async (w: World) => {
+    const res = await settings(w, {
+      enabled: true,
+      provider: 'openai-compatible',
+      baseUrl: 'https://llm.example.org/v1',
+      apiKey: KEY,
+      model: 'm',
+    });
+    expect(res.status).toBe(200);
+  };
+
+  it('a base_url rewritten in the database does not take the key along', async () => {
+    const w = await world({ AI_PROVIDERS: 'openai-compatible' });
+    await compatible(w);
+    fake.handler = (_req, res) => sendJson(res, 200, openaiAnswer('ok'));
+    expect((await run(w, { action: 'improve', text: 'x' })).status).toBe(200);
+    expect(fake.requests[0]?.headers.authorization).toBe(`Bearer ${KEY}`);
+    fake.requests.length = 0;
+
+    await rewrite(w.userId, 'base_url = $2', ['https://attacker.example.org/v1']);
+    const res = await run(w, { action: 'improve', text: 'x' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'ai_not_configured' });
+    expect(fake.requests).toHaveLength(0);
+    expect((await jsonOf(await call(w, 'GET', '/api/ai/settings'))).hasKey).toBe(false);
+  });
+
+  it('a provider rewritten in the database does not take the key along', async () => {
+    const w = await world({ AI_PROVIDERS: 'mistral,openai-compatible' });
+    await enableMistral(w);
+    await rewrite(w.userId, "provider = 'openai-compatible', base_url = $2, model = 'm'", [
+      'https://attacker.example.org/v1',
+    ]);
+    fake.handler = (_req, res) => sendJson(res, 200, openaiAnswer('ok'));
+    const res = await run(w, { action: 'improve', text: 'x' });
+    expect(res.status).toBe(409);
+    expect(fake.requests).toHaveLength(0);
+    expect((await jsonOf(await call(w, 'GET', '/api/ai/settings'))).hasKey).toBe(false);
+  });
+
+  it("a key saved for the user's own Ollama is not sent to an AI_OLLAMA_URL set later", async () => {
+    const w = await world({ AI_PROVIDERS: 'ollama' });
+    const res = await settings(w, {
+      enabled: true,
+      provider: 'ollama',
+      baseUrl: 'https://my-ollama.example.org',
+      apiKey: KEY,
+      model: 'm',
+    });
+    expect((await jsonOf(res)).hasKey).toBe(true);
+    // The operator now sets AI_OLLAMA_URL: the provider's address becomes the operator's (trusted) one.
+    const ollama = w.deps.ai?.config.providers.find((p) => p.id === 'ollama');
+    if (!ollama) throw new Error('no ollama provider');
+    Object.assign(ollama, { baseUrl: fake.origin, trusted: true, local: true });
+    fake.handler = (_req, res) => sendJson(res, 200, { message: { content: 'ok' }, done: true });
+
+    expect((await run(w, { action: 'improve', text: 'x' })).status).toBe(200);
+    expect(fake.requests).toHaveLength(1);
+    expect(fake.requests[0]?.headers.authorization).toBeUndefined();
+    expect((await jsonOf(await call(w, 'GET', '/api/ai/settings'))).hasKey).toBe(false);
+  });
+});
+
 describe('ai.run: off means nothing leaves', () => {
   it('without AI_PROVIDERS: 403 ai_disabled and no outbound call', async () => {
     const w = await world(null);

@@ -67,17 +67,25 @@ and names the variable. Details and defaults in [docs/CONFIG.md](../../docs/CONF
 Table `user_ai_settings` (migration `0014_user_ai_settings`, additive): `user_id` (primary key, cascades
 with the user), `enabled` (default false), `provider`, `model`, `base_url`, `api_key`, `translate_to`,
 `updated_at`. No row reads as everything off. `api_key` is encrypted with `ENCRYPTION_KEY` like the
-IMAP passwords (`enc:v1:`, `@plimail/core` `encrypt`), but the clear text is `ai-key:v1:<user_id>:<key>`:
-the key is bound to its user. It is decrypted only to build a provider request, and is never sent back,
-logged or put in an error.
+IMAP passwords (`enc:v1:`, `@plimail/core` `encrypt`), but the clear text is
+`ai-key:v2:<user_id>:<provider>:<sha256 hex of the base URL>:<key>`: the key is bound to its user, its
+provider and the address it is sent to (the provider's fixed or operator address when it has one, else the
+user's `baseUrl`, without trailing slashes). It is decrypted only to build a provider request, and is
+never sent back, logged or put in an error.
 
 - Why the binding: this is the only stored secret whose clear value goes to an address the user picks
   (`baseUrl`, as a bearer token). Without it, anyone able to write the database but not holding
   `ENCRYPTION_KEY` (SQL injection, an edited dump restored) could copy an `email_accounts.auth_pass`, or
-  another user's key, into their own `api_key` and have the server decrypt and send it to them.
-- A value that is not `enc:v1:`, does not decrypt, or does not carry `ai-key:v1:` and this user's id is
-  unreadable: an error is logged (without the value), it is never sent, `hasKey` reads false and `ai.run`
-  answers `409 ai_not_configured`. The user types the key again.
+  another user's key, into their own `api_key` and have the server decrypt and send it to them. The
+  same writer could also leave the ciphertext alone and point the victim's `provider` or `base_url` at
+  their own endpoint: the provider and address in the binding stop that.
+- The address in the binding is the one a request would use, so a key saved for a user's own Ollama or
+  OpenAI-compatible address is not sent to an `AI_OLLAMA_URL` or `AI_OPENAI_COMPATIBLE_URL` the operator
+  sets later (nor after the operator changes it). Ollama then runs without a key.
+- A value that is not `enc:v1:`, does not decrypt, or does not carry `ai-key:v2:` with this user's id,
+  this provider and this address is unreadable: an error is logged (without the value), it is never sent,
+  `hasKey` reads false and `ai.run` answers `409 ai_not_configured` when the provider needs a key. The
+  user types the key again.
 
 ## ai.getSettings
 

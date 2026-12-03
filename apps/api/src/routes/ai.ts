@@ -7,7 +7,7 @@ import { streamSSE } from 'hono/streaming';
 import { validateHostLiteral } from '../accounts/hosts.ts';
 import { AI_OFF, type AiConfig, type AiProviderConfig } from '../ai/config.ts';
 import { AiFailure } from '../ai/errors.ts';
-import { openAiKey, sealAiKey } from '../ai/key.ts';
+import { type AiKeyTarget, openAiKey, sealAiKey } from '../ai/key.ts';
 import { threadText } from '../ai/mailText.ts';
 import { buildChat, isTimeZone, LANGUAGE_TAG, parseEvent, parseTasks } from '../ai/prompts.ts';
 import { complete, deltas, open, type Target } from '../ai/providers.ts';
@@ -73,8 +73,16 @@ export function registerAiRoutes(api: Api): void {
   const { deps } = api;
   const config = () => deps.ai?.config ?? AI_OFF;
   const invalidRequest = (c: Context<AppEnv>) => bad(c, 'invalid_request', 'Invalid request');
+  // The key is bound to the address a request would go to: the operator's or vendor's for the provider,
+  // else the user's own. A row whose provider or address changed (or an operator URL set later) no
+  // longer opens the key.
+  const targetOf = (userId: string, s: StoredAiSettings): AiKeyTarget => ({
+    userId,
+    provider: s.provider,
+    baseUrl: config().providers.find((p) => p.id === s.provider)?.baseUrl ?? s.baseUrl,
+  });
   const keyOf = (userId: string, s: StoredAiSettings) =>
-    openAiKey(userId, s.apiKey, deps.config.encryptionKey, deps.log);
+    openAiKey(targetOf(userId, s), s.apiKey, deps.config.encryptionKey, deps.log);
 
   api.route(ai.getSettings, async (c) => {
     c.header('Cache-Control', 'no-store');
@@ -118,7 +126,7 @@ export function registerAiRoutes(api: Api): void {
       if (next.provider !== before.provider || next.baseUrl !== before.baseUrl) next.apiKey = null;
       if (body.apiKey !== undefined) {
         const key = body.apiKey?.trim();
-        next.apiKey = key ? sealAiKey(userId, key, deps.config.encryptionKey) : null;
+        next.apiKey = key ? sealAiKey(targetOf(userId, next), key, deps.config.encryptionKey) : null;
       }
       if (body.translateTo !== undefined) {
         if (!LANGUAGE_TAG.test(body.translateTo)) {
@@ -171,7 +179,12 @@ export function registerAiRoutes(api: Api): void {
       const s = state.settings;
       const provider = providers.find((p) => p.id === s.provider);
       const baseUrl = provider?.baseUrl ?? s.baseUrl;
-      const apiKey = keyOf(userId, s);
+      const apiKey = openAiKey(
+        { userId, provider: provider?.id ?? null, baseUrl },
+        s.apiKey,
+        deps.config.encryptionKey,
+        deps.log,
+      );
       const model = s.model ?? provider?.defaultModel ?? null;
       if (!provider || !baseUrl || !model || (provider.needsKey && !apiKey)) {
         return c.json(

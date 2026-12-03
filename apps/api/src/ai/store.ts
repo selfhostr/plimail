@@ -11,7 +11,7 @@ type UserAiSettingsTable = {
   provider: string | null;
   model: string | null;
   base_url: string | null;
-  /** `enc:v1:...` of `ai-key:v1:<user_id>:<key>` (ai/key.ts), or null. */
+  /** `enc:v1:...` of `ai-key:v2:<user_id>:<provider>:<sha256(base URL)>:<key>` (ai/key.ts), or null. */
   api_key: string | null;
   translate_to: string | null;
   updated_at: Generated<Date>;

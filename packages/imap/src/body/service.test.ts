@@ -2,7 +2,7 @@ import type { Database } from '@plimail/core';
 import type { ImapFlow } from 'imapflow';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeBodyClient } from './fakeBodyClient.testkit.ts';
-import { createBodyService } from './service.ts';
+import { createBodyService, isTransientImapError } from './service.ts';
 import type { StructNode } from './structure.ts';
 
 // No database here: nothing is stored yet, and every write lands.
@@ -77,5 +77,15 @@ describe('body service, concurrent fetches of one row', () => {
     expect(svc.lastUserActivity()).toBeGreaterThan(0);
     open();
     await Promise.all([prefetch, user]);
+  });
+});
+
+describe('isTransientImapError', () => {
+  it('a command whose connection closed under it is worth a fresh login', () => {
+    // imapflow's error when the server disconnects mid-command (Dovecot after FETCH failed, INV-06)
+    expect(
+      isTransientImapError(Object.assign(new Error('Connection not available'), { code: 'NoConnection' })),
+    ).toBe(true);
+    expect(isTransientImapError(new Error('Mailbox does not exist'))).toBe(false);
   });
 });

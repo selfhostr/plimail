@@ -2,6 +2,7 @@
 // The lists live in Postgres; running rules goes through `deps.rules` (the engine of #87), absent until wired.
 import {
   blockListRoutes,
+  MAX_REORDER_IDS,
   MAX_RULE_CONDITIONS,
   MAX_RULE_NAME_LENGTH,
   MAX_RULE_REGEX_PATTERNS,
@@ -170,7 +171,9 @@ export function registerRulesRoutes(api: Api): void {
         return failed(c, err, 'reorder', 'Failed to reorder rules');
       }
     },
-    { onInvalid: (c) => c.json({ error: 'ids must be an array' }, 400) },
+    {
+      onInvalid: (c) => c.json({ error: `ids must be an array of at most ${MAX_REORDER_IDS} rule ids` }, 400),
+    },
   );
 
   /**

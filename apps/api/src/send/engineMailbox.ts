@@ -1,12 +1,7 @@
 // The IMAP calls of the send side (`@plimail/smtp` ports), on the MailEngine. Plain forwarding, except
-// the header block, which MailEngine does not read on its own (the whole message is the fallback).
+// the header block, handed over as the server's bytes ended by a blank line.
 import type { MailEngine, MessageRef, RemoveOutcome } from '@plimail/contract';
 import type { DraftMailbox, GuardedRemoval, MailboxRef } from '@plimail/smtp';
-
-/** Not in MailEngine: used when the engine has it. The header block as the server sent it (packages/imap). */
-type Extras = { fetchHeaders?(ref: MessageRef): Promise<Uint8Array> };
-
-const BLANK_LINE = Buffer.from('\r\n\r\n', 'latin1');
 
 /** A message as the engine names it. */
 export type EngineRef = MessageRef;
@@ -14,8 +9,11 @@ export type EngineRef = MessageRef;
 /** What the routes need beyond the smtp ports. */
 export interface SendMailbox extends DraftMailbox {
   fetchRaw(ref: EngineRef): Promise<Uint8Array>;
-  /** The header block (headers alone when the engine can, else the whole message). */
-  fetchHeaderBlock(ref: EngineRef): Promise<Uint8Array>;
+  /**
+   * The header block and the flags the mail server holds now, from one FETCH: read receipts never trust the
+   * synced row (`$MDNSent` may have been set since, here or by another client).
+   */
+  fetchHeadersAndFlags(ref: EngineRef): Promise<{ block: Uint8Array; flags: string[] }>;
   fetchPart(ref: EngineRef, partId: string): Promise<{ data: Uint8Array; contentType: string } | null>;
   addFlag(ref: EngineRef, flag: string): Promise<void>;
   removeFlag(ref: EngineRef, flag: string): Promise<void>;
@@ -29,7 +27,6 @@ function removal(outcome: RemoveOutcome | undefined): GuardedRemoval {
 }
 
 export function engineMailbox(engine: MailEngine): SendMailbox {
-  const e = engine as MailEngine & Extras;
   return {
     append: (accountId, folder, raw, flags) => engine.append(accountId, folder, raw, flags),
     findUidByMessageId: (accountId, folder, messageId) =>
@@ -48,9 +45,9 @@ export function engineMailbox(engine: MailEngine): SendMailbox {
 
     fetchRaw: (ref) => engine.fetchRaw(ref),
 
-    async fetchHeaderBlock(ref) {
-      if (e.fetchHeaders) return Buffer.concat([await e.fetchHeaders(ref), BLANK_LINE]);
-      return engine.fetchRaw(ref);
+    async fetchHeadersAndFlags(ref) {
+      const { headers, flags } = await engine.fetchHeaders(ref, { withFlags: true });
+      return { block: Buffer.concat([headers, Buffer.from('\r\n\r\n')]), flags };
     },
 
     async fetchPart(ref, partId) {

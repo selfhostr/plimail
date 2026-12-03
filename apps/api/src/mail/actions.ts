@@ -227,32 +227,59 @@ export async function setFlags(
   return { found, changed };
 }
 
+/**
+ * The rows first, then one `markAllRead` on the server, bounded by the highest UID the user's rows hold now
+ * and the folder's UIDVALIDITY: mail that arrives meanwhile stays unread, and the engine skips the rows the
+ * cache holds as unread again by the time its search runs. The ceiling and the UIDVALIDITY come from one
+ * statement, so one snapshot: a sync that renumbers the folder commits its new UIDVALIDITY and the removal
+ * of the old rows together, and a ceiling of the old numbering never leaves with the new one. Without a
+ * known UIDVALIDITY nothing goes to the server (the UIDs could not be checked there).
+ */
 export async function markAllRead(ctx: MailContext, userId: string, accountId: string, folder: string) {
-  const unread = await ctx.db
-    .selectFrom('messages')
-    .select(['id', 'account_id', 'folder', 'uid', 'message_id'])
-    .where('account_id', '=', accountId)
-    .where('folder', '=', folder)
-    .where('is_deleted', '=', false)
-    .where('is_read', '=', false)
-    .execute();
-  await ctx.db
-    .updateTable('messages')
-    .set({ is_read: true, read_changed_at: sql`now()` })
-    .where('account_id', '=', accountId)
-    .where('folder', '=', folder)
-    .where('is_deleted', '=', false)
-    .execute();
-  await ctx.db
-    .updateTable('folders')
-    .set({ unread_count: 0 })
-    .where('account_id', '=', accountId)
-    .where('path', '=', folder)
-    .execute();
+  const { rows } = await sql<{ uid_ceiling: string | null; uid_validity: string | null }>`
+    WITH seen AS (
+      SELECT
+        (SELECT max(uid) FROM messages
+          WHERE account_id = ${accountId} AND folder = ${folder} AND is_deleted = false) AS uid_ceiling,
+        (SELECT uid_validity FROM folders WHERE account_id = ${accountId} AND path = ${folder}) AS uid_validity
+    ), marked AS (
+      UPDATE messages SET is_read = true, read_changed_at = now()
+      WHERE account_id = ${accountId} AND folder = ${folder} AND is_deleted = false
+      RETURNING 1
+    ), counted AS (
+      UPDATE folders SET unread_count = 0 WHERE account_id = ${accountId} AND path = ${folder}
+      RETURNING 1
+    )
+    SELECT uid_ceiling, uid_validity FROM seen`.execute(ctx.db);
   ctx.notify(userId, { type: 'sync_complete', accountId });
-  const refs = unread.map(refOf);
-  ctx.runtime.background(ctx.log, 'mark all read', () => ctx.ops.setFlag(refs, 'seen', true));
+  const uidCeiling = Number(rows[0]?.uid_ceiling ?? 0);
+  if (!(uidCeiling > 0)) return;
+  const known = rows[0]?.uid_validity;
+  if (known == null) {
+    ctx.log.error(
+      { accountId, folder, uidCeiling },
+      'mark-all-read not sent to the server: the folder has no known UIDVALIDITY',
+    );
+    return;
+  }
+  const uidValidity = Number(known);
+  ctx.runtime.background(ctx.log, 'mark all read', async () => {
+    try {
+      await ctx.ops.markAllRead(accountId, folder, { uidCeiling, uidValidity });
+    } catch (err) {
+      const where = { err, accountId, folder, uidCeiling };
+      // The engine queues a pass its retries did not get to the server and replays it on reconnect (it logs
+      // that, and skips it for an account it no longer runs): a warning. A renumbered folder or read-only
+      // mode is never retried: an error.
+      if (NOT_QUEUED.has(String((err as { name?: unknown } | null)?.name)))
+        ctx.log.error(where, 'mark-all-read failed and will not be retried');
+      else ctx.log.warn(where, 'mark-all-read failed, left to the engine to replay');
+    }
+  });
 }
+
+/** `markAllRead` errors the engine does not queue for a replay (packages/imap). */
+const NOT_QUEUED: ReadonlySet<string> = new Set(['MessageMismatchError', 'ReadOnlyError']);
 
 // ── Delete, move, archive ──────────────────────────────────────────────────────
 

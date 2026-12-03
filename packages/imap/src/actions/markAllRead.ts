@@ -86,9 +86,13 @@ async function markOnce(
   return withClient(accountId, async (client) => {
     const lock = await client.getMailboxLock(folder);
     try {
-      const actual = client.mailbox ? Number(client.mailbox.uidValidity) : undefined;
-      if (options.uidValidity !== undefined && actual !== undefined && actual !== options.uidValidity)
-        throw new MessageMismatchError('uidvalidity_changed', `${folder} was renumbered`);
+      if (options.uidValidity !== undefined) {
+        // no open mailbox to read the UIDVALIDITY from: the ceiling cannot be proven to be this numbering's
+        if (!client.mailbox)
+          throw new MessageMismatchError('unprovable', `${folder} has no UIDVALIDITY to check against`);
+        if (Number(client.mailbox.uidValidity) !== options.uidValidity)
+          throw new MessageMismatchError('uidvalidity_changed', `${folder} was renumbered`);
+      }
       const found = await client.search({ seen: false, uid: `1:${ceiling}` }, { uid: true });
       if (!Array.isArray(found)) throw new ActionError('search_failed', `UNSEEN search failed in ${folder}`);
       const skip =

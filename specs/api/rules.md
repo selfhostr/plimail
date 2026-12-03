@@ -173,16 +173,23 @@ Runs the rules now on mail already in INBOX ("Run rules now").
 
 - `accountId` set and not one of the user's accounts: `404 { "error": "Account not found" }`.
 - No rules engine in this server (no `RulesRunner` wired): `503 { "error": "Rules cannot run on this
-  server yet", "code": "rules_unavailable" }`. New backend only, until the engine hook of #87 is wired.
+  server yet", "code": "rules_unavailable" }`. New backend only, until main.ts sets `deps.rules =
+  createEngineRulesRunner(engine)` (`apps/api/src/rules/runner.ts`: `MailEngine.applyInboxRules` with
+  `skipBlockList`, and the engine package's `planMessage` and `isUnsafePattern`).
 - A run of this user already going on: `409 { "error": "Rules are already running" }`. One run per user.
 - Otherwise `202 { "ok": true, "started": true }` at once; the run goes on in the background (a large
   mailbox takes minutes, past any proxy timeout). For each account in turn: skipped when the user has no
   enabled rule for it; otherwise its INBOX rows (not deleted) in batches of 500, by id, go through the
   engine's rules as new mail does, **without the block list**, as the old "run now"
   (`RulesRunner.applyToInbox` with `skipBlockList: true`, the engine's `applyInboxRules` of #141). One
-  account failing is logged and the others go on.
+  account failing is logged and the others go on. An account fails when the engine throws or says the
+  rules did not run at all (`status: 'not_run'`: an error before any message was handled, such as a
+  database timeout reading the rules, read-only mode with mail the rules would have moved, the account
+  gone): a failure never reads as "nothing matched". Rows the engine reports as `skipped` (another run, the
+  sync's screening or a second "run now", was handling them) count neither as looked at nor as matched.
 - At the end, to the user's sockets: `rules_run_complete` with `ok: true, processed, matched` (`processed`
-  = rows looked at, `matched` = rows that left INBOX), or `ok: false` if the run itself failed.
+  = rows looked at, `matched` = rows that left INBOX), or `ok: false` if the run itself or any account
+  failed.
 
 Differences with the old backend, on purpose:
 

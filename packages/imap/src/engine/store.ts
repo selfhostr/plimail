@@ -195,23 +195,18 @@ export function createEngineStore(db: Database, encryptionKey: string, log: Logg
     },
 
     async folderCeiling(accountId, folder) {
-      const [top, f] = await Promise.all([
-        db
-          .selectFrom('messages')
-          .select(sql<string | null>`max(uid)`.as('max'))
-          .where('account_id', '=', accountId)
-          .where('folder', '=', folder)
-          .executeTakeFirst(),
-        db
-          .selectFrom('folders')
-          .select('uid_validity')
-          .where('account_id', '=', accountId)
-          .where('path', '=', folder)
-          .executeTakeFirst(),
-      ]);
+      // one statement, one snapshot: a renumbering sync commits the new UIDVALIDITY and the removal of the
+      // old rows together, so the ceiling never belongs to another numbering than the UIDVALIDITY
+      const { rows } = await sql<{ max: string | null; uid_validity: string | null }>`
+        SELECT
+          (SELECT max(uid) FROM messages WHERE account_id = ${accountId} AND folder = ${folder}) AS max,
+          (SELECT uid_validity FROM folders WHERE account_id = ${accountId} AND path = ${folder}) AS uid_validity`.execute(
+        db,
+      );
+      const row = rows[0];
       return {
-        uidCeiling: top?.max == null ? 0 : Number(top.max),
-        uidValidity: f?.uid_validity == null ? null : Number(f.uid_validity),
+        uidCeiling: row?.max == null ? 0 : Number(row.max),
+        uidValidity: row?.uid_validity == null ? null : Number(row.uid_validity),
       };
     },
 

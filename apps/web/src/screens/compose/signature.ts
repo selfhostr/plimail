@@ -6,8 +6,13 @@
 import type { Account } from '../../app/api.ts';
 import { senderOf } from './draft.ts';
 
+/** What a signature is read from: an account of `accounts.list` and its aliases. */
+type Signed = Pick<Account, 'id' | 'signature' | 'signature_enabled'> & {
+  aliases: readonly { id: string; signature: string | null }[];
+};
+
 /** The stored signature for `from` (`account:<id>` or `alias:<aliasId>:<accountId>`), null for none. */
-export function signatureOf(accounts: readonly Account[], from: string): string | null {
+export function signatureOf(accounts: readonly Signed[], from: string): string | null {
   const { accountId, aliasId } = senderOf(from);
   const account = accounts.find((a) => a.id === accountId);
   if (!account || account.signature_enabled === false) return null;

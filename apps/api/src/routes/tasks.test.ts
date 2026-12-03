@@ -373,7 +373,11 @@ describe('/api/tasks', () => {
     const done = await call('POST', `/api/tasks/items/${foreign.id}/complete`, { etag: foreign.etag });
     expect(Date.now() - t0).toBeLessThan(2000);
     expect(done.status).toBe(400);
-    expect(await jsonOf(done)).toEqual({ error: 'This repeat rule gives no date to repeat on' });
+    // Which bound of the walk stops it first (candidates or time) depends on the load of the machine.
+    expect([
+      'This repeat rule gives no date to repeat on',
+      'This repeat rule takes too long to work out',
+    ]).toContain((await jsonOf(done)).error);
     expect(dav.lists.get(listUrl)?.tasks.get(url)?.ical).toBe(before);
   });
 

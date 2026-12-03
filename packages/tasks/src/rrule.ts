@@ -6,7 +6,7 @@
 // RecurIterator.next() turning forever, and the API process with it. And one candidate can be dear: a
 // YEARLY rule with BYSETPOS lays out a whole year per candidate year. So every walk here goes through
 // `guard`, which bounds it twice: by candidates (RULE_BUDGET) and by time (RULE_TIME_MS, the clock read
-// every TIME_CHECK_EVERY candidates and at each year laid out). The search also stops at a horizon. A rule
+// at every candidate and at each year laid out). The search also stops at a horizon. A rule
 // that gives no instance within these bounds is a RecurrenceRuleError (the routes answer 400), never a
 // hang, and never more than a few tens of milliseconds of a blocked event loop.
 //
@@ -47,8 +47,12 @@ export const TOO_DEAR_TEXT = 'This repeat rule takes too long to work out';
 export const RULE_BUDGET = 50_000;
 /** Milliseconds one check or one completion may spend walking rules, all of its rules together. */
 export const RULE_TIME_MS = 75;
-/** Candidates between two reads of the clock. */
-export const TIME_CHECK_EVERY = 16;
+/**
+ * The largest INTERVAL walked, the one Plimail writes too: ical.js steps a DAILY or WEEKLY interval one day
+ * at a time, so a single candidate of FREQ=WEEKLY;INTERVAL=9999 already costs some 70 000 steps (several
+ * milliseconds), and a larger one another client wrote could hold the loop within one candidate.
+ */
+export const MAX_INTERVAL = 9999;
 
 /** What a walk may still spend: candidates left, and the `performance.now()` it must stop by. */
 export type RuleBudget = { left: number; deadline: number };
@@ -210,7 +214,7 @@ type Hooked = {
 
 /**
  * Makes `it` give up once `budget` is spent: each candidate day ical.js checks costs one, and the clock is
- * read every TIME_CHECK_EVERY candidates and at each year ical.js lays out (expand_year_days, the dear step
+ * read at every candidate (one candidate can cost milliseconds) and at each year ical.js lays out (expand_year_days, the dear step
  * of a YEARLY rule, also run in a loop of its own when the iterator starts). Every loop of
  * RecurIterator.next() checks its candidate with check_contracting_rules, so none turns past the budget.
  */
@@ -220,9 +224,11 @@ export function guard(it: Iterator, budget: RuleBudget): Iterator {
   const expand = hooked.expand_year_days.bind(it);
   hooked.check_contracting_rules = () => {
     if (--budget.left < 0) throw new RecurrenceRuleError(NEVER_TEXT);
-    if (budget.left % TIME_CHECK_EVERY === 0 && performance.now() > budget.deadline) {
-      throw new RecurrenceRuleError(TOO_DEAR_TEXT);
-    }
+    if (performance.now() > budget.deadline) throw new RecurrenceRuleError(TOO_DEAR_TEXT);
+    // Past the rule's end (the horizon of withHorizon, at the latest): taking the candidate lets next()
+    // see it is past UNTIL and end, instead of turning on candidates no instance can come from.
+    const self = it as unknown as { last: Time | null; rule: Recur };
+    if (self.rule.until && self.last && self.last.compare(self.rule.until) > 0) return true;
     return check();
   };
   hooked.expand_year_days = (year: number) => {
@@ -283,6 +289,7 @@ export function withHorizon(rule: Recur, start: Time): Recur {
  * is a RecurrenceRuleError.
  */
 export function nextInstance(rule: Recur, start: Time, budget: RuleBudget = ruleBudget()): Time | null {
+  if (rule.interval > MAX_INTERVAL) throw new RecurrenceRuleError('Invalid repeat rule');
   let it: Iterator;
   try {
     it = guardedIterator(withHorizon(rule, start), start, budget);

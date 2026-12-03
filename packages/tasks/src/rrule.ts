@@ -36,6 +36,8 @@ export class RecurrenceRuleError extends Error {
 }
 
 export const NEVER_TEXT = 'This repeat rule gives no date to repeat on';
+/** The error when a walk runs out of time (RULE_TIME_MS) before it finds an instance. */
+export const TOO_DEAR_TEXT = 'This repeat rule takes too long to work out';
 
 /**
  * Days (or other candidates) ical.js may try in one walk: 50 000 is 136 years of a daily rule, far more
@@ -231,12 +233,13 @@ export function guard(it: Iterator, budget: RuleBudget): Iterator {
   hooked.check_contracting_rules = () => {
     if (--budget.left < 0) throw new RecurrenceRuleError(NEVER_TEXT);
     if (budget.left % TIME_CHECK_EVERY === 0 && performance.now() > budget.deadline) {
-      throw new RecurrenceRuleError(NEVER_TEXT);
+      throw new RecurrenceRuleError(TOO_DEAR_TEXT);
     }
     return check();
   };
   hooked.expand_year_days = (year: number) => {
-    if (--budget.left < 0 || performance.now() > budget.deadline) throw new RecurrenceRuleError(NEVER_TEXT);
+    if (--budget.left < 0) throw new RecurrenceRuleError(NEVER_TEXT);
+    if (performance.now() > budget.deadline) throw new RecurrenceRuleError(TOO_DEAR_TEXT);
     return expand(year);
   };
   return it;

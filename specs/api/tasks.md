@@ -120,7 +120,9 @@ or empty clears), `start`, `due` (`{ value, dateOnly, tzid? }` or null), `status
   days, 75 ms (the clock read every 16 candidates and at each candidate year a YEARLY rule lays out, so a
   rule whose candidates are dear, `FREQ=YEARLY;BYSETPOS=-366;BYDAY=MO,...,SU;BYMONTH=1,...,12`, is
   refused within about 80 ms instead of holding the event loop for seconds) and 400 years past the start.
-  Each bound gives the same 400. A rule that ends by its own `COUNT` or `UNTIL` is fine.
+  The candidate and year bounds give that 400; the time bound gives
+  `400 { "error": "This repeat rule takes too long to work out" }`. A rule that ends by its own `COUNT` or
+  `UNTIL` is fine.
   A rule equal to the one read is not checked (another client's `FREQ=HOURLY` sent back unchanged passes).
   A new rule on a task with neither `start` nor `due` (after the write):
   `400 { "error": "A repeating task needs a start or due date" }`. Only the RRULE is replaced: RDATE,
@@ -223,7 +225,8 @@ task on the server: 404. 409, 502, 503 as in Conventions.
 moves to its next instance (`advanced: true`, status back to `NEEDS-ACTION`, dates moved, a `COUNT` decreased);
 otherwise it is completed now (`advanced: false`). Errors as for the update, plus: a rule (another client's,
 or one whose dates moved) that gives no next instance within the bounds of the walk above,
-`400 { "error": "This repeat rule gives no date to repeat on" }`, nothing written. Every expansion runs under
+`400 { "error": "This repeat rule gives no date to repeat on" }` (or `takes too long to work out` past the
+time bound), nothing written. Every expansion runs under
 that budget (candidates and time, one budget for the whole completion), so no rule can hold the API.
 
 - The next instance keeps to the months and days of its rule: its `BYMONTH` and `BYMONTHDAY`, or, for a

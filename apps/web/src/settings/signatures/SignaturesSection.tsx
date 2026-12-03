@@ -27,6 +27,7 @@ import { hasUneditableContent, plainPreview } from './preview.ts';
 import { SignatureEditor } from './SignatureEditor.tsx';
 import s from './Signatures.module.css';
 import { sg } from './strings.ts';
+import { TemplatesGroup } from './TemplatesGroup.tsx';
 import { SignatureThumbs } from './Thumbs.tsx';
 
 type Sig = { id: string; name: string; html: string };
@@ -118,6 +119,7 @@ export function SignaturesSection() {
           )}
         </Group>
         <Assignments accounts={accounts} sigs={sigs.data ?? []} />
+        <TemplatesGroup />
       </Grid>
       {dialog?.kind === 'new' && <SignatureForm key="new" mode="new" onClose={close} />}
       {dialog?.kind === 'edit' && (

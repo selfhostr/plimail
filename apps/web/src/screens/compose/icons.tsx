@@ -137,3 +137,12 @@ export const IconFlag = () => (
     <path d="M6 5h11l-2 4 2 4H6" />
   </Svg>
 );
+
+/** The reply templates: a page with lines. */
+export const IconTemplate = () => (
+  <Svg size="sm">
+    <path d="M7 3h7l4 4v14H7z" />
+    <path d="M14 3v4h4" />
+    <path d="M10 12h5M10 16h5" />
+  </Svg>
+);

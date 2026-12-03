@@ -943,6 +943,11 @@ New keys (new backend only; the old backend ignores them and keeps them in the J
   the stored array as a whole (`[]` empties it), else `400 "savedSearches must be an array of { id, name, q }"`.
   Other fields of an entry are dropped. Absent: no saved search. Requested by the new frontend (#49,
   2026-12-02 18:56), no old key; returned by `auth.getPreferences` as stored.
+- `replyTemplates`: an array of at most 50 `{ id, name, html }` (`id` a uuid, unique in the array, stored in
+  lower case; `name` 1 to 80 characters after the trim, no control characters; `html` at most 20 000
+  characters, sanitized as a signature is), replacing the stored array as a whole (`[]` empties it), else
+  `400 "replyTemplates must be an array of { id, name, html }"`. Other fields of an entry are dropped.
+  Absent: no template. Returned by `auth.getPreferences` as stored. No old key.
 - `null` counts as absent for these five keys and `savedSearches`. Both calendar keys are returned by `auth.getPreferences`
   as stored, without a default.
 

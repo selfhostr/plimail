@@ -782,6 +782,7 @@ export const t = {
     },
   },
   help: {
+    page: 'Aide',
     title: 'Raccourcis clavier',
     close: 'Fermer',
     groups: {

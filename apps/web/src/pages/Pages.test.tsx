@@ -5,7 +5,6 @@ import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeRouter } from '../app/router.tsx';
-import * as fx from '../mocks/fixtures.ts';
 import { server } from '../mocks/server.ts';
 import { renderApp } from '../test/renderApp.tsx';
 import { collectInfo as describeError, framesOf, screenOf } from './errorInfo.ts';
@@ -76,6 +75,12 @@ describe('pages', () => {
     expect((await screen.findByTestId('server-version')).textContent).toBe('Indisponible');
   });
 
+  it('has the same back button as Réglages, to the mail', async () => {
+    const { router } = await renderApp('/help');
+    await userEvent.click(await screen.findByRole('link', { name: 'Retour : Aide' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
+  });
+
   it('opens Aide from the profile menu', async () => {
     const { router } = await renderApp('/mail');
     await userEvent.click(await screen.findByRole('button', { name: /Profil et réglages/ }));
@@ -84,18 +89,27 @@ describe('pages', () => {
   });
 });
 
-describe('profile menu, admin', () => {
-  it('offers Administration to an admin only', async () => {
+describe('profile menu', () => {
+  it('lists Réglages, Aide and Se déconnecter, with an icon each, and nothing that lives in Réglages', async () => {
     await renderApp('/mail');
     await userEvent.click(await screen.findByRole('button', { name: /Profil et réglages/ }));
-    expect(await screen.findByRole('menuitem', { name: 'Administration' })).toBeTruthy();
+    const items = await screen.findAllByRole('menuitem');
+    expect(items.map((i) => i.textContent)).toEqual(['Réglages', 'Aide', 'Se déconnecter']);
+    for (const i of items) expect(i.querySelector('svg')).toBeTruthy();
   });
-  it('hides Administration from a user who is not one', async () => {
-    server.use(http.get('*/api/auth/me', () => HttpResponse.json({ user: { ...fx.me, isAdmin: false } })));
-    await renderApp('/mail');
+  it('signs out with the logout route and goes to the sign-in page', async () => {
+    let called = 0;
+    server.use(
+      http.post('*/api/auth/logout', () => {
+        called += 1;
+        return HttpResponse.json({ ok: true, endSessionUrl: null });
+      }),
+    );
+    const { router } = await renderApp('/mail');
     await userEvent.click(await screen.findByRole('button', { name: /Profil et réglages/ }));
-    await screen.findByRole('menuitem', { name: 'Aide' });
-    expect(screen.queryByRole('menuitem', { name: 'Administration' })).toBeNull();
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Se déconnecter' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+    expect(called).toBe(1);
   });
 });
 

@@ -3,6 +3,7 @@ import type { MailEngine } from '@plimail/contract';
 import type { Database, EventBus, Logger } from '@plimail/core';
 import type { AccountsDeps } from './accounts/deps.ts';
 import type { RemoteDavClients } from './addressBooks/clients.ts';
+import type { AiServices } from './ai/services.ts';
 import type { AuthServices } from './auth/services.ts';
 import type { CalendarServices } from './calendar/services.ts';
 import type { PasswordVerifier, PgpDirectory } from './pgpDirectory.ts';
@@ -78,6 +79,8 @@ export type AppDeps = {
    * dry run then answer 503 `rules_unavailable`; the lists work without it.
    */
   rules?: RulesRunner;
+  /** The AI assistant (routes/ai.ts). Absent: off, as with an empty `AI_PROVIDERS`. */
+  ai?: AiServices;
   /** ManageSieve port, deadline and extra CA for the server filters routes (tests). Default: port 4190. */
   sieve?: SieveConnectOptions;
   /**

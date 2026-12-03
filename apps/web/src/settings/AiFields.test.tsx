@@ -73,7 +73,9 @@ describe('Réglages › Assistant IA', () => {
     const { main, user } = await open();
     const model = within(main).getByRole('textbox', { name: 'Modèle' }) as HTMLInputElement;
     expect(model.value).toBe('mistral-small-latest');
-    const tip = within(model.parentElement as HTMLElement).getByRole('button', { name: 'Plus d’informations' });
+    const tip = within(model.parentElement as HTMLElement).getByRole('button', {
+      name: 'Plus d’informations',
+    });
     await user.hover(tip);
     expect((await screen.findByRole('note')).textContent).toMatch(/Modèle par défaut : mistral-small-latest/);
     await user.unhover(tip);

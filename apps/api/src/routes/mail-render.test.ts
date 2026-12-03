@@ -169,6 +169,40 @@ describe('mail.renderBody', () => {
     );
   });
 
+  it('follows the remote images setting: the legacy blockRemoteImages: false shows, never blocks everything', async () => {
+    const html =
+      '<p style="background:url(https://cdn.example/bg.png)"><img src="https://cdn.example/a.png" srcset="https://cdn.example/a2.png 2x"><img src="https://t.example/open?id=1" width="1" height="1"><img src="cid:logo"></p>';
+    // MailFlow's « always show »: only the old key, no remoteImages.
+    const legacy = await world({ blockRemoteImages: false });
+    const lid = await legacy.message({ html });
+    const shown = await (await legacy.get(`/api/mail/messages/${lid}/render`)).text();
+    expect(shown).toContain(`/api/mail/messages/${lid}/image?u=`);
+    expect(shown).not.toContain('https://cdn.example');
+    expect(shown).not.toContain('t.example');
+    const prefs = await jsonOf(await legacy.get('/api/auth/preferences'));
+    expect(prefs.remoteImages).toBe('always');
+
+    // « Ask »: backgrounds, srcset, trackers all blocked; « never »: not even ?remoteImages=1 shows them.
+    for (const [mode, query] of [
+      ['ask', ''],
+      ['never', '?remoteImages=1'],
+    ] as const) {
+      const w = await world({ remoteImages: mode, blockRemoteImages: true });
+      const id = await w.message({ html });
+      const page = await (await w.get(`/api/mail/messages/${id}/render${query}`)).text();
+      expect(page, mode).not.toContain('cdn.example');
+      expect(page, mode).not.toContain('t.example');
+      expect(page, mode).not.toContain('/image?u=');
+    }
+    // An address of the legacy whitelist, typed in capitals, is trusted; another sender is not.
+    const listed = await world({
+      blockRemoteImages: true,
+      imageWhitelist: { addresses: [' NEWS@sender.example '] },
+    });
+    const sid = await listed.message({ html });
+    expect(await (await listed.get(`/api/mail/messages/${sid}/render`)).text()).toContain('/image?u=');
+  });
+
   it('drops relative references of a body stored before, dark-scheme CSS included, in both routes', async () => {
     const w = await world();
     const proxy = 'image?u=https%3A%2F%2Fcdn.example%2Fa.png';

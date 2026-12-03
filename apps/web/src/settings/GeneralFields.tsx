@@ -3,6 +3,7 @@ import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
 import { Row, Segmented, Select, Toggle } from './Controls.tsx';
 import s from './Fields.module.css';
+import { ImageWhitelist } from './ImageWhitelist.tsx';
 import { type ImagesMode, type MarkRead, type Theme, useGeneral } from './prefs.ts';
 
 type Group = 'display' | 'reading' | 'sending';
@@ -70,6 +71,7 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
           />
         )}
       </Row>
+      <ImageWhitelist />
     </>
   ),
   sending: (h) => (

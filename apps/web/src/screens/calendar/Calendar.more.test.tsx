@@ -177,8 +177,7 @@ describe('calendar management', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Renommer' }));
     const field = await screen.findByLabelText("Nom de l'agenda");
     await user.clear(field);
-    await user.type(field, 'Privé');
-    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await user.type(field, 'Privé{Enter}');
     await waitFor(() => expect(sent).toEqual([{ displayName: 'Privé' }]));
   });
 

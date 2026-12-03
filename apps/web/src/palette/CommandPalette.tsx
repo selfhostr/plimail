@@ -33,6 +33,7 @@ import { IconHelp, IconInfo, IconSparkle } from '../pages/icons.tsx';
 import { senderLabel } from '../screens/mail/format.ts';
 import { foldersQuery } from '../screens/mail/queries.ts';
 import { searchErrorText } from '../search/queries.ts';
+import { useTasksEnabled } from '../settings/prefs.ts';
 import { folderHref } from '../shell/MailNav.tsx';
 import { SoonTag } from '../soon/Soon.tsx';
 import { t } from '../strings.ts';
@@ -94,6 +95,9 @@ function iconOf(c: Command): ReactNode {
   return groupIcon[c.id] ?? (c.group === 'settings' ? <IconSettings /> : <IconFolder />);
 }
 
+/** What leads to the Tâches screen: left out while it is off. */
+const TASK_COMMANDS = new Set(['go:tasks', 'newTask', 'newList']);
+
 const order: Group[] = ['actions', 'go', 'settings'];
 
 function Body() {
@@ -102,7 +106,10 @@ function Body() {
   const accounts = useAccounts();
   const folders = useQueries({ queries: (accounts.data ?? []).map((a) => foldersQuery(a.id)) });
   const byAccount = new Map((accounts.data ?? []).map((a, i) => [a.id, folders[i]?.data]));
-  const commands = buildCommands(accounts.data ?? [], (id) => byAccount.get(id));
+  const tasksOn = useTasksEnabled();
+  const commands = buildCommands(accounts.data ?? [], (id) => byAccount.get(id)).filter(
+    (c) => tasksOn || !TASK_COMMANDS.has(c.id),
+  );
   const shown = commands.filter((c) => matches(c, input));
 
   const q = input.trim();

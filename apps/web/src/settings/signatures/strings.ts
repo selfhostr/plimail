@@ -22,7 +22,7 @@ export const sg = {
   contentLabel: 'Contenu de la signature',
   limit: 'Tu as atteint la limite de 100 signatures.',
   lossy:
-    "Cette signature contient des images, des tableaux ou une mise en forme que l'éditeur ne sait pas garder. Si tu enregistres, ils seront retirés. Pour garder la signature telle quelle, renomme-la seulement.",
+    "Cette signature contient des tableaux, des images collées ou une mise en forme que l'éditeur ne sait pas garder. Si tu enregistres, ils seront retirés. Pour garder la signature telle quelle, renomme-la seulement.",
 
   deleteTitle: (name: string) => `Supprimer « ${name} » ?`,
   deleteBody: (users: string[]) =>
@@ -53,4 +53,15 @@ export const sg = {
   linkRemove: 'Retirer le lien',
   list: 'Liste à puces',
   formatting: 'Mise en forme',
+
+  image: 'Insérer une image',
+  imageUploading: "Envoi de l'image…",
+  imageHint: 'PNG, JPEG, GIF ou WebP, 5 Mo au plus. Tu peux aussi coller ou glisser une image.',
+  imageType: 'Choisis une image PNG, JPEG, GIF ou WebP.',
+  imageTooLarge: "L'image est trop lourde. Choisis-en une plus petite (1 Mo au plus une fois enregistrée).",
+  imageQuota:
+    "Tu as atteint la limite de 50 images de signature. Retire-en de tes signatures avant d'en ajouter.",
+  imageRate: "Trop d'images envoyées d'un coup. Réessaie dans une minute.",
+  imageUnreadable: "Cette image n'a pas pu être lue.",
+  imageError: "Impossible d'envoyer l'image. Réessaie dans un instant.",
 };

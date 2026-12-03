@@ -22,10 +22,12 @@ import {
   TextButton,
 } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
+import { uploadedImages } from './images.ts';
 import { hasUneditableContent, plainPreview } from './preview.ts';
 import { SignatureEditor } from './SignatureEditor.tsx';
 import s from './Signatures.module.css';
 import { sg } from './strings.ts';
+import { SignatureThumbs } from './Thumbs.tsx';
 
 type Sig = { id: string; name: string; html: string };
 type Dialog =
@@ -82,7 +84,15 @@ export function SignaturesSection() {
                 const users = usersOf(sig.id, accounts.data ?? []);
                 return (
                   <li key={sig.id}>
-                    <Row label={sig.name} hint={plainPreview(sig.html) || sg.emptyPreview}>
+                    <Row
+                      label={sig.name}
+                      hint={
+                        <>
+                          {plainPreview(sig.html) || (uploadedImages(sig.html).length ? '' : sg.emptyPreview)}{' '}
+                          <SignatureThumbs html={sig.html} />
+                        </>
+                      }
+                    >
                       <Status tone="muted">{users.length ? sg.usedBy(users.length) : sg.unused}</Status>
                       <RowMenu
                         label={sg.menu(sig.name)}

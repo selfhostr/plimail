@@ -419,65 +419,188 @@ describe('Filtres du serveur (Sieve)', () => {
     expect(await within(group).findByText('Pas encore disponible sur ce serveur.')).toBeTruthy();
   });
 
-  it('lists the filters and saves a new one', async () => {
+  it('lists every filter in order, on or off, with what it does', async () => {
+    const { group } = await openServer();
+    const list = await within(group).findByRole('list', { name: 'Filtres du serveur' });
+    expect(names(list)).toEqual(['Promos', 'Gros fichiers']);
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows[0]?.textContent).toContain('Expéditeur contient « promo » → Déplacer : Archive');
+    expect(rows[0]?.textContent).toContain('Arrête les suivantes');
+    expect(rows[1]?.textContent).toContain('Taille > 10 Mo → Drapeau');
+    expect(within(list).getByRole('switch', { name: 'Activer le filtre Promos' })).toHaveProperty(
+      'checked',
+      true,
+    );
+    expect(within(list).getByRole('switch', { name: 'Activer le filtre Gros fichiers' })).toHaveProperty(
+      'checked',
+      false,
+    );
+    expect(within(group).getByRole('button', { name: 'Enregistrer les filtres' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+  });
+
+  it('creates a filter with several conditions and actions, and saves the whole list with its revision', async () => {
     const { user, group } = await openServer();
     const list = await within(group).findByRole('list', { name: 'Filtres du serveur' });
-    expect(within(list).getByText('Expéditeur contient « promo »')).toBeTruthy();
-    expect(within(list).getByText('Déplacer : Archive')).toBeTruthy();
-    const save = within(group).getByRole('button', { name: 'Enregistrer les filtres' });
-    expect(save).toHaveProperty('disabled', true);
-
     await user.click(within(group).getByRole('button', { name: 'Nouveau filtre' }));
     const dialog = await screen.findByRole('dialog', { name: 'Nouveau filtre' });
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
-    expect((await within(dialog).findByRole('alert')).textContent).toContain('vide');
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Champ' }), 'Objet');
-    await user.type(within(dialog).getByRole('textbox', { name: 'Contient' }), 'facture');
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Action' }), 'Marquer comme lu');
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('valeur vide');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Nom' }), 'Listes');
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: 'Champ de la condition 1' }),
+      'En-tête',
+    );
+    await user.type(within(dialog).getByRole('textbox', { name: 'En-tête de la condition 1' }), 'List-Id');
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: 'Comparaison de la condition 1' }),
+      'finit par',
+    );
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'Valeur de la condition 1' }),
+      '.example.org>',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter une condition' }));
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: 'Champ de la condition 2' }),
+      'Taille',
+    );
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: 'Comparaison de la condition 2' }),
+      'est inférieure à',
+    );
+    await user.type(within(dialog).getByRole('textbox', { name: 'Valeur de la condition 2' }), '500');
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: "Type de l'action 1" }),
+      'Marquer comme lu',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter une action' }));
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: "Type de l'action 2" }),
+      'Transférer une copie à',
+    );
+    expect(within(dialog).getByText('Le message reste aussi dans cette boîte.')).toBeTruthy();
+    await user.type(
+      within(dialog).getByRole('textbox', { name: "Valeur de l'action 2" }),
+      'moi@ailleurs.test',
+    );
+    await user.click(within(dialog).getByRole('checkbox', { name: /Ne pas appliquer les filtres suivants/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(within(list).getByText('Objet contient « facture »')).toBeTruthy();
+    expect(names(list)).toEqual(['Promos', 'Gros fichiers', 'Listes']);
+    expect(within(group).getByText('Modifications non enregistrées.')).toBeTruthy();
     expect(sieveSaves).toHaveLength(0);
 
-    await user.click(save);
+    await user.click(within(group).getByRole('button', { name: 'Enregistrer les filtres' }));
     expect(await within(group).findByText('Enregistré')).toBeTruthy();
     expect(sieveSaves).toHaveLength(1);
-    expect(sieveSaves[0]?.body.rules).toEqual([
-      { field: 'from', contains: 'promo', action: 'move', folder: 'Archive' },
-      { field: 'subject', contains: 'facture', action: 'markRead' },
-    ]);
-    expect(sieveState()[fx.id(101)]).toMatchObject({ rules: [{}, { contains: 'facture' }] });
+    expect(sieveSaves[0]).toMatchObject({ route: 'saveFilters', body: { revision: 'r1' } });
+    expect(((sieveSaves[0]?.body.filters ?? []) as unknown[])[2]).toEqual({
+      name: 'Listes',
+      logic: 'all',
+      conditions: [
+        { field: 'header', headerName: 'list-id', operator: 'ends_with', value: '.example.org>' },
+        { field: 'size', operator: 'under', value: '500K' },
+      ],
+      actions: [
+        { type: 'addflag', flag: '\\Seen' },
+        { type: 'redirect', address: 'moi@ailleurs.test', copy: true },
+      ],
+      stop: true,
+    });
+    // the list is now the server's: nothing left to save
+    expect(within(group).getByRole('button', { name: 'Enregistrer les filtres' })).toHaveProperty(
+      'disabled',
+      true,
+    );
   });
 
-  it('asks before removing a filter, and only saves it on request', async () => {
+  it('reorders, turns off and removes filters, then saves them in the new order', async () => {
     const { user, group } = await openServer();
-    await within(group).findByRole('list', { name: 'Filtres du serveur' });
-    await menu(user, 'Expéditeur contient « promo »', 'Supprimer');
+    const list = await within(group).findByRole('list', { name: 'Filtres du serveur' });
+    await user.click(within(list).getByRole('button', { name: 'Descendre le filtre Promos' }));
+    expect(names(list)).toEqual(['Gros fichiers', 'Promos']);
+    await user.click(within(list).getByRole('switch', { name: 'Activer le filtre Gros fichiers' }));
+    await user.click(within(list).getByRole('switch', { name: 'Activer le filtre Promos' }));
+    await menu(user, 'Promos', 'Supprimer');
     const confirm = await screen.findByRole('alertdialog');
     await user.click(within(confirm).getByRole('button', { name: 'Annuler' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(within(group).getByText('Expéditeur contient « promo »')).toBeTruthy();
-    await menu(user, 'Expéditeur contient « promo »', 'Supprimer');
+    await menu(user, 'Promos', 'Supprimer');
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Retirer' }));
-    await waitFor(() => expect(within(group).queryByText('Expéditeur contient « promo »')).toBeNull());
-    expect(within(group).getByText(/Aucun filtre/)).toBeTruthy();
+    await waitFor(() => expect(names(list)).toEqual(['Gros fichiers']));
     await user.click(within(group).getByRole('button', { name: 'Enregistrer les filtres' }));
-    await waitFor(() => expect(sieveSaves[0]?.body.rules).toEqual([]));
+    await waitFor(() => expect(sieveSaves).toHaveLength(1));
+    const saved = sieveSaves[0]?.body.filters as Array<Record<string, unknown>>;
+    expect(saved.map((f) => [f.name, f.enabled])).toEqual([['Gros fichiers', undefined]]);
   });
 
-  it('edits a filter', async () => {
+  it('puts the list back as it was with « Annuler les changements »', async () => {
+    const { user, group } = await openServer();
+    const list = await within(group).findByRole('list', { name: 'Filtres du serveur' });
+    await user.click(within(list).getByRole('button', { name: 'Monter le filtre Gros fichiers' }));
+    await user.click(within(group).getByRole('button', { name: 'Annuler les changements' }));
+    expect(names(list)).toEqual(['Promos', 'Gros fichiers']);
+    expect(within(group).queryByText('Modifications non enregistrées.')).toBeNull();
+  });
+
+  it('edits a filter, warns about a redirect that keeps no copy, and refuses one back to this mailbox', async () => {
     const { user, group } = await openServer();
     await within(group).findByRole('list', { name: 'Filtres du serveur' });
-    await menu(user, 'Expéditeur contient « promo »', 'Modifier');
+    await menu(user, 'Promos', 'Modifier');
     const dialog = await screen.findByRole('dialog', { name: 'Modifier le filtre' });
-    expect(within(dialog).getByRole('textbox', { name: 'Contient' })).toHaveProperty('value', 'promo');
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Action' }), 'Rediriger');
+    expect(within(dialog).getByRole('textbox', { name: 'Valeur de la condition 1' })).toHaveProperty(
+      'value',
+      'promo',
+    );
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: "Type de l'action 1" }),
+      'Rediriger vers (sans garder de copie)',
+    );
+    expect(within(dialog).getByText(/ne reste pas dans cette boîte/)).toBeTruthy();
+    const own = fx.accounts[0]?.email_address ?? '';
+    await user.type(within(dialog).getByRole('textbox', { name: "Valeur de l'action 1" }), own);
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('cette même boîte');
+    await user.clear(within(dialog).getByRole('textbox', { name: "Valeur de l'action 1" }));
     await user.type(
-      within(dialog).getByRole('textbox', { name: 'Adresse de redirection' }),
+      within(dialog).getByRole('textbox', { name: "Valeur de l'action 1" }),
       'moi@ailleurs.test',
     );
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    expect(await within(group).findByText('Rediriger : moi@ailleurs.test')).toBeTruthy();
+    expect(await within(group).findByText(/Rediriger : moi@ailleurs.test/)).toBeTruthy();
+  });
+
+  it('warns that a discard cannot be undone', async () => {
+    const { user, group } = await openServer();
+    await within(group).findByRole('list', { name: 'Filtres du serveur' });
+    await user.click(within(group).getByRole('button', { name: 'Nouveau filtre' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouveau filtre' });
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: "Type de l'action 1" }),
+      'Supprimer définitivement',
+    );
+    expect(within(dialog).getByText(/ne pourra pas être récupéré/)).toBeTruthy();
+  });
+
+  it('says the filters changed elsewhere when the save is stale', async () => {
+    const { user, group } = await openServer();
+    const list = await within(group).findByRole('list', { name: 'Filtres du serveur' });
+    const a = sieveState()[fx.id(101)];
+    if (a?.kind === 'ok') a.revision = 7;
+    await user.click(within(list).getByRole('button', { name: 'Monter le filtre Gros fichiers' }));
+    await user.click(within(group).getByRole('button', { name: 'Enregistrer les filtres' }));
+    expect((await within(group).findByRole('alert')).textContent).toContain('modifiés ailleurs');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('shows the filters read only while the server has script writes off', async () => {
+    const { group } = await openServer('Factures');
+    expect(await within(group).findByText(/en lecture seule sur cette instance/)).toBeTruthy();
+    expect(within(group).queryByRole('button', { name: 'Nouveau filtre' })).toBeNull();
+    expect(within(group).queryByRole('button', { name: 'Enregistrer les filtres' })).toBeNull();
   });
 
   it("asks before adding Plimail's include to the user's own active script", async () => {
@@ -485,8 +608,11 @@ describe('Filtres du serveur (Sieve)', () => {
     await within(group).findByText(/une ligne « include »/);
     await user.click(within(group).getByRole('button', { name: 'Nouveau filtre' }));
     const dialog = await screen.findByRole('dialog', { name: 'Nouveau filtre' });
-    await user.type(within(dialog).getByRole('textbox', { name: 'Contient' }), 'x');
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Action' }), 'Marquer comme lu');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Valeur de la condition 1' }), 'x');
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: "Type de l'action 1" }),
+      'Marquer comme lu',
+    );
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
     await user.click(within(group).getByRole('button', { name: 'Enregistrer les filtres' }));
     const confirm = await screen.findByRole('alertdialog');
@@ -507,8 +633,11 @@ describe('Filtres du serveur (Sieve)', () => {
     expect(within(group).queryByText(/une ligne « include »/)).toBeNull();
     await user.click(within(group).getByRole('button', { name: 'Nouveau filtre' }));
     const dialog = await screen.findByRole('dialog', { name: 'Nouveau filtre' });
-    await user.type(within(dialog).getByRole('textbox', { name: 'Contient' }), 'x');
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Action' }), 'Marquer comme lu');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Valeur de la condition 1' }), 'x');
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: "Type de l'action 1" }),
+      'Marquer comme lu',
+    );
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
     await user.click(within(group).getByRole('button', { name: 'Enregistrer les filtres' }));
     const confirm = await screen.findByRole('alertdialog', { name: 'Remplacer le script actif ?' });
@@ -524,8 +653,11 @@ describe('Filtres du serveur (Sieve)', () => {
     await within(group).findByRole('button', { name: 'Nouveau filtre' });
     await user.click(within(group).getByRole('button', { name: 'Nouveau filtre' }));
     const dialog = await screen.findByRole('dialog', { name: 'Nouveau filtre' });
-    await user.type(within(dialog).getByRole('textbox', { name: 'Contient' }), 'x');
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Action' }), 'Marquer comme lu');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Valeur de la condition 1' }), 'x');
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: "Type de l'action 1" }),
+      'Marquer comme lu',
+    );
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
     await user.click(within(group).getByRole('button', { name: 'Enregistrer les filtres' }));
     const confirm = await screen.findByRole('alertdialog');
@@ -538,6 +670,7 @@ describe('Filtres du serveur (Sieve)', () => {
   it('shows a script Plimail did not write as read-only text, and edits it as raw text', async () => {
     const { user, group } = await openServer('Association');
     const script = await within(group).findByRole('textbox', { name: 'Script actuel' });
+    expect(within(group).queryByRole('button', { name: 'Enregistrer les filtres' })).toBeNull();
     expect(script).toHaveProperty('readOnly', true);
     expect((script as HTMLTextAreaElement).value).toContain('fileinto "X"');
     expect(within(group).queryByRole('button', { name: 'Nouveau filtre' })).toBeNull();
@@ -559,19 +692,19 @@ describe('Filtres du serveur (Sieve)', () => {
 
   it('says script writes are off (503) and that the server refused the login (502)', async () => {
     server.use(
-      http.put('*/api/sieve/:accountId/rules', () =>
+      http.put('*/api/sieve/:accountId/filters', () =>
         HttpResponse.json({ error: 'x', code: 'sieve_read_only' }, { status: 503 }),
       ),
     );
     const { user, group } = await openServer();
     await within(group).findByRole('list', { name: 'Filtres du serveur' });
-    await menu(user, 'Expéditeur contient « promo »', 'Supprimer');
+    await menu(user, 'Promos', 'Supprimer');
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Retirer' }));
     await user.click(within(group).getByRole('button', { name: 'Enregistrer les filtres' }));
     expect((await within(group).findByRole('alert')).textContent).toContain('lecture seule');
 
     server.use(
-      http.put('*/api/sieve/:accountId/rules', () =>
+      http.put('*/api/sieve/:accountId/filters', () =>
         HttpResponse.json({ error: 'x', code: 'sieve_auth_failed' }, { status: 502 }),
       ),
     );

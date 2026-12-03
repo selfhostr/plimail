@@ -64,6 +64,14 @@ export function sieveErrorText(err: unknown): string {
       return rt.errors.extension;
     case 'no_trash':
       return rt.errors.noTrash;
+    case 'stale':
+      return rt.errors.stale;
+    case 'plimail_edited':
+      return rt.errors.edited;
+    case 'redirect_loop':
+      return rt.errors.redirectLoop(body?.index);
+    case 'too_many_redirects':
+      return rt.errors.tooManyRedirects;
     default:
       return rt.errors.generic;
   }
@@ -86,6 +94,8 @@ export function useSieveSave(
   accountId: string,
   status: SieveSupported,
   send: (flags: Flags) => Promise<{ warnings: string | null }>,
+  /** False: a script edited by hand is never offered for overwriting (the full filters editor). */
+  opts: { canOverwrite?: boolean; onSaved?: () => void } = {},
 ) {
   const qc = useQueryClient();
   const [pending, setPending] = useState(false);
@@ -103,13 +113,15 @@ export function useSieveSave(
     try {
       const out = await send(flags);
       setNotice(out.warnings ? rt.savedWarn(out.warnings) : rt.saved);
+      opts.onSaved?.();
       await qc.invalidateQueries({ queryKey: sieveKey(accountId) });
     } catch (err) {
       const body = err instanceof ApiError ? (err.body as { active?: string; name?: string } | null) : null;
       if (
         err instanceof ApiError &&
         err.status === 409 &&
-        (err.code === 'other_active' || err.code === 'plimail_edited' || err.code === 'not_plimail')
+        (err.code === 'other_active' ||
+          ((err.code === 'plimail_edited' || err.code === 'not_plimail') && opts.canOverwrite !== false))
       ) {
         setConfirm({
           code: err.code,

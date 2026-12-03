@@ -177,6 +177,67 @@ export const rt = {
   savedWarn: (w: string) => `Enregistré. Le serveur signale : ${w}`,
   fromServer: (n: number) => `Filtres du serveur, ${n}`,
 
+  sf: {
+    fields: {
+      from: 'Expéditeur',
+      to: 'Destinataire (À)',
+      recipient: 'Destinataire (À ou Cc)',
+      subject: 'Objet',
+      header: 'En-tête',
+      size: 'Taille',
+    } as Record<string, string>,
+    sizeOps: { over: 'dépasse', under: 'est inférieure à' } as Record<string, string>,
+    units: { K: 'Ko', M: 'Mo', '': 'octets' } as Record<string, string>,
+    sizeUnit: (n: number) => `Unité de la condition ${n}`,
+    sizeSummary: (under: boolean, value: string) =>
+      `Taille ${under ? '<' : '>'} ${value.replace(/K$/, ' Ko').replace(/M$/, ' Mo').replace(/G$/, ' Go')}`,
+    actions: {
+      move: 'Déplacer vers un dossier',
+      markRead: 'Marquer comme lu',
+      flag: 'Marquer d’un drapeau',
+      forward: 'Transférer une copie à',
+      redirect: 'Rediriger vers (sans garder de copie)',
+      discard: 'Supprimer définitivement',
+      keyword: 'Ajouter le mot-clé',
+    } as Record<string, string>,
+    short: {
+      move: 'Déplacer',
+      markRead: 'Marquer lu',
+      flag: 'Drapeau',
+      forward: 'Transférer',
+      redirect: 'Rediriger',
+      discard: 'Supprimer',
+      keyword: 'Mot-clé',
+    },
+    discardWarn:
+      'Le message est supprimé à la réception, sans passer par la corbeille. Il ne pourra pas être récupéré.',
+    redirectWarn: 'Le message part vers cette adresse et ne reste pas dans cette boîte.',
+    forwardNote: 'Le message reste aussi dans cette boîte.',
+    off: 'Désactivé',
+    enable: (name: string) => `Activer le filtre ${name}`,
+    up: (name: string) => `Monter le filtre ${name}`,
+    down: (name: string) => `Descendre le filtre ${name}`,
+    menu: (name: string) => `Plus d'actions : ${name}`,
+    unnamed: 'Filtre sans nom',
+    namePlaceholder: 'Factures, Listes…',
+    stop: 'Ne pas appliquer les filtres suivants quand celui-ci s’applique',
+    enabled: 'Filtre actif',
+    discardChanges: 'Annuler les changements',
+    unsaved: 'Modifications non enregistrées.',
+    readOnly:
+      'Les filtres du serveur sont en lecture seule sur cette instance de Plimail : tu peux les consulter, pas les modifier.',
+    badSize: 'Entre une taille en chiffres, par exemple 500 Ko ou 10 Mo.',
+    redirectLoop: 'Un filtre ne peut pas renvoyer le courrier vers cette même boîte.',
+    tooManyRedirects: 'Un filtre peut transférer ou rediriger vers 4 adresses au plus.',
+    vacationKept:
+      "La réponse d'absence de ce compte est gérée dans le répondeur : les filtres ne la modifient pas.",
+    otherScripts: 'Autres scripts sur ce serveur',
+    otherScriptsHint: 'Plimail ne les modifie pas.',
+    active: 'actif',
+    inactive: 'inactif',
+    unavailableUpdate: 'Rafraîchis la page : ce serveur ne renvoie pas encore les filtres complets.',
+  },
+
   unmanaged:
     "Le script de ce serveur n'a pas été écrit par Plimail, ou il a été modifié à la main. Plimail ne le réécrit pas : le voici en lecture seule.",
   scriptLabel: 'Script actuel',
@@ -223,6 +284,15 @@ export const rt = {
     extension: 'Ce serveur ne gère pas une des fonctions utilisées (extension Sieve manquante).',
     noTrash: 'Ce compte n’a pas de dossier corbeille pour le filtre « mettre à la corbeille ».',
     generic: "Impossible d'enregistrer. Réessaie dans un instant.",
+    stale:
+      'Les filtres ont été modifiés ailleurs entre-temps. Recharge la page pour repartir de la dernière version.',
+    edited:
+      'Le script de Plimail a été modifié à la main sur le serveur entre-temps. Plimail ne le réécrit pas : recharge la page.',
+    redirectLoop: (n: number | undefined) =>
+      n === undefined
+        ? 'Un filtre renvoie le courrier vers cette même boîte.'
+        : `Le filtre ${n + 1} renvoie le courrier vers cette même boîte.`,
+    tooManyRedirects: 'Un filtre peut transférer ou rediriger vers 4 adresses au plus.',
   },
 
   // Réponse d'absence

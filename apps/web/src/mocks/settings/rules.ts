@@ -1,5 +1,6 @@
 import { route } from '@plimail/client';
 import { HttpResponse, type RequestHandler } from 'msw';
+import type { SieveFilterT } from '../../settings/rules/serverFilterModel.ts';
 import type { SieveRuleT, SieveVacationT } from '../../settings/rules/sieveApi.tsx';
 import * as fx from '../fixtures.ts';
 import { body, fail, mockRoute } from './route.ts';
@@ -76,6 +77,11 @@ type SieveAccount =
   | {
       kind: 'ok';
       rules: SieveRuleT[];
+      /** The full filters; null for a script edited by hand. */
+      filters: SieveFilterT[] | null;
+      revision: number;
+      writable: boolean;
+      scripts?: { name: string; active: boolean }[];
       vacation: SieveVacationT | null;
       exists: boolean;
       managed: boolean;
@@ -93,6 +99,9 @@ function initialSieve(): Record<string, SieveAccount> {
   const ok = (over: Partial<Extract<SieveAccount, { kind: 'ok' }>> = {}): SieveAccount => ({
     kind: 'ok',
     rules: [],
+    filters: [],
+    revision: 1,
+    writable: true,
     vacation: null,
     exists: true,
     managed: true,
@@ -108,6 +117,23 @@ function initialSieve(): Record<string, SieveAccount> {
     // Managed: one filter, a reply that is off.
     [fx.id(101)]: ok({
       rules: [{ field: 'from', contains: 'promo', action: 'move', folder: 'Archive' }],
+      filters: [
+        {
+          name: 'Promos',
+          logic: 'all',
+          conditions: [{ field: 'from', operator: 'contains', value: 'promo' }],
+          actions: [{ type: 'fileinto', folder: 'Archive' }],
+          stop: true,
+        },
+        {
+          name: 'Gros fichiers',
+          logic: 'any',
+          conditions: [{ field: 'size', operator: 'over', value: '10M' }],
+          actions: [{ type: 'addflag', flag: '\\Flagged' }],
+          stop: false,
+          enabled: false,
+        },
+      ],
       vacation: {
         enabled: false,
         subject: 'Absent',
@@ -139,9 +165,10 @@ function initialSieve(): Record<string, SieveAccount> {
     // A script nobody at Plimail wrote.
     [fx.id(105)]: ok({
       managed: false,
+      filters: null,
       content: 'require "fileinto";\nif header :contains "subject" "x" { fileinto "X"; }\n',
     }),
-    [fx.id(106)]: ok({ extensions: ['fileinto'] }),
+    [fx.id(106)]: ok({ extensions: ['fileinto'], writable: false }),
   };
 }
 
@@ -262,17 +289,20 @@ export const rulesHandlers: RequestHandler[] = [
       supported: true,
       implementation: 'Dovecot',
       extensions: a.extensions,
-      scripts: [{ name: a.active ?? 'plimail', active: true }],
+      scripts: a.scripts ?? [{ name: a.active ?? 'plimail', active: true }],
       active: a.active,
       otherActive: a.otherActive,
       placement: a.placement,
       canInclude: a.canInclude,
+      writable: a.writable,
       plimail: {
         exists: a.exists,
         managed: a.managed,
         rules: a.managed ? a.rules : [],
         vacation: a.vacation,
         content: a.content,
+        filters: a.filters,
+        ...(a.filters ? { revision: `r${a.revision}` } : {}),
       },
     };
   }),
@@ -287,6 +317,26 @@ export const rulesHandlers: RequestHandler[] = [
     sieveSaves.push({ route: 'saveRules', accountId: String(params.accountId), body: b });
     return saveInto(params.accountId, b, (a) => {
       a.rules = b.rules;
+    });
+  }),
+  mockRoute(route('sieve.saveFilters'), async ({ params, request }) => {
+    const b = await body<{
+      filters: SieveFilterT[];
+      revision?: string;
+      replaceActive?: boolean;
+      activate?: boolean;
+    }>(request);
+    sieveSaves.push({ route: 'saveFilters', accountId: String(params.accountId), body: b });
+    const a = sieveOf(params.accountId);
+    if (a?.kind === 'ok' && a.filters === null) {
+      return fail(409, 'edited', { code: 'plimail_edited' });
+    }
+    if (a?.kind === 'ok' && b.revision !== undefined && b.revision !== `r${a.revision}`) {
+      return fail(409, 'changed', { code: 'stale' });
+    }
+    return saveInto(params.accountId, b, (x) => {
+      x.filters = b.filters;
+      x.revision++;
     });
   }),
   mockRoute(route('sieve.saveVacation'), async ({ params, request }) => {

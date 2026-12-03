@@ -1,0 +1,268 @@
+import { applyCoreMigrations, buildConcurrentIndexes, createDb } from '@plimail/core';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { type MessageSearchOptions, SearchTimeoutError, searchMessageIds } from './messages.ts';
+
+const url = process.env.PLIMAIL_TEST_DATABASE_URL;
+const silent = {
+  debug() {},
+  info() {},
+  warn() {},
+  error() {},
+  fatal() {},
+  trace() {},
+  child: () => silent,
+} as never;
+
+type Row = {
+  subject?: string;
+  fromName?: string;
+  fromEmail?: string;
+  to?: unknown;
+  cc?: unknown;
+  snippet?: string;
+  body?: string | null;
+  date?: string | null;
+  folder?: string;
+  isRead?: boolean;
+  isStarred?: boolean;
+  hasAttachments?: boolean;
+  isDeleted?: boolean;
+};
+
+describe.skipIf(!url)('message search (postgres)', () => {
+  const { db, pool } = createDb({ databaseUrl: url ?? 'postgres://x' }, silent);
+  let userId = '';
+  let accountId = '';
+  let otherUserAccount = '';
+  let disabledAccount = '';
+  let uid = 0;
+  const ids = new Map<string, string>();
+
+  async function insert(account: string, key: string, r: Row) {
+    uid += 1;
+    const { rows } = await pool.query(
+      `INSERT INTO messages (account_id, uid, folder, subject, from_name, from_email, to_addresses, cc_addresses,
+         snippet, body_text, date, is_read, is_starred, has_attachments, is_deleted)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
+      [
+        account,
+        uid,
+        r.folder ?? 'INBOX',
+        r.subject ?? `filler ${key}`,
+        r.fromName ?? 'Nobody',
+        r.fromEmail ?? 'nobody@example.net',
+        JSON.stringify(r.to ?? []),
+        JSON.stringify(r.cc ?? []),
+        r.snippet ?? null,
+        r.body ?? null,
+        r.date === undefined ? new Date(Date.UTC(2026, 0, 1) + uid * 60_000) : r.date,
+        r.isRead ?? true,
+        r.isStarred ?? false,
+        r.hasAttachments ?? false,
+        r.isDeleted ?? false,
+      ],
+    );
+    ids.set(key, rows[0].id);
+  }
+
+  const search = async (q: string, o: Partial<MessageSearchOptions> = {}) => {
+    const found = await searchMessageIds(db, { userId, q, limit: 200, offset: 0, ...o });
+    const byId = new Map([...ids].map(([k, v]) => [v, k]));
+    return found?.map((id) => byId.get(id) ?? id) ?? null;
+  };
+  const sorted = async (q: string, o: Partial<MessageSearchOptions> = {}) => (await search(q, o))?.sort();
+
+  beforeAll(async () => {
+    await applyCoreMigrations(db);
+    await buildConcurrentIndexes(db);
+    const user = async (name: string) =>
+      (
+        await pool.query(
+          `INSERT INTO users (username, password_hash) VALUES ($1 || gen_random_uuid(), 'x') RETURNING id`,
+          [name],
+        )
+      ).rows[0].id as string;
+    const account = async (owner: string, enabled = true) =>
+      (
+        await pool.query(
+          `INSERT INTO email_accounts (user_id, name, email_address, enabled) VALUES ($1, 'A', 'me@example.org', $2)
+           RETURNING id`,
+          [owner, enabled],
+        )
+      ).rows[0].id as string;
+    userId = await user('search-');
+    accountId = await account(userId);
+    disabledAccount = await account(userId, false);
+    otherUserAccount = await account(await user('search-other-'));
+    await pool.query(
+      `INSERT INTO folders (account_id, path, name, special_use) VALUES ($1, 'Trash', 'Trash', '\\Trash')`,
+      [accountId],
+    );
+
+    await insert(accountId, 'accents', { subject: 'Réunion des élèves', body: 'Le délégué de classe' });
+    await insert(accountId, 'plain-eleve', { subject: 'ELEVE upper case, no accent' });
+    await insert(accountId, 'zh', { body: '今天的天气很好，我们明天开会讨论预算。' });
+    await insert(accountId, 'ja', { snippet: '明日の会議は十時からです' });
+    await insert(accountId, 'long', { body: `${'filler words '.repeat(3000)}needleword` });
+    await insert(accountId, 'alice', {
+      fromName: 'Alice Martin',
+      fromEmail: 'Alice.Martin@Example.COM',
+      subject: 'Lunch',
+    });
+    await insert(accountId, 'bob-rcpt', {
+      to: [{ name: 'Bob Dylan', email: 'bob@corp.example.org' }],
+      cc: [{ name: 'Zoë Kravitz', email: 'zoe@band.example' }],
+    });
+    await insert(accountId, 'weird-rcpt', { to: { not: 'an array' }, cc: ['just a string'] });
+    await insert(accountId, 'john', { fromName: 'John Smith', fromEmail: 'js@acme.example' });
+    await insert(accountId, 'johnny', { fromName: 'Johnny Smithers', fromEmail: 'johnny@acme.example' });
+    await insert(accountId, 'invoice', { body: 'Please find the invoice attached.', hasAttachments: true });
+    await insert(accountId, 'invoices-subject', { subject: 'Invoices for March' });
+    await insert(accountId, 'phrase', { body: 'the monthly report is late' });
+    await insert(accountId, 'words', { body: 'a report, monthly or not' });
+    await insert(accountId, 'percent', { subject: 'I am 100% sure' });
+    await insert(accountId, 'no-percent', { subject: 'I am 1000 sure' });
+    await insert(accountId, 'underscore', { subject: 'file a_b.txt' });
+    await insert(accountId, 'no-underscore', { subject: 'file axb.txt' });
+    await insert(accountId, 'backslash', { subject: 'path C:\\temp\\x' });
+    await insert(accountId, 'quote', { subject: `it's "quoted"` });
+    await insert(accountId, 'unread', { subject: 'status unread one', isRead: false });
+    await insert(accountId, 'read', { subject: 'status read one', isRead: true, isStarred: true });
+    await insert(accountId, 'old', { subject: 'dated old', date: '2020-05-01T10:00:00Z' });
+    await insert(accountId, 'new', { subject: 'dated new', date: '2026-06-01T10:00:00Z' });
+    await insert(accountId, 'trashed', { subject: 'secretword in trash', folder: 'Trash' });
+    await insert(accountId, 'archived', { subject: 'secretword archived', folder: 'Archive' });
+    await insert(accountId, 'deleted', { subject: 'secretword deleted', isDeleted: true });
+    await insert(otherUserAccount, 'other-user', { subject: 'secretword of someone else' });
+    await insert(disabledAccount, 'disabled', { subject: 'secretword in a disabled account' });
+    // pagination: same date for many, and rows with no date at all
+    for (let i = 0; i < 23; i++) {
+      await insert(accountId, `page-${i}`, {
+        subject: `pagetest ${i}`,
+        date: i % 5 === 0 ? null : '2025-01-01T00:00:00Z',
+      });
+    }
+  });
+
+  afterAll(async () => {
+    await pool.query('DELETE FROM users WHERE username LIKE $1', ['search-%']);
+    await db.destroy();
+  });
+
+  it('ignores case and accents, both ways', async () => {
+    expect(await sorted('eleve')).toEqual(['accents', 'plain-eleve']);
+    // the plural also finds the singular, through its stem
+    expect(await sorted('ÉLÈVES')).toEqual(['accents', 'plain-eleve']);
+    expect(await sorted('delegue')).toEqual(['accents']);
+    expect(await sorted('reunion')).toEqual(['accents']);
+  });
+
+  it('finds Chinese and Japanese words inside sentences with no spaces', async () => {
+    expect(await sorted('天气')).toEqual(['zh']);
+    expect(await sorted('预算')).toEqual(['zh']);
+    expect(await sorted('会議')).toEqual(['ja']);
+    expect(await sorted('十時から')).toEqual(['ja']);
+  });
+
+  it('finds a word far into a long body', async () => {
+    expect(await sorted('needleword')).toEqual(['long']);
+  });
+
+  it('finds addresses and domains as typed, whatever their case', async () => {
+    expect(await sorted('alice.martin@example.com')).toEqual(['alice']);
+    expect(await sorted('example.com')).toEqual(['alice']);
+    expect(await sorted('from:example.com')).toEqual(['alice']);
+    expect(await sorted('to:bob@corp.example.org')).toEqual(['bob-rcpt']);
+    expect(await sorted('to:corp.example')).toEqual(['bob-rcpt']);
+    // To and Cc, names and addresses, accents folded
+    expect(await sorted('to:zoe')).toEqual(['bob-rcpt']);
+    expect(await sorted('to:"bob dylan"')).toEqual(['bob-rcpt']);
+  });
+
+  it('handles operators, quotes and negation like the old backend', async () => {
+    expect(await sorted('from:"john smith"')).toEqual(['john']);
+    expect(await sorted('from:smith')).toEqual(['john', 'johnny']);
+    expect(await sorted('from:acme -from:johnny')).toEqual(['john']);
+    expect(await sorted('subject:lunch')).toEqual(['alice']);
+    expect(await sorted('has:attachment invoice')).toEqual(['invoice']);
+    expect(await sorted('status is:unread')).toEqual(['unread']);
+    expect(await sorted('status is:starred')).toEqual(['read']);
+    expect(await sorted('status -is:unread')).toEqual(['read']);
+    expect(await sorted('dated after:2025-01-01')).toEqual(['new']);
+    expect(await sorted('dated before:2025-01-01')).toEqual(['old']);
+    expect(await sorted('dated before:not-a-date')).toEqual(['new', 'old']);
+    // a quoted phrase is one piece of text; words are found anywhere
+    expect(await sorted('"monthly report"')).toEqual(['phrase']);
+    expect(await sorted('monthly report')).toEqual(['phrase', 'words']);
+    expect(await sorted('report -"monthly report"')).toEqual(['words']);
+  });
+
+  it('matches English words by their stem too', async () => {
+    expect(await sorted('invoices')).toEqual(['invoice', 'invoices-subject']);
+  });
+
+  it('takes special characters literally, never as SQL or LIKE syntax', async () => {
+    expect(await sorted('100%')).toEqual(['percent']);
+    expect(await sorted('a_b')).toEqual(['underscore']);
+    expect(await sorted('C:\\temp')).toEqual(['backslash']);
+    expect(await sorted(`it's`)).toEqual(['quote']);
+    expect(await sorted(`subject:"it's"`)).toEqual(['quote']);
+    expect(await search(`'; DROP TABLE messages; --`)).toEqual([]);
+    expect(await search(`x' OR '1'='1`)).toEqual([]);
+    expect(await search('%%')).toEqual([]);
+    expect(await search('in:inbox')).toEqual([]);
+    const { rows } = await pool.query('SELECT count(*)::int AS n FROM messages WHERE account_id = $1', [
+      accountId,
+    ]);
+    expect(rows[0].n).toBeGreaterThan(40);
+  });
+
+  it('pages in a stable order, newest first and undated last, without overlap or gap', async () => {
+    const all = await search('pagetest');
+    expect(all).toHaveLength(23);
+    expect(all?.slice(-5).every((k) => [0, 5, 10, 15, 20].includes(Number(k.slice(5))))).toBe(true);
+    const pages: string[] = [];
+    for (let offset = 0; offset < 30; offset += 4)
+      pages.push(...((await search('pagetest', { limit: 4, offset })) ?? []));
+    expect(pages).toEqual(all);
+    expect(await search('pagetest')).toEqual(all);
+  });
+
+  it("never returns another user's mail, a disabled account's or a deleted row", async () => {
+    expect(await sorted('secretword')).toEqual(['archived']);
+    expect(await sorted('secretword', { accountId: otherUserAccount })).toEqual(['archived']);
+    expect(await sorted('secretword', { accountId: disabledAccount })).toEqual(['archived']);
+    expect(await sorted('secretword in:trash')).toEqual(['trashed']);
+    expect(await sorted('secretword', { folder: 'Archive' })).toEqual(['archived']);
+    expect(await sorted('secretword in:all', { folder: 'INBOX' })).toEqual(['archived']);
+    expect(
+      await searchMessageIds(db, { userId: otherUserAccount, q: 'secretword', limit: 10, offset: 0 }),
+    ).toBe(null);
+  });
+
+  it('gives up with SearchTimeoutError when Postgres takes too long', async () => {
+    const blocker = await pool.connect();
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query('LOCK TABLE messages IN ACCESS EXCLUSIVE MODE');
+      await expect(search('anything', { timeoutMs: 300 })).rejects.toBeInstanceOf(SearchTimeoutError);
+    } finally {
+      await blocker.query('ROLLBACK');
+      blocker.release();
+    }
+  });
+
+  it('builds the indexes once, and rebuilds one left invalid by a crash', async () => {
+    expect(await buildConcurrentIndexes(db)).toEqual([]);
+    // what a crashed or failed CREATE INDEX CONCURRENTLY leaves behind: an INVALID index of that name
+    await pool.query('DROP INDEX idx_messages_search_order');
+    await expect(
+      pool.query('CREATE UNIQUE INDEX CONCURRENTLY idx_messages_search_order ON messages (is_deleted)'),
+    ).rejects.toThrow();
+    expect(await buildConcurrentIndexes(db)).toEqual(['idx_messages_search_order']);
+    const { rows } = await pool.query(
+      `SELECT indisvalid FROM pg_index WHERE indexrelid = 'idx_messages_search_order'::regclass`,
+    );
+    expect(rows[0].indisvalid).toBe(true);
+  });
+});

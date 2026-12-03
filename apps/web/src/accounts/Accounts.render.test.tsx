@@ -17,7 +17,7 @@ afterAll(() => {
 
 const nav = () => screen.getByRole('navigation', { name: 'Boîtes aux lettres' });
 const names = () =>
-  [...nav().querySelectorAll('[data-account-row] > button')].map((b) =>
+  [...nav().querySelectorAll('[data-account-row] button[aria-expanded]')].map((b) =>
     b.textContent?.replace(/^[▾▸]/, '').replace(/[\d~].*$/, ''),
   );
 

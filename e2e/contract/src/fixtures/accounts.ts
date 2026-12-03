@@ -195,6 +195,7 @@ export default defineFixtures({
       name: 'no code',
       params: (ctx) => ({ id: ctx.account.id }),
       body: {},
+      invalidInput: true,
       expectStatus: 400,
       legacySkip: 'new route: the old backend has none',
     },

@@ -50,7 +50,7 @@ What `GET`, `POST` and `PUT` return (the old `SAFE_FIELDS`). Credentials and OAu
 | `created_at`                              | ISO timestamp                 |                                                                                                                                                                                                          |
 | `categorization_enabled`                  | boolean                       | V1.1 feature flag, see `v1-1-empty.md`                                                                                                                                                                   |
 | `auto_cc_addresses`, `auto_bcc_addresses` | string[]                      | automatic recipients, see below                                                                                                                                                                          |
-| `verified`                                | boolean                       | true once the user proved they receive mail at `email_address`, see Address verification. New, absent from the old backend |
+| `verified`                                | boolean                       | true once the user proved they receive mail at `email_address`, see Address verification. New, absent from the old backend                                                                               |
 
 `GET /api/accounts` adds `aliases` (array of alias objects, oldest first) to each account. `POST` and `PUT`
 return the account without `aliases`.
@@ -713,4 +713,3 @@ spaces and dashes are ignored).
   code, or a try after it; the pending code is dropped.
 
 Source: none in the old backend (new route).
-

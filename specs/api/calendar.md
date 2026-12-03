@@ -920,6 +920,11 @@ weekdays.
 - **400** `scope_unsupported` for `scope` `this` or `following`: only the whole series is written.
 - **409** `has_attendees` for an event with guests: this route sends no mail, and a guest must hear that the
   dates changed, so the recurrence of such an event is changed from `calendar.updateEvent`.
+- **409** `{ "error": "rule_not_editable", "code": "rule_not_editable" }` when the series' current recurrence is
+  one `calendar.getEventRecurrence` answers `rule: null` for although the event repeats (several RRULEs, RDATE,
+  EXRULE, BYSETPOS, BYMONTH...): writing the wire rule, or `null`, would silently drop part of it. Nothing is
+  written. The other fields of such an event are still edited by `calendar.updateEvent` as long as it carries no
+  `recurrence`.
 - **403** `read_only`, **404** `Event not found`, **502** and **503** (`CALDAV_READ_ONLY`) as for `updateEvent`.
 
 ## calendar.importIcs

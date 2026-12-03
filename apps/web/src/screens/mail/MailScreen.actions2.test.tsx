@@ -86,6 +86,18 @@ describe('context menu', () => {
   });
 });
 
+describe('forward as an attachment', () => {
+  it('opens a new message with the whole mail attached as an .eml file', async () => {
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    const menu = await contextMenuOn(bankRow);
+    await user.click(within(menu).getByRole('menuitem', { name: 'Transférer en pièce jointe' }));
+    expect(await screen.findByText("Calendrier de l'Avent.eml")).toBeTruthy();
+    expect(screen.getByDisplayValue("Fwd: Calendrier de l'Avent")).toBeTruthy();
+    expect(calls.some((c) => c.startsWith('GET /api/mail/messages/') && c.endsWith('/raw.eml'))).toBe(true);
+  });
+});
+
 describe('read state in the context menu', () => {
   it('offers the opposite of the current state, and applies it', async () => {
     await renderApp('/mail');

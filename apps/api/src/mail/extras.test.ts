@@ -18,6 +18,7 @@ import {
 import { unsubscribe } from './unsubscribe.ts';
 
 const A = '11111111-1111-4111-8111-111111111111';
+const sign = (messageId: string) => `${messageId}-sig`;
 const status = async (p: Promise<unknown>) => {
   try {
     await p;
@@ -77,27 +78,27 @@ describe('image proxy', () => {
       sender_email: null,
     } as unknown as BodyRow;
     const prefs = { block: true, addresses: [], domains: [] };
-    const blocked = serveBody(row, prefs, { remoteImages: false, original: false });
+    const blocked = serveBody(row, prefs, { remoteImages: false, original: false, sign });
     expect(blocked.hasBlockedRemoteImages).toBe(true);
     expect(blocked.html).not.toContain('cdn.example');
 
     const refs = [...imageRefsOf(stored)];
     expect(refs.map(([, url]) => url)).toEqual(['https://cdn.example/hero.jpg']);
     const [ref] = refs[0] ?? [''];
-    const shown = serveBody(row, prefs, { remoteImages: true, original: false });
+    const shown = serveBody(row, prefs, { remoteImages: true, original: false, sign });
     expect(shown.hasBlockedRemoteImages).toBe(false);
-    expect(shown.html).toContain(`.hero{background:url(${imageProxyPath(A, ref, null)}) center}`);
+    expect(shown.html).toContain(`.hero{background:url(${imageProxyPath(A, ref, null, sign)}) center}`);
   });
 
   it('builds proxy URLs that survive a CSS url() (parentheses and quotes encoded)', () => {
-    expect(imageProxyPath('id', "https://x.example/a(1)'.png", 300)).toBe(
-      '/api/mail/messages/id/image?u=https%3A%2F%2Fx.example%2Fa%281%29%27.png&w=300',
+    expect(imageProxyPath('id', "https://x.example/a(1)'.png", 300, sign)).toBe(
+      '/api/mail/messages/id/image?u=https%3A%2F%2Fx.example%2Fa%281%29%27.png&w=300&s=id-sig',
     );
-    expect(imageProxyPath('id', 'https://x.example/\uD800a.png', null)).toBe(
-      '/api/mail/messages/id/image?u=https%3A%2F%2Fx.example%2F%EF%BF%BDa.png',
+    expect(imageProxyPath('id', 'https://x.example/\uD800a.png', null, sign)).toBe(
+      '/api/mail/messages/id/image?u=https%3A%2F%2Fx.example%2F%EF%BF%BDa.png&s=id-sig',
     );
-    expect(imageProxyPath('id', 'https://x.example/a.png', null)).toBe(
-      '/api/mail/messages/id/image?u=https%3A%2F%2Fx.example%2Fa.png',
+    expect(imageProxyPath('id', 'https://x.example/a.png', null, sign)).toBe(
+      '/api/mail/messages/id/image?u=https%3A%2F%2Fx.example%2Fa.png&s=id-sig',
     );
   });
 

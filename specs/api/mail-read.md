@@ -550,7 +550,7 @@ allow-popups-to-escape-sandbox">`). The frontend never renders the HTML itself.
 - **Headers (200).**
   - `Content-Security-Policy: sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox;
     default-src 'none'; script-src 'none'; img-src 'self' data:; style-src 'unsafe-inline';
-    font-src 'self' data:; form-action 'none'; frame-ancestors 'self'` (exactly, `RENDER_BODY_CSP`).
+    font-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'` (exactly, `RENDER_BODY_CSP`).
     The `sandbox` directive keeps the page inert when the URL is opened directly in a tab.
   - `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`,
     `X-Frame-Options: SAMEORIGIN` (instead of the app's `DENY`, so the app can frame it).
@@ -630,7 +630,7 @@ One attachment's bytes, as a download, or inline for the reading pane's preview.
   slashes replaced by `_`, control and bidi characters removed, at most 255 characters, `attachment`
   when empty; the ASCII form replaces non-ASCII, `"` and `\` by `_`. `Content-Length` set.
   Stricter than the old backend on purpose (the bytes are the sender's, served under Plimail's
-  origin): `Content-Security-Policy: sandbox; default-src 'none'`, `X-Content-Type-Options: nosniff`
+  origin): `Content-Security-Policy: sandbox; default-src 'none'; base-uri 'none'`, `X-Content-Type-Options: nosniff`
   and `Cross-Origin-Resource-Policy: same-origin` on every answer, and an active type (HTML, XHTML,
   SVG, XML, XSL, CSS, JavaScript or any `*script` type, or a malformed one) is served as
   `application/octet-stream`, so a `<script src>` or `<link>` can never load it. The frontend reads
@@ -653,7 +653,7 @@ One attachment's bytes, as a download, or inline for the reading pane's preview.
     filename*=UTF-8''<encoded>` (same cleaned name as the download), `Content-Length`,
     `X-Content-Type-Options: nosniff`, `Cross-Origin-Resource-Policy: same-origin`,
     `Cache-Control: private, no-store`, and
-    `Content-Security-Policy: default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox; frame-ancestors 'self'`
+    `Content-Security-Policy: default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; sandbox; frame-ancestors 'self'`
     (the browser's own image document and nothing else, an opaque origin, framed only by Plimail).
     Chromium's PDF viewer renders under this header, `sandbox` included, top level and in an iframe
     without a `sandbox` attribute (checked in Chromium 159); only the iframe attribute breaks it.
@@ -768,13 +768,16 @@ Source: `backend/src/routes/mail.js:836-910`.
 
 ## mail.getImage
 
-`GET /api/mail/messages/:id/image?u=<reference>&w=<width>`
+`GET /api/mail/messages/:id/image?u=<reference>&w=<width>&s=<signature>`
 
 The remote image proxy. The body route rewrites allowed remote images to this URL so the sender's
 server never sees the reader.
 
 - **Query.** `u` (required, at most 8192 chars): the image reference exactly as the message's HTML
-  writes it. `w` (optional): shown width, used only when an integer 1..4000.
+  writes it. `w` (optional): shown width, used only when an integer 1..4000. `s`: the signature the body
+  route wrote with the URL (an HMAC of user, message and reference under a key derived from
+  `ENCRYPTION_KEY`, new backend); a reference without the right one answers `404` and nothing is fetched,
+  so only a URL the server served with the images allowed loads.
 - **Rules.** Only a reference present in that message's stored HTML (or in the HTML as served) is
   fetched; it is not an open proxy. The fetch refuses private and reserved addresses on every redirect
   and plain HTTP, sends no cookie and no referrer, must start answering within 8 s and finish within

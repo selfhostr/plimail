@@ -7,6 +7,7 @@ import { useEffect } from 'react';
 import type { z } from 'zod';
 import { api } from '../app/api.ts';
 import { setUndoNotices } from '../screens/mail/undo.ts';
+import { setCustomKeys } from '../shortcuts/custom.ts';
 import { setShortcutsEnabled, setTasksEnabled } from '../shortcuts/enabled.ts';
 import { type Theme, toTheme } from '../theme.ts';
 import { type Density, densityOf, layoutValue, type TextSize, textSizeOf } from './appearance.ts';
@@ -19,6 +20,7 @@ export type MarkRead = 'immediate' | 'delay' | 'manual';
 export type ReceiptMode = 'ask' | 'always' | 'never';
 export type UndoDelay = 0 | 5 | 10 | 30;
 export type ReplyDefault = 'reply' | 'replyAll';
+export type AfterRemove = 'next' | 'previous' | 'list';
 
 export type Prefs = z.infer<typeof Preferences>;
 
@@ -39,6 +41,8 @@ export function usePreferencesQuery() {
   useEffect(() => {
     if (shortcuts !== undefined) setShortcutsEnabled(shortcuts);
   }, [shortcuts]);
+  const custom = query.data?.shortcuts;
+  useEffect(() => setCustomKeys(custom), [custom]);
   const tasks = query.data?.tasksEnabled === true;
   useEffect(() => setTasksEnabled(tasks), [tasks]);
   const undoNotices = query.data?.undoNotices;
@@ -87,6 +91,7 @@ export type General = {
   replyDefault: ReplyDefault;
   shortcuts: boolean;
   undoNotices: boolean;
+  afterRemove: AfterRemove;
   receipts: ReceiptMode;
   textSize: TextSize;
   density: Density;
@@ -119,6 +124,7 @@ export function useGeneral() {
     replyDefault: p?.replyDefault ?? 'reply',
     shortcuts: p?.shortcutsEnabled ?? true,
     undoNotices: p?.undoNotices ?? true,
+    afterRemove: p?.afterRemove ?? 'list',
     receipts: p?.readReceiptReply ?? 'ask',
     textSize: textSizeOf(p?.fontSize),
     density: densityOf(p?.layout),

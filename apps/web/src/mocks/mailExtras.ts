@@ -227,7 +227,7 @@ export const mailExtraHandlers = [
       headers: {
         'Content-Type': a.type,
         'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${a.filename}"`,
-        'Content-Security-Policy': "sandbox; default-src 'none'",
+        'Content-Security-Policy': "sandbox; default-src 'none'; base-uri 'none'",
       },
     });
   }),

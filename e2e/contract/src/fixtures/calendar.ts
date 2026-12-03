@@ -42,7 +42,6 @@ const importFile = (ctx: Ctx) =>
     'END:VCALENDAR',
     '',
   ].join('\r\n');
-const shared = (ctx: Ctx) => ({ id: stored<string>(ctx, 'calendarShare') });
 const shareEmail = (ctx: Ctx) => `share-${ctx.runId}@example.test`;
 const tokenOf = (ctx: Ctx) => {
   const url = stored<string>(ctx, 'calendarPublicUrl');

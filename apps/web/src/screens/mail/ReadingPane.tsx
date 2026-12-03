@@ -35,6 +35,7 @@ import { useAutoRead } from './autoRead.ts';
 import { BodyFrame, type BodyTheme, openLink } from './BodyFrame.tsx';
 import type { Detail, ThreadMsg } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
+import { FindBar } from './FindBar.tsx';
 import {
   extLabel,
   fileSize,
@@ -63,7 +64,6 @@ import {
   useThread,
 } from './queries.ts';
 import s from './ReadingPane.module.css';
-import { FindBar } from './FindBar.tsx';
 import { ReadReceipt } from './Receipt.tsx';
 import { attachmentRisk, plainName, saveFile } from './safety/attachments.ts';
 import { IconAlert } from './safety/icons.tsx';
@@ -160,9 +160,7 @@ export function ReadingPane(props: Props) {
 
   return (
     <section ref={pane} className={s.pane} aria-label={t.messages.reading}>
-      {find && id ? (
-        <FindBar pane={pane.current} focusKey={find.key} onClose={() => setFind(null)} />
-      ) : null}
+      {find && id ? <FindBar pane={pane.current} focusKey={find.key} onClose={() => setFind(null)} /> : null}
       {!id ? (
         <div className={s.empty}>
           <EmptyState

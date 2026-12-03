@@ -287,7 +287,9 @@ describe('hover actions of a row', () => {
     await renderApp('/mail');
     const row = (await link(bankRow)).closest('[data-row]') as HTMLElement;
     const wasUnread = row.hasAttribute('data-unread');
-    await user.click(within(row).getByRole('button', { name: wasUnread ? 'Marquer comme lu' : 'Marquer comme non lu' }));
+    await user.click(
+      within(row).getByRole('button', { name: wasUnread ? 'Marquer comme lu' : 'Marquer comme non lu' }),
+    );
     await waitFor(() => expect(row.hasAttribute('data-unread')).toBe(!wasUnread));
     await user.click(within(row).getByRole('button', { name: 'Archiver' }));
     await waitFor(() => expect(within(list()).queryByRole('link', { name: bankRow })).toBeNull());

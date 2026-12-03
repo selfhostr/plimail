@@ -74,6 +74,10 @@ describe('people', () => {
     expect(faviconDomain('Sophie.Martin@GMAIL.com')).toBeNull();
     expect(faviconDomain('no-domain')).toBeNull();
     expect(faviconDomain(null)).toBeNull();
+    // The server answers 400 for a reserved last label: no request is made.
+    for (const email of ['a@lab.test', 'a@banque.example', 'a@pc.local', 'a@x.home.arpa', 'a@wiki.internal'])
+      expect(faviconDomain(email), email).toBeNull();
+    expect(faviconDomain('a@testing.ch')).toBe('testing.ch');
   });
 });
 

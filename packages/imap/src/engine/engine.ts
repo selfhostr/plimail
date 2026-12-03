@@ -81,6 +81,7 @@ import {
   type RulesOutcome,
 } from '../rules/index.ts';
 import { createStatusStore, StatusScheduler, type StatusStore, type WithClient } from '../status/index.ts';
+import { RecentlyGone } from '../sync/exec/gone.ts';
 import type { BackfillTuning } from '../sync/exec/types.ts';
 import {
   type FolderSyncOptions,
@@ -152,6 +153,11 @@ export class CopyGoneError extends NotFoundError {
 
 /** Count refresh for a change the unread counter shows (rule 70, prompt). */
 const PROMPT = { prompt: true } as const;
+/**
+ * The longest shutdown waits for engine work under way (a sync tick, a background sync, a body warm) to end
+ * its database writes before it closes the connections; the caller closes its pool right after.
+ */
+export const SHUTDOWN_SETTLE_MS = 3_000;
 /** How many appended or found UIDs the engine remembers the UIDVALIDITY of, for removeDraft. */
 const ISSUED_UIDS_LIMIT = 1000;
 
@@ -203,6 +209,8 @@ export type ImapMailEngineDeps = {
   inboxReader?: InboxReader;
   /** The staleness probe's period, rule 37 says 180 s. */
   stalenessCheckMs?: number;
+  /** Tests shorten it; SHUTDOWN_SETTLE_MS otherwise. */
+  shutdownSettleMs?: number;
   /**
    * Where flag changes and mark all read the server has not confirmed yet are kept, so a restart replays
    * them (`pending_flag_pushes`). Without it they live in memory only.
@@ -298,6 +306,7 @@ export class ImapMailEngine implements MailEngine {
   private readonly categorySettings: CategorySettingsCache;
   /** What only Plimail knew about rows a move dropped, until the destination's sync files them again. */
   private readonly carry = new MovedRowCarry();
+  private readonly gone = new RecentlyGone();
 
   private readonly started = new Set<string>();
   private readonly owners = new Map<string, string>();
@@ -307,6 +316,11 @@ export class ImapMailEngine implements MailEngine {
   private readonly pending = new Map<string, Set<string>>();
   private readonly drains = new Map<string, Promise<void>>();
   private readonly prefetching = new Set<string>();
+  /** Engine work nobody awaits (sync ticks, background syncs, body warms): shutdown lets it end. */
+  private readonly inflight = new Set<Promise<unknown>>();
+  /** Set by shutdown: no new tick or background work starts. */
+  private closing = false;
+  private readonly shutdownSettleMs: number;
   private readonly reindexes = new Map<string, Promise<void>>();
   /** Accounts whose first INBOX fill already started the walk of the other folders (once per process). */
   private readonly walked = new Set<string>();
@@ -402,6 +416,7 @@ export class ImapMailEngine implements MailEngine {
       profile: (accountId) => this.profiles.get(accountId),
       ...(deps.stalenessCheckMs ? { intervalMs: deps.stalenessCheckMs } : {}),
     });
+    this.shutdownSettleMs = deps.shutdownSettleMs ?? SHUTDOWN_SETTLE_MS;
     this.pendingStore = deps.pending;
     this.journal = deps.pending ? new PendingJournal(deps.pending, this.actionLog) : undefined;
     this.flagQueue = new FlagPushQueue(
@@ -480,14 +495,52 @@ export class ImapMailEngine implements MailEngine {
 
   /** Stops every account and background job; the engine can be dropped afterwards. */
   async shutdown(): Promise<void> {
+    this.closing = true;
     this.flagQueue.stop();
     this.markQueue.stop();
     await this.journal?.settled();
     await this.staleness.stop();
     await this.scheduler.stop();
     await this.snippets.stopAll();
+    // A sync under way (an IDLE tick for new mail) still writes its rows, previews, inbox rules and contacts:
+    // closing its connection and then the pool under it loses that work until the next sync, and the rules
+    // never run on those rows. It gets a bounded time to end first.
+    await this.settle();
     await this.conn.shutdown();
     this.started.clear();
+  }
+
+  /** Waits up to `shutdownSettleMs` for the work in `inflight`, including what it starts meanwhile. */
+  private async settle(): Promise<void> {
+    const deadline = Date.now() + this.shutdownSettleMs;
+    while (this.inflight.size > 0) {
+      const left = deadline - Date.now();
+      if (left <= 0) {
+        this.log.warn(
+          { pending: this.inflight.size },
+          'engine work still running at shutdown: closing the connections under it',
+        );
+        return;
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        Promise.allSettled([...this.inflight]),
+        new Promise((r) => {
+          timer = setTimeout(r, left);
+        }),
+      ]);
+      clearTimeout(timer);
+    }
+  }
+
+  /** Keeps `p` in `inflight` until it settles; returns it unchanged. */
+  private track<T>(p: Promise<T>): Promise<T> {
+    this.inflight.add(p);
+    p.then(
+      () => this.inflight.delete(p),
+      () => this.inflight.delete(p),
+    );
+    return p;
   }
 
   /** Clears the connection backoff and the shown error, then connects again (the account settings' "reconnect"). */
@@ -1120,7 +1173,13 @@ export class ImapMailEngine implements MailEngine {
    * One tick of the connection manager: the folder list on connect (every tick in poll-only mode, where
    * nothing else runs), INBOX, then the folders the status scheduler asked for.
    */
-  private readonly tick: TickHandler = async (t) => {
+  private readonly tick: TickHandler = (t) => {
+    // shutting down: no new sync starts on a connection about to close
+    if (this.closing) return Promise.resolve();
+    return this.track(this.guardedTick(t));
+  };
+
+  private async guardedTick(t: Parameters<TickHandler>[0]): Promise<void> {
     try {
       await this.runTick(t);
     } catch (err) {
@@ -1132,7 +1191,7 @@ export class ImapMailEngine implements MailEngine {
       }
       throw err;
     }
-  };
+  }
 
   /** The account was stopped, or its row is gone. */
   private async accountGone(accountId: string): Promise<boolean> {
@@ -1183,6 +1242,7 @@ export class ImapMailEngine implements MailEngine {
       log: this.log,
       emit: (accountId, e) => this.onSyncEvent(accountId, e),
       moveGuard: this.moveGuards,
+      gone: this.gone,
       categories: {
         classifier: (accountId) => this.categorySettings.classifier(accountId),
         take: (accountId, folder, messageId, date) => this.carry.take(accountId, folder, messageId, date),
@@ -1264,7 +1324,7 @@ export class ImapMailEngine implements MailEngine {
 
   /** StatusScheduler: a folder's STATUS disagrees with the cache. */
   private requestSync(accountId: string, folder: string): boolean {
-    if (this.reindexes.has(accountId) || !this.started.has(accountId)) return false;
+    if (this.closing || this.reindexes.has(accountId) || !this.started.has(accountId)) return false;
     if (this.isExcluded(accountId, folder)) return false;
     let queue = this.pending.get(accountId);
     if (!queue) {
@@ -1297,26 +1357,29 @@ export class ImapMailEngine implements MailEngine {
       }
     })().finally(() => this.drains.delete(accountId));
     this.drains.set(accountId, run);
+    this.track(run);
     return run;
   }
 
   private syncInBackground(accountId: string, folder: string): void {
-    if (!this.started.has(accountId) || this.isExcluded(accountId, folder)) return;
+    if (this.closing || !this.started.has(accountId) || this.isExcluded(accountId, folder)) return;
     // rule 20: a poll-only account's pool serves the user's commands; its resyncs ride the next tick's connection
     if (this.pollOnly(accountId)) {
       this.requestSync(accountId, folder);
       return;
     }
-    this.runFolderSync(this.deps, accountId, folder).catch((err) => {
-      if (this.started.has(accountId))
-        this.log.warn({ err, accountId, folder }, 'background folder sync failed');
-    });
+    this.track(
+      this.runFolderSync(this.deps, accountId, folder).catch((err) => {
+        if (this.started.has(accountId))
+          this.log.warn({ err, accountId, folder }, 'background folder sync failed');
+      }),
+    );
   }
 
   private foldersInBackground(accountId: string): void {
     // every poll-only tick lists the folders first
-    if (this.pollOnly(accountId)) return;
-    void this.sync.syncFolderList(this.deps, accountId);
+    if (this.closing || this.pollOnly(accountId)) return;
+    void this.track(this.sync.syncFolderList(this.deps, accountId));
   }
 
   private kickSnippets(accountId: string): void {
@@ -1324,24 +1387,28 @@ export class ImapMailEngine implements MailEngine {
   }
 
   private prefetch(accountId: string): void {
-    if (!this.prefetchBodies || this.prefetching.has(accountId)) return;
+    if (this.closing || !this.prefetchBodies || this.prefetching.has(accountId)) return;
     this.prefetching.add(accountId);
-    prefetchRecentBodies({ db: this.db, bodies: this.bodies, log: this.log }, accountId)
-      .catch((err) => this.log.warn({ err, accountId }, 'body prefetch failed'))
-      .finally(() => this.prefetching.delete(accountId));
+    this.track(
+      prefetchRecentBodies({ db: this.db, bodies: this.bodies, log: this.log }, accountId)
+        .catch((err) => this.log.warn({ err, accountId }, 'body prefetch failed'))
+        .finally(() => this.prefetching.delete(accountId)),
+    );
   }
 
   /** Rule 44.10: right after new mail lands in INBOX, store the bodies of the newest few. */
   private warm(accountId: string, e: Extract<WsEvent, { type: 'new_messages' }>): void {
-    if (!this.prefetchBodies || e.folder !== 'INBOX' || this.pollOnly(accountId)) return;
+    if (this.closing || !this.prefetchBodies || e.folder !== 'INBOX' || this.pollOnly(accountId)) return;
     // the event carries the last five only: a bigger batch is an import, not new mail to warm
     if (e.count > WARM_MAX_NEW_MESSAGES) return;
     const refs = e.messages.flatMap((m) =>
       typeof m.uid === 'number' ? [{ id: m.id, accountId, folder: e.folder, uid: m.uid }] : [],
     );
     const profile = this.profiles.get(accountId) ?? {};
-    warmNewBodies({ bodies: this.bodies, log: this.log, profile }, refs).catch((err) =>
-      this.log.warn({ err, accountId }, 'body warm failed'),
+    this.track(
+      warmNewBodies({ bodies: this.bodies, log: this.log, profile }, refs).catch((err) =>
+        this.log.warn({ err, accountId }, 'body warm failed'),
+      ),
     );
   }
 

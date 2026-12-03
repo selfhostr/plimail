@@ -148,6 +148,12 @@ export function createTestDeps(config: Partial<ApiConfig> = {}, db: Database = e
     sendTables,
     smtp,
     mailAccounts,
+    categoryLists: {
+      fetchList: async () => {
+        throw new Error('network access in a test: inject deps.categoryLists.fetchList');
+      },
+      resolveHost: async () => [],
+    },
     calendar: fakeCalendarServices(),
     signatures: new MemorySignatureStore(sanitizeSignatureHtml),
     pgp: new MemoryPgpDirectory(),

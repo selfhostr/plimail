@@ -69,6 +69,9 @@ describe('the registry and the screens that bind their own keys agree', () => {
       'mail.archive': 'archive',
       'mail.delete': 'delete',
       'mail.star': 'star',
+      'mail.reply': 'reply',
+      'mail.replyAll': 'replyAll',
+      'mail.forward': 'forward',
     };
     const mail = defs.filter((d) => d.scope === 'mail');
     expect(mail.map((d) => d.id).sort()).toEqual(Object.keys(answers).sort());

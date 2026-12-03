@@ -32,6 +32,7 @@ import { formatUidSet, type Uid } from '../uidSet.ts';
 import { calendarPartsOf, type NewCalendarPart, type NewMessagesEvent } from './calendarParts.ts';
 import { FetchLadder, imapErrorText } from './fetchLadder.ts';
 import { loadFolderRoles } from './folderList.ts';
+import { GONE_TTL_MS } from './gone.ts';
 import { fetchQueries, flagsOf, type MessageRow, rowFromEnvelope, rowFromHeaders } from './rows.ts';
 import {
   dbNow,
@@ -453,6 +454,66 @@ async function categorize(deps: SyncDeps, accountId: string, path: string, rows:
   }
 }
 
+/** Notes the Message-IDs of rows about to be dropped: if the same mail shows up in another folder, it was moved. */
+async function rememberGone(deps: SyncDeps, accountId: string, path: string, uids: readonly number[]) {
+  if (!deps.gone || uids.length === 0) return;
+  try {
+    const rows = await deps.db
+      .selectFrom('messages')
+      .select('message_id')
+      .where('account_id', '=', accountId)
+      .where('folder', '=', path)
+      .where('uid', '=', sql<string>`ANY(${uids.map(String)}::bigint[])`)
+      .where('message_id', 'is not', null)
+      .execute();
+    deps.gone.remember(
+      accountId,
+      path,
+      rows.flatMap((r) => (r.message_id ? [r.message_id] : [])),
+    );
+  } catch (err) {
+    deps.log.warn({ accountId, folder: path, err }, 'sync: dropped message ids not remembered');
+  }
+}
+
+/**
+ * New unread rows of a folder other than INBOX, minus the mail another client moved there (INV-23: a message
+ * re-filed by a move is not new). A row is a move when its Message-ID left another folder of the account within
+ * the window, or is cached in another folder by a row written before the window. A copy written within the
+ * window is not proof: the server may have filed the same new mail in two folders (a Gmail label, a Sieve
+ * `fileinto :copy`), and dropping it would lose a real alert. Mail moved within minutes of its arrival alerts
+ * once: visible noise rather than a silent loss. Without a Message-ID there is nothing to tell, so it stays.
+ */
+async function notMoved(
+  deps: SyncDeps,
+  accountId: string,
+  path: string,
+  unread: FetchState['inserted'],
+): Promise<FetchState['inserted']> {
+  const ids = unread.flatMap((m) => (m.row.messageId ? [m.row.messageId] : []));
+  if (ids.length === 0) return unread;
+  try {
+    const elsewhere = await deps.db
+      .selectFrom('messages')
+      .select('message_id')
+      .distinct()
+      .where('account_id', '=', accountId)
+      .where('folder', '<>', path)
+      .where('message_id', '=', sql<string>`ANY(${ids}::text[])`)
+      .where(sql<boolean>`coalesce(synced_at < now() - make_interval(secs => ${GONE_TTL_MS / 1000}), true)`)
+      .execute();
+    const cached = new Set(elsewhere.map((r) => r.message_id));
+    return unread.filter((m) => {
+      const id = m.row.messageId;
+      if (!id) return true;
+      return !cached.has(id) && !deps.gone?.leftElsewhere(accountId, path, id);
+    });
+  } catch (err) {
+    deps.log.warn({ accountId, folder: path, err }, 'sync: moved mail not told from new mail');
+    return unread;
+  }
+}
+
 /** A message a move dropped the row of: it gets back what only Plimail knew, and is not new mail. */
 async function refile(deps: SyncDeps, accountId: string, path: string, id: string, row: MessageRow) {
   const carried = deps.categories?.take(accountId, path, row.messageId, row.date);
@@ -563,6 +624,7 @@ async function runFolderSync(
         const kept = plan.resetCache
           ? { free: plan.deleteUids, held: [] }
           : spareHeld(deps, accountId, path, plan.deleteUids);
+        if (!plan.resetCache) await rememberGone(deps, accountId, path, kept.free);
         const applied = await prepareFolder(deps.db, {
           accountId,
           path,
@@ -851,7 +913,11 @@ async function announce(
       ? await screened(deps, accountId, insertedIds, screenNewMail)
       : null;
   // Mail a rule filed away or a blocked sender wrote is not announced; mail a rule silenced is listed, not alerted.
-  const fresh = screen ? unread.filter((m) => screen.remaining.has(m.id)) : unread;
+  const fresh = screen
+    ? unread.filter((m) => screen.remaining.has(m.id))
+    : path === 'INBOX'
+      ? unread
+      : await notMoved(deps, accountId, path, unread);
   // A muted row was marked read by its rule.
   const messages = [
     ...fresh.map((m) =>

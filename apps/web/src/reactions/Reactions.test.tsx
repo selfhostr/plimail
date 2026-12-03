@@ -58,7 +58,9 @@ describe('reactions', () => {
     expect(within(grid).getAllByRole('option')).toHaveLength(10);
     await user.click(within(grid).getByRole('option', { name: '🎉' }));
     await waitFor(() => expect(sent).toEqual({ messageId: id(7001), emoji: '🎉' }));
-    expect((await within(reading()).findByRole('status')).textContent).toBe('Réaction 🎉 envoyée.');
+    expect(await within(reading()).findByText('Réaction 🎉 envoyée.')).toBeTruthy();
+    // Read out by the page's live region, which was there before the reaction.
+    expect(document.querySelector('[data-announcer]')?.textContent).toBe('Réaction 🎉 envoyée.');
     // The Sent copy comes back with the next list: the chip shows, as the user's own.
     const list = await within(reading()).findByRole('list', { name: 'Réactions' }, slow);
     expect(within(list).getByRole('listitem').getAttribute('data-own')).toBe('true');

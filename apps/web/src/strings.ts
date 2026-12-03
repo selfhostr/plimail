@@ -747,6 +747,8 @@ export const t = {
     newTask: 'Nouvelle tâche',
     newList: 'Nouvelle liste',
     newEvent: 'Nouvel événement',
+    newContact: 'Nouveau contact',
+    importContacts: 'Importer des contacts',
     close: 'Fermer',
     sections: {
       general: 'Général',
@@ -780,6 +782,9 @@ export const t = {
       archive: 'Archiver',
       delete: 'Supprimer',
       star: 'Suivre ou ne plus suivre',
+      reply: 'Répondre',
+      replyAll: 'Répondre à tous',
+      forward: 'Transférer',
       palette: 'Palette de commandes',
       help: 'Afficher cette aide',
       escape: 'Fermer une fenêtre ou un menu, quitter un champ',

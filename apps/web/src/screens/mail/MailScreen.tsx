@@ -314,6 +314,15 @@ export function MailScreen({
       case 'images':
         // The reading pane shows the open message's images.
         return false;
+      case 'reply':
+      case 'replyAll':
+      case 'forward': {
+        // The message being read, or the one under the cursor.
+        const entry = byId(openId) ?? openEntry ?? byId(cursorId);
+        if (!entry) return false;
+        openCompose({ mode: shortcut, messageId: entry.id });
+        return;
+      }
     }
   });
 

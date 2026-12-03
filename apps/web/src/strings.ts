@@ -193,6 +193,7 @@ export const t = {
   },
   messages: {
     list: 'Liste des mails',
+    resizeList: 'Largeur de la liste des mails',
     reading: 'Lecture',
     search: 'Rechercher',
     searchShortcut: '⌘K',

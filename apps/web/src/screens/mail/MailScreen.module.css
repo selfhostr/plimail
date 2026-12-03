@@ -7,12 +7,39 @@
 }
 
 .listPane {
+  max-width: 60%;
   display: flex;
   flex-shrink: 0;
   flex-direction: column;
-  width: 400px;
   min-height: 0;
-  border-right: 1px solid var(--c-line);
+}
+
+/* A 1 px line with a wider grab area; it takes no layout width of its own. */
+.resizer {
+  position: relative;
+  z-index: 2;
+  flex-shrink: 0;
+  width: 1px;
+  background: var(--c-line);
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.resizer::before {
+  content: '';
+  position: absolute;
+  inset: 0 -4px;
+}
+
+.resizer:hover,
+.resizer:active {
+  background: var(--c-line-strong);
+}
+
+.resizer:focus-visible {
+  background: var(--c-ink);
+  box-shadow: 0 0 0 1px var(--c-ink);
 }
 
 .searchWrap {

@@ -31,6 +31,8 @@ import {
   useMessage,
   useMessageList,
 } from './queries.ts';
+import { ListResizer } from './ListResizer.tsx';
+import { useListWidth } from './listWidth.ts';
 import { entryOfDetail, ReadingPane } from './ReadingPane.tsx';
 import { emptySelection, extend, prune, type Selection, toggle } from './selection.ts';
 import { useHiddenIds, useUndoKeys } from './undo.ts';
@@ -58,6 +60,7 @@ export function MailScreen({
   /** `?acc=`: the account the search is limited to, from the filter panel. */
   acc?: string;
 }) {
+  const [listWidth, setListWidth] = useListWidth();
   const unified = !scope.accountId;
   const now = useNow();
   const qc = useQueryClient();
@@ -283,7 +286,7 @@ export function MailScreen({
     <HighlightTerms terms={searching ? highlightTerms(q) : []}>
       <div className={s.screen}>
         <h1 className="sr-only">{title}</h1>
-        <section aria-label={t.messages.list} className={s.listPane}>
+        <section aria-label={t.messages.list} className={s.listPane} style={{ width: listWidth }}>
           <div className={s.searchWrap}>
             {selected.length > 0 ? (
               <BulkBar
@@ -344,6 +347,7 @@ export function MailScreen({
             now={now}
           />
         </section>
+        <ListResizer width={listWidth} onChange={setListWidth} />
         <ReadingPane
           id={openId}
           threadId={openThreadId}

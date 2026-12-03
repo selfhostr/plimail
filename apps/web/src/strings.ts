@@ -155,6 +155,8 @@ export const t = {
   unfold: 'Déplier',
   retry: 'Réessayer',
   unread: (n: number) => (n === 1 ? '1 non lu' : `${n} non lus`),
+  /** Tooltip of a count the server has not confirmed lately. */
+  countUnconfirmed: 'Pas confirmé par le serveur récemment, peut-être plus à jour',
   comingSoon: "Cet écran arrive à l'étape suivante.",
   composer: {
     titleNew: 'Nouveau message',

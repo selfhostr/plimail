@@ -41,7 +41,15 @@ import type { AccountHealth } from '../syncstatus/health.ts';
 import { HealthTooltip, SyncDot } from '../syncstatus/SyncDot.tsx';
 import { useAccountHealths } from '../syncstatus/useHealth.ts';
 import { useCollapsedFolders } from './collapsed.ts';
-import { ancestorsOf, type FolderRole, folderCount, folderLabel, folderRole, folderTree } from './folders.ts';
+import {
+  ancestorsOf,
+  type FolderRole,
+  folderCount,
+  folderCountUnconfirmed,
+  folderLabel,
+  folderRole,
+  folderTree,
+} from './folders.ts';
 import s from './Shell.module.css';
 
 const roleIcon: Record<FolderRole, ReactNode> = {
@@ -191,7 +199,11 @@ function AccountFolders(props: {
       <span className={s.accountName}>{account.name}</span>
       {health?.level === 'error' && <SyncDot level="error" title={health.label} />}
       {badge ? (
-        <Badge className={s.accountCount} label={unreadSpoken(unread)}>
+        <Badge
+          className={s.accountCount}
+          label={unreadSpoken(unread)}
+          unconfirmed={unread.state === 'stale' ? t.countUnconfirmed : undefined}
+        >
           {badge}
         </Badge>
       ) : null}
@@ -300,6 +312,7 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
             icon={roleIcon[folderRole(f)]}
             count={folderCount(f)}
             countLabel={t.unread}
+            countUnconfirmed={folderCountUnconfirmed(f)}
             isActive={activeFolder === f.path}
             className={s.folderLink}
           />
@@ -331,6 +344,7 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
                   icon={roleIcon[folderRole(f)]}
                   count={folderCount(f)}
                   countLabel={t.unread}
+                  countUnconfirmed={folderCountUnconfirmed(f)}
                   isActive={false}
                   className={s.folderLink}
                 />

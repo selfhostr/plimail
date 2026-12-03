@@ -12,7 +12,7 @@ import { pruneAuthEvents } from './auth/events.ts';
 import { SettingsMailer } from './auth/mailer.ts';
 import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
 import { createAuthServices, EngineMailConnections } from './auth/services.ts';
-import { ensureBaseSchema, runSchemaCheck } from './baseline.ts';
+import { ensureBaseSchema, openSchemaCheckDb, runSchemaCheck, SchemaRefusedError } from './baseline.ts';
 import {
   type BootConfig,
   BootConfigError,
@@ -48,8 +48,9 @@ import { PgSignatureStore } from './signatureStore.ts';
 import { PgUserDirectory } from './users.ts';
 import { muteAwareMapper } from './ws/mapEvent.ts';
 
-// `--check-config[=cutover|shadow]` (or PLIMAIL_CHECK_CONFIG=1/cutover/shadow): the same checks as a boot, then exit before
-// the database. `--check-config=schema` then reads the database (nothing written) and checks its schema level.
+// `--check-config[=cutover|shadow|schema]` (or PLIMAIL_CHECK_CONFIG=1/cutover/shadow/schema): the same checks as a boot,
+// then exit before the database. `--check-config=schema` then reads the database in a read-only session (its own
+// pool, `openSchemaCheckDb`, 10 s connect timeout) and checks its schema level.
 const checkMode = configCheckRequested(process.argv, process.env);
 if (checkMode) {
   const out = {
@@ -59,7 +60,7 @@ if (checkMode) {
   const code = runConfigCheck(process.env, out, checkMode);
   if (checkMode !== 'schema' || code !== 0) process.exit(code);
   const checked = readBootConfig(process.env).config;
-  const { db: checkDb, pool: checkPool } = createDb(checked, createApiLogger(checked));
+  const { db: checkDb, pool: checkPool } = openSchemaCheckDb(checked.databaseUrl);
   let schemaCode: 0 | 1 = 1;
   try {
     schemaCode = await runSchemaCheck(checkDb, out);
@@ -87,7 +88,9 @@ const { db, pool } = createDb(config, log);
 try {
   await ensureBaseSchema(db, log);
 } catch (err) {
-  log.fatal({ err }, `base schema not applied: ${(err as Error).message}`);
+  // A refusal (tables without `users`, or an old backend schema too old) is not a failed apply: say which.
+  const prefix = err instanceof SchemaRefusedError ? 'database schema refused' : 'base schema not applied';
+  log.fatal({ err }, `${prefix}: ${(err as Error).message}`);
   process.exit(1);
 }
 try {

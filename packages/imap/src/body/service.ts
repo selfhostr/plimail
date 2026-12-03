@@ -65,7 +65,11 @@ export interface BodyServiceDeps {
   parseWarnings?: ParseWarningReporter;
 }
 
-const TRANSIENT = /^(command failed|command canceled)$|ECONNRESET|socket hang up|ETIMEDOUT|timed out|EPIPE/i;
+// `NoConnection` is imapflow's code for a command whose connection closed under it. Dovecot closes a session
+// whose selected folder was deleted and created again by another client once it reads from it (FETCH failed:
+// transaction log gone): the fresh login SELECTs again and sees the folder's new UIDVALIDITY (INV-06).
+const TRANSIENT =
+  /^(command failed|command canceled)$|ECONNRESET|socket hang up|ETIMEDOUT|timed out|EPIPE|^NoConnection$/i;
 
 /** The failures worth one more try over a fresh login. */
 export function isTransientImapError(err: unknown): boolean {

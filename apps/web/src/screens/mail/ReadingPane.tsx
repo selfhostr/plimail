@@ -12,7 +12,7 @@ import {
   Skeleton,
 } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { type MouseEvent, type ReactNode, Suspense, useRef, useState } from 'react';
+import { type MouseEvent, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover, Separator } from 'react-aria-components';
 import { AccountTag, accountMarks } from '../../accounts/AccountDot.tsx';
 import { api, useAccounts } from '../../app/api.ts';
@@ -63,6 +63,7 @@ import {
   useThread,
 } from './queries.ts';
 import s from './ReadingPane.module.css';
+import { FindBar } from './FindBar.tsx';
 import { ReadReceipt } from './Receipt.tsx';
 import { attachmentRisk, plainName, saveFile } from './safety/attachments.ts';
 import { IconAlert } from './safety/icons.tsx';
@@ -123,6 +124,23 @@ export function entryOfDetail(d: Shown): Entry {
 
 export function ReadingPane(props: Props) {
   const { id } = props;
+  const pane = useRef<HTMLElement>(null);
+  const [find, setFind] = useState<{ key: number } | null>(null);
+  // Ctrl/⌘ F searches the open message instead of the page (frames forward their keys to the document).
+  useEffect(() => {
+    if (!id) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'f' || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if ((e.target as Element | null)?.closest?.('[role=dialog],form')) return;
+      e.preventDefault();
+      setFind((f) => ({ key: (f?.key ?? 0) + 1 }));
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [id]);
+  // Another message, another search.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the message is the trigger
+  useEffect(() => setFind(null), [id]);
   const message = useMessage(id);
   const detail = message.data?.id === id ? message.data : undefined;
 
@@ -141,7 +159,10 @@ export function ReadingPane(props: Props) {
   });
 
   return (
-    <section className={s.pane} aria-label={t.messages.reading}>
+    <section ref={pane} className={s.pane} aria-label={t.messages.reading}>
+      {find && id ? (
+        <FindBar pane={pane.current} focusKey={find.key} onClose={() => setFind(null)} />
+      ) : null}
       {!id ? (
         <div className={s.empty}>
           <EmptyState

@@ -582,6 +582,15 @@ export const t = {
   thread: {
     others: 'Autres messages du fil',
   },
+  find: {
+    label: 'Rechercher dans le mail',
+    placeholder: 'Rechercher dans le mail',
+    none: 'Aucun résultat',
+    position: (i: number, n: number) => `${i} sur ${n}`,
+    previous: 'Résultat précédent',
+    next: 'Résultat suivant',
+    close: 'Fermer la recherche',
+  },
   receipt: {
     asked: 'Accusé de lecture demandé',
     text: (address: string, doubtful: boolean) =>

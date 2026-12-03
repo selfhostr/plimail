@@ -144,14 +144,15 @@ export function shadowIssues(env: Record<string, string | undefined>): string[] 
 
 /**
  * `start`: the checks of a start, the cutover items as warnings. `cutover`: the cutover items fail too.
- * `shadow`: every shadow guard must be on. `invalid`: an unknown `--check-config=` value, refused rather
- * than read as a normal start.
+ * `shadow`: every shadow guard must be on. `schema`: the checks of a start, then the database is opened read
+ * only and its schema level checked (`runSchemaCheck` in baseline.ts, the only mode that connects).
+ * `invalid`: an unknown `--check-config=` value, refused rather than read as a normal start.
  */
-export type ConfigCheckMode = 'start' | 'cutover' | 'shadow' | 'invalid';
+export type ConfigCheckMode = 'start' | 'cutover' | 'shadow' | 'schema' | 'invalid';
 
 /**
- * `--check-config`, `--check-config=cutover` or `--check-config=shadow` on the command line, or
- * `PLIMAIL_CHECK_CONFIG` set to `1`, `true`, `cutover` or `shadow`. Null for a normal start.
+ * `--check-config`, `--check-config=cutover`, `--check-config=shadow` or `--check-config=schema` on the command
+ * line, or `PLIMAIL_CHECK_CONFIG` set to `1`, `true`, `cutover`, `shadow` or `schema`. Null for a normal start.
  */
 export function configCheckRequested(
   argv: readonly string[],
@@ -161,21 +162,23 @@ export function configCheckRequested(
     if (arg === '--check-config') return 'start';
     if (arg === '--check-config=cutover') return 'cutover';
     if (arg === '--check-config=shadow') return 'shadow';
+    if (arg === '--check-config=schema') return 'schema';
     if (arg.startsWith('--check-config=')) return 'invalid';
   }
   const named = env.PLIMAIL_CHECK_CONFIG?.trim().toLowerCase();
-  if (named === 'cutover' || named === 'shadow') return named;
+  if (named === 'cutover' || named === 'shadow' || named === 'schema') return named;
   return envFlag(env.PLIMAIL_CHECK_CONFIG) ? 'start' : null;
 }
 
 export const CHECK_CONFIG_USAGE =
-  'Unknown --check-config mode: use --check-config, --check-config=cutover or --check-config=shadow';
+  'Unknown --check-config mode: use --check-config, --check-config=cutover, --check-config=shadow or --check-config=schema';
 
 /**
  * The config check. `config ok` as the last line on stdout and 0, or the problems on stderr and 1. In
  * `start` mode a shadow guard left on or a missing `HEALTH_TOKEN` is a `warning:` line on stderr; in
  * `cutover` mode it fails the check. In `shadow` mode a guard that is off fails the check (the guards being
- * on is the point, so they are not warned about). Opens nothing. Variables that look like typos
+ * on is the point, so they are not warned about). `schema` mode checks as `start` does (main.ts then reads the
+ * database). Opens nothing. Variables that look like typos
  * (`unknownEnvWarnings`) are `warning:` lines on stderr too and never change the exit code.
  */
 export function runConfigCheck(

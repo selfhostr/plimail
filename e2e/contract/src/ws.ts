@@ -94,6 +94,11 @@ export class WsCapture {
     });
   }
 
+  /** Sends the client's one frame, `{"type":"ping"}`: the hub answers `pong` on this socket only. */
+  ping(): void {
+    this.#socket?.send(JSON.stringify({ type: 'ping' }));
+  }
+
   close(): void {
     this.#socket?.close(1000);
     this.#socket = null;

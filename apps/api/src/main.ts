@@ -13,7 +13,7 @@ import { pruneAuthEvents } from './auth/events.ts';
 import { SettingsMailer } from './auth/mailer.ts';
 import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
 import { createAuthServices, EngineMailConnections } from './auth/services.ts';
-import { ensureBaseSchema } from './baseline.ts';
+import { ensureBaseSchema, runSchemaCheck } from './baseline.ts';
 import {
   type BootConfig,
   BootConfigError,
@@ -50,19 +50,25 @@ import { PgUserDirectory } from './users.ts';
 import { muteAwareMapper } from './ws/mapEvent.ts';
 
 // `--check-config[=cutover|shadow]` (or PLIMAIL_CHECK_CONFIG=1/cutover/shadow): the same checks as a boot, then exit before
-// the database.
+// the database. `--check-config=schema` then reads the database (nothing written) and checks its schema level.
 const checkMode = configCheckRequested(process.argv, process.env);
 if (checkMode) {
-  process.exit(
-    runConfigCheck(
-      process.env,
-      {
-        stdout: (line) => process.stdout.write(`${line}\n`),
-        stderr: (line) => process.stderr.write(`${line}\n`),
-      },
-      checkMode,
-    ),
-  );
+  const out = {
+    stdout: (line: string) => process.stdout.write(`${line}\n`),
+    stderr: (line: string) => process.stderr.write(`${line}\n`),
+  };
+  const code = runConfigCheck(process.env, out, checkMode);
+  if (checkMode !== 'schema' || code !== 0) process.exit(code);
+  const checked = readBootConfig(process.env).config;
+  const { db: checkDb, pool: checkPool } = createDb(checked, createApiLogger(checked));
+  let schemaCode: 0 | 1 = 1;
+  try {
+    schemaCode = await runSchemaCheck(checkDb, out);
+  } catch (err) {
+    out.stderr(`the database could not be read: ${(err as Error).message}`);
+  }
+  await checkPool.end().catch(() => {});
+  process.exit(schemaCode);
 }
 let boot: BootConfig;
 try {

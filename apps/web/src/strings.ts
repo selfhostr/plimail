@@ -680,6 +680,8 @@ export const t = {
     newTask: 'Nouvelle tâche',
     newList: 'Nouvelle liste',
     newEvent: 'Nouvel événement',
+    newContact: 'Nouveau contact',
+    importContacts: 'Importer des contacts',
     close: 'Fermer',
     sections: {
       general: 'Général',

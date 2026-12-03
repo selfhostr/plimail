@@ -104,6 +104,9 @@ function numbers(value: string, min: number, max: number): number[] | null {
  *   ±1-366, BYWEEKNO ±1-53, BYSETPOS ±1-366 with another BY part, BYDAY plain weekdays except for MONTHLY
  *   (ordinal ±1-5) and YEARLY (±1-53, none with BYWEEKNO); at most 31 values each;
  * - no impossible day: a BYMONTHDAY none of the months of BYMONTH has;
+ * - an UNTIL of the same value type as `anchor` (RFC 5545 3.3.10: a DATE start takes a DATE, a DATE-TIME start
+ *   a DATE-TIME, in UTC when the start is in UTC or has a time zone, floating when it is floating), checked
+ *   only when an anchor is given;
  * - and, walked from `anchor` (the task's start or due date; 1 January 2026 when not given) under the
  *   bounds of `guard`, an instance comes, or the rule ends by its COUNT or UNTIL.
  */
@@ -130,6 +133,19 @@ export function rruleProblem(rule: string, anchor?: Time | DateValue | null): st
       return `A ${freq.toLowerCase()} rule cannot use ${name}`;
   }
   if (map.has('COUNT') && map.has('UNTIL')) return 'A repeat rule takes COUNT or UNTIL, not both';
+  const until = map.get('UNTIL');
+  if (until !== undefined && anchor) {
+    const kind = anchorKind(anchor);
+    const untilKind = !until.includes('T') ? 'date' : until.endsWith('Z') ? 'fixed' : 'floating';
+    if (kind !== untilKind) {
+      if (kind === 'date') return 'UNTIL must be a date, like the start or due date';
+      if (untilKind === 'date') return 'UNTIL must be a date and time, like the start or due date';
+      // RFC 5545 3.3.10: a start in UTC or with a time zone takes an UNTIL in UTC, a floating one a floating one
+      return kind === 'fixed'
+        ? 'UNTIL must be in UTC (ending in Z), as the start or due date has a time zone'
+        : 'UNTIL must be a floating time (no Z), like the start or due date';
+    }
+  }
   for (const name of ['INTERVAL', 'COUNT']) {
     const v = map.get(name);
     if (v !== undefined && !/^[1-9]\d{0,3}$/.test(v)) return 'Invalid repeat rule';
@@ -193,7 +209,24 @@ export function rruleProblem(rule: string, anchor?: Time | DateValue | null): st
 }
 
 /** A task's date as the API carries it (`YYYY-MM-DD`, or `YYYY-MM-DDTHH:MM:SS` with an optional `Z`). */
-export type DateValue = { value: string; dateOnly: boolean };
+export type DateValue = { value: string; dateOnly: boolean; tzid?: string | null };
+
+/**
+ * What an UNTIL must look like for this start or due date (RFC 5545 3.3.10): `date`, `fixed` (UTC or with a
+ * time zone: UNTIL in UTC) or `floating` (UNTIL floating too).
+ */
+export function anchorKind(anchor: Time | DateValue): 'date' | 'fixed' | 'floating' {
+  if (anchor instanceof ICAL.Time) {
+    if (anchor.isDate) return 'date';
+    const zone = anchor.zone;
+    // `timezone`: the TZID of a value whose VTIMEZONE is not registered (untyped in ical.js)
+    const tzid = (anchor as { timezone?: unknown }).timezone;
+    const zoned = Boolean(tzid) || (zone != null && zone !== ICAL.Timezone.localTimezone);
+    return zoned ? 'fixed' : 'floating';
+  }
+  if (anchor.dateOnly) return 'date';
+  return anchor.value.endsWith('Z') || anchor.tzid ? 'fixed' : 'floating';
+}
 
 function timeOf(d: DateValue): Time | null {
   try {

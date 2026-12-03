@@ -123,6 +123,13 @@ export function completeTask(ics: string, now: Date = new Date()): CompletionRes
   todo.updatePropertyWithValue('status', 'NEEDS-ACTION');
   todo.removeAllProperties('completed');
   todo.removeAllProperties('percent-complete');
+  // A relative reminder (TRIGGER a duration) moves with the new instance and has not rung for it: its
+  // ACKNOWLEDGED (RFC 9074) belongs to the old one. An absolute one (TRIGGER;VALUE=DATE-TIME, another
+  // client's) stays at its time: clearing its ACKNOWLEDGED would ring a past alarm again at once.
+  for (const alarm of todo.getAllSubcomponents('valarm')) {
+    if (alarm.getFirstPropertyValue('trigger') instanceof ICAL.Duration)
+      alarm.removeAllProperties('acknowledged');
+  }
   const ical = root.toString();
   return { ical, task: parseTask(ical) as Task, advanced: true };
 }

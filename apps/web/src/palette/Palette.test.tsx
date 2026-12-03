@@ -154,6 +154,7 @@ describe('commands', () => {
       expect.arrayContaining([
         'compose',
         'newTask',
+        'newList',
         'newEvent',
         'go:unified',
         'go:calendar',

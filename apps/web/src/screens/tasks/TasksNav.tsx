@@ -1,9 +1,11 @@
 import { Button, IconButton, IconCalendar, IconMail, IconPlus, NavItem } from '@plimail/ui';
 import { useSearch } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
+import { useCommand } from '../../palette/bus.ts';
 import { t } from '../../strings.ts';
 import { useAllTasks } from './api.ts';
 import { IconLines, IconSun } from './icons.tsx';
+import { NewListDialog } from './ListActions.tsx';
 import { type SmartView, viewCount } from './model.ts';
 import s from './TasksNav.module.css';
 
@@ -25,6 +27,8 @@ export function TasksNav({ now = new Date() }: { now?: Date }) {
   const { lists, tasks } = useAllTasks();
   const count = (key: string) => (lists.data ? viewCount(tasks, key, now) : null);
   const label = (n: number) => t.tasksScreen.openCount(n);
+  const [newList, setNewList] = useState(false);
+  useCommand('newList', () => setNewList(true));
 
   return (
     <>
@@ -51,12 +55,12 @@ export function TasksNav({ now = new Date() }: { now?: Date }) {
         ))}
         <div className={s.listsHeader}>
           <h2 className={s.listsTitle}>{t.tasksScreen.lists}</h2>
-          {/* There is no route to create a task list yet (needs MKCOL on the CalDAV account). */}
           <IconButton
             size="sm"
             icon={<IconPlus size="sm" />}
-            aria-label={t.tasksScreen.newListUnavailable}
-            isDisabled
+            aria-label={t.tasksScreen.newList}
+            isDisabled={!lists.data}
+            onPress={() => setNewList(true)}
           />
         </div>
         {lists.data?.lists.map((l) => (
@@ -72,6 +76,7 @@ export function TasksNav({ now = new Date() }: { now?: Date }) {
         ))}
         <p className={s.note}>{t.tasksScreen.listsNote}</p>
       </nav>
+      <NewListDialog open={newList} onClose={() => setNewList(false)} />
     </>
   );
 }

@@ -65,6 +65,14 @@ export function buildCommands(
     },
     { id: 'newTask', group: 'actions', label: p.newTask, keywords: 'todo tâche ajouter', to: '/tasks' },
     {
+      id: 'newList',
+      group: 'actions',
+      label: p.newList,
+      keywords: 'tâches liste todo ajouter',
+      run: 'newList',
+      to: '/tasks',
+    },
+    {
       id: 'newEvent',
       group: 'actions',
       label: p.newEvent,

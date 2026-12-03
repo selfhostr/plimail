@@ -10,6 +10,7 @@ import type {
   NewAccount,
   SignatureEntry,
 } from './store.ts';
+import { AccountLimitError } from './store.ts';
 
 /** Same limit as the signature library (specs/api/signatures.md). */
 const MAX_SIGNATURES_PER_USER = 100;
@@ -115,18 +116,31 @@ export class PgAccountStore implements AccountStore {
     return row ? toAccount(row) : null;
   }
 
-  async insert(userId: string, v: NewAccount): Promise<AccountRow> {
-    const row = await this.db
-      .insertInto('email_accounts')
-      .values({
-        ...v,
-        user_id: userId,
-        sort_order: sql<number>`(SELECT COALESCE(MAX(sort_order), -1) + 1 FROM email_accounts WHERE user_id = ${userId})`,
-      })
-      .returning(ACCOUNT_COLUMNS)
-      .returning(NOTIFICATION_FOLDERS)
-      .executeTakeFirstOrThrow();
-    return toAccount(row);
+  async insert(userId: string, v: NewAccount, opts: { max?: number } = {}): Promise<AccountRow> {
+    const { max } = opts;
+    return this.db.transaction().execute(async (trx) => {
+      if (max !== undefined) {
+        // One insert at a time per user (same lock as the OAuth link): the count below sees a settled list.
+        await sql`SELECT pg_advisory_xact_lock(hashtext(${`oauth-account:${userId}`}))`.execute(trx);
+        const { n } = await trx
+          .selectFrom('email_accounts')
+          .select((eb) => eb.fn.countAll<string>().as('n'))
+          .where('user_id', '=', userId)
+          .executeTakeFirstOrThrow();
+        if (Number(n) >= max) throw new AccountLimitError(max);
+      }
+      const row = await trx
+        .insertInto('email_accounts')
+        .values({
+          ...v,
+          user_id: userId,
+          sort_order: sql<number>`(SELECT COALESCE(MAX(sort_order), -1) + 1 FROM email_accounts WHERE user_id = ${userId})`,
+        })
+        .returning(ACCOUNT_COLUMNS)
+        .returning(NOTIFICATION_FOLDERS)
+        .executeTakeFirstOrThrow();
+      return toAccount(row);
+    });
   }
 
   async update(userId: string, id: string, patch: AccountPatch): Promise<AccountRow | null> {

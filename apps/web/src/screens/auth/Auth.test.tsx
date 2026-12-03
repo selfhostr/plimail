@@ -21,6 +21,14 @@ async function signIn(username: string, password = 'correct horse') {
   return u;
 }
 
+/** The account's folder toggle: the sync-status dot sits beside it with a name that starts the same. */
+async function findAccountRow() {
+  const rows = await screen.findAllByRole('button', { name: /^Gmail/ });
+  const row = rows.find((b) => b.hasAttribute('aria-expanded'));
+  if (!row) throw new Error('no account row');
+  return row;
+}
+
 describe('sign-in page', () => {
   it('opens on any page of the app without a session, and comes back to that page after signing in', async () => {
     resetMockSession('signedOut');
@@ -143,7 +151,7 @@ describe('a session that expires or locks while the app is open', () => {
 
   it('a 423 from any call shows the lock screen; a wrong PIN is said, the right one gives the app back', async () => {
     const { router } = await renderApp('/mail');
-    const gmail = await screen.findByRole('button', { name: /^Gmail/ });
+    const gmail = await findAccountRow();
     // The server locks the session (another tab, the auto-lock): from then on `auth.me` says so too, but
     // nothing here asks it again. Only the 423 of the next call can show the lock.
     server.use(
@@ -173,7 +181,7 @@ describe('a session that expires or locks while the app is open', () => {
     // The app comes back as it was: the account opened behind the lock is still open.
     const nav = await screen.findByRole('navigation', { name: 'Boîtes aux lettres' });
     expect(nav.closest('[hidden]')).toBeNull();
-    expect(screen.getByRole('button', { name: /^Gmail/ }).getAttribute('aria-expanded')).toBe('true');
+    expect((await findAccountRow()).getAttribute('aria-expanded')).toBe('true');
   });
 
   it('a session locked at start shows only the lock screen; signing out goes to sign-in', async () => {

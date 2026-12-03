@@ -14,7 +14,7 @@
 import { promises as dnsPromises } from 'node:dns';
 import { request } from 'node:https';
 import { isIP } from 'node:net';
-import { isBlockedAddress } from '@plimail/core';
+import { isBlockedAddress, netMeter } from '@plimail/core';
 import { validateHostLiteral } from '../accounts/hosts.ts';
 
 export type ResolvedAddress = { address: string; family: 4 | 6 };
@@ -138,6 +138,7 @@ export async function guardedFetch(
     if (url.username || url.password) throw new OutboundError('protocol', 'credentials in URL');
     const address = await checkedAddress(url, outbound.resolve);
     if (deadline.aborted) throw new OutboundError('timeout', 'timed out');
+    netMeter.count('https', url.hostname, method);
     const headersDeadline = AbortSignal.timeout(opts.headersTimeoutMs);
     let res: TransportResponse;
     try {

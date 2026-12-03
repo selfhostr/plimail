@@ -1,5 +1,5 @@
 import { connect } from '@plimail/lab';
-import { NO_ID, stored } from './helpers.ts';
+import { asInvited, NO_ID, spendBudget, stored } from './helpers.ts';
 import { type Ctx, defineFixtures } from './types.ts';
 
 const account2 = (ctx: Ctx) => ({ id: stored<string>(ctx, 'account2') });
@@ -105,6 +105,15 @@ export default defineFixtures({
   'accounts.reconnect': [
     { name: 'background', params: account2 },
     { name: 'wait', params: account2, query: { wait: '1' } },
+    {
+      // 20 a minute per user, all accounts together, before the account lookup (specs/api/accounts.md).
+      name: 'over the minute budget',
+      params: { id: NO_ID },
+      before: (ctx) => spendBudget(ctx, 'reconn', 'POST', `/api/accounts/${NO_ID}/reconnect`, 20),
+      client: asInvited('reconn'),
+      expectStatus: 429,
+      legacySkip: 'new limit (#381): the old backend has none and answers 404 for the unknown account',
+    },
   ],
   'accounts.listAliases': { params: (ctx) => ({ id: ctx.account.id }) },
   'accounts.createAlias': {

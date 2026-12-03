@@ -88,6 +88,28 @@ export async function invitedUser(ctx: Ctx, key = 'user2'): Promise<InvitedUser>
   return user;
 }
 
+/**
+ * Spends a per-user minute budget of the new backend (#380, #381) with a fresh invited user `key`: `max`
+ * calls of `method path`, each of which must be answered without a 429. The case that follows, sent by the
+ * same user, is the first call beyond the budget. The old backend has no such limits and never answers 429.
+ */
+export async function spendBudget(
+  ctx: Ctx,
+  key: string,
+  method: string,
+  path: string,
+  max: number,
+): Promise<void> {
+  const { client } = await invitedUser(ctx, key);
+  for (let i = 1; i <= max; i++) {
+    const response = await client.request(method, path);
+    if (response.status === 429) throw new Error(`${method} ${path}: 429 at call ${i}, the budget is ${max}`);
+  }
+}
+
+/** The signed-in client of the invited user `key` (see `invitedUser`). */
+export const asInvited = (key: string) => async (ctx: Ctx) => (await invitedUser(ctx, key)).client;
+
 /** An id no row has. */
 export const NO_ID = '00000000-0000-4000-8000-000000000000';
 

@@ -4740,6 +4740,1070 @@
         }
       }
     },
+    "/api/ai/chat": {
+      "post": {
+        "operationId": "ai_chat",
+        "tags": [
+          "ai"
+        ],
+        "description": "specs/api/ai.md#aichat",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiChatBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiChatStream"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiDisabledError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiNotConfiguredError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiQuotaError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiUpstreamError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/qr/pairings": {
+      "post": {
+        "operationId": "auth_qrPairCreate",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authqrpaircreate",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QrPairCreated"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Locked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LockedBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/qr/pairings/{id}": {
+      "get": {
+        "operationId": "auth_qrPairStatus",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authqrpairstatus",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "wait",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QrPairing"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Locked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LockedBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/qr/pairings/claim": {
+      "post": {
+        "operationId": "auth_qrPairClaim",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authqrpairclaim",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QrPairClaimBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "$ref": "#/components/schemas/QrRandom"
+                    },
+                    "status": {
+                      "type": "string",
+                      "const": "claimed"
+                    },
+                    "expiresAt": {
+                      "type": "string"
+                    },
+                    "expiresIn": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "expiresAt",
+                    "expiresIn"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/qr/pairings/{id}/approve": {
+      "post": {
+        "operationId": "auth_qrPairApprove",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authqrpairapprove",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Locked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LockedBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/qr/pairings/{id}/deny": {
+      "post": {
+        "operationId": "auth_qrPairDeny",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authqrpairdeny",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Locked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LockedBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/qr/pairings/exchange": {
+      "post": {
+        "operationId": "auth_qrPairExchange",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authqrpairexchange",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QrPairExchangeBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "claimed"
+                        },
+                        "expiresAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "expiresAt"
+                      ]
+                    },
+                    {
+                      "$ref": "#/components/schemas/QrPairCompleted"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/qr/logins": {
+      "post": {
+        "operationId": "auth_qrLoginCreate",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authqrlogincreate",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QrLoginCreateBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QrLoginCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/qr/logins/{id}/poll": {
+      "post": {
+        "operationId": "auth_qrLoginPoll",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authqrloginpoll",
+        "security": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QrLoginPollBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "waiting",
+                            "scanned"
+                          ]
+                        },
+                        "expiresAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "expiresAt"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "approved"
+                        },
+                        "user": {
+                          "$ref": "#/components/schemas/AuthUser"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "user"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/qr/logins/{id}/scan": {
+      "post": {
+        "operationId": "auth_qrLoginScan",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authqrloginscan",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QrLoginRequest"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Locked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LockedBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/qr/logins/{id}/approve": {
+      "post": {
+        "operationId": "auth_qrLoginApprove",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authqrloginapprove",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pin": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Locked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LockedBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/qr/logins/{id}/deny": {
+      "post": {
+        "operationId": "auth_qrLoginDeny",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authqrlogindeny",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Locked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LockedBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/register": {
       "post": {
         "operationId": "auth_register",
@@ -21178,6 +22242,302 @@
         }
       }
     },
+    "/api/integrations/status": {
+      "get": {
+        "operationId": "integrations_status",
+        "tags": [
+          "integrations"
+        ],
+        "description": "specs/api/oauth.md#integrationsstatus",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationsStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth/result": {
+      "get": {
+        "operationId": "oauth_result",
+        "tags": [
+          "oauth"
+        ],
+        "description": "specs/api/oauth.md#oauthresult",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthSignInResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Locked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth/microsoft": {
+      "get": {
+        "operationId": "oauth_microsoftStart",
+        "tags": [
+          "oauth"
+        ],
+        "description": "specs/api/oauth.md#oauthmicrosoftstart",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "accountId",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "in": "query",
+            "name": "user",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "settings",
+                "app"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Found"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth/google": {
+      "get": {
+        "operationId": "oauth_googleStart",
+        "tags": [
+          "oauth"
+        ],
+        "description": "specs/api/oauth.md#oauthgooglestart",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "accountId",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "in": "query",
+            "name": "user",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "settings",
+                "app"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Found"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth/microsoft/callback": {
+      "get": {
+        "operationId": "oauth_microsoftCallback",
+        "tags": [
+          "oauth"
+        ],
+        "description": "specs/api/oauth.md#oauthmicrosoftcallback",
+        "security": [],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "code",
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          {
+            "in": "query",
+            "name": "error",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          {
+            "in": "query",
+            "name": "error_description",
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Found"
+          }
+        }
+      }
+    },
+    "/oauth/google/callback": {
+      "get": {
+        "operationId": "oauth_googleCallback",
+        "tags": [
+          "oauth"
+        ],
+        "description": "specs/api/oauth.md#oauthgooglecallback",
+        "security": [],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "code",
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          {
+            "in": "query",
+            "name": "error",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          {
+            "in": "query",
+            "name": "error_description",
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Found"
+          }
+        }
+      }
+    },
     "/api/pgp/keys": {
       "get": {
         "operationId": "pgp_listKeys",
@@ -25591,42 +26951,6 @@
         }
       }
     },
-    "/api/integrations/status": {
-      "get": {
-        "operationId": "integrations_status",
-        "tags": [
-          "integrations"
-        ],
-        "description": "specs/api/v1-1-empty.md#integrationsstatus",
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IntegrationsStatusOff"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/integrations/{provider}": {
       "post": {
         "operationId": "integrations_save",
@@ -25726,158 +27050,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/V11NotAvailable"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/oauth/result": {
-      "get": {
-        "operationId": "oauth_result",
-        "tags": [
-          "oauth"
-        ],
-        "description": "specs/api/v1-1-empty.md#oauthresult",
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OauthResult"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/oauth/microsoft": {
-      "get": {
-        "operationId": "oauth_microsoftStart",
-        "tags": [
-          "oauth"
-        ],
-        "description": "specs/api/v1-1-empty.md#oauthmicrosoftstart",
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "responses": {
-          "302": {
-            "description": "Found"
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/oauth/google": {
-      "get": {
-        "operationId": "oauth_googleStart",
-        "tags": [
-          "oauth"
-        ],
-        "description": "specs/api/v1-1-empty.md#oauthgooglestart",
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "responses": {
-          "302": {
-            "description": "Found"
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/oauth/microsoft/callback": {
-      "get": {
-        "operationId": "oauth_microsoftCallback",
-        "tags": [
-          "oauth"
-        ],
-        "description": "specs/api/v1-1-empty.md#oauthmicrosoftcallback",
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "responses": {
-          "302": {
-            "description": "Found"
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/oauth/google/callback": {
-      "get": {
-        "operationId": "oauth_googleCallback",
-        "tags": [
-          "oauth"
-        ],
-        "description": "specs/api/v1-1-empty.md#oauthgooglecallback",
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "responses": {
-          "302": {
-            "description": "Found"
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -26456,42 +27628,6 @@
           "ai"
         ],
         "description": "specs/api/v1-1-empty.md#aicodexdisconnect",
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/V11NotAvailable"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/ai/chat": {
-      "post": {
-        "operationId": "ai_chat",
-        "tags": [
-          "ai"
-        ],
-        "description": "specs/api/v1-1-empty.md#aichat",
         "security": [
           {
             "session": []
@@ -27188,6 +28324,99 @@
           "fix",
           "tone",
           "draft"
+        ]
+      },
+      "AiChatBody": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "minItems": 1,
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiChatMessage"
+            }
+          },
+          "context": {
+            "$ref": "#/components/schemas/AiChatContext"
+          }
+        },
+        "required": [
+          "messages",
+          "context"
+        ]
+      },
+      "AiChatContext": {
+        "type": "object",
+        "properties": {
+          "draft": {
+            "type": "object",
+            "properties": {
+              "subject": {
+                "type": "string",
+                "maxLength": 1000
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 50000
+              },
+              "to": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 320
+                }
+              }
+            },
+            "required": [
+              "subject",
+              "text",
+              "to"
+            ]
+          },
+          "replyTo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "messageId": {
+                "type": "string",
+                "maxLength": 100
+              }
+            },
+            "required": [
+              "messageId"
+            ]
+          }
+        },
+        "required": [
+          "draft",
+          "replyTo"
+        ]
+      },
+      "AiChatMessage": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/AiChatRole"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 20000
+          }
+        },
+        "required": [
+          "role",
+          "content"
+        ]
+      },
+      "AiChatRole": {
+        "type": "string",
+        "enum": [
+          "user",
+          "assistant"
         ]
       },
       "AiErrorCode": {
@@ -28743,7 +29972,94 @@
         "type": "string",
         "enum": [
           "rule_failed",
-          "ai_quota"
+          "ai_quota",
+          "new_sign_in"
+        ]
+      },
+      "OAuthErrorCode": {
+        "type": "string",
+        "enum": [
+          "not_configured",
+          "user_switched",
+          "locked",
+          "account_not_found",
+          "session",
+          "state",
+          "denied",
+          "provider",
+          "exchange",
+          "identity",
+          "no_refresh_token",
+          "scope",
+          "wrong_account",
+          "exists",
+          "limit",
+          "failed"
+        ]
+      },
+      "OAuthProvider": {
+        "type": "string",
+        "enum": [
+          "google",
+          "microsoft"
+        ]
+      },
+      "OAuthSignInOutcome": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "const": true
+              },
+              "provider": {
+                "$ref": "#/components/schemas/OAuthProvider"
+              },
+              "accountId": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "created": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok",
+              "provider",
+              "accountId",
+              "email",
+              "created"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "const": false
+              },
+              "provider": {
+                "$ref": "#/components/schemas/OAuthProvider"
+              },
+              "error": {
+                "$ref": "#/components/schemas/OAuthErrorCode"
+              },
+              "signedInAs": {
+                "type": "string"
+              },
+              "expected": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "provider",
+              "error"
+            ]
+          }
         ]
       },
       "Person": {
@@ -29204,6 +30520,215 @@
           "description",
           "due"
         ]
+      },
+      "QrDevicePlatform": {
+        "type": "string",
+        "enum": [
+          "android",
+          "ios",
+          "other"
+        ]
+      },
+      "QrLoginCreateBody": {
+        "type": "object",
+        "properties": {
+          "codeChallenge": {
+            "type": "string"
+          },
+          "codeChallengeMethod": {
+            "type": "string",
+            "const": "S256"
+          }
+        },
+        "required": [
+          "codeChallenge"
+        ]
+      },
+      "QrLoginPollBody": {
+        "type": "object",
+        "properties": {
+          "codeVerifier": {
+            "type": "string"
+          },
+          "wait": {
+            "$ref": "#/components/schemas/QrWait"
+          }
+        },
+        "required": [
+          "codeVerifier"
+        ]
+      },
+      "QrPairClaimBody": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "codeChallenge": {
+            "type": "string"
+          },
+          "codeChallengeMethod": {
+            "type": "string",
+            "const": "S256"
+          },
+          "deviceName": {
+            "type": "string"
+          },
+          "platform": {
+            "$ref": "#/components/schemas/QrDevicePlatform"
+          }
+        },
+        "required": [
+          "code",
+          "codeChallenge",
+          "deviceName",
+          "platform"
+        ]
+      },
+      "QrPairedDevice": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lastIp": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "current": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "platform",
+          "createdAt",
+          "lastUsedAt",
+          "lastIp",
+          "current"
+        ]
+      },
+      "QrPairExchangeBody": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "codeVerifier": {
+            "type": "string"
+          },
+          "wait": {
+            "$ref": "#/components/schemas/QrWait"
+          }
+        },
+        "required": [
+          "id",
+          "codeVerifier"
+        ]
+      },
+      "QrPairingStatus": {
+        "type": "string",
+        "enum": [
+          "waiting",
+          "claimed",
+          "approved",
+          "completed",
+          "denied",
+          "expired"
+        ]
+      },
+      "QrRandom": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{43}$"
+      },
+      "QrRequester": {
+        "type": "object",
+        "properties": {
+          "ip": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "location": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "city": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "country": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "city",
+              "country"
+            ]
+          },
+          "browser": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "os": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "userAgent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sameNetwork": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ip",
+          "location",
+          "browser",
+          "os",
+          "userAgent",
+          "sameNetwork"
+        ]
+      },
+      "QrWait": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 25
       },
       "Reaction": {
         "type": "object",
@@ -32826,7 +34351,8 @@
             "type": "string",
             "enum": [
               "rule_failed",
-              "ai_quota"
+              "ai_quota",
+              "new_sign_in"
             ]
           }
         },
@@ -32846,6 +34372,34 @@
         },
         "required": [
           "type"
+        ]
+      },
+      "WsQrPairing": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "qr_pairing"
+          },
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "claimed",
+              "approved",
+              "completed",
+              "denied",
+              "expired"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "status"
         ]
       },
       "WsRulesRunComplete": {
@@ -33542,6 +35096,9 @@
           "hasPassword",
           "aiEnabled"
         ]
+      },
+      "AiChatStream": {
+        "type": "string"
       },
       "AiDisabledError": {
         "type": "object",
@@ -35469,15 +37026,14 @@
           "updated_at"
         ]
       },
-      "IntegrationsStatusOff": {
+      "IntegrationsStatus": {
         "type": "object",
         "properties": {
           "microsoft": {
             "type": "object",
             "properties": {
               "configured": {
-                "type": "boolean",
-                "const": false
+                "type": "boolean"
               },
               "builtinApp": {
                 "type": "boolean",
@@ -35499,8 +37055,7 @@
                 "const": false
               },
               "workRedirect": {
-                "type": "boolean",
-                "const": false
+                "type": "boolean"
               },
               "personalRedirect": {
                 "type": "boolean",
@@ -35522,12 +37077,10 @@
             "type": "object",
             "properties": {
               "configured": {
-                "type": "boolean",
-                "const": false
+                "type": "boolean"
               },
               "signIn": {
-                "type": "boolean",
-                "const": false
+                "type": "boolean"
               },
               "envRedirectUri": {
                 "type": "boolean",
@@ -35742,6 +37295,22 @@
           "expires_at",
           "used_at",
           "used_by_username"
+        ]
+      },
+      "LockedBody": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "locked": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "error",
+          "locked"
         ]
       },
       "LoginChallenge": {
@@ -36709,11 +38278,18 @@
           "locked"
         ]
       },
-      "OauthResult": {
+      "OAuthSignInResult": {
         "type": "object",
         "properties": {
           "result": {
-            "type": "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OAuthSignInOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -37350,6 +38926,15 @@
           "layout": {
             "type": "string"
           },
+          "notificationSound": {
+            "type": "string"
+          },
+          "notificationVolume": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
           "language": {
             "type": "string"
           },
@@ -37460,6 +39045,13 @@
           },
           "undoNotices": {
             "type": "boolean"
+          },
+          "readingTheme": {
+            "type": "string",
+            "enum": [
+              "light",
+              "dark"
+            ]
           },
           "imageWhitelist": {
             "type": "object",
@@ -37602,6 +39194,181 @@
         "required": [
           "url",
           "createdAt"
+        ]
+      },
+      "QrLoginCreated": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/QrRandom"
+          },
+          "qrPayload": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "qrPayload",
+          "expiresAt",
+          "expiresIn"
+        ]
+      },
+      "QrLoginRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/QrRandom"
+          },
+          "status": {
+            "type": "string",
+            "const": "scanned"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "requester": {
+            "$ref": "#/components/schemas/QrRequester"
+          },
+          "pinRequired": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "createdAt",
+          "expiresAt",
+          "requester",
+          "pinRequired"
+        ]
+      },
+      "QrPairCompleted": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "completed"
+          },
+          "token": {
+            "type": "string"
+          },
+          "device": {
+            "$ref": "#/components/schemas/QrPairedDevice"
+          },
+          "user": {
+            "$ref": "#/components/schemas/AuthUser"
+          }
+        },
+        "required": [
+          "status",
+          "token",
+          "device",
+          "user"
+        ]
+      },
+      "QrPairCreated": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/QrRandom"
+          },
+          "code": {
+            "$ref": "#/components/schemas/QrRandom"
+          },
+          "qrPayload": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "qrPayload",
+          "expiresAt",
+          "expiresIn"
+        ]
+      },
+      "QrPairing": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/QrRandom"
+          },
+          "status": {
+            "$ref": "#/components/schemas/QrPairingStatus"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "denied",
+              "contested",
+              "too_many_attempts",
+              "replaced",
+              "signed_out",
+              null
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "device": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "platform": {
+                "$ref": "#/components/schemas/QrDevicePlatform"
+              },
+              "claimedAt": {
+                "type": "string"
+              },
+              "requester": {
+                "$ref": "#/components/schemas/QrRequester"
+              }
+            },
+            "required": [
+              "name",
+              "platform",
+              "claimedAt",
+              "requester"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "reason",
+          "createdAt",
+          "expiresAt",
+          "device"
         ]
       },
       "ReactionsResponse": {
@@ -40514,22 +42281,6 @@
           }
         }
       },
-      "LockedBody": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "type": "string"
-          },
-          "locked": {
-            "type": "boolean",
-            "const": true
-          }
-        },
-        "required": [
-          "error",
-          "locked"
-        ]
-      },
       "MessageRowBase": {
         "type": "object",
         "properties": {
@@ -40661,6 +42412,47 @@
           "delivery_addresses"
         ]
       },
+      "OAuthCallbackQuery": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "error": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "error_description": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        }
+      },
+      "OAuthStartQuery": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "user": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "from": {
+            "type": "string",
+            "enum": [
+              "settings",
+              "app"
+            ]
+          }
+        }
+      },
       "PgpFingerprintParams": {
         "type": "object",
         "properties": {
@@ -40682,6 +42474,10 @@
         "required": [
           "id"
         ]
+      },
+      "QrCodeVerifier": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._~-]{43,128}$"
       },
       "ReadAction": {
         "type": "string",
@@ -40919,6 +42715,29 @@
           "id"
         ]
       },
+      "SseChatError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "$ref": "#/components/schemas/AiErrorCode"
+          },
+          "retryAfter": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "error",
+          "code"
+        ]
+      },
       "SseDelta": {
         "type": "object",
         "properties": {
@@ -40929,6 +42748,10 @@
         "required": [
           "text"
         ]
+      },
+      "SseDone": {
+        "type": "object",
+        "properties": {}
       },
       "SseError": {
         "type": "object",
@@ -41074,6 +42897,9 @@
           },
           {
             "$ref": "#/components/schemas/WsNotification"
+          },
+          {
+            "$ref": "#/components/schemas/WsQrPairing"
           }
         ],
         "type": "object",
@@ -41103,7 +42929,8 @@
             "mail_import_progress": "#/components/schemas/WsMailImportProgress",
             "rules_run_complete": "#/components/schemas/WsRulesRunComplete",
             "secure_message_reply": "#/components/schemas/WsSecureMessageReply",
-            "notification": "#/components/schemas/WsNotification"
+            "notification": "#/components/schemas/WsNotification",
+            "qr_pairing": "#/components/schemas/WsQrPairing"
           }
         }
       }

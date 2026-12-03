@@ -172,6 +172,60 @@ describe('/api/tasks', () => {
     expect(done).toMatchObject({ advanced: true, status: 'NEEDS-ACTION', start: { value: '2026-12-02' } });
   });
 
+  it('refuses an UNTIL whose type does not match the start or due date', async () => {
+    const { list } = await seeded();
+    const make = (due: object, rrule: string) =>
+      call('POST', `/api/tasks/lists/${list.id}/tasks`, { summary: 'x', due, rrule });
+    const day = { value: '2026-12-04', dateOnly: true };
+    const time = { value: '2026-12-04T09:00:00Z', dateOnly: false };
+    for (const res of [
+      await make(day, 'FREQ=DAILY;UNTIL=20261231T090000Z'),
+      await make(time, 'FREQ=DAILY;UNTIL=20261231'),
+    ]) {
+      expect(res.status).toBe(400);
+      expect((await jsonOf(res)).error).toMatch(/UNTIL must be a date/);
+    }
+    expect((await make(day, 'FREQ=DAILY;UNTIL=20261231')).status).toBe(201);
+    expect((await make(time, 'FREQ=DAILY;UNTIL=20261231T090000Z')).status).toBe(201);
+
+    // Turning the date into a date-time under an UNTIL of the old kind is refused too.
+    const made = await jsonOf(await make(day, 'FREQ=DAILY;UNTIL=20261231'));
+    const res = await call('PUT', `/api/tasks/items/${made.id}`, { etag: made.etag, due: time });
+    expect(res.status).toBe(400);
+  });
+
+  it('takes an UNTIL in UTC under a time zone and a floating one under a floating time (RFC 5545 3.3.10)', async () => {
+    const { list } = await seeded();
+    const make = (due: object, rrule: string) =>
+      call('POST', `/api/tasks/lists/${list.id}/tasks`, { summary: 'x', due, rrule });
+    // winter (UTC+1) and summer (UTC+2) in Zurich
+    for (const value of ['2026-12-04T09:00:00', '2027-07-04T09:00:00']) {
+      const zurich = { value, dateOnly: false, tzid: 'Europe/Zurich' };
+      const floating = { value, dateOnly: false };
+      const bad = await make(zurich, 'FREQ=DAILY;UNTIL=20271231T090000');
+      expect([bad.status, (await jsonOf(bad)).error]).toEqual([
+        400,
+        'UNTIL must be in UTC (ending in Z), as the start or due date has a time zone',
+      ]);
+      expect((await make(zurich, 'FREQ=DAILY;UNTIL=20271231T080000Z')).status).toBe(201);
+      const wrong = await make(floating, 'FREQ=DAILY;UNTIL=20271231T080000Z');
+      expect([wrong.status, (await jsonOf(wrong)).error]).toEqual([
+        400,
+        'UNTIL must be a floating time (no Z), like the start or due date',
+      ]);
+      expect((await make(floating, 'FREQ=DAILY;UNTIL=20271231T090000')).status).toBe(201);
+    }
+    // giving a floating due date a time zone under a floating UNTIL is refused too
+    const made = await jsonOf(
+      await make({ value: '2026-12-04T09:00:00', dateOnly: false }, 'FREQ=DAILY;UNTIL=20271231T090000'),
+    );
+    const res = await call('PUT', `/api/tasks/items/${made.id}`, {
+      etag: made.etag,
+      due: { value: '2026-12-04T09:00:00', dateOnly: false, tzid: 'Europe/Zurich' },
+    });
+    expect(res.status).toBe(400);
+  });
+
   it('writes the repeat, the reminder and the order, and reads them back', async () => {
     const { list, tasks, taskUrl } = await seeded();
     const created = await call('POST', `/api/tasks/lists/${list.id}/tasks`, {

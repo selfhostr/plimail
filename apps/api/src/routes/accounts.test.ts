@@ -444,6 +444,38 @@ describe('accounts', () => {
     expect((await call('DELETE', `/api/accounts/${a.id}`)).status).toBe(404);
   });
 
+  describe('notification-folders', () => {
+    it('defaults to INBOX, stores the list without repeats, and is the owner only', async () => {
+      const { call, add, other } = await setup();
+      const a = await add();
+      expect(a.notificationFolders).toEqual(['INBOX']);
+      const url = `/api/accounts/${a.id}/notification-folders`;
+      const r = await call('PUT', url, { folders: ['INBOX', 'Work', 'Work', 'Lists/News'] });
+      expect([r.status, r.json.notificationFolders]).toEqual([200, ['INBOX', 'Work', 'Lists/News']]);
+      expect((await call('GET', '/api/accounts')).json[0].notificationFolders).toEqual([
+        'INBOX',
+        'Work',
+        'Lists/News',
+      ]);
+      expect((await call('PUT', url, { folders: [] })).json.notificationFolders).toEqual([]);
+      const theirs = await call('PUT', url, { folders: ['INBOX'] }, other);
+      expect([theirs.status, theirs.json]).toEqual([404, { error: 'Account not found' }]);
+      expect((await call('GET', '/api/accounts')).json[0].notificationFolders).toEqual([]);
+    });
+
+    it('400 for a malformed list, 404 for an unknown account', async () => {
+      const { call, add } = await setup();
+      const a = await add();
+      const url = `/api/accounts/${a.id}/notification-folders`;
+      for (const body of [{}, { folders: 'INBOX' }, { folders: [''] }, { folders: [1] }]) {
+        const r = await call('PUT', url, body);
+        expect([r.status, r.json]).toEqual([400, { error: 'Invalid folders' }]);
+      }
+      const r = await call('PUT', `/api/accounts/${randomUUID()}/notification-folders`, { folders: [] });
+      expect([r.status, r.json]).toEqual([404, { error: 'Account not found' }]);
+    });
+  });
+
   describe('reorder', () => {
     it('rewrites sort_order, 409 when the list is not exactly the accounts, 400 when malformed', async () => {
       const { call, add } = await setup();
@@ -472,7 +504,50 @@ describe('accounts', () => {
     });
   });
 
+  it('limits account creation to 10 a minute per user', async () => {
+    const { call, add, other } = await setup();
+    for (let i = 0; i < 10; i++) await add();
+    const fast = await call('POST', '/api/accounts', { name: 'X', email_address: 'x@example.org' });
+    expect([fast.status, fast.json]).toEqual([
+      429,
+      { error: 'Too many accounts added, try again in a minute' },
+    ]);
+    expect(Number(fast.res.headers.get('retry-after'))).toBeGreaterThan(0);
+    const elsewhere = await call(
+      'POST',
+      '/api/accounts',
+      { name: 'X', email_address: 'x@example.org' },
+      other,
+    );
+    expect(elsewhere.status).toBe(200);
+  });
+
+  it('refuses a 51st account', async () => {
+    const { deps, call, add } = await setup();
+    const first = await add();
+    const row = deps.mailAccounts.store.accounts.get(first.id);
+    if (!row) throw new Error('no stored account');
+    // 50 accounts in the store, as a cutover can leave them; only one create, so no rate limit.
+    for (let i = 1; i < 50; i++)
+      deps.mailAccounts.store.accounts.set(`extra-${i}`, { ...row, id: `extra-${i}` });
+    const full = await call('POST', '/api/accounts', { name: 'X', email_address: 'x@example.org' });
+    expect([full.status, full.json]).toEqual([400, { error: 'Too many accounts (max 50)' }]);
+  });
+
   describe('reconnect', () => {
+    it('is limited to 20 a minute per user', async () => {
+      const { call, add } = await setup();
+      const a = await add();
+      for (let i = 0; i < 20; i++)
+        expect((await call('POST', `/api/accounts/${a.id}/reconnect`)).status).toBe(200);
+      const over = await call('POST', `/api/accounts/${a.id}/reconnect`);
+      expect([over.status, over.json]).toEqual([
+        429,
+        { error: 'Too many reconnect requests, try again in a minute' },
+      ]);
+      expect(over.res.headers.get('retry-after')).toBeTruthy();
+    });
+
     it('without wait answers ok at once and restarts the engine in the background', async () => {
       const { deps, call, add, tick } = await setup();
       const a = await add();

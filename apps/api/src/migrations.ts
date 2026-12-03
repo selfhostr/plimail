@@ -212,6 +212,19 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // specs/api/accounts.md#accountsupdatenotificationfolders: the IMAP paths whose new mail sends a Web Push.
+    // New in this backend (the old one pushed for INBOX only, with no setting). A table beside
+    // `email_accounts` (no row = ['INBOX'], the old behaviour), so `email_accounts` is untouched and the old
+    // backend ignores it after a rollback.
+    name: '0010_account_notification_folders',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS account_notification_folders (
+        account_id  UUID PRIMARY KEY REFERENCES email_accounts(id) ON DELETE CASCADE,
+        folders     TEXT[] NOT NULL
+      )`,
+    ],
+  },
+  {
     // specs/api/auth.md#totprecoverycodes: one row per TOTP recovery code (new: the old backend had none).
     // Only a keyed hash of each code is kept, plus a keyed hash of the TOTP secret the codes were made for,
     // so codes left behind by the old backend after a rollback (it ignores the table) never work with a

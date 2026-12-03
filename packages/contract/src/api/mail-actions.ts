@@ -63,6 +63,8 @@ const SnoozeBody = z.object({ until: z.string() });
 // Every route needs a session: 401 is common to all.
 const E400 = { 400: ErrorBody, 401: ErrorBody };
 const E404 = { ...E400, 404: ErrorBody };
+/** A per-user minute budget, with `Retry-After`. */
+const E429 = { 429: ErrorBody };
 
 export const mailActionsRoutes = defineRoutes([
   {
@@ -269,7 +271,7 @@ export const mailActionsRoutes = defineRoutes([
     path: '/api/mail/messages/:id/unsubscribe',
     auth: 'session',
     params: IdParams,
-    responses: { 200: MailUnsubscribeResult, ...E404 },
+    responses: { 200: MailUnsubscribeResult, ...E404, ...E429 },
     spec: `${SPEC}#mailunsubscribe`,
   },
   {
@@ -278,7 +280,7 @@ export const mailActionsRoutes = defineRoutes([
     path: '/api/mail/sync',
     auth: 'session',
     body: z.object({ accountId: Id.optional() }),
-    responses: { 200: Ok, ...E404 },
+    responses: { 200: Ok, ...E404, ...E429 },
     spec: `${SPEC}#mailsyncnow`,
   },
   {
@@ -287,7 +289,7 @@ export const mailActionsRoutes = defineRoutes([
     path: '/api/mail/sync-folders',
     auth: 'session',
     body: z.object({ accountId: Id.optional() }),
-    responses: { 200: Ok, ...E404 },
+    responses: { 200: Ok, ...E404, ...E429 },
     spec: `${SPEC}#mailsyncfolders`,
   },
   {
@@ -296,7 +298,7 @@ export const mailActionsRoutes = defineRoutes([
     path: '/api/mail/sync-folder',
     auth: 'session',
     body: z.object({ accountId: Id, folder: MailFolderName }),
-    responses: { 200: Ok, ...E404 },
+    responses: { 200: Ok, ...E404, ...E429 },
     spec: `${SPEC}#mailsyncfolder`,
   },
 ]);

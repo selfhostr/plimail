@@ -21,6 +21,9 @@ Every `/api` request goes through these steps, in this order
 3. JSON body parser, limit 1 MB on every auth route. A larger body answers
    `413 { "error": "Request too large. Total attachment size must not exceed 25 MB." }`.
    (Source: `backend/src/middleware/bodyParsers.js`)
+   A JSON body that does not parse answers `400 { "error": "Invalid JSON body" }` (new: the old backend's
+   generic handler turned the parser error into `500 "Internal server error"`). A body that is not JSON
+   (another content type, or none) reads as `{}`, as in the old backend.
 4. Session lookup from the cookie (see [Session](#session)).
 5. CSRF guard: a `POST`, `PUT`, `PATCH` or `DELETE` without an `X-Requested-With` header (any value;
    the frontend sends `Plimail`) answers `403 { "error": "Missing required X-Requested-With header" }`.
@@ -439,7 +442,8 @@ Source: `backend/src/routes/auth.js:33-45,221-341,406-436`
 `POST /api/auth/2fa/challenge`. Auth: pending sign-in. Rate limits: sign-in budget, then second
 factor per pending user.
 
-Body: `{ code: string, rememberDevice?: boolean }`.
+Body: `{ code: string, rememberDevice?: boolean }`. Only `true` remembers the device (the old backend took any
+truthy value, so the text `"false"` did too; the frontend sends a boolean).
 
 - `code` missing: `400 "Code required"`.
 - No `pendingUserId`, or a pending forced enrollment (`pendingMFAEnrollment`):
@@ -678,7 +682,7 @@ Source: `backend/src/routes/auth.js:709-720`
 `PATCH /api/auth/profile`. Auth: session.
 
 Body: `{ displayName: string | null }`. Absent: `400 "Nothing to update"`. The value is stringified,
-trimmed, cut to 100 characters; empty stores `NULL`.
+trimmed, cut to 100 characters; empty stores `NULL`. `null` clears it (the old backend stored the text `"null"`).
 `200 { "ok": true, "displayName": string | null }`.
 
 Source: `backend/src/routes/auth.js:722-729`
@@ -764,6 +768,10 @@ Source: `backend/src/routes/auth.js:773-783`; defaults from `frontend/src/store/
 Body: any subset of the keys below. Only keys that are present and not `null` are merged into
 `users.preferences` (one `jsonb ||` update); unknown keys are ignored.
 
+With several bad keys the first refusal is the one the old backend gave, in this order: the booleans up to
+`readReceiptRequestAlways`, `readReceiptReply`, `composeFontFamily`, `composeFontSize`, `darkEmailBodies`,
+`defaultSender`, `senderFavicons`, `listSort`, then the new keys.
+
 Refused with `400` (message `"<key> must be a boolean"`) when present and not boolean:
 `autoOpenReplyDrafts`, `undoSend`, `showSentToast`, `pgpAutoEncrypt`, `pgpAutoKeys`,
 `readReceiptRequestAlways`, `darkEmailBodies`, and `senderFavicons` (checked even when `null`).
@@ -821,7 +829,10 @@ Stored as given (strings): `font`, `layout`, `notificationSound`, `pageSize`, `s
 `folderOrder`.
 
 Side effects: `syncInterval` of 15-120 s changes the user's IMAP poll interval;
-`folderSyncInterval` changes the folder list sync interval (engine calls).
+`folderSyncInterval` changes the folder list sync interval (engine calls). A change of the effective
+`syncInterval` reconnects the user's enabled accounts 30 s later, and at most once a minute per user: a burst
+of changes shares one reconnect that reads the value stored by then (a loop of writes would otherwise reconnect
+to the user's IMAP servers nonstop, and a provider may ban the instance's address).
 **V1 difference (decision):** `MailEngine` has no per-user interval yet, so the new backend only
 stores both values; the engine keeps its own intervals until the contract gains a per-user setting.
 

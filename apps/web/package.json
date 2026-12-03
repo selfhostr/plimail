@@ -1,6 +1,7 @@
 {
   "name": "@plimail/web",
   "private": true,
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,6 +10,7 @@
     "build:mock": "vite build --mode mock",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "budget": "node scripts/budget.ts",
     "test": "vitest run",
     "e2e": "playwright test",
     "e2e:real": "vite build && playwright test -c playwright.real.config.ts"

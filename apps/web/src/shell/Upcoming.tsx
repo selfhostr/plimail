@@ -2,6 +2,7 @@ import { IconChevronDown, IconChevronUp, Panel } from '@plimail/ui';
 import { type CSSProperties, useId, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { useCalendars, useUpcomingEvents } from '../app/api.ts';
+import { LoadError, SkeletonRows } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
 import s from './Upcoming.module.css';
 import { parseStart, whenLabel } from './when.ts';
@@ -40,13 +41,13 @@ export function Upcoming({ now = new Date() }: { now?: Date }) {
       </AriaButton>
       {open &&
         (events.isError ? (
-          <p id={listId} className={s.note}>
-            {t.upcomingUnavailable}
-          </p>
+          <div id={listId} className={s.note}>
+            <LoadError message={t.upcomingUnavailable} onRetry={() => void events.refetch()} />
+          </div>
         ) : events.isPending ? (
-          <p id={listId} className={s.note}>
-            {t.loading}
-          </p>
+          <div id={listId} className={s.note}>
+            <SkeletonRows count={2} />
+          </div>
         ) : next.length === 0 ? (
           <p id={listId} className={s.note}>
             {t.upcomingEmpty}

@@ -1,7 +1,8 @@
-// Saved searches ("dossiers intelligents") and recent searches. The contract's preferences have no key for
-// them and the server drops unknown keys (specs/api/auth.md#authpatchpreferences), so they live in this
-// browser until a `savedSearches` key exists (asked on issue #49). Same pattern as `LocalPrefs`.
+// Saved searches ("dossiers intelligents") live in the user's preferences (`savedSearches`, written whole by
+// `auth.patchPreferences`), so they follow the account to every device. Recent searches stay in this browser.
+import { useQueryClient } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
+import { PREFS_KEY, usePatchPreferences, usePreferencesQuery } from '../settings/prefs.ts';
 
 export type SavedSearch = {
   id: string;
@@ -10,31 +11,56 @@ export type SavedSearch = {
   q: string;
 };
 
-type State = { saved: SavedSearch[]; recent: string[] };
+/** At most this many, the server's limit. */
+export const MAX_SAVED = 100;
 
-const KEY = 'plimail.search';
+export function useSavedSearches(): SavedSearch[] {
+  return usePreferencesQuery().data?.savedSearches ?? [];
+}
+
+/** The three writes. Each reads the list as the cache has it now, so two quick ones do not undo each other. */
+export function useSavedSearchActions() {
+  const qc = useQueryClient();
+  const patch = usePatchPreferences();
+  const current = () => qc.getQueryData<{ savedSearches?: SavedSearch[] }>(PREFS_KEY)?.savedSearches ?? [];
+  const write = (next: SavedSearch[]) => patch.mutate({ savedSearches: next });
+  return {
+    save(name: string, q: string): boolean {
+      const entry = { id: crypto.randomUUID(), name: name.trim(), q: q.trim() };
+      if (!entry.name || !entry.q || current().length >= MAX_SAVED) return false;
+      write([...current(), entry]);
+      return true;
+    },
+    rename(id: string, name: string) {
+      const next = name.trim();
+      if (next) write(current().map((s) => (s.id === id ? { ...s, name: next } : s)));
+    },
+    remove(id: string) {
+      write(current().filter((s) => s.id !== id));
+    },
+    error: patch.isError,
+  };
+}
+
+// --- Recent searches, in this browser ---
+
+const KEY = 'plimail.search.recent';
 const MAX_RECENT = 8;
-const empty: State = { saved: [], recent: [] };
 
-function read(): State {
+function read(): string[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<State> | null;
-    const saved = (raw?.saved ?? []).filter(
-      (s): s is SavedSearch =>
-        typeof s?.id === 'string' && typeof s.name === 'string' && typeof s.q === 'string',
-    );
-    const recent = (raw?.recent ?? []).filter((r): r is string => typeof r === 'string');
-    return { saved, recent };
+    const raw = JSON.parse(localStorage.getItem(KEY) ?? '[]') as unknown;
+    return Array.isArray(raw) ? raw.filter((r): r is string => typeof r === 'string') : [];
   } catch {
-    return empty;
+    return [];
   }
 }
 
-let snapshot: State = read();
+let recent: string[] = read();
 const listeners = new Set<() => void>();
 
-function write(next: State) {
-  snapshot = next;
+function write(next: string[]) {
+  recent = next;
   try {
     localStorage.setItem(KEY, JSON.stringify(next));
   } catch {
@@ -43,44 +69,25 @@ function write(next: State) {
   for (const l of listeners) l();
 }
 
-function useState_(): State {
+export function useRecentSearches(): string[] {
   return useSyncExternalStore(
     (cb) => {
       listeners.add(cb);
       return () => listeners.delete(cb);
     },
-    () => snapshot,
+    () => recent,
   );
-}
-
-export const useSavedSearches = () => useState_().saved;
-export const useRecentSearches = () => useState_().recent;
-
-export function saveSearch(name: string, q: string): SavedSearch {
-  const entry = { id: crypto.randomUUID(), name: name.trim(), q: q.trim() };
-  write({ ...snapshot, saved: [...snapshot.saved, entry] });
-  return entry;
-}
-
-export function renameSearch(id: string, name: string) {
-  const next = name.trim();
-  if (!next) return;
-  write({ ...snapshot, saved: snapshot.saved.map((s) => (s.id === id ? { ...s, name: next } : s)) });
-}
-
-export function deleteSearch(id: string) {
-  write({ ...snapshot, saved: snapshot.saved.filter((s) => s.id !== id) });
 }
 
 /** Most recent first, no duplicate, at most eight. */
 export function rememberSearch(q: string) {
   const text = q.trim();
   if (!text) return;
-  write({ ...snapshot, recent: [text, ...snapshot.recent.filter((r) => r !== text)].slice(0, MAX_RECENT) });
+  write([text, ...recent.filter((r) => r !== text)].slice(0, MAX_RECENT));
 }
 
 export function forgetRecent() {
-  write({ ...snapshot, recent: [] });
+  write([]);
 }
 
 /** Forgets everything (tests). */
@@ -90,5 +97,5 @@ export function resetSearchStore() {
   } catch {
     // nothing to forget
   }
-  write(empty);
+  write([]);
 }

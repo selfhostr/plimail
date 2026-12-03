@@ -7,6 +7,7 @@ import { type DragEvent, type ReactNode, useEffect, useRef, useState } from 'rea
 import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { type Account, api, useAccounts } from '../../app/api.ts';
 import { t } from '../../strings.ts';
+import { textToDoc, useComposeAssistant } from '../ai/ComposeAssistant.tsx';
 import { Attachments, type Upload } from './Attachments.tsx';
 import s from './Compose.module.css';
 import { ConfirmSend } from './ConfirmSend.tsx';
@@ -222,13 +223,23 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
   );
 }
 
-function HeaderButtons({ onAttach, onClose }: { onAttach?: () => void; onClose: () => void }) {
+function HeaderButtons({
+  ai,
+  onAttach,
+  onClose,
+}: {
+  ai?: ReactNode;
+  onAttach?: () => void;
+  onClose: () => void;
+}) {
   return (
     <>
-      {/* Inert for now: AI assist is not part of V1 (docs/FRONTEND-PLAN.md §1). */}
-      <button type="button" className={s.iconBtn} aria-label={t.composer.ai} aria-disabled="true">
-        <IconSparkle />
-      </button>
+      {/* The assistant needs the editor: while the form loads, its button is shown inert. */}
+      {ai ?? (
+        <button type="button" className={s.iconBtn} aria-label={t.composer.ai} aria-disabled="true">
+          <IconSparkle />
+        </button>
+      )}
       <Button className={s.iconBtn} aria-label={t.composer.attach} onPress={onAttach}>
         <IconPaperclip />
       </Button>
@@ -598,6 +609,20 @@ export function ComposeForm(props: {
     });
   };
 
+  // The assistant works on the editor's text; until the editor exists, on the draft's.
+  const assistant = useComposeAssistant(
+    {
+      getText: () => editor?.getText({ blockSeparator: '\n' }) ?? draftRef.current.text,
+      replace: (text) => {
+        editor?.commands.setContent(textToDoc(text), { emitUpdate: true });
+      },
+      insert: (text) => {
+        editor?.chain().focus().insertContent(textToDoc(text).content).run();
+      },
+    },
+    { triggerClassName: s.iconBtn },
+  );
+
   const status =
     error ??
     (save.kind === 'saving'
@@ -639,7 +664,11 @@ export function ComposeForm(props: {
     >
       <header className={s.header}>
         <h2 className={s.title}>{title}</h2>
-        <HeaderButtons onAttach={() => fileInput.current?.click()} onClose={() => void close()} />
+        <HeaderButtons
+          ai={assistant.menu}
+          onAttach={() => fileInput.current?.click()}
+          onClose={() => void close()}
+        />
       </header>
       <input
         ref={fileInput}
@@ -731,6 +760,7 @@ export function ComposeForm(props: {
           />
         </div>
 
+        {assistant.panel}
         {editor ? <Toolbar editor={editor} /> : <div className={s.toolbar} />}
 
         {/* A click below the text puts the caret at its end, as in a page. */}

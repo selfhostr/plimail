@@ -70,6 +70,11 @@ alias has one (`NULL` inherits the account's). An account the user does not own 
 Signature images (`/api/signature-images/<id>` in an `<img>`) are replaced by the image bytes as a
 `data:` URI, which then becomes an inline `cid:` part, so recipients never load anything from this
 server; an image the user no longer has is dropped from the HTML with a warning in the log.
+New backend (not in the old one): the same applies to the HTML body and `quotedBodyHtml` of a send,
+a scheduled send and a draft (a signature kept in the text, as a reopened draft has it), and any
+other `<img>` whose `src` is a path of this server (`/x`, not `//host`) is dropped, so neither
+recipients nor the Drafts folder ever get a Plimail URL. The parts go out as `multipart/related`
+with `Content-Disposition: inline` and a `Content-ID` the HTML names as `cid:`.
 Source: `outgoingMail.js` l. 287-329; `backend/src/services/signatureImages.js` l. 100-131.
 
 ### Building the message

@@ -89,6 +89,8 @@ export const freeLock = (svc: SendServices, key: string) => svc.locks.delete(key
 
 // ── Identity ────────────────────────────────────────────────────────────────
 
+type WarnLog = { warn(obj: object, msg: string): void };
+
 const SIGNATURE_IMAGE_RE =
   /\/api\/signature-images\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 const IMG_TAG_RE = /<img\b[^>]*>/gi;
@@ -103,7 +105,7 @@ export async function inlineSignatureImages(
   store: SendStore,
   userId: string,
   html: string | null,
-  log?: Logger,
+  log?: WarnLog,
 ): Promise<string | null> {
   if (!html || !SIGNATURE_IMAGE_RE.test(html)) return html;
   const idOf = (tag: string) => SRC_RE.exec(tag)?.[3]?.match(SIGNATURE_IMAGE_RE)?.[1]?.toLowerCase();
@@ -125,6 +127,28 @@ export async function inlineSignatureImages(
     }
     return tag.replace(SRC_RE, `$1"${uri}"`);
   });
+}
+
+// An `<img>` whose src is a path of this server (`/x`, not `//host`): nothing a recipient could load.
+const LOCAL_SRC_RE = /\ssrc\s*=\s*(["'])\s*\/(?![/\\])[^"']*\1/i;
+
+/**
+ * The composer's HTML (body and quote) as it may leave the server: an uploaded signature image it
+ * carries (a signature pasted or kept in the text, as a draft reopened from IMAP has it) gets its bytes
+ * as for the signature, and any other image pointing at this server is dropped. Recipients and the
+ * Drafts folder never get a Plimail URL.
+ */
+export async function inlineComposeImages<
+  T extends { body: string; bodyIsHtml: boolean; quotedBodyHtml: string | undefined },
+>(store: SendStore, userId: string, input: T, log?: WarnLog): Promise<T> {
+  const fix = async (html: string) => {
+    const inlined = (await inlineSignatureImages(store, userId, html, log)) ?? html;
+    return inlined.replace(IMG_TAG_RE, (tag) => (LOCAL_SRC_RE.test(tag) ? '' : tag));
+  };
+  const body = input.bodyIsHtml ? await fix(input.body) : input.body;
+  const quotedBodyHtml = input.quotedBodyHtml ? await fix(input.quotedBodyHtml) : input.quotedBodyHtml;
+  if (body === input.body && quotedBodyHtml === input.quotedBodyHtml) return input;
+  return { ...input, body, quotedBodyHtml };
 }
 
 export type ResolvedIdentity = { account: AccountRow; identity: Identity; aliasId: string | null };
@@ -446,7 +470,8 @@ export async function prepareDelivery(
   options: BuildOptions = {},
 ): Promise<Delivery> {
   const send = await svc.smtp(resolved.account);
-  const built = buildMessage(input, resolved.identity, svc.html, extra, { mailer: MAILER, ...options });
+  const ready = await inlineComposeImages(svc.store, userId, input, svc.deliver.log);
+  const built = buildMessage(ready, resolved.identity, svc.html, extra, { mailer: MAILER, ...options });
   const text = typeof built.mail.text === 'string' ? built.mail.text : '';
   return {
     userId,

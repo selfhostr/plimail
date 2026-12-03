@@ -302,7 +302,13 @@ export const handlers = [
   ...tasksHandlers(),
   live.addEventListener('connection', ({ client }) => {
     if ((globalThis as { __mockWsDown?: boolean }).__mockWsDown) client.close(3000, 'down');
-    else client.send(JSON.stringify({ type: 'connected' }));
+    else {
+      client.send(JSON.stringify({ type: 'connected' }));
+      // The hub answers a ping with a pong: without it the page takes the socket for dead and reconnects.
+      client.addEventListener('message', (e) => {
+        if (String(e.data).includes('"ping"')) client.send(JSON.stringify({ type: 'pong' }));
+      });
+    }
   }),
   syncSocket(live),
   mock('system.version', () => ({ version: '0.1.0', sha: '9a3f1c7d2e4b5a60' })),

@@ -11,6 +11,7 @@ import {
   ThreadedMessageList,
   ThreadListItem,
   ThreadMessage,
+  ThreadResponse,
 } from '@plimail/contract';
 import { z } from 'zod';
 
@@ -33,7 +34,10 @@ export const listMessagesRoute = {
 
 export const getThreadRoute = {
   ...threadBase,
-  responses: { ...threadBase.responses, 200: z.object({ messages: z.array(ThreadMessage.extend(flags)) }) },
+  responses: {
+    ...threadBase.responses,
+    200: ThreadResponse.extend({ messages: z.array(ThreadMessage.extend(flags)) }),
+  },
 } as typeof threadBase;
 
 export const getMessageRoute = {

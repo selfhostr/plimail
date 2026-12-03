@@ -406,10 +406,12 @@ function person(prop: Property): Person {
   };
 }
 
+// The first relative reminder the web can edit (see editableAlarm): an EMAIL alarm, one after the start or
+// one relative to the end is not what the event form shows as its reminder.
 function reminderOf(vevent: Component): number | null {
   for (const alarm of vevent.getAllSubcomponents('valarm')) {
-    const trigger = alarm.getFirstPropertyValue('trigger');
-    if (trigger instanceof ICAL.Duration) return Math.max(0, Math.round(-trigger.toSeconds() / 60));
+    const r = editableAlarm(alarm, null);
+    if (r?.kind === 'relative') return r.minutes;
   }
   return null;
 }
@@ -1008,7 +1010,9 @@ function setRecurrence(
 
 function setReminder(vevent: Component, minutes: number | null): void {
   if (reminderOf(vevent) === minutes) return;
-  for (const alarm of vevent.getAllSubcomponents('valarm')) vevent.removeSubcomponent(alarm);
+  for (const alarm of vevent.getAllSubcomponents('valarm')) {
+    if (editableAlarm(alarm, null)) vevent.removeSubcomponent(alarm);
+  }
   if (minutes == null) return;
   const alarm = new ICAL.Component('valarm');
   alarm.addPropertyWithValue('action', 'DISPLAY');
@@ -1619,6 +1623,147 @@ export function applyEdit(
     if (!recurrenceId) throw new CalendarNotFoundError('Occurrence not found');
     editOccurrence(root, input, recurrenceId, zones, opts);
   } else editSeries(root, input, recurrenceId, zones, opts);
+  return root.toString();
+}
+
+// ── Reminders of one event (calendar.getEventReminders / setEventReminders) ──────
+
+/** The longest relative reminder the web offers, in minutes (about 69 days). */
+export const MAX_REMINDER_MINUTES = 100_000;
+
+/** One reminder as the web edits it: minutes before the start, or a UTC instant. */
+export type EventReminder = { kind: 'relative'; minutes: number } | { kind: 'absolute'; at: string };
+
+// The VALARMs the web can show and edit: shown to the user (DISPLAY, AUDIO or no ACTION) and either an
+// absolute instant or at most MAX_REMINDER_MINUTES before the start. Others (EMAIL, after the start,
+// RELATED=END) are left as they are by a write.
+function editableAlarm(alarm: Component, zones: Zones | null): EventReminder | null {
+  const action = String(alarm.getFirstPropertyValue('action') ?? 'DISPLAY').toUpperCase();
+  if (action !== 'DISPLAY' && action !== 'AUDIO') return null;
+  const trigger = alarm.getFirstProperty('trigger');
+  const value = trigger?.getFirstValue();
+  if (value instanceof ICAL.Duration) {
+    if (String(trigger?.getParameter('related') ?? '').toUpperCase() === 'END') return null;
+    const seconds = value.toSeconds();
+    if (seconds > 0 || seconds % 60 !== 0) return null;
+    const minutes = -seconds / 60;
+    return minutes <= MAX_REMINDER_MINUTES ? { kind: 'relative', minutes } : null;
+  }
+  if (value instanceof ICAL.Time) {
+    const ms = toUtcMs(value, tzidOf(trigger), zones);
+    return Number.isFinite(ms) ? { kind: 'absolute', at: new Date(ms).toISOString() } : null;
+  }
+  return null;
+}
+
+const reminderKey = (r: EventReminder): string =>
+  r.kind === 'relative' ? `r${r.minutes}` : `a${Date.parse(r.at)}`;
+
+// The VEVENT a reminder request is about: the override of `recurrenceId` when there is one, else the
+// series (or the lone event, or the first override of a resource holding only overrides).
+function reminderTarget(root: Component, recurrenceId: string | null, zones: Zones): Component | null {
+  const { master, overrides } = masterAndOverrides(root);
+  if (recurrenceId) {
+    const b = master ? bounds(master, zones) : null;
+    const found = findOverride(overrides, ridKey(recurrenceId, b, zones), zones);
+    if (found) return found;
+  }
+  return master ?? overrides[0] ?? null;
+}
+
+/**
+ * The reminders of an event the web can edit, in the order of its VALARMs: the series' (or the
+ * override's of `recurrenceId`, when it has one). Throws CalendarNotFoundError for a resource without VEVENT.
+ */
+export function eventReminders(ics: string, recurrenceId: string | null = null): EventReminder[] {
+  const root = parseRoot(ics);
+  const zones = zonesOf(root);
+  const target = reminderTarget(root, recurrenceId, zones);
+  if (!target) throw new CalendarNotFoundError('Event not found');
+  const out: EventReminder[] = [];
+  for (const alarm of target.getAllSubcomponents('valarm')) {
+    const r = editableAlarm(alarm, zones);
+    if (r) out.push(r);
+  }
+  return out;
+}
+
+/**
+ * Replaces the editable reminders of an event (`calendar.setEventReminders`): the series', or with scope
+ * `this` those of one occurrence (an override is made for it, as an edit of that occurrence would).
+ * A VALARM the web cannot show is kept; one asked again is kept as it was (its ACKNOWLEDGED included).
+ * DTSTAMP and LAST-MODIFIED move, SEQUENCE does not: a reminder is the user's own, not news for attendees.
+ */
+export function setEventReminders(
+  ics: string,
+  reminders: EventReminder[],
+  { scope = 'all', recurrenceId = null }: { scope?: 'this' | 'all'; recurrenceId?: string | null } = {},
+): string {
+  const root = parseRoot(ics);
+  const zones = zonesOf(root);
+  let target: Component | null;
+  if (scope === 'this') {
+    if (!recurrenceId) throw new CalendarNotFoundError('Occurrence not found');
+    const { master, overrides } = masterAndOverrides(root);
+    const b = master ? bounds(master, zones) : null;
+    const key = ridKey(recurrenceId, b, zones);
+    target = findOverride(overrides, key, zones) ?? null;
+    if (!target) {
+      assertOccurs(master, b, key, zones);
+      target = cloneComponent(master);
+      for (const name of ['rrule', 'rdate', 'exdate', 'recurrence-id']) target.removeAllProperties(name);
+      target.addProperty(ridValue(recurrenceId, b, 'recurrence-id'));
+      // The override happens when the occurrence does: its RECURRENCE-ID, for as long as the series lasts.
+      const duration = new ICAL.Event(master).duration;
+      const start = ridValue(recurrenceId, b, 'dtstart');
+      target.removeAllProperties('dtstart');
+      target.addProperty(start);
+      if (target.hasProperty('dtend')) {
+        const end = ridValue(recurrenceId, b, 'dtend');
+        const endTime = (end.getFirstValue() as Time).clone();
+        endTime.addDuration(duration);
+        end.setValue(endTime);
+        target.removeAllProperties('dtend');
+        target.addProperty(end);
+      }
+      root.addSubcomponent(target);
+    }
+  } else {
+    target = reminderTarget(root, null, zones);
+  }
+  if (!target) throw new CalendarNotFoundError('Event not found');
+
+  const kept = new Map<string, Component>();
+  for (const alarm of target.getAllSubcomponents('valarm')) {
+    const r = editableAlarm(alarm, zones);
+    if (!r) continue;
+    target.removeSubcomponent(alarm);
+    if (!kept.has(reminderKey(r))) kept.set(reminderKey(r), alarm);
+  }
+  const seen = new Set<string>();
+  for (const r of reminders) {
+    const key = reminderKey(r);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const old = kept.get(key);
+    if (old) {
+      target.addSubcomponent(old);
+      continue;
+    }
+    const alarm = new ICAL.Component('valarm');
+    alarm.addPropertyWithValue('action', 'DISPLAY');
+    alarm.addPropertyWithValue('description', target.getFirstPropertyValue('summary') || 'Reminder');
+    if (r.kind === 'relative') {
+      alarm.addPropertyWithValue('trigger', ICAL.Duration.fromSeconds(-r.minutes * 60));
+    } else {
+      const prop = new ICAL.Property('trigger');
+      prop.resetType('date-time');
+      prop.setValue(ICAL.Time.fromJSDate(new Date(Date.parse(r.at)), true));
+      alarm.addProperty(prop);
+    }
+    target.addSubcomponent(alarm);
+  }
+  touch(target, { asAttendee: true });
   return root.toString();
 }
 

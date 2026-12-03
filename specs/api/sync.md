@@ -126,6 +126,20 @@ The cost: a change shows only once every write transaction that started before i
 the same Postgres server, since transaction ids are server wide) holds the feed back until it ends. Nothing is
 lost meanwhile, the client sees `hasMore: false` and catches up on its next call.
 
+### Resets
+
+Besides a missing, pruned or foreign cursor, every client gets a reset after a TRUNCATE of a tracked table
+(`messages`, `folders`, `email_accounts`, `account_aliases`, `account_notification_folders`,
+`folder_sync_exclusions`, `users`), such as the old backend's backup restore (TRUNCATE then INSERT, which fires
+no row trigger and would leave entities the client keeps forever): a trigger moves a horizon that holds for every
+user, present or restored later with the same id, to the truncating transaction (migration
+`0059_sync_truncate`). `public.plimail_sync_reset_all()` does the same by hand, after a restore that drops and
+recreates the tables (docs/GATES.md).
+
+A message payload carries the account's `account_name`, `account_email` and `account_color` as they were when the
+message last changed: an account rename comes as an `account` change only, so the client shows those fields from
+its account, not from the stored message.
+
 ### Pruning
 
 An hourly job deletes the rows older than 30 days (`KEEP_DAYS`), 5 000 at a time, and keeps per user the newest

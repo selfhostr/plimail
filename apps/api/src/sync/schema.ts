@@ -165,7 +165,12 @@ BEGIN
   RETURN NULL;
 END $f$`;
 
-/** Aliases and push folders are part of the account's payload: a change of theirs is a change of the account. */
+/**
+ * Aliases and push folders are part of the account's payload: a change of theirs is a change of the account.
+ * Lock order: this takes the account's feed row without a lock on the account. A transaction that writes an
+ * alias and then updates the same `email_accounts` row can deadlock with one that updates the account; update
+ * the account first (as apps/api does) when a transaction does both.
+ */
 const accountPartsFunction = `CREATE OR REPLACE FUNCTION public.plimail_sync_account_parts() RETURNS trigger
   LANGUAGE plpgsql AS $f$
 DECLARE acc uuid := CASE WHEN TG_OP = 'DELETE' THEN OLD.account_id ELSE NEW.account_id END;
@@ -248,4 +253,43 @@ export const SYNC_CHANGES_STATEMENTS: string[] = [
     FOR EACH ROW EXECUTE FUNCTION public.plimail_sync_folder_exclusions()`,
   `CREATE OR REPLACE TRIGGER plimail_sync_forget_user AFTER DELETE ON users
     FOR EACH ROW EXECUTE FUNCTION public.plimail_sync_forget_user()`,
+];
+
+/** The horizon row that holds for every user (a user id no account can have). */
+export const ALL_USERS_HORIZON = '00000000-0000-0000-0000-000000000000';
+
+/**
+ * Migration 0059_sync_truncate. A TRUNCATE fires no row or statement trigger of INSERT, UPDATE or DELETE, so
+ * the entities it removes would never get a tombstone: the old backend's backup restore (TRUNCATE ... CASCADE
+ * then INSERT, after a rollback) would leave a client with ghosts and a cursor that still looks valid. An AFTER
+ * TRUNCATE trigger on every tracked table moves the horizon of every user, present or to come (the
+ * ALL_USERS_HORIZON row), to the truncating transaction: every cursor issued before it gets a reset.
+ * `public.plimail_sync_reset_all()` does the same by hand, after a restore that drops and recreates the
+ * tables (pg_restore --clean), which fires no trigger (docs/GATES.md).
+ */
+export const SYNC_TRUNCATE_STATEMENTS: string[] = [
+  `CREATE OR REPLACE FUNCTION public.plimail_sync_reset_all() RETURNS void
+  LANGUAGE sql AS $f$
+  INSERT INTO sync_change_horizons (user_id, tx, seq)
+  VALUES ('${ALL_USERS_HORIZON}', pg_current_xact_id(), nextval('plimail_sync_seq'))
+  ON CONFLICT (user_id) DO UPDATE SET tx = EXCLUDED.tx, seq = EXCLUDED.seq, pruned_at = NOW()
+$f$`,
+  `CREATE OR REPLACE FUNCTION public.plimail_sync_truncated() RETURNS trigger
+  LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM public.plimail_sync_reset_all();
+  RETURN NULL;
+END $f$`,
+  ...[
+    'messages',
+    'folders',
+    'email_accounts',
+    'account_aliases',
+    'account_notification_folders',
+    'folder_sync_exclusions',
+    'users',
+  ].map(
+    (table) => `CREATE OR REPLACE TRIGGER plimail_sync_${table}_truncate AFTER TRUNCATE ON ${table}
+    FOR EACH STATEMENT EXECUTE FUNCTION public.plimail_sync_truncated()`,
+  ),
 ];

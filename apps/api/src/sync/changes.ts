@@ -9,6 +9,7 @@ import { CONTACT_PHOTO, LIST_EXTRA, ROW_COLUMNS } from '../mail/lists.ts';
 import { listFolders } from '../mail/reads.ts';
 import { NOT_PLACEHOLDER } from '../mail/store.ts';
 import { publicAccount, publicAlias } from '../routes/accounts.ts';
+import { ALL_USERS_HORIZON } from './schema.ts';
 
 /** Changes per page when the client names no limit, and at most. */
 export const DEFAULT_LIMIT = 200;
@@ -75,11 +76,12 @@ export async function readChanges(
       if (!cursor) return reset();
       // A transaction id this server has not reached yet: a cursor of another database (restored, replaced).
       if (cursor.tx > xmax) return reset();
+      // The user's own (pruning) and the one of every user (a TRUNCATE, plimail_sync_reset_all): the newest.
       const [horizon] = (
         await sql<{ tx: string; seq: string }>`
-          SELECT tx::text AS tx, seq::text AS seq FROM sync_change_horizons WHERE user_id = ${userId}`.execute(
-          trx,
-        )
+          SELECT h.tx::text AS tx, h.seq::text AS seq FROM sync_change_horizons h
+          WHERE h.user_id IN (${userId}, ${ALL_USERS_HORIZON})
+          ORDER BY h.tx DESC, h.seq DESC LIMIT 1`.execute(trx)
       ).rows;
       if (horizon && comparePositions(cursor, { tx: BigInt(horizon.tx), seq: BigInt(horizon.seq) }) < 0)
         return reset();

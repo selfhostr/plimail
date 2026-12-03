@@ -8,22 +8,57 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 W=$(mktemp -d)
 src=shadowtest-src-$$
-export COMPOSE_PROJECT_NAME=shadowtest$$ SHADOW_PORT=${SHADOW_PORT:-28098} SHADOW_DB_PORT=${SHADOW_DB_PORT:-25498}
+export SHADOW_PROJECT=shadowtest$$ SHADOW_PORT=${SHADOW_PORT:-28098} SHADOW_DB_PORT=${SHADOW_DB_PORT:-25498}
 export SOURCE_CONTAINER=$src ENCRYPTION_KEY=0000000000000000000000000000000000000000000000000000000000000000
 export COMPARE_DB_USER=shadow_ro COMPARE_DB_PASSWORD=ro-pass
 export PLIMAIL_TAG=${PLIMAIL_TAG:-shadow} SHADOW_LOG_DIR=$W
 # Whatever a local .env says, these are the test's (an empty value keeps the .env one out).
 export OLD_DATABASE_URL='' SOURCE_DB_USER='' SOURCE_DB_NAME='' KEYS_FROM_CONTAINER=''
 cleanup() {
+  # the stand-in prod stacks first: stop.sh refuses while one sits in the shadow project
+  for p in "shadowprod$$" "$SHADOW_PROJECT"; do
+    [ ! -f "$W/prod/compose.yml" ] || docker compose -p "$p" -f "$W/prod/compose.yml" down >/dev/null 2>&1 || true
+  done
   SHADOW_OVERRIDE='' "$here/stop.sh" >/dev/null 2>&1 || true
   docker rm -f "$src" >/dev/null 2>&1 || true
+  rm -rf "$W/prod"
   rm -f "$W"/*.yml "$W"/compare.log "$W"/compare-manual.log && rmdir "$W"
 }
 trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "ok: $*"; }
-left() { docker ps -a -q -f "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" | wc -l; }
-volume() { docker volume ls -q -f "name=${COMPOSE_PROJECT_NAME}_shadow-db" | wc -l; }
+left() { docker ps -a -q -f "label=com.docker.compose.project=$SHADOW_PROJECT" | wc -l; }
+volume() { docker volume ls -q -f "name=${SHADOW_PROJECT}_shadow-db" | wc -l; }
+
+# The project name is what stop.sh deletes: never another stack's. A "prod" stack created by compose from
+# another compose file (created, never run), then stop.sh with its project in COMPOSE_PROJECT_NAME, in
+# SHADOW_PROJECT and in .env; then a container of that other file inside the shadow project itself.
+mkdir "$W/prod" && printf 'services:\n  postgres:\n    image: postgres:16-alpine\n' >"$W/prod/compose.yml"
+docker pull -q postgres:16-alpine >/dev/null
+prod() { docker compose -p "$1" -f "$W/prod/compose.yml" "${@:2}" >/dev/null 2>&1; }
+in_project() { docker ps -a -q -f "label=com.docker.compose.project=$1" | wc -l; }
+prod "shadowprod$$" create
+[ "$(in_project "shadowprod$$")" = 1 ] || fail "the stand-in prod stack was not created"
+COMPOSE_PROJECT_NAME=shadowprod$$ "$here/stop.sh" >/dev/null 2>&1 || true
+[ "$(in_project "shadowprod$$")" = 1 ] || fail "stop.sh with COMPOSE_PROJECT_NAME removed another project"
+if SHADOW_PROJECT=shadowprod$$ "$here/stop.sh" >/dev/null 2>&1; then fail "stop.sh took SHADOW_PROJECT=shadowprod$$"; fi
+[ "$(in_project "shadowprod$$")" = 1 ] || fail "stop.sh with SHADOW_PROJECT removed another project"
+got=$(
+  # shellcheck source=lib.sh
+  . "$here/lib.sh" 2>/dev/null
+  HERE=$W
+  printf 'COMPOSE_PROJECT_NAME=shadowprod1\nSHADOW_PROJECT=shadowprod1\n' >"$W/.env" && chmod 600 "$W/.env"
+  load_env
+  echo "${COMPOSE_PROJECT_NAME:-unset} $SHADOW_PROJECT"
+)
+rm -f "$W/.env"
+[ "$got" = "unset $SHADOW_PROJECT" ] || fail "the project name was taken from .env: $got"
+prod "$SHADOW_PROJECT" create
+if out=$("$here/stop.sh" 2>&1); then fail "stop.sh removed a container of another compose file: $out"; fi
+grep -q 'REFUSED' <<<"$out" && [ "$(in_project "$SHADOW_PROJECT")" = 1 ] || fail "foreign container: $out"
+prod "$SHADOW_PROJECT" down
+prod "shadowprod$$" down
+ok "stop.sh never leaves its project: COMPOSE_PROJECT_NAME ignored, other names refused, .env cannot set it, foreign containers kept"
 
 docker run -d --name "$src" -e POSTGRES_USER=mailflow -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=mailflow postgres:16-alpine >/dev/null
 for _ in $(seq 60); do docker exec "$src" pg_isready -h 127.0.0.1 -U mailflow -d mailflow >/dev/null 2>&1 && break; sleep 1; done
@@ -100,11 +135,11 @@ refused "image without --check-config=shadow" config "services: {api: {image: no
 out=$(start_with '') || fail "clean start refused: $out"
 grep -q 'shadow running' <<<"$out" || fail "no running line: $out"
 grep -q '1 OAuth account(s) left off' <<<"$out" || fail "OAuth account not counted: $out"
-db=$(docker ps -q -f "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" -f label=com.docker.compose.service=db)
+db=$(docker ps -q -f "label=com.docker.compose.project=$SHADOW_PROJECT" -f label=com.docker.compose.service=db)
 q() { docker exec "$db" psql -XAtq -U plimail -d plimail -c "$1"; }
 [ "$(q "SELECT count(*) FROM system_settings WHERE key = 'system_email_config'")" = 0 ] || fail "system mail settings kept"
 [ "$(q "SELECT count(*) FROM email_accounts WHERE enabled IS NOT FALSE")" = 0 ] || fail "OAuth account left on"
-api=$(docker ps -q -f "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" -f label=com.docker.compose.service=api)
+api=$(docker ps -q -f "label=com.docker.compose.project=$SHADOW_PROJECT" -f label=com.docker.compose.service=api)
 [ "$(docker inspect -f '{{.HostConfig.Memory}}' "$api")" -gt 0 ] || fail "no memory limit on the api"
 ok "all guards set: started, OAuth account off and counted, system mail settings gone, memory limit set"
 if out=$(start_with ''); then fail "second start: $out"; fi
@@ -125,7 +160,7 @@ $(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$api" | sed -n 
 [ "$got" = "$want" ] || fail "run_values without compose: got [$got]"
 ok "run values read back from the containers, without compose"
 out=$("$here/compare.sh" 2>&1) || fail "compare: $out"
-[ "$(docker ps -q -f "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" -f label=com.docker.compose.service=api)" = "$api" ] &&
+[ "$(docker ps -q -f "label=com.docker.compose.project=$SHADOW_PROJECT" -f label=com.docker.compose.service=api)" = "$api" ] &&
   [ "$(docker inspect -f '{{.RestartCount}}' "$api")" = 0 ] || fail "compare.sh recreated or restarted the api"
 { grep -q 'RESULT: SAME' <<<"$out" && grep -q 'rss_kb=[0-9]' <<<"$out"; } || fail "compare: $out"
 grep -q ' shadow-compare: ' "$W/compare-manual.log" || fail "manual run not in compare-manual.log"

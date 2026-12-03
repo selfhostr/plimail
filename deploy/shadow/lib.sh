@@ -33,6 +33,18 @@ GUARD_LOGS=("$GUARD_LOG_IMAP" "$GUARD_LOG_SMTP" "$GUARD_LOG_CALDAV" "$GUARD_LOG_
 say() { printf '%s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
+# The compose project, and so what stop.sh runs `down -v --remove-orphans` on. Never COMPOSE_PROJECT_NAME:
+# it beats compose.yml's `name:`, so a value left in a shell or in .env would point stop.sh at another
+# project on the same host (prod's included). SHADOW_PROJECT comes from the environment only, and is
+# plimail-shadow or test.sh's shadowtest<pid>.
+if [ -n "${COMPOSE_PROJECT_NAME:-}" ]; then
+  printf 'note: COMPOSE_PROJECT_NAME=%s ignored, the shadow project is fixed\n' "$COMPOSE_PROJECT_NAME" >&2
+fi
+unset COMPOSE_PROJECT_NAME
+SHADOW_PROJECT=${SHADOW_PROJECT:-plimail-shadow}
+[[ $SHADOW_PROJECT == plimail-shadow || $SHADOW_PROJECT =~ ^shadowtest[0-9]+$ ]] ||
+  die "SHADOW_PROJECT=$SHADOW_PROJECT refused: plimail-shadow, or shadowtest<digits> for test.sh"
+
 load_env() {
   local line key value
   if [ -f "$HERE/.env" ]; then
@@ -43,8 +55,9 @@ load_env() {
       key=${line%%=*}
       value=${line#*=}
       [[ $key =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
-      # An extra compose file can change the api's entrypoint: never from .env, see compose() below.
-      [ "$key" != SHADOW_OVERRIDE ] || continue
+      # An extra compose file can change the api's entrypoint, and the project name is what stop.sh
+      # deletes: never from .env (see compose() below and SHADOW_PROJECT above).
+      case $key in SHADOW_OVERRIDE | SHADOW_PROJECT | COMPOSE_PROJECT_NAME) continue ;; esac
       # As compose reads .env: one pair of surrounding quotes is not part of the value.
       if [[ $value =~ ^\"(.*)\"$ || $value =~ ^\'(.*)\'$ ]]; then value=${BASH_REMATCH[1]}; fi
       [ -n "${!key+x}" ] || export "$key=$value"
@@ -57,8 +70,31 @@ load_env() {
 # SHADOW_OVERRIDE: an extra compose file, for test.sh and the lab rehearsal only. Taken from the
 # environment, never from .env; start.sh says so loudly when it is set.
 compose() {
-  docker compose --project-directory "$HERE" -f "$HERE/compose.yml" \
+  docker compose -p "$SHADOW_PROJECT" --project-directory "$HERE" -f "$HERE/compose.yml" \
     ${SHADOW_OVERRIDE:+-f "$SHADOW_OVERRIDE"} "$@"
+}
+
+# Containers of the project that this compose.yml did not create (their first compose file is another
+# one): another stack under the same name. One line each, empty when there is none.
+foreign_containers() {
+  local id files
+  for id in $(docker ps -a -q --filter "label=com.docker.compose.project=$SHADOW_PROJECT"); do
+    files=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.config_files"}}' "$id")
+    [ "${files%%,*}" = "$HERE/compose.yml" ] || printf '%s (%s)\n' "$id" "${files:-no compose file}"
+  done
+}
+
+# `down -v --remove-orphans` on the shadow project, refused (status 1, nothing removed) when the project
+# holds a container this compose.yml did not create.
+shadow_down() {
+  local bad
+  bad=$(foreign_containers)
+  if [ -n "$bad" ]; then
+    printf 'error: REFUSED, project %s holds containers not created from %s, nothing removed: %s\n' \
+      "$SHADOW_PROJECT" "$HERE/compose.yml" "$(tr '\n' ' ' <<<"$bad")" >&2
+    return 1
+  fi
+  compose down -v --remove-orphans
 }
 
 random_hex() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
@@ -71,7 +107,7 @@ container_env() {
 # A service's container in this project, found by its compose labels. Not through compose: compose
 # interpolates compose.yml first and refuses even `ps` while a required variable is unset.
 service_container() {
-  docker ps -a -q --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME:-plimail-shadow}" \
+  docker ps -a -q --filter "label=com.docker.compose.project=$SHADOW_PROJECT" \
     --filter "label=com.docker.compose.service=$1" | head -n 1
 }
 

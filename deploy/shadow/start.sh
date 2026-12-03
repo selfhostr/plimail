@@ -42,7 +42,7 @@ ok=0
 teardown() {
   [ "$ok" = 1 ] && return
   say "tearing the shadow down (its copy of the database included)"
-  compose down -v --remove-orphans >/dev/null 2>&1 || true
+  shadow_down >/dev/null || true
 }
 trap teardown EXIT
 
@@ -61,7 +61,7 @@ grep -qxF "DATABASE_URL=$want" <<<"$env" ||
 # would start a full server) can reach nothing, and a timeout, so it cannot hang start.sh.
 # The created api's own image (by id), whatever compose resolved it to.
 image=$(docker inspect -f '{{.Image}}' "$api")
-probe="${COMPOSE_PROJECT_NAME:-plimail-shadow}-probe-$$"
+probe="$SHADOW_PROJECT-probe-$$"
 offline() {
   local rc=0
   timeout "$PROBE_TIMEOUT" docker run --rm --name "$probe" --network none "$@" || rc=$?

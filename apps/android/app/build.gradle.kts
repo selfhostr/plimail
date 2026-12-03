@@ -25,6 +25,7 @@ dependencies {
     implementation(project(":core:auth"))
     implementation(project(":feature:login"))
     implementation(project(":feature:agenda"))
+    implementation(project(":feature:mail-read"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)

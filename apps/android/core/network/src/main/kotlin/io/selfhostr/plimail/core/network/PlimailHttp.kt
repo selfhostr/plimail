@@ -1,6 +1,8 @@
 package io.selfhostr.plimail.core.network
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.modules.SerializersModule
+import kotlinx.serialization.modules.contextual
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
@@ -16,6 +18,7 @@ object PlimailHttp {
         explicitNulls = false
         coerceInputValues = true
         isLenient = false
+        serializersModule = SerializersModule { contextual(java.math.BigDecimal::class, BigDecimalSerializer) }
     }
 
     fun client(current: CurrentServer, builder: OkHttpClient.Builder = OkHttpClient.Builder()): OkHttpClient =
@@ -30,6 +33,7 @@ object PlimailHttp {
         Retrofit.Builder()
             .baseUrl(ServerUrlInterceptor.PLACEHOLDER_BASE)
             .client(client)
+            .addConverterFactory(EnumValueConverterFactory)
             .addConverterFactory(ScalarsConverterFactory.create())
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()

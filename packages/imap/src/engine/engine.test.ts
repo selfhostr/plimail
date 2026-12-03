@@ -84,6 +84,7 @@ function setup(
     prefetchBodies?: boolean;
     logger?: Logger;
     lease?: <T>(run: () => Promise<T>) => Promise<T>;
+    shutdownSettleMs?: number;
   } = {},
 ) {
   const log: string[] = [];
@@ -213,6 +214,7 @@ function setup(
     syncSelection: { excluded: async (id) => exclusions.get(id) ?? [] },
     readOnly: opts.readOnly ?? false,
     prefetchBodies: opts.prefetchBodies ?? false,
+    ...(opts.shutdownSettleMs !== undefined ? { shutdownSettleMs: opts.shutdownSettleMs } : {}),
     ...(opts.snippets ? { snippets: opts.snippets } : {}),
     ...(opts.bodies ? { bodies: opts.bodies } : {}),
     ...(opts.inboxReader ? { inboxReader: opts.inboxReader } : {}),
@@ -1775,5 +1777,69 @@ describe('folders left out of the sync (PUT /api/accounts/:id/synced-folders)', 
     expect(asInner(t.engine).requestSync('a', 'Big')).toBe(true);
     expect(warned).toContain('folder sync selection unreadable: every folder is synced');
     await t.engine.shutdown();
+  });
+});
+
+describe('ImapMailEngine shutdown', () => {
+  it('lets a sync tick under way end its writes before it closes the connections', async () => {
+    const order: string[] = [];
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const t = setup({
+      onSync: async (_deps, _id, folder) => {
+        if (folder !== 'INBOX') return;
+        order.push('sync started');
+        await gate;
+        order.push('sync wrote its rows');
+      },
+    });
+    t.conn.shutdown = async () => {
+      order.push('connections closed');
+    };
+    await t.engine.start('a');
+    const tick = t.tick('a', 'new_mail');
+    await until(() => order.length === 1);
+    const stopped = t.engine.shutdown().then(() => order.push('engine down'));
+    await flush();
+    await flush();
+    expect(order).toEqual(['sync started']);
+    release();
+    await stopped;
+    await tick;
+    expect(order).toEqual(['sync started', 'sync wrote its rows', 'connections closed', 'engine down']);
+  });
+
+  it('starts no new tick once it is shutting down', async () => {
+    const t = setup();
+    await t.engine.start('a');
+    await t.engine.shutdown();
+    await t.tick('a', 'new_mail');
+    expect(t.syncs).toEqual([]);
+  });
+
+  it('closes the connections under a sync that runs past the settle time, and says so', async () => {
+    const warned: string[] = [];
+    const logger = {
+      ...silent,
+      warn: (_o: unknown, msg?: string) => void warned.push(String(msg)),
+      child: () => logger,
+    } as unknown as Logger;
+    let closed = false;
+    const t = setup({
+      shutdownSettleMs: 20,
+      logger,
+      onSync: (_deps, _id, folder) => (folder === 'INBOX' ? new Promise<void>(() => {}) : undefined),
+    });
+    t.conn.shutdown = async () => {
+      closed = true;
+    };
+    await t.engine.start('a');
+    void t.tick('a', 'new_mail');
+    await flush();
+    await t.engine.shutdown();
+    expect(closed).toBe(true);
+    expect(warned).toContain('engine work still running at shutdown: closing the connections under it');
   });
 });

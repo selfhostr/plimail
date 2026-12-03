@@ -1,0 +1,27 @@
+# Plimail mobile : maquettes de référence (iOS et Android)
+
+Ces 11 écrans font foi pour les deux applications natives. iOS (SwiftUI) et Android (Jetpack Compose) doivent avoir les mêmes écrans, les mêmes libellés et les mêmes couleurs, celles des tokens de `packages/tokens`. Seules les conventions natives changent : barre de navigation, geste retour, feuilles modales, sélecteurs de date.
+
+| Fichier | Écran |
+|---|---|
+| Main.dc.html | Connexion : serveur, puis « Scanner un QR code » ou « Identifiant et mot de passe » |
+| Scan.dc.html | Scanner le QR code affiché par le web |
+| Approve.dc.html | Approuver la connexion d'un ordinateur (parcours B) |
+| Lock.dc.html | Verrouillage par code PIN, avec Face ID ou empreinte |
+| Inbox.dc.html | Courrier : toutes les boîtes, pastilles des comptes, recherche, « Aujourd'hui » et « Plus anciens », bouton Écrire, barre d'onglets |
+| Mailboxes.dc.html | Boîtes et dossiers par compte, dossiers masqués, point rouge seulement en cas d'erreur |
+| Read.dc.html | Lecture : expéditeur avec son adresse toujours visible, bandeau des images masquées, pièces jointes, barre d'actions |
+| Compose.dc.html | Écrire : De, À, Objet, barre d'outils en bas (joindre, photo, mise en forme, emoji, IA, PGP, options) |
+| Agenda.dc.html | Agenda : semaine en haut, événements du jour, réponse aux invitations |
+| Contacts.dc.html | Contacts : recherche, filtres « Contacts » et « Collectés », liste alphabétique |
+| Settings.dc.html | Réglages : utilisateur (bascule), comptes, signatures, notifications, apparence, verrouillage, appareils, PGP |
+
+**Gestes communs :**
+- balayer un mail vers la droite : lu ou non lu ;
+- vers la gauche : archiver, et jusqu'au bout : corbeille, avec un toast « Annuler » ;
+- appui long : sélection multiple ;
+- tirer vers le bas : synchroniser, avec la même limite serveur que le web.
+
+Vouvoiement partout. Cibles tactiles de 44 px minimum. Thème sombre dessiné ; le thème clair utilise les tokens clairs.
+
+Les fichiers `.dc.html` s'ouvrent dans un navigateur, après avoir ajouté la ligne `support.js` du canevas, ou se lisent comme du HTML statique : les styles sont en ligne.

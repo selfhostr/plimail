@@ -179,7 +179,10 @@ and `statement` modes are not supported: the background search index build holds
 session settings on its connection, and is stopped by cancelling its own server process, which only works
 when the client keeps the same server connection. Behind PgBouncer, also set `PG_STATEMENT_TIMEOUT_MS=0`
 (or add `statement_timeout` to its `ignore_startup_parameters`): the timeout is sent as a startup
-parameter, which PgBouncer refuses otherwise.
+parameter, which PgBouncer refuses otherwise. Either way the queries then run without that timeout:
+PgBouncer drops an ignored parameter silently. Set `statement_timeout` on the PostgreSQL role instead
+(`ALTER ROLE ... SET statement_timeout = '30s'`) to keep one; migrations and the search index build
+still lift it.
 
 Safeguard switches for trial runs on a copy of real data (`SMTP_DISABLED`, `IMAP_READ_ONLY`,
 `CALDAV_READ_ONLY`, `CARDDAV_READ_ONLY`, `SIEVE_READ_ONLY`, `OAUTH_REFRESH_DISABLED`, `PUSH_DISABLED`) are not

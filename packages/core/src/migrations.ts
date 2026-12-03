@@ -300,26 +300,29 @@ export async function buildConcurrentIndexes(
       SELECT pg_try_advisory_lock(${INDEX_LOCK_KEY}) AS ok, pg_backend_pid() AS pid`.execute(conn);
     if (!rows[0]?.ok) return null;
     const built: string[] = [];
-    let cleanupError: unknown;
-    // A stop (`signal`) cancels the index build running on this connection, from another connection of
-    // the pool: a CREATE INDEX CONCURRENTLY can last minutes, and the pool cannot end while it holds its
-    // client. Only a CREATE INDEX or an ANALYZE is cancelled: the index a cancelled CREATE leaves INVALID
-    // (or a `_new` one of a rebuild) is dropped and built again at the next start, and a table whose ANALYZE
-    // was cancelled has no statistics on the expression, so the next start analyzes it again. An ANALYZE
-    // evaluates each index expression on its sample (30 000 rows), seconds to minutes on a large mailbox.
-    // Any other statement is short, ends, and the next `throwIfAborted` stops the build. So a cancel never
-    // lands on the swap of a rebuild (DROP of the old index, RENAME) nor on the cleanup. The pid is this
-    // connection's: nothing another process runs is cancelled.
+    // A stop (`signal`) cancels the long statement running on this connection, from another connection of
+    // the pool: the pool cannot end while the build holds its client. Long are a CREATE INDEX CONCURRENTLY
+    // (minutes on a large mailbox), an ANALYZE (it evaluates each index expression on its sample of 30 000
+    // rows), and a DROP INDEX CONCURRENTLY, which waits for every transaction holding a lock on the table
+    // (a pg_dump, a session idle in transaction), without end since the build lifts lock_timeout and
+    // statement_timeout. What a cancel leaves is taken up by the next start: an INVALID index (a cancelled
+    // CREATE or DROP) is dropped and built again; a table without statistics on the expression is analyzed
+    // again; a rebuild whose swap was cancelled (old index INVALID or still stale, `_new` valid and stamped)
+    // finishes its swap. A swap DROP marks the old index INVALID before it waits, so `_new` serves the
+    // searches meanwhile. Short statements (RENAME, COMMENT, the cleanup) are never cancelled: they end, and
+    // the next `throwIfAborted` stops the build. The pid is this connection's: nothing another process
+    // runs is cancelled.
     let cancelling: Promise<unknown> = Promise.resolve();
     const pid = rows[0]?.pid ?? 0;
     const cancel = () => {
       cancelling = sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity
         WHERE pid = ${pid} AND state = 'active'
-          AND (query LIKE 'CREATE INDEX%' OR query LIKE 'ANALYZE%')`
+          AND (query LIKE 'CREATE INDEX%' OR query LIKE 'ANALYZE%' OR query LIKE 'DROP INDEX%')`
         .execute(db)
         .catch(() => {});
     };
     signal?.addEventListener('abort', cancel, { once: true });
+    let failure: { error: unknown } | undefined;
     try {
       signal?.throwIfAborted();
       // A build goes on in the server after its client is gone (a stop or a crash of the app) unless the
@@ -356,15 +359,27 @@ export async function buildConcurrentIndexes(
         if (ix.extension && !extensions.has(ix.extension)) continue;
         if (notOwned.includes(ix.table)) continue;
         const want = ix.folded && !state[0]?.unaccent ? `${stamp}, no unaccent` : stamp;
-        const { rows: found } = await sql<{ valid: boolean; stamp: string | null }>`
-          SELECT i.indisvalid AS valid, obj_description(c.oid, 'pg_class') AS stamp
-          FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
-          WHERE c.relname = ${ix.name} AND c.relnamespace = 'public'::regnamespace`.execute(conn);
         // A rebuild is built beside the old index, under this name, then takes its name: search keeps an
-        // index all along. One left by a stopped rebuild is dropped.
+        // index all along.
         const temp = `${ix.name}_new`;
-        await sql.raw(`DROP INDEX CONCURRENTLY IF EXISTS public.${temp}`).execute(conn);
-        if (found[0]?.valid && found[0].stamp === want) continue;
+        const { rows: indexRows } = await sql<{ name: string; valid: boolean; stamp: string | null }>`
+          SELECT c.relname AS name, i.indisvalid AS valid, obj_description(c.oid, 'pg_class') AS stamp
+          FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
+          WHERE c.relname IN (${ix.name}, ${temp}) AND c.relnamespace = 'public'::regnamespace`.execute(conn);
+        const found = indexRows.filter((r) => r.name === ix.name);
+        const fresh = indexRows.find((r) => r.name === temp);
+        const current = found[0]?.valid && found[0].stamp === want;
+        if (!current && fresh?.valid && fresh.stamp === want) {
+          // A rebuild stopped during its swap: `_new` is built and stamped, only the swap is left.
+          signal?.throwIfAborted();
+          if (found[0]) await sql.raw(`DROP INDEX CONCURRENTLY IF EXISTS public.${ix.name}`).execute(conn);
+          await sql.raw(`ALTER INDEX public.${temp} RENAME TO ${ix.name}`).execute(conn);
+          built.push(ix.name);
+          continue;
+        }
+        // One left by a stopped rebuild before it was stamped is dropped.
+        if (fresh) await sql.raw(`DROP INDEX CONCURRENTLY IF EXISTS public.${temp}`).execute(conn);
+        if (current) continue;
         // Checked before each long statement: an abort that came while a short one ran (no cancel is sent
         // then) stops the build here, not after the next CREATE INDEX.
         signal?.throwIfAborted();
@@ -372,8 +387,9 @@ export async function buildConcurrentIndexes(
           await sql
             .raw(`CREATE INDEX CONCURRENTLY ${temp} ON public.${ix.table} ${ix.definition}`)
             .execute(conn);
+          // Stamped before the swap: a start after a stop during the swap knows `_new` is complete.
+          await sql`COMMENT ON INDEX ${sql.id('public', temp)} IS ${sql.lit(want)}`.execute(conn);
           signal?.throwIfAborted();
-          // The swap runs to its end once begun: never a moment without the index under its name.
           await sql.raw(`DROP INDEX CONCURRENTLY IF EXISTS public.${ix.name}`).execute(conn);
           await sql.raw(`ALTER INDEX public.${temp} RENAME TO ${ix.name}`).execute(conn);
         } else {
@@ -406,23 +422,27 @@ export async function buildConcurrentIndexes(
       }
     } catch (err) {
       // The cancelled statement's error says "canceling statement due to user request": the stop is the cause.
-      if (signal?.aborted) throw new IndexBuildStopped(built, { cause: err });
-      throw err;
-    } finally {
-      signal?.removeEventListener('abort', cancel);
-      // A cancel sent just before must have landed (or found nothing) before the cleanup runs.
-      await cancelling;
-      // The connection goes back to the pool: each step runs even when one before failed, the unlock
-      // first (a failed reset must not leave the lock held by a pooled connection, which would keep every
-      // later start from building). A step that fails fails the build, after the others ran; an error of
-      // the build itself wins over it.
-      cleanupError = await cleanup(conn, [
-        sql`SELECT pg_advisory_unlock(${INDEX_LOCK_KEY})`,
-        sql`RESET search_path`,
-        // reset_val: the value the session started with, the pool's statement_timeout included.
-        sql`SELECT set_config(name, reset_val, false) FROM pg_settings
-          WHERE name = ANY(${[...LIFTED_TIMEOUTS, 'client_connection_check_interval']}::text[])`,
-      ]);
+      failure = { error: signal?.aborted ? new IndexBuildStopped(built, { cause: err }) : err };
+    }
+    signal?.removeEventListener('abort', cancel);
+    // A cancel sent just before must have landed (or found nothing) before the cleanup runs.
+    await cancelling;
+    // The connection goes back to the pool: each step runs even when one before failed, the unlock first (a
+    // failed reset must not leave the lock held by a pooled connection, which would keep every later start
+    // from building). A step that fails fails the build, after the others ran. When the build failed too,
+    // its error is thrown, with the cleanup's message as `cleanupError` (logged with it).
+    const cleanupError = await cleanup(conn, [
+      sql`SELECT pg_advisory_unlock(${INDEX_LOCK_KEY})`,
+      sql`RESET search_path`,
+      // reset_val: the value the session started with, the pool's statement_timeout included.
+      sql`SELECT set_config(name, reset_val, false) FROM pg_settings
+        WHERE name = ANY(${[...LIFTED_TIMEOUTS, 'client_connection_check_interval']}::text[])`,
+    ]);
+    if (failure) {
+      if (cleanupError && failure.error instanceof Error) {
+        Object.assign(failure.error, { cleanupError: String(cleanupError) });
+      }
+      throw failure.error;
     }
     if (cleanupError) throw cleanupError;
     return built;

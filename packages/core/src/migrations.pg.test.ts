@@ -306,12 +306,12 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     await (await database('timeout')).pool.query(MESSAGES);
     // One connection, so the checks after the build run on the builder's own.
     const { db, pool } = await database('timeout', {
-      pool: { dbPoolMax: 1, dbStatementTimeoutMs: 200 },
+      pool: { dbPoolMax: 1, dbStatementTimeoutMs: 500 },
     });
     await pool.query(
-      `INSERT INTO messages (subject, date) SELECT 'm' || n, now() FROM generate_series(1, 100) n`,
+      `INSERT INTO messages (subject, date) SELECT 'm' || n, now() FROM generate_series(1, 200) n`,
     );
-    // 10 ms a row: about 1 s for the CREATE INDEX and 1 s for the ANALYZE, five times the timeout each
+    // 10 ms a row: about 2 s for the CREATE INDEX and 2 s for the ANALYZE, four times the timeout each
     await pool.query(`CREATE FUNCTION public.slow_fold(t text) RETURNS text LANGUAGE plpgsql IMMUTABLE
       AS $$ BEGIN PERFORM pg_sleep(0.01); RETURN t; END $$`);
     await expect(pool.query('SELECT count(public.slow_fold(subject)) FROM messages')).rejects.toThrow(
@@ -325,12 +325,52 @@ describe.skipIf(!url)('search migration (postgres)', () => {
         (SELECT count(*)::int FROM pg_stats WHERE tablename = 'idx_messages_slow') AS stats,
         current_setting('statement_timeout') AS timeout, current_setting('lock_timeout') AS lock
       FROM pg_index i WHERE i.indexrelid = 'idx_messages_slow'::regclass`);
-    expect(rows[0]).toEqual({ valid: true, stats: 1, timeout: '200ms', lock: '0' });
+    expect(rows[0]).toEqual({ valid: true, stats: 1, timeout: '500ms', lock: '0' });
     const lock = await pool.query(
       'SELECT pg_try_advisory_lock(7361204920) AS ok, pg_advisory_unlock(7361204920)',
     );
     expect(lock.rows[0].ok).toBe(true);
   }, 60_000);
+
+  it('waits for a lock past the lock_timeout of the database, then puts it back', async () => {
+    const first = await database('locktimeout');
+    await first.pool.query(MESSAGES);
+    await first.pool.query(`ALTER DATABASE plimail_mig_locktimeout_${suffix} SET lock_timeout = '150ms'`);
+    // Opened after the ALTER: its sessions start with lock_timeout = 150ms.
+    const { db, pool } = await database('locktimeout', { pool: { dbPoolMax: 1, dbStatementTimeoutMs: 0 } });
+    expect((await pool.query(`SELECT current_setting('lock_timeout') AS t`)).rows[0].t).toBe('150ms');
+    const holder = await first.pool.connect();
+    await holder.query('BEGIN');
+    await holder.query('LOCK TABLE messages IN SHARE MODE');
+    const ix = [{ name: 'idx_messages_lt', table: 'messages', definition: '(subject)' }];
+    const run = buildConcurrentIndexes(db, ix).catch((err: unknown) => err);
+    const waiting = async () =>
+      (
+        await first.pool.query(
+          `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database()
+           AND query LIKE 'CREATE INDEX%' AND wait_event_type = 'Lock'`,
+        )
+      ).rows[0].n as number;
+    for (let i = 0; i < 100 && (await waiting()) === 0; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(await waiting()).toBe(1);
+    // Five times the lock_timeout: without the lift the CREATE INDEX would have failed by now.
+    await new Promise((r) => setTimeout(r, 750));
+    await holder.query('COMMIT');
+    holder.release();
+    expect(await run).toEqual(['idx_messages_lt']);
+    expect((await pool.query(`SELECT current_setting('lock_timeout') AS t`)).rows[0].t).toBe('150ms');
+  }, 60_000);
+
+  it('puts the timeouts back and frees the lock when a build fails', async () => {
+    await (await database('fail')).pool.query(MESSAGES);
+    const { db, pool } = await database('fail', { pool: { dbPoolMax: 1, dbStatementTimeoutMs: 500 } });
+    const bad = [{ name: 'idx_messages_bad', table: 'messages', definition: '(no_such_column)' }];
+    await expect(buildConcurrentIndexes(db, bad)).rejects.toThrow(/no_such_column/);
+    const { rows } = await pool.query(`SELECT current_setting('statement_timeout') AS timeout,
+      current_setting('lock_timeout') AS lock, current_setting('search_path') AS path,
+      pg_try_advisory_lock(7361204920) AS free, pg_advisory_unlock(7361204920)`);
+    expect(rows[0]).toMatchObject({ timeout: '500ms', lock: '0', path: '"$user", public', free: true });
+  });
 
   it('runs every cleanup step after one fails, and returns the first error', async () => {
     const { db } = await database('cleanup', { pool: { dbPoolMax: 1, dbStatementTimeoutMs: 0 } });
@@ -393,48 +433,108 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     expect(await buildConcurrentIndexes(db, slow)).toEqual(['idx_messages_slow']);
   }, 60_000);
 
-  it('a stop during a short statement cancels nothing and starts no CREATE INDEX after it', async () => {
-    const { db, pool } = await database('idle');
-    await pool.query(MESSAGES);
-    await pool.query(`CREATE FUNCTION public.slow_fold(t text) RETURNS text LANGUAGE plpgsql IMMUTABLE
-      AS $$ BEGIN PERFORM pg_sleep(0.01); RETURN t; END $$`);
-    await pool.query(
-      `INSERT INTO messages (subject, date) SELECT 'm' || n, now() FROM generate_series(1, 3000) n`,
-    );
-    // Left by a stopped rebuild: the build drops it first, and that DROP waits for the open transaction.
-    await pool.query('CREATE INDEX idx_messages_slow_new ON messages (subject)');
-    const blocker = await pool.connect();
+  it('cancels a DROP INDEX waiting for another transaction on its signal, and puts the timeouts back', async () => {
+    const first = await database('dropwait');
+    await first.pool.query(MESSAGES);
+    // Left by a rebuild stopped before its stamp: the build drops it first, and that DROP waits for the
+    // open transaction, past the pool's statement_timeout since the build lifts it.
+    await first.pool.query('CREATE INDEX idx_messages_slow_new ON messages (subject)');
+    const { db, pool } = await database('dropwait', { pool: { dbPoolMax: 2, dbStatementTimeoutMs: 500 } });
+    const blocker = await first.pool.connect();
     await blocker.query('BEGIN');
     await blocker.query('SELECT count(*) FROM messages');
-    const slow = [
-      { name: 'idx_messages_slow', table: 'messages', definition: '(public.slow_fold(subject))' },
-    ];
+    const ix = [{ name: 'idx_messages_slow', table: 'messages', definition: '(subject)' }];
     const active = async (prefix: string) =>
       (
-        await pool.query(
+        await first.pool.query(
           `SELECT count(*)::int AS n FROM pg_stat_activity
            WHERE datname = current_database() AND state = 'active' AND query LIKE $1`,
           [`${prefix}%`],
         )
       ).rows[0].n as number;
     const stop = new AbortController();
-    const run = buildConcurrentIndexes(db, slow, stop.signal).catch((err: unknown) => err);
+    const run = buildConcurrentIndexes(db, ix, stop.signal).catch((err: unknown) => err);
     for (let i = 0; i < 100 && (await active('DROP INDEX CONCURRENTLY')) === 0; i++)
       await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 1000));
     expect(await active('DROP INDEX CONCURRENTLY')).toBe(1);
+    const started = Date.now();
     stop.abort();
-    await new Promise((r) => setTimeout(r, 300));
+    expect(await run).toBeInstanceOf(IndexBuildStopped);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(await active('DROP INDEX')).toBe(0);
+    expect(await active('CREATE INDEX')).toBe(0);
+    // Both connections of the pool, the builder's among them, have the pool's settings again.
+    const clients = [await pool.connect(), await pool.connect()];
+    for (const c of clients) {
+      const { rows } = await c.query(`SELECT current_setting('statement_timeout') AS timeout,
+        current_setting('lock_timeout') AS lock`);
+      expect(rows[0]).toEqual({ timeout: '500ms', lock: '0' });
+      c.release();
+    }
+    const lock = await first.pool.query(
+      'SELECT pg_try_advisory_lock(7361204920) AS ok, pg_advisory_unlock(7361204920)',
+    );
+    expect(lock.rows[0].ok).toBe(true);
     await blocker.query('COMMIT');
     blocker.release();
-    const started = Date.now();
-    expect(await run).toBeInstanceOf(IndexBuildStopped);
-    expect(Date.now() - started).toBeLessThan(10_000);
-    // The DROP was not cancelled, and no build of the slow index began.
-    const left = await pool.query(
-      `SELECT relname FROM pg_class WHERE relname IN ('idx_messages_slow', 'idx_messages_slow_new')`,
+    expect(await buildConcurrentIndexes(db, ix)).toEqual(['idx_messages_slow']);
+    const left = await first.pool.query(
+      `SELECT relname FROM pg_class WHERE relname LIKE 'idx_messages_slow%'`,
     );
-    expect(left.rows).toEqual([]);
-    expect(await active('CREATE INDEX')).toBe(0);
+    expect(left.rows).toEqual([{ relname: 'idx_messages_slow' }]);
+  }, 60_000);
+
+  it('finishes at the next start the swap of a rebuild stopped during it', async () => {
+    const { db, pool } = await database('swap');
+    await pool.query(MESSAGES);
+    await pool.query(
+      `INSERT INTO messages (subject, date) SELECT 'M' || n, now() FROM generate_series(1, 50) n`,
+    );
+    const ix = [{ name: 'idx_messages_plain', table: 'messages', definition: '(lower(subject))' }];
+    // Stale (another major version): the build rebuilds it beside, then swaps.
+    await pool.query('CREATE INDEX idx_messages_plain ON messages (lower(subject))');
+    await pool.query(`COMMENT ON INDEX idx_messages_plain IS 'plimail: PostgreSQL 15'`);
+    const blocker = await pool.connect();
+    await blocker.query('BEGIN');
+    await blocker.query('SELECT count(*) FROM messages');
+    const active = async () =>
+      (
+        await pool.query(
+          `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database()
+           AND state = 'active' AND query = 'DROP INDEX CONCURRENTLY IF EXISTS public.idx_messages_plain'`,
+        )
+      ).rows[0].n as number;
+    const stop = new AbortController();
+    const run = buildConcurrentIndexes(db, ix, stop.signal).catch((err: unknown) => err);
+    for (let i = 0; i < 100 && (await active()) === 0; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(await active()).toBe(1);
+    stop.abort();
+    expect(await run).toBeInstanceOf(IndexBuildStopped);
+    await blocker.query('COMMIT');
+    blocker.release();
+    const state = async () =>
+      (
+        await pool.query(`SELECT c.relname AS name, i.indisvalid AS valid, c.oid::int AS oid,
+          obj_description(c.oid, 'pg_class') AS stamp
+          FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
+          WHERE c.relname LIKE 'idx_messages_plain%' ORDER BY 1`)
+      ).rows as { name: string; valid: boolean; oid: number; stamp: string }[];
+    // What the stop left: the old index INVALID (the DROP marks it before it waits), `_new` serving.
+    const left = await state();
+    expect(left.map((r) => [r.name, r.valid])).toEqual([
+      ['idx_messages_plain', false],
+      ['idx_messages_plain_new', true],
+    ]);
+    const { rows } = await pool.query(
+      `SELECT 'plimail: PostgreSQL ' || current_setting('server_version_num')::int / 10000 AS s`,
+    );
+    expect(left[1]?.stamp).toBe(rows[0].s);
+    // The next start does not build again: `_new` takes the name.
+    expect(await buildConcurrentIndexes(db, ix)).toEqual(['idx_messages_plain']);
+    expect(await state()).toEqual([
+      { name: 'idx_messages_plain', valid: true, oid: left[1]?.oid, stamp: rows[0].s },
+    ]);
   }, 60_000);
 
   it('analyzes a table whose expression index was built but never analyzed (a stop before ANALYZE)', async () => {

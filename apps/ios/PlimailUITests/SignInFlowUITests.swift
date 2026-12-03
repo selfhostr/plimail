@@ -126,6 +126,23 @@ final class SignInFlowUITests: XCTestCase {
         screenshot("11-agenda")
         accept.tap()
         XCTAssertTrue(accept.waitForDisappearance())
+
+        // Contacts: the list by letter, then the collected ones only.
+        app.tabBars.buttons["Contacts"].tap()
+        XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Claire Dubois"].exists, "a name made of first and last name")
+        screenshot("12-contacts")
+        app.buttons["filter-collected"].tap()
+        XCTAssertTrue(app.staticTexts["Camille Durand"].waitForDisappearance())
+        XCTAssertTrue(app.staticTexts["Jonas Weber"].exists)
+
+        // Settings: the user, the accounts, the signed-in devices.
+        app.tabBars.buttons["Réglages"].tap()
+        XCTAssertTrue(app.buttons["devicesRow"].waitForExistence(timeout: 15))
+        screenshot("13-reglages")
+        app.buttons["devicesRow"].tap()
+        XCTAssertTrue(app.staticTexts["Firefox · Linux"].waitForExistence(timeout: 15))
+        screenshot("14-appareils")
     }
 
     @MainActor

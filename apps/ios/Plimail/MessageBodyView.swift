@@ -147,7 +147,7 @@ struct MessageBodyView: UIViewRepresentable {
 
 /// The web view's delegate and the only source of its images (see `BodyDocument.baseURL`).
 @MainActor
-final class BodyCoordinator: NSObject, @preconcurrency WKNavigationDelegate, @preconcurrency WKURLSchemeHandler {
+final class BodyCoordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler {
     var messageId = ""
     var client: PlimailClient?
     var loadedHTML: String?

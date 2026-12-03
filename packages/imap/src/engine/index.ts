@@ -1,7 +1,11 @@
 import type { Config, Database, EventBus, Logger } from '@plimail/core';
 import { defaultTimings, type Timings } from '../conn/constants.ts';
 import { parseIdleProbeSeconds } from '../conn/idleProbe.ts';
-import { ConnectionManager, parseMaxPersistentPerHost } from '../conn/manager.ts';
+import {
+  ConnectionManager,
+  parseMaxPersistentPerHost,
+  parseSyncIntervalFloorSeconds,
+} from '../conn/manager.ts';
 import type { TokenProvider } from '../conn/oauth.ts';
 import type { HostPolicySource } from '../conn/types.ts';
 import type { RuleForwarder, RuleProblem } from '../rules/index.ts';
@@ -51,7 +55,10 @@ export type CreateMailEngineOptions = {
    * default (STARTTLS required, certificates checked, private hosts refused).
    */
   policy: HostPolicySource;
-  /** Read for `IMAP_MAX_PERSISTENT_PER_HOST`, `IMAP_IDLE_PROBE_SECONDS` and `IMAP_READ_ONLY`. Defaults to `process.env`. */
+  /**
+   * Read for `IMAP_MAX_PERSISTENT_PER_HOST`, `IMAP_SYNC_INTERVAL_FLOOR_SECONDS`, `IMAP_IDLE_PROBE_SECONDS`
+   * and `IMAP_READ_ONLY`. Defaults to `process.env`.
+   */
   env?: Record<string, string | undefined>;
   /** Connection timings; tests shrink them. `idleProbeMs` given here wins over `IMAP_IDLE_PROBE_SECONDS`. */
   timings?: Partial<Timings>;
@@ -108,6 +115,7 @@ export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine 
         tick,
         policy: opts.policy,
         maxPersistentPerHost: parseMaxPersistentPerHost(env.IMAP_MAX_PERSISTENT_PER_HOST),
+        syncIntervalFloorMs: parseSyncIntervalFloorSeconds(env.IMAP_SYNC_INTERVAL_FLOOR_SECONDS),
         timings: {
           idleProbeMs: parseIdleProbeSeconds(env.IMAP_IDLE_PROBE_SECONDS, defaultTimings.idleProbeMs),
           ...opts.timings,

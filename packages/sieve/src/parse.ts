@@ -24,6 +24,7 @@ type Test =
   | { kind: 'not'; test: Test }
   | { kind: 'false' }
   | { kind: 'header' | 'address'; match: string; headers: string[]; keys: string[] }
+  | { kind: 'size'; relation: string; limit: string }
   | { kind: 'currentdate'; relation: string; part: string; key: string };
 
 type Command =
@@ -107,6 +108,12 @@ class Parser {
       const match = this.tag();
       return { kind: word, match, headers: this.stringList(), keys: this.stringList() };
     }
+    if (word === 'size') {
+      const relation = this.tag();
+      const t = this.next();
+      if (t.type !== 'word' || !/^\d+[KMG]?$/i.test(t.value)) throw new ParseError('expected a size');
+      return { kind: 'size', relation, limit: t.value };
+    }
     if (word === 'currentdate') {
       if (this.tag() !== ':value') throw new ParseError('expected :value');
       return { kind: 'currentdate', relation: this.string(), part: this.string(), key: this.string() };
@@ -178,7 +185,11 @@ function unmatch(key: string): { value: string; operator: Operator } {
 }
 
 function toCondition(test: Test): SieveCondition {
-  let t = test;
+  if (test.kind === 'size') {
+    if (test.relation !== ':over' && test.relation !== ':under') throw new ParseError('unsupported size');
+    return { field: 'size', operator: test.relation === ':over' ? 'over' : 'under', value: test.limit };
+  }
+  let t: Test = test;
   let negated = false;
   if (t.kind === 'not') {
     negated = true;
@@ -214,17 +225,23 @@ function toAction(c: Command): SieveAction {
 }
 
 function toRule(c: Command & { kind: 'if' }): SieveRule {
-  if (c.test.kind !== 'allof' && c.test.kind !== 'anyof') throw new ParseError('unsupported rule test');
+  let test: Test = c.test;
+  // a rule that is off: `allof (false, allof|anyof (...))`; no condition is ever `false`
+  const [first, inner, more] = test.kind === 'allof' ? test.tests : [];
+  const off = first?.kind === 'false' && (inner?.kind === 'allof' || inner?.kind === 'anyof') && !more;
+  if (off && inner) test = inner;
+  if (test.kind !== 'allof' && test.kind !== 'anyof') throw new ParseError('unsupported rule test');
   const body = [...c.body];
   const last = body.at(-1);
   const stop = last?.kind === 'action' && last.word === 'stop' && last.args.length === 0;
   if (stop) body.pop();
   return {
     name: c.name ?? '',
-    logic: c.test.kind === 'anyof' ? 'any' : 'all',
-    conditions: c.test.tests.map(toCondition),
+    logic: test.kind === 'anyof' ? 'any' : 'all',
+    conditions: test.tests.map(toCondition),
     actions: body.map(toAction),
     stop,
+    ...(off ? { enabled: false as const } : {}),
   };
 }
 

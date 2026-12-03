@@ -157,6 +157,7 @@ describe('Server filters screen rules', () => {
     if (!moved) throw new Error('no rule');
     expect(toFilterRules([{ ...moved, name: 'x' }], { trashFolder: 'Trash' })).toBeNull();
     expect(toFilterRules([{ ...moved, stop: false }], { trashFolder: 'Trash' })).toBeNull();
+    expect(toFilterRules([{ ...moved, enabled: false }], { trashFolder: 'Trash' })).toBeNull();
     expect(
       toFilterRules([{ ...moved, actions: [{ type: 'discard' }] }], { trashFolder: 'Trash' }),
     ).toBeNull();

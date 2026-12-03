@@ -87,7 +87,16 @@ export function toFilterRules(
   for (const r of rules) {
     const [c, more] = r.conditions;
     const [a, extra] = r.actions;
-    if (more || extra || !c || !a || r.name !== '' || r.logic !== 'all' || c.operator !== 'contains')
+    if (
+      more ||
+      extra ||
+      !c ||
+      !a ||
+      r.name !== '' ||
+      r.logic !== 'all' ||
+      r.enabled === false ||
+      c.operator !== 'contains'
+    )
       return null;
     if (c.field !== 'from' && c.field !== 'subject' && c.field !== 'recipient') return null;
     const base = { field: c.field, contains: c.value };

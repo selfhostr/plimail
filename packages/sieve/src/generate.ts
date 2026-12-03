@@ -60,7 +60,7 @@ export function requiredExtensions(filters: SieveFilters): string[] {
   return [...need].sort();
 }
 
-const HEADERS: Record<Exclude<SieveCondition['field'], 'header'>, string> = {
+const HEADERS: Record<Exclude<SieveCondition['field'], 'header' | 'size'>, string> = {
   from: '"from"',
   to: '"to"',
   recipient: '["to", "cc"]',
@@ -70,6 +70,8 @@ const HEADERS: Record<Exclude<SieveCondition['field'], 'header'>, string> = {
 // contains: the whole header, so the display name counts too (`not` for not_contains). equals and
 // the two :matches forms compare the address alone for from, to and recipient.
 function conditionTest(c: SieveCondition): string {
+  // a canonical size is digits and an optional unit: a number token, never a string
+  if (c.field === 'size') return `size :${c.operator === 'under' ? 'under' : 'over'} ${c.value}`;
   const header = c.field === 'header' ? sieveString(c.headerName ?? '') : HEADERS[c.field];
   const onAddress = c.field === 'from' || c.field === 'to' || c.field === 'recipient';
   const test = onAddress ? 'address' : 'header';
@@ -84,6 +86,8 @@ function conditionTest(c: SieveCondition): string {
       return `${test} :matches ${header} ${sieveString(`${matchLiteral(c.value)}*`)}`;
     case 'ends_with':
       return `${test} :matches ${header} ${sieveString(`*${matchLiteral(c.value)}`)}`;
+    default:
+      throw new SieveScriptError('invalid', `Operator ${c.operator} needs a size condition`);
   }
 }
 
@@ -100,13 +104,15 @@ function actionLine(a: SieveAction): string {
   }
 }
 
+// A rule that is off keeps its conditions and actions behind `false`, so it still compiles and its
+// text is there when it is turned on again: `if allof (false, allof (...))`.
 function ruleLines(rule: SieveRule): string[] {
-  const tests = rule.conditions.map(conditionTest).join(', ');
+  const tests = `${rule.logic === 'any' ? 'anyof' : 'allof'} (${rule.conditions.map(conditionTest).join(', ')})`;
   const body = rule.actions.map(actionLine);
   if (rule.stop) body.push('stop;');
   return [
     `${RULE_PREFIX}${JSON.stringify(rule.name)}`,
-    `if ${rule.logic === 'any' ? 'anyof' : 'allof'} (${tests}) {`,
+    `if ${rule.enabled === false ? `allof (false, ${tests})` : tests} {`,
     ...body.map((l) => `  ${l}`),
     '}',
   ];

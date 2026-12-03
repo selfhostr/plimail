@@ -3,6 +3,7 @@ import { generateScript, requiredExtensions } from './generate.ts';
 import {
   CONDITION_FIELDS,
   OPERATORS,
+  SIZE_OPERATORS,
   type SieveAction,
   type SieveCondition,
   type SieveFilters,
@@ -58,6 +59,10 @@ function randomFilters(seed: number): SieveFilters {
   };
   const condition = (): SieveCondition => {
     const field = pick(CONDITION_FIELDS);
+    if (field === 'size') {
+      const value = `${1 + Math.floor(r() * 99_999)}${pick(['', 'K', 'm', 'G'])}`;
+      return { field, operator: pick(SIZE_OPERATORS), value };
+    }
     const c: SieveCondition = { field, operator: pick(OPERATORS), value: text() };
     if (field === 'header') c.headerName = pick(['x-spam', 'list-id', 'x-"odd\\name', 'reply-to']);
     return c;
@@ -75,6 +80,7 @@ function randomFilters(seed: number): SieveFilters {
     conditions: Array.from({ length: 1 + Math.floor(r() * 3) }, condition),
     actions: Array.from({ length: 1 + Math.floor(r() * 3) }, action),
     stop: r() < 0.5,
+    ...(r() < 0.3 ? { enabled: false as const } : {}),
   });
   const vacation =
     r() < 0.3
@@ -127,6 +133,52 @@ describe('parseScript / readScript', () => {
       filters: null,
     });
     expect(readScript('if allof (header :matches "subject" "a*b") { discard; }\r\n').status).toBe('edited');
+  });
+
+  it('writes a size test and a rule that is off, and reads both back', () => {
+    const filters: SieveFilters = {
+      rules: [
+        {
+          name: 'Big',
+          logic: 'any',
+          conditions: [
+            { field: 'size', operator: 'over', value: '10M' },
+            { field: 'subject', operator: 'contains', value: 'x' },
+          ],
+          actions: [{ type: 'addflag', flag: '\\Flagged' }],
+          stop: false,
+          enabled: false,
+        },
+        {
+          name: 'Small',
+          logic: 'all',
+          conditions: [{ field: 'size', operator: 'under', value: '100' }],
+          actions: [{ type: 'discard' }],
+          stop: true,
+        },
+      ],
+      vacation: null,
+    };
+    const script = generateScript(filters, { extensions: ALL });
+    expect(script).toContain(
+      'if allof (false, anyof (size :over 10M, header :contains "subject" "x")) {\r\n  addflag "\\\\Flagged";',
+    );
+    expect(script).toContain('if allof (size :under 100) {\r\n  discard;\r\n  stop;\r\n}');
+    expect(readScript(script)).toEqual({ status: 'managed', filters });
+  });
+
+  it('puts sizes in canonical form and refuses what is not one', () => {
+    const rule = (c: unknown) =>
+      validateFilters({ rules: [{ conditions: [c], actions: [{ type: 'discard' }] }] });
+    expect(rule({ field: 'size', operator: 'over', value: ' 0500 k ' })).toMatchObject({
+      ok: true,
+      value: { rules: [{ conditions: [{ field: 'size', operator: 'over', value: '500K' }] }] },
+    });
+    expect(rule({ field: 'size', operator: 'contains', value: '5K' })).toMatchObject({ ok: false });
+    expect(rule({ field: 'size', operator: 'over', value: '0' })).toMatchObject({ ok: false });
+    expect(rule({ field: 'size', operator: 'over', value: '5T' })).toMatchObject({ ok: false });
+    expect(rule({ field: 'size', operator: 'over', value: '1234567890' })).toMatchObject({ ok: false });
+    expect(rule({ field: 'subject', operator: 'over', value: '5K' })).toMatchObject({ ok: false });
   });
 
   it('says absent for no script', () => {

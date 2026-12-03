@@ -18,8 +18,9 @@ await withManageSieve({ host, port: 4190, user, pass, policy, skipTlsVerify }, a
 - `SieveError.code`: those in `UNAVAILABLE_CODES` mean `{ supported: false, reason }`; also `auth_failed`, `rejected`
   (with `serverCode` such as `NONEXISTENT`, `ACTIVE`, `QUOTA/MAXSIZE`) and `invalid_argument` (nothing was sent).
 - Rules (`SieveRule`): conditions on `from`, `to`, `recipient` (To or Cc), `subject` or a named `header`, operators
-  `contains`, `not_contains`, `equals`, `starts_with`, `ends_with`; actions `fileinto`, `addflag`, `discard`,
-  `redirect` (`copy`); `stop`. Plus one `Vacation`. `fromInboxRule` converts a Plimail inbox rule (and says what it
+  `contains`, `not_contains`, `equals`, `starts_with`, `ends_with`, or on `size` (`over` / `under`, `500K`);
+  actions `fileinto`, `addflag`, `discard`, `redirect` (`copy`); `stop`; `enabled: false` keeps a rule behind
+  `if allof (false, ...)`. Plus one `Vacation`. `fromInboxRule` converts a Plimail inbox rule (and says what it
   cannot carry), `fromFilterRules` / `toFilterRules` the rules of the existing Server filters screen.
 - Plimail writes only the script `plimail` (`generateScript`); `readScript` parses it back and regenerates it to tell
   `managed` from `edited` (hand edit: `saveFilters` throws `managed_edited` unless `force`). `legacy` is the old

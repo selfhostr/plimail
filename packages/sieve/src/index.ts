@@ -42,6 +42,7 @@ export {
   MAX_RULES,
   OPERATORS,
   type Operator,
+  SIZE_OPERATORS,
   type SieveAction,
   type SieveCondition,
   type SieveFilters,

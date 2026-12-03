@@ -3,15 +3,19 @@
 // and one out-of-office reply (RFC 5230 vacation). Validation puts them in canonical form, so the
 // script generated from them parses back to the same value.
 
-export const CONDITION_FIELDS = ['from', 'to', 'recipient', 'subject', 'header'] as const;
+export const CONDITION_FIELDS = ['from', 'to', 'recipient', 'subject', 'header', 'size'] as const;
 export const OPERATORS = ['contains', 'not_contains', 'equals', 'starts_with', 'ends_with'] as const;
+/** The comparisons of a `size` condition (RFC 5228 5.9), the only ones it takes. */
+export const SIZE_OPERATORS = ['over', 'under'] as const;
 export type ConditionField = (typeof CONDITION_FIELDS)[number];
-export type Operator = (typeof OPERATORS)[number];
+export type Operator = (typeof OPERATORS)[number] | (typeof SIZE_OPERATORS)[number];
 
 export type SieveCondition = {
-  /** `recipient` is To or Cc; `to` is To only. */
+  /** `recipient` is To or Cc; `to` is To only; `size` is the message size. */
   field: ConditionField;
+  /** `over` and `under` for `size` only; the others for every other field. */
   operator: Operator;
+  /** For `size`: a number of bytes with an optional `K`, `M` or `G` (`100K`), in canonical form. */
   value: string;
   /** For `header`: the header name, lower-cased. */
   headerName?: string;
@@ -30,6 +34,8 @@ export type SieveRule = {
   actions: SieveAction[];
   /** No later rule runs on a message this rule matched. */
   stop: boolean;
+  /** Only `false` is written: the rule stays in the script but never matches. Absent means on. */
+  enabled?: false;
 };
 
 export type Vacation = {
@@ -80,10 +86,21 @@ export function oneLine(value: unknown, max = MAX_TEXT): string | null {
 
 export const isOneOf = <T extends string>(list: readonly T[], v: unknown): v is T => list.includes(v as T);
 
+// a size limit: 1 to 9 digits and an optional unit; Sieve numbers are at least 31 bits wide
+const SIZE_RE = /^0*([1-9]\d{0,8})\s*([KMG])?$/i;
+
+function checkSize(c: Record<string, unknown>): SieveCondition | string {
+  if (!isOneOf(SIZE_OPERATORS, c.operator)) return 'A size condition is over or under a size';
+  const m = SIZE_RE.exec(typeof c.value === 'string' ? c.value.trim() : String(c.value ?? ''));
+  if (!m) return 'Enter a size such as 500K or 10M';
+  return { field: 'size', operator: c.operator, value: `${m[1]}${(m[2] ?? '').toUpperCase()}` };
+}
+
 function checkCondition(raw: unknown): SieveCondition | string {
   const c = raw as Record<string, unknown> | null;
   if (!c || typeof c !== 'object') return 'Invalid condition';
   if (!isOneOf(CONDITION_FIELDS, c.field)) return 'Unknown condition field';
+  if (c.field === 'size') return checkSize(c);
   if (!isOneOf(OPERATORS, c.operator)) return 'Unknown operator';
   const value = oneLine(c.value);
   if (!value) return 'Condition value cannot be empty';
@@ -148,7 +165,9 @@ export function validateRule(input: unknown): Checked<SieveRule> {
     if (typeof a === 'string') return { ok: false, error: a };
     actions.push(a);
   }
-  return { ok: true, value: { name, logic, conditions, actions, stop: r.stop === true } };
+  const rule: SieveRule = { name, logic, conditions, actions, stop: r.stop === true };
+  if (r.enabled === false) rule.enabled = false;
+  return { ok: true, value: rule };
 }
 
 function isDate(v: string): boolean {

@@ -106,6 +106,25 @@ const newRoutesRun12 = [
 const newRoutesRun12Reason =
   'new routes (#244 per-user AI settings and runs, specs/api/ai.md; #310 server notifications, specs/api/notifications.md; #275 notification folders, specs/api/accounts.md#accountsupdatenotificationfolders): the old backend has none and answers its HTML 404 page, also without a session where the new one answers 401';
 
+/** New routes the contract run reaches on both backends since G2 run 13: the old one answers its 404. */
+const newRoutesRun13 = [
+  'calendar.listShares*',
+  'calendar.addShare*',
+  'calendar.updateShare*',
+  'calendar.removeShare*',
+  'calendar.createPublicLink*',
+  'calendar.revokePublicLink*',
+  'calendar.publicFeed*',
+  'calendar.listSharedWithMe*',
+  'calendar.answerShare*',
+  'calendar.leaveShare*',
+  'calendar.shareTargets*',
+  'mailSend.uploadAttachment*',
+  'mailSend.deleteAttachment*',
+];
+const newRoutesRun13Reason =
+  'new routes (#409 calendar sharing, public ICS link and share targets, specs/api/calendar.md#calendarlistshares to #calendarsharetargets; #410 attachments uploaded once, specs/api/mail-send.md#mailsenduploadattachment, #mailsenddeleteattachment): the old backend has none and answers its HTML 404 page; a case that needs an id the old side never made (the share, the public token, the upload) does not run there (status 0)';
+
 /** The minute budgets of #380 and #381, reached by a contract case after exactly the budget's calls. */
 const overBudget = [
   'mail.unsubscribe [over the minute budget]',
@@ -886,6 +905,31 @@ export const explained: readonly Rule[] = [
     reason:
       'bad input is a 400 in the new backend; the old one let it reach the database and answered 500. This includes a malformed JSON body: 400 `Invalid JSON body` where the old error handler answered 500 `Internal server error` (specs/api.md, Malformed JSON)',
   },
+  // ---- G2 run 13 ------------------------------------------------------------------------------
+  {
+    route: newRoutesRun13,
+    source: 'contract',
+    kind: 'status',
+    legacy: (v) => v === 404 || v === 0,
+    reason: newRoutesRun13Reason,
+  },
+  {
+    route: newRoutesRun13,
+    source: 'contract',
+    path: ['content-type', 'response'],
+    kind: ['content-type', 'type'],
+    legacy: oldHtml404,
+    reason: `${newRoutesRun13Reason}. The new one answers \`{ error }\``,
+  },
+  {
+    route: 'calendar.publicFeed [unknown token]',
+    source: 'contract',
+    kind: 'status',
+    legacy: 401,
+    new: 404,
+    reason:
+      'specs/api/calendar.md#calendarpublicfeed (#409): the public feed needs no session and answers 404 for a token it does not know; the old backend has no such route and, without a session, its auth middleware answers 401 before any 404',
+  },
 ];
 
 // ---- Render differential (`pnpm diff:render`, src/render.ts) -------------------------------------
@@ -928,6 +972,15 @@ export const renderExplained: readonly Rule[] = [
     new: (v) => typeof v === 'string' && !v.includes('�'),
     reason:
       'INV-13: a body part with no charset, us-ascii or an unknown label is read as UTF-8 when its bytes are UTF-8, else as windows-1252 (Café, “Quoted” – €5); the old backend, like imapflow alone, read it as UTF-8 and showed U+FFFD',
+  },
+  {
+    route: 'us-ascii-c1-8bit *',
+    path: ['response.snippet', 'response.text'],
+    kind: 'value',
+    legacy: (v) => typeof v === 'string' && v.includes('\uFFFD'),
+    new: (v) => typeof v === 'string' && v.includes('\u2019') && !/[\uFFFD\u0080-\u009F]/.test(v),
+    reason:
+      '#406 and INV-13: a text part labelled us-ascii that carries 8-bit windows-1252 bytes (0x92, 0x93...) is read as windows-1252 as WHATWG and browsers read that label (It\u2019s \u201cfine\u201d), in the list preview and the reader alike; the old backend showed U+FFFD. The same bytes labelled iso-8859-1 (iso-8859-1-c1-qp, iso-8859-1-c1-8bit) read the same on both sides',
   },
   {
     route: 'html-trap body:*',

@@ -191,6 +191,31 @@ export function hardCases(): CorpusMessage[] {
       utf8('Ünïcödé in a us-ascii part.\r\n'),
     ),
   );
+  // Outlook labels windows-1252 text iso-8859-1: C1 bytes (0x80-0x9F) are windows-1252 punctuation (#406).
+  add(
+    message(
+      'iso-8859-1-c1-qp',
+      { subject: 'iso-8859-1 label, windows-1252 bytes, quoted-printable' },
+      ['Content-Type: text/plain; charset=iso-8859-1', 'Content-Transfer-Encoding: quoted-printable'],
+      'J=92ai re=E7u ton message =96 =93merci=94 =85 =80=33.\r\n',
+    ),
+  );
+  add(
+    message(
+      'iso-8859-1-c1-8bit',
+      { subject: 'iso-8859-1 label, windows-1252 bytes, 8bit' },
+      ['Content-Type: text/plain; charset=ISO-8859-1', 'Content-Transfer-Encoding: 8bit'],
+      bytes('J\x92ai re\xe7u ton message \x96 \x93merci\x94 \x85 \x803.\r\n'),
+    ),
+  );
+  add(
+    message(
+      'us-ascii-c1-8bit',
+      { subject: 'us-ascii label, windows-1252 bytes' },
+      ['Content-Type: text/plain; charset=us-ascii', 'Content-Transfer-Encoding: 8bit'],
+      bytes('It\x92s \x93fine\x94 \x96 really\x85\r\n'),
+    ),
+  );
   // An unknown charset name with 8-bit bytes.
   add(
     message(

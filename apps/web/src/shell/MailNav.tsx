@@ -188,7 +188,7 @@ function AccountFolders(props: {
       </span>
       <AccountDot color={account.color} />
       <span className={s.accountName}>{account.name}</span>
-      {health && <SyncDot level={health.level} />}
+      {health?.level === 'error' && <SyncDot level="error" title={health.label} />}
       {badge ? (
         <Badge className={s.accountCount} label={unreadSpoken(unread)}>
           {badge}

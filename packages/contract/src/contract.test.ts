@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import * as accounts from './api/accounts.ts';
 import * as addressBooks from './api/address-books.ts';
 import * as admin from './api/admin.ts';
+import * as ai from './api/ai.ts';
 import * as auth from './api/auth.ts';
 import * as calendar from './api/calendar.ts';
 import * as contacts from './api/contacts.ts';
@@ -25,6 +26,7 @@ const apiModules = {
   accounts,
   addressBooks,
   admin,
+  ai,
   auth,
   calendar,
   contacts,

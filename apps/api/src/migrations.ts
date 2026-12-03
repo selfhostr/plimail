@@ -298,6 +298,24 @@ const APP_MIGRATIONS: Migration[] = [
         WHERE message_id IS NOT NULL`,
     ],
   },
+  {
+    // specs/api/ai.md#storage: per-user settings of the AI assistant (new: the old backend had one
+    // instance-wide configuration in system_settings). Off by default; `api_key` is encrypted like the IMAP
+    // passwords. The old backend ignores the table after a rollback.
+    name: '0014_user_ai_settings',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS user_ai_settings (
+        user_id       UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        enabled       BOOLEAN NOT NULL DEFAULT FALSE,
+        provider      TEXT,
+        model         TEXT,
+        base_url      TEXT,
+        api_key       TEXT,
+        translate_to  TEXT,
+        updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    ],
+  },
 ];
 
 /**

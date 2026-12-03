@@ -65,6 +65,12 @@ const justified: readonly Exemption[] = [
     reason: 'a domain with no icon needs the internet to be known icon-less',
   },
   { route: 'contacts.gravatar', want: 'success', reason: 'calls gravatar.com' },
+  ...(['success', 404, 409] as const).map((want) => ({
+    route: 'ai.run',
+    want,
+    reason:
+      'needs the assistant on (AI_PROVIDERS and a provider): the run never sends mail to a provider; routes/ai.test.ts covers it with a fake provider',
+  })),
   {
     route: 'auth.register',
     want: 'success',

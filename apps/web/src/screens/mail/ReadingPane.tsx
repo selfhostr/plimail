@@ -19,6 +19,7 @@ import { api, useAccounts } from '../../app/api.ts';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { Marked } from '../../search/Highlight.tsx';
+import { SoonTag } from '../../soon/Soon.tsx';
 import { t } from '../../strings.ts';
 import { useReadAssistant } from '../ai/ReadAssistant.tsx';
 import { InvitationCard } from '../calendar/InvitationCard.tsx';
@@ -210,16 +211,19 @@ function Toolbar({
       <MenuTrigger>
         <IconButton aria-label={m.replyMenu} icon={<IconReply />} />
         <Popover placement="bottom end" className={p.popover}>
-          {/* Compose is its own screen, not there yet: the choices are shown, not offered. */}
+          {/* Compose is its own screen, not there yet (#224): the choices are shown as coming, not offered. */}
           <Menu className={p.menu} disabledKeys={['reply', 'replyAll', 'forward']}>
-            <MenuItem id="reply" className={p.item}>
+            <MenuItem id="reply" className={p.item} textValue={m.reply}>
               {m.reply}
+              <SoonTag />
             </MenuItem>
-            <MenuItem id="replyAll" className={p.item}>
+            <MenuItem id="replyAll" className={p.item} textValue={m.replyAll}>
               {m.replyAll}
+              <SoonTag />
             </MenuItem>
-            <MenuItem id="forward" className={p.item}>
+            <MenuItem id="forward" className={p.item} textValue={m.forward}>
               {m.forward}
+              <SoonTag />
             </MenuItem>
           </Menu>
         </Popover>

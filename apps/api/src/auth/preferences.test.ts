@@ -248,6 +248,12 @@ describe('frontend preference keys (#49)', () => {
       error: 'undoNotices must be a boolean',
     });
     expect(normalizePreferencesPatch({ undoNotices: false })).toEqual({ set: { undoNotices: false } });
+    expect(normalizePreferencesPatch({ readingTheme: 'light' })).toEqual({ set: { readingTheme: 'light' } });
+    expect(normalizePreferencesPatch({ readingTheme: 'sepia' })).toEqual({
+      error: 'readingTheme must be light or dark',
+    });
+    expect(effectivePreferences({ readingTheme: 'dark' }).readingTheme).toBe('dark');
+    expect(effectivePreferences({ readingTheme: 'sepia' }).readingTheme).toBeUndefined();
     expect(normalizePreferencesPatch({ shortcutsEnabled: 'yes' })).toEqual({
       error: 'shortcutsEnabled must be a boolean',
     });

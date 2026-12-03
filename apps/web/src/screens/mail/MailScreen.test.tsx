@@ -3,6 +3,7 @@ import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { accounts, id, preferences } from '../../mocks/fixtures.ts';
+import { preferencePatches, resetPreferences } from '../../mocks/handlers.ts';
 import * as mail from '../../mocks/mailFixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
@@ -40,6 +41,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  resetPreferences();
   server.events.removeAllListeners();
   resetFaviconCache();
   vi.useRealTimers();
@@ -262,6 +264,8 @@ describe('reading', () => {
       ),
     );
     expect(localStorage.getItem('plimail.mail.readingTheme')).toBe('light');
+    // On the server too, so that the other devices follow.
+    expect(preferencePatches).toContainEqual({ readingTheme: 'light' });
   });
 
   it('puts the message back to unread and says so when marking it read fails', async () => {

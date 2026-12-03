@@ -86,11 +86,25 @@ export function fullDate(iso: string | null): string | undefined {
 
 export type Sender = { name: string | null; email: string | null };
 
+/**
+ * A display name as the person would write it. Mail imported from the old backend carries names such as
+ * "no-reply@x.com (Infomaniak)" or "Dorsaz Rébecca (rebecca@x.ch)": the address is shown on its own already, so
+ * it is dropped from the name (the part in parentheses is the name when the address comes first).
+ */
+export function cleanName(name: string | null | undefined): string {
+  const raw = (name ?? '').trim();
+  const lead = /^<?[^\s<>()@]+@[^\s<>()@]+>?\s*\((.+)\)$/.exec(raw);
+  if (lead?.[1]) return lead[1].trim();
+  const trail = /^(.+?)\s*[(<][^\s<>()@]+@[^\s<>()@]+[)>]$/.exec(raw);
+  if (trail?.[1]) return trail[1].trim();
+  return raw;
+}
+
 /** "Moi" for the user's own addresses, else the display name, else the address. */
 export function senderLabel(sender: Sender, ownAddresses: ReadonlySet<string>): string {
   const email = sender.email?.trim().toLowerCase() ?? '';
   if (email && ownAddresses.has(email)) return t.messages.me;
-  return sender.name?.trim() || sender.email?.trim() || t.messages.noSender;
+  return cleanName(sender.name) || sender.email?.trim() || t.messages.noSender;
 }
 
 /** The letter of the reading pane's avatar. */
@@ -109,7 +123,7 @@ export function recipients(
 ): string {
   return lists
     .flatMap((l) => l ?? [])
-    .map((a) => (own.has(a.email.trim().toLowerCase()) ? a.email : a.name.trim() || a.email))
+    .map((a) => (own.has(a.email.trim().toLowerCase()) ? a.email : cleanName(a.name) || a.email))
     .filter(Boolean)
     .join(', ');
 }

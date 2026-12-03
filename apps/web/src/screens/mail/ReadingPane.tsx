@@ -31,6 +31,7 @@ import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { Marked } from '../../search/Highlight.tsx';
 import { type NotifyMenuKey, useNotifyMenu } from '../../settings/notifications/useNotifyMenu.ts';
+import { usePatchPreferences } from '../../settings/prefs.ts';
 import { t } from '../../strings.ts';
 import { isIcsAttachment } from '../calendar/isIcs.ts';
 import { textToParagraphs } from '../compose/mailto.ts';
@@ -535,14 +536,17 @@ function MessageContent({
   const prefs = usePreferences();
   const qc = useQueryClient();
   const mark = accountMarks(useAccounts().data)?.get(m.account_id);
-  const [chosenTheme, setTheme] = useState<BodyTheme | null>(readReadingTheme);
+  const [chosenTheme, setTheme] = useState<BodyTheme | null>(null);
   const [images, setImages] = useState(false);
   const [preview, setPreview] = useState<Attachment | null>(null);
   const [hovered, setHovered] = useState<LinkInfo | null>(null);
   const [askLink, setAskLink] = useState<LinkInfo | null>(null);
   const [askDownload, setAskDownload] = useState<DownloadAsk | null>(null);
   const loaded = body.data ?? null;
-  const theme: BodyTheme = chosenTheme ?? (loaded?.lightOnly ? 'light' : 'dark');
+  const patchPrefs = usePatchPreferences();
+  // The server keeps the choice for every device; this browser's copy only fills in until the preferences load.
+  const kept = prefs.data?.readingTheme ?? readReadingTheme();
+  const theme: BodyTheme = chosenTheme ?? kept ?? (loaded?.lightOnly ? 'light' : 'dark');
   const from = senderLabel({ name: m.from_name, email: m.from_email }, ownAddresses);
   const to = recipients([m.to_addresses, m.cc_addresses], ownAddresses);
   const meta = [to ? `${t.messages.to} ${to}` : '', count > 1 ? t.messages.count(count) : '']
@@ -660,6 +664,7 @@ function MessageContent({
         onPress={() => {
           const next = theme === 'light' ? 'dark' : 'light';
           saveReadingTheme(next);
+          patchPrefs.mutate({ readingTheme: next });
           setTheme(next);
         }}
       />

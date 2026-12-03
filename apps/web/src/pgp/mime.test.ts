@@ -9,7 +9,9 @@ describe('analyzeRaw', () => {
   it('finds the ciphertext of a PGP/MIME encrypted message', async () => {
     const found = await analyzeRaw(bytes(RAW_ENCRYPTED));
     expect(found?.kind).toBe('encrypted');
-    expect(found && 'armored' in found ? found.armored : '').toMatch(/^-----BEGIN PGP MESSAGE-----[\s\S]+-----END PGP MESSAGE-----$/);
+    expect(found && 'armored' in found ? found.armored : '').toMatch(
+      /^-----BEGIN PGP MESSAGE-----[\s\S]+-----END PGP MESSAGE-----$/,
+    );
   });
 
   it('cuts the signed part and the signature of a multipart/signed message, and nothing else', async () => {
@@ -22,7 +24,9 @@ describe('analyzeRaw', () => {
     expect(signed).not.toContain('BEGIN PGP SIGNATURE');
     expect(found.signature).toMatch(/^-----BEGIN PGP SIGNATURE-----/);
     const tampered = await analyzeRaw(bytes(RAW_TAMPERED));
-    expect(tampered?.kind === 'signed' && new TextDecoder().decode(tampered.signedBytes)).toContain('(modifié)');
+    expect(tampered?.kind === 'signed' && new TextDecoder().decode(tampered.signedBytes)).toContain(
+      '(modifié)',
+    );
   });
 
   it('reads an inline encrypted body only when the block is the whole body', async () => {

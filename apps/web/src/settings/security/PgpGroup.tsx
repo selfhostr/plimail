@@ -230,7 +230,9 @@ export function PgpGroup() {
         info={t.ringInfo}
         wide
         action={
-          <TextButton onPress={() => setDialog({ kind: 'import', mode: 'public' })}>{t.importPublic}</TextButton>
+          <TextButton onPress={() => setDialog({ kind: 'import', mode: 'public' })}>
+            {t.importPublic}
+          </TextButton>
         }
       >
         {ring.isPending ? (

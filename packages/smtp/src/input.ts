@@ -12,6 +12,10 @@ export type ComposeFont = { family?: string; size?: string };
 export type Upload = { filename: string; content: string; contentType?: string };
 export type ForwardedPartRef = { messageId: string; part: string };
 
+export type PgpPayload =
+  | { kind: 'encrypted'; armored: string }
+  | { kind: 'signed'; content: Buffer; signature: string };
+
 export type SendInput = {
   accountId: string;
   aliasId: string | undefined;
@@ -34,10 +38,11 @@ export type SendInput = {
   forwardedAttachments: ForwardedPartRef[];
   forwardedMessages: string[];
   /**
-   * An OpenPGP message the browser encrypted (RFC 3156): the armored ciphertext with CRLF line ends. The body,
-   * quote, signature and files are inside it, so none of them is sent in the clear next to it.
+   * An OpenPGP message the browser made (RFC 3156): the armored ciphertext with CRLF line ends, or the signed MIME
+   * entity with its detached signature. The body, quote, signature and files are inside it, so none of them is
+   * sent in the clear next to it.
    */
-  pgp?: string;
+  pgp?: PgpPayload;
 };
 
 /** CR, LF and NUL removed, then trimmed: a value that cannot end a header or start another. */
@@ -181,18 +186,35 @@ export const MAX_PGP_ARMORED_CHARS = 35 * 1024 * 1024;
 const PGP_ARMOR_RE = /^-----BEGIN PGP MESSAGE-----\r?\n[\s\S]+\r?\n-----END PGP MESSAGE-----\s*$/;
 const PRINTABLE_LINES_RE = /^[\x20-\x7e\r\n]*$/;
 
-/** A `pgp` field (`{ encrypted }`) checked: the armored message with CRLF line ends. Throws SendError (400). */
-export function checkedPgpArmor(pgp: unknown): string {
-  const encrypted = (pgp as { encrypted?: unknown } | null)?.encrypted;
-  if (typeof pgp !== 'object' || pgp === null || Array.isArray(pgp) || typeof encrypted !== 'string') {
-    throw new SendError(400, 'pgp.encrypted must be an armored OpenPGP message');
+const PGP_SIGNATURE_RE = /^-----BEGIN PGP SIGNATURE-----\r?\n[\s\S]+\r?\n-----END PGP SIGNATURE-----\s*$/;
+const BASE64_RE = /^[A-Za-z0-9+/\r\n]+={0,2}$/;
+const BAD_FIELD = 'pgp.encrypted must be an armored OpenPGP message';
+const BAD_SIGNED = 'pgp.signed must be a MIME entity and its armored signature';
+
+/** A `pgp` field checked: the armored ciphertext with CRLF line ends, or the signed entity. Throws SendError (400). */
+export function checkedPgp(pgp: unknown): PgpPayload {
+  if (typeof pgp !== 'object' || pgp === null || Array.isArray(pgp)) throw new SendError(400, BAD_FIELD);
+  const { encrypted, signed } = pgp as { encrypted?: unknown; signed?: unknown };
+  if (signed !== undefined) {
+    const { content, signature } = (signed ?? {}) as { content?: unknown; signature?: unknown };
+    if (typeof content !== 'string' || typeof signature !== 'string') throw new SendError(400, BAD_SIGNED);
+    if (content.length > MAX_PGP_ARMORED_CHARS)
+      throw new SendError(400, 'Total attachment size exceeds 25 MB');
+    const armored = signature.trim();
+    if (!BASE64_RE.test(content) || !PGP_SIGNATURE_RE.test(armored) || !PRINTABLE_LINES_RE.test(armored)) {
+      throw new SendError(400, BAD_SIGNED);
+    }
+    return {
+      kind: 'signed',
+      content: Buffer.from(content, 'base64'),
+      signature: armored.replace(/\r?\n/g, '\r\n'),
+    };
   }
+  if (typeof encrypted !== 'string') throw new SendError(400, BAD_FIELD);
   const armored = encrypted.trim();
   if (armored.length > MAX_PGP_ARMORED_CHARS) throw new SendError(400, 'Total attachment size exceeds 25 MB');
-  if (!PGP_ARMOR_RE.test(armored) || !PRINTABLE_LINES_RE.test(armored)) {
-    throw new SendError(400, 'pgp.encrypted must be an armored OpenPGP message');
-  }
-  return `${armored.replace(/\r?\n/g, '\r\n')}\r\n`;
+  if (!PGP_ARMOR_RE.test(armored) || !PRINTABLE_LINES_RE.test(armored)) throw new SendError(400, BAD_FIELD);
+  return { kind: 'encrypted', armored: `${armored.replace(/\r?\n/g, '\r\n')}\r\n` };
 }
 
 /**
@@ -203,11 +225,11 @@ export function validateSendInput(raw: unknown, opts: { allowPgp?: boolean } = {
   const missing = missingSendFields(raw);
   if (missing) throw new SendError(400, missing);
   const b = raw as Record<string, unknown>;
-  let pgp: string | undefined;
+  let pgp: PgpPayload | undefined;
   if (b.pgp !== undefined && b.pgp !== null) {
     if (!opts.allowPgp) throw new SendError(400, PGP_REFUSED);
-    pgp = checkedPgpArmor(b.pgp);
-    // Everything goes inside the encryption. Anything the server would add in the clear next to it (files,
+    pgp = checkedPgp(b.pgp);
+    // Everything goes inside the encryption (or the signature). Anything the server would add in the clear next to it (files,
     // forwarded parts) is refused rather than sent unencrypted or dropped.
     for (const key of ['attachments', 'forwardedAttachments', 'forwardedMessages', 'uploadedAttachments']) {
       const v = b[key];

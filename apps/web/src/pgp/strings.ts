@@ -147,10 +147,12 @@ export const pgp = {
     attachments: 'Pièces jointes du message déchiffré',
   },
   compose: {
+    info: 'Signer prouve que le message vient de vous et n’a pas été modifié. Chiffrer le rend lisible par ses seuls destinataires : Plimail cherche la clé publique de chacun dans votre trousseau, puis sur son serveur (WKD). Un message chiffré n’est pas enregistré en brouillon et ne peut pas être planifié.',
     sign: 'Signer',
     encrypt: 'Chiffrer',
     signTitle: 'Signer le message avec votre clé PGP',
     encryptTitle: 'Chiffrer le message avec OpenPGP',
+    notScheduled: 'Un message signé ou chiffré ne peut pas être planifié : envoyez-le maintenant.',
     noOwnKey: 'Aucune clé PGP pour cette adresse. Ajoutez-en une dans Réglages, Sécurité.',
     needKeys: (emails: string[]) =>
       `Pas de clé publique pour ${emails.join(', ')}. Importez-les dans Réglages, Sécurité.`,

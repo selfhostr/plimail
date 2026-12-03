@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { accounts } from '../mocks/fixtures.ts';
 import { ANN_FINGERPRINT } from '../mocks/pgpKeys.ts';
 import { ENCRYPTED, SAFETY_FOLDER, SIGNED, TAMPERED, UNKNOWN_SIGNER } from '../mocks/safetyFixtures.ts';
-import { pgpHandlers, resetPgpMocks } from '../mocks/settings/pgp.ts';
 import { server } from '../mocks/server.ts';
+import { pgpHandlers, resetPgpMocks } from '../mocks/settings/pgp.ts';
 import { renderApp } from '../test/renderApp.tsx';
 import { forgetUnlockedKeys } from './session.ts';
 
@@ -67,7 +67,9 @@ describe('an encrypted message', () => {
     expect(card).toBeTruthy();
     // the ciphertext is never shown as the message
     expect((await readingAfter()).textContent).not.toContain('BEGIN PGP MESSAGE');
-    await user.click(await within(await readingAfter()).findByRole('button', { name: 'Déverrouiller et lire' }));
+    await user.click(
+      await within(await readingAfter()).findByRole('button', { name: 'Déverrouiller et lire' }),
+    );
     const dialog = await screen.findByRole('dialog', { name: 'Déverrouiller la clé' });
     await user.type(within(dialog).getByLabelText('Phrase de passe de la clé'), 'pas la bonne');
     await user.click(within(dialog).getByRole('button', { name: 'Déverrouiller' }));
@@ -75,7 +77,9 @@ describe('an encrypted message', () => {
     await user.clear(within(dialog).getByLabelText('Phrase de passe de la clé'));
     await user.type(within(dialog).getByLabelText('Phrase de passe de la clé'), 'plimail-demo');
     await user.click(within(dialog).getByRole('button', { name: 'Déverrouiller' }));
-    expect(await within(await readingAfter()).findByText(/Le rapport de sécurité est en pièce jointe/)).toBeTruthy();
+    expect(
+      await within(await readingAfter()).findByText(/Le rapport de sécurité est en pièce jointe/),
+    ).toBeTruthy();
     expect(await signs(/Chiffré et signé/)).toBeTruthy();
     expect(within(await readingAfter()).getByRole('link', { name: /empreintes\.txt/ })).toBeTruthy();
     // only text reaches the page
@@ -85,7 +89,9 @@ describe('an encrypted message', () => {
   it('reads at once with a key this tab already unlocked', async () => {
     const user = userEvent.setup();
     await open(ENCRYPTED);
-    await user.click(await within(await readingAfter()).findByRole('button', { name: 'Déverrouiller et lire' }));
+    await user.click(
+      await within(await readingAfter()).findByRole('button', { name: 'Déverrouiller et lire' }),
+    );
     const dialog = await screen.findByRole('dialog', { name: 'Déverrouiller la clé' });
     await user.type(within(dialog).getByLabelText('Phrase de passe de la clé'), 'plimail-demo');
     await user.click(within(dialog).getByRole('button', { name: 'Déverrouiller' }));
@@ -100,19 +106,32 @@ describe('an encrypted message', () => {
     const { keys } = (await (await fetch('/api/pgp/keys')).json()) as { keys: { id: string }[] };
     await fetch(`/api/pgp/keys/${keys[0]?.id}`, { method: 'DELETE' });
     await open(ENCRYPTED);
-    expect(await within(await readingAfter()).findByText('Aucune de vos clés ne correspond à ce message.')).toBeTruthy();
+    expect(
+      await within(await readingAfter()).findByText('Aucune de vos clés ne correspond à ce message.'),
+    ).toBeTruthy();
     expect(within(await readingAfter()).queryByRole('button', { name: 'Déverrouiller et lire' })).toBeNull();
   });
 
   it('keeps the plaintext out of the query cache', async () => {
     const user = userEvent.setup();
     const { queryClient } = await open(ENCRYPTED);
-    await user.click(await within(await readingAfter()).findByRole('button', { name: 'Déverrouiller et lire' }));
+    await user.click(
+      await within(await readingAfter()).findByRole('button', { name: 'Déverrouiller et lire' }),
+    );
     const dialog = await screen.findByRole('dialog', { name: 'Déverrouiller la clé' });
     await user.type(within(dialog).getByLabelText('Phrase de passe de la clé'), 'plimail-demo');
     await user.click(within(dialog).getByRole('button', { name: 'Déverrouiller' }));
     await within(await readingAfter()).findByText(/Le rapport de sécurité/);
-    await waitFor(() => expect(JSON.stringify(queryClient.getQueryCache().getAll().map((q) => q.state.data))).toBeTruthy());
+    await waitFor(() =>
+      expect(
+        JSON.stringify(
+          queryClient
+            .getQueryCache()
+            .getAll()
+            .map((q) => q.state.data),
+        ),
+      ).toBeTruthy(),
+    );
     const cached = JSON.stringify(
       queryClient
         .getQueryCache()

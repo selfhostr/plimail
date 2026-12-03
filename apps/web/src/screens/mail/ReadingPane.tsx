@@ -17,14 +17,14 @@ import { Menu, MenuItem, MenuTrigger, Popover, Separator } from 'react-aria-comp
 import { AccountTag, accountMarks } from '../../accounts/AccountDot.tsx';
 import { api, useAccounts } from '../../app/api.ts';
 import { InvitationCard } from '../../app/lazy.ts';
+import { PgpBody, pgpSigns } from '../../pgp/PgpReader.tsx';
+import { usePgpReading } from '../../pgp/reader.ts';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { Marked } from '../../search/Highlight.tsx';
 import { type NotifyMenuKey, useNotifyMenu } from '../../settings/notifications/useNotifyMenu.ts';
 import { t } from '../../strings.ts';
 import { useReadAssistant } from '../ai/ReadAssistant.tsx';
-import { PgpBody, pgpSigns } from '../../pgp/PgpReader.tsx';
-import { usePgpReading } from '../../pgp/reader.ts';
 import { IcsAttachmentButton, isIcsAttachment } from '../calendar/IcsAttachment.tsx';
 import { textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
@@ -472,7 +472,8 @@ function MessageView({
   // An encrypted message lists its ciphertext as an attachment, a signed one its signature file: neither is a file.
   const attachments = (loaded?.attachments ?? []).filter(
     (a) =>
-      !(loaded?.pgp === 'encrypted') && !(loaded?.pgp === 'signed' && a.type.toLowerCase() === 'application/pgp-signature'),
+      !(loaded?.pgp === 'encrypted') &&
+      !(loaded?.pgp === 'signed' && a.type.toLowerCase() === 'application/pgp-signature'),
   );
   const mode = remoteImagesMode(prefs.data as Record<string, unknown> | undefined);
   // Only `ask` offers to show them: with `never` the bar would offer what the setting refuses.

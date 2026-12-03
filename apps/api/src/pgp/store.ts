@@ -488,7 +488,7 @@ export class PgpKeyStore {
           results[email] = { source: null, keys: [], error: true };
           return;
         }
-        if (!found || !found.keys.length) {
+        if (!found?.keys.length) {
           results[email] = { source: null, keys: [], ...(found?.error ? { error: true } : {}) };
           return;
         }

@@ -8,14 +8,15 @@ import { pgp } from './strings.ts';
 
 const r = pgp.reader;
 
-const VERDICT: Record<Verdict, { label: string; text: (who: string) => string; tone: Sign['tone'] } | null> = {
-  verified: { label: r.signedVerified, text: r.verifiedText, tone: 'signal' },
-  good: { label: r.signedGood, text: r.goodText, tone: 'signal' },
-  bad: { label: r.signedBad, text: () => r.badText, tone: 'warning' },
-  unknown: { label: r.signedUnknown, text: () => r.unknownText, tone: 'advisory' },
-  partial: { label: r.signedPartial, text: () => r.partialText, tone: 'advisory' },
-  none: null,
-};
+const VERDICT: Record<Verdict, { label: string; text: (who: string) => string; tone: Sign['tone'] } | null> =
+  {
+    verified: { label: r.signedVerified, text: r.verifiedText, tone: 'signal' },
+    good: { label: r.signedGood, text: r.goodText, tone: 'signal' },
+    bad: { label: r.signedBad, text: () => r.badText, tone: 'warning' },
+    unknown: { label: r.signedUnknown, text: () => r.unknownText, tone: 'advisory' },
+    partial: { label: r.signedPartial, text: () => r.partialText, tone: 'advisory' },
+    none: null,
+  };
 
 /** The plates beside the sender's name for an OpenPGP message: encrypted, and what its signature says. */
 export function pgpSigns(reading: PgpReading): Sign[] {
@@ -48,28 +49,34 @@ export function pgpSigns(reading: PgpReading): Sign[] {
   return out;
 }
 
-const fileSize = (n: number) => (n < 1024 ? `${n} o` : n < 1024 * 1024 ? `${Math.round(n / 1024)} Ko` : `${(n / 1024 / 1024).toFixed(1)} Mo`);
+const fileSize = (n: number) =>
+  n < 1024 ? `${n} o` : n < 1024 * 1024 ? `${Math.round(n / 1024)} Ko` : `${(n / 1024 / 1024).toFixed(1)} Mo`;
+
+type FileLink = { key: string; filename: string; size: number; url: string };
 
 function Files({ plain }: { plain: Plain }) {
-  const [urls, setUrls] = useState<string[]>([]);
+  const [files, setFiles] = useState<FileLink[]>([]);
   useEffect(() => {
-    const made = plain.opened.attachments.map((a) =>
+    const made = plain.opened.attachments.map((a) => ({
+      key: crypto.randomUUID(),
+      filename: a.filename,
+      size: a.bytes.length,
       // Never typed by the sender: a decrypted HTML file opened inline would run in this origin.
-      URL.createObjectURL(new Blob([a.bytes as BlobPart], { type: 'application/octet-stream' })),
-    );
-    setUrls(made);
+      url: URL.createObjectURL(new Blob([a.bytes as BlobPart], { type: 'application/octet-stream' })),
+    }));
+    setFiles(made);
     return () => {
-      for (const u of made) URL.revokeObjectURL(u);
+      for (const f of made) URL.revokeObjectURL(f.url);
     };
   }, [plain]);
-  if (plain.opened.attachments.length === 0) return null;
+  if (files.length === 0) return null;
   return (
     <ul className={s.files} aria-label={r.attachments}>
-      {plain.opened.attachments.map((a, i) => (
-        <li key={`${a.filename}-${i}`}>
-          <a className={s.file} href={urls[i]} download={a.filename}>
-            {a.filename}
-            <span className={s.fileSize}>{fileSize(a.bytes.length)}</span>
+      {files.map((f) => (
+        <li key={f.key}>
+          <a className={s.file} href={f.url} download={f.filename}>
+            {f.filename}
+            <span className={s.fileSize}>{fileSize(f.size)}</span>
           </a>
         </li>
       ))}

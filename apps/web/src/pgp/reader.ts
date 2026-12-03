@@ -5,7 +5,6 @@ import { buildPath, route } from '@plimail/client';
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '../app/api.ts';
 import { type Analyzed, analyzeRaw, deliveryAddresses, type Opened, openPlaintext } from './mime.ts';
 import {
   decryptArmored,
@@ -99,7 +98,11 @@ async function fetchRaw(id: string, signal: AbortSignal): Promise<Uint8Array> {
  * address: its key is looked up in the user's own keys and keyring only, never in a directory, since asking the
  * sender's domain for their key when a message is opened would tell them it was read.
  */
-export function usePgpReading(id: string, kind: 'encrypted' | 'signed' | null, from: string | null): PgpReading {
+export function usePgpReading(
+  id: string,
+  kind: 'encrypted' | 'signed' | null,
+  from: string | null,
+): PgpReading {
   const enabled = kind !== null;
   const own = useOwnKeys();
   const { unlock, dialog } = useUnlock();
@@ -147,7 +150,11 @@ export function usePgpReading(id: string, kind: 'encrypted' | 'signed' | null, f
   const candidates = useQuery({
     queryKey: ['pgp.candidates', id, (own.data ?? []).map((k) => k.fingerprint)],
     queryFn: () =>
-      findDecryptionKeys(encrypted?.armored ?? '', own.data ?? [], raw.data ? deliveryAddresses(raw.data) : []),
+      findDecryptionKeys(
+        encrypted?.armored ?? '',
+        own.data ?? [],
+        raw.data ? deliveryAddresses(raw.data) : [],
+      ),
     enabled: !!encrypted && own.isSuccess && !!raw.data,
     gcTime: 0,
   });
@@ -189,7 +196,11 @@ export function usePgpReading(id: string, kind: 'encrypted' | 'signed' | null, f
             // Signed, then encrypted: the signature is inside, over the entity.
             if (sig === 'none' && opened.signed) {
               sig = verdictOf(
-                await verifyDetached(opened.signed.signedBytes, opened.signed.signature, senderKeys.map((k) => k.armored)),
+                await verifyDetached(
+                  opened.signed.signedBytes,
+                  opened.signed.signature,
+                  senderKeys.map((k) => k.armored),
+                ),
                 senderKeys,
               );
             }

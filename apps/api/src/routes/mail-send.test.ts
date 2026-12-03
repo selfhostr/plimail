@@ -171,6 +171,35 @@ describe('mailSend.send', () => {
       expect(mail.envelope.to).toEqual(['a@b.c', 'hidden@b.c']);
     });
 
+    it('goes out as multipart/signed with the signed entity byte for byte, and no Bcc header', async () => {
+      const entity =
+        'Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\nSigned text\r\n';
+      const signature =
+        '-----BEGIN PGP SIGNATURE-----\n\niQEzBAABCAAdFiEE\n=abcd\n-----END PGP SIGNATURE-----';
+      const res = await call('POST', '/api/mail/send', {
+        accountId,
+        to: ['a@b.c'],
+        bcc: ['hidden@b.c'],
+        subject: 'Signed',
+        pgp: { signed: { content: Buffer.from(entity).toString('base64'), signature } },
+      });
+      expect(res.status).toBe(200);
+      const mail = deps.smtp.sent[0]?.mail as { raw: Buffer; envelope: { to: string[] } };
+      const raw = mail.raw.toString('latin1');
+      expect(raw).toMatch(
+        /^Content-Type: multipart\/signed; protocol="application\/pgp-signature";\s+micalg=pgp-sha256/im,
+      );
+      const boundary = /boundary="([^"]+)"/.exec(raw)?.[1] as string;
+      const first = raw.indexOf(`--${boundary}\r\n`) + boundary.length + 4;
+      const second = raw.indexOf(`\r\n--${boundary}\r\n`, first);
+      // what the browser signed, with nothing added or re-encoded on the way
+      expect(raw.slice(first, second)).toBe(entity);
+      expect(raw).toContain('Content-Type: application/pgp-signature');
+      expect(raw).toContain(signature.replace(/\n/g, '\r\n'));
+      expect(raw).not.toMatch(/^bcc:/im);
+      expect(mail.envelope.to).toEqual(['a@b.c', 'hidden@b.c']);
+    });
+
     it('refuses files, forwarded parts and a malformed message, and never sends them in the clear', async () => {
       const base = { accountId, to: ['a@b.c'], pgp: { encrypted: ARMOR } };
       for (const extra of [

@@ -2,7 +2,8 @@
 // where the ciphertext or the signature is in the raw source (RFC 3156), and the content of what was decrypted.
 // Bytes are handled as a "binary string" (one char per byte) so that offsets survive: a multipart/signed signature
 // covers the exact bytes of its first part.
-import PostalMime from 'postal-mime';
+/** Loaded when a message is first read: it is a parser the mail screen does not need until then. */
+const postalMime = async () => (await import('postal-mime')).default;
 
 export function bytesToBinary(bytes: Uint8Array): string {
   let out = '';
@@ -81,7 +82,8 @@ function splitMultipart(str: string, start: number, end: number, boundary: strin
   let partStart = -1;
   for (;;) {
     let idx = str.indexOf(delim, pos);
-    while (idx >= 0 && idx < end && !(idx === start || str[idx - 1] === '\n')) idx = str.indexOf(delim, idx + 1);
+    while (idx >= 0 && idx < end && !(idx === start || str[idx - 1] === '\n'))
+      idx = str.indexOf(delim, idx + 1);
     if (idx < 0 || idx >= end) {
       if (partStart >= 0) ranges.push([partStart, end]);
       break;
@@ -165,14 +167,15 @@ export async function analyzeRaw(raw: Uint8Array): Promise<Analyzed | null> {
       return { kind: 'partlySigned' };
     }
   }
-  const parsed = await PostalMime.parse(raw);
+  const parsed = await (await postalMime()).parse(raw);
   const text = (parsed.text ?? '').trim();
   const enc = WHOLE_ENCRYPTED.exec(text);
   if (enc) return { kind: 'inlineEncrypted', armored: enc[0] };
   const sig = CLEARTEXT_SIGNED.exec(text);
   if (sig) {
     // Signed only when the signed text is all the reader shows: no HTML alternative, no other part.
-    const whole = sig.index === 0 && sig[0].length === text.length && !parsed.html && parsed.attachments.length === 0;
+    const whole =
+      sig.index === 0 && sig[0].length === text.length && !parsed.html && parsed.attachments.length === 0;
     return whole ? { kind: 'inlineSigned', cleartext: sig[0] } : { kind: 'partlySigned' };
   }
   return null;
@@ -194,7 +197,9 @@ export function deliveryAddresses(raw: Uint8Array): string[] {
 
 const looksLikeMime = (bytes: Uint8Array): boolean => {
   const head = bytesToBinary(bytes.subarray(0, 4096));
-  return /^(?:[!-9;-~]+:[^\r\n]*\r?\n(?:[ \t][^\r\n]*\r?\n)*)+\r?\n/.test(head) && /^content-type:/im.test(head);
+  return (
+    /^(?:[!-9;-~]+:[^\r\n]*\r?\n(?:[ \t][^\r\n]*\r?\n)*)+\r?\n/.test(head) && /^content-type:/im.test(head)
+  );
 };
 
 export type Opened = {
@@ -235,7 +240,7 @@ export async function openPlaintext(data: Uint8Array): Promise<Opened> {
     };
   }
   const inner = await analyzeRaw(data);
-  const parsed = await PostalMime.parse(data);
+  const parsed = await (await postalMime()).parse(data);
   const text = parsed.text?.trim() ? parsed.text : parsed.html ? htmlToText(parsed.html) : '';
   return {
     text,

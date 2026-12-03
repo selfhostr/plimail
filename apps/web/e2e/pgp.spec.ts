@@ -3,12 +3,14 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
+import { accounts } from '../src/mocks/fixtures.ts';
 
 const shots = process.env.PGP_SHOTS
   ? join(process.env.PGP_SHOTS)
   : join(import.meta.dirname, '..', 'test-results', 'pgp');
 mkdirSync(shots, { recursive: true });
-const NOW = new Date('2026-12-03T12:00:00+01:00');
+// After the fixtures were made (3 December): OpenPGP.js refuses a signature or a key "from the future".
+const NOW = new Date('2026-12-05T12:00:00+01:00');
 
 /** Opens `path` in `theme`: light is picked in Réglages like a user does, then the router moves without a reload. */
 async function openIn(page: Page, path: string, theme: 'dark' | 'light') {
@@ -41,9 +43,14 @@ for (const theme of ['dark', 'light'] as const) {
         'ann@example.org',
       );
       await expect(page.locator('body')).not.toContainText('PRIVATE KEY BLOCK');
-      await page.getByRole('heading', { name: 'Mes clés' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      await page
+        .getByRole('heading', { name: 'Mes clés' })
+        .evaluate((el) => el.scrollIntoView({ block: 'start' }));
       await shot(page, 'settings-keys', theme);
-      await page.getByRole('region', { name: 'Mes clés' }).getByRole('button', { name: 'Plus d’informations' }).hover();
+      await page
+        .getByRole('region', { name: 'Mes clés' })
+        .getByRole('button', { name: 'Plus d’informations' })
+        .hover();
       await expect(page.getByRole('note')).toContainText('Plimail ne connaît jamais');
       await shot(page, 'settings-info', theme);
     });
@@ -59,6 +66,74 @@ for (const theme of ['dark', 'light'] as const) {
       await dialog.getByRole('button', { name: 'Générer' }).click();
       await expect(dialog).toHaveCount(0);
       await expect(page.getByRole('list', { name: 'Mes clés PGP' }).getByRole('listitem')).toHaveCount(2);
+    });
+  });
+}
+
+const SELFHOSTR = accounts[1]?.id as string;
+const readerPath = (message: number) =>
+  `/mail/${SELFHOSTR}/Exemples?m=00000000-0000-4000-8000-${String(message).padStart(12, '0')}`;
+
+for (const theme of ['dark', 'light'] as const) {
+  test.describe(`reader ${theme}`, () => {
+    test(`signed: valid, unknown and invalid ${theme}`, async ({ page }) => {
+      for (const [message, name, label] of [
+        [7903, 'valid', 'Signature valide'],
+        [7905, 'unknown', 'Signature inconnue'],
+        [7906, 'invalid', 'Signature invalide'],
+      ] as const) {
+        await openIn(page, readerPath(message), theme);
+        const reading = page.getByRole('region', { name: 'Lecture' });
+        const signs = reading.getByRole('button', { name: new RegExp(label) });
+        await expect(signs).toBeVisible({ timeout: 15_000 });
+        await signs.click();
+        await expect(page.getByRole('dialog')).toBeVisible();
+        await shot(page, `reader-signed-${name}`, theme);
+      }
+    });
+
+    test(`encrypted: locked, passphrase, then the text ${theme}`, async ({ page }) => {
+      await openIn(page, readerPath(7904), theme);
+      const reading = page.getByRole('region', { name: 'Lecture' });
+      await expect(reading.getByText('Ce message est chiffré avec OpenPGP.')).toBeVisible();
+      await expect(reading.getByRole('button', { name: 'Déverrouiller et lire' })).toBeVisible();
+      await shot(page, 'reader-encrypted-locked', theme);
+      await reading.getByRole('button', { name: 'Déverrouiller et lire' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Déverrouiller la clé' });
+      await dialog.getByLabel('Phrase de passe de la clé').fill('plimail-demo');
+      await shot(page, 'reader-encrypted-unlock', theme);
+      await dialog.getByRole('button', { name: 'Déverrouiller' }).click();
+      await expect(reading.getByText(/Le rapport de sécurité est en pièce jointe/)).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(reading.getByRole('button', { name: /Chiffré et signé/ })).toBeVisible();
+      await expect(reading.getByRole('link', { name: /empreintes\.txt/ })).toBeVisible();
+      await shot(page, 'reader-encrypted-open', theme);
+    });
+  });
+
+  test.describe(`compose ${theme}`, () => {
+    test(`Signer and Chiffrer in the bottom bar ${theme}`, async ({ page }) => {
+      await openIn(page, '/mail', theme);
+      await page.getByRole('button', { name: 'Écrire' }).click();
+      const pane = page.getByRole('region', { name: 'Nouveau message' });
+      await expect(pane.getByRole('combobox', { name: 'De' })).toBeVisible();
+      await shot(page, 'compose-no-key', theme);
+      await pane.getByRole('combobox', { name: 'De' }).selectOption({ label: 'Gmail · noe@gmail.test' });
+      await pane.getByRole('combobox', { name: 'À' }).fill('ann@example.org');
+      await page.keyboard.press('Enter');
+      await pane.getByRole('textbox', { name: 'Objet' }).fill('Rendez-vous secret');
+      const encrypt = pane.getByRole('button', { name: 'Chiffrer le message avec OpenPGP' });
+      await expect(encrypt).toBeEnabled({ timeout: 15_000 });
+      await encrypt.click();
+      await pane.getByRole('button', { name: 'Signer le message avec votre clé PGP' }).click();
+      await shot(page, 'compose-encrypted-signed', theme);
+      await pane.getByRole('combobox', { name: 'À' }).fill('sans.cle@example.net');
+      await page.keyboard.press('Enter');
+      await expect(pane.getByRole('button', { name: 'Plus d’informations' })).toBeVisible();
+      await pane.getByRole('button', { name: 'Plus d’informations' }).hover();
+      await expect(page.getByRole('note')).toContainText('Pas de clé publique pour sans.cle@example.net');
+      await shot(page, 'compose-missing-key', theme);
     });
   });
 }

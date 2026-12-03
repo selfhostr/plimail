@@ -12,7 +12,7 @@ import { pruneAuthEvents } from './auth/events.ts';
 import { SettingsMailer } from './auth/mailer.ts';
 import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
 import { createAuthServices, EngineMailConnections } from './auth/services.ts';
-import { ensureBaseSchema } from './baseline.ts';
+import { ensureBaseSchema, runSchemaCheck } from './baseline.ts';
 import {
   type BootConfig,
   BootConfigError,
@@ -23,6 +23,7 @@ import {
 import { calendarRuntime } from './calendar/runtime.ts';
 import { createCalendarServices } from './calendar/wire.ts';
 import { envFlag } from './config.ts';
+import { installCrashHandlers } from './crash.ts';
 import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
 import { createEngineWithHooks, createWsHub, engineHostPolicy } from './engineWiring.ts';
 import type { AppDeps } from './env.ts';
@@ -48,19 +49,25 @@ import { PgUserDirectory } from './users.ts';
 import { muteAwareMapper } from './ws/mapEvent.ts';
 
 // `--check-config[=cutover|shadow]` (or PLIMAIL_CHECK_CONFIG=1/cutover/shadow): the same checks as a boot, then exit before
-// the database.
+// the database. `--check-config=schema` then reads the database (nothing written) and checks its schema level.
 const checkMode = configCheckRequested(process.argv, process.env);
 if (checkMode) {
-  process.exit(
-    runConfigCheck(
-      process.env,
-      {
-        stdout: (line) => process.stdout.write(`${line}\n`),
-        stderr: (line) => process.stderr.write(`${line}\n`),
-      },
-      checkMode,
-    ),
-  );
+  const out = {
+    stdout: (line: string) => process.stdout.write(`${line}\n`),
+    stderr: (line: string) => process.stderr.write(`${line}\n`),
+  };
+  const code = runConfigCheck(process.env, out, checkMode);
+  if (checkMode !== 'schema' || code !== 0) process.exit(code);
+  const checked = readBootConfig(process.env).config;
+  const { db: checkDb, pool: checkPool } = createDb(checked, createApiLogger(checked));
+  let schemaCode: 0 | 1 = 1;
+  try {
+    schemaCode = await runSchemaCheck(checkDb, out);
+  } catch (err) {
+    out.stderr(`the database could not be read: ${(err as Error).message}`);
+  }
+  await checkPool.end().catch(() => {});
+  process.exit(schemaCode);
 }
 let boot: BootConfig;
 try {
@@ -72,6 +79,10 @@ try {
 }
 const { config, api, system } = boot;
 const log = createApiLogger(config);
+// Before any await: a crash logs, then runs the graceful stop (held and scheduled sends go out) once it
+// is installed below, and exits 1. Earlier, nothing is held yet: exit 1 at once.
+let shutdown: ((code?: number) => void) | undefined;
+installCrashHandlers(process, log, (code) => (shutdown ? shutdown(code) : process.exit(code)));
 const { db, pool } = createDb(config, log);
 try {
   await ensureBaseSchema(db, log);
@@ -245,7 +256,7 @@ hub.attach(server as Server);
 // first top-level await below: a signal during the boot start must still flush the held sends.
 let accountsBoot: BootRun | undefined;
 let cancelInviteCatchUp: (() => void) | undefined;
-const shutdown = createShutdown({
+shutdown = createShutdown({
   forceExitMs: FORCE_EXIT_MS,
   stopTimers: () => {
     for (const t of housekeeping) clearInterval(t);
@@ -267,8 +278,10 @@ const shutdown = createShutdown({
   closePool: () => pool.end().catch(() => {}),
   exit: (code) => process.exit(code),
 });
-process.once('SIGTERM', shutdown);
-process.once('SIGINT', shutdown);
+// Wrapped: Node passes the signal name, which is not an exit code.
+const stopOnSignal = () => shutdown?.();
+process.once('SIGTERM', stopOnSignal);
+process.once('SIGINT', stopOnSignal);
 
 try {
   accountsBoot = startAccounts(engine, await enabledAccounts(db), log);

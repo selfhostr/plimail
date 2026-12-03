@@ -51,6 +51,8 @@ node dist/server.mjs --check-config=cutover       # stricter, before the switch 
 PLIMAIL_CHECK_CONFIG=cutover node dist/server.mjs # same
 node dist/server.mjs --check-config=shadow        # before a shadow run: every guard must be on
 PLIMAIL_CHECK_CONFIG=shadow node dist/server.mjs  # same
+node dist/server.mjs --check-config=schema        # the start checks, then the database schema level (opens the database)
+PLIMAIL_CHECK_CONFIG=schema node dist/server.mjs  # same
 ```
 
 It runs every configuration check of a normal start and stops before the database: it opens no database
@@ -75,6 +77,12 @@ on stderr, exit 1, after the `Invalid configuration:` block when there is one (o
 `--check-config=shadow` is the reverse, for a shadow run (G3, `deploy/shadow`): it fails unless all seven guards
 are on (`Not ready for a shadow run:` followed by one `  - <GUARD> is off` line each, exit 1), and does not
 warn about them. `apps/api/src/shadowCompose.test.ts` checks that `deploy/shadow/compose.yml` sets all seven.
+
+`--check-config=schema` is the only mode that opens the database (read only, it applies nothing). After the
+checks of plain `--check-config`, it checks what a start would refuse: tables without `users`, or a database of
+the old backend whose `schema_migrations` lacks one of `apps/api/src/oldMigrations.ts` (named on stderr, exit 1:
+upgrade the old backend and start it once first). Migrations it does not know are `warning:` lines. It prints
+`schema ok` as the last line on stdout and exits 0.
 
 It also prints `warning: <NAME> is not read by plimail` on stderr for an unknown `PLIMAIL_*` variable, and adds
 `, did you mean <KNOWN>?` for a name within two edits of a known variable (`SMTP_DISABELD`). Warnings never

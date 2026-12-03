@@ -829,7 +829,10 @@ Stored as given (strings): `font`, `layout`, `notificationSound`, `pageSize`, `s
 `folderOrder`.
 
 Side effects: `syncInterval` of 15-120 s changes the user's IMAP poll interval;
-`folderSyncInterval` changes the folder list sync interval (engine calls).
+`folderSyncInterval` changes the folder list sync interval (engine calls). A change of the effective
+`syncInterval` reconnects the user's enabled accounts 30 s later, and at most once a minute per user: a burst
+of changes shares one reconnect that reads the value stored by then (a loop of writes would otherwise reconnect
+to the user's IMAP servers nonstop, and a provider may ban the instance's address).
 **V1 difference (decision):** `MailEngine` has no per-user interval yet, so the new backend only
 stores both values; the engine keeps its own intervals until the contract gains a per-user setting.
 

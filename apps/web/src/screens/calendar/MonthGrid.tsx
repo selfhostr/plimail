@@ -3,6 +3,7 @@ import { Button as AriaButton } from 'react-aria-components';
 import type { Calendar, Occurrence } from '../../app/api.ts';
 import { t } from '../../strings.ts';
 import { useActions } from './actions.ts';
+import { calendarColor } from './color.ts';
 import { EventPopover } from './EventPopover.tsx';
 import { allDaySpan } from './layout.ts';
 import s from './MonthGrid.module.css';
@@ -21,8 +22,16 @@ type Props = {
   onOpenDay: (day: Date) => void;
 };
 
+/** The last day an occurrence covers (an end at midnight sharp belongs to the day before). */
+function lastDayOf(e: Occurrence, zone: string): Date {
+  if (e.allDay) return allDaySpan(e).last;
+  const start = wall(new Date(e.start), zone).day;
+  const end = wall(new Date(e.end), zone);
+  return end.minutes === 0 && end.day.getTime() > start.getTime() ? addDays(end.day, -1) : end.day;
+}
+
 /** The events of a day: the all-day ones first, then the timed ones by start. */
-function eventsOn(events: Occurrence[], day: Date, zone: string): Occurrence[] {
+export function eventsOn(events: Occurrence[], day: Date, zone: string): Occurrence[] {
   const on = events.filter((e) => {
     if (e.allDay) {
       const { first, last } = allDaySpan(e);
@@ -88,7 +97,8 @@ export function MonthGrid({ days, month, now, events, calendars, onOpenDay }: Pr
                   segment={{ occurrence: e }}
                   calendar={byCalendar.get(e.calendarId)}
                   className={s.event}
-                  style={{ '--dot': byCalendar.get(e.calendarId)?.color } as CSSProperties}
+                  style={{ '--dot': calendarColor(byCalendar.get(e.calendarId)) } as CSSProperties}
+                  dayDrag={{ weekRows: true, isLast: sameDay(lastDayOf(e, zone), d) }}
                 >
                   <span aria-hidden="true" className={s.dot} />
                   {!e.allDay && <span className={s.time}>{timeLabel(new Date(e.start), zone)}</span>}

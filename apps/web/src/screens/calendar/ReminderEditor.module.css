@@ -1,0 +1,87 @@
+.list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.line,
+.extra {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.extra:empty {
+  display: none;
+}
+
+.select,
+.number,
+.date,
+.time {
+  height: 32px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fs-base) var(--font-ui);
+  color-scheme: inherit;
+  outline: none;
+}
+
+.number {
+  width: 72px;
+}
+
+.select:focus-visible,
+.number:focus-visible,
+.date:focus-visible,
+.time:focus-visible {
+  border-color: var(--c-ink-2);
+}
+
+.remove,
+.add {
+  border: 0;
+  background: transparent;
+  color: var(--c-ink-2);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  cursor: pointer;
+  outline: none;
+}
+
+.remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: var(--radius-item);
+}
+
+.add {
+  padding: var(--space-2) 0;
+  text-decoration: underline;
+}
+
+.remove[data-hovered],
+.add[data-hovered] {
+  color: var(--c-ink);
+}
+
+.remove[data-focus-visible],
+.add[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}

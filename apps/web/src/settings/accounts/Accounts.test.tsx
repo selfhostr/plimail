@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { preferencePatches } from '../../mocks/handlers.ts';
 import { server } from '../../mocks/server.ts';
 import { accountCalls, accountsHandlers, resetAccountsMocks } from '../../mocks/settings/accounts.ts';
 import { renderApp } from '../../test/renderApp.tsx';
@@ -89,7 +90,7 @@ describe('add an account', () => {
     return dialog;
   }
 
-  it('detects the servers, creates the account and tests the connection', async () => {
+  it('detects the servers, tests them without saving, then creates the account', async () => {
     const { user, list } = await open();
     const dialog = await fillAndDetect(user, 'marie@exemple.ch');
     expect(await within(dialog).findByText(/Réglages de exemple\.ch trouvés/)).toBeTruthy();
@@ -107,12 +108,16 @@ describe('add an account', () => {
       'STARTTLS',
     );
     await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret');
-    await user.click(within(dialog).getByRole('button', { name: 'Ajouter et tester' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Tester la connexion' }));
 
-    expect(await within(dialog).findByText(/Connecté : le serveur a accepté/)).toBeTruthy();
-    expect(calls('accounts.create')[0]?.body).toMatchObject({
+    const result = await within(dialog).findByRole('list', { name: 'Test de connexion' });
+    expect(within(result).getByText(/Réception \(IMAP\) : connecté/)).toBeTruthy();
+    expect(within(result).getByText(/Envoi \(SMTP\) : connecté/)).toBeTruthy();
+    // Nothing is saved by a test, and it carries the form's values and no account id.
+    expect(calls('accounts.create')).toHaveLength(0);
+    expect(within(list).queryByText('exemple.ch')).toBeNull();
+    expect(calls('accounts.test')[0]?.body).toMatchObject({
       email_address: 'marie@exemple.ch',
-      name: 'exemple.ch',
       imap_host: 'imap.exemple.ch',
       imap_port: 993,
       smtp_host: 'smtp.exemple.ch',
@@ -121,43 +126,65 @@ describe('add an account', () => {
       auth_user: 'marie@exemple.ch',
       auth_pass: 'secret',
     });
-    expect(calls('accounts.reconnect')[0]?.body).toBe('?wait=1');
-    await user.click(within(dialog).getByRole('button', { name: 'Terminer' }));
+    expect(calls('accounts.test')[0]?.body).not.toHaveProperty('accountId');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls('accounts.test')).toHaveLength(1);
+    expect(calls('accounts.create')[0]?.body).toMatchObject({
+      email_address: 'marie@exemple.ch',
+      name: 'exemple.ch',
+      imap_host: 'imap.exemple.ch',
+      auth_pass: 'secret',
+    });
     expect(await within(list).findByText('exemple.ch')).toBeTruthy();
   });
 
-  it('shows the failure, lets the password be fixed and retested', async () => {
-    const { user } = await open();
-    const dialog = await fillAndDetect(user, 'luc@exemple.ch');
+  it('tests first when Ajouter is pressed, and creates only when the servers accept', async () => {
+    const { user, list } = await open();
+    const dialog = await fillAndDetect(user, 'zoe@exemple.ch');
     await within(dialog).findByText(/Réglages de exemple\.ch trouvés/);
-    await user.type(within(dialog).getByLabelText('Mot de passe'), 'wrong');
-    await user.click(within(dialog).getByRole('button', { name: 'Ajouter et tester' }));
-    expect(await within(dialog).findByText(/Échec de la connexion \(auth_failed\)/)).toBeTruthy();
-    expect(within(dialog).getByText(/Identifiants refusés/)).toBeTruthy();
-    expect(within(dialog).getByText(/Le compte est créé mais ne se connecte pas/)).toBeTruthy();
-
-    await user.clear(within(dialog).getByLabelText('Mot de passe'));
-    await user.type(within(dialog).getByLabelText('Mot de passe'), 'bon');
-    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer et retester' }));
-    expect(await within(dialog).findByText(/Connecté : le serveur a accepté/)).toBeTruthy();
+    await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls('accounts.test')).toHaveLength(1);
     expect(calls('accounts.create')).toHaveLength(1);
-    expect(calls('accounts.update')[0]?.body).toMatchObject({ auth_pass: 'bon' });
+    expect(await within(list).findByText('exemple.ch')).toBeTruthy();
   });
 
-  it('deletes the account it created when the test fails', async () => {
+  it('shows the failure and creates nothing, until the person adds anyway', async () => {
     const { user, list } = await open();
     const dialog = await fillAndDetect(user, 'luc@exemple.ch');
     await within(dialog).findByText(/Réglages de exemple\.ch trouvés/);
     await user.type(within(dialog).getByLabelText('Mot de passe'), 'wrong');
-    await user.click(within(dialog).getByRole('button', { name: 'Ajouter et tester' }));
-    await within(dialog).findByText(/Échec de la connexion/);
-    await user.click(within(dialog).getByRole('button', { name: 'Supprimer ce compte' }));
-    const confirm = await screen.findByRole('alertdialog');
-    await user.click(within(confirm).getByRole('button', { name: 'Supprimer le compte' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    expect(await within(dialog).findByText(/Réception \(IMAP\) : échec \(auth_failed\)/)).toBeTruthy();
+    expect(within(dialog).getByText(/Identifiants refusés/)).toBeTruthy();
+    expect(within(dialog).getByText(/Invalid credentials/)).toBeTruthy();
+    expect(within(dialog).getByText(/Envoi \(SMTP\) : connecté/)).toBeTruthy();
+    expect(calls('accounts.create')).toHaveLength(0);
+
+    // Editing the form drops the stale result; fixing the password then passes.
+    await user.clear(within(dialog).getByLabelText('Mot de passe'));
+    expect(within(dialog).queryByRole('list', { name: 'Test de connexion' })).toBeNull();
+    await user.type(within(dialog).getByLabelText('Mot de passe'), 'bon');
+    await user.click(within(dialog).getByRole('button', { name: 'Tester la connexion' }));
+    expect(await within(dialog).findByText(/Réception \(IMAP\) : connecté/)).toBeTruthy();
+    expect(calls('accounts.create')).toHaveLength(0);
+
+    // A server that stays down: the second press adds the account anyway.
+    await user.click(within(dialog).getByRole('button', { name: 'Afficher les réglages du serveur' }));
+    const host = within(dialog).getByRole('textbox', { name: 'Serveur IMAP' });
+    await user.clear(host);
+    await user.type(host, 'slow.exemple.ch');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    expect(await within(dialog).findByText(/Réception \(IMAP\) : échec \(connection\)/)).toBeTruthy();
+    expect(calls('accounts.create')).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter quand même' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(calls('accounts.delete')).toHaveLength(1);
-    expect(within(list).queryByText('exemple.ch')).toBeNull();
+    expect(calls('accounts.test')).toHaveLength(3);
+    expect(calls('accounts.create')).toHaveLength(1);
+    expect(await within(list).findByText('exemple.ch')).toBeTruthy();
   });
 
   it('says so when the lookup is rate limited and keeps the form usable', async () => {
@@ -225,6 +252,19 @@ describe('edit an account', () => {
     });
   });
 
+  it('tests the edited settings without saving them, with the saved password for the account', async () => {
+    const { user, dialog } = await edit('Perso');
+    const host = within(dialog).getByRole('textbox', { name: 'Serveur IMAP' });
+    await user.clear(host);
+    await user.type(host, 'slow.perso.test');
+    await user.click(within(dialog).getByRole('button', { name: 'Tester la connexion' }));
+    expect(await within(dialog).findByText(/Réception \(IMAP\) : échec \(connection\)/)).toBeTruthy();
+    const sent = calls('accounts.test')[0]?.body as Record<string, unknown>;
+    expect(sent).toMatchObject({ accountId: expect.any(String), imap_host: 'slow.perso.test' });
+    expect(sent).not.toHaveProperty('auth_pass');
+    expect(calls('accounts.update')).toHaveLength(0);
+  });
+
   it('shows the server answer when it still refuses a host change', async () => {
     const { user, dialog } = await edit('Perso');
     server.use(
@@ -253,6 +293,20 @@ describe('edit an account', () => {
       name: 'Maison',
       include_in_unified_inbox: false,
     });
+  });
+
+  it('marks the default identity and changes it', async () => {
+    const { user, dialog } = await edit('Perso');
+    const aliases = await within(dialog).findByRole('list', { name: 'Identités du compte' });
+    // Nothing chosen yet: the first account's own address is the default.
+    expect(await within(aliases).findByText('Par défaut')).toBeTruthy();
+    await user.click(within(aliases).getByRole('button', { name: /noe\+pro@perso.test par défaut/ }));
+    await waitFor(() =>
+      expect(preferencePatches.at(-1)?.defaultSender).toMatch(/^alias:[0-9a-f-]+:[0-9a-f-]+$/),
+    );
+    const row = (await within(aliases).findByText('noe+pro@perso.test')).closest('li') as HTMLElement;
+    expect(within(row).getByText('Par défaut')).toBeTruthy();
+    expect(within(aliases).getAllByText('Par défaut')).toHaveLength(1);
   });
 
   it('lists identities and adds one', async () => {

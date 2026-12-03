@@ -1,9 +1,19 @@
 // The list's single-key shortcuts, with the old app's defaults (docs/FRONTEND-PLAN.md §1): j and k move,
-// Enter and o open, e archives, # deletes, s stars.
+// Enter and o open, x selects, Escape clears the selection, e archives, # deletes, s stars, i shows the
+// open message's remote images.
 import { useEffect, useEffectEvent } from 'react';
 import { shortcutsEnabled } from '../../shortcuts/enabled.ts';
 
-export type Shortcut = 'next' | 'previous' | 'open' | 'archive' | 'delete' | 'star';
+export type Shortcut =
+  | 'next'
+  | 'previous'
+  | 'open'
+  | 'select'
+  | 'clear'
+  | 'archive'
+  | 'delete'
+  | 'star'
+  | 'images';
 
 type KeyLike = Pick<
   KeyboardEvent,
@@ -65,21 +75,29 @@ function shortcutOfKey(e: KeyLike): Shortcut | null {
       return 'delete';
     case 's':
       return 'star';
+    case 'x':
+      return 'select';
+    case 'Escape':
+      return 'clear';
+    case 'i':
+      return 'images';
     default:
       return null;
   }
 }
 
-/** Listens on the document (the message frame forwards its keys there) while the screen is shown. */
-export function useShortcuts(handler: (shortcut: Shortcut) => void) {
+/**
+ * Listens on the document (the message frame forwards its keys there) while the screen is shown. Several
+ * parts listen; the one that returns `false` leaves the key to the others.
+ */
+export function useShortcuts(handler: (shortcut: Shortcut) => boolean | undefined) {
   const onShortcut = useEffectEvent(handler);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!shortcutsEnabled()) return;
       const shortcut = shortcutOf(e);
       if (!shortcut) return;
-      e.preventDefault();
-      onShortcut(shortcut);
+      if (onShortcut(shortcut) !== false) e.preventDefault();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);

@@ -1,0 +1,101 @@
+/* Menus of the mail screen, as the AI menu of docs/design/Main.dc.html: a raised surface, 12 px radius,
+   6 px inset, 9 px items. */
+
+.popover {
+  min-width: 220px;
+  max-width: 320px;
+  padding: var(--space-3);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+  outline: none;
+}
+
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-height: 360px;
+  overflow-y: auto;
+  outline: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-line-strong) transparent;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-control);
+  color: var(--c-ink);
+  font-size: var(--fs-base);
+  cursor: pointer;
+  outline: none;
+}
+
+.item svg {
+  flex-shrink: 0;
+  color: var(--c-ink-2);
+}
+
+.item[data-focused] {
+  background: var(--c-line);
+}
+
+.item[data-disabled] {
+  color: var(--c-ink-3);
+  cursor: default;
+}
+
+.itemText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.hint {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.filter {
+  display: flex;
+  align-items: center;
+  height: 38px;
+  margin-bottom: var(--space-2);
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-control);
+  background: var(--c-canvas);
+  font-size: var(--fs-base);
+}
+
+.filterInput {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fs-base) var(--font-ui);
+  outline: none;
+}
+
+.filterInput::placeholder {
+  color: var(--c-ink-3);
+}
+
+.empty {
+  margin: 0;
+  padding: var(--space-5) var(--space-6);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.separator {
+  height: 1px;
+  margin: var(--space-2) var(--space-3);
+  background: var(--c-line-strong);
+}

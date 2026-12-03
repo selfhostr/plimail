@@ -10,10 +10,12 @@ import { aiHandlers } from './aiFixtures.ts';
 import { calendarMoreHandlers } from './calendarMore.ts';
 import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
+import { mailExtraHandlers } from './mailExtras.ts';
 import * as mail from './mailFixtures.ts';
 import { listAccounts, onboardingHandlers, setBroadcaster } from './onboardingMock.ts';
 import { applyPreferencesPatch } from './preferences.ts';
 import * as reactions from './reactions.ts';
+import { searchContacts } from './safetyFixtures.ts';
 import { settingsHandlers } from './settings/index.ts';
 import * as tasksFx from './tasksFixtures.ts';
 
@@ -35,8 +37,12 @@ const notFound = () => HttpResponse.json({ error: 'Message not found' }, { statu
 
 /** The mail screen's routes, on the in-memory mailbox of `mailFixtures.ts`. */
 export const mailHandlers = [
+  http.get(path('contacts.list'), ({ request }) =>
+    HttpResponse.json(searchContacts(new URL(request.url).searchParams.get('q'))),
+  ),
   http.get(path('mail.listMessages'), ({ request }) => {
     const q = new URL(request.url).searchParams;
+    if (q.get('folder') === 'Snoozed') return HttpResponse.json(mail.snoozedList(new Date()));
     return HttpResponse.json(
       mail.threadedList(new Date(), {
         accountId: q.get('accountId'),
@@ -60,8 +66,10 @@ export const mailHandlers = [
   http.get(`*${contractRoute('mail.renderBody').path}`, ({ params, request }) => {
     const m = mail.findMail(String(params.id));
     if (!m) return new HttpResponse('Not found', { status: 404 });
-    const theme = new URL(request.url).searchParams.get('theme') === 'light' ? 'light' : 'dark';
-    return new HttpResponse(mail.renderDocument(m, theme, new URL(interUrl, request.url).href), {
+    const q = new URL(request.url).searchParams;
+    const theme = q.get('theme') === 'light' ? 'light' : 'dark';
+    const images = q.get('remoteImages') === '1';
+    return new HttpResponse(mail.renderDocument(m, theme, new URL(interUrl, request.url).href, images), {
       headers: { 'Content-Type': 'text/html; charset=utf-8' },
     });
   }),
@@ -122,6 +130,7 @@ export const mailHandlers = [
     mail.removeMail(id);
     return HttpResponse.json({ ok: true });
   }),
+  ...mailExtraHandlers,
 ];
 
 /**
@@ -243,8 +252,7 @@ export const handlers = [
   }),
   ...onboardingHandlers,
   mock('accounts.list', () => listAccounts()),
-  mock('mail.unreadCounts', () => fx.unreadCounts),
-  mock('mail.listFolders', ({ params }) => fx.folders[String(params.id)] ?? []),
+  mock('mail.unreadCounts', () => ({ ...fx.unreadCounts, snoozed: mail.snoozedCount() })),
   mock('calendar.listCalendars', () => fx.calendars),
   mock(
     'calendar.updateCalendar',

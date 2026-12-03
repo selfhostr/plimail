@@ -1,0 +1,222 @@
+// The safety signs in the reading pane, against the MSW mailbox's "Exemples" folder (safetyFixtures.ts).
+import { configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { accounts, id } from '../../../mocks/fixtures.ts';
+import { ENCRYPTED, NAMESAKE, PHISHING, SAFETY_FOLDER, SIGNED } from '../../../mocks/safetyFixtures.ts';
+import { server } from '../../../mocks/server.ts';
+import { renderApp } from '../../../test/renderApp.tsx';
+
+const selfhostr = accounts[1]?.id as string;
+const open = (message: string) => renderApp(`/mail/${selfhostr}/${SAFETY_FOLDER}?m=${message}`);
+
+function reading() {
+  return screen.getByRole('region', { name: 'Lecture' });
+}
+
+/** The name of the signs button: what they are about, then each plate, spaces as the browser joins them. */
+function signsName(...labels: string[]): RegExp {
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^Sécurité de l'expéditeur :\\s*${labels.map(esc).join('\\s*,\\s*')}$`);
+}
+
+// The signs wait for several queries (message, body, contacts): room for a loaded machine.
+configure({ asyncUtilTimeout: 5000 });
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 10, 30, 12, 0));
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+/** jsdom loads no frame: write the body the render route would serve, then say it loaded. */
+async function bodyFrame(html: string) {
+  const frame = (await waitFor(() => {
+    const f = reading().querySelector('iframe');
+    if (!f) throw new Error('no frame yet');
+    return f;
+  })) as HTMLIFrameElement;
+  const doc = frame.contentDocument as Document;
+  doc.open();
+  doc.write(`<!doctype html><html><body>${html}</body></html>`);
+  doc.close();
+  fireEvent.load(frame);
+  return doc;
+}
+
+function click(el: Element) {
+  const e = new MouseEvent('click', { bubbles: true, cancelable: true });
+  el.dispatchEvent(e);
+  return e.defaultPrevented;
+}
+
+describe('sender', () => {
+  it('says a failed authentication loudly, and a first contact', async () => {
+    await open(PHISHING);
+    const signs = await within(reading()).findByRole('button', {
+      name: signsName('Non authentifié', 'Premier contact', 'Externe'),
+    });
+    expect(
+      within(reading()).getByText(
+        "L'expéditeur n'a pas pu être authentifié : ce mail ne vient peut-être pas de paypa1-secure.test.",
+      ),
+    ).toBeTruthy();
+    await userEvent.click(signs);
+    const details = await screen.findByRole('dialog', { name: "Sécurité de l'expéditeur" });
+    expect(within(details).getByText('Authentification vérifiée par mx.selfhostr.test')).toBeTruthy();
+    expect(within(details).getAllByText('échoué')).toHaveLength(3);
+  });
+
+  it("warns when a contact's name comes from another address, even when that address passes", async () => {
+    await open(NAMESAKE);
+    await within(reading()).findByRole('button', {
+      name: signsName('Vérifié', 'Premier contact', 'Externe'),
+    });
+    expect(
+      await within(reading()).findByText(
+        'Mathieu Roux est dans tes contacts avec mathieu@selfhostr.test, mais ce mail vient de mathieu.roux@freemail.test.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('shows a signed message as signed, and says the signature is not checked', async () => {
+    await open(SIGNED);
+    const signs = await within(reading()).findByRole('button', {
+      name: signsName('Vérifié', 'Externe', 'Signé'),
+    });
+    await userEvent.click(signs);
+    expect(await screen.findByText(/Plimail ne vérifie pas encore la signature/)).toBeTruthy();
+  });
+
+  it('shows an encrypted message, relayed by a list', async () => {
+    await open(ENCRYPTED);
+    await within(reading()).findByRole('button', { name: signsName('Via un relais', 'Externe', 'Chiffré') });
+  });
+
+  it('shows no sign when the API sends no safety field', async () => {
+    // A mail from the mockup's inbox, from the account's own domain: no field, no contact, no sign.
+    await renderApp(`/mail/${selfhostr}/INBOX?m=${id(7001)}`);
+    await within(reading()).findByRole('heading', { name: /shadow run G3/ });
+    await within(reading()).findByRole('list', { name: 'Pièces jointes' });
+    expect(within(reading()).queryByRole('button', { name: /Sécurité de l'expéditeur/ })).toBeNull();
+  });
+
+  it('shows nothing for "Externe" on a personal domain: no one else in the contacts there', async () => {
+    server.use(http.get('*/api/contacts', () => HttpResponse.json({ contacts: [], total: 0 })));
+    await open(PHISHING);
+    await within(reading()).findByRole('button', { name: signsName('Non authentifié', 'Premier contact') });
+  });
+});
+
+describe('links', () => {
+  it('shows where a link really goes, and asks before a link whose text lies', async () => {
+    const opened = vi.spyOn(window, 'open').mockReturnValue(null);
+    await open(PHISHING);
+    const doc = await bodyFrame(
+      '<a id="l" href="https://paypa1-secure.test/login">https://www.paypal.com/signin</a>',
+    );
+    const a = doc.getElementById('l') as HTMLAnchorElement;
+
+    a.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    const status = await waitFor(() => {
+      const el = reading().querySelector('[data-suspicious]');
+      if (!el) throw new Error('no status');
+      return el;
+    });
+    expect(status.textContent).toContain('paypa1-secure.test');
+    expect(status.textContent).toContain('Lien suspect');
+    a.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+    await waitFor(() => expect(reading().querySelector('[data-suspicious]')).toBeNull());
+
+    expect(click(a)).toBe(true);
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Ce lien ne mène peut-être pas où tu crois',
+    });
+    expect(
+      within(dialog).getByText('Le texte du lien affiche www.paypal.com, mais il mène à paypa1-secure.test.'),
+    ).toBeTruthy();
+    expect(within(dialog).getByText('https://paypa1-secure.test/login')).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Annuler' }));
+    expect(opened).not.toHaveBeenCalled();
+
+    click(a);
+    await userEvent.click(await screen.findByRole('button', { name: 'Ouvrir quand même' }));
+    expect(opened).toHaveBeenCalledWith('https://paypa1-secure.test/login', '_blank', 'noopener,noreferrer');
+  });
+
+  it('names a look-alike domain in both forms', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    await open(PHISHING);
+    const doc = await bodyFrame('<a id="l" href="https://xn--pypal-4ve.com/verify">Vérifier</a>');
+    click(doc.getElementById('l') as Element);
+    const dialog = await screen.findByRole('alertdialog');
+    expect(
+      within(dialog).getByText(
+        'Le domaine pаypal.com imite des lettres latines avec un autre alphabet (son vrai nom : xn--pypal-4ve.com).',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('opens an honest link at once, and a middle click goes through the same check', async () => {
+    const opened = vi.spyOn(window, 'open').mockReturnValue(null);
+    await open(PHISHING);
+    const doc = await bodyFrame(
+      '<a id="ok" href="https://www.paypal.com/fr/help">www.paypal.com</a><a id="bad" href="https://evil.test/">paypal.com</a>',
+    );
+    click(doc.getElementById('ok') as Element);
+    expect(opened).toHaveBeenCalledWith('https://www.paypal.com/fr/help', '_blank', 'noopener,noreferrer');
+    const middle = new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 });
+    doc.getElementById('bad')?.dispatchEvent(middle);
+    expect(middle.defaultPrevented).toBe(true);
+    await screen.findByRole('alertdialog');
+    expect(opened).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('attachments', () => {
+  it('asks before a program downloads, never previews it, and leaves other files alone', async () => {
+    const saved: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(`${this.download} ${new URL(this.href).pathname}`);
+    });
+    await open(PHISHING);
+    const files = await within(reading()).findByRole('list', { name: 'Pièces jointes' });
+    const exe = within(files).getByRole('button', { name: /Facture_2026\.pdf\.exe.*Fichier à risque/ });
+    expect(within(files).queryByRole('link', { name: /Facture_2026/ })).toBeNull();
+
+    await userEvent.click(exe);
+    const dialog = await screen.findByRole('alertdialog', { name: 'Télécharger « Facture_2026.pdf.exe » ?' });
+    expect(within(dialog).getByText(/C'est un programme ou un script \(EXE\)/)).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Annuler' }));
+    expect(saved).toEqual([]);
+
+    await userEvent.click(exe);
+    await userEvent.click(await screen.findByRole('button', { name: 'Télécharger quand même' }));
+    expect(saved).toEqual([`Facture_2026.pdf.exe /api/mail/messages/${PHISHING}/attachments/2`]);
+
+    // The PDF keeps its link and its preview.
+    expect(within(files).getByRole('link', { name: /conditions\.pdf/ })).toBeTruthy();
+  });
+
+  it('shows a disguised name in its real order and says so', async () => {
+    await open(PHISHING);
+    const files = await within(reading()).findByRole('list', { name: 'Pièces jointes' });
+    await userEvent.click(within(files).getByRole('button', { name: /photogpj\.exe/ }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Télécharger « photogpj.exe » ?' });
+    expect(within(dialog).getByText(/son vrai nom est « photogpj\.exe »/)).toBeTruthy();
+  });
+
+  it('asks before the archive of every attachment when one of them is risky', async () => {
+    await open(PHISHING);
+    const files = await within(reading()).findByRole('list', { name: 'Pièces jointes' });
+    await userEvent.click(within(files).getByRole('button', { name: 'Tout télécharger' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Télécharger toutes les pièces jointes ?',
+    });
+    expect(within(dialog).getByText(/Facture_2026\.pdf\.exe, releve\.docm, photogpj\.exe/)).toBeTruthy();
+  });
+});

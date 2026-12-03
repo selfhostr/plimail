@@ -1,0 +1,192 @@
+// The last action of the mail screen, and how to take it back (Ctrl+Z or the "Annuler" bar).
+//
+// Flag changes (read, star) go to the server at once; their undo sends the opposite. Archive, move and
+// delete to the trash are held for `UNDO_MS` before they reach the server: until then the message is only
+// hidden, and undoing shows it again without any server call. A message moved on the server takes a new
+// row id, so taking a move back afterwards would mean finding it again; holding it is simpler and safer.
+// Permanent deletes are confirmed first and are never held nor undoable.
+//
+// The store lives outside React: an action held in one folder still commits after the screen moved to
+// another one, and its bar follows.
+import { useEffect, useSyncExternalStore } from 'react';
+
+export const UNDO_MS = 6000;
+
+export type UndoOffer = {
+  id: number;
+  /** What was done, e.g. "Mail archivé." */
+  label: string;
+};
+
+type Held = {
+  ids: string[];
+  revert: () => void;
+  commit: () => Promise<void>;
+  timer: ReturnType<typeof setTimeout>;
+};
+
+type Slot = { offer: UndoOffer; undo: () => void; held: Held | null };
+
+let slot: Slot | null = null;
+let nextId = 1;
+/** Ids of messages whose removal is held: lists drop them even if a refetch brings them back. */
+let hidden: ReadonlySet<string> = new Set();
+const listeners = new Set<() => void>();
+
+function emit() {
+  for (const l of listeners) l();
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function setHidden(next: ReadonlySet<string>) {
+  hidden = next;
+  emit();
+}
+
+function unhide(ids: string[]) {
+  const next = new Set(hidden);
+  for (const id of ids) next.delete(id);
+  setHidden(next);
+}
+
+/** Sends a held action now. Its ids stay hidden until the server answered and the lists were refetched. */
+function release(held: Held) {
+  clearTimeout(held.timer);
+  void held.commit().finally(() => unhide(held.ids));
+}
+
+function replace(next: Slot | null) {
+  const previous = slot;
+  slot = next;
+  if (previous?.held) release(previous.held);
+  emit();
+}
+
+/** An action already sent: `undo` sends its opposite. */
+export function offerUndo(label: string, undo: () => void) {
+  const id = nextId++;
+  replace({ offer: { id, label }, undo, held: null });
+  setTimeout(() => {
+    if (slot?.offer.id !== id) return;
+    slot = null;
+    emit();
+  }, UNDO_MS);
+}
+
+/**
+ * An action held back: `apply` changes the cache at once, `commit` sends it after `UNDO_MS` (or as soon as
+ * another action, the page hiding, or closing the bar lets it go), `revert` undoes `apply`. `commit` handles
+ * its own failure (puts the messages back and says why).
+ */
+export function holdAction(opts: {
+  label: string;
+  ids: string[];
+  apply: () => void;
+  revert: () => void;
+  commit: () => Promise<void>;
+}) {
+  opts.apply();
+  setHidden(new Set([...hidden, ...opts.ids]));
+  const id = nextId++;
+  const held: Held = {
+    ids: opts.ids,
+    revert: opts.revert,
+    commit: opts.commit,
+    timer: setTimeout(() => {
+      if (slot?.offer.id !== id) return;
+      // Sent: there is nothing left to take back.
+      slot = null;
+      release(held);
+      emit();
+    }, UNDO_MS),
+  };
+  replace({
+    offer: { id, label: opts.label },
+    held,
+    undo: () => {
+      clearTimeout(held.timer);
+      held.revert();
+      unhide(held.ids);
+    },
+  });
+}
+
+/** Takes the last action back. False when there is nothing to undo. */
+export function undoLast(): boolean {
+  const current = slot;
+  if (!current) return false;
+  if (current.held) clearTimeout(current.held.timer);
+  slot = null;
+  current.undo();
+  emit();
+  return true;
+}
+
+/** Closes the bar; a held action goes to the server now. */
+export function dismissUndo() {
+  replace(null);
+}
+
+/** Sends a held action now (the page is being hidden or left). */
+export function flushHeld() {
+  if (!slot?.held) return;
+  const held = slot.held;
+  slot = null;
+  release(held);
+  emit();
+}
+
+/** Forgets everything without sending what is held. For tests. */
+export function resetUndo() {
+  if (slot?.held) clearTimeout(slot.held.timer);
+  slot = null;
+  hidden = new Set();
+  emit();
+}
+
+export function useUndoOffer(): UndoOffer | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => slot?.offer ?? null,
+    () => null,
+  );
+}
+
+export function useHiddenIds(): ReadonlySet<string> {
+  return useSyncExternalStore(
+    subscribe,
+    () => hidden,
+    () => hidden,
+  );
+}
+
+/** Ctrl+Z (Cmd+Z) anywhere but in a field undoes; a hidden page sends what is held. */
+export function useUndoKeys() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.shiftKey || !(e.ctrlKey || e.metaKey)) return;
+      if (e.key !== 'z' && e.key !== 'Z') return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('input, textarea, select, [contenteditable]') || target?.isContentEditable)
+        return;
+      if (undoLast()) e.preventDefault();
+    };
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') flushHeld();
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', flushHeld);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', flushHeld);
+    };
+  }, []);
+}

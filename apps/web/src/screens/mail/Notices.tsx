@@ -1,28 +1,58 @@
 import { IconButton, IconClose } from '@plimail/ui';
-import { useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { t } from '../../strings.ts';
 import s from './MailScreen.module.css';
+import { dismissUndo, undoLast, useUndoOffer } from './undo.ts';
 
-export type Notice = { id: number; text: string };
+export type Notice = { id: number; text: string; tone: 'error' | 'info' };
 
 let nextId = 1;
+let notices: Notice[] = [];
+const listeners = new Set<() => void>();
 
-/** Errors of the screen's actions. They stay until closed: a failure that fades away unread is a silent one. */
-export function useNotices() {
-  const [notices, setNotices] = useState<Notice[]>([]);
-  return {
-    notices,
-    notify: (text: string) =>
-      setNotices((list) => [...list.filter((n) => n.text !== text), { id: nextId++, text }].slice(-3)),
-    dismiss: (id: number) => setNotices((list) => list.filter((n) => n.id !== id)),
-  };
+function set(next: Notice[]) {
+  notices = next;
+  for (const l of listeners) l();
 }
 
-export function Notices({ notices, dismiss }: { notices: Notice[]; dismiss: (id: number) => void }) {
+/**
+ * Says something about an action. Errors stay until closed: a failure that fades away unread is a silent
+ * one. Kept outside React so that an action that fails after the screen changed folder still says so.
+ */
+export function notify(text: string, tone: Notice['tone'] = 'error') {
+  set([...notices.filter((n) => n.text !== text), { id: nextId++, text, tone }].slice(-3));
+}
+
+export function dismissNotice(id: number) {
+  set(notices.filter((n) => n.id !== id));
+}
+
+export function resetNotices() {
+  set([]);
+}
+
+export function useNotices() {
+  const list = useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => {
+        listeners.delete(l);
+      };
+    },
+    () => notices,
+    () => notices,
+  );
+  return { notices: list, notify, dismiss: dismissNotice };
+}
+
+/** The screen's errors, and the bar that takes the last action back. */
+export function Notices() {
+  const { notices, dismiss } = useNotices();
+  const offer = useUndoOffer();
   return (
     <div className={s.notices}>
       {notices.map((n) => (
-        <div key={n.id} role="alert" className={s.notice}>
+        <div key={n.id} role={n.tone === 'error' ? 'alert' : 'status'} className={s.notice}>
           <span className={s.noticeText}>{n.text}</span>
           <IconButton
             size="sm"
@@ -32,6 +62,22 @@ export function Notices({ notices, dismiss }: { notices: Notice[]; dismiss: (id:
           />
         </div>
       ))}
+      <div role="status" className={s.undoSlot}>
+        {offer ? (
+          <div key={offer.id} className={s.notice}>
+            <span className={s.noticeText}>{offer.label}</span>
+            <button type="button" className={s.undo} onClick={() => undoLast()}>
+              {t.messages.undo}
+            </button>
+            <IconButton
+              size="sm"
+              aria-label={t.messages.dismiss}
+              icon={<IconClose size="sm" />}
+              onPress={() => dismissUndo()}
+            />
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { route } from '@plimail/client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useAnnounce } from '../../a11y/announce.ts';
 import { type Account, api, useAccounts } from '../../app/api.ts';
 import { type AccountSync, useSyncState } from '../../app/sync.ts';
 import {
@@ -42,6 +43,8 @@ export function MailAccounts() {
   const [dialog, setDialog] = useState<Account | 'new' | null>(null);
   const [removing, setRemoving] = useState<Account | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  // An error is an alert where it shows; the rest is read out by the page's live region.
+  useAnnounce(notice && !notice.error ? notice.text : null);
   const refresh = () => qc.invalidateQueries({ queryKey: ['accounts.list'] });
 
   const toggle = useMutation({
@@ -86,13 +89,7 @@ export function MailAccounts() {
       {accounts.isError && <ErrorText>{a.mail.loadError}</ErrorText>}
       {accounts.data?.length === 0 && <Empty>{a.mail.empty}</Empty>}
       {notice &&
-        (notice.error ? (
-          <ErrorText>{notice.text}</ErrorText>
-        ) : (
-          <p role="status" className={s.hintBox}>
-            {notice.text}
-          </p>
-        ))}
+        (notice.error ? <ErrorText>{notice.text}</ErrorText> : <p className={s.hintBox}>{notice.text}</p>)}
       {accounts.data && accounts.data.length > 0 && (
         <List label={a.mail.list}>
           {accounts.data.map((acc) => {

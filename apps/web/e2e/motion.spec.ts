@@ -75,7 +75,9 @@ test.describe('motion on', () => {
     await page.getByRole('button', { name: 'Écrire' }).click();
     const win = page.getByRole('dialog', { name: "Fenêtre d'écriture" });
     await expect(win).toBeVisible();
-    expect(await started(page)).toContain('window-in');
+    // The dialog is there first as the lazy chunk's skeleton (its pulses); window-in starts when the real window
+    // mounts, later under load. Poll for it instead of reading the list at the first visible frame.
+    await expect.poll(() => started(page)).toContain('window-in');
     await page.waitForTimeout(400);
     const tall = (await win.boundingBox())?.height ?? 0;
     await win.getByRole('button', { name: 'Réduire', exact: true }).click();

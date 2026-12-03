@@ -452,6 +452,30 @@ describe('applying to a database in each state', () => {
     await client.close();
   });
 
+  it('0052_oauth_identities, first shipped as 0022, is a no-op on a database that ran the old name', async () => {
+    const { client, db } = open();
+    await ensureBaseSchema(db);
+    await applyMigrations(db);
+    const user = await client.query<{ id: string }>(
+      "INSERT INTO users (username, password_hash) VALUES ('ren', 'x') RETURNING id",
+    );
+    const account = await client.query<{ id: string }>(
+      "INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'r', 'r@example.test') RETURNING id",
+      [user.rows[0]?.id],
+    );
+    await client.query(
+      "INSERT INTO oauth_account_identities (account_id, provider, subject) VALUES ($1, 'google', 'sub-1')",
+      [account.rows[0]?.id],
+    );
+    expect(MIGRATIONS.map((m) => m.name)).toContain('0052_oauth_identities');
+    expect(MIGRATIONS.map((m) => m.name)).not.toContain('0022_oauth_identities');
+    await applyMigrations(db);
+    expect((await client.query('SELECT provider, subject FROM oauth_account_identities')).rows).toEqual([
+      { provider: 'google', subject: 'sub-1' },
+    ]);
+    await client.close();
+  });
+
   it('a second and a third start change nothing and keep the rows, the cascade still works', async () => {
     const { client, db } = open();
     await ensureBaseSchema(db);

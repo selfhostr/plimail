@@ -485,7 +485,10 @@ const APP_MIGRATIONS: Migration[] = [
     // specs/api/oauth.md: who signed in to an OAuth account at the provider (Google `sub`, Microsoft `tid:oid`).
     // A table of its own rather than a column: `email_accounts` keeps the old backend's shape. Accounts the old
     // backend linked have no row until they are signed in again.
-    name: '0022_oauth_identities',
+    // First shipped as 0022_oauth_identities (maildev ran it under that name). Renaming is safe: there is no
+    // applied-migrations table, the statements below are idempotent and are re-run under the new name as a
+    // no-op on a database that already has the table. 0050+ is this side's range (#49).
+    name: '0052_oauth_identities',
     statements: [
       `CREATE TABLE IF NOT EXISTS oauth_account_identities (
         account_id  UUID PRIMARY KEY REFERENCES email_accounts(id) ON DELETE CASCADE,

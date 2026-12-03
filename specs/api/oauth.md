@@ -75,7 +75,7 @@ engine and SMTP log in with SASL XOAUTH2 through the same TokenProvider.
      `exists` (switching it to XOAUTH2 behind the user's back could break it); same provider but another
      recorded subject (another person at the provider claiming that address): `exists`. Same provider and
      subject (or none recorded): signed in again.
-   - The subject is recorded in `oauth_account_identities` (migration `0022_oauth_identities`, one row per
+   - The subject is recorded in `oauth_account_identities` (migration `0052_oauth_identities`, one row per
      account, cascade on delete). Accounts the old backend linked have none until signed in again.
    - Signed in again: access and refresh token (encrypted `enc:v1` with `ENCRYPTION_KEY`, as passwords),
      expiry (now + `expires_in`, at most 1 day), `oauth_public_client`, `oauth_client_id`, `oauth_tenant_id`

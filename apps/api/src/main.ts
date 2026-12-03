@@ -28,6 +28,7 @@ import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
 import { createEngineWithHooks, createWsHub, engineHostPolicy } from './engineWiring.ts';
 import type { AppDeps } from './env.ts';
 import { createApiLogger } from './logging.ts';
+import { BACKGROUND_CLOSE_MS } from './mail/context.ts';
 import { startSnoozeWaker } from './mail/snoozeWaker.ts';
 import { applyMigrations, buildIndexesInBackground, logDisplacedRecoveryEmails } from './migrations.ts';
 import { createOAuthTokens } from './oauth/tokens.ts';
@@ -35,6 +36,7 @@ import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
 import { startBusPush } from './push/notifier.ts';
 import { scheduledPush } from './push/scheduledPush.ts';
+import { mailRuntime } from './routes/index.ts';
 import { createEngineRulesRunner } from './rules/runner.ts';
 import { engineMailbox } from './send/engineMailbox.ts';
 import { PgSendStore } from './send/pgStore.ts';
@@ -279,9 +281,19 @@ shutdown = createShutdown({
   flushSends: () => flushSends(send.outbox.held, send.scheduler, FLUSH_MS),
   closeServer: () => new Promise<void>((resolve) => server.close(() => resolve())),
   flushHeld: (budgetMs) => flushHeld(send.outbox.held, budgetMs),
+  drainMail: async (budgetMs) => {
+    if (!(await mailRuntime.drain(budgetMs)))
+      log.warn(
+        { pending: mailRuntime.pendingCount },
+        'mail background work still running, closing the engine',
+      );
+  },
   closeEngine: async () => {
     await snoozeWaker.stop().catch((err) => log.error({ err }, 'snooze waker did not stop cleanly'));
     await engine.shutdown().catch((err) => log.error({ err }, 'mail engine did not shut down cleanly'));
+    // the engine is down: what still runs fails now, and must settle before the pool closes under it
+    if (!(await mailRuntime.close(BACKGROUND_CLOSE_MS)))
+      log.error({ pending: mailRuntime.pendingCount }, 'mail background work abandoned at shutdown');
   },
   closePool: () => pool.end().catch(() => {}),
   exit: (code) => process.exit(code),

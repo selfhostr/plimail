@@ -146,6 +146,19 @@ export const AuthSession = z.object({
   userAgent: z.string().nullable(),
 });
 
+/** One signed-in user of this browser (`auth.browserSessions`, multi-session). */
+export const BrowserSession = z.object({
+  /** An opaque handle (a hash of the session id), never the session id itself. */
+  id: z.string(),
+  /** The session every request acts for now (`connect.sid`). */
+  active: z.boolean(),
+  locked: z.boolean(),
+  user: AuthUser,
+});
+
+/** Optional body of the browser-session logouts: the push subscription of this browser to remove. */
+const PushEndpointBody = z.object({ pushEndpoint: z.string().optional() }).optional();
+
 /** One row of the user's own security log (`auth.events`). */
 export const UserAuthEvent = z.object({
   id: z.string(),
@@ -286,6 +299,50 @@ export const authRoutes = defineRoutes([
     params: IdParams,
     responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody },
     spec: `${SPEC}#authrevokesession`,
+  },
+  {
+    id: 'auth.browserSessions',
+    method: 'GET',
+    path: '/api/auth/browser-sessions',
+    auth: 'none',
+    responses: { 200: z.object({ sessions: z.array(BrowserSession), max: z.number() }) },
+    spec: `${SPEC}#authbrowsersessions`,
+  },
+  {
+    id: 'auth.addBrowserSession',
+    method: 'POST',
+    path: '/api/auth/browser-sessions/add',
+    auth: 'session',
+    responses: { 200: OkBody, 401: ErrorBody, 409: ErrorBody },
+    spec: `${SPEC}#authaddbrowsersession`,
+  },
+  {
+    id: 'auth.switchBrowserSession',
+    method: 'POST',
+    path: '/api/auth/browser-sessions/:id/switch',
+    auth: 'none',
+    params: IdParams,
+    responses: { 200: z.object({ user: AuthUser, locked: z.boolean() }), 404: ErrorBody },
+    spec: `${SPEC}#authswitchbrowsersession`,
+  },
+  {
+    id: 'auth.logoutBrowserSession',
+    method: 'POST',
+    path: '/api/auth/browser-sessions/:id/logout',
+    auth: 'none',
+    params: IdParams,
+    body: PushEndpointBody,
+    responses: { 200: z.object({ ok: z.literal(true), wasActive: z.boolean() }), 404: ErrorBody },
+    spec: `${SPEC}#authlogoutbrowsersession`,
+  },
+  {
+    id: 'auth.logoutAllBrowserSessions',
+    method: 'POST',
+    path: '/api/auth/browser-sessions/logout-all',
+    auth: 'none',
+    body: PushEndpointBody,
+    responses: { 200: z.object({ ok: z.literal(true), count: z.number() }) },
+    spec: `${SPEC}#authlogoutallbrowsersessions`,
   },
   {
     id: 'auth.events',

@@ -69,6 +69,7 @@ import { retimeScheduler, syncIntervalChanged } from '../mail/syncInterval.ts';
 import { requestIsSecure } from '../middleware.ts';
 import type { Api } from '../route.ts';
 import { clearSessionCookie } from '../session.ts';
+import { dropFromBundle } from './browserSessions.ts';
 import { byId, type Ctx, loose, sendingOff, str } from './helpers.ts';
 
 const SECOND_FACTOR_MS = 5 * 60 * 1000;
@@ -624,6 +625,8 @@ export function registerAuthRoutes(api: Api): void {
     }
     session.destroy();
     if (userId && sessionId) session.afterSave.push(() => deps.hub.closeSession(sessionId, 'Unauthorized'));
+    // The other users signed in on this browser stay signed in (multi-session).
+    if (sessionId) dropFromBundle(c, sessionId);
     c.header('Set-Cookie', clearSessionCookie(requestIsSecure(c, deps.config.trustProxy)), { append: true });
     clearDeviceCookie(c);
     if (userId) void deps.auth.mail.disconnectUser(userId);

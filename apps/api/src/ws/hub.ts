@@ -228,6 +228,13 @@ export class WsHub {
       return;
     }
 
+    // `?uid=`: the user the page shows. Another user's session (switched meanwhile in another tab) is refused.
+    const expected = new URL(req.url ?? '/', 'http://x').searchParams.get('uid');
+    if (expected && expected !== userId) {
+      ws.close(WsCloseCode.policy, WsCloseReason.unauthorized);
+      return;
+    }
+
     const client: Client = { ws, userId, sessionId };
     this.clients.add(client);
     ws.on('close', () => this.clients.delete(client));

@@ -1,9 +1,11 @@
-// The profile at the foot of the left column opens a small menu: Réglages, Aide, À propos, Quoi de neuf.
+// The profile at the foot of the left column opens a small menu: Réglages, Aide, À propos, Quoi de neuf, then
+// the other users signed in on this browser (shell/AccountSwitcher.tsx).
 import { useNavigate } from '@tanstack/react-router';
 import { Button, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { adminTitle } from '../admin/sections.ts';
 import { useMe } from '../app/api.ts';
 import { showLayer } from '../palette/openState.ts';
+import { ACCOUNT_KEY, AccountSection } from '../shell/AccountSwitcher.tsx';
 import s from './ProfileMenu.module.css';
 import { p } from './strings.ts';
 
@@ -37,6 +39,8 @@ export function ProfileMenu({
           aria-label={p.menu.label}
           className={s.menu}
           onAction={(key) => {
+            // The account switcher's items run their own action.
+            if (String(key).startsWith(ACCOUNT_KEY)) return;
             if (key === 'news') showLayer('whatsnew');
             else go(`/${key}`);
           }}
@@ -58,6 +62,8 @@ export function ProfileMenu({
           <MenuItem id="news" className={s.item}>
             {p.menu.news}
           </MenuItem>
+          {/* Several users on this browser: switch, add. "Se déconnecter" goes right below. */}
+          <AccountSection itemClass={s.item} />
         </Menu>
       </Popover>
     </MenuTrigger>

@@ -101,6 +101,16 @@ export function authHandlers() {
       state = 'signedOut';
       return json({ ok: true, endSessionUrl: null });
     }),
+    // One user on this browser by default; the switcher tests add others with `server.use`.
+    on('auth.browserSessions', () => {
+      const { hasPassword: _p, hasLockPin: _l, locked: _k, ...user } = fx.me;
+      const active = { id: 'a'.repeat(32), active: true, locked: state === 'locked', user };
+      return json({ sessions: state === 'signedOut' ? [] : [active], max: 5 });
+    }),
+    on('auth.addBrowserSession', () => {
+      state = 'signedOut';
+      return json({ ok: true });
+    }),
     on('auth.unlock', async (request) => {
       if ((await body(request)).pin !== '1234') return err(401, 'Incorrect PIN');
       state = 'signedIn';

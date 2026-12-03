@@ -128,10 +128,27 @@ export const csrfGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
   return c.json({ error: 'Missing required X-Requested-With header' }, 403);
 };
 
+/**
+ * Sent by the web app with the id of the user its page shows. When another user's session is now the active
+ * one of the browser (switched in another tab), the request is refused instead of acting for that user.
+ */
+export const EXPECTED_USER_HEADER = 'x-plimail-user';
+export const USER_SWITCHED = 'user_switched';
+
+export const expectedUserGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const expected = c.req.header(EXPECTED_USER_HEADER);
+  const userId = c.get('session').userId;
+  if (expected && userId && expected !== userId) {
+    return c.json({ error: 'Another user is active in this browser', code: USER_SWITCHED }, 409);
+  }
+  return next();
+};
+
 /** What a locked session may still reach: the lock screen, unlock, sign out. Compared without the query. */
 export const LOCK_ALLOWED = new Set([
   '/api/auth/unlock',
   '/api/auth/logout',
+  '/api/auth/browser-sessions/logout-all',
   '/api/auth/me',
   '/api/health',
   '/api/version',

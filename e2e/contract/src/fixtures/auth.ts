@@ -187,6 +187,32 @@ export default defineFixtures({
       legacySkip: 'new route (#49): the old backend has none',
     },
   ],
+  // Several users on one browser (feedback on maildev). A fresh session for the routes that end or park it.
+  'auth.browserSessions': { name: 'ok', legacySkip: 'new route: the old backend has none' },
+  'auth.addBrowserSession': {
+    name: 'own session',
+    client: (ctx) => ctx.signIn(),
+    legacySkip: 'new route: the old backend has none',
+  },
+  'auth.switchBrowserSession': {
+    name: 'unknown handle',
+    params: { id: '0'.repeat(32) },
+    expectStatus: 404,
+    legacySkip: 'new route: the old backend has none',
+  },
+  'auth.logoutBrowserSession': {
+    name: 'unknown handle',
+    params: { id: '0'.repeat(32) },
+    body: {},
+    expectStatus: 404,
+    legacySkip: 'new route: the old backend has none',
+  },
+  'auth.logoutAllBrowserSessions': {
+    name: 'own session',
+    client: (ctx) => ctx.signIn(),
+    body: {},
+    legacySkip: 'new route: the old backend has none',
+  },
   'auth.revokeOtherSessions': {
     name: 'invited user, no other session',
     client: async (ctx) => (await invitedUser(ctx, 'sessions')).client,

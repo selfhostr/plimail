@@ -292,6 +292,9 @@ threaded row.
   different accounts both stay: the thread is the key in every account of the scope, as in the
   threaded list (INV-15). Each row adds `is_draft` (Draft flag or a drafts folder) and
   `in_trash` (in the account's trash folder).
+- **Cap.** At most 500 messages: past that, the newest 500 (still oldest first) and `"truncated": true`.
+  The key is absent on every thread that fits. New: the old backend returned every row, and a
+  mailing-list subject can thread thousands of them.
 - **200 empty.** `{ "messages": [] }` when the user has no account in scope or nothing matches.
 - **400.** `{ "error": "threadId required" }` when `id` is missing or empty.
 - **500.** `{ "error": "Failed to load thread" }`.

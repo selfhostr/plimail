@@ -472,7 +472,50 @@ describe('accounts', () => {
     });
   });
 
+  it('limits account creation to 10 a minute per user', async () => {
+    const { call, add, other } = await setup();
+    for (let i = 0; i < 10; i++) await add();
+    const fast = await call('POST', '/api/accounts', { name: 'X', email_address: 'x@example.org' });
+    expect([fast.status, fast.json]).toEqual([
+      429,
+      { error: 'Too many accounts added, try again in a minute' },
+    ]);
+    expect(Number(fast.res.headers.get('retry-after'))).toBeGreaterThan(0);
+    const elsewhere = await call(
+      'POST',
+      '/api/accounts',
+      { name: 'X', email_address: 'x@example.org' },
+      other,
+    );
+    expect(elsewhere.status).toBe(200);
+  });
+
+  it('refuses a 51st account', async () => {
+    const { deps, call, add } = await setup();
+    const first = await add();
+    const row = deps.mailAccounts.store.accounts.get(first.id);
+    if (!row) throw new Error('no stored account');
+    // 50 accounts in the store, as a cutover can leave them; only one create, so no rate limit.
+    for (let i = 1; i < 50; i++)
+      deps.mailAccounts.store.accounts.set(`extra-${i}`, { ...row, id: `extra-${i}` });
+    const full = await call('POST', '/api/accounts', { name: 'X', email_address: 'x@example.org' });
+    expect([full.status, full.json]).toEqual([400, { error: 'Too many accounts (max 50)' }]);
+  });
+
   describe('reconnect', () => {
+    it('is limited to 20 a minute per user', async () => {
+      const { call, add } = await setup();
+      const a = await add();
+      for (let i = 0; i < 20; i++)
+        expect((await call('POST', `/api/accounts/${a.id}/reconnect`)).status).toBe(200);
+      const over = await call('POST', `/api/accounts/${a.id}/reconnect`);
+      expect([over.status, over.json]).toEqual([
+        429,
+        { error: 'Too many reconnect requests, try again in a minute' },
+      ]);
+      expect(over.res.headers.get('retry-after')).toBeTruthy();
+    });
+
     it('without wait answers ok at once and restarts the engine in the background', async () => {
       const { deps, call, add, tick } = await setup();
       const a = await add();

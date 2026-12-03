@@ -105,6 +105,24 @@ const invalidWith =
 
 const fixed = (message: string) => invalidWith(() => message);
 
+/** Per-user minute budgets of the routes that start engine or outbound work (in memory, per process). */
+export const ACTION_LIMITS = {
+  sync: { max: 20, error: 'Too many sync requests, try again in a minute' },
+  syncFolders: { max: 10, error: 'Too many sync requests, try again in a minute' },
+  // Also sent by the front on its own when a folder opens with no local mail.
+  syncFolder: { max: 60, error: 'Too many sync requests, try again in a minute' },
+  unsubscribe: { max: 20, error: 'Too many unsubscribe requests, try again in a minute' },
+} as const;
+
+/** The 429 (with Retry-After) once the user spent `kind`'s minute budget, else null. */
+function overBudget(c: Context<AppEnv>, kind: keyof typeof ACTION_LIMITS) {
+  const { max, error } = ACTION_LIMITS[kind];
+  const rate = c.get('deps').mailAccounts.rateLimiter.consume(`${kind}:${c.get('userId')}`, max, 60_000);
+  if (!rate.limited) return null;
+  c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
+  return fail(c, 429, error);
+}
+
 /** A bad id gets `message`; a bad query the default `Invalid query: <field>: <issue>`. */
 const idOrQuery = (message: string) =>
   invalidWith((part, _field, issue) =>
@@ -339,7 +357,9 @@ function registerReads(api: Api, ctx: MailContext) {
 
   const thread = async (c: Context<AppEnv>, id: string, unified: string | undefined) => {
     try {
-      return c.json({ messages: await getThread(db, c.get('userId'), id, unified === 'true') });
+      const { messages, truncated } = await getThread(db, c.get('userId'), id, unified === 'true');
+      // `truncated` only when cut, so every other answer stays the old one.
+      return c.json(truncated ? { messages, truncated } : { messages });
     } catch (err) {
       ctx.log.error({ err }, 'thread fetch failed');
       return fail(c, 500, 'Failed to load thread');
@@ -1032,6 +1052,8 @@ function registerActions(api: Api, ctx: MailContext) {
   api.route(
     actionRoute('mail.unsubscribe'),
     async (c, { params }) => {
+      const over = overBudget(c, 'unsubscribe');
+      if (over) return over;
       const row = await ownedMessage(db, c.get('userId'), params.id);
       if (!row) return fail(c, 404, 'Message not found');
       const header = await db
@@ -1072,6 +1094,8 @@ function registerActions(api: Api, ctx: MailContext) {
   api.route(
     actionRoute('mail.syncNow'),
     async (c, { body }) => {
+      const over = overBudget(c, 'sync');
+      if (over) return over;
       const userId = c.get('userId');
       const ids = await accountsFor(userId, body.accountId);
       if (!ids) return fail(c, 404, 'Account not found');
@@ -1101,6 +1125,8 @@ function registerActions(api: Api, ctx: MailContext) {
   api.route(
     actionRoute('mail.syncFolders'),
     async (c, { body }) => {
+      const over = overBudget(c, 'syncFolders');
+      if (over) return over;
       const userId = c.get('userId');
       const ids = await accountsFor(userId, body.accountId);
       if (!ids) return fail(c, 404, 'Account not found');
@@ -1118,6 +1144,8 @@ function registerActions(api: Api, ctx: MailContext) {
   api.route(
     actionRoute('mail.syncFolder'),
     async (c, { body }) => {
+      const over = overBudget(c, 'syncFolder');
+      if (over) return over;
       const userId = c.get('userId');
       const ids = await accountsFor(userId, body.accountId);
       if (!ids) return fail(c, 404, 'Account not found');

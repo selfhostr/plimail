@@ -10,7 +10,7 @@ const TIMEOUT_MS = 6000;
 
 type Entry = { expires: number; image: { type: string; bytes: Buffer } | null };
 
-export type GravatarResult = { status: 200; type: string; bytes: Buffer } | { status: 400 | 404 | 502 };
+export type GravatarResult = { status: 200; type: string; bytes: Buffer } | { status: 400 | 404 | 429 | 502 };
 
 export type PublicFetch = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -34,13 +34,15 @@ export class GravatarProxy {
     this.#cache.set(hash, entry);
   }
 
-  async lookup(rawEmail: string): Promise<GravatarResult> {
+  /** `mayFetch` is asked only on a cache miss, before going out: false answers 429 (the caller's budget). */
+  async lookup(rawEmail: string, mayFetch: () => boolean = () => true): Promise<GravatarResult> {
     const email = rawEmail.trim().toLowerCase();
     if (!email || email.length > 254 || !EMAIL_SHAPE.test(email)) return { status: 400 };
     const hash = createHash('sha256').update(email).digest('hex');
     const now = this.#now();
     const hit = this.#cache.get(hash);
     if (hit && hit.expires > now) return hit.image ? { status: 200, ...hit.image } : { status: 404 };
+    if (!mayFetch()) return { status: 429 };
     try {
       // d=404: Gravatar answers 404 when the address has none, and the front falls back to initials.
       const res = await this.#fetch(`https://www.gravatar.com/avatar/${hash}?d=404&s=80&r=g`, {

@@ -393,6 +393,7 @@ function Row(props: RowContext & { task: Task; done?: boolean }) {
       )}
       <AriaButton
         className={`${s.check} ${done ? s.checked : ''}`}
+        data-kb-item
         aria-label={done ? t.tasksScreen.reopen(task.summary) : t.tasksScreen.complete(task.summary)}
         onPress={() => (done ? writes.reopen(task) : writes.complete(task))}
       />

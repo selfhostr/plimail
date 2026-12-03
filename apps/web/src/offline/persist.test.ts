@@ -1,5 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { OFFLINE_DB } from '../pwa/swCore.ts';
 import {
   hydrate,
   isKept,
@@ -12,7 +13,7 @@ import {
   toPrune,
   trimmed,
 } from './persist.ts';
-import { memoryStore } from './store.ts';
+import { DB_NAME, DB_VERSION, memoryStore } from './store.ts';
 
 const page = (ids: string[]) => ({ messages: ids.map((id) => ({ id })), total: ids.length });
 const listKey = (folder: string) => ['mail.listMessages', { folder, threaded: 'true' }];
@@ -113,5 +114,11 @@ describe('persistence', () => {
     );
     expect(qc.getQueryState(['mail.getMessage', { id: 'a' }])?.dataUpdatedAt).toBe(5);
     stop();
+  });
+});
+
+describe('the service worker reads the same database', () => {
+  it('names it and its render store as the page does', () => {
+    expect(OFFLINE_DB).toEqual({ name: DB_NAME, version: DB_VERSION, renders: 'renders' });
   });
 });

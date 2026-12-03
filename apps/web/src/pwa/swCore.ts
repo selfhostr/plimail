@@ -27,6 +27,13 @@ const SHELL_FILES = new Set([
 
 export type Strategy = 'immutable' | 'shell-page' | 'shell-file' | 'network';
 
+/**
+ * The page's offline database (`offline/store.ts`), named here again because the worker must not import page
+ * modules: a module both import becomes a shared chunk, and a classic service worker cannot load one.
+ * A test checks the two agree.
+ */
+export const OFFLINE_DB = { name: 'plimail-offline', version: 1, renders: 'renders' } as const;
+
 const RENDER_PATH =
   /^\/api\/mail\/messages\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/render$/i;
 

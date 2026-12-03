@@ -1,10 +1,10 @@
 // The service worker: the application shell for a fast start, Web Push, and a clean update. It never caches
 // `/api`, `/ws` or a mail body (see `strategyFor`). Offline, a body document the page saved in IndexedDB
 // answers a failed render request (`offlineRenderKey`). Built to `/sw.js` by `vite.config.ts`.
-import { openDb } from '../offline/store.ts';
 import {
   appIsInForeground,
   cardFor,
+  OFFLINE_DB,
   offlineRenderHeaders,
   offlineRenderKey,
   PREFS_CACHE,
@@ -76,15 +76,25 @@ sw.addEventListener('message', ((event: {
 /** The body document the page saved for offline reading, if any. */
 async function savedRender(key: string): Promise<Response | null> {
   try {
-    const db = await openDb();
-    const hit = await new Promise<{ html?: string; csp?: string } | undefined>((resolve, reject) => {
-      const req = db.transaction('renders', 'readonly').objectStore('renders').get(key);
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open(OFFLINE_DB.name, OFFLINE_DB.version);
+      // The page creates the stores; a worker that opens first finds none and answers nothing.
+      req.onupgradeneeded = () => req.transaction?.abort();
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
-    db.close();
-    if (!hit?.html) return null;
-    return new Response(hit.html, { headers: offlineRenderHeaders(hit.csp) });
+    try {
+      if (!db.objectStoreNames.contains(OFFLINE_DB.renders)) return null;
+      const hit = await new Promise<{ html?: string; csp?: string } | undefined>((resolve, reject) => {
+        const req = db.transaction(OFFLINE_DB.renders, 'readonly').objectStore(OFFLINE_DB.renders).get(key);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      if (!hit?.html) return null;
+      return new Response(hit.html, { headers: offlineRenderHeaders(hit.csp) });
+    } finally {
+      db.close();
+    }
   } catch {
     return null;
   }

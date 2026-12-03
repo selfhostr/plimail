@@ -534,7 +534,7 @@ export const calendarRoutes = defineRoutes([
     spec: `${SPEC}#calendarrecurrencesupport`,
   },
   {
-    id: 'calendar.getRecurrence',
+    id: 'calendar.getEventRecurrence',
     method: 'GET',
     path: '/api/calendar/events/:eventId/recurrence',
     auth: 'session',
@@ -544,17 +544,17 @@ export const calendarRoutes = defineRoutes([
       401: ErrorBody,
       404: NotFound,
     },
-    spec: `${SPEC}#calendargetrecurrence`,
+    spec: `${SPEC}#calendargeteventrecurrence`,
   },
   {
-    id: 'calendar.setRecurrence',
+    id: 'calendar.setEventRecurrence',
     method: 'PUT',
     path: '/api/calendar/events/:eventId/recurrence',
     auth: 'session',
     params: EventParams,
     body: z.object({
       rule: WireRule.nullable(),
-      scope: z.enum(['this', 'following', 'all']).optional(),
+      scope: z.string().optional(),
       recurrenceId: z.string().nullish(),
     }),
     responses: {
@@ -567,7 +567,7 @@ export const calendarRoutes = defineRoutes([
       502: ErrorBody,
       503: CaldavReadOnlyBody,
     },
-    spec: `${SPEC}#calendarsetrecurrence`,
+    spec: `${SPEC}#calendarseteventrecurrence`,
   },
   {
     id: 'calendar.deleteEvent',

@@ -41,7 +41,7 @@ describe('calendar.recurrenceSupport', () => {
   });
 });
 
-describe('calendar.setRecurrence', () => {
+describe('calendar.setEventRecurrence', () => {
   it('writes the weekdays of a weekly rule to the server and expands them', async () => {
     const { ev } = await seed(['RRULE:FREQ=WEEKLY;COUNT=2']);
     const before = kit.deps.calendar.seen.length;
@@ -167,7 +167,7 @@ describe('calendar.setRecurrence', () => {
   });
 });
 
-describe('calendar.getRecurrence', () => {
+describe('calendar.getEventRecurrence', () => {
   it('lists the cancelled, moved and edited occurrences of a series', async () => {
     const { ev } = await seed(['RRULE:FREQ=DAILY;COUNT=5', 'EXDATE:20990303T090000Z']);
     // Overrides sit in the same resource: one moved, one only renamed.

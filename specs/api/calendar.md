@@ -886,7 +886,7 @@ edit: `{ rules: true, following: false, exceptions: true }`. `following` is fals
 after it" is not implemented, so a client must not send `scope: 'following'` (`calendar.updateEvent` and
 `calendar.deleteEvent` read any scope other than `this` as the whole series). A 404 reads as nothing.
 
-## calendar.getRecurrence
+## calendar.getEventRecurrence
 
 `GET /api/calendar/events/:eventId/recurrence`. **200** `{ rule, exceptions }`. `rule` is the RRULE of the series
 as the web edits it (`freq`, `interval`, `byDay: [{ n, day }]` with `n` the rank in the month 1 to 4 or -1,
@@ -896,7 +896,7 @@ rewritten). `exceptions` lists the EXDATEs (`cancelled`) and the overrides (`mov
 elsewhere than its RECURRENCE-ID, else `edited`) with the original slot in `start` and `end`, and `newStart` for a
 moved one. **404** `Event not found`.
 
-## calendar.setRecurrence
+## calendar.setEventRecurrence
 
 `PUT /api/calendar/events/:eventId/recurrence` `{ rule, scope?, recurrenceId? }`. Replaces the RRULE of the
 series (`rule: null` removes it) and writes the event to the CalDAV server with an `If-Match` on its version,

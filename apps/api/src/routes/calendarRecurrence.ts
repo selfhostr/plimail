@@ -30,14 +30,14 @@ export const registerCalendarRecurrenceRoutes: RouteModule = (api: Api) => {
 
   api.route(R['calendar.recurrenceSupport'], (c) => c.json({ ...RECURRENCE_SUPPORT }, 200));
 
-  api.route(R['calendar.getRecurrence'], async (c, { params }) => {
+  api.route(R['calendar.getEventRecurrence'], async (c, { params }) => {
     const event = UUID_RE.test(params.eventId) ? await writes.event(c.get('userId'), params.eventId) : null;
     if (!event) return eventNotFound(c);
     return c.json(seriesRecurrence(event.ical), 200);
   });
 
   dav(
-    R['calendar.setRecurrence'],
+    R['calendar.setEventRecurrence'],
     async (c, { params, body }) => {
       const off = calendarWritesOff(c);
       if (off) return off;

@@ -383,11 +383,11 @@ export default defineFixtures({
     },
   ],
   'calendar.recurrenceSupport': { legacySkip: NEW_RECURRENCE },
-  'calendar.getRecurrence': [
+  'calendar.getEventRecurrence': [
     { name: 'not found', params: { eventId: NO_ID }, expectStatus: 404, legacySkip: NEW_RECURRENCE },
     { name: 'ok', phase: 'write', params: event, legacySkip: NEW_RECURRENCE },
   ],
-  'calendar.setRecurrence': [
+  'calendar.setEventRecurrence': [
     {
       name: 'not found',
       phase: 'write',

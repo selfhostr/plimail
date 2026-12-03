@@ -1,24 +1,12 @@
 import { route } from '@plimail/client';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../app/api.ts';
 import { HideContent } from '../../pwa/HideContent.tsx';
-import { Toggle } from '../Controls.tsx';
-import {
-  Empty,
-  ErrorText,
-  Grid,
-  Group,
-  List,
-  Loading,
-  Note,
-  PrimaryButton,
-  Row,
-  Status,
-  TextButton,
-} from '../kit/Kit.tsx';
+import { ErrorText, Grid, Group, Note, PrimaryButton, Row, Status, TextButton } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
 import { pushEnv } from './pushEnv.ts';
+import { AccountRules, MutedThreads, QuietHoursGroup, Vips } from './Rules.tsx';
 import { n } from './strings.ts';
 
 type Browser =
@@ -104,41 +92,15 @@ function BrowserPush() {
   );
 }
 
+/** Muting an account is the account's own flag; its folders are the rules' business (`Rules.tsx`). */
 function PerAccount() {
   const queryClient = useQueryClient();
-  const accounts = useQuery({
-    queryKey: ['accounts.list'],
-    queryFn: ({ signal }) => api.call(route('accounts.list'), {}, { signal }),
-  });
   const mute = useMutation({
     mutationFn: (v: { id: string; muted: boolean }) =>
       api.call(route('accounts.update'), { params: { id: v.id }, body: { notifications_muted: v.muted } }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['accounts.list'] }),
   });
-
-  return (
-    <Group title={n.accountsTitle} hint={n.accountsHint}>
-      {accounts.isPending && <Loading />}
-      {accounts.isError && <ErrorText>{k.loadError}</ErrorText>}
-      {accounts.data && accounts.data.length === 0 && <Empty>{n.accountsEmpty}</Empty>}
-      {accounts.data && accounts.data.length > 0 && (
-        <List label={n.accountsLabel}>
-          {accounts.data.map((a) => (
-            <li key={a.id}>
-              <Row label={a.name} hint={a.email_address}>
-                <Toggle
-                  aria-label={n.muted(a.name)}
-                  checked={!a.notifications_muted}
-                  onChange={(on) => mute.mutate({ id: a.id, muted: !on })}
-                />
-              </Row>
-            </li>
-          ))}
-        </List>
-      )}
-      {mute.isError && <ErrorText>{k.saveError}</ErrorText>}
-    </Group>
-  );
+  return <AccountRules onMute={(id, muted) => mute.mutate({ id, muted })} muteError={mute.isError} />;
 }
 
 /** Réglages > Notifications. */
@@ -148,6 +110,9 @@ export function NotificationsSection() {
       <BrowserPush />
       <HideContent />
       <PerAccount />
+      <Vips />
+      <QuietHoursGroup />
+      <MutedThreads />
     </Grid>
   );
 }

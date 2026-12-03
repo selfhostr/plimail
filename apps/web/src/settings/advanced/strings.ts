@@ -3,7 +3,6 @@ export const a = {
   version: 'Plimail',
   versionUnknown: 'Inconnue',
   update: 'Mises à jour',
-  updateHint: 'Compare la version installée à la dernière publiée.',
   check: 'Vérifier',
   checking: 'Vérification…',
   upToDate: 'À jour',
@@ -27,10 +26,10 @@ export const a = {
   rebuildLabel: (name: string) => `Reconstruire l'index de ${name}`,
   confirmTitle: "Reconstruire l'index ?",
   confirmBody: (name: string) =>
-    `Plimail relit tous les dossiers de ${name} depuis le serveur mail. Selon la taille de la boîte, cela peut durer longtemps et solliciter ton serveur de mail. Le courrier lui-même n'est pas modifié.`,
+    `Plimail relit tous les dossiers de ${name} depuis le serveur mail. Selon la taille de la boîte, cela peut durer longtemps et solliciter votre serveur de mail. Le courrier lui-même n'est pas modifié.`,
   confirm: 'Reconstruire',
   rebuildStarted: 'Reconstruction lancée',
   alreadyRunning: 'Déjà en cours',
-  failed: 'Impossible de lancer la reconstruction. Réessaie dans un instant.',
-  actionError: 'Impossible de lancer la synchronisation. Réessaie dans un instant.',
+  failed: 'Impossible de lancer la reconstruction. Réessayez dans un instant.',
+  actionError: 'Impossible de lancer la synchronisation. Réessayez dans un instant.',
 };

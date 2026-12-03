@@ -53,16 +53,16 @@ export const t = {
     searchPlaceholder: 'Rechercher un événement',
     searchLabel: "Rechercher dans l'agenda",
     searchClose: 'Fermer la recherche',
-    searchHint: 'Saisis au moins deux caractères.',
+    searchHint: 'Saisissez au moins deux caractères.',
     searching: 'Recherche…',
     noResults: 'Aucun événement trouvé.',
-    truncated: 'Il y a plus de résultats : précise ta recherche.',
+    truncated: 'Il y a plus de résultats : précisez votre recherche.',
     searchFailed: 'La recherche a échoué.',
-    searchLimit: 'Trop de recherches, réessaie dans une minute.',
+    searchLimit: 'Trop de recherches, réessayez dans une minute.',
     past: 'passé',
     edit: 'Modifier',
     delete: 'Supprimer',
-    answer: 'Ta réponse',
+    answer: 'Votre réponse',
     accept: 'Accepter',
     maybe: 'Peut-être',
     decline: 'Refuser',
@@ -94,7 +94,7 @@ export const t = {
       save: 'Enregistrer',
       cancel: 'Annuler',
       delete: 'Supprimer',
-      badDates: 'Vérifie les dates et les heures.',
+      badDates: 'Vérifiez les dates et les heures.',
       endBeforeStart: 'La fin doit venir après le début.',
       noCalendar: 'Aucun agenda ne permet de créer un événement.',
       customRule: 'Répétition personnalisée, conservée telle quelle.',
@@ -125,21 +125,21 @@ export const t = {
       saveText: 'Modifier seulement cet événement, ou toute la série ?',
       removeText: 'Supprimer seulement cet événement, ou toute la série ?',
       confirmTitle: 'Supprimer cet événement ?',
-      confirmText: (title: string) => `« ${title} » sera supprimé de ton agenda.`,
+      confirmText: (title: string) => `« ${title} » sera supprimé de votre agenda.`,
       confirmGuests: 'Les participants recevront une annulation.',
     },
     errors: {
       conflict:
-        "Conflit : cet événement a été modifié ailleurs. L'agenda a été rechargé avec la version du serveur. Rien n'a été enregistré, refais ta modification.",
+        "Conflit : cet événement a été modifié ailleurs. L'agenda a été rechargé avec la version du serveur. Rien n'a été enregistré, refaites votre modification.",
       readOnly: 'Cet agenda est en lecture seule.',
       writesOff: "Les écritures de l'agenda sont désactivées sur ce serveur.",
       notOrganizer: "Seul l'organisateur peut changer les participants ou l'horaire.",
       badAttendee: "L'adresse d'un participant n'est pas valide.",
-      noSender: "Aucun compte de messagerie ne peut envoyer l'invitation en ton nom.",
+      noSender: "Aucun compte de messagerie ne peut envoyer l'invitation en votre nom.",
       smtpOff: "L'envoi de courrier est désactivé sur ce serveur : aucune invitation n'a été envoyée.",
       refused: (why: string) => `Le serveur d'agenda a refusé : ${why}`,
       invalid: (why: string) => `Demande refusée : ${why}`,
-      generic: "L'opération a échoué. Réessaie.",
+      generic: "L'opération a échoué. Réessayez.",
       network: 'Le serveur est injoignable.',
       inviteFailed: (why: string) =>
         `L'événement est enregistré, mais l'invitation n'est pas partie : ${why}`,
@@ -148,7 +148,7 @@ export const t = {
   },
   loading: 'Chargement…',
   noAccounts: 'Aucun compte',
-  noAccountsHint: 'Ajoute un compte de messagerie dans les réglages.',
+  noAccountsHint: 'Ajoutez un compte de messagerie dans les réglages.',
   accountsError: 'Impossible de charger les comptes.',
   foldersError: 'Dossiers indisponibles.',
   fold: 'Replier',
@@ -177,9 +177,9 @@ export const t = {
     restore: 'Rouvrir',
     maximize: 'Agrandir',
     unmaximize: 'Réduire la taille',
-    popOutBlocked: 'Le navigateur a bloqué la nouvelle fenêtre : autorise les fenêtres pop-up pour ce site.',
+    popOutBlocked: 'Le navigateur a bloqué la nouvelle fenêtre : autorisez les fenêtres pop-up pour ce site.',
     popupLost: 'Ce brouillon a été fermé ou rechargé : il est dans le dossier Brouillons.',
-    popupSent: 'Message traité. Tu peux fermer cette fenêtre.',
+    popupSent: 'Message traité. Vous pouvez fermer cette fenêtre.',
     close: 'Fermer, le brouillon est gardé',
     from: 'De',
     to: 'À',
@@ -231,13 +231,13 @@ export const t = {
     sending: 'Envoi…',
     sent: 'Envoyé',
     undo: 'Annuler',
-    noRecipient: 'Ajoute au moins un destinataire.',
+    noRecipient: 'Ajoutez au moins un destinataire.',
     badRecipient: (text: string) => `Adresse non reconnue : ${text}`,
     noAccount: 'Aucun compte pour envoyer.',
     sendFailed: "L'envoi a échoué.",
-    sendUnknown: 'Le message est peut-être parti : vérifie Envoyés.',
+    sendUnknown: 'Le message est peut-être parti : vérifiez Envoyés.',
     undoTooLate: 'Trop tard : le message est parti.',
-    undoFailed: "L'annulation a échoué : vérifie Envoyés.",
+    undoFailed: "L'annulation a échoué : vérifiez Envoyés.",
     loadFailed: 'Impossible de charger le message.',
   },
   contactsPage: {
@@ -264,13 +264,13 @@ export const t = {
     removeFromGroup: (g: string) => `Retirer du groupe ${g}`,
     addGroup: '+ Groupe',
     addGroupName: 'Ajouter à un groupe',
-    pick: 'Choisis un contact pour voir sa fiche.',
+    pick: 'Choisissez un contact pour voir sa fiche.',
     none: 'Aucun contact',
-    noneHint: "Ajoute un carnet d'adresses CardDAV dans les réglages.",
+    noneHint: "Ajoutez un carnet d'adresses CardDAV dans les réglages.",
     noMatch: 'Aucun contact ne correspond.',
     error: 'Impossible de charger les contacts.',
     truncated: 'La liste est tronquée : affine la recherche pour voir le reste.',
-    saveConflict: 'La fiche a changé ailleurs. Elle est rechargée, réessaie.',
+    saveConflict: 'La fiche a changé ailleurs. Elle est rechargée, réessayez.',
     saveReadOnly: 'Ce carnet est en lecture seule.',
     saveFailed: "L'enregistrement a échoué.",
     unnamed: 'Sans nom',
@@ -320,11 +320,11 @@ export const t = {
       cancel: 'Annuler',
       save: 'Enregistrer',
       create: 'Créer',
-      needName: 'Donne au moins un nom, une société ou un e-mail.',
+      needName: 'Donnez au moins un nom, une société ou un e-mail.',
       types: { work: 'Travail', home: 'Perso', cell: 'Mobile', other: 'Autre' } as Record<string, string>,
     },
     deleteTitle: (name: string) => `Supprimer ${name} ?`,
-    deleteBody: 'La fiche est retirée du carnet. Tu pourras annuler juste après.',
+    deleteBody: 'La fiche est retirée du carnet. Vous pourrez annuler juste après.',
     deleted: (name: string) => `${name} supprimé.`,
     undo: 'Annuler',
     restored: (name: string) => `${name} rétabli.`,
@@ -340,18 +340,18 @@ export const t = {
     groupRenamed: (g: string) => `Groupe renommé en ${g}.`,
     groupFailed: 'Certaines fiches n’ont pas pu être mises à jour.',
     importTitle: 'Importer des contacts',
-    importBody: 'Choisis un fichier .vcf : une ou plusieurs fiches.',
+    importBody: 'Choisissez un fichier .vcf : une ou plusieurs fiches.',
     importFile: 'Fichier vCard',
     importGo: 'Importer',
     importDone: (n: number, skipped: number, failed = 0) =>
       `${n === 1 ? '1 contact importé' : `${n} contacts importés`}${skipped ? `, ${skipped} ignoré${skipped > 1 ? 's' : ''}` : ''}${failed ? `, ${failed} en échec` : ''}.`,
     importFailed: "L'import a échoué : ce fichier n'est pas une vCard valide.",
-    importBusy: 'Un import est déjà en cours. Réessaie dans un instant.',
-    importLimited: 'Trop d’imports : réessaie dans une minute.',
+    importBusy: 'Un import est déjà en cours. Réessayez dans un instant.',
+    importLimited: 'Trop d’imports : réessayez dans une minute.',
     importServer: "Le serveur de contacts n'a pas répondu. Rien n'a été importé.",
-    importNone: 'Choisis un fichier .vcf.',
+    importNone: 'Choisissez un fichier .vcf.',
     mergeTitle: 'Fusionner les doublons',
-    mergeBody: 'Ces fiches partagent une adresse e-mail. Vérifie le résultat avant de fusionner.',
+    mergeBody: 'Ces fiches partagent une adresse e-mail. Vérifiez le résultat avant de fusionner.',
     mergeNone: 'Aucun doublon détecté.',
     mergeKeep: 'Fiche conservée',
     mergeRemove: 'Fiches retirées',
@@ -390,7 +390,7 @@ export const t = {
     loadingMore: 'Chargement des mails suivants…',
     threadError: 'Impossible de charger le fil.',
     noSelection: 'Aucun mail ouvert',
-    noSelectionHint: 'Choisis un mail dans la liste, ou parcours-la avec j et k puis Entrée.',
+    noSelectionHint: 'Choisissez un mail dans la liste, ou parcourez-la avec j et k puis Entrée.',
     messageError: 'Impossible de charger ce mail.',
     messageNotFound: "Ce mail n'existe plus. Il a peut-être été déplacé ou supprimé.",
     bodyError: "Le contenu du mail n'a pas pu être chargé.",
@@ -477,7 +477,7 @@ export const t = {
     archive: 'Archiver la sélection',
     delete: 'Supprimer la sélection',
     move: 'Déplacer vers un dossier',
-    moveOneAccount: 'Déplacer : choisis des mails d’un seul compte',
+    moveOneAccount: 'Déplacer : choisissez des mails d’un seul compte',
   },
   move: {
     action: 'Déplacer vers un dossier…',
@@ -546,9 +546,9 @@ export const t = {
     hiddenFolders: (n: number) => `Dossiers masqués (${n})`,
     hiddenHint: 'Masqué dans la colonne ; le dossier et ses mails restent sur le serveur.',
     newSubfolderTitle: (parent: string) => `Nouveau dossier dans « ${parent} »`,
-    nestedHint: 'Pour créer plusieurs niveaux d’un coup, sépare-les par une barre oblique : Projets/2027.',
+    nestedHint: 'Pour créer plusieurs niveaux d’un coup, séparez-les par une barre oblique : Projets/2027.',
     name: 'Nom',
-    nameRequired: 'Donne un nom au dossier.',
+    nameRequired: 'Donnez un nom au dossier.',
     nameTooLong: 'Le nom ne doit pas dépasser 255 caractères.',
     nameInvalid: 'Le nom contient un caractère invisible.',
     createSubmit: 'Créer',
@@ -624,7 +624,8 @@ export const t = {
       `L'expéditeur n'a pas pu être authentifié : ce mail ne vient peut-être pas de ${domain}.`,
     relayedText: (domain: string) =>
       `Le contrôle de ${domain} échoue, mais un relais (liste de diffusion, transfert) dit l'avoir vérifié avant de le modifier.`,
-    firstContactText: "C'est le premier mail que tu reçois de cette adresse, et tu ne lui as jamais écrit.",
+    firstContactText:
+      "C'est le premier mail que vous recevez de cette adresse, et vous ne lui avez jamais écrit.",
     externalText: (domain: string) => `Ce mail vient de l'extérieur de ${domain}.`,
     pgpEncrypted: 'Chiffré avec OpenPGP. Le déchiffrement dans Plimail viendra plus tard.',
     pgpSigned: 'Signé avec OpenPGP. Plimail ne vérifie pas encore la signature : elle ne prouve rien ici.',
@@ -633,13 +634,13 @@ export const t = {
     addressInName: (shown: string, real: string) =>
       `Le nom affiché contient l'adresse ${shown}, mais ce mail vient de ${real}.`,
     contactName: (name: string, theirs: string, real: string) =>
-      `${name} est dans tes contacts avec ${theirs}, mais ce mail vient de ${real}.`,
+      `${name} est dans vos contacts avec ${theirs}, mais ce mail vient de ${real}.`,
     selfName: (name: string, real: string) =>
-      `Ce mail porte ton nom, ${name}, mais vient de ${real}, qui n'est pas une de tes adresses.`,
+      `Ce mail porte votre nom, ${name}, mais vient de ${real}, qui n'est pas une de vos adresses.`,
     // Links
     linkTo: 'Mène à',
     linkWarning: 'Lien suspect',
-    linkTitle: 'Ce lien ne mène peut-être pas où tu crois',
+    linkTitle: 'Ce lien ne mène peut-être pas où vous croyez',
     mismatch: (shown: string, real: string) => `Le texte du lien affiche ${shown}, mais il mène à ${real}.`,
     lookalike: (host: string, ascii: string) =>
       `Le domaine ${host} imite des lettres latines avec un autre alphabet (son vrai nom : ${ascii}).`,
@@ -651,15 +652,15 @@ export const t = {
     risky: 'Fichier à risque',
     downloadTitle: (name: string) => `Télécharger « ${name} » ?`,
     block: (ext: string) =>
-      `C'est un programme ou un script (${ext}). L'ouvrir peut installer un logiciel malveillant. Ne le fais que si tu attendais ce fichier de cet expéditeur.`,
+      `C'est un programme ou un script (${ext}). L'ouvrir peut installer un logiciel malveillant. Ne le faites que si vous attendiez ce fichier de cet expéditeur.`,
     warn: (ext: string) =>
-      `Ce type de fichier (${ext}) peut contenir des macros ou du code. Ouvre-le seulement si tu l'attendais de cet expéditeur.`,
+      `Ce type de fichier (${ext}) peut contenir des macros ou du code. Ouvrez-le seulement si vous l’attendiez de cet expéditeur.`,
     noExt: 'sans extension',
     disguised: (name: string) =>
       `Son nom est écrit pour paraître autre chose : son vrai nom est « ${name} ».`,
     zipTitle: 'Télécharger toutes les pièces jointes ?',
     zipBody: (names: string) =>
-      `L'archive contient des fichiers à risque : ${names}. Ne les ouvre que si tu les attendais de cet expéditeur.`,
+      `L'archive contient des fichiers à risque : ${names}. Ne les ouvrez que si vous les attendiez de cet expéditeur.`,
     downloadAnyway: 'Télécharger quand même',
   },
   preview: {
@@ -677,11 +678,11 @@ export const t = {
     action: 'Se désinscrire',
     done: 'Désinscrit',
     title: 'Se désinscrire de cette liste ?',
-    body: (sender: string) => `Plimail demande à ${sender} de ne plus t'écrire.`,
+    body: (sender: string) => `Plimail demande à ${sender} de ne plus vous écrire.`,
     confirm: 'Se désinscrire',
     oneClick: 'Désinscription envoyée.',
     opened: "La page de désinscription s'est ouverte dans un nouvel onglet.",
-    mailto: (address: string) => `Pour te désinscrire, écris à ${address}.`,
+    mailto: (address: string) => `Pour vous désinscrire, écrivez à ${address}.`,
     none: 'Ce mail ne dit pas comment se désinscrire.',
     error: "La désinscription n'a pas pu être envoyée.",
   },
@@ -690,7 +691,7 @@ export const t = {
     results: (q: string) => `Résultats pour « ${q} »`,
     noResults: 'Aucun résultat',
     noResultsHint: (q: string) =>
-      `Aucun mail ne correspond à « ${q} ». Essaie from:, to:, has:attachment ou is:unread.`,
+      `Aucun mail ne correspond à « ${q} ». Essayez from:, to:, has:attachment ou is:unread.`,
     filters: {
       open: 'Filtres de recherche',
       title: 'Recherche avancée',
@@ -757,11 +758,12 @@ export const t = {
       count: (n: number) => `${n} non lus`,
     },
     errors: {
-      timeout: 'La recherche a pris trop de temps. Précise la requête (un expéditeur, une date) et réessaie.',
-      tooMany: 'Trop de recherches à la suite. Réessaie dans un instant.',
+      timeout:
+        'La recherche a pris trop de temps. Précisez la requête (un expéditeur, une date) et réessayez.',
+      tooMany: 'Trop de recherches à la suite. Réessayez dans un instant.',
       tooLong: 'La requête est trop longue (500 caractères au plus).',
       network: "Le serveur ne répond pas. Rien n'a été modifié.",
-      generic: 'La recherche a échoué. Réessaie.',
+      generic: 'La recherche a échoué. Réessayez.',
     },
   },
   palette: {
@@ -946,7 +948,7 @@ export const t = {
     all: 'Toutes',
     lists: 'Listes',
     newList: 'Nouvelle liste',
-    listsNote: 'Synchronisées avec ton serveur (CalDAV), donc aussi sur ton téléphone.',
+    listsNote: 'Synchronisées avec votre serveur (CalDAV), donc aussi sur votre téléphone.',
     views: 'Vues des tâches',
     addLabel: 'Ajouter une tâche',
     addPlaceholder: 'Ajouter une tâche, par ex. « Rappeler Marc demain 10h »',
@@ -964,9 +966,9 @@ export const t = {
     mailChip: "Mail d'origine",
     openMail: (subject: string) => `Ouvrir le mail : ${subject}`,
     emptyTitle: 'Rien à faire ici',
-    emptyHint: 'Ajoute une tâche avec le champ ci-dessus.',
+    emptyHint: 'Ajoutez une tâche avec le champ ci-dessus.',
     noLists: 'Aucune liste de tâches',
-    noListsHint: 'Ajoute un compte CalDAV dans les réglages : tes listes de tâches y sont synchronisées.',
+    noListsHint: 'Ajoutez un compte CalDAV dans les réglages : vos listes de tâches y sont synchronisées.',
     loadError: 'Impossible de charger les tâches.',
     listsError: (account: string) => `${account} : liste de tâches indisponible.`,
     completeError: 'Impossible de terminer la tâche, elle a été remise.',
@@ -999,7 +1001,7 @@ export const t = {
     clearDue: 'Effacer l’échéance',
     reminder: 'Rappel',
     reminderNone: 'Aucun',
-    reminderNeedsTime: 'Choisis une heure d’échéance pour recevoir un rappel.',
+    reminderNeedsTime: 'Choisissez une heure d’échéance pour recevoir un rappel.',
     reminderAt: (minutes: number) =>
       minutes === 0
         ? 'À l’échéance'
@@ -1030,16 +1032,16 @@ export const t = {
       ],
       [
         'This repeat rule takes too long to work out',
-        'Cette répétition est trop compliquée à calculer : simplifie-la.',
+        'Cette répétition est trop compliquée à calculer : simplifiez-la.',
       ],
-      ['A repeating task needs a start or due date', 'Choisis une date d’échéance pour répéter la tâche.'],
+      ['A repeating task needs a start or due date', 'Choisissez une date d’échéance pour répéter la tâche.'],
       ['UNTIL must be', 'La date de fin de la répétition ne va pas avec la date de la tâche.'],
       [
         'A repeat rule takes COUNT or UNTIL',
         'Une répétition finit après un nombre de fois ou à une date, pas les deux.',
       ],
       ['Invalid repeat rule', 'Cette répétition n’est pas valide.'],
-      ['A reminder needs', 'Choisis une heure d’échéance pour recevoir un rappel.'],
+      ['A reminder needs', 'Choisissez une heure d’échéance pour recevoir un rappel.'],
     ] as const,
     dayNote: {
       shortMonth:
@@ -1047,7 +1049,7 @@ export const t = {
       leapDay: 'Le 29 février existe une année sur quatre : la tâche ne revient que les années bissextiles.',
     },
     repeatUnsupportedHint: 'Cette répétition a été créée ailleurs : elle est conservée telle quelle.',
-    repeatNeedsDue: 'Choisis une date d’échéance pour répéter la tâche.',
+    repeatNeedsDue: 'Choisissez une date d’échéance pour répéter la tâche.',
     repeatEvery: 'Tous les',
     repeatUnit: 'Unité de la répétition',
     repeatInterval: 'Intervalle de la répétition',
@@ -1075,15 +1077,15 @@ export const t = {
     deleteListTitle: (name: string) => `Supprimer la liste « ${name} » ?`,
     deleteListBody: (n: number) =>
       n === 0
-        ? 'La liste est vide. Elle sera supprimée de ton serveur, ce qui ne peut pas être annulé.'
-        : `Ses ${n === 1 ? 'tâche' : `${n} tâches`} seront supprimées de ton serveur, ce qui ne peut pas être annulé.`,
+        ? 'La liste est vide. Elle sera supprimée de votre serveur, ce qui ne peut pas être annulé.'
+        : `Ses ${n === 1 ? 'tâche' : `${n} tâches`} seront supprimées de votre serveur, ce qui ne peut pas être annulé.`,
     deleteListConfirm: 'Supprimer la liste',
     listUnavailable: 'Pas encore disponible sur ce serveur.',
     listReadOnly: 'Ce compte est en lecture seule.',
     listCreateError: 'Impossible de créer la liste.',
     listRenameError: 'Impossible de renommer la liste.',
     listDeleteError: 'Impossible de supprimer la liste.',
-    listNameRequired: 'Donne un nom à la liste.',
+    listNameRequired: 'Donnez un nom à la liste.',
     listNameTooLong: 'Le nom est limité à 100 caractères.',
     listReadOnlyRow: 'Liste en lecture seule',
   },
@@ -1106,15 +1108,15 @@ export const t = {
   failures: {
     password: {
       title: 'Mot de passe refusé',
-      hint: 'Le serveur a refusé ce couple adresse et mot de passe. Vérifie le mot de passe, puis le nom d’utilisateur dans les réglages du serveur.',
+      hint: 'Le serveur a refusé ce couple adresse et mot de passe. Vérifiez le mot de passe, puis le nom d’utilisateur dans les réglages du serveur.',
     },
     app_password: {
       title: 'Mot de passe d’application requis',
-      hint: 'Ce fournisseur refuse le mot de passe habituel pour IMAP. Crée un mot de passe d’application et colle-le ici.',
+      hint: 'Ce fournisseur refuse le mot de passe habituel pour IMAP. Créez un mot de passe d’application et collez-le ici.',
     },
     not_found: {
       title: 'Serveur introuvable',
-      hint: 'Ce nom de serveur n’existe pas. Vérifie son orthographe dans les réglages du serveur.',
+      hint: 'Ce nom de serveur n’existe pas. Vérifiez son orthographe dans les réglages du serveur.',
     },
     port_closed: {
       title: 'Port fermé',
@@ -1126,15 +1128,15 @@ export const t = {
     },
     unreachable: {
       title: 'Le serveur ne répond pas',
-      hint: 'Vérifie l’adresse et le port du serveur. Un pare-feu ou un réseau coupé donne le même symptôme.',
+      hint: 'Vérifiez l’adresse et le port du serveur. Un pare-feu ou un réseau coupé donne le même symptôme.',
     },
     certificate: {
       title: 'Certificat invalide',
-      hint: 'Le certificat du serveur n’est pas reconnu : il est auto-signé, expiré ou ne correspond pas au nom. Ne l’accepte que si tu connais ce serveur.',
+      hint: 'Le certificat du serveur n’est pas reconnu : il est auto-signé, expiré ou ne correspond pas au nom. Ne l’acceptez que si vous connaissez ce serveur.',
     },
     oauth_reauth: {
       title: 'Connexion à renouveler',
-      hint: 'L’autorisation donnée à Plimail a expiré ou a été retirée. Reconnecte le compte.',
+      hint: 'L’autorisation donnée à Plimail a expiré ou a été retirée. Reconnectez le compte.',
     },
     oauth_config: {
       title: 'Application OAuth mal configurée',
@@ -1142,15 +1144,15 @@ export const t = {
     },
     ms_imap: {
       title: 'IMAP désactivé chez Microsoft',
-      hint: 'Microsoft bloque l’accès IMAP de ce compte. Active-le dans les réglages du compte Microsoft ou demande à son administrateur.',
+      hint: 'Microsoft bloque l’accès IMAP de ce compte. Activez-le dans les réglages du compte Microsoft ou demandez à son administrateur.',
     },
     invalid_server: {
       title: 'Réglages du serveur refusés',
-      hint: 'L’adresse ou le port du serveur n’est pas acceptable. Corrige-les dans les réglages du serveur.',
+      hint: 'L’adresse ou le port du serveur n’est pas acceptable. Corrigez-les dans les réglages du serveur.',
     },
     offline: {
       title: 'Pas de réseau',
-      hint: 'Le navigateur est hors ligne. Réessaie une fois la connexion revenue.',
+      hint: 'Le navigateur est hors ligne. Réessayez une fois la connexion revenue.',
     },
     unknown: {
       title: 'Connexion impossible',
@@ -1162,7 +1164,7 @@ export const t = {
     google: {
       name: 'Gmail',
       intro:
-        'Gmail n’accepte pas ton mot de passe habituel. Il faut activer IMAP, puis créer un mot de passe d’application (la validation en deux étapes doit être active).',
+        'Gmail n’accepte pas votre mot de passe habituel. Il faut activer IMAP, puis créer un mot de passe d’application (la validation en deux étapes doit être active).',
       links: [
         ['Activer IMAP dans Gmail', 'https://support.google.com/mail/answer/7126229'],
         ['Créer un mot de passe d’application', 'https://myaccount.google.com/apppasswords'],
@@ -1171,7 +1173,7 @@ export const t = {
     microsoft: {
       name: 'Outlook',
       intro:
-        'Outlook, Hotmail et Microsoft 365 refusent souvent le mot de passe habituel. Active IMAP, et crée un mot de passe d’application si la validation en deux étapes est active. Un compte professionnel peut être bloqué par son administrateur.',
+        'Outlook, Hotmail et Microsoft 365 refusent souvent le mot de passe habituel. Activez IMAP, et créez un mot de passe d’application si la validation en deux étapes est active. Un compte professionnel peut être bloqué par son administrateur.',
       links: [
         [
           'Activer IMAP dans Outlook',
@@ -1186,7 +1188,7 @@ export const t = {
     icloud: {
       name: 'iCloud',
       intro:
-        'iCloud demande un mot de passe d’application, jamais le mot de passe Apple. Crée-le dans les réglages de ton identifiant Apple, rubrique Connexion et sécurité.',
+        'iCloud demande un mot de passe d’application, jamais le mot de passe Apple. Créez-le dans les réglages de votre identifiant Apple, rubrique Connexion et sécurité.',
       links: [
         ['Créer un mot de passe d’application Apple', 'https://support.apple.com/fr-fr/102654'],
         ['Réglages IMAP d’iCloud', 'https://support.apple.com/fr-fr/102525'],
@@ -1195,7 +1197,7 @@ export const t = {
     proton: {
       name: 'Proton Mail',
       intro:
-        'Proton Mail ne s’ouvre qu’à travers Proton Bridge, une app à lancer sur ton ordinateur. Dans Plimail : serveur 127.0.0.1, port 1143 (IMAP, STARTTLS), port 1025 (SMTP, STARTTLS), et le mot de passe que Bridge affiche, pas celui de ton compte Proton. Le certificat de Bridge est auto-signé.',
+        'Proton Mail ne s’ouvre qu’à travers Proton Bridge, une app à lancer sur votre ordinateur. Dans Plimail : serveur 127.0.0.1, port 1143 (IMAP, STARTTLS), port 1025 (SMTP, STARTTLS), et le mot de passe que Bridge affiche, pas celui de votre compte Proton. Le certificat de Bridge est auto-signé.',
       links: [
         ['Installer Proton Mail Bridge', 'https://proton.me/support/protonmail-bridge-install'],
         [
@@ -1206,7 +1208,7 @@ export const t = {
     },
     yahoo: {
       name: 'Yahoo',
-      intro: 'Yahoo demande un mot de passe d’application. Crée-le dans la sécurité de ton compte.',
+      intro: 'Yahoo demande un mot de passe d’application. Créez-le dans la sécurité de votre compte.',
       links: [['Mot de passe d’application Yahoo', 'https://help.yahoo.com/kb/SLN15241.html']],
     },
   },
@@ -1261,7 +1263,7 @@ export const t = {
     testing: 'Test de la connexion',
     trust: 'Accepter ce certificat',
     trustWarn:
-      'Le trafic ne sera plus vérifié contre une usurpation de ce serveur. À réserver à un serveur à toi.',
+      'Le trafic ne sera plus vérifié contre une usurpation de ce serveur. À réserver à un serveur à vous.',
     folders: 'Dossiers à synchroniser',
     foldersHint: 'Décochez ceux dont vous n’avez pas besoin ici. Vous pourrez les changer dans les réglages.',
     foldersSearching: 'Recherche des dossiers…',

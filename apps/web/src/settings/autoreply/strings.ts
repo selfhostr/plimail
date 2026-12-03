@@ -2,7 +2,7 @@
 export const at = {
   account: 'Compte',
   accountPick: 'Compte du répondeur',
-  noAccount: 'Aucun compte IMAP actif. Ajoute un compte mail dans Comptes pour régler son répondeur.',
+  noAccount: 'Aucun compte IMAP actif. Ajoutez un compte mail dans Comptes pour régler son répondeur.',
 
   reply: 'Réponse automatique',
   replyHint:
@@ -18,7 +18,7 @@ export const at = {
   subject: 'Objet',
   subjectPlaceholder: 'Absent jusqu’au 4 janvier',
   body: 'Message',
-  bodyPlaceholder: 'Bonjour, je suis absent jusqu’au 4 janvier et je te réponds à mon retour.',
+  bodyPlaceholder: 'Bonjour, je suis absent jusqu’au 4 janvier et je vous réponds à mon retour.',
   html: 'Version HTML (facultatif)',
   htmlHint: 'Envoyée en plus du texte. Avec une version HTML, c’est Plimail qui répond, pas le serveur.',
   days: 'Jours entre deux réponses au même expéditeur',
@@ -39,22 +39,22 @@ export const at = {
   pending: (reason: string) =>
     `Désactivé ici, mais le serveur de messagerie n'a pas pu être modifié (${reasonText(reason)}) : sa réponse automatique reste active jusqu'à ce que Plimail y parvienne. Nouvel essai toutes les 15 minutes.`,
   retriedOnPassword:
-    'Plimail réessaiera le serveur dès que le mot de passe du compte aura été mis à jour, pas avant (pour ne pas faire bloquer ton adresse).',
+    'Plimail réessaiera le serveur dès que le mot de passe du compte aura été mis à jour, pas avant (pour ne pas faire bloquer votre adresse).',
   retried: 'Plimail réessaie le serveur toutes les 15 minutes et lui confie la réponse dès que possible.',
   why: (reason: string) => `Le serveur ne répond pas lui-même : ${reasonText(reason)}`,
 
-  needBody: 'Écris le message de la réponse.',
-  needSubject: "Écris l'objet de la réponse, ou choisis « Re : objet reçu ».",
+  needBody: 'Écrivez le message de la réponse.',
+  needSubject: "Écrivez l'objet de la réponse, ou choisissez « Re : objet reçu ».",
   badDates: 'La date de fin est avant la date de début.',
-  badDays: 'Entre un nombre de jours de 1 à 30.',
+  badDays: 'Entrez un nombre de jours de 1 à 30.',
 
   errors: {
-    generic: "Impossible d'enregistrer le répondeur. Réessaie dans un instant.",
-    rateLimited: 'Trop d’enregistrements. Réessaie dans une minute.',
+    generic: "Impossible d'enregistrer le répondeur. Réessayez dans un instant.",
+    rateLimited: 'Trop d’enregistrements. Réessayez dans une minute.',
     readOnly: 'Les filtres du serveur ne peuvent pas être modifiés sur cette instance.',
     conflict:
-      'Le serveur exécute un autre script de filtres, ou le script de Plimail a été modifié à la main. Choisis « Automatique » ou « Plimail ».',
-    unsupported: 'Ce serveur ne peut pas répondre lui-même. Choisis « Automatique » ou « Plimail ».',
+      'Le serveur exécute un autre script de filtres, ou le script de Plimail a été modifié à la main. Choisissez « Automatique » ou « Plimail ».',
+    unsupported: 'Ce serveur ne peut pas répondre lui-même. Choisissez « Automatique » ou « Plimail ».',
     upstream:
       'Le serveur de messagerie ne répond pas. Rien n’a changé : sa réponse actuelle reste active tant qu’il ne peut pas être modifié.',
   },

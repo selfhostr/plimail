@@ -188,7 +188,7 @@ describe('compose', () => {
   it('refuses to send without a recipient', async () => {
     const { pane } = await openNew();
     await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
-    expect(within(pane).getByRole('alert').textContent).toBe('Ajoute au moins un destinataire.');
+    expect(within(pane).getByRole('alert').textContent).toBe('Ajoutez au moins un destinataire.');
     expect(composeState.sends).toHaveLength(0);
   });
 

@@ -104,6 +104,7 @@ describe('settings page', () => {
       'Assistant IA',
       'Avancé',
       'Données',
+      'État de la synchronisation',
     ]);
     expect(within(nav).getByRole('link', { name: 'Général' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('link', { name: 'Retour : Réglages' }).getAttribute('href')).toBe('/mail');

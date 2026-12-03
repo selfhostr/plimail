@@ -166,6 +166,39 @@ describe('guardedFetch (SSRF guard)', () => {
     ]);
   });
 
+  it('answers a redirect as is when asked not to follow it (a request with a credential)', async () => {
+    const { outbound, seen } = fakeNet(
+      { 'a.example': ['93.184.216.34'] },
+      { 'https://a.example/x': { status: 307, headers: { location: 'https://a.example/y' } } },
+    );
+    const res = await guardedFetch(outbound, 'https://a.example/x', { ...GET, followRedirects: false });
+    expect(res.status).toBe(307);
+    expect(seen).toHaveLength(1);
+  });
+
+  it('streams the body under the same byte cap, and stops on the caller signal', async () => {
+    const { outbound } = fakeNet(
+      { 'a.example': ['93.184.216.34'] },
+      { 'https://a.example/s': { status: 200, body: [new Uint8Array(4), new Uint8Array(4)] } },
+    );
+    const res = await guardedFetch(outbound, 'https://a.example/s', GET);
+    const sizes: number[] = [];
+    for await (const c of res.stream(8)) sizes.push(c.byteLength);
+    expect(sizes).toEqual([4, 4]);
+    const capped = await guardedFetch(outbound, 'https://a.example/s', GET);
+    const read = async () => {
+      for await (const _ of capped.stream(6)) {
+        // drain
+      }
+    };
+    expect(await reason(read())).toBe('too_large');
+    const gone = new AbortController();
+    gone.abort();
+    expect(await reason(guardedFetch(outbound, 'https://a.example/s', { ...GET, signal: gone.signal }))).toBe(
+      'timeout',
+    );
+  });
+
   it('caps the body and the time', async () => {
     const { outbound } = fakeNet(
       { 'a.example': ['93.184.216.34'] },

@@ -65,6 +65,13 @@ export type GuardedRequest = {
   headersTimeoutMs: number;
   /** The whole exchange, body included, must end within this time. */
   timeoutMs: number;
+  /** Aborts the exchange (the client went away); reported as a timeout. */
+  signal?: AbortSignal;
+  /**
+   * false: a redirect is not followed but answered as is (status 3xx). For requests that carry a
+   * credential, which must not be repeated to another host.
+   */
+  followRedirects?: boolean;
 };
 
 export type GuardedResponse = {
@@ -74,6 +81,8 @@ export type GuardedResponse = {
   url: string;
   /** Reads the body, at most `maxBytes`; throws OutboundError('too_large') past it. */
   read(maxBytes: number): Promise<Uint8Array>;
+  /** The body as it arrives, at most `maxBytes` in all; throws OutboundError like `read`. */
+  stream(maxBytes: number): AsyncIterable<Uint8Array>;
   /** Reads at most the first `maxBytes` of the body and drops the rest (no error past it). */
   readPrefix(maxBytes: number): Promise<Uint8Array>;
   cancel(): void;
@@ -110,7 +119,9 @@ export async function guardedFetch(
   target: string,
   opts: GuardedRequest,
 ): Promise<GuardedResponse> {
-  const deadline = AbortSignal.timeout(opts.timeoutMs);
+  const deadline = opts.signal
+    ? AbortSignal.any([AbortSignal.timeout(opts.timeoutMs), opts.signal])
+    : AbortSignal.timeout(opts.timeoutMs);
   let url: URL;
   try {
     url = new URL(target);
@@ -140,7 +151,7 @@ export async function guardedFetch(
       throw err instanceof OutboundError ? err : new OutboundError('network', 'request failed');
     }
     const location = res.headers.get('location');
-    if (REDIRECTS.has(res.status) && location) {
+    if (REDIRECTS.has(res.status) && location && opts.followRedirects !== false) {
       res.cancel();
       if (hop >= MAX_REDIRECTS) throw new OutboundError('redirects', 'too many redirects');
       try {
@@ -161,8 +172,33 @@ export async function guardedFetch(
       url: url.toString(),
       cancel: () => res.cancel(),
       read: (maxBytes) => readLimited(res, maxBytes, deadline),
+      stream: (maxBytes) => streamLimited(res, maxBytes, deadline),
       readPrefix: (maxBytes) => readLimited(res, maxBytes, deadline, true),
     };
+  }
+}
+
+async function* streamLimited(
+  res: TransportResponse,
+  maxBytes: number,
+  deadline: AbortSignal,
+): AsyncIterable<Uint8Array> {
+  let size = 0;
+  let ended = false;
+  try {
+    for await (const chunk of res.body) {
+      if (deadline.aborted) throw new OutboundError('timeout', 'timed out');
+      size += chunk.byteLength;
+      if (size > maxBytes) throw new OutboundError('too_large', 'body too large');
+      yield chunk;
+    }
+    ended = true;
+  } catch (err) {
+    if (err instanceof OutboundError) throw err;
+    throw new OutboundError(deadline.aborted ? 'timeout' : 'network', 'body failed');
+  } finally {
+    // An error, or a reader that stopped early: the connection is not read to its end.
+    if (!ended) res.cancel();
   }
 }
 

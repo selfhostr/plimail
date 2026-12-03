@@ -51,7 +51,9 @@ export function parseSharedConnections(raw: string | undefined): boolean {
 }
 
 /**
- * The identity of a real mailbox, or null when the account must keep connections of its own. Only
+ * The identity of a real mailbox, or null when the account must keep connections of its own. It is made
+ * of what the server checks at login, never of the account's displayed address (`email`), which nobody
+ * verifies: an account joins a session only by holding the very secret that opened it. Only
  * password logins share, and only with the very same secret: an account whose password differs (wrong,
  * older, newer) never rides on the session another account's password opened. OAuth accounts never share:
  * each holds a token of its own that can be revoked on its own.
@@ -225,7 +227,8 @@ export class SharedConnections {
     const identity = this.share ? mailboxIdentity(creds) : null;
     if (identity === null) return { id: accountId, key: `account:${accountId}` };
     const digest = createHmac('sha256', this.secret).update(identity).digest('hex');
-    return { id: `mbx:${digest.slice(0, 24)}`, key: `mailbox:${digest}` };
+    // the whole digest: two different secrets can never land on one id
+    return { id: `mbx:${digest}`, key: `mailbox:${digest}` };
   }
 
   /** Puts the account on the mailbox its credentials name, leaving the one it was on when they changed. */

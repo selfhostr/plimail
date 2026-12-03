@@ -59,6 +59,17 @@ describe('mailboxIdentity', () => {
     expect(mailboxIdentity(creds())).not.toBe(mailboxIdentity(creds({ skipTlsVerify: true })));
   });
 
+  it('ignores the displayed address: only what the server checks at login names the mailbox', () => {
+    const owner = creds({ email: 'hello@example.org' });
+    expect(mailboxIdentity(creds({ email: 'someone@else.test' }))).toBe(mailboxIdentity(owner));
+    expect(mailboxIdentity(creds({ email: 'hello@example.org', pass: 'guess' }))).not.toBe(
+      mailboxIdentity(owner),
+    );
+    expect(mailboxIdentity(creds({ email: 'hello@example.org', user: 'other' }))).not.toBe(
+      mailboxIdentity(owner),
+    );
+  });
+
   it('never shares OAuth accounts nor accounts without a password', () => {
     expect(mailboxIdentity(creds({ oauthProvider: 'google', pass: undefined, accessToken: 't' }))).toBeNull();
     expect(mailboxIdentity(creds({ accessToken: 't' }))).toBeNull();
@@ -136,6 +147,25 @@ describe('SharedConnections', () => {
     expect(hints.map((e) => e.accountId).sort()).toEqual(['a', 'b']);
     expect(s.ticks.map((t) => t.accountId).sort()).toEqual(['a', 'b']);
     expect(s.of('c')).toEqual([]);
+    await s.conn.shutdown();
+  });
+
+  it('the same displayed address with another secret makes a login of its own and fails alone', async () => {
+    const auth = serverError('Authentication failed.', 'AUTHENTICATIONFAILED');
+    const s = setup({
+      accounts: {
+        owner: creds({ email: 'hello@example.org' }),
+        intruder: creds({ email: 'hello@example.org', pass: 'guess' }),
+      },
+      plan: ['ok', auth],
+    });
+    await s.conn.start('owner');
+    await expect(s.conn.start('intruder')).resolves.toBe(false);
+    expect(s.conn.mailboxOf('intruder')).not.toBe(s.conn.mailboxOf('owner'));
+    expect(s.f.created[1]?.options.auth).toMatchObject({ pass: 'guess' });
+    await expect(s.conn.withClient('intruder', async (c) => c)).rejects.toThrow();
+    expect(s.of('owner').filter((e) => e.type === 'account_error')).toEqual([]);
+    expect(s.conn.health('owner').connected).toBe(true);
     await s.conn.shutdown();
   });
 

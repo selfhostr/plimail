@@ -3,7 +3,7 @@ import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
 import { createDb, EventBus } from '@plimail/core';
 import { createMailEngine } from '@plimail/imap';
-import { createNewMailNotifier, loadVapid, PushStore, webPushSender } from '@plimail/push';
+import { createNewMailNotifier, loadVapid, PushDeviceStore, PushStore, webPushSender } from '@plimail/push';
 import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
 import { createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
@@ -125,7 +125,13 @@ if (vapid) {
   startBusPush({
     bus,
     log,
-    notifier: createNewMailNotifier({ store: new PushStore(db), send: webPushSender(vapid, relay), log }),
+    // Native app installs (push_devices, specs/api/push.md) get the minimal payload through the relay.
+    notifier: createNewMailNotifier({
+      store: new PushStore(db),
+      devices: new PushDeviceStore(db),
+      send: webPushSender(vapid, relay),
+      log,
+    }),
   });
 }
 // Access tokens of the existing OAuth accounts (Gmail, Microsoft 365), for IMAP and SMTP alike.

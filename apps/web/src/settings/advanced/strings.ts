@@ -8,6 +8,8 @@ export const a = {
   check: 'Vérifier',
   checking: 'Vérification…',
   upToDate: 'À jour',
+  checkedAt: (at: Date) =>
+    `Vérifié à ${new Intl.DateTimeFormat('fr-CH', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(at)}`,
   available: (v: string) => `Version ${v} disponible`,
   disabled: "Vérification désactivée par l'administrateur",
   unknownLatest: 'Dernière version inconnue',

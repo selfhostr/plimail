@@ -74,9 +74,9 @@
   outline: none;
 }
 
-.day[data-disabled] {
-  color: var(--c-connector);
-  cursor: default;
+/* A day of the next or previous month: dimmed (still readable, it is a button), and opens its week. */
+.day[data-outside] {
+  color: var(--c-ink-3);
 }
 
 .day[data-week] {

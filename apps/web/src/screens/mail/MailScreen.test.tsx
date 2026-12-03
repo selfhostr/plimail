@@ -6,7 +6,7 @@ import { accounts, id, preferences } from '../../mocks/fixtures.ts';
 import * as mail from '../../mocks/mailFixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
-import { resetFaviconCache } from './Favicon.tsx';
+import { avatarHue, resetFaviconCache } from './Favicon.tsx';
 import { flushHeld } from './undo.ts';
 
 /** Archive, move and delete wait for the undo bar; this lets them go now. */
@@ -81,20 +81,25 @@ describe('message list', () => {
     expect(calls).toContain('GET /api/mail/messages');
   });
 
-  it('shows the sender’s favicon, or a person when there is none', async () => {
+  it('shows the sender’s favicon, or an initial on a stable color when there is none', async () => {
     await renderApp('/mail');
     const bankImg = rowOf(await link(bankRow)).querySelector('img');
     expect(bankImg?.getAttribute('src')).toBe('/api/sender-favicons/raiffeisen.ch');
     // A person on a mail provider: no favicon asked.
     const sophie = rowOf(await link(/^Sophie Martin,/));
     expect(sophie.querySelector('img')).toBeNull();
-    expect(sophie.querySelector('svg circle')).toBeTruthy();
+    const initial = sophie.querySelector('[data-avatar-initial]') as HTMLElement;
+    expect(initial.textContent).toBe('S');
+    expect(initial.style.background).not.toBe('');
+    expect(avatarHue('a@b.ch')).toBe(avatarHue(' A@B.ch '));
+    expect(avatarHue('a@b.ch')).not.toBe(avatarHue('zz@other.org'));
     // A reserved domain (.test): the server would answer 400, so nothing is asked.
     expect(rowOf(await link(threadRow)).querySelector('img')).toBeNull();
     // A domain without favicon: the person once the image fails.
     const img = rowOf(await link(bankRow)).querySelector('img');
     fireEvent.error(img as HTMLImageElement);
     expect(rowOf(await link(bankRow)).querySelector('img')).toBeNull();
+    expect(rowOf(await link(bankRow)).querySelector('[data-avatar-initial]')).toBeTruthy();
   });
 
   it('opens a thread under its row, newest first', async () => {

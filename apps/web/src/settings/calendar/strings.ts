@@ -19,6 +19,10 @@ export const c = {
   prefsHint: 'Réglages de ton compte, les mêmes sur tous tes appareils.',
   timezone: 'Fuseau horaire',
   timezoneHint: 'Celui du navigateur par défaut.',
-  weekStart: 'Début de la semaine',
+  weekStart: 'Premier jour de la semaine',
+  weekStartHint: 'Les vues semaine et mois commencent ce jour-là.',
   weeks: { monday: 'Lundi', sunday: 'Dimanche', saturday: 'Samedi' },
+  defaultCalendar: 'Agenda par défaut',
+  defaultCalendarHint: "Celui d'un nouvel événement. Sinon, le dernier agenda utilisé.",
+  lastUsed: 'Le dernier utilisé',
 };

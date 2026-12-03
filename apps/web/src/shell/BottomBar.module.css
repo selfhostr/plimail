@@ -64,3 +64,24 @@
   display: flex;
   gap: var(--space-2);
 }
+
+/* The compact column (Shell.module.css): the profile and the apps stack as icons. */
+:global([data-compact]) .bar {
+  flex-direction: column;
+  height: auto;
+  padding: var(--space-4) 0;
+  gap: var(--space-3);
+}
+
+:global([data-compact]) .profile {
+  flex: none;
+  justify-content: center;
+}
+
+:global([data-compact]) .name {
+  display: none;
+}
+
+:global([data-compact]) .apps {
+  flex-direction: column;
+}

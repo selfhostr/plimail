@@ -488,7 +488,7 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       `0009_folder_sync_exclusions` (#260, core), `0010_account_notification_folders` (#275),
       `0011_totp_recovery_codes` (#283), `0012_messages_read_indexes` (#289), `0013_user_notifications` (#310),
       `0014_user_ai_settings` (#244), `0015_search_functions` (#358, core), `0016_calendar_shares` (#409) and
-      `0017_mail_attachment_uploads` (#410), then `0024_sync_changes` (the change feed of the mobile clients, see
+      `0017_mail_attachment_uploads` (#410), then `0026_sync_changes` (the change feed of the mobile clients, see
       below). There is no 0007 on `main` (the number was held for the search
       functions, which landed as 0015). The old backend ignores the new tables after a rollback. All are idempotent
       (no migrations table) and run in one transaction at start, before the server listens, so their time
@@ -511,7 +511,7 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       search indexes (`idx_messages_search_vector`, the three `*_trgm`) stay as long as a return to the old
       backend is possible. 0003 and 0004 (#208, which superseded #110; decision on #49) are the ones that change
       data, and 0012 the one that indexes `messages`:
-  - [ ] **0024 adds triggers to existing tables.** `0024_sync_changes` (specs/api/sync.md#syncchanges) creates
+  - [ ] **0026 adds triggers to existing tables.** `0026_sync_changes` (specs/api/sync.md#syncchanges) creates
         `sync_changes`, `sync_change_horizons`, the sequence `plimail_sync_seq`, the functions
         `public.plimail_sync_*` and AFTER triggers `plimail_sync_*` on `messages`, `folders`, `email_accounts`
         (statement level, with transition tables), `account_aliases`, `account_notification_folders`,

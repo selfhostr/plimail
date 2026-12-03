@@ -1,4 +1,4 @@
-// Migration 0024_sync_changes (specs/api/sync.md#syncchanges): the change feed of the mobile clients.
+// Migration 0026_sync_changes (specs/api/sync.md#syncchanges): the change feed of the mobile clients.
 //
 // `sync_changes` keeps one row per entity the user can see (`kind` + `entity_id`), rewritten on every change:
 // a flag set twice is one row, so the table holds what changed in the kept window, not every write. Each row

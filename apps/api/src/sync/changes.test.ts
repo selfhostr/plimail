@@ -66,12 +66,12 @@ async function changes(cookie: string, cursor?: string, limit?: number) {
  */
 async function settle() {
   const [{ x }] = await q('SELECT pg_current_xact_id()::text AS x');
-  for (let i = 0; i < 300; i++) {
+  for (let i = 0; i < 3000; i++) {
     const [{ ok }] = await q('SELECT pg_snapshot_xmin(pg_current_snapshot()) > $1::xid8 AS ok', [x]);
     if (ok) return;
     await new Promise((r) => setTimeout(r, 20));
   }
-  throw new Error('a transaction of another client stayed open for 6 s');
+  throw new Error('a transaction of another client stayed open for 60 s (a test database being migrated?)');
 }
 
 /** Every page from `cursor` to the end; the changes and the last cursor. */
@@ -88,7 +88,11 @@ async function drain(cookie: string, cursor: string, limit = 500) {
   }
 }
 
-const start = async (cookie: string) => (await changes(cookie)).body.cursor;
+/** A fresh cursor once every write so far is visible, so the setup rows of the test stay before it. */
+const start = async (cookie: string) => {
+  await settle();
+  return (await changes(cookie)).body.cursor;
+};
 
 describe('cursor', () => {
   it('round-trips and refuses anything else', () => {
@@ -104,7 +108,8 @@ describe('cursor', () => {
   });
 });
 
-describe('sync.changes', () => {
+// On a shared Postgres, settle() may wait for another file's migration transaction.
+describe('sync.changes', { timeout: 180_000 }, () => {
   it('starts with a reset and a cursor, and rejects a bad cursor or limit', async () => {
     const u = await user();
     const first = await changes(u.cookie);
@@ -188,6 +193,7 @@ describe('sync.changes', () => {
     const cursor = await start(u.cookie);
     const ids: string[] = [];
     for (let i = 0; i < 7; i++) ids.push(await message(u.accountId, `M${i}`));
+    await settle();
     const first = await changes(u.cookie, cursor, 3);
     expect(first.body.hasMore).toBe(true);
     expect(first.body.changes).toHaveLength(3);

@@ -9,7 +9,7 @@ import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts
 const url = testDatabaseUrl();
 const testDb: TestDb = url ? await createTestDb() : ({} as TestDb);
 
-describe.skipIf(!url)('sync.changes with concurrent writers (postgres)', () => {
+describe.skipIf(!url)('sync.changes with concurrent writers (postgres)', { timeout: 180_000 }, () => {
   const { db, close } = testDb;
   const pool = testDb.pool as unknown as pg.Pool;
   afterAll(async () => {
@@ -42,12 +42,12 @@ describe.skipIf(!url)('sync.changes with concurrent writers (postgres)', () => {
   /** Until every transaction older than now has ended (another client of the lab may hold the feed back). */
   async function settle() {
     const [{ x }] = await q('SELECT pg_current_xact_id()::text AS x');
-    for (let i = 0; i < 300; i++) {
+    for (let i = 0; i < 3000; i++) {
       const [{ ok }] = await q('SELECT pg_snapshot_xmin(pg_current_snapshot()) > $1::xid8 AS ok', [x]);
       if (ok) return;
       await new Promise((r) => setTimeout(r, 20));
     }
-    throw new Error('a transaction of another client stayed open for 6 s');
+    throw new Error('a transaction of another client stayed open for 60 s (a test database being migrated?)');
   }
 
   const start = async (userId: string): Promise<Position> => {

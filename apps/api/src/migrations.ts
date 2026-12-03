@@ -382,7 +382,7 @@ const APP_MIGRATIONS: Migration[] = [
     // account_notification_folders, folder_sync_exclusions and users: no column is added or changed, but every
     // write to those tables (the old backend's too, after a rollback) also writes `sync_changes`. See
     // apps/api/src/sync/schema.ts and docs/GATES.md (Migrations).
-    name: '0026_sync_changes',
+    name: '0056_sync_changes',
     statements: SYNC_CHANGES_STATEMENTS,
   },
 ];

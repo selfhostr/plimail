@@ -285,7 +285,7 @@ describe('MIGRATIONS', () => {
 
   it('only creates objects or inserts, never alters or drops an existing table', () => {
     // 0003 and 0004 are the data migrations agreed on #49 (option A), guarded and idempotent. A trigger of
-    // ours (`plimail_*`, 0026) is the one thing attached to an existing table: no column changes.
+    // ours (`plimail_*`, 0056) is the one thing attached to an existing table: no column changes.
     for (const m of MIGRATIONS.filter((x) => !/^000[34]_/.test(x.name))) {
       for (const s of m.statements) expect(isAllowedStatement(s), s).toBe(true);
     }

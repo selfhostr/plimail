@@ -144,4 +144,4 @@ Errors: 400 `{ "error": "Invalid cursor" }` for a cursor this server did not iss
 `{ "error": "limit must be 1 to 500" }`; 401; any other failure is the generic 500.
 
 Source: none in the old backend (new route, asked on #49 for the mobile apps). Code: `apps/api/src/sync/` (schema
-and triggers: migration `0026_sync_changes`), `apps/api/src/routes/syncChanges.ts`.
+and triggers: migration `0056_sync_changes`), `apps/api/src/routes/syncChanges.ts`.

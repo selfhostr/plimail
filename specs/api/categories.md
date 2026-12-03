@@ -65,6 +65,9 @@ Checks, in order, each `400`:
 5. `url`: not a URL: `Invalid URL`; not `https:`: `URL must use HTTPS`; a host that is private, local or
    resolves to a private address: `URL host not allowed`. New: the user already has 50 other URL sources:
    `Too many URL sources (max 50)` (the old backend had no cap; each holds up to 512 KB of domains).
+   New, `manual` and `builtin`: the user already has 5000 other manual and built-in sources (the same
+   type and value re-added does not count): `Too many sources (max 5000)` (the old backend had no cap; the
+   engine loads them all each time it classifies).
 6. New: `label` not a string, or longer than 200 characters after trimming: `Invalid label` (the old
    backend answered 500).
 
@@ -83,7 +86,9 @@ already exists" }`.
 
 `url` only: after the answer, the list is fetched in the background (as `categories.refreshSource`), its
 outcome stored, then `invalidateCategories(userId)` again. A failure is stored in `fetch_error`, never
-answered.
+answered. At shutdown the background fetches and Recategorize runs get the mail drain's
+budget while the engine still runs, then are aborted (a fetch that ends afterwards stores nothing) and
+waited for at most 3 s before the pool closes.
 
 Front: the three add forms (`AdminPanel.jsx` l. 4048-4083) append `source` and show the error text.
 

@@ -1,6 +1,6 @@
 import { Button } from '@plimail/ui';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
-import { type Draft, type Test } from '../settings/accounts/useAccountForm.ts';
+import type { Draft, Test } from '../settings/accounts/useAccountForm.ts';
 import { FailureNotice } from '../status/FailureNotice.tsx';
 import { useOnline } from '../status/useOnline.ts';
 import { t } from '../strings.ts';
@@ -15,7 +15,8 @@ export function failureOf(test: Test | null, email: string): FailureView | null 
     return bad && !bad.ok ? describeFailure({ code: bad.code, raw: bad.error ?? '', email }) : null;
   }
   if (test.state === 'invalid') return describeFailure({ invalidServer: true, raw: test.message, email });
-  if (test.state === 'tooMany') return { ...describeFailure({ email }), title: t.onboarding.tooMany, hint: '' };
+  if (test.state === 'tooMany')
+    return { ...describeFailure({ email }), title: t.onboarding.tooMany, hint: '' };
   return describeFailure({ offline: true, email });
 }
 
@@ -165,9 +166,20 @@ export function ServerStep({
           value={draft.imapHost}
           onChange={(v) => set('imapHost', v)}
         />
-        <Text label={t.onboarding.imapPort} numeric required value={draft.imapPort} onChange={(v) => set('imapPort', v)} />
+        <Text
+          label={t.onboarding.imapPort}
+          numeric
+          required
+          value={draft.imapPort}
+          onChange={(v) => set('imapPort', v)}
+        />
         <Text label={t.onboarding.smtpHost} value={draft.smtpHost} onChange={(v) => set('smtpHost', v)} />
-        <Text label={t.onboarding.smtpPort} numeric value={draft.smtpPort} onChange={(v) => set('smtpPort', v)} />
+        <Text
+          label={t.onboarding.smtpPort}
+          numeric
+          value={draft.smtpPort}
+          onChange={(v) => set('smtpPort', v)}
+        />
         <Field label={t.onboarding.smtpSecurity}>
           <select
             className={s.input}

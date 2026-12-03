@@ -88,7 +88,11 @@ export const onboardingHandlers = [
       counts_known: true,
       counts_stale: false,
     });
-    return HttpResponse.json([f(1, 'INBOX', '\\Inbox'), f(2, 'Sent', '\\Sent'), f(3, 'Archive', '\\Archive')]);
+    return HttpResponse.json([
+      f(1, 'INBOX', '\\Inbox'),
+      f(2, 'Sent', '\\Sent'),
+      f(3, 'Archive', '\\Archive'),
+    ]);
   }),
 ];
 

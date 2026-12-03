@@ -182,9 +182,9 @@ export const accountsHandlers: RequestHandler[] = [
         ? { ok: false, code: 'connection', error: `getaddrinfo ENOTFOUND ${imapHost}` }
         : imapHost.includes('cert') && b.imap_skip_tls_verify !== true
           ? { ok: false, code: 'connection', error: 'self-signed certificate' }
-      : pass === 'wrong'
-        ? { ok: false, code: 'auth_failed', error: 'Invalid credentials (Failure)' }
-        : { ok: true };
+          : pass === 'wrong'
+            ? { ok: false, code: 'auth_failed', error: 'Invalid credentials (Failure)' }
+            : { ok: true };
     const smtpHost = (b.smtp_host as string | null | undefined) ?? null;
     const smtp = !smtpHost
       ? null

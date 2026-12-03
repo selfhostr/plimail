@@ -68,7 +68,6 @@ export type Test =
 
 export const passed = (t: Test | null) => t?.state === 'done' && t.imap.ok && (t.smtp === null || t.smtp.ok);
 
-
 export function useAccountForm(
   account: Account | null,
   onSaved: (account: SavedAccount) => void,

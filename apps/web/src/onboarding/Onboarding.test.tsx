@@ -5,8 +5,8 @@ import { act } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { syncStoreFor } from '../app/sync.ts';
 import { listAccounts, syncedFolderCalls } from '../mocks/onboardingMock.ts';
-import { accountCalls } from '../mocks/settings/accounts.ts';
 import { server } from '../mocks/server.ts';
+import { accountCalls } from '../mocks/settings/accounts.ts';
 import { renderApp } from '../test/renderApp.tsx';
 
 beforeEach(() => {
@@ -136,7 +136,12 @@ describe('first run', () => {
     expect(screen.getByText(/Connexion à la boîte/)).toBeTruthy();
     const id = listAccounts()[0]?.id as string;
     act(() => {
-      syncStoreFor(queryClient).dispatch({ type: 'backfill_progress', accountId: id, synced: 150, total: 600 });
+      syncStoreFor(queryClient).dispatch({
+        type: 'backfill_progress',
+        accountId: id,
+        synced: 150,
+        total: 600,
+      });
     });
     await waitFor(() => expect(bar.getAttribute('aria-valuenow')).toBe('25'));
     expect(screen.getByText('150 sur 600 mails')).toBeTruthy();
@@ -167,7 +172,11 @@ describe('first run', () => {
     act(() => {
       queryClient.setQueryData(
         ['accounts.list'],
-        listAccounts().map((a) => ({ ...a, sync_error: 'AUTHENTICATIONFAILED', sync_error_code: 'auth_failed' })),
+        listAccounts().map((a) => ({
+          ...a,
+          sync_error: 'AUTHENTICATIONFAILED',
+          sync_error_code: 'auth_failed',
+        })),
       );
     });
     expect((await screen.findByRole('alert')).textContent).toContain('Mot de passe refusé');

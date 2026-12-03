@@ -6,6 +6,7 @@ import { HttpResponse, http, ws } from 'msw';
 import { bookRoutes } from '../screens/contacts/routes.ts';
 import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
 import { adminHandlers } from './admin.ts';
+import { aiChatHandlers } from './aiChat.ts';
 import { aiHandlers } from './aiFixtures.ts';
 import { authHandlers } from './authHandlers.ts';
 import { calendarMoreHandlers } from './calendarMore.ts';
@@ -391,6 +392,7 @@ export const handlers = [
   ),
   ...contactWrites(),
   ...mailHandlers,
+  ...aiChatHandlers,
   ...aiHandlers,
   ...adminHandlers,
   mock('system.health', () => ({ status: 'degraded', accounts: [] })),

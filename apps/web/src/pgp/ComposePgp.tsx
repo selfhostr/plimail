@@ -1,18 +1,17 @@
 import { useQuery } from '@tanstack/react-query';
 import type { PrivateKey } from 'openpgp';
-import { type ReactNode, useCallback, useMemo, useState } from 'react';
-import { ToggleButton } from 'react-aria-components';
+import { lazy, type ReactNode, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import type { Account } from '../app/api.ts';
 import type { ComposeDraft, SendBody } from '../screens/compose/draft.ts';
 import { senderOf } from '../screens/compose/draft.ts';
-import { IconLock, IconSignature } from '../screens/mail/safety/icons.tsx';
-import { InfoTip } from '../settings/kit/InfoTip.tsx';
-import s from './ComposePgp.module.css';
+import type { KeyRequest } from './GenerateKeyDialog.tsx';
 import { keyInfo, readArmoredKeys } from './openpgp.ts';
 import { lookupKeys, type OwnKey, ownKeyFor, useOwnKeys } from './queries.ts';
 import { PgpSendError, pgpSendBody, type RecipientKeys } from './send.ts';
 import { pgp } from './strings.ts';
 import { useUnlock } from './Unlock.tsx';
+
+const GenerateKeyDialog = lazy(() => import('./GenerateKeyDialog.tsx'));
 
 const t = pgp.compose;
 
@@ -63,23 +62,26 @@ function identity(
 }
 
 export type PgpCompose = {
-  /** Signer and Chiffrer, for the composer's bottom bar. */
-  buttons: ReactNode;
-  /** The unlock prompt: render it once. */
+  /** The unlock prompt and the key prompt: render it once. */
   dialog: ReactNode;
+  /** The message goes out signed (Options > Signer avec PGP). */
   sign: boolean;
-  encrypt: boolean;
+  setSign: (on: boolean) => void;
+  /** Why "Envoyer chiffré" cannot be chosen now, or null. */
+  cannotEncrypt: string | null;
   /** Why the message cannot go as chosen, or null. */
-  problem: string | null;
-  /** The body of `mailSend.send` for the message as chosen; unlocks the key first if it has to. */
-  build: (d: ComposeDraft, undoSeconds: number) => Promise<SendBody>;
+  problemFor: (encrypt: boolean) => string | null;
+  /** The body of `mailSend.send` for the message as chosen; makes the key, and unlocks it, first if it has to. */
+  build: (d: ComposeDraft, undoSeconds: number, encrypt: boolean) => Promise<SendBody>;
 };
 
 /**
- * Signer and Chiffrer in Écrire. Chiffrer is offered once a public key is known for every recipient (the user's own
- * keys and keyring first, then the recipient's Web Key Directory) and the sender has a key of their own, so the
- * Sent copy stays readable. A choice never silently falls back to a message in the clear: if a key is missing when
- * the message is about to go, it does not go.
+ * Signer (an option of the message) and Envoyer chiffré (an action of the send button) in Écrire. Encrypting is
+ * offered once a public key is known for every recipient (the user's own keys and keyring first, then the
+ * recipient's Web Key Directory). The sender needs no key of their own beforehand: the first signature or
+ * encryption makes one for the address (one prompt, for the account password), so the Sent copy stays readable.
+ * A choice never silently falls back to a message in the clear: if a key is missing when the message is about
+ * to go, it does not go.
  */
 export function usePgpCompose(o: {
   draft: ComposeDraft;
@@ -88,11 +90,22 @@ export function usePgpCompose(o: {
 }): PgpCompose {
   const { draft, accounts, signatureHtml } = o;
   const [sign, setSign] = useState(false);
-  const [encrypt, setEncrypt] = useState(false);
   const own = useOwnKeys();
-  const { unlock, dialog } = useUnlock();
+  const { unlock, dialog: unlockDialog } = useUnlock();
   const me = identity(accounts, draft.from);
   const ownKey: OwnKey | null = useMemo(() => (me ? ownKeyFor(own.data, me.email) : null), [own.data, me]);
+
+  // The key prompt: opened by `ensureKey`, settled by the dialog.
+  const [asking, setAsking] = useState<KeyRequest | null>(null);
+  const settle = useRef<{ ok: (k: OwnKey) => void; no: (e: Error) => void } | null>(null);
+  const ensureKey = useCallback(
+    (request: KeyRequest) =>
+      new Promise<OwnKey>((ok, no) => {
+        settle.current = { ok, no };
+        setAsking(request);
+      }),
+    [],
+  );
 
   const recipients = useMemo(
     () => [...new Set([...draft.to, ...draft.cc, ...draft.bcc].map((r) => r.email.toLowerCase()))].sort(),
@@ -111,11 +124,10 @@ export function usePgpCompose(o: {
     [recipients, lookup.data],
   );
 
-  /** Why Chiffrer is not on offer, or null. */
-  const cannotEncrypt: string | null = !ownKey
-    ? t.noOwnKey
-    : recipients.length === 0
-      ? null
+  /** Why encrypting is not on offer, or null. */
+  const cannotEncrypt: string | null =
+    recipients.length === 0
+      ? t.encryptNeedsRecipients
       : lookup.isPending
         ? t.checking
         : lookup.isError
@@ -123,20 +135,25 @@ export function usePgpCompose(o: {
           : missing.length
             ? t.needKeys(missing)
             : null;
-  const canEncrypt = !!ownKey && recipients.length > 0 && !cannotEncrypt;
 
-  const problem =
-    (encrypt && cannotEncrypt) ||
-    (encrypt && recipients.length === 0 ? t.needKeys([]) : null) ||
-    (sign && !ownKey ? t.noOwnKey : null);
+  const problemFor = (encrypt: boolean) => (encrypt ? cannotEncrypt : null);
 
   const build = useCallback(
-    async (d: ComposeDraft, undoSeconds: number): Promise<SendBody> => {
-      if (!me || !ownKey) throw new PgpSendError('noOwnKey');
+    async (d: ComposeDraft, undoSeconds: number, encrypt: boolean): Promise<SendBody> => {
+      if (!me) throw new PgpSendError('noOwnKey');
+      let key = ownKey;
+      if (!key) {
+        const sender = senderOf(d.from);
+        try {
+          key = await ensureKey({ email: me.email, name: me.name, accountId: sender.accountId || null });
+        } catch {
+          throw new Error(pgp.autoKey.cancelled);
+        }
+      }
       let signingKey: PrivateKey | null = null;
       if (sign) {
         try {
-          signingKey = await unlock(ownKey);
+          signingKey = await unlock(key);
         } catch {
           throw new Error(t.unlock);
         }
@@ -147,42 +164,34 @@ export function usePgpCompose(o: {
         fromName: me.name,
         fromEmail: me.email,
         signatureHtml,
-        ownPublic: ownKey.armoredPublic,
+        ownPublic: key.armoredPublic,
         signingKey,
         recipientKeys: lookup.data?.keys ?? new Map(),
       });
     },
-    [me, ownKey, sign, encrypt, unlock, signatureHtml, lookup.data],
+    [me, ownKey, sign, unlock, ensureKey, signatureHtml, lookup.data],
   );
 
-  const reasonSign = ownKey ? null : t.noOwnKey;
-  const buttons = (
-    <span className={s.bar}>
-      <ToggleButton
-        className={s.toggle}
-        isSelected={sign}
-        onChange={setSign}
-        isDisabled={!ownKey && !sign}
-        aria-label={t.signTitle}
-      >
-        <IconSignature />
-        {t.sign}
-      </ToggleButton>
-      <ToggleButton
-        className={s.toggle}
-        isSelected={encrypt}
-        onChange={setEncrypt}
-        isDisabled={!canEncrypt && !encrypt}
-        aria-label={t.encryptTitle}
-      >
-        <IconLock />
-        {t.encrypt}
-      </ToggleButton>
-      <InfoTip>
-        {encrypt && cannotEncrypt ? cannotEncrypt : (cannotEncrypt ?? reasonSign ?? pgp.compose.info)}
-      </InfoTip>
-    </span>
+  const dialog = (
+    <>
+      {unlockDialog}
+      {asking ? (
+        <Suspense fallback={null}>
+          <GenerateKeyDialog
+            request={asking}
+            onDone={(key) => {
+              settle.current?.ok(key);
+              setAsking(null);
+            }}
+            onCancel={() => {
+              settle.current?.no(new Error('cancelled'));
+              setAsking(null);
+            }}
+          />
+        </Suspense>
+      ) : null}
+    </>
   );
 
-  return { buttons, dialog, sign, encrypt, problem, build };
+  return { dialog, sign, setSign, cannotEncrypt, problemFor, build };
 }

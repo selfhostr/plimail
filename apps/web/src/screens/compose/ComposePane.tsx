@@ -68,12 +68,13 @@ import {
   IconSparkle,
 } from './icons.tsx';
 import { OptionsButton } from './Options.tsx';
+import { Picker } from './Picker.tsx';
 import { offerDraft } from './popout.ts';
 import { QuoteFold } from './Quote.tsx';
 import { type Field, RecipientRow } from './Recipients.tsx';
 import { rememberRecipients } from './recents.ts';
 import { type Body, type ComposeMode, replyDraft } from './reply.ts';
-import { ScheduleButton } from './Schedule.tsx';
+import { SendButton } from './SendButton.tsx';
 import { SignatureBlock } from './Signature.tsx';
 import { savedDraftOf } from './savedDraft.ts';
 import { signatureOf } from './signature.ts';
@@ -221,6 +222,7 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
       notice={session.notice}
       focusBody={session.mode === 'reply' || session.mode === 'replyAll'}
       undoSeconds={undoDelayOf(prefs.data)}
+      replyToId={needsMessage && !isDraft ? session.messageId : undefined}
     />
   );
 }
@@ -245,19 +247,9 @@ function HeaderButtons({
         </button>
       )}
       {onPopOut && chrome ? (
-        <MenuTrigger>
-          <Button className={s.iconBtn} aria-label={t.composer.moreOptions}>
-            <IconChevronDown />
-          </Button>
-          <Popover placement="bottom end" className={s.popover}>
-            <Menu className={s.menu} onAction={() => onPopOut()}>
-              <MenuItem className={`${s.menuItem} ${s.popItem}`} id="popout" textValue={t.composer.popOut}>
-                <IconPopOut />
-                {t.composer.popOut}
-              </MenuItem>
-            </Menu>
-          </Popover>
-        </MenuTrigger>
+        <Button className={s.iconBtn} aria-label={t.composer.popOut} onPress={onPopOut}>
+          <IconPopOut />
+        </Button>
       ) : null}
       {chrome ? (
         <>
@@ -313,8 +305,6 @@ function errorText(err: unknown, fallback: string): string {
     : fallback;
 }
 
-const isMac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);
-
 export function ComposeForm(props: {
   title: string;
   initial: ComposeDraft;
@@ -324,8 +314,10 @@ export function ComposeForm(props: {
   focusBody: boolean;
   /** How long a send is held for its undo. */
   undoSeconds: number;
+  /** The message being answered or forwarded: what "Discuter" reads besides the draft. */
+  replyToId?: string | undefined;
 }) {
-  const { title, initial, identities, accounts, notice, focusBody, undoSeconds } = props;
+  const { title, initial, identities, accounts, notice, focusBody, undoSeconds, replyToId } = props;
   const closeCompose = useCompose((st) => st.closeCompose);
   const showToast = useCompose((st) => st.showToast);
   const chrome = useChrome();
@@ -339,7 +331,9 @@ export function ComposeForm(props: {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [dragging, setDragging] = useState(false);
-  const [confirm, setConfirm] = useState<{ warnings: Warning[]; at: Date | null } | null>(null);
+  const [confirm, setConfirm] = useState<{ warnings: Warning[]; at: Date | null; encrypt: boolean } | null>(
+    null,
+  );
 
   // The latest content, read by saves and sends that start from timers and key handlers.
   const draftRef = useRef(initial);
@@ -354,30 +348,6 @@ export function ComposeForm(props: {
 
   const signatureHtml = signatureOf(accounts, draft.from);
   const pgpc = usePgpCompose({ draft, accounts, signatureHtml });
-  // An encrypted draft is not saved: its text would sit in the clear in the Drafts folder.
-  const pgpEncrypts = useRef(false);
-  pgpEncrypts.current = pgpc.encrypt;
-  // Choosing Chiffrer after a copy was saved takes that copy off the server: it holds the text in the clear.
-  useEffect(() => {
-    if (!pgpc.encrypt) return;
-    clearTimeout(timer.current);
-    // After a save still in flight: its copy is what has to go.
-    chain.current = chain.current.then(async () => {
-      const current = draftRef.current.pointer;
-      if (!current) return true;
-      try {
-        await api.call(route('mailSend.deleteDraft'), {
-          params: { uid: String(current.uid) },
-          query: { accountId: current.accountId, folder: current.folder },
-        });
-        draftRef.current = { ...draftRef.current, pointer: null };
-        setDraft(draftRef.current);
-      } catch {
-        // kept: the send replaces it, and the clear copy is deleted with it
-      }
-      return true;
-    });
-  }, [pgpc.encrypt]);
   /** What leaves: no identity signature means none from the server either (turned off for the account). */
   const outgoing = (d: ComposeDraft): ComposeDraft =>
     d.signature === 'auto' && !signatureOf(accounts, d.from) ? { ...d, signature: 'off' } : d;
@@ -390,7 +360,7 @@ export function ComposeForm(props: {
   const saveNow = (): Promise<boolean> => {
     clearTimeout(timer.current);
     chain.current = chain.current.then(async () => {
-      if (finished.current || !dirty.current || pgpEncrypts.current) return true;
+      if (finished.current || !dirty.current) return true;
       const d = outgoing(draftRef.current);
       if (isBlank(d) && !d.pointer) {
         dirty.current = false;
@@ -442,15 +412,14 @@ export function ComposeForm(props: {
   );
 
   /** Checks before anything leaves; null when it may go. */
-  const blocked = (): string | null => {
+  const blocked = (encrypt: boolean): string | null => {
     const d = draftRef.current;
     const pending = Object.values(invalid).find(Boolean);
     if (pending) return t.composer.badRecipient(pending);
     if (d.to.length === 0) return t.composer.noRecipient;
     if (!senderOf(d.from).accountId) return t.composer.noAccount;
     if (readers.current.size > 0) return tc.waitFiles;
-    if (pgpc.problem) return pgpc.problem;
-    return null;
+    return pgpc.problemFor(encrypt);
   };
 
   const warningsOf = (d: ComposeDraft) =>
@@ -463,7 +432,7 @@ export function ComposeForm(props: {
 
   const recipientsOf = (d: ComposeDraft) => [...d.to, ...d.cc, ...d.bcc];
 
-  const doSend = async () => {
+  const doSend = async (encrypt = false) => {
     setError(null);
     setBusy(true);
     clearTimeout(timer.current);
@@ -471,7 +440,7 @@ export function ComposeForm(props: {
     const ready = outgoing(draftRef.current);
     const undo = undoSeconds;
     try {
-      const body = pgpc.sign || pgpc.encrypt ? await pgpc.build(ready, undo) : sendBody(ready, undo);
+      const body = pgpc.sign || encrypt ? await pgpc.build(ready, undo, encrypt) : sendBody(ready, undo);
       const res = await api.call(route('mailSend.send'), { body });
       finished.current = true;
       rememberRecipients(recipientsOf(ready));
@@ -520,20 +489,21 @@ export function ComposeForm(props: {
   };
 
   /** Send now (`at` null) or later, once the checks pass and the warnings, if any, are confirmed. */
-  const request = (at: Date | null) => {
+  const request = (at: Date | null, encrypt = false) => {
     if (busy || confirm) return;
-    const stop = blocked();
+    const stop = blocked(encrypt);
     if (stop) return setError(stop);
-    if (at && (pgpc.sign || pgpc.encrypt)) return setError(pgp.compose.notScheduled);
+    if (at && pgpc.sign) return setError(pgp.compose.notScheduled);
     const warnings = warningsOf(draftRef.current);
-    if (warnings.length) return setConfirm({ warnings, at });
-    void (at ? doSchedule(at) : doSend());
+    if (warnings.length) return setConfirm({ warnings, at, encrypt });
+    void (at ? doSchedule(at) : doSend(encrypt));
   };
 
   const confirmed = () => {
     const at = confirm?.at ?? null;
+    const encrypt = confirm?.encrypt ?? false;
     setConfirm(null);
-    void (at ? doSchedule(at) : doSend());
+    void (at ? doSchedule(at) : doSend(encrypt));
   };
 
   const close = async () => {
@@ -694,6 +664,14 @@ export function ComposeForm(props: {
       insert: (text) => {
         editor?.chain().focus().insertContent(textToDoc(text).content).run();
       },
+      chatContext: () => ({
+        draft: {
+          subject: draftRef.current.subject,
+          text: editor?.getText({ blockSeparator: '\n' }) ?? draftRef.current.text,
+          to: draftRef.current.to.map((r) => r.email),
+        },
+        replyTo: replyToId ? { messageId: replyToId } : null,
+      }),
     },
     { triggerClassName: s.iconBtn },
   );
@@ -773,21 +751,16 @@ export function ComposeForm(props: {
         }}
       >
         <div className={s.row}>
-          <label htmlFor="compose-from" className={s.label}>
+          <span aria-hidden="true" className={s.label}>
             {t.composer.from}
-          </label>
-          <select
+          </span>
+          <Picker
             id="compose-from"
-            className={s.select}
+            label={t.composer.from}
             value={draft.from}
-            onChange={(e) => update({ from: e.target.value })}
-          >
-            {identities.map((i) => (
-              <option key={i.value} value={i.value}>
-                {identityOption(i)}
-              </option>
-            ))}
-          </select>
+            options={identities.map((i) => ({ value: i.value, label: identityOption(i) }))}
+            onChange={(from) => update({ from })}
+          />
         </div>
         <RecipientRow
           field="to"
@@ -891,17 +864,23 @@ export function ComposeForm(props: {
           <span className={error ? s.statusError : s.status} role={error ? 'alert' : 'status'}>
             {status}
           </span>
-          {pgpc.buttons}
           <Button className={s.iconBtn} aria-label={t.composer.deleteDraft} onPress={askDelete}>
             <IconTrash />
           </Button>
           <TemplatesButton onInsert={(html) => editor?.chain().focus().insertContent(html).run()} />
-          <OptionsButton priority={draft.priority} readReceipt={draft.readReceipt} onChange={update} />
-          <ScheduleButton onSchedule={(at) => request(at)} isDisabled={busy} />
-          <button type="submit" className={s.send} disabled={busy}>
-            {t.composer.send}
-            <span className={s.sendKey}>{isMac() ? t.composer.sendKeyMac : t.composer.sendKeyOther}</span>
-          </button>
+          <OptionsButton
+            priority={draft.priority}
+            readReceipt={draft.readReceipt}
+            sign={pgpc.sign}
+            onChange={update}
+            onSign={pgpc.setSign}
+          />
+          <SendButton
+            busy={busy}
+            encrypted={{ reason: pgpc.cannotEncrypt }}
+            onSchedule={(at) => request(at)}
+            onEncrypted={() => request(null, true)}
+          />
         </footer>
       </form>
 

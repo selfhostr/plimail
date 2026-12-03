@@ -32,6 +32,7 @@ import {
 } from '../accounts/unread.ts';
 import { useReorderAccounts } from '../accounts/useOrder.ts';
 import { type Account, type Folder, useAccounts, useFolders, useUnreadCounts } from '../app/api.ts';
+import { NewButton } from '../screens/compose/NewButton.tsx';
 import { openCompose } from '../screens/compose/store.ts';
 import { AccountRow, FolderNavItem, MailViewsNav } from '../screens/mail/FolderNav.tsx';
 import { useHiddenFolders } from '../screens/mail/hiddenFolders.ts';
@@ -117,14 +118,18 @@ export function MailNav({ compact = false }: { compact?: boolean }) {
 
   return (
     <>
-      <Button
-        variant="primary"
-        icon={<IconCompose />}
-        className={s.primary}
-        onPress={() => openCompose({ mode: 'new' })}
-      >
-        {t.compose}
-      </Button>
+      {compact ? (
+        <Button
+          variant="primary"
+          icon={<IconCompose />}
+          className={s.primary}
+          onPress={() => openCompose({ mode: 'new' })}
+        >
+          {t.compose}
+        </Button>
+      ) : (
+        <NewButton />
+      )}
       <nav aria-label={t.mailboxes} className={s.nav}>
         {!compact && (
           <NavItem

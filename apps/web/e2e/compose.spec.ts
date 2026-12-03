@@ -9,6 +9,7 @@ import { expect, type Page, test } from '@playwright/test';
 import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
 import { renderMockup } from './dc-render.ts';
+import { chooseFrom, fromPicker } from './fromPicker.ts';
 
 const require = createRequire(import.meta.url);
 const fontDir = dirname(require.resolve('@fontsource-variable/inter/wght.css'));
@@ -91,9 +92,9 @@ async function openCompose(page: Page, path = '/mail') {
   await page.evaluate(() => document.fonts.ready);
   await page.getByRole('button', { name: 'Écrire' }).click();
   const pane = page.getByRole('region', { name: 'Nouveau message' });
-  await expect(pane.getByRole('combobox', { name: 'De' })).toBeVisible();
+  await expect(fromPicker(pane)).toBeVisible();
   // The mockup writes from selfhostr (the fixtures have no default sender: the first account is used).
-  await pane.getByRole('combobox', { name: 'De' }).selectOption({ label: 'selfhostr · noe@selfhostr.test' });
+  await chooseFrom(page, pane, 'selfhostr · noe@selfhostr.test');
   return pane;
 }
 
@@ -167,10 +168,8 @@ test.describe('compose', () => {
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await page.getByRole('button', { name: 'Écrire' }).click();
     const pane = page.getByRole('region', { name: 'Nouveau message' });
-    await expect(pane.getByRole('combobox', { name: 'De' })).toBeVisible();
-    await pane
-      .getByRole('combobox', { name: 'De' })
-      .selectOption({ label: 'selfhostr · noe@selfhostr.test' });
+    await expect(fromPicker(pane)).toBeVisible();
+    await chooseFrom(page, pane, 'selfhostr · noe@selfhostr.test');
     await pane.getByRole('combobox', { name: 'À' }).fill('Mathieu');
     await page.getByRole('option', { name: /Mathieu/ }).click();
     await pane.getByRole('textbox', { name: 'Objet' }).fill('Shadow run G3 : lancement ce soir');

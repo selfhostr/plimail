@@ -365,7 +365,7 @@ describe('downloadText (INV-13)', () => {
     ['us-ascii carrying UTF-8', utf8, 'us-ascii', 'Ünïcödé ✓'],
     ['us-ascii carrying Latin-1', latin1, 'us-ascii', 'Café à la carte'],
     // Declared UTF-8, or converted by imapflow (which then says utf-8): never second-guessed.
-    ['declared or converted UTF-8', Buffer.from('caf\xe9', 'latin1'), 'utf-8', 'caf\ufffd'],
+    ['declared or converted UTF-8', Buffer.from('caf\xe9!', 'latin1'), 'utf-8', 'caf\ufffd!'],
   ])('%s', async (_name, bytes, charset, expected) => {
     expect(await text(bytes, charset)).toBe(expected);
   });

@@ -1,6 +1,7 @@
 // The preview line stored with a message: up to 200 characters of what the reader would see first.
 // Behaviour follows the old backend's snippetFromBody. The HTML side is a streaming parser (linear by
 // construction), and every regex below is written so hostile bodies cannot make it backtrack.
+import { c1ToWindows1252 } from '@plimail/mime';
 import { Parser } from 'htmlparser2';
 
 const SNIPPET_LENGTH = 200;
@@ -72,8 +73,22 @@ const NAMED_ENTITIES: Record<string, string> = {
 /** A named entity, or a space for one we do not know so `&foo;` never litters a preview. */
 const namedEntity = (_: string, name: string): string => NAMED_ENTITIES[name.toLowerCase()] ?? ' ';
 
-// Safe against crafted code points (&#99999999;).
-const codePoint = (n: number): string => (n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : ' ');
+// Safe against crafted code points (&#99999999;). &#128; to &#159; are windows-1252, as HTML reads them
+// (and as htmlparser2 does on the HTML side): &#146; is a right single quote.
+const codePoint = (n: number): string =>
+  n > 0 && n <= 0x10ffff ? c1ToWindows1252(String.fromCodePoint(n)) : ' ';
+
+// C0 and C1 controls other than the whitespace the previews already collapse: a safety net for a byte
+// no decoder should have let through.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point
+const CONTROLS = /[\u0000-\u0008\u000e-\u001f\u007f-\u009f]/g;
+
+/** The stored preview: no control character, and no half of a surrogate pair left by the length cut. */
+function finish(snippet: string): string {
+  const clean = snippet.replace(CONTROLS, '');
+  const out = clean === snippet ? clean : clean.replace(/\s+/g, ' ').trim();
+  return out.replace(/[\uD800-\uDBFF]$/, '');
+}
 
 /** A text/plain part that is really an HTML document. Only the head is scanned. */
 function looksLikeHtml(text: string): boolean {
@@ -174,6 +189,10 @@ function snippetFromPlain(plain: string): string {
 }
 
 export function snippetFromBody(text: string | null, html: string | null): string {
+  return finish(rawSnippet(text, html));
+}
+
+function rawSnippet(text: string | null, html: string | null): string {
   let plain = text;
   // HTML shipped in the text/plain part goes through the HTML reader, or the markup becomes the preview
   if (plain && looksLikeHtml(plain)) {

@@ -162,6 +162,15 @@ export function createSourceStore(db: Database) {
       return rows[0]?.n ?? 0;
     },
 
+    /** The user's manual and built-in sources other than `(sourceType, value)` (re-adding one adds no row). */
+    async countListedSourcesBesides(userId: string, sourceType: string, value: string): Promise<number> {
+      const { rows } = await sql<{ n: number }>`
+        SELECT count(*)::int AS n FROM category_list_sources
+        WHERE user_id = ${userId} AND source_type IN ('manual', 'builtin')
+          AND NOT (source_type = ${sourceType} AND value = ${value})`.execute(db);
+      return rows[0]?.n ?? 0;
+    },
+
     async storeFetch(id: string, domains: string[], error: string | null): Promise<void> {
       await sql`UPDATE category_list_sources
         SET resolved_domains = ${domains}::text[], last_fetched_at = now(), fetch_ok = ${error === null},

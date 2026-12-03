@@ -196,6 +196,18 @@ const justified: readonly Exemption[] = [
     reason:
       'needs a CalDAV object already at that URL that the run has not synced, or a second call in flight',
   },
+  {
+    route: 'calendar.setEventReminders',
+    want: 403,
+    reason:
+      'needs a calendar the server marks read-only; the lab Radicale gives write rights (apps/api calendarReminders.test.ts covers it)',
+  },
+  {
+    route: 'calendar.setEventReminders',
+    want: 409,
+    reason:
+      'needs the event changed on the server between sync and write (apps/api calendarReminders.test.ts covers it)',
+  },
   { route: 'rules.test', want: 'success', reason: 'V1.1: the rules engine is not wired (answers empty)' },
   {
     route: 'sieve.saveScript',

@@ -1,8 +1,9 @@
+import { route } from '@plimail/client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-aria-components';
 import { api } from '../../app/api.ts';
-import { type AddressBook, abRoute, useAddressBooks, useCarddavAccounts } from '../kit/addressBooks.ts';
+import { type AddressBook, useAddressBooks, useCarddavAccounts } from '../kit/addressBooks.ts';
 import { Empty, ErrorText, Grid, Group, List, Loading, Note, Row, Status, TextButton } from '../kit/Kit.tsx';
 import { ago, k } from '../kit/strings.ts';
 import s from './Contacts.module.css';
@@ -12,7 +13,7 @@ function SyncButton({ accountId, name }: { accountId: string; name: string }) {
   const queryClient = useQueryClient();
   const [message, setMessage] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const sync = useMutation({
-    mutationFn: () => api.call(abRoute('addressBooks.syncAccount'), { params: { id: accountId } }),
+    mutationFn: () => api.call(route('addressBooks.syncAccount'), { params: { id: accountId } }),
     onMutate: () => setMessage(null),
     onSuccess: (r) =>
       setMessage(r.ok ? { tone: 'ok', text: t.syncOk } : { tone: 'bad', text: t.syncFailed(r.error ?? '') }),

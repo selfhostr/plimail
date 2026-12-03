@@ -223,6 +223,17 @@ export const TestAccountResult = z.object({
   smtp: ConnectionProbe.nullable(),
 });
 
+/** Most folders one `accounts.setSyncedFolders` takes. */
+export const SYNCED_FOLDERS_MAX = 2000;
+
+/**
+ * The folders of the account to sync, by IMAP path (`MailFolder.path`). Each must be a folder of the
+ * account; INBOX is synced whether it is listed or not. A list the route refuses answers 400.
+ */
+export const SyncedFoldersBody = z.object({
+  paths: z.array(z.string().min(1).max(500)).min(1).max(SYNCED_FOLDERS_MAX),
+});
+
 export const accountsRoutes = defineRoutes([
   {
     id: 'accounts.list',
@@ -366,5 +377,15 @@ export const accountsRoutes = defineRoutes([
       429: ErrorBody,
     },
     spec: `${SPEC}#accountstest`,
+  },
+  {
+    id: 'accounts.setSyncedFolders',
+    method: 'PUT',
+    path: '/api/accounts/:id/synced-folders',
+    auth: 'session',
+    params: AccountIdParams,
+    body: SyncedFoldersBody,
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#accountssetsyncedfolders`,
   },
 ]);

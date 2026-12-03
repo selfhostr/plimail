@@ -37,6 +37,19 @@ export async function deleteFolder(ctx: MailContext, accountId: string, path: st
     .where('folder', '=', path)
     .execute();
   await ctx.db.deleteFrom('folders').where('account_id', '=', accountId).where('path', '=', path).execute();
+  // A folder made later under the same path is a new folder: synced, as any new one.
+  const dropped =
+    await sql`DELETE FROM folder_sync_exclusions WHERE account_id = ${accountId} AND path = ${path}`.execute(
+      ctx.db,
+    );
+  if (Number(dropped.numAffectedRows ?? 0) > 0) await reloadSelection(ctx, accountId);
+}
+
+/** The engine reads the folder sync choice again; a failure only costs a sync until the account restarts. */
+async function reloadSelection(ctx: MailContext, accountId: string): Promise<void> {
+  await ctx.ops.reloadSyncSelection(accountId).catch((err: unknown) => {
+    ctx.log.warn({ err, accountId }, 'engine did not take the folder sync selection');
+  });
 }
 
 /** `oldPath` with its last segment replaced by `newName`. */
@@ -57,6 +70,8 @@ export async function renameFolder(ctx: MailContext, accountId: string, oldPath:
   // transaction of its own: a statement below can deadlock with it, or meet its new row. Each pass
   // starts from what the sync committed, so trying again converges.
   await retryOnConflict(() => repath(ctx, accountId, oldPath, newPath, newName, delimiter));
+  // the folder (and its subtree) stays left out of the sync, or synced, under its new path
+  await reloadSelection(ctx, accountId);
   return newPath;
 }
 
@@ -91,6 +106,13 @@ async function repath(
   await sql`UPDATE folders SET name = ${newName} WHERE account_id = ${accountId} AND path = ${newPath}`.execute(
     ctx.db,
   );
+  // The choice of synced folders follows the folder; a row already at the new path wins.
+  await sql`DELETE FROM folder_sync_exclusions o WHERE o.account_id = ${accountId} AND ${moved('o.path')}
+    AND EXISTS (SELECT 1 FROM folder_sync_exclusions n WHERE n.account_id = o.account_id
+      AND n.path = ${renamed('o.path')})`.execute(ctx.db);
+  await sql`UPDATE folder_sync_exclusions SET path = ${renamed('path')} WHERE account_id = ${accountId} AND ${moved('path')}`.execute(
+    ctx.db,
+  );
   await sql`UPDATE snoozed_messages SET snoozed_folder = ${renamed('snoozed_folder')}
     WHERE account_id = ${accountId} AND ${moved('snoozed_folder')}`.execute(ctx.db);
   await sql`UPDATE snoozed_messages SET original_folder = ${renamed('original_folder')}
@@ -123,15 +145,31 @@ export function emptyFolder(ctx: MailContext, userId: string, accountId: string,
   ctx.runtime.emptying.add(key);
   ctx.runtime.background(ctx.log, 'empty folder', async () => {
     try {
-      await ctx.ops.emptyFolder(accountId, path);
-      await ctx.db
-        .deleteFrom('messages')
+      // The highest UID known before the server empties the folder: a mail that arrives (and is synced)
+      // while the folder is being emptied has a higher UID, is not expunged, and must keep its row.
+      const seen = await ctx.db
+        .selectFrom('messages')
+        .select((eb) => eb.fn.max('uid').as('max'))
         .where('account_id', '=', accountId)
         .where('folder', '=', path)
-        .execute();
+        .executeTakeFirst();
+      await ctx.ops.emptyFolder(accountId, path);
+      if (seen?.max != null) {
+        await ctx.db
+          .deleteFrom('messages')
+          .where('account_id', '=', accountId)
+          .where('folder', '=', path)
+          .where('uid', '<=', seen.max)
+          .execute();
+      }
+      // The cached counts follow what is left (usually nothing), counted as the sync counts them.
+      const mine = sql`m.account_id = ${accountId} AND m.folder = ${path}`;
       await ctx.db
         .updateTable('folders')
-        .set({ total_count: 0, unread_count: 0 })
+        .set({
+          total_count: sql<number>`(SELECT count(*) FROM messages m WHERE ${mine} AND NOT m.is_deleted)`,
+          unread_count: sql<number>`(SELECT count(*) FILTER (WHERE m.is_read = false) FROM messages m WHERE ${mine})`,
+        })
         .where('account_id', '=', accountId)
         .where('path', '=', path)
         .execute();

@@ -23,6 +23,8 @@ jobs:
           restore-keys: turbo-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
       - run: pnpm biome ci .
+      # packages/contract/openapi.json (the mobile clients are generated from it) must match the contract.
+      - run: pnpm --filter @plimail/contract openapi:check
       - run: pnpm turbo run typecheck typecheck:test test --cache-dir=.turbo
 
   web-e2e:

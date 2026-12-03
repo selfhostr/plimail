@@ -16,7 +16,7 @@ import { mailActionHandlers } from './mailActions2.ts';
 import { mailExtraHandlers } from './mailExtras.ts';
 import * as mail from './mailFixtures.ts';
 import { notifyRulesHandlers, withNotificationFolders } from './notifyRules.ts';
-import { listAccounts, onboardingHandlers, setBroadcaster } from './onboardingMock.ts';
+import { echoFlags, listAccounts, onboardingHandlers, setBroadcaster } from './onboardingMock.ts';
 import * as perf from './perfFixtures.ts';
 import { applyPreferencesPatch } from './preferences.ts';
 import { qrHandlers } from './qrHandlers.ts';
@@ -132,6 +132,7 @@ export const mailHandlers = [
     if (perf.has(id)) perf.setRead(id, read);
     else if (mail.findMail(id)) mail.setRead(id, read);
     else return notFound();
+    echoFlags([id], { is_read: read }, true, (m) => mail.findMail(m)?.account.id);
     return HttpResponse.json({ ok: true, is_read: read });
   }),
   http.patch(path('mail.setStar'), async ({ params, request }) => {
@@ -140,6 +141,7 @@ export const mailHandlers = [
     if (perf.has(id)) perf.setStarred(id, starred);
     else if (mail.findMail(id)) mail.setStarred(id, starred);
     else return notFound();
+    echoFlags([id], { is_starred: starred }, true, (m) => mail.findMail(m)?.account.id);
     return HttpResponse.json({ ok: true, is_starred: starred });
   }),
   http.post(path('mail.bulkArchive'), async ({ request }) => {

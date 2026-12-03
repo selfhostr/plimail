@@ -298,7 +298,11 @@ describe('applyEvent', () => {
 
   it('the echo of the own flag change leaves the threaded lists alone, the counts are read again', async () => {
     const { qc, invalidated } = seeded();
-    const event = { type: 'message_flags', accountId: A, changes: [{ id: 'm1', is_read: true }] } as const;
+    const event = WsServerEvent.parse({
+      type: 'message_flags',
+      accountId: A,
+      changes: [{ id: 'm1', is_read: true }],
+    });
     await applyEvent(qc, event, { own: true });
     expect(invalidated()).toEqual(expect.arrayContaining(['counts', 'foldersA']));
     expect(invalidated()).not.toContain('threadedA');

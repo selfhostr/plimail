@@ -1,7 +1,13 @@
 // Queries and actions of the mail screen, on contract routes only. Actions are optimistic: the cache
 // changes at once, an error puts it back and says so, and the server's answer replaces it either way.
 import { ApiError, NetworkError, route } from '@plimail/client';
-import { type QueryClient, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  type Query,
+  type QueryClient,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { api } from '../../app/api.ts';
 import { isPushUp, pushedStale } from '../../app/push.ts';
 import { flagQueue, isOffline } from '../../offline/offline.ts';
@@ -226,8 +232,15 @@ async function track<T>(
     return result;
   } finally {
     inFlight--;
-    // A failed write reads the server's state again whatever the push says.
-    if (inFlight === 0 && (failed || !(opts.pushed && isPushUp()))) {
+    if (inFlight === 0 && !failed && opts.pushed && isPushUp()) {
+      // The event reads what the write changed. Only the fetches `cancelFor` cut short start again: their
+      // answer never came, and a list or a thread cut short would stay empty.
+      const cut = new Set(cancelled);
+      cancelled.clear();
+      await qc.invalidateQueries({ predicate: (q) => cut.has(q) }).catch(() => {});
+    } else if (inFlight === 0) {
+      // A failed write reads the server's state again whatever the push says.
+      cancelled.clear();
       const trees = opts.accounts ? [...new Set(opts.accounts)] : undefined;
       await Promise.all([
         qc.invalidateQueries({ queryKey: keys.lists }),
@@ -244,7 +257,18 @@ async function track<T>(
 
 const accountsOf = (targets: Entry[]) => targets.map((e) => e.accountId);
 
+/** The queries whose fetch `cancelFor` cut short, until the last action in flight has read them again. */
+const cancelled = new Set<Query>();
+
 async function cancelFor(qc: QueryClient, ids: string[]) {
+  const filters = [
+    { queryKey: keys.lists },
+    { queryKey: keys.threads },
+    ...ids.map((id) => ({ queryKey: keys.message(id) })),
+  ];
+  for (const f of filters) {
+    for (const q of qc.getQueryCache().findAll(f)) if (q.state.fetchStatus === 'fetching') cancelled.add(q);
+  }
   await Promise.all([
     qc.cancelQueries({ queryKey: keys.lists }),
     qc.cancelQueries({ queryKey: keys.threads }),

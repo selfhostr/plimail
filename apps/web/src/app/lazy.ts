@@ -55,12 +55,24 @@ export const ShortcutsHelp = lazyRouteComponent(() => import('../help/ShortcutsH
 export const TasksProposal = lazyRouteComponent(() => import('../screens/ai/Proposals.tsx'), 'TasksProposal');
 export const EventProposal = lazyRouteComponent(() => import('../screens/ai/Proposals.tsx'), 'EventProposal');
 
+// Écrire is in the preload too: a tab opened before a deploy then still has it, though the server no longer
+// serves the chunk its build names. A chunk that is gone when first needed reloads the page once.
+export const ComposeWindow = lazyRouteComponent(
+  () => import('../screens/compose/ComposeWindow.tsx'),
+  'ComposeWindow',
+);
+export const ComposePopup = lazyRouteComponent(
+  () => import('../screens/compose/ComposePopup.tsx'),
+  'ComposePopup',
+);
+
 export const ReminderToasts = lazyRouteComponent(
   () => import('../screens/calendar/ReminderToasts.tsx'),
   'ReminderToasts',
 );
 
 const all = [
+  ComposeWindow,
   ReminderToasts,
   TasksProposal,
   CommandPalette,

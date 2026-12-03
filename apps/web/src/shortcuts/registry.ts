@@ -43,11 +43,18 @@ export const defs: readonly Def[] = [
   { id: 'mail.previous', scope: 'mail', keys: [['k']], label: k.previous, by: 'screen' },
   { id: 'mail.open', scope: 'mail', keys: [['Entrée'], ['o']], label: k.open, by: 'screen' },
   { id: 'mail.archive', scope: 'mail', keys: [['e']], label: k.archive, by: 'screen' },
-  { id: 'mail.delete', scope: 'mail', keys: [['#']], label: k.delete, by: 'screen' },
-  { id: 'mail.star', scope: 'mail', keys: [['s']], label: k.star, by: 'screen' },
+  { id: 'mail.delete', scope: 'mail', keys: [['Suppr'], ['#']], label: k.delete, by: 'screen' },
+  { id: 'mail.star', scope: 'mail', keys: [['s'], ['*']], label: k.star, by: 'screen' },
   { id: 'mail.reply', scope: 'mail', keys: [['r']], label: k.reply, by: 'screen' },
   { id: 'mail.replyAll', scope: 'mail', keys: [['a']], label: k.replyAll, by: 'screen' },
   { id: 'mail.forward', scope: 'mail', keys: [['f']], label: k.forward, by: 'screen' },
+  { id: 'mail.back', scope: 'mail', keys: [['u']], label: k.back, by: 'screen' },
+  { id: 'mail.markRead', scope: 'mail', keys: [['Maj', 'I']], label: k.markRead, by: 'screen' },
+  { id: 'mail.markUnread', scope: 'mail', keys: [['Maj', 'U']], label: k.markUnread, by: 'screen' },
+  { id: 'mail.junk', scope: 'mail', keys: [['!']], label: k.junk, by: 'screen' },
+  { id: 'mail.move', scope: 'mail', keys: [['v']], label: k.move, by: 'screen' },
+  // screens/compose/ComposePane.tsx
+  { id: 'send', scope: 'global', keys: [['mod', 'Entrée']], label: k.send, by: 'screen' },
   // Agenda (screens/calendar/keys.ts)
   { id: 'calendar.today', scope: 'calendar', keys: [['t']], label: k.today, by: 'screen' },
   { id: 'calendar.next', scope: 'calendar', keys: [['j']], label: k.nextPeriod, by: 'screen' },
@@ -86,7 +93,14 @@ export function lookup(scope: Scope, typed: readonly string[]): { exact: Def | n
   for (const d of defs) {
     if (d.scope !== 'global' && d.scope !== scope) continue;
     for (const seq of d.keys) {
-      if (seq[0] === 'mod' || seq[0] === 'Entrée' || seq[0] === 'Échap') continue;
+      if (
+        seq[0] === 'mod' ||
+        seq[0] === 'Entrée' ||
+        seq[0] === 'Échap' ||
+        seq[0] === 'Maj' ||
+        seq[0] === 'Suppr'
+      )
+        continue;
       if (seq.length === typed.length && seq.every((key, i) => key === typed[i])) exact = exact ?? d;
       else if (seq.length > typed.length && typed.every((key, i) => key === seq[i])) prefix = true;
     }

@@ -392,7 +392,7 @@ export class ImapMailEngine implements MailEngine {
       ...deps.snippets,
     });
     this.scheduler = new StatusScheduler({
-      store: this.withoutExcluded(deps.statusStore ?? createStatusStore(this.db)),
+      store: this.withoutExcluded(deps.statusStore ?? createStatusStore(this.db, this.log)),
       withClient: this.withClient,
       log: this.log,
       accounts: async () =>

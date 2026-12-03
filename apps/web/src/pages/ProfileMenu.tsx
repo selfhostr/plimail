@@ -16,25 +16,22 @@ export function ProfileMenu({
   label,
   className,
   avatarClass,
-  nameClass,
 }: {
   name: string;
   label: string;
   className?: string | undefined;
   avatarClass?: string | undefined;
-  nameClass?: string | undefined;
 }) {
   const navigate = useNavigate();
   const signOut = useSignOut();
   const go = (to: string) => void navigate({ to } as never);
   return (
     <MenuTrigger>
-      <Button className={className}>
-        <span aria-hidden="true" className={avatarClass}>
+      {/* The avatar alone; the name stays in the accessible name and, with the Button's `title`, the tooltip. */}
+      <Button className={className} aria-label={name ? `${name} ${label}` : label}>
+        <span aria-hidden="true" className={avatarClass} title={name}>
           {name.charAt(0).toUpperCase()}
         </span>
-        <span className={nameClass}>{name}</span>
-        <span className="sr-only">{label}</span>
       </Button>
       <Popover placement="top start" className={s2.popover}>
         <Menu

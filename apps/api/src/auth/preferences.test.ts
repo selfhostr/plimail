@@ -1,3 +1,4 @@
+import { Preferences } from '@plimail/contract';
 import { describe, expect, it } from 'vitest';
 import { effectivePreferences, normalizePreferencesPatch } from './preferences.ts';
 
@@ -161,6 +162,7 @@ describe('frontend preference keys (#49)', () => {
       undoSend: true,
       undoSendDelay: 10,
       shortcutsEnabled: true,
+      undoNotices: true,
       replyDefault: 'reply',
       markReadBehavior: 'immediate',
       markReadDelay: '1',
@@ -173,6 +175,7 @@ describe('frontend preference keys (#49)', () => {
       remoteImages: 'always',
       undoSendDelay: 0,
       shortcutsEnabled: true,
+      undoNotices: true,
     });
   });
 
@@ -235,6 +238,10 @@ describe('frontend preference keys (#49)', () => {
     expect(normalizePreferencesPatch({ undoSendDelay: '10' })).toEqual({
       error: 'undoSendDelay must be 0, 5, 10 or 30',
     });
+    expect(normalizePreferencesPatch({ undoNotices: 'no' })).toEqual({
+      error: 'undoNotices must be a boolean',
+    });
+    expect(normalizePreferencesPatch({ undoNotices: false })).toEqual({ set: { undoNotices: false } });
     expect(normalizePreferencesPatch({ shortcutsEnabled: 'yes' })).toEqual({
       error: 'shortcutsEnabled must be a boolean',
     });
@@ -336,5 +343,76 @@ describe('hiddenFolders', () => {
     expect(normalizePreferencesPatch({ hiddenFolders })).toEqual({ set: { hiddenFolders } });
     expect(normalizePreferencesPatch({ hiddenFolders: [] })).toEqual({ set: { hiddenFolders: [] } });
     expect(effectivePreferences({ hiddenFolders })).toMatchObject({ hiddenFolders });
+  });
+});
+
+describe('preferences imported from MailFlow, read in the contract shape', () => {
+  const A = '4b0f0d0e-0000-4000-8000-000000000001';
+  const B = '4b0f0d0e-0000-4000-8000-000000000002';
+  // The shapes a MailFlow user brings, with made-up values.
+  const mailflow = {
+    theme: 'selfhostr',
+    layout: 'comfortable',
+    language: 'fr',
+    aiActions: [{ id: 'a1', label: 'Résumer', prompt: 'Résume ce mail' }],
+    folderOrder: { [A]: ['INBOX', 'Sent'] },
+    showAppBadge: true,
+    sidebarWidth: '280',
+    syncInterval: 120,
+    threadedView: false,
+    hiddenFolders: { [A]: ['Junk', 'Newsletters/Old'], [B]: ['Spam'] },
+    recentFolders: [{ path: 'INBOX', accountId: A }],
+    imageWhitelist: { domains: ['example.test'], addresses: ['someone@example.test'] },
+    lastCalendarId: 'cal-1',
+    senderFavicons: true,
+    autoLockMinutes: '15',
+    darkEmailBodies: true,
+    collapsedFolders: [`${A}:Archive`],
+    conversationMode: 'off',
+    expandedAccounts: { [A]: true, [B]: false },
+    showFaviconBadge: false,
+    blockRemoteImages: false,
+    notificationSound: 'tritone',
+  };
+
+  it('answers what the contract says, so the frontend does not take the whole answer as broken', () => {
+    expect(Preferences.safeParse(effectivePreferences(mailflow)).success).toBe(true);
+  });
+
+  it('reads hiddenFolders { accountId: paths[] } as the accountId:path list', () => {
+    expect(effectivePreferences({ hiddenFolders: { [A]: ['Junk', 3], [B]: 'oops' } }).hiddenFolders).toEqual([
+      `${A}:Junk`,
+    ]);
+  });
+
+  it.each([
+    ['hiddenFolders', 'Junk'],
+    ['imageWhitelist', ['example.test']],
+    ['favoriteFolders', { [A]: ['INBOX'] }],
+    ['listSort', [{ sort: 'date' }]],
+    ['savedSearches', { a: 'from:x' }],
+    ['weekStart', 'tuesday'],
+    ['theme', 3],
+    ['threadedView', 'yes'],
+    ['sidebarWidth', { px: 280 }],
+    ['defaultSender', ['account:x']],
+    ['calendarTimezone', 120],
+  ])('leaves %s out when its shape is not the contract one, and keeps it stored', (key, value) => {
+    const stored = { [key]: value };
+    expect(effectivePreferences(stored)).not.toHaveProperty(key);
+    expect(stored).toEqual({ [key]: value });
+  });
+
+  it('returns the keys the contract does not know as stored, numbers kept as strings', () => {
+    expect(effectivePreferences(mailflow)).toMatchObject({
+      aiActions: mailflow.aiActions,
+      folderOrder: mailflow.folderOrder,
+      expandedAccounts: mailflow.expandedAccounts,
+      recentFolders: mailflow.recentFolders,
+      collapsedFolders: mailflow.collapsedFolders,
+      sidebarWidth: '280',
+      autoLockMinutes: '15',
+      imageWhitelist: mailflow.imageWhitelist,
+    });
   });
 });

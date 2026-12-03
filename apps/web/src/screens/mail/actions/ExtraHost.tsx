@@ -27,7 +27,7 @@ import { notify } from '../Notices.tsx';
 import p from '../Popover.module.css';
 import pv from '../Preview.module.css';
 import { printMail } from '../print/printMail.ts';
-import { useBody, useMessage } from '../queries.ts';
+import { useBody, useMailActions, useMessage } from '../queries.ts';
 import { CATEGORY_IDS, categoryColor, categoryOf } from './categories.ts';
 import x from './Extra.module.css';
 import { bareSubject, listHost, type RuleSeedCondition, setRuleSeed } from './ruleSeed.ts';
@@ -47,6 +47,7 @@ export type ExtraKey =
   | 'reply'
   | 'replyAll'
   | 'forward'
+  | 'toggleRead'
   | `category:${string}`;
 
 /** Whether the folder is the account's junk folder: "Pas indésirable" replaces "Signaler". */
@@ -161,6 +162,7 @@ export function ExtraProvider({
   children: ReactNode;
 }) {
   const actions = useExtraActions();
+  const mail = useMailActions();
   const navigate = useNavigate();
   const [menu, setMenu] = useState<{ target: Target; x: number; y: number } | null>(null);
   const [dialog, setDialog] = useState<Dialogs>(null);
@@ -190,6 +192,8 @@ export function ExtraProvider({
             return download(target.entry.id);
           case 'reply':
           case 'replyAll':
+          case 'toggleRead':
+            return mail.setRead([target.entry], !target.entry.isRead, { undo: true });
           case 'forward':
             return openCompose({ mode: key, messageId: target.entry.id });
           case 'source':
@@ -197,7 +201,7 @@ export function ExtraProvider({
         }
       },
     }),
-    [actions, onLeave],
+    [actions, mail, onLeave],
   );
 
   const who = (tg: Target) => tg.fromName || tg.fromEmail || '';
@@ -292,6 +296,9 @@ function ContextMenu({
             </MenuItem>
             <MenuItem id="forward" className={p.item}>
               {t.messages.forward}
+            </MenuItem>
+            <MenuItem id="toggleRead" className={p.item}>
+              {target.entry.isRead ? t.messages.markUnread : t.messages.markRead}
             </MenuItem>
             {extraItems(target, isJunk, act, 'context')}
           </Menu>

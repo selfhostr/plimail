@@ -27,6 +27,7 @@ export const k = {
   } satisfies Record<SectionId, string>,
   /** The subtitle under the title of each page a tab stacks. */
   partHints: {
+    behaviour: 'Comment le courrier réagit à tes actions.',
     accounts: 'Tes boîtes mail, agendas CalDAV et carnets CardDAV, et leur état de synchronisation.',
     data: 'Exporter, importer, retirer un compte ou supprimer ton compte Plimail.',
     signatures: 'Une bibliothèque de signatures, puis laquelle va avec chaque compte et chaque identité.',

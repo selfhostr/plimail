@@ -67,6 +67,12 @@
   font-weight: var(--fw-semibold);
 }
 
+.address {
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-regular, 400);
+}
+
 .meta,
 .date {
   color: var(--c-ink-2);

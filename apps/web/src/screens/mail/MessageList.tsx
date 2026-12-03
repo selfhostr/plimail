@@ -2,6 +2,7 @@ import { Button, EmptyState, IconArchive, IconStar, IconTrash, Skeleton } from '
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { type DragEvent, type MouseEvent, useEffect, useMemo, useRef } from 'react';
 import { AccountDot, type AccountMark } from '../../accounts/AccountDot.tsx';
+import { useLeaving } from '../../motion/leaving.ts';
 import { Marked } from '../../search/Highlight.tsx';
 import { t } from '../../strings.ts';
 import { categoryColor, categoryOf } from './actions/categories.ts';
@@ -62,7 +63,9 @@ const estimate = (item: Item | undefined) => (item?.kind === 'day' ? 29 : 61);
 export function MessageList(props: ListProps) {
   // The virtualizer is one mutable object: the compiler would memoize what it returns and freeze the list.
   'use no memo';
-  const { items, status } = props;
+  const { status } = props;
+  // A mail that leaves (archived, moved, deleted) folds away over a moment instead of vanishing.
+  const { items, folding } = useLeaving(props.items);
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
     count: items.length,
@@ -150,7 +153,15 @@ export function MessageList(props: ListProps) {
               className={s.item}
               style={{ transform: `translateY(${v.start}px)` }}
             >
-              <ItemView item={item} {...props} tabStopId={tabStopId} />
+              {folding.has(item.key) ? (
+                <div className={s.folding} inert aria-hidden="true">
+                  <div>
+                    <ItemView item={item} {...props} tabStopId={tabStopId} />
+                  </div>
+                </div>
+              ) : (
+                <ItemView item={item} {...props} tabStopId={tabStopId} />
+              )}
             </div>
           );
         })}

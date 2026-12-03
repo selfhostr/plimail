@@ -557,19 +557,31 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
               void navigate({ to: '/calendar', search: { ...searchFor(next, day), open: e.id } });
             }}
           />
-        ) : view === 'list' ? (
-          <ListView days={days} now={now} zone={zone} events={visible} calendars={calendars} />
-        ) : view === 'month' ? (
-          <MonthGrid
-            days={days}
-            month={startOfMonth(anchor)}
-            now={now}
-            events={visible}
-            calendars={calendars}
-            onOpenDay={(d) => go('day', d)}
-          />
         ) : (
-          <TimeGrid days={days} now={now} zone={zone} events={visible} calendars={calendars} ghost={ghost} />
+          // Another view (day, week, month, list) fades in; moving along the same one does not.
+          <div key={view} className={`${s.view} motion-fade-in`}>
+            {view === 'list' ? (
+              <ListView days={days} now={now} zone={zone} events={visible} calendars={calendars} />
+            ) : view === 'month' ? (
+              <MonthGrid
+                days={days}
+                month={startOfMonth(anchor)}
+                now={now}
+                events={visible}
+                calendars={calendars}
+                onOpenDay={(d) => go('day', d)}
+              />
+            ) : (
+              <TimeGrid
+                days={days}
+                now={now}
+                zone={zone}
+                events={visible}
+                calendars={calendars}
+                ghost={ghost}
+              />
+            )}
+          </div>
         )}
       </div>
 

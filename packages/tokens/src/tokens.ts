@@ -154,6 +154,14 @@ export const shadowLight: Record<keyof typeof shadow, string> = {
 export const motion = {
   ease: 'cubic-bezier(0.16, 1, 0.3, 1)',
   hover: '200ms',
+  /** The standard easing of every enter, exit and layout change; the durations stay between 120 and 220 ms. */
+  standard: 'cubic-bezier(0.2, 0, 0, 1)',
+  /** A menu, a popover, a tooltip, a row folding away. */
+  fast: '120ms',
+  /** A toast, a message swapping in the reader, a tab or a calendar view changing. */
+  base: '180ms',
+  /** A dialog, the compose window, the left column folding. */
+  slow: '220ms',
 } as const;
 
 export const tokens = {

@@ -22,6 +22,7 @@ import { mailRoutes } from './mail.ts';
 import { registerMailSendRoutes } from './mail-send.ts';
 import { registerMailAttachmentRoutes } from './mailAttachments.ts';
 import { registerNotificationRoutes } from './notifications.ts';
+import { registerOAuthRoutes } from './oauth.ts';
 import { registerOidcRoutes } from './oidc.ts';
 import { registerPasskeyRoutes } from './passkeys.ts';
 import { registerPgpRoutes } from './pgp.ts';
@@ -60,6 +61,7 @@ export const routeModules: RouteModule[] = [
   registerAutoreplyRoutes,
   registerBrowserSessionRoutes,
   registerNotificationRoutes,
+  registerOAuthRoutes,
   registerOidcRoutes,
   registerPasskeyRoutes,
   registerPgpRoutes,

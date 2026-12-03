@@ -1,7 +1,7 @@
 // Access tokens of the OAuth mail accounts (Gmail, Microsoft 365) the old backend connected: the
 // TokenProvider the IMAP engine (packages/imap, conn/oauth.ts) and the SMTP side ask before each login.
-// Behaviour: specs/api/accounts.md, "OAuth access tokens". Linking a NEW OAuth account (the consent
-// flow) stays V1.1; this only keeps the existing ones working.
+// Behaviour: specs/api/accounts.md, "OAuth access tokens". Linking a new account (the consent flow) is
+// signin.ts and routes/oauth.ts (specs/api/oauth.md); this keeps every linked account's token fresh.
 //
 // - The stored access token is used while it has more than 5 minutes left; otherwise, or when the
 //   caller says the server rejected it (`forceRefresh`), it is refreshed at the provider's token
@@ -20,6 +20,7 @@
 
 import type { Database, Logger } from '@plimail/core';
 import { decrypt, encrypt, scrubEmails } from '@plimail/core';
+import { readBounded } from '../boundedBody.ts';
 import { envFlag } from '../config.ts';
 
 /** Same shape as packages/imap's TokenProvider (#130) and packages/smtp's OAuthTokenSource. */
@@ -44,6 +45,8 @@ export const REFRESH_MARGIN_MS = 5 * 60 * 1000;
 /** No second call to the token endpoint for an account within this time after a transient failure. */
 export const TRANSIENT_COOLDOWN_MS = 30 * 1000;
 export const TOKEN_TIMEOUT_MS = 10 * 1000;
+/** The most a token server's answer may hold; a real one is well under 10 KB. */
+export const MAX_TOKEN_ANSWER_BYTES = 64 * 1024;
 const DEFAULT_LIFETIME_S = 3600;
 const TENANT_RE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,127}$/;
 
@@ -348,9 +351,9 @@ export function createTokenProvider(deps: TokenProviderDeps): TokenProvider {
     });
     let body: TokenAnswer = {};
     try {
-      body = (await res.json()) as TokenAnswer;
+      body = JSON.parse((await readBounded(res, MAX_TOKEN_ANSWER_BYTES)).toString('utf8')) as TokenAnswer;
     } catch {
-      // an HTML error page: transient unless the status says otherwise
+      // an HTML error page or an answer over the cap: no usable body, so the status decides
     }
     return { status: res.status, body: body && typeof body === 'object' ? body : {} };
   }
@@ -547,8 +550,10 @@ export async function createOAuthTokens(opts: {
   encryptionKey: string;
   log: Logger;
   onTerminal?: TokenProviderDeps['onTerminal'];
+  /** Already loaded (main.ts shares them with the sign-in routes); else read here. */
+  clients?: OAuthClients;
 }): Promise<TokenProvider> {
-  const clients = await loadOAuthClients(opts.db, opts.env, opts.encryptionKey, opts.log);
+  const clients = opts.clients ?? (await loadOAuthClients(opts.db, opts.env, opts.encryptionKey, opts.log));
   return createTokenProvider({
     store: new PgOAuthTokenStore(opts.db),
     clients,

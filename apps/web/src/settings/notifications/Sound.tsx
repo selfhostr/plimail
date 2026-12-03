@@ -1,0 +1,52 @@
+// Réglages > Notifications: the sound of a new message, its volume and a preview.
+import { useEffect, useState } from 'react';
+import { playSound, SOUND_IDS, SOUNDS, soundOf, volumeOf } from '../../sounds/sounds.ts';
+import { Select } from '../Controls.tsx';
+import { Group, Row, TextButton } from '../kit/Kit.tsx';
+import { usePatchPreferences, usePreferencesQuery } from '../prefs.ts';
+import { n } from './strings.ts';
+
+export function SoundGroup() {
+  const prefs = usePreferencesQuery().data;
+  const patch = usePatchPreferences();
+  const sound = soundOf(prefs?.notificationSound);
+  const stored = volumeOf(prefs?.notificationVolume);
+  // The slider follows the finger; the preference is written when it is let go.
+  const [volume, setVolume] = useState(stored);
+  useEffect(() => setVolume(stored), [stored]);
+  return (
+    <Group title={n.soundTitle}>
+      <Row label={n.soundLabel}>
+        <Select<string>
+          aria-label={n.soundLabel}
+          value={sound}
+          onChange={(notificationSound) => patch.mutate({ notificationSound })}
+          options={[
+            { value: 'none', label: n.soundNone },
+            ...SOUND_IDS.map((id) => ({ value: id as string, label: SOUNDS[id].label })),
+          ]}
+        />
+      </Row>
+      <Row label={n.volumeLabel}>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={5}
+          value={volume}
+          aria-label={n.volumeLabel}
+          aria-valuetext={`${volume} %`}
+          disabled={sound === 'none'}
+          onChange={(e) => setVolume(Number(e.target.value))}
+          onPointerUp={() => patch.mutate({ notificationVolume: String(volume) })}
+          onKeyUp={() => patch.mutate({ notificationVolume: String(volume) })}
+        />
+      </Row>
+      <Row label={n.previewLabel}>
+        <TextButton onPress={() => playSound(sound, volume)} isDisabled={sound === 'none'}>
+          {n.preview}
+        </TextButton>
+      </Row>
+    </Group>
+  );
+}

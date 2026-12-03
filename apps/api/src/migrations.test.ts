@@ -438,6 +438,7 @@ describe('applying to a database in each state', () => {
       'mail_attachment_uploads',
       'mail_autoreply_log',
       'mail_autoreply_settings',
+      'oauth_account_identities',
       'pending_flag_pushes',
       'recovery_email_changes',
       'sessions',

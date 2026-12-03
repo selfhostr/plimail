@@ -106,6 +106,41 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('StatusScheduler cycle', () => {
+  it('asks for the syncs once its pooled session is released, so the sync can take that same session', async () => {
+    const old = { uidNext: '11', uidValidity: '7', modseq: null, at: new Date(Date.now() - 15 * 60_000) };
+    let leased = false;
+    const asked: Array<{ folder: string; duringLease: boolean }> = [];
+    const client = { status: async () => goodAnswer, close() {} } as unknown as ImapFlow;
+    const folders = [mkFolder('INBOX', { checkpoint: old }), mkFolder('A', { checkpoint: old })];
+    const sched = new StatusScheduler({
+      store: {
+        listSelectable: async () => folders,
+        nextRevision: async () => '1',
+        recordSample: async () => true,
+        recordError: async () => {},
+        checkpoint: async () => true,
+      },
+      log: silent as never,
+      accounts: async () => ['acc'],
+      emit: () => {},
+      requestSync: (_id, folder) => {
+        asked.push({ folder, duringLease: leased });
+        return true;
+      },
+      withClient: async (_id, fn) => {
+        leased = true;
+        try {
+          return await fn(client);
+        } finally {
+          leased = false;
+        }
+      },
+    });
+    await sched.tick();
+    expect(asked.map((a) => a.folder).sort()).toEqual(['A', 'INBOX']);
+    expect(asked.every((a) => !a.duringLease)).toBe(true);
+  });
+
   it('asks INBOX first, at most 6 folders, and broadcasts folder_counts', async () => {
     const folders = ['Z1', 'Z2', 'Z3', 'Z4', 'Z5', 'Z6', 'INBOX'].map((p) => mkFolder(p));
     const t = setup(folders);

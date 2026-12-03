@@ -59,6 +59,10 @@ export const Preferences = z.object({
   theme: z.string().optional(),
   font: z.string().optional(),
   layout: z.string().optional(),
+  /** Old key (the sound of a new message: `tritone`, `marimba`, … or `none`). */
+  notificationSound: z.string().optional(),
+  /** New key: the volume of that sound, 0 to 100 (stored as text). Absent: 70. */
+  notificationVolume: z.union([z.string(), z.number()]).optional(),
   language: z.string().optional(),
   pageSize: z.union([z.string(), z.number()]).optional(),
   syncInterval: z.union([z.string(), z.number()]).optional(),

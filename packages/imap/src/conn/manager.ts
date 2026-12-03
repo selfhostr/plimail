@@ -100,6 +100,8 @@ type Account = {
   announced: boolean;
   /** Poll-only ticks failed in a row; reconnectFailAfter of them are reported like a failing reconnect. */
   pollFailures: number;
+  /** When the last poll-only tick opened its connection; null before the first. */
+  lastPollAt: number | null;
   idleMissStreak: number;
   /** EXISTS responses that grew INBOX on the persistent session (the IDLE deafness probe's `heard`). */
   existsHeard: number;
@@ -313,11 +315,17 @@ export class ConnectionManager {
     }
   }
 
-  /** Triggers a tick now (manual sync). */
+  /**
+   * Triggers a tick now (manual sync). A poll-only account logs in for each poll, so a press within
+   * `manualPollMinGapMs` of its last poll joins that poll instead of opening one more connection: the button
+   * can be pressed as often as anyone likes, the server sees at most one login per gap.
+   */
   async syncNow(accountId: string): Promise<void> {
     const a = this.account(accountId);
-    if (a.mode === 'poll-only') await this.pollTick(a);
-    else if (!a.client && !a.connecting) await this.connectPersistent(a);
+    if (a.mode === 'poll-only') {
+      if (a.lastPollAt !== null && Date.now() - a.lastPollAt < this.t.manualPollMinGapMs) return;
+      await this.pollTick(a);
+    } else if (!a.client && !a.connecting) await this.connectPersistent(a);
     else await this.runTick(a, 'manual');
   }
 
@@ -545,6 +553,7 @@ export class ConnectionManager {
       reconnectFailing: false,
       announced: false,
       pollFailures: 0,
+      lastPollAt: null,
       idleMissStreak: 0,
       existsHeard: 0,
       idleBaseline: null,
@@ -847,6 +856,7 @@ export class ConnectionManager {
       await this.background.run(
         a.host,
         async () => {
+          a.lastPollAt = Date.now();
           const client = await this.connector.open(a.creds, 'fresh', a.profile, { accountId: a.id });
           try {
             if (gen !== a.generation || !this.tick) return;

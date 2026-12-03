@@ -13,6 +13,12 @@ import { baseline } from './coverage-baseline.ts';
  */
 const justified: readonly Exemption[] = [
   {
+    route: 'oauth.result',
+    want: 423,
+    reason:
+      'a screen-locked session: the run never locks its own session (apps/api routes/oauth.test.ts covers it)',
+  },
+  {
     route: 'autoreply.update',
     want: 409,
     reason:
@@ -323,6 +329,11 @@ export const exemptions: readonly Exemption[] = [...justified, ...baseline];
 
 /** V1 events the contract run cannot provoke in the lab. */
 export const wsExemptions: readonly WsExemption[] = [
+  {
+    event: 'qr_pairing',
+    reason:
+      'sent when a phone claims a QR pairing (specs/api/auth.md#qr-sign-in): the run has no second client to scan the code',
+  },
   {
     event: 'notification',
     reason:

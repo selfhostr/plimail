@@ -481,6 +481,21 @@ const APP_MIGRATIONS: Migration[] = [
         USING gin (public.plimail_json_values(phones) public.gin_trgm_ops)`,
     ],
   },
+  {
+    // specs/api/oauth.md: who signed in to an OAuth account at the provider (Google `sub`, Microsoft `tid:oid`).
+    // A table of its own rather than a column: `email_accounts` keeps the old backend's shape. Accounts the old
+    // backend linked have no row until they are signed in again.
+    name: '0022_oauth_identities',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS oauth_account_identities (
+        account_id  UUID PRIMARY KEY REFERENCES email_accounts(id) ON DELETE CASCADE,
+        provider    TEXT NOT NULL CHECK (provider IN ('google', 'microsoft')),
+        subject     TEXT NOT NULL CHECK (length(subject) BETWEEN 1 AND 300),
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      'CREATE INDEX IF NOT EXISTS oauth_account_identities_subject_idx ON oauth_account_identities (provider, subject)',
+    ],
+  },
 ];
 
 /**

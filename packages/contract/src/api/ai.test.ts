@@ -1,0 +1,127 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  AiDisabledError,
+  AiQuotaError,
+  AiResult,
+  AiRunBody,
+  AiSettings,
+  AiSettingsPatch,
+  AiUpstreamError,
+  ai,
+  aiRoutes,
+  SseDelta,
+  SseError,
+} from './ai.ts';
+
+const specFile = readFileSync(new URL('../../../../specs/api/ai.md', import.meta.url), 'utf8');
+const anchors = new Set(
+  specFile
+    .split('\n')
+    .filter((l) => l.startsWith('## '))
+    .map((l) =>
+      l
+        .slice(3)
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9 _-]/g, '')
+        .replace(/ /g, '-'),
+    ),
+);
+
+describe('ai contract', () => {
+  it('has unique route ids, each pointing at a spec anchor', () => {
+    const ids = aiRoutes.map((r) => r.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const route of aiRoutes) {
+      const [file, anchor] = route.spec.split('#');
+      expect(file).toBe('specs/api/ai.md');
+      expect(anchors.has(anchor ?? ''), `${route.id} -> ${route.spec}`).toBe(true);
+    }
+    expect(ai.run.path).toBe('/api/ai/run');
+  });
+
+  it('accepts the settings, off and on; never a key', () => {
+    const off = {
+      enabled: false,
+      provider: null,
+      model: null,
+      baseUrl: null,
+      hasKey: false,
+      translateTo: 'fr',
+      providers: [],
+    };
+    expect(AiSettings.parse(off)).toEqual(off);
+    const on = {
+      ...off,
+      enabled: true,
+      provider: 'ollama',
+      hasKey: false,
+      providers: [
+        {
+          id: 'ollama',
+          label: 'Ollama',
+          local: true,
+          needsKey: false,
+          needsBaseUrl: false,
+          defaultModel: 'llama3.2',
+        },
+      ],
+    };
+    expect(AiSettings.parse(on)).toBeTruthy();
+    expect(AiSettingsPatch.safeParse({ apiKey: 'k'.repeat(4001) }).success).toBe(false);
+    expect(AiSettingsPatch.parse({ apiKey: null, provider: null })).toEqual({ apiKey: null, provider: null });
+  });
+
+  it('validates a run request', () => {
+    expect(
+      AiRunBody.parse({ action: 'summarize', messageId: '3f2b8c1e-5a47-4d3e-9b6a-1c2d3e4f5a6b' }),
+    ).toBeTruthy();
+    expect(
+      AiRunBody.parse({
+        action: 'tone',
+        text: 'hey',
+        options: { tone: 'formal', timeZone: 'Europe/Zurich' },
+      }),
+    ).toBeTruthy();
+    expect(AiRunBody.safeParse({ action: 'poem', text: 'x' }).success).toBe(false);
+    expect(AiRunBody.safeParse({ action: 'improve', text: 'x'.repeat(50_001) }).success).toBe(false);
+  });
+
+  it('accepts each result shape', () => {
+    expect(AiResult.parse({ action: 'summarize', text: 'Zoe asks for the report by Friday.' })).toBeTruthy();
+    expect(
+      AiResult.parse({
+        action: 'tasks',
+        text: '',
+        tasks: [
+          { summary: 'Send the report', description: null, due: { value: '2026-12-04', dateOnly: true } },
+        ],
+      }),
+    ).toBeTruthy();
+    expect(
+      AiResult.parse({
+        action: 'event',
+        text: '',
+        event: {
+          summary: 'Meeting',
+          start: '2026-12-03T10:00:00+01:00',
+          end: '2026-12-03T11:00:00+01:00',
+          allDay: false,
+          location: null,
+          description: null,
+        },
+      }),
+    ).toBeTruthy();
+    expect(AiResult.parse({ action: 'event', text: '', event: null })).toBeTruthy();
+  });
+
+  it('accepts the stream events and the coded errors', () => {
+    expect(SseDelta.parse({ text: 'Bon' })).toEqual({ text: 'Bon' });
+    expect(SseError.parse({ error: 'cut', code: 'ai_unreachable' })).toBeTruthy();
+    expect(AiDisabledError.parse({ error: 'off', code: 'ai_disabled' })).toBeTruthy();
+    expect(AiQuotaError.parse({ error: 'later', code: 'ai_quota', retryAfter: 12 })).toBeTruthy();
+    expect(AiQuotaError.parse({ error: 'later', code: 'ai_quota', retryAfter: null })).toBeTruthy();
+    expect(AiUpstreamError.safeParse({ error: 'x', code: 'ai_quota' }).success).toBe(false);
+  });
+});

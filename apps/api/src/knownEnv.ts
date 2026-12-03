@@ -48,6 +48,16 @@ export const KNOWN_ENV = [
   'PUSH_DISABLED',
   'SIEVE_READ_ONLY',
   'PLIMAIL_CHECK_CONFIG',
+  'AI_PROVIDERS',
+  'AI_OLLAMA_URL',
+  'AI_OPENAI_COMPATIBLE_URL',
+  'AI_OPENAI_COMPATIBLE_LOCAL',
+  'AI_OLLAMA_MODEL',
+  'AI_OPENAI_COMPATIBLE_MODEL',
+  'AI_MISTRAL_MODEL',
+  'AI_ANTHROPIC_MODEL',
+  'AI_TIMEOUT_SECONDS',
+  'AI_RUNS_PER_HOUR',
 ] as const;
 
 /** Prefixes of variables used by tests and tooling, never by the server: not flagged as unknown. */

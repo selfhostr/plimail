@@ -8,6 +8,7 @@ import { renderApp } from '../test/renderApp.tsx';
 import { appOf } from './Shell.tsx';
 
 const perso = fx.accounts[0]?.id as string;
+const asso = fx.accounts[4]?.id as string;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -97,6 +98,22 @@ describe('mail sidebar', () => {
     expect(within(nav()).getAllByRole('link', { name: /^Réception/ })).toHaveLength(1);
   });
 
+  it('shows sub-folders as a tree that folds, and remembers it', async () => {
+    const user = userEvent.setup();
+    localStorage.clear();
+    await renderApp(`/mail/${asso}/INBOX`);
+    const fold = await within(nav()).findByRole('button', { name: 'Replier Projets' });
+    expect(within(nav()).getByRole('link', { name: /^Copropriété/ })).toBeTruthy();
+    await user.click(fold);
+    expect(within(nav()).queryByRole('link', { name: /^Copropriété/ })).toBeNull();
+    expect(JSON.parse(localStorage.getItem('plimail.folders.collapsed') ?? '[]')).toEqual([
+      `${asso}:Projets`,
+    ]);
+    await user.click(within(nav()).getByRole('button', { name: 'Déplier Projets' }));
+    expect(within(nav()).getByRole('link', { name: 'Rénovation' })).toBeTruthy();
+    localStorage.clear();
+  });
+
   it('navigates to a folder and marks it current', async () => {
     const user = userEvent.setup();
     const { router } = await renderApp('/mail');
@@ -123,16 +140,18 @@ describe('mail sidebar', () => {
     ).toBeTruthy();
   });
 
-  it('says when there is no account', async () => {
+  it('opens the add-account flow instead of an empty sidebar when there is no account', async () => {
     server.use(http.get('*/api/accounts', () => HttpResponse.json([])));
     await renderApp('/mail');
-    expect(await screen.findByRole('heading', { name: 'Aucun compte' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Ajoute ta première boîte mail' })).toBeTruthy();
   });
 
   it('says when accounts cannot be loaded', async () => {
     server.use(http.get('*/api/accounts', () => HttpResponse.json({ error: 'boom' }, { status: 500 })));
     await renderApp('/mail');
-    expect((await screen.findByRole('alert')).textContent).toBe('Impossible de charger les comptes.');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Impossible de charger les comptes.');
+    expect(within(alert).getByRole('button', { name: 'Réessayer' })).toBeTruthy();
   });
 });
 
@@ -183,6 +202,8 @@ describe('bottom bar', () => {
     const { router } = await renderApp('/mail');
     await user.click(screen.getByRole('link', { name: 'Agenda' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/calendar'));
+    // The agenda's code is its own chunk: the screen shows once it has loaded.
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/ \d{4}$/));
     expect(screen.getByRole('button', { name: 'Nouvel événement' })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: 'Boîtes aux lettres' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'À venir' })).toBeNull();

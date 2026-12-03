@@ -14,11 +14,13 @@ import {
 import type { Calendar } from '../../app/api.ts';
 import { useCalendars } from '../../app/api.ts';
 import d from './CalendarManage.module.css';
+import { DefaultReminderDialog } from './DefaultReminderDialog.tsx';
 import { writeError } from './errors.ts';
 import { More, Plus } from './icons.tsx';
 import { useCreateCalendar, useDeleteCalendar, useEditCalendar, useSubscribeIcs } from './manageQueries.ts';
-import { tc } from './moreStrings.ts';
+import { tc, tr } from './moreStrings.ts';
 import { ScopeDialog } from './ScopeDialog.tsx';
+import { ShareDialog } from './ShareDialog.tsx';
 
 export const SWATCHES = [
   '#4b6bff',
@@ -35,6 +37,8 @@ type Dialogue =
   | { kind: 'rename'; calendar: Calendar }
   | { kind: 'color'; calendar: Calendar }
   | { kind: 'delete'; calendar: Calendar }
+  | { kind: 'share'; calendar: Calendar }
+  | { kind: 'reminders'; calendar: Calendar }
   | { kind: 'create' }
   | { kind: 'subscribe' };
 
@@ -62,7 +66,8 @@ export function CalendarMenu({ calendar }: { calendar: Calendar }) {
             className={d.menu}
             onAction={(key) => {
               if (key === 'hide') edit.mutate({ id: calendar.id, ignored: true });
-              else setDialogue({ kind: key as 'rename' | 'color' | 'delete', calendar });
+              else
+                setDialogue({ kind: key as 'rename' | 'color' | 'delete' | 'share' | 'reminders', calendar });
             }}
           >
             <MenuItem id="rename" className={d.item}>
@@ -71,6 +76,16 @@ export function CalendarMenu({ calendar }: { calendar: Calendar }) {
             <MenuItem id="color" className={d.item}>
               {tc.manage.color}
             </MenuItem>
+            {!calendar.readOnly && (
+              <MenuItem id="share" className={d.item}>
+                {tc.share.menu}
+              </MenuItem>
+            )}
+            {!calendar.readOnly && (
+              <MenuItem id="reminders" className={d.item}>
+                {tr.defaultMenu}
+              </MenuItem>
+            )}
             <MenuItem id="hide" className={d.item}>
               {tc.manage.hide}
             </MenuItem>
@@ -145,6 +160,10 @@ function ManageDialogs({ dialogue, close }: { dialogue: Dialogue; close: () => v
       setError(errorText(err));
     }
   };
+
+  if (dialogue.kind === 'reminders')
+    return <DefaultReminderDialog calendar={dialogue.calendar} close={close} />;
+  if (dialogue.kind === 'share') return <ShareDialog calendar={dialogue.calendar} close={close} />;
 
   if (dialogue.kind === 'delete') {
     const name = dialogue.calendar.displayName ?? dialogue.calendar.name;

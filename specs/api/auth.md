@@ -82,10 +82,10 @@ The old backend kept them in Redis; the new one keeps them in memory or in Postg
 | sign-in budget     | client address (IPv6 on its /64) | `auth_max_attempts` (default 10) per `auth_window_minutes` (default 15) | register, login, 2FA challenge and email code routes, forgot and reset password, passkey sign-in verify, password confirmations for passkeys |
 | login per account  | username + address               | 10 per 15 min                                                           | login, change password, recovery email change with a password, passkey sign-in                                                               |
 | login per account  | username                         | 30 per hour                                                             | same                                                                                                                                         |
-| second factor      | pending user id                  | 5 per 15 min                                                            | 2FA challenge, verify email code, enrollment enable                                                                                          |
+| second factor      | pending user id                  | 5 per 15 min                                                            | 2FA challenge (TOTP and recovery codes alike), verify email code, enrollment enable                                                          |
 | email code sending | pending user id                  | 3 per 5 min                                                             | send email code                                                                                                                              |
 | passkey options    | client address                   | 60 per 15 min                                                           | passkey sign-in options                                                                                                                      |
-| TOTP settings      | user id                          | 5 per 15 min, in memory                                                 | `/api/totp/enable`, `/api/totp/disable`                                                                                                      |
+| TOTP settings      | user id                          | 5 per 15 min, in memory                                                 | `/api/totp/enable`, `/api/totp/disable`, `POST /api/totp/recovery-codes` (new)                                                               |
 | TOTP setup         | user id                          | 10 per 15 min, in memory                                                | `/api/totp/setup` (new)                                                                                                                      |
 | unlock failures    | user id                          | 5 failures per 15 min                                                   | unlock                                                                                                                                       |
 
@@ -122,6 +122,8 @@ fails the request). Rows older than 90 days are deleted every hour. Event types 
 `login_success`, `login_fail`, `totp_success`, `totp_fail`, `password_changed`,
 `password_change_fail`, `passkey_added`, `passkey_removed`, `identity_unlinked`.
 (Source: `backend/src/services/authEvents.js`)
+New: `recovery_codes_generated`, `recovery_code_used`, `recovery_code_fail` (see
+[totp.recoveryCodes](#totprecoverycodes)).
 
 ## Session
 
@@ -460,6 +462,19 @@ truthy value, so the text `"false"` did too; the frontend sends a boolean).
 Success: regenerate the session, full sign-in, trusted device when asked, `totp_success`, reset the
 second factor counter, `200 { "user": AuthUser }`.
 
+New, **recovery code** in `code` (see [totp.recoveryCodes](#totprecoverycodes)): a `code` that is not six
+digits once whitespace is removed, and that reads as a recovery code (spaces and hyphens removed, any
+case, ten characters of the alphabet), is checked as one instead of as a TOTP code. Same budgets, counted
+before (the sign-in budget and the second factor limit, so TOTP and recovery codes share the 5 tries),
+same `400`, `429` and "User gone or no secret" answers as above.
+
+- Not an unused code of this user made for the current TOTP secret: `recovery_code_fail`,
+  `401 "Invalid code"`.
+- Otherwise the code is marked used (one conditional `UPDATE`: two requests racing with the same code
+  sign in only one), full sign-in, `recovery_code_used` (not `totp_success`), second factor counter reset,
+  `200 { "user": AuthUser, "recoveryCodesRemaining": number }`. `rememberDevice` is **ignored**: a
+  recovery code is a last resort, and the device it was typed on is not trusted for later sign-ins.
+
 Source: `backend/src/routes/auth.js:343-404`
 
 ## auth.sendEmailOtp
@@ -728,7 +743,8 @@ Source: `backend/src/routes/auth.js:762-771`
 
 `200` with the user's `preferences` JSON object as stored (`{}` when empty), plus `customCss` (the
 `custom_css` system setting) when that setting is non-empty. The object is returned at the top level,
-not wrapped.
+not wrapped. It may hold `calendarReminderDefaults`, written only by `calendar.setReminderDefaults`
+(`calendar.md#calendarsetreminderdefaults`); `PATCH` cannot set it.
 
 Sharp edge: several values are stored as **strings** although the client sends numbers:
 `pageSize`, `syncInterval`, `fontSize`, `sidebarWidth`, `markReadDelay`, `autoLockMinutes`,
@@ -1094,7 +1110,9 @@ Body: `{ code: string }`.
   expired: `400 "Setup session expired. Start over."`.
 - Wrong code: `400 "Invalid code, check your device clock and try again."`.
 
-Stores the encrypted secret, `totp_enabled = true`, clears the pending secret. `200 { "ok": true }`.
+Stores the encrypted secret, `totp_enabled = true`, clears the pending secret. New: deletes the user's
+[recovery codes](#totprecoverycodes) in the same transaction (they belong to an earlier secret and would
+not match anyway). `200 { "ok": true }`.
 
 Source: `backend/src/routes/totp.js:54-80`
 
@@ -1116,9 +1134,94 @@ Body: `{ password: string }`.
 - Wrong password: `403 "Incorrect password"`.
 
 Clears the secret, `totp_enabled = false`, and deletes the user's API tokens confirmed with TOTP
-(V1.1 table, harmless when empty). `200 { "ok": true }`.
+(V1.1 table, harmless when empty) and, new, all the user's [recovery codes](#totprecoverycodes), in one
+transaction. `200 { "ok": true }`.
 
 Source: `backend/src/routes/totp.js:89-114`
+
+## totp.recoveryCodesStatus
+
+`GET /api/totp/recovery-codes`. Auth: session. New route.
+
+`200 { "remaining": number, "used": number, "generatedAt": string | null }`: the user's codes made for
+the current TOTP secret, unused and used, and when the set was made (ISO 8601). TOTP off, an unreadable
+secret, or no set: `{ "remaining": 0, "used": 0, "generatedAt": null }`. Codes themselves are never
+shown again.
+
+Source: new.
+
+## totp.recoveryCodes
+
+`POST /api/totp/recovery-codes`. Auth: session. New (the old backend has no recovery codes). Opt-in: a
+user with TOTP on generates a set when they want one; nothing generates codes on its own.
+
+Body: `{ password?: string }`. Rate limit: TOTP settings (5 per 15 min per user, counted first):
+`429 "Too many attempts. Try again later."` with `Retry-After`.
+
+1. User gone: `401 "User not found"`.
+2. Re-authentication, the rule of [auth.updateRecoveryEmail](#authupdaterecoveryemail) with the field
+   `password`: without it (absent, null or empty), a sign-in or a checked password of the last 10
+   minutes in this session passes, else `403 { "error": "Enter your current password to generate
+   recovery codes.", "code": "reauth_required" }` (account without password: `"Sign out and sign in
+   again, then generate recovery codes within 10 minutes."`). With it: not a string or over 1024
+   characters `400 "password is required"`, account without password `400 { error, code: "no_password" }`,
+   login per account limit `429 { error, code: "rate_limited" }`, wrong `403 { "error": "The current
+   password is wrong", "code": "wrong_password" }`. A right one counts as a fresh re-authentication.
+3. In one transaction, the user row locked (two requests at once leave one set): TOTP off or its secret
+   unreadable: `400 { "error": "Turn on two-factor authentication first.", "code": "totp_disabled" }`.
+   Else **every** code of the user is deleted (used or not: a new set voids the old one) and 10 new ones
+   are inserted.
+4. Event `recovery_codes_generated`. `200 { "codes": string[] }`: 10 codes, each `xxxxx-xxxxx`.
+
+Codes. 10 characters drawn uniformly (`crypto.randomInt`) from 31 symbols that do not read alike,
+`23456789abcdefghjkmnpqrstuvwxyz` (no `0`, `1`, `i`, `l`, `o`): about 49.5 bits each. Shown with a
+hyphen after the fifth character; at sign-in, spaces and hyphens are dropped and case is ignored. They
+are returned **once**: only `code_hash` is stored, an HMAC-SHA256 of `code:<user id>:<code>` under the
+instance recovery key. Not bcrypt: the key is stored only encrypted, so a dump alone gives nothing to
+guess against; whoever also holds `ENCRYPTION_KEY` can decrypt `users.totp_secret`, which is worth more
+than the codes; and a keyed hash lets a sign-in find the code with one indexed lookup instead of up to
+ten bcrypt comparisons.
+
+Instance recovery key. 32 random bytes, made by the first generation on the instance (`INSERT ... ON
+CONFLICT DO NOTHING`, then read back, so two first generations at once share one key) and stored as
+`enc:v1` under `ENCRYPTION_KEY` in `instance_keys` (row `name = 'totp_recovery_codes'`). The clear text is
+`totp-recovery-key:v1:` followed by the key in 64 hexadecimal characters: `enc:v1` uses one key for every
+column, so the prefix binds the value to its purpose, and a ciphertext copied from another column (an IMAP
+password chosen by whoever can write to the database) is refused like an undecryptable row. Before any
+generation there is no row: status counts 0 and a sign-in with a recovery code is `401 Invalid code`.
+It is not derived from `ENCRYPTION_KEY` on purpose: a key rotation re-encrypts `users.totp_secret`, and
+it must re-encrypt this row the same way, so TOTP and its recovery codes both keep working after it. A
+derived key would change with the rotation and void every code without anyone being told. **The key
+rotation tool (#204) must list `instance_keys.value`.** When the row exists but does not decrypt (wrong
+`ENCRYPTION_KEY`, damaged row) or its clear text is not exactly that prefix and 64 hexadecimal
+characters, it is logged at error level and never replaced (that would void every
+code): generation, status and a sign-in with a recovery code answer `500`; TOTP codes still work.
+
+Each row also keeps `secret_hash`, the same keyed hash of the decrypted TOTP secret the set was made for.
+A code only counts (sign-in and status) while it matches the user's current secret. This is what makes a
+rollback safe: the old backend ignores the table, so after it turns TOTP off and on again the codes stay
+in the table, but they never work with the new secret. The new backend also deletes them on
+[totp.disable](#totpdisable), [totp.enable](#totpenable), [auth.enrollmentEnable](#authenrollmentenable)
+and `admin.disableUserTotp`; a deleted user takes them along (`ON DELETE CASCADE`).
+
+Using a code: see [auth.totpChallenge](#authtotpchallenge). A used code keeps its row with `used_at` set
+(that is the `used` count) until the next set replaces it. Password changes and resets leave the codes
+as they are (they stand in for the authenticator, not for the password).
+
+Table (migration `0011_totp_recovery_codes`, `apps/api/src/migrations.ts`, additive and idempotent):
+`totp_recovery_codes (id UUID PK, user_id UUID NOT NULL -> users ON DELETE CASCADE, code_hash TEXT NOT
+NULL, secret_hash TEXT NOT NULL, used_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+UNIQUE (user_id, code_hash))` and `instance_keys (name TEXT PK, value TEXT NOT NULL, created_at
+TIMESTAMPTZ NOT NULL DEFAULT NOW())`. `users` is untouched; the old backend ignores both tables.
+
+Deviations from the shape the new frontend proposed (`{ password }` to `{ codes }`, #49): `password` is
+optional when the session signed in or checked its password less than 10 minutes ago; refusals carry a
+`code` (`reauth_required`, `wrong_password`, `no_password`, `rate_limited`, `totp_disabled`); codes are
+`xxxxx-xxxxx` (ten characters) rather than `xxxx-xxxx`. Added: the status route above, and
+`recoveryCodesRemaining` in the answer of a sign-in with a code, so the frontend can warn when few are
+left.
+
+Source: new.
 
 ## passkeys.status
 
@@ -1312,10 +1415,7 @@ Source: `backend/src/routes/oidc.js:291-310`
      reset that mails nobody on a shared address cover it; a unique index on `lower(recovery_email)`
      (after fixing existing duplicates) is proposed to laupernoe (issue #49).
 7. **Requested by the new frontend (#49), not built yet.**
-   - _TOTP recovery codes_ (`POST /api/totp/recovery-codes`, `{ password }` to `{ codes }`). Neither the
-     old nor the new backend has recovery codes: regenerating them needs the codes themselves first (a
-     table of hashed one-time codes, codes issued by `totp.enable`, a recovery step in `auth.login` and
-     `auth.totpChallenge`, a rate limit, an auth event). That is a new second factor path, to be decided
-     and reviewed on its own.
+   - _TOTP recovery codes_: built, see [totp.recoveryCodes](#totprecoverycodes). Opt-in (the user
+     generates a set; `totp.enable` keeps answering `{ ok }`), used at the TOTP step of the sign-in.
    - _App passwords_ (`/api/app-passwords`). Nothing authenticates with them today; their only possible
      user is the CardDAV server (Basic auth with the account password). Left until a client needs them.

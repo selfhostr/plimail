@@ -4,6 +4,7 @@ import {
   classifyTokenRefreshError,
   extractImapError,
   failureClass,
+  imapErrorForLog,
   isAuthFailure,
   isConnectionRefusal,
   isServerLimitFailure,
@@ -185,5 +186,16 @@ describe('unreachable servers', () => {
       expect(isServerUnreachable(e)).toBe(false);
       expect(normalizeUnreachable(e)).toBe(e);
     }
+  });
+});
+
+describe('imapErrorForLog', () => {
+  it('masks the login address the server repeats in its auth answer, and only for the log', () => {
+    const err = Object.assign(new Error('Command failed'), {
+      authenticationFailed: true,
+      response: 'NO [AUTHENTICATIONFAILED] Invalid credentials for ann@example.org',
+    });
+    expect(extractImapError(err)).toContain('ann@example.org');
+    expect(imapErrorForLog(err)).toBe('NO [AUTHENTICATIONFAILED] Invalid credentials for [email]');
   });
 });

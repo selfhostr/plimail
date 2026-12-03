@@ -3,6 +3,7 @@
 // network or the mail engine.
 import { type Config, ConfigError, encryptionKeyring, parseConfig } from '@plimail/core';
 import { loadPushRelay, loadVapid, type PushRelay } from '@plimail/push';
+import { type AiConfig, aiConfigFromEnv } from './ai/config.ts';
 import { shadowGuardLines } from './bootGuards.ts';
 import { apiConfigFromEnv, envFlag } from './config.ts';
 import type { ApiConfig } from './env.ts';
@@ -23,6 +24,8 @@ export type BootConfig = {
   pushRelay: PushRelay | null;
   /** One boot line per shadow-run safeguard that is on. */
   shadowGuards: string[];
+  /** The AI assistant's providers and limits (`AI_*`); no provider: off. */
+  ai: AiConfig;
 };
 
 /** Thrown by `readBootConfig` with every problem found, never with a value. */
@@ -78,10 +81,16 @@ export function readBootConfig(env: Record<string, string | undefined>): BootCon
       issues.push(err instanceof TypeError ? 'PUSH_RELAY_URL must be a valid https URL' : message(err));
     }
   }
+  let ai: AiConfig | undefined;
+  try {
+    ai = aiConfigFromEnv(env);
+  } catch (err) {
+    issues.push(message(err));
+  }
   const oauth = oauthClientsFromEnv(env);
   const shadowGuards = shadowGuardLines(env);
-  if (issues.length > 0 || !config || !api || !system) throw new BootConfigError(issues);
-  return { config, api, system, oauth, pushRelay, shadowGuards };
+  if (issues.length > 0 || !config || !api || !system || !ai) throw new BootConfigError(issues);
+  return { config, api, system, oauth, pushRelay, shadowGuards, ai };
 }
 
 /** The shadow-run safeguards, in the order of `docs/GATES.md`. Every one fails closed. */

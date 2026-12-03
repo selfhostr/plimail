@@ -2,6 +2,7 @@ import { type CSSProperties, type PointerEvent, useLayoutEffect, useRef, useStat
 import type { Calendar, Occurrence } from '../../app/api.ts';
 import { t } from '../../strings.ts';
 import { useActions } from './actions.ts';
+import { calendarVars } from './color.ts';
 import { DRAG_THRESHOLD, slotFromGesture } from './drag.ts';
 import { EventPopover } from './EventPopover.tsx';
 import { Pin } from './icons.tsx';
@@ -36,6 +37,9 @@ type Props = {
 };
 
 /** The days as columns over a one-hour grid (1 px a minute), scrolled to the morning. */
+/** The current-time line, which « Aujourd'hui » brings into view when the period shown holds today. */
+export const NOW_LINE = 'agenda-now';
+
 export function TimeGrid({ days, now, zone, events, calendars, ghost }: Props) {
   const { create } = useActions();
   const [gesture, setGesture] = useState<{
@@ -91,7 +95,7 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost }: Props) {
                     segment={{ occurrence: e }}
                     calendar={byCalendar.get(e.calendarId)}
                     className={s.allDayEvent}
-                    style={{}}
+                    style={calendarVars(byCalendar.get(e.calendarId))}
                     dayDrag={{ weekRows: false, isLast: sameDay(allDaySpan(e).last, d) }}
                   >
                     {e.summary || t.agenda.untitled}
@@ -167,6 +171,7 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost }: Props) {
                   const o = seg.occurrence;
                   const height = Math.max(seg.end - seg.start - 4, 18);
                   const style: CSSProperties = {
+                    ...calendarVars(byCalendar.get(o.calendarId)),
                     top: seg.start + 2,
                     height,
                     left: `calc(${(seg.lane / seg.lanes) * 100}% + 4px)`,
@@ -199,6 +204,7 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost }: Props) {
           })}
           {todayIndex >= 0 && (
             <div
+              id={NOW_LINE}
               role="img"
               aria-label={t.agenda.now(timeLabel(now, zone))}
               className={s.now}

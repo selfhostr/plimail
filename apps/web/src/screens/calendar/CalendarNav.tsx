@@ -8,6 +8,7 @@ import s from './CalendarNav.module.css';
 import { Next, Prev } from './icons.tsx';
 import { useNow } from './now.ts';
 import { useSetCalendarVisible } from './queries.ts';
+import { SharedWithMe } from './SharedWithMe.tsx';
 import { anchorOf, searchFor, useAgendaSearch } from './week.ts';
 import {
   addDays,
@@ -86,7 +87,7 @@ export function CalendarNav({ zone = browserZone(), firstDay = 1 }: { zone?: str
                 aria-current={isToday ? 'date' : undefined}
                 data-today={isToday || undefined}
                 data-week={(inMonth && inPeriod && !isToday) || undefined}
-                isDisabled={!inMonth}
+                data-outside={!inMonth || undefined}
                 onPress={() => void navigate({ to: '/calendar', search: searchFor(view, d) })}
               >
                 {dayNumber(d)}
@@ -121,6 +122,7 @@ export function CalendarNav({ zone = browserZone(), firstDay = 1 }: { zone?: str
         </fieldset>
       )}
       <HiddenCalendars />
+      <SharedWithMe />
     </>
   );
 }

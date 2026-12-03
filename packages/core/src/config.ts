@@ -10,6 +10,8 @@ const envSchema = z.object({
   DB_USER: z.string().min(1).default('mailflow'),
   DB_PASSWORD: z.string().min(1).optional(),
   DB_NAME: z.string().min(1).default('mailflow'),
+  PG_POOL_MAX: z.coerce.number().int().min(1).max(1000).default(10),
+  PG_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(0).max(86_400_000).default(30_000),
   SESSION_SECRET: z.string().min(32, 'must be at least 32 characters'),
   ENCRYPTION_KEY: z.string().regex(hex64, 'must be exactly 64 hexadecimal characters'),
   // The key being rotated out: it still decrypts, never encrypts (scripts/rotate-encryption-key.ts).
@@ -20,6 +22,10 @@ const envSchema = z.object({
 
 export type Config = {
   databaseUrl: string;
+  /** Connections of the pool (`PG_POOL_MAX`). */
+  dbPoolMax: number;
+  /** `statement_timeout` of every pooled connection, 0 for none (`PG_STATEMENT_TIMEOUT_MS`). */
+  dbStatementTimeoutMs: number;
   sessionSecret: string;
   encryptionKey: string;
   /** Set during a key rotation: values it sealed still decrypt until they are rewritten. */
@@ -52,6 +58,8 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
     `postgres://${encodeURIComponent(d.DB_USER)}:${encodeURIComponent(d.DB_PASSWORD ?? '')}@${d.DB_HOST}:${d.DB_PORT}/${encodeURIComponent(d.DB_NAME)}`;
   return {
     databaseUrl,
+    dbPoolMax: d.PG_POOL_MAX,
+    dbStatementTimeoutMs: d.PG_STATEMENT_TIMEOUT_MS,
     sessionSecret: d.SESSION_SECRET,
     encryptionKey: d.ENCRYPTION_KEY.toLowerCase(),
     ...(d.ENCRYPTION_KEY_PREVIOUS ? { encryptionKeyPrevious: d.ENCRYPTION_KEY_PREVIOUS.toLowerCase() } : {}),

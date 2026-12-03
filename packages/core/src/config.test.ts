@@ -35,6 +35,15 @@ describe('parseConfig', () => {
     expect(c.databaseUrl).toBe('postgres://u:pw@h:6543/n');
     expect(c.port).toBe(8080);
   });
+  it('sizes the pool and its statement timeout, 10 and 30 s by default', () => {
+    expect(parseConfig(base)).toMatchObject({ dbPoolMax: 10, dbStatementTimeoutMs: 30_000 });
+    expect(parseConfig({ ...base, PG_POOL_MAX: '40', PG_STATEMENT_TIMEOUT_MS: '0' })).toMatchObject({
+      dbPoolMax: 40,
+      dbStatementTimeoutMs: 0,
+    });
+    expect(() => parseConfig({ ...base, PG_POOL_MAX: '0' })).toThrow(/PG_POOL_MAX/);
+    expect(() => parseConfig({ ...base, PG_STATEMENT_TIMEOUT_MS: '-1' })).toThrow(/PG_STATEMENT_TIMEOUT_MS/);
+  });
   it('requires a password without DATABASE_URL', () => {
     const { DB_PASSWORD: _, ...rest } = base;
     expect(() => parseConfig(rest)).toThrow(/DB_PASSWORD/);

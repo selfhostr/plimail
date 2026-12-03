@@ -37,6 +37,19 @@ export async function deleteFolder(ctx: MailContext, accountId: string, path: st
     .where('folder', '=', path)
     .execute();
   await ctx.db.deleteFrom('folders').where('account_id', '=', accountId).where('path', '=', path).execute();
+  // A folder made later under the same path is a new folder: synced, as any new one.
+  const dropped =
+    await sql`DELETE FROM folder_sync_exclusions WHERE account_id = ${accountId} AND path = ${path}`.execute(
+      ctx.db,
+    );
+  if (Number(dropped.numAffectedRows ?? 0) > 0) await reloadSelection(ctx, accountId);
+}
+
+/** The engine reads the folder sync choice again; a failure only costs a sync until the account restarts. */
+async function reloadSelection(ctx: MailContext, accountId: string): Promise<void> {
+  await ctx.ops.reloadSyncSelection(accountId).catch((err: unknown) => {
+    ctx.log.warn({ err, accountId }, 'engine did not take the folder sync selection');
+  });
 }
 
 /** `oldPath` with its last segment replaced by `newName`. */
@@ -57,6 +70,8 @@ export async function renameFolder(ctx: MailContext, accountId: string, oldPath:
   // transaction of its own: a statement below can deadlock with it, or meet its new row. Each pass
   // starts from what the sync committed, so trying again converges.
   await retryOnConflict(() => repath(ctx, accountId, oldPath, newPath, newName, delimiter));
+  // the folder (and its subtree) stays left out of the sync, or synced, under its new path
+  await reloadSelection(ctx, accountId);
   return newPath;
 }
 
@@ -91,8 +106,24 @@ async function repath(
   await sql`UPDATE folders SET name = ${newName} WHERE account_id = ${accountId} AND path = ${newPath}`.execute(
     ctx.db,
   );
+  // The choice of synced folders follows the folder; a row already at the new path wins.
+  await sql`DELETE FROM folder_sync_exclusions o WHERE o.account_id = ${accountId} AND ${moved('o.path')}
+    AND EXISTS (SELECT 1 FROM folder_sync_exclusions n WHERE n.account_id = o.account_id
+      AND n.path = ${renamed('o.path')})`.execute(ctx.db);
+  await sql`UPDATE folder_sync_exclusions SET path = ${renamed('path')} WHERE account_id = ${accountId} AND ${moved('path')}`.execute(
+    ctx.db,
+  );
   await sql`UPDATE snoozed_messages SET snoozed_folder = ${renamed('snoozed_folder')}
     WHERE account_id = ${accountId} AND ${moved('snoozed_folder')}`.execute(ctx.db);
+  // The folders the account notifies about (a row only when the list was ever set): same rewrite, kept in
+  // order, without a duplicate when a racing sync already filed the new path.
+  await sql`UPDATE account_notification_folders SET folders = ARRAY(
+      SELECT f FROM (
+        SELECT CASE WHEN ${moved('u.f')} THEN ${renamed('u.f')} ELSE u.f END AS f, min(u.i) AS i
+        FROM unnest(folders) WITH ORDINALITY AS u(f, i) GROUP BY 1
+      ) t ORDER BY i)
+    WHERE account_id = ${accountId}
+      AND EXISTS (SELECT 1 FROM unnest(folders) AS u(f) WHERE ${moved('u.f')})`.execute(ctx.db);
   await sql`UPDATE snoozed_messages SET original_folder = ${renamed('original_folder')}
     WHERE account_id = ${accountId} AND ${moved('original_folder')}`.execute(ctx.db);
 }

@@ -1,5 +1,6 @@
 // Error text extraction and classification (SPEC.md rules 22-25, 77, 79).
 
+import { scrubEmails } from '@plimail/core';
 import type { AccountErrorCode } from '../events/events.ts';
 
 export type { AccountErrorCode };
@@ -159,6 +160,14 @@ export function extractImapError(err: unknown): string {
     return code ? `[${code}] ${r}` : r;
   }
   return str(e.serverResponse) ?? str(e.message) ?? String(err);
+}
+
+/**
+ * `extractImapError` for a log line: the server's auth answer often repeats the login address, so
+ * addresses are masked. Stored and user-facing errors keep the unmasked text (the user's own account).
+ */
+export function imapErrorForLog(err: unknown): string {
+  return scrubEmails(extractImapError(err));
 }
 
 const REFUSAL =

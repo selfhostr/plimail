@@ -1,253 +1,31 @@
-// Add and edit a mail account. Adding is detect (autodiscover) -> test -> create. `accounts.test` tries the
-// servers with what the form holds and saves nothing, so a wrong password is found before the account
-// exists. A failed test shows what failed; the person fixes it, tests again, or adds the account anyway.
-import { ApiError, type CallResult, type RouteById, route } from '@plimail/client';
-import type { ConnectionProbe } from '@plimail/contract';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import type { z } from 'zod';
-import { api } from '../../app/api.ts';
+// Add and edit a mail account in Réglages. The logic is `useAccountForm`, shared with the first-run page.
+import { route } from '@plimail/client';
+import { ColorPicker } from '../../accounts/ColorPicker.tsx';
 import { Select } from '../Controls.tsx';
 import { Check, Field, FormDialog, kit, Status, TextButton } from '../kit/Kit.tsx';
 import s from './Accounts.module.css';
 import { AliasList } from './aliases.tsx';
-import { codeOf, codeText, statusOf } from './errors.ts';
+import { codeText } from './errors.ts';
 import { a } from './strings.ts';
+import {
+  type Account,
+  type Draft,
+  type Probe,
+  type Test,
+  useAccountForm,
+  validPort,
+} from './useAccountForm.ts';
 
-type Account = CallResult<RouteById<'accounts.list'>>[number];
-type Discovered = CallResult<RouteById<'accounts.autodiscover'>>;
-type Security = 'SSL' | 'STARTTLS';
-
-type Draft = {
-  email: string;
-  name: string;
-  senderName: string;
-  password: string;
-  imapHost: string;
-  imapPort: string;
-  imapSecurity: Security;
-  smtpHost: string;
-  smtpPort: string;
-  smtpSecurity: Security;
-  user: string;
-  smtpUser: string;
-  skipVerify: boolean;
-  color: string;
-  unified: boolean;
-};
-
-function draftOf(acc: Account | null): Draft {
-  return {
-    email: acc?.email_address ?? '',
-    name: acc?.name ?? '',
-    senderName: acc?.sender_name ?? '',
-    password: '',
-    imapHost: acc?.imap_host ?? '',
-    imapPort: String(acc?.imap_port ?? 993),
-    imapSecurity: acc?.imap_tls === false ? 'STARTTLS' : 'SSL',
-    smtpHost: acc?.smtp_host ?? '',
-    smtpPort: String(acc?.smtp_port ?? 465),
-    smtpSecurity: acc?.smtp_tls === 'STARTTLS' ? 'STARTTLS' : 'SSL',
-    user: acc?.auth_user ?? '',
-    smtpUser: acc?.smtp_auth_user ?? '',
-    skipVerify: acc?.imap_skip_tls_verify ?? false,
-    color: acc?.color ?? '#6366f1',
-    unified: acc?.include_in_unified_inbox ?? true,
-  };
-}
-
-const validPort = (v: string) => /^\d{1,5}$/.test(v) && Number(v) >= 1 && Number(v) <= 65535;
-const sameHost = (x: string, y: string | null) =>
-  x.trim().toLowerCase().replace(/\.+$/, '') === (y ?? '').toLowerCase();
 const securityOptions = [
   { value: 'SSL' as const, label: a.form.ssl },
   { value: 'STARTTLS' as const, label: a.form.starttls },
 ];
 
-type Probe = z.infer<typeof ConnectionProbe>;
-type Test =
-  | { state: 'running' }
-  | { state: 'done'; imap: Probe; smtp: Probe | null }
-  | { state: 'invalid'; message: string }
-  | { state: 'tooMany' }
-  | { state: 'unreachable' };
-
-const passed = (t: Test | null) => t?.state === 'done' && t.imap.ok && (t.smtp === null || t.smtp.ok);
-
 export function AccountDialog({ account, onClose }: { account: Account | null; onClose: () => void }) {
-  const qc = useQueryClient();
-  const adding = account === null;
-  const oauth = account?.oauth_provider ?? null;
-  const [draft, setDraft] = useState(() => draftOf(account));
-  const [test, setTest] = useState<Test | null>(null);
-  // A result is about the form as it was tested: any change to the form makes it stale.
-  const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
-    setDraft((d) => ({ ...d, [key]: value }));
-    setTest((t) => (t?.state === 'running' ? t : null));
-  };
-  const [showServer, setShowServer] = useState(!adding);
-  const [discovered, setDiscovered] = useState<Discovered | null>(null);
-  const [detectError, setDetectError] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [passwordError, setPasswordError] = useState<string | null>(null);
-  const current = account;
-  const refresh = () => qc.invalidateQueries({ queryKey: ['accounts.list'] });
-
-  const integrations = useQuery({
-    queryKey: ['integrations.status'],
-    queryFn: ({ signal }) => api.call(route('integrations.status'), {}, { signal }),
-    enabled: discovered?.oauth != null,
-  });
-
-  const detect = useMutation({
-    mutationFn: (email: string) => api.call(route('accounts.autodiscover'), { body: { email } }),
-    onSuccess: (r) => {
-      setDiscovered(r);
-      setDetectError(null);
-      setDraft((d) => ({
-        ...d,
-        name: d.name || r.domain,
-        user: r.username,
-        imapHost: r.imap.host,
-        imapPort: String(r.imap.port),
-        imapSecurity: r.imap.tls,
-        smtpHost: r.smtp?.host ?? '',
-        smtpPort: String(r.smtp?.port ?? 465),
-        smtpSecurity: r.smtp?.tls ?? 'SSL',
-        smtpUser: r.smtpUsername ?? '',
-      }));
-    },
-    onError: (err) => {
-      setDiscovered(null);
-      setShowServer(true);
-      const status = statusOf(err);
-      setDetectError(
-        status === 429 ? a.form.detectTooMany : status === 400 ? a.form.detectInvalid : a.form.detectFailed,
-      );
-    },
-  });
-
-  /** Tries the servers with the form's values, saving nothing. Resolves to the result (also kept for display). */
-  async function runTest(): Promise<Test> {
-    setTest({ state: 'running' });
-    const smtpHost = draft.smtpHost.trim();
-    let result: Test;
-    try {
-      const r = await api.call(route('accounts.test'), {
-        body: {
-          ...(current && { accountId: current.id }),
-          email_address: draft.email.trim(),
-          imap_host: draft.imapHost.trim(),
-          imap_port: Number(draft.imapPort),
-          imap_skip_tls_verify: draft.skipVerify,
-          smtp_host: smtpHost || null,
-          ...(smtpHost && { smtp_port: Number(draft.smtpPort), smtp_tls: draft.smtpSecurity }),
-          auth_user: draft.user.trim() || draft.email.trim(),
-          ...(draft.password && { auth_pass: draft.password }),
-          smtp_auth_user: draft.smtpUser.trim() || null,
-        },
-      });
-      result = { state: 'done', imap: r.imap, smtp: r.smtp };
-    } catch (err) {
-      const status = statusOf(err);
-      result =
-        status === 429
-          ? { state: 'tooMany' }
-          : status === 400 && err instanceof ApiError
-            ? { state: 'invalid', message: err.message }
-            : { state: 'unreachable' };
-    }
-    setTest(result);
-    return result;
-  }
-
-  const save = useMutation({
-    mutationFn: async () => {
-      const port = Number(draft.imapPort);
-      const smtpPort = Number(draft.smtpPort);
-      const smtpUser = draft.smtpUser.trim() || null;
-      if (current === null) {
-        const acc = await api.call(route('accounts.create'), {
-          body: {
-            name: draft.name.trim(),
-            email_address: draft.email.trim(),
-            sender_name: draft.senderName.trim() || null,
-            imap_host: draft.imapHost.trim(),
-            imap_port: port,
-            imap_skip_tls_verify: draft.skipVerify,
-            ...(draft.smtpHost.trim() && {
-              smtp_host: draft.smtpHost.trim(),
-              smtp_port: smtpPort,
-              smtp_tls: draft.smtpSecurity,
-            }),
-            auth_user: draft.user.trim() || draft.email.trim(),
-            auth_pass: draft.password,
-            smtp_auth_user: smtpUser,
-          },
-        });
-        return acc;
-      }
-      const acc = await api.call(route('accounts.update'), {
-        params: { id: current.id },
-        body: {
-          name: draft.name.trim(),
-          sender_name: draft.senderName.trim() || null,
-          color: draft.color,
-          include_in_unified_inbox: draft.unified,
-          auth_user: draft.user.trim() || null,
-          ...(!oauth && {
-            imap_host: draft.imapHost.trim(),
-            imap_port: port,
-            imap_skip_tls_verify: draft.skipVerify,
-            smtp_host: draft.smtpHost.trim() || null,
-            smtp_port: smtpPort,
-            smtp_tls: draft.smtpSecurity,
-            smtp_auth_user: smtpUser,
-            ...(draft.password && { auth_pass: draft.password }),
-          }),
-        },
-      });
-      return acc;
-    },
-    onSuccess: () => {
-      setError(null);
-      setPasswordError(null);
-      void refresh();
-      onClose();
-    },
-    onError: (err) => {
-      if (codeOf(err) === 'password_required_for_host') setPasswordError(a.form.passwordRequired);
-      else setError(a.form.saveError);
-    },
-  });
-
-  const portsOk = validPort(draft.imapPort) && (draft.smtpHost.trim() === '' || validPort(draft.smtpPort));
-  const base =
-    draft.name.trim() !== '' &&
-    (adding ? draft.email.trim() !== '' && draft.imapHost.trim() !== '' && draft.password !== '' : true) &&
-    (oauth !== null || portsOk);
-  const testRunning = test?.state === 'running';
-  /** Adding after a failed test: the second press adds the account anyway. */
-  const failedTest = adding && test !== null && !testRunning && !passed(test);
-
-  async function submit() {
-    if (adding && !failedTest && !passed(test)) {
-      if (!(await runTest().then(passed))) return;
-    }
-    if (
-      !adding &&
-      !oauth &&
-      current &&
-      !sameHost(draft.imapHost, current.imap_host) &&
-      draft.password === ''
-    ) {
-      setPasswordError(a.form.passwordRequired);
-      return;
-    }
-    setPasswordError(null);
-    save.mutate();
-  }
-
+  const f = useAccountForm(account, () => onClose());
+  const { adding, oauth, draft, set, test, showServer, setShowServer, discovered, detect, detectError } = f;
+  const { error, passwordError, setPasswordError, save, base, testRunning, failedTest, submit, runTest } = f;
+  const { integrations } = f;
   const oauthKind = discovered?.oauth ?? null;
   const oauthName = oauthKind ? a.mail.oauth(oauthKind) : '';
   const configured = oauthKind && integrations.data ? integrations.data[oauthKind].configured : false;
@@ -337,22 +115,12 @@ export function AccountDialog({ account, onClose }: { account: Account | null; o
               error={passwordError}
             />
           )}
+          <div className={s.fieldGroup}>
+            <span className={s.fieldLabel}>{a.form.color}</span>
+            <ColorPicker value={draft.color} onChange={(c) => set('color', c)} />
+          </div>
           {!adding && (
-            <>
-              <div className={s.fieldGroup}>
-                <label className={s.fieldLabel} htmlFor="account-color">
-                  {a.form.color}
-                </label>
-                <input
-                  id="account-color"
-                  type="color"
-                  className={s.colorInput}
-                  value={draft.color}
-                  onChange={(e) => set('color', e.target.value)}
-                />
-              </div>
-              <Check label={a.form.unified} checked={draft.unified} onChange={(v) => set('unified', v)} />
-            </>
+            <Check label={a.form.unified} checked={draft.unified} onChange={(v) => set('unified', v)} />
           )}
           <TextButton className={s.start} onPress={() => setShowServer((v) => !v)} aria-expanded={showServer}>
             {showServer ? a.form.serverHide : a.form.serverShow}

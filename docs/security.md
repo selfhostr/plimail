@@ -53,18 +53,33 @@ The sanitizer is a maintainer-reviewed boundary: a change to it needs a test tha
 
 ## Encryption of secrets
 
-`ENCRYPTION_KEY` is 64 hexadecimal characters (32 bytes). Mail passwords, OAuth tokens and SMTP settings are
-stored as `enc:v1:<iv>:<tag>:<ciphertext>` (AES-256-GCM, a separate key per purpose derived with
-HKDF-SHA256). The format is the old backend's, so the same key reads data written by either.
+`ENCRYPTION_KEY` is 64 hexadecimal characters (32 bytes). Mail passwords, OAuth tokens, SMTP settings and
+the users' AI assistant keys (`user_ai_settings.api_key`) are stored as `enc:v1:<iv>:<tag>:<ciphertext>` (AES-256-GCM, a separate key per purpose derived with
+HKDF-SHA256). The format is the old backend's, so the same key reads data written by either. An AI key is
+also bound to its user, its provider and the provider address inside the ciphertext
+(`ai-key:v2:<user id>:<provider>:<sha256 of the address>:`), so a ciphertext copied from another column or
+another user's row, or a row whose provider or address was rewritten, is refused instead of being sent to
+a provider address (specs/api/ai.md). Setting or changing `AI_OLLAMA_URL` or `AI_OPENAI_COMPATIBLE_URL`
+also makes the keys saved for the previous address unreadable: those users enter their key again.
 
 - Generate it with `openssl rand -hex 32` and keep a copy outside the server. Back it up together with, but
   not inside, your database dumps.
 - Changing or losing it does not corrupt anything but makes every stored credential unreadable: each account
-  must be signed in again. To change it, rotate it: `ENCRYPTION_KEY_PREVIOUS` plus the
-  `rotate-encryption-key` script shipped in the image ([`CONFIG.md`](CONFIG.md#rotating-encryption_key)).
+  must be signed in again, and each user of the AI assistant must enter their provider key again. To change
+  it, rotate it: `ENCRYPTION_KEY_PREVIOUS` plus the `rotate-encryption-key` script shipped in the image
+  ([`CONFIG.md`](CONFIG.md#rotating-encryption_key)).
+- TOTP recovery codes are hashed under a random instance key stored encrypted in `instance_keys` (row
+  `totp_recovery_codes`). The clear text is `totp-recovery-key:v1:<64 hex>`, so an encrypted value copied from
+  another column is refused, never taken as the key. The rotation script re-encrypts that row like the other
+  encrypted columns (keeping the clear text as is), so the codes keep working. If the key is changed without
+  it, or the row holds anything else, generating or using a code answers 500 (logged) until an admin deletes
+  that row; users then generate new codes.
 - Values without the `enc:v1:` prefix are legacy plaintext and are returned unchanged.
 - `SESSION_SECRET` (32 characters or more) only signs session cookies. Changing it signs everyone out.
-- Logs are JSON on stdout; secrets and passwords are not logged.
+- Logs are JSON on stdout; secrets and passwords are not logged. Email addresses are masked (`[email]`) in
+  error objects and in the IMAP and OAuth error texts (the server's login answer often repeats the address);
+  CalDAV hrefs and URLs in calendar log lines keep the host and a 12-character hash of the whole value, never
+  the path (`/calendars/<address>/...`). Errors stored on the account and shown to the user keep their words.
 
 ## Reporting a vulnerability
 

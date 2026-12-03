@@ -4,11 +4,17 @@ import type { ImapFlow, ImapFlowOptions } from 'imapflow';
 
 export type ConnectBehaviour = 'ok' | 'hang' | Error;
 
+/** What STATUS INBOX answers, shared by every client of one factory (they all see one server). */
+export type FakeInbox = { messages: number; uidNext: number; fail?: Error };
+
 export class FakeImap extends EventEmitter {
   readonly options: ImapFlowOptions;
   usable = false;
   idling = false;
-  mailbox: false | { path: string } = false;
+  mailbox: false | { path: string; exists?: number; readOnly?: true } = false;
+  /** Every mailboxOpen, in order: EXAMINE when `readOnly`. */
+  opens: Array<{ path: string; readOnly: boolean }> = [];
+  statusCalls = 0;
   capabilities = new Map<string, boolean | number>([['IDLE', true]]);
   closed = false;
   closeCalls = 0;
@@ -22,11 +28,17 @@ export class FakeImap extends EventEmitter {
   listenersAtConnect: string[] = [];
   private readonly connectBehaviour: ConnectBehaviour;
   private readonly pending = new Set<(err: Error) => void>();
+  private readonly inbox: FakeInbox;
 
-  constructor(options: ImapFlowOptions, connect: ConnectBehaviour) {
+  constructor(
+    options: ImapFlowOptions,
+    connect: ConnectBehaviour,
+    inbox: FakeInbox = { messages: 0, uidNext: 1 },
+  ) {
     super();
     this.options = options;
     this.connectBehaviour = connect;
+    this.inbox = inbox;
   }
 
   connect(): Promise<void> {
@@ -38,11 +50,27 @@ export class FakeImap extends EventEmitter {
     return Promise.resolve();
   }
 
-  async mailboxOpen(path: string): Promise<{ path: string }> {
-    this.mailbox = { path };
+  async mailboxOpen(path: string, options?: { readOnly?: boolean }): Promise<{ path: string }> {
+    const readOnly = options?.readOnly === true;
+    this.opens.push({ path, readOnly });
+    this.mailbox = readOnly ? { path, readOnly } : { path };
     // auto-IDLE arms once the connection is quiet; the fake arms it at once
     if (this.options.disableAutoIdle === false) this.idling = true;
     return this.mailbox;
+  }
+
+  async status(path: string): Promise<{ path: string; messages: number; uidNext: number }> {
+    this.statusCalls++;
+    if (this.inbox.fail) throw this.inbox.fail;
+    return { path, messages: this.inbox.messages, uidNext: this.inbox.uidNext };
+  }
+
+  /** The server announces new mail on this session (an untagged EXISTS), as imapflow reports it. */
+  announce(count: number): void {
+    if (!this.mailbox) return;
+    const prevCount = this.mailbox.exists ?? 0;
+    this.mailbox.exists = count;
+    this.emit('exists', { path: this.mailbox.path, count, prevCount });
   }
 
   noop(): Promise<void> {
@@ -92,12 +120,13 @@ export class FakeImap extends EventEmitter {
 /** A client factory whose connects follow `plan` in order, then `fallback`. */
 export function fakeFactory(plan: ConnectBehaviour[] = [], fallback: ConnectBehaviour = 'ok') {
   const created: FakeImap[] = [];
+  const inbox: FakeInbox = { messages: 0, uidNext: 1 };
   const factory = (options: ImapFlowOptions): ImapFlow => {
-    const c = new FakeImap(options, plan.length > 0 ? (plan.shift() as ConnectBehaviour) : fallback);
+    const c = new FakeImap(options, plan.length > 0 ? (plan.shift() as ConnectBehaviour) : fallback, inbox);
     created.push(c);
     return c as unknown as ImapFlow;
   };
-  return { factory, created, plan };
+  return { factory, created, plan, inbox };
 }
 
 export const asFake = (c: ImapFlow): FakeImap => c as unknown as FakeImap;

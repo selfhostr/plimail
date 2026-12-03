@@ -20,9 +20,16 @@ export { EventBus, type EventListener } from './events.ts';
 export { createLogger, type Logger, maskAddresses, serializeErr } from './logger.ts';
 export {
   applyCoreMigrations,
+  buildConcurrentIndexes,
   CORE_MIGRATIONS,
+  type ConcurrentIndex,
+  type FolderSyncExclusionsTable,
   type Migration,
   type PendingFlagPushesTable,
+  SEARCH_EXTENSIONS,
+  SEARCH_INDEXES,
+  searchSetupGaps,
 } from './migrations.ts';
 export { isBlockedAddress } from './net/blockedRanges.ts';
 export { ENCRYPTED_COLUMNS, type EncryptedColumn } from './rotate.ts';
+export { redactHref, scrubEmails, scrubLogText } from './redact.ts';

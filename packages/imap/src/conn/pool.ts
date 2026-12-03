@@ -9,7 +9,13 @@ import {
   TimeoutError,
 } from './errors.ts';
 
-type Entry = { client: ImapFlow; busy: boolean; idleTimer?: ReturnType<typeof setTimeout> };
+type Entry = {
+  client: ImapFlow;
+  busy: boolean;
+  idleTimer?: ReturnType<typeof setTimeout>;
+  /** When the idle TTL armed by the last real lease runs out. */
+  idleExpiresAt?: number;
+};
 type Waiter = { wake: () => void; fail: (err: Error) => void; timer: ReturnType<typeof setTimeout> };
 
 export type PoolDeps = {
@@ -83,6 +89,40 @@ export class AccountPool {
       throw stalled ? new StallError(ms) : normalizeUnreachable(err);
     } finally {
       stop();
+    }
+  }
+
+  /**
+   * Runs `fn` on a session that is already idle, for checks that must cost no connection of their own
+   * (the IDLE deafness probe, SPEC rule 37a): never logs in, never waits, never takes a session a caller
+   * is queued for, and leaves the session's idle TTL where the last real lease put it, so the check
+   * alone never keeps a session open. Null when no session is idle; a failed `fn` closes the session.
+   */
+  async withIdle<T>(fn: (client: ImapFlow) => Promise<T>): Promise<{ value: T } | null> {
+    for (;;) {
+      if (this.waiters.length > 0) return null;
+      const entry = this.entries.find((e) => !e.busy && e.client.usable);
+      if (!entry) return null;
+      entry.busy = true;
+      const expiresAt = entry.idleExpiresAt;
+      clearTimeout(entry.idleTimer);
+      if (!(await this.refresh(entry))) continue;
+      let value: T;
+      try {
+        value = await fn(entry.client);
+      } catch (err) {
+        this.release(entry.client, true);
+        throw err;
+      }
+      if (!this.entries.includes(entry)) forceClose(entry.client);
+      else if (!entry.client.usable) this.remove(entry.client);
+      else {
+        entry.busy = false;
+        if (expiresAt === undefined) this.armIdle(entry);
+        else this.armIdle(entry, Math.max(0, expiresAt - Date.now()));
+        this.wakeOne();
+      }
+      return { value };
     }
   }
 
@@ -224,10 +264,11 @@ export class AccountPool {
     this.wakeOne();
   }
 
-  private armIdle(entry: Entry): void {
+  private armIdle(entry: Entry, ms = this.d.idleTtlMs): void {
     clearTimeout(entry.idleTimer);
     if (this.d.idleTtlMs <= 0) return;
-    entry.idleTimer = setTimeout(() => this.retire(entry), this.d.idleTtlMs);
+    entry.idleExpiresAt = Date.now() + ms;
+    entry.idleTimer = setTimeout(() => this.retire(entry), ms);
     entry.idleTimer.unref?.();
   }
 

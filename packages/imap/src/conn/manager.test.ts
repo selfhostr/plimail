@@ -33,11 +33,15 @@ function setup(
     lookup: async () => [{ address: '93.184.216.10', family: 4 }],
     tick,
     ...(opts.maxPersistentPerHost !== undefined ? { maxPersistentPerHost: opts.maxPersistentPerHost } : {}),
+    // the IDLE deafness probe opens pooled sessions: only the tests about it turn it on
+    timings: { idleProbeMs: 0, ...opts.timings },
+    ...(opts.logger ? { logger: opts.logger } : {}),
+    ...(opts.readOnly !== undefined ? { readOnly: opts.readOnly } : {}),
   });
   m.on((e) => events.push(e));
   const ofType = <K extends ConnEvent['type']>(type: K) =>
     events.filter((e): e is Extract<ConnEvent, { type: K }> => e.type === type);
-  return { m, created: f.created, plan: f.plan, accounts, events, ofType, ticks };
+  return { m, created: f.created, plan: f.plan, inbox: f.inbox, accounts, events, ofType, ticks };
 }
 
 const persistent = (created: ReturnType<typeof setup>['created']) =>
@@ -75,6 +79,44 @@ describe('ConnectionManager', () => {
       connected: true,
       idling: true,
       idleExpected: true,
+    });
+    await m.shutdown();
+  });
+
+  it('opens INBOX with SELECT by default: the persistent session also writes INBOX flags', async () => {
+    const { m, created } = setup();
+    await m.start('a1');
+    expect(persistent(created)[0]?.opens).toEqual([{ path: 'INBOX', readOnly: false }]);
+    await m.shutdown();
+  });
+
+  it('readOnly: the IDLE session opens INBOX with EXAMINE, on every reconnect too', async () => {
+    const { m, created } = setup({ readOnly: true });
+    await m.start('a1');
+    persistent(created)[0]?.close();
+    await vi.advanceTimersByTimeAsync(80_000);
+    const sessions = persistent(created);
+    expect(sessions).toHaveLength(2);
+    for (const c of sessions) {
+      expect(c.opens).toEqual([{ path: 'INBOX', readOnly: true }]);
+    }
+    expect(m.health('a1')).toMatchObject({ connected: true, idling: true });
+    await m.shutdown();
+  });
+
+  it('readOnly: withPersistent hands out a client that refuses writes and EXAMINEs', async () => {
+    const { m, created } = setup({ readOnly: true });
+    await m.start('a1');
+    const store = vi.fn();
+    Object.assign(persistent(created)[0] as object, { messageFlagsAdd: store });
+    await expect(
+      m.withPersistent('a1', (c) => c.messageFlagsAdd('1', ['\\Seen'], { uid: true })),
+    ).rejects.toMatchObject({ name: 'ReadOnlyError' });
+    expect(store).not.toHaveBeenCalled();
+    await m.withPersistent('a1', (c) => c.mailboxOpen('Archive'));
+    expect(persistent(created)[0]?.opens.at(-1)).toEqual({
+      path: 'Archive',
+      readOnly: true,
     });
     await m.shutdown();
   });

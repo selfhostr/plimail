@@ -22,11 +22,12 @@ Conventions used below:
 7. [IMAP engine](#imap-engine)
 8. [OAuth accounts](#oauth-accounts)
 9. [Web Push](#web-push)
-10. [Logs](#logs)
-11. [System information and update check](#system-information-and-update-check)
-12. [Tests, lab and tooling](#tests-lab-and-tooling)
-13. [Boolean switches](#boolean-switches)
-14. [Differences from the old backend](#differences-from-the-old-backend)
+10. [AI assistant](#ai-assistant)
+11. [Logs](#logs)
+12. [System information and update check](#system-information-and-update-check)
+13. [Tests, lab and tooling](#tests-lab-and-tooling)
+14. [Boolean switches](#boolean-switches)
+15. [Differences from the old backend](#differences-from-the-old-backend)
 
 ## Quick start
 
@@ -78,8 +79,10 @@ on stderr, exit 1, after the `Invalid configuration:` block when there is one (o
 are on (`Not ready for a shadow run:` followed by one `  - <GUARD> is off` line each, exit 1), and does not
 warn about them. `apps/api/src/shadowCompose.test.ts` checks that `deploy/shadow/compose.yml` sets all seven.
 
-`--check-config=schema` is the only mode that opens the database (read only, it applies nothing). After the
-checks of plain `--check-config`, it checks what a start would refuse: tables without `users`, or a database of
+`--check-config=schema` is the only mode that opens the database (read only, it applies nothing). It uses its
+own connection with `default_transaction_read_only=on` and reads inside a `READ ONLY` transaction, so Postgres
+itself refuses any write; a database that does not answer fails after 10 s (`the database could not be read:
+... connection timeout`, exit 1). After the checks of plain `--check-config`, it checks what a start would refuse: tables without `users`, or a database of
 the old backend whose `schema_migrations` lacks one of `apps/api/src/oldMigrations.ts` (named on stderr, exit 1:
 upgrade the old backend and start it once first). Migrations it does not know are `warning:` lines. It prints
 `schema ok` as the last line on stdout and exits 0.
@@ -115,9 +118,13 @@ collected and reported together; an invalid value is a fatal start-up error, nev
 | `DB_USER`                 | PostgreSQL user.                                                                  | `mailflow` | non-empty string                                                  | no                       |
 | `DB_PASSWORD`             | PostgreSQL password. Required when `DATABASE_URL` is unset.                       | none       | non-empty string                                                  | yes                      |
 | `DB_NAME`                 | PostgreSQL database.                                                              | `mailflow` | non-empty string                                                  | no                       |
+| `PG_POOL_MAX`             | Connections of the PostgreSQL pool.                                               | `10`       | integer 1 to 1000                                                 | no                       |
+| `PG_STATEMENT_TIMEOUT_MS` | Longest a query may run (ms); `0` for no limit. Migrations are exempt.            | `30000`    | integer 0 to 86400000                                             | no                       |
 | `SESSION_SECRET`          | Signs session cookies. Required.                                                  | none       | at least 32 characters                                            | yes                      |
 | `ENCRYPTION_KEY`          | AES-256-GCM key for stored mail passwords, OAuth tokens, SMTP settings. Required. | none       | exactly 64 hexadecimal characters (either case, stored lowercase) | yes                      |
 | `ENCRYPTION_KEY_PREVIOUS` | During a key rotation only: the key being replaced. Read, never written with.     | none       | exactly 64 hexadecimal characters                                 | yes                      |
+
+A request waits at most 10 seconds for a free pool connection, then fails instead of queueing without bound.
 
 Reader of all of the above: `packages/core` (`parseConfig`). `ENCRYPTION_KEY` and `SESSION_SECRET` are then
 passed to `apps/api`, `packages/smtp` and the mail engine.
@@ -215,22 +222,24 @@ without allowing it to change anything. Each safeguard is independent; set all o
 
 Notes:
 
-- Every safeguard fails closed: any value but empty, `0` or `false` turns it on.
+- Every safeguard fails closed: any value but empty, `0` or `false` turns it on; `deploy/shadow/start.sh` still
+  requires exactly `1` for each.
 - `SMTP_DISABLED` also blocks the one-click unsubscribe POST (RFC 8058) to the list's server: the route
   answers the `url`/`mailto` fallback instead. The server never sends a `mailto` itself.
 - The password reset link and the email sign-in code leave **only** through the system email (admin
   settings). Without it, or when it fails, nothing is sent (the answer to the user stays the same and the
   log says `system email not configured`): configure it, or password reset by email does not work. Only
   admin invites still fall back to the admin's own account with SMTP.
-- Each of `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `CARDDAV_READ_ONLY`, `OAUTH_REFRESH_DISABLED` and `PUSH_DISABLED` (or `IMAP_READ_ONLY`, which implies it) that is on
-  logs one warn line at boot (`SMTP_DISABLED_BOOT_LINE`, `CALDAV_READ_ONLY_BOOT_LINE`, `CARDDAV_READ_ONLY_BOOT_LINE`, `OAUTH_REFRESH_DISABLED_BOOT_LINE`,
-  `PUSH_DISABLED_BOOT_LINE`), exported for `deploy/shadow` to match.
+- Each of `IMAP_READ_ONLY`, `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `CARDDAV_READ_ONLY`, `OAUTH_REFRESH_DISABLED` and
+  `PUSH_DISABLED` (or `IMAP_READ_ONLY`, which implies it) that is on logs one warn line at boot
+  (`IMAP_READ_ONLY_BOOT_LINE`, `SMTP_DISABLED_BOOT_LINE`, `CALDAV_READ_ONLY_BOOT_LINE`, `CARDDAV_READ_ONLY_BOOT_LINE`,
+  `OAUTH_REFRESH_DISABLED_BOOT_LINE`, `PUSH_DISABLED_BOOT_LINE`), exported for `deploy/shadow` to match.
   Sieve script writes log `SIEVE_READ_ONLY_BOOT_LINE` (`SIEVE_READ_ONLY: no Sieve script is written to any ManageSieve
   server`) when `SIEVE_READ_ONLY` or `IMAP_READ_ONLY` is on.
 - `CALDAV_READ_ONLY` also covers the task routes (`/api/tasks`): tasks live on the CalDAV accounts.
-- `deploy/shadow/compose.yml` sets `IMAP_READ_ONLY=1` and `SMTP_DISABLED=1` and also clears `smtp_host` in the
-  copied database. It does not set `CALDAV_READ_ONLY`; add it to the `api` service if the shadow accounts have
-  calendars.
+- `deploy/shadow/compose.yml` sets all seven to `1`. `deploy/shadow/start.sh` requires each of them, runs
+  `node dist/server.mjs --check-config=shadow` in the image and aborts unless it passes, clears `smtp_host` and
+  `system_settings.system_email_config` in the copied database and leaves OAuth accounts off.
 - `IMAP_READ_ONLY` also stops the snooze waker (`apps/api/src/mail/snoozeWaker.ts`): due snoozed messages stay
   in the snooze folder and are only counted in the log.
 
@@ -255,12 +264,13 @@ Notes:
 
 ## IMAP engine
 
-| Variable                       | Role                                                                                                            | Default   | Accepted values and handling of invalid values                                                                  | Reader                                        | Sensitive |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | --------- |
-| `IMAP_MAX_PERSISTENT_PER_HOST` | Most accounts per server that keep a permanent (IDLE) connection; the others poll. The budget is per host name. | unlimited | positive number (fractions are rounded down). Empty, `0`, negative or non-numeric means **unlimited**, silently | `packages/imap` (`parseMaxPersistentPerHost`) | no        |
-| `INVITE_CATCHUP`               | Once, shortly after start, records the calendar invitations of recent mail the live hook never saw.             | on        | `0` or `false` (any case, trimmed) turns it off; anything else, including empty, leaves it on                   | `apps/api` (`calendar/runtime.ts`)            | no        |
-| `IMAP_READ_ONLY`               | See [Shadow run safeguards](#shadow-run-safeguards).                                                            | off       | empty, `0` or `false`: off; anything else: on                                                                   | `packages/imap`                               | no        |
-| `ALLOW_PRIVATE_IMAP_HOSTS`     | See [Outbound network](#outbound-network).                                                                      | off       | exactly `1` or `true`                                                                                           | `apps/api` (passed to `packages/imap`)        | no        |
+| Variable                       | Role                                                                                                                                                                                                                                                 | Default   | Accepted values and handling of invalid values                                                                                                                   | Reader                                        | Sensitive |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | --------- |
+| `IMAP_MAX_PERSISTENT_PER_HOST` | Most accounts per server that keep a permanent (IDLE) connection; the others poll. The budget is per host name.                                                                                                                                      | unlimited | positive number (fractions are rounded down). Empty, `0`, negative or non-numeric means **unlimited**, silently                                                  | `packages/imap` (`parseMaxPersistentPerHost`) | no        |
+| `IMAP_IDLE_PROBE_SECONDS`      | While an account idles, how often the engine checks (`STATUS INBOX` on an already open, idle pooled session; never a new login) that IDLE really announces new mail. A miss is logged (`idle_deaf`), shown in the engine health and fetched at once. | `30`      | seconds, at least 5 (fractions are rounded down, smaller values become 5). `0` or negative turns the check off. Empty or non-numeric keeps the default, silently | `packages/imap`                               | no        |
+| `INVITE_CATCHUP`               | Once, shortly after start, records the calendar invitations of recent mail the live hook never saw.                                                                                                                                                  | on        | `0` or `false` (any case, trimmed) turns it off; anything else, including empty, leaves it on                                                                    | `apps/api` (`calendar/runtime.ts`)            | no        |
+| `IMAP_READ_ONLY`               | See [Shadow run safeguards](#shadow-run-safeguards).                                                                                                                                                                                                 | off       | empty, `0` or `false`: off; anything else: on                                                                                                                    | `packages/imap`                               | no        |
+| `ALLOW_PRIVATE_IMAP_HOSTS`     | See [Outbound network](#outbound-network).                                                                                                                                                                                                           | off       | exactly `1` or `true`                                                                                                                                            | `apps/api` (passed to `packages/imap`)        | no        |
 
 The per-user `syncInterval` preference (15 to 120 seconds, default 60) is a user setting, not an environment
 variable. Provider profiles may add their own tighter cap; the engine uses the lower of the two.
@@ -330,6 +340,33 @@ mode. `PUSH_DISABLED` and `IMAP_READ_ONLY` turn sending off, see
 The names are the old backend's: keep the same key pair, because subscriptions already stored in browsers are
 bound to the public key they were created with. Changing the pair silently drops every subscription.
 
+## AI assistant
+
+**Off unless `AI_PROVIDERS` lists a provider.** With it, each user still turns the assistant on in
+Settings > AI assistant and picks a provider; until then nothing is sent anywhere. Users bring their own
+key; it is stored encrypted with `ENCRYPTION_KEY`, like the mail passwords. Behaviour and limits:
+[specs/api/ai.md](../specs/api/ai.md). An admin can still turn AI off for one user (the user toggle in
+Admin > Users, the old backend's `ai_enabled`).
+
+All read at start by `apps/api` (`src/ai/config.ts`); an invalid value stops the start (and fails
+`--check-config`) with the variable named.
+
+| Variable                                                                                  | Role                                                                                                                                                                                             | Default                                                                                           | Accepted values and handling of invalid values                                            | Sensitive |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | --------- |
+| `AI_PROVIDERS`                                                                            | Providers offered to users, in this order: `ollama`, `openai-compatible`, `mistral`, `anthropic`.                                                                                                | none: the assistant is off                                                                        | comma-separated ids, any case, spaces ignored, duplicates dropped; an unknown id is fatal | no        |
+| `AI_OLLAMA_URL`                                                                           | Your own Ollama (e.g. `http://ollama:11434`). Users then give no address, the provider is shown as local (mail stays with you). Without it, each user gives an `https` address on a public host. | none                                                                                              | `http` or `https` URL without credentials, query or fragment; anything else is fatal      | no        |
+| `AI_OPENAI_COMPATIBLE_URL`                                                                | Your own OpenAI-compatible server (vLLM, LiteLLM, a gateway), up to the path before `/chat/completions` (e.g. `http://vllm:8000/v1`). Without it, each user gives one.                           | none                                                                                              | same as `AI_OLLAMA_URL`                                                                   | no        |
+| `AI_OPENAI_COMPATIBLE_LOCAL`                                                              | Shows that server as local (it runs on your side and keeps the mail).                                                                                                                            | off                                                                                               | `1` or `true` (any case); only with `AI_OPENAI_COMPATIBLE_URL`                            | no        |
+| `AI_OLLAMA_MODEL`, `AI_OPENAI_COMPATIBLE_MODEL`, `AI_MISTRAL_MODEL`, `AI_ANTHROPIC_MODEL` | Model used when a user leaves the model empty.                                                                                                                                                   | Mistral: `mistral-small-latest`; Anthropic: `claude-opus-5-5`; others: none (users must name one) | any string, trimmed, 200 characters at most                                               | no        |
+| `AI_TIMEOUT_SECONDS`                                                                      | Longest provider call, from the request to the last byte of the answer.                                                                                                                          | `120`                                                                                             | whole number 5 to 600; anything else is fatal                                             | no        |
+| `AI_RUNS_PER_HOUR`                                                                        | Assistant requests per user per hour (then `429`). Two at the same time per user at most.                                                                                                        | `60`                                                                                              | whole number 1 to 100000; anything else is fatal                                          | no        |
+
+Network: Mistral (`https://api.mistral.ai`), Anthropic (`https://api.anthropic.com`) and every address a user
+types are reached through the same outbound guard as the image proxy: `https` only, public addresses only,
+no redirect followed. The two operator URLs above are trusted: plain `http` and private addresses are fine
+there, which is how a local model is reached. Nothing is logged of a request but the provider, the action,
+the status and the time.
+
 ## Logs
 
 | Variable    | Role                   | Default | Accepted values and handling of invalid values                                                                                   | Reader          | Sensitive |
@@ -362,7 +399,8 @@ None of these is read by the production backend.
 | `PLIMAIL_TEST_MAILPIT_API`             | Mailpit HTTP API for the send tests.                                                                                                                                                     | `http://127.0.0.1:8025`                                                                                  | `apps/api/test/mail-send.pg.test.ts`                                |
 | `PLIMAIL_TEST_SMTP_PORT`               | Mailpit SMTP port for the send tests.                                                                                                                                                    | `1025`                                                                                                   | same                                                                |
 | `PLIMAIL_SOAK_DATABASE_URL`            | Database of the soak run (flag `--database-url` wins).                                                                                                                                   | the lab's Postgres                                                                                       | `lab/soak`                                                          |
-| `OLD_DATABASE_URL`, `NEW_DATABASE_URL` | Read-only database URLs compared by `scripts/shadow-compare.ts`. Both required, exit code 2 otherwise. Sessions are opened read-only.                                                    | none                                                                                                     | `scripts/shadow-compare.ts` (sensitive: hold passwords)             |
+| `OLD_DATABASE_URL`, `NEW_DATABASE_URL` | Database URLs compared by `scripts/shadow-compare.ts`. Both required, exit code 2 otherwise. Use a `pg_read_all_data` role for the old one (`start.sh` refuses a role that can write).   | none                                                                                                     | `scripts/shadow-compare.ts` (sensitive: hold passwords)             |
+| `SKIP_ACCOUNTS`                        | Comma separated account ids left out of the comparison on both sides (`start.sh` passes the OAuth accounts).                                                                             | none                                                                                                     | `scripts/shadow-compare.ts`                                         |
 
 Contract tests (`e2e/contract/src/env.ts`; whole numbers are validated and a bad value throws):
 
@@ -395,16 +433,30 @@ Render comparison (`e2e/diff/src/render.ts`): `RENDER_LEGACY_URL`, `RENDER_NEW_U
 
 Deployment scripts and compose files:
 
-| Variable           | Role                                                             | Default                            | Reader                          |
-| ------------------ | ---------------------------------------------------------------- | ---------------------------------- | ------------------------------- |
-| `PLIMAIL_DIR`      | Directory with the production `docker-compose.yml` and override. | current directory                  | `deploy/cutover/lib.sh`         |
-| `HEALTH_URL`       | Health endpoint polled after a cutover.                          | `http://127.0.0.1:8097/api/health` | `deploy/cutover/lib.sh`         |
-| `HEALTH_TIMEOUT`   | Seconds to wait for health before rolling back.                  | `120`                              | `deploy/cutover/lib.sh`         |
-| `PLIMAIL_TAG`      | Image tag of the shadow compose file.                            | `shadow`                           | `deploy/shadow/compose.yml`     |
-| `LEGACY_HTTP_PORT` | Host port of the legacy stack used for comparisons.              | `13000`                            | `e2e/legacy/docker-compose.yml` |
+| Variable           | Role                                                                            | Default                            | Reader                                            |
+| ------------------ | ------------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------- |
+| `PLIMAIL_DIR`      | Directory with the production `docker-compose.yml` and override.                | current directory                  | `deploy/cutover/lib.sh`                           |
+| `HEALTH_URL`       | Health endpoint polled after a cutover.                                         | `http://127.0.0.1:8097/api/health` | `deploy/cutover/lib.sh`                           |
+| `HEALTH_TIMEOUT`   | Seconds to wait for health before rolling back (cutover) or giving up (shadow). | `120`                              | `deploy/cutover/lib.sh`, `deploy/shadow/start.sh` |
+| `PLIMAIL_TAG`      | Image tag of the shadow compose file.                                           | `shadow`                           | `deploy/shadow/compose.yml`                       |
+| `LEGACY_HTTP_PORT` | Host port of the legacy stack used for comparisons.                             | `13000`                            | `e2e/legacy/docker-compose.yml`                   |
 
-`deploy/shadow/env.example` lists `ENCRYPTION_KEY`, `SESSION_SECRET` (both must be the production values) and
-`OLD_DATABASE_URL`. `lab/compose.yml` sets `MP_ENABLE_CHAOS` for Mailpit only.
+Shadow run (`deploy/shadow/`, read from the environment, then `deploy/shadow/.env`; see `env.example`):
+
+| Variable                                               | Role                                                                                    | Default                                 |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------- | --------------------------------------- |
+| `SOURCE_CONTAINER`                                     | The old backend's postgres container: `start.sh` takes its `pg_dump`.                   | none (required)                         |
+| `SOURCE_DB_USER`, `SOURCE_DB_NAME`                     | Role and database of that dump.                                                         | the container's `POSTGRES_USER` / `_DB` |
+| `ENCRYPTION_KEY`                                       | Production's key (account passwords in the copy are encrypted with it). Sensitive.      | none                                    |
+| `KEYS_FROM_CONTAINER`                                  | Old app container to read `ENCRYPTION_KEY` from when it is not set.                     | none                                    |
+| `COMPARE_DB_USER`, `COMPARE_DB_PASSWORD`               | `pg_read_all_data` role for the comparison, at `SOURCE_CONTAINER`'s address. Sensitive. | none (or `OLD_DATABASE_URL`)            |
+| `SHADOW_PORT`, `SHADOW_DB_PORT`                        | Loopback ports of the shadow api and of the copy.                                       | `8098`, `5498`                          |
+| `SHADOW_MEM_LIMIT`, `SHADOW_CPUS`                      | Limits of the shadow api, which runs next to production.                                | `1g`, `1`                               |
+| `SHADOW_LOG_DIR`                                       | Where `compare.log` (loop) and `compare-manual.log` go.                                 | `deploy/shadow`                         |
+| `SHADOW_OVERRIDE`                                      | Extra compose file (lab rehearsal, `test.sh`).                                          | none                                    |
+| `SHADOW_DB_PASSWORD`, `SESSION_SECRET`, `HEALTH_TOKEN` | Generated by `start.sh` for each run; never production's.                               | generated                               |
+
+`lab/compose.yml` sets `MP_ENABLE_CHAOS` for Mailpit only.
 
 ## Boolean switches
 
@@ -458,5 +510,8 @@ New:
 - `DATABASE_URL`: alternative to the `DB_*` group (used by the shadow compose file).
 - `SMTP_EHLO_NAME`, `PLIMAIL_STATIC_DIR`, `INVITE_CATCHUP`, `PLIMAIL_CHECK_CONFIG`, `PUSH_RELAY_URL`,
   `PUSH_RELAY_TOKEN`, `HEALTH_TOKEN`.
+- `AI_PROVIDERS`, `AI_OLLAMA_URL`, `AI_OPENAI_COMPATIBLE_URL`, `AI_OPENAI_COMPATIBLE_LOCAL`, `AI_*_MODEL`,
+  `AI_TIMEOUT_SECONDS`, `AI_RUNS_PER_HOUR`: the AI assistant of the new frontend. The old backend configured
+  its AI in the admin page (`system_settings`), not in the environment.
 - Test and tooling variables (`PLIMAIL_TEST_*`, `PLIMAIL_SOAK_DATABASE_URL`, `CONTRACT_*`, `LAB_*`,
   `RENDER_*`, `OLD_DATABASE_URL`, `NEW_DATABASE_URL`, and the `deploy/` ones).

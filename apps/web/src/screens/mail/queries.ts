@@ -1,23 +1,39 @@
 // Queries and actions of the mail screen, on contract routes only. Actions are optimistic: the cache
 // changes at once, an error puts it back and says so, and the server's answer replaces it either way.
 import { ApiError, NetworkError, route } from '@plimail/client';
-import {
-  type QueryClient,
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query';
+import { type QueryClient, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../app/api.ts';
 import { t } from '../../strings.ts';
 import { type Flags, keys, patchFlags, removeMessage } from './cache.ts';
+import type { Entry } from './items.ts';
+import { notify } from './Notices.tsx';
+import { getBodyRoute } from './safety/routes.ts';
+import { holdAction, offerUndo } from './undo.ts';
 
 export const PAGE_SIZE = 50;
+/** The server's cap on a page (`pageOf` in apps/api). */
+export const MAX_PAGE_SIZE = 500;
 
-/** One account's folder, or the unified INBOX when `accountId` is absent. */
-export type Scope = { accountId?: string; folder: string };
+/**
+ * The size of the page that starts at `offset`: 50 first, so the first rows show at once, then as many as
+ * are loaded, up to 500. Scrolling through 10 000 rows takes 24 requests instead of 200, and so does the
+ * refetch of the whole list after a change, which asks again for every page loaded.
+ */
+export function pageSize(offset: number): number {
+  return Math.min(MAX_PAGE_SIZE, Math.max(PAGE_SIZE, offset));
+}
+
+/**
+ * One account's folder, the unified INBOX when `accountId` is absent, or the Snoozed view of every account
+ * (`snoozed`), which the server always answers flat.
+ */
+export type Scope = { accountId?: string; folder: string; snoozed?: boolean };
+
+/** The folder name the server gives the Snoozed view. */
+export const SNOOZED = 'Snoozed';
 
 export function listQuery(scope: Scope) {
+  if (scope.snoozed) return { folder: SNOOZED };
   return {
     ...(scope.accountId ? { accountId: scope.accountId, folder: scope.folder } : { folder: 'INBOX' }),
     threaded: 'true',
@@ -31,7 +47,7 @@ export function useMessageList(scope: Scope, enabled = true) {
     queryFn: ({ pageParam, signal }) =>
       api.call(
         route('mail.listMessages'),
-        { query: { ...query, limit: String(PAGE_SIZE), offset: String(pageParam) } },
+        { query: { ...query, limit: String(pageSize(pageParam)), offset: String(pageParam) } },
         { signal },
       ),
     initialPageParam: 0,
@@ -52,24 +68,70 @@ export function threadQuery(threadId: string, unified: boolean) {
   };
 }
 
+/** A 404 is an answer: the message is gone. */
+const retryUnlessGone = (count: number, err: unknown) =>
+  !(err instanceof ApiError && err.status < 500) && count < 2;
+
+export function messageQuery(id: string) {
+  return {
+    queryKey: keys.message(id),
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
+      api.call(route('mail.getMessage'), { params: { id } }, { signal }),
+    retry: retryUnlessGone,
+  };
+}
+
+export function bodyQuery(id: string) {
+  return {
+    queryKey: keys.body(id),
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
+      // The contract's route with the safety fields asked on #49 (`safety/routes.ts`), which zod would drop.
+      api.call(getBodyRoute, { params: { id } }, { signal }),
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: retryUnlessGone,
+  };
+}
+
 export function useMessage(id: string | undefined) {
+  return useQuery({ ...messageQuery(id ?? ''), enabled: !!id });
+}
+
+export function useBody(id: string | undefined, enabled = true) {
+  return useQuery({ ...bodyQuery(id ?? ''), enabled: !!id && enabled });
+}
+
+/** How long a message stays open before the next one is fetched: not while the reader runs down the list. */
+export const PREFETCH_DELAY_MS = 300;
+
+/** Fetches the message and body of `id` ahead of its opening, unless they are cached already. */
+export function prefetchMessage(qc: QueryClient, id: string) {
+  void qc.prefetchQuery(messageQuery(id));
+  void qc.prefetchQuery(bodyQuery(id));
+}
+
+export function useThread(threadId: string | null, unified: boolean) {
+  return useQuery({ ...threadQuery(threadId ?? '', unified), enabled: !!threadId });
+}
+
+/**
+ * Remote images: `ask` shows the "Images distantes bloquées" bar, `always` lets the server load them,
+ * `never` blocks them with no way to show them. `remoteImages` is the new preference key (asked on #49);
+ * until the contract has it, `blockRemoteImages` says the same, without `never`.
+ */
+export type RemoteImagesMode = 'ask' | 'always' | 'never';
+
+export function usePreferences() {
   return useQuery({
-    queryKey: keys.message(id ?? ''),
-    queryFn: ({ signal }) => api.call(route('mail.getMessage'), { params: { id: id ?? '' } }, { signal }),
-    enabled: !!id,
-    // A 404 is an answer: the message is gone.
-    retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,
+    queryKey: ['auth.getPreferences'],
+    queryFn: ({ signal }) => api.call(route('auth.getPreferences'), {}, { signal }),
+    staleTime: 5 * 60_000,
   });
 }
 
-export function useBody(id: string | undefined) {
-  return useQuery({
-    queryKey: keys.body(id ?? ''),
-    queryFn: ({ signal }) => api.call(route('mail.getBody'), { params: { id: id ?? '' } }, { signal }),
-    enabled: !!id,
-    staleTime: Number.POSITIVE_INFINITY,
-    retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,
-  });
+export function remoteImagesMode(prefs: Record<string, unknown> | undefined): RemoteImagesMode {
+  const mode = prefs?.remoteImages;
+  if (mode === 'ask' || mode === 'always' || mode === 'never') return mode;
+  return prefs?.blockRemoteImages === false ? 'always' : 'ask';
 }
 
 export function foldersQuery(accountId: string) {
@@ -80,83 +142,269 @@ export function foldersQuery(accountId: string) {
   };
 }
 
-/** The text shown when an action fails. */
-export function actionError(kind: ActionKind, err: unknown): string {
-  const e = t.messages.errors;
-  if (err instanceof NoArchiveFolderError) return e.noArchiveFolder;
-  if (err instanceof NetworkError) return e.network;
-  if (err instanceof ApiError) {
-    if (kind === 'delete' && err.status === 422) return e.noTrash;
-    if (kind === 'delete' && err.status === 409) return /already/i.test(err.message) ? e.busy : e.changed;
-    if (err.status === 404) return e.notFound;
-  }
-  return { read: e.read, unread: e.unread, star: e.star, archive: e.archive, delete: e.delete }[kind];
-}
-
-export type ActionKind = 'read' | 'unread' | 'star' | 'archive' | 'delete';
+export type ActionKind =
+  | 'read'
+  | 'unread'
+  | 'star'
+  | 'unstar'
+  | 'archive'
+  | 'delete'
+  | 'move'
+  | 'snooze'
+  | 'unsnooze';
 
 class NoArchiveFolderError extends Error {
   override name = 'NoArchiveFolderError';
 }
 
-const MUTATION_KEY = ['mail.action'];
-
-/** Refetches what an action changed, once no other action is still in flight. */
-function settle(qc: QueryClient, id: string) {
-  if (qc.isMutating({ mutationKey: MUTATION_KEY }) > 1) return;
-  void qc.invalidateQueries({ queryKey: keys.lists });
-  void qc.invalidateQueries({ queryKey: keys.threads });
-  void qc.invalidateQueries({ queryKey: keys.message(id) });
-  void qc.invalidateQueries({ queryKey: ['mail.unreadCounts'] });
-  void qc.invalidateQueries({ queryKey: ['mail.listFolders'] });
+/** Some of the messages were not acted on; `reason` is the bulk delete's, when it gave one. */
+class PartialError extends Error {
+  override name = 'PartialError';
+  readonly failed: string[];
+  readonly reason: string | undefined;
+  constructor(failed: string[], reason?: string) {
+    super('partial');
+    this.failed = failed;
+    this.reason = reason;
+  }
 }
 
-type Vars = { id: string; kind: ActionKind; value?: boolean };
+/** The text shown when an action fails, for `count` messages. */
+export function actionError(kind: ActionKind, err: unknown, count = 1): string {
+  const e = t.messages.errors;
+  if (err instanceof NoArchiveFolderError) return e.noArchiveFolder;
+  if (err instanceof NetworkError) return e.network;
+  const reason = err instanceof PartialError ? err.reason : undefined;
+  if (reason === 'no_trash') return e.noTrash;
+  if (reason === 'changed') return e.changed;
+  if (reason === 'not_found') return e.notFound;
+  if (err instanceof ApiError) {
+    if (kind === 'snooze' && err.status === 400 && /Message-ID/i.test(err.message)) return e.noMessageId;
+    if (kind === 'delete' && err.status === 422) return e.noTrash;
+    if (kind === 'delete' && err.status === 409) return /already/i.test(err.message) ? e.busy : e.changed;
+    if (err.status === 404) return e.notFound;
+  }
+  const many = count > 1 || (err instanceof PartialError && err.failed.length > 1);
+  return many ? e.many[kind] : e[kind];
+}
 
-export function useMailActions(notify: (text: string) => void) {
-  const qc = useQueryClient();
-  const mutation = useMutation({
-    mutationKey: MUTATION_KEY,
-    mutationFn: async ({ id, kind, value }: Vars) => {
-      switch (kind) {
-        case 'read':
-        case 'unread':
-          await api.call(route('mail.setRead'), { params: { id }, body: { read: kind === 'read' } });
-          return;
-        case 'star':
-          await api.call(route('mail.setStar'), { params: { id }, body: { starred: !!value } });
-          return;
-        case 'archive': {
-          const res = await api.call(route('mail.bulkArchive'), { body: { ids: [id] } });
-          if (res.noArchiveFolder.length > 0) throw new NoArchiveFolderError();
-          if (!res.archived.includes(id)) throw new Error('not archived');
-          return;
-        }
-        case 'delete':
-          await api.call(route('mail.deleteMessage'), { params: { id } });
-          return;
-      }
-    },
-    onMutate: async ({ id, kind, value }) => {
-      await qc.cancelQueries({ queryKey: keys.lists });
-      await qc.cancelQueries({ queryKey: keys.threads });
-      await qc.cancelQueries({ queryKey: keys.message(id) });
-      if (kind === 'archive' || kind === 'delete') return { undo: removeMessage(qc, id) };
-      const flags: Flags = kind === 'star' ? { is_starred: !!value } : { is_read: kind === 'read' };
-      return { undo: patchFlags(qc, id, flags) };
-    },
-    onError: (err, vars, context) => {
-      context?.undo();
-      notify(actionError(vars.kind, err));
-    },
-    onSettled: (_data, _err, vars) => settle(qc, vars.id),
+let inFlight = 0;
+
+/** Refetches what actions changed, once none is still in flight. Resolves when the lists are fresh. */
+async function track<T>(qc: QueryClient, ids: string[], work: Promise<T>): Promise<T> {
+  inFlight++;
+  try {
+    return await work;
+  } finally {
+    inFlight--;
+    if (inFlight === 0) {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: keys.lists }),
+        qc.invalidateQueries({ queryKey: keys.threads }),
+        ...ids.map((id) => qc.invalidateQueries({ queryKey: keys.message(id) })),
+        qc.invalidateQueries({ queryKey: ['mail.unreadCounts'] }),
+        qc.invalidateQueries({ queryKey: ['mail.listFolders'] }),
+      ]).catch(() => {});
+    }
+  }
+}
+
+async function cancelFor(qc: QueryClient, ids: string[]) {
+  await Promise.all([
+    qc.cancelQueries({ queryKey: keys.lists }),
+    qc.cancelQueries({ queryKey: keys.threads }),
+    ...ids.map((id) => qc.cancelQueries({ queryKey: keys.message(id) })),
+  ]);
+}
+
+/** The last flag write of each message: the next one for it waits, so two quick toggles land in order. */
+const flagWrites = new Map<string, Promise<unknown>>();
+
+/** Runs `work` once every earlier flag write of these messages has settled. */
+function afterFlagWrites(ids: string[], work: () => Promise<void>): Promise<void> {
+  const before = ids.map((id) => flagWrites.get(id)).filter((p) => p !== undefined);
+  const next = Promise.allSettled(before).then(work);
+  const settled = next.catch(() => {});
+  for (const id of ids) flagWrites.set(id, settled);
+  void settled.then(() => {
+    for (const id of ids) if (flagWrites.get(id) === settled) flagWrites.delete(id);
   });
-  const run = (vars: Vars) => mutation.mutate(vars);
+  return next;
+}
+
+async function sendFlags(ids: string[], flags: Flags): Promise<void> {
+  const [one] = ids;
+  if (flags.is_read !== undefined) {
+    if (ids.length === 1 && one)
+      await api.call(route('mail.setRead'), { params: { id: one }, body: { read: flags.is_read } });
+    else await api.call(route('mail.bulkRead'), { body: { ids, read: flags.is_read } });
+  }
+  if (flags.is_starred !== undefined) {
+    if (ids.length === 1 && one)
+      await api.call(route('mail.setStar'), { params: { id: one }, body: { starred: flags.is_starred } });
+    else await api.call(route('mail.bulkStar'), { body: { ids, starred: flags.is_starred } });
+  }
+}
+
+type Removal = { kind: 'archive' } | { kind: 'delete' } | { kind: 'move'; folder: string; label: string };
+
+/** Sends a removal; throws a `PartialError` naming what the server did not do. */
+async function sendRemoval(ids: string[], removal: Removal): Promise<void> {
+  const [one] = ids;
+  switch (removal.kind) {
+    case 'archive': {
+      const res = await api.call(route('mail.bulkArchive'), { body: { ids } });
+      const failed = ids.filter((id) => !res.archived.includes(id));
+      if (res.noArchiveFolder.length > 0 && failed.length > 0) throw new NoArchiveFolderError();
+      if (failed.length > 0) throw new PartialError(failed);
+      return;
+    }
+    case 'delete': {
+      if (ids.length === 1 && one) {
+        await api.call(route('mail.deleteMessage'), { params: { id: one } });
+        return;
+      }
+      const res = await api.call(route('mail.bulkDelete'), { body: { ids } });
+      if (res.failed.length > 0)
+        throw new PartialError(
+          res.failed.map((f) => f.id),
+          res.failed[0]?.reason,
+        );
+      return;
+    }
+    case 'move': {
+      const res = await api.call(route('mail.bulkMove'), { body: { ids, folder: removal.folder } });
+      const failed = ids.filter((id) => !res.moved.includes(id));
+      if (failed.length > 0) throw new PartialError(failed);
+      return;
+    }
+  }
+}
+
+function removalLabel(removal: Removal, n: number): string {
+  const l = t.messages.done;
+  if (removal.kind === 'move') return l.moved(n, removal.label);
+  return removal.kind === 'archive' ? l.archived(n) : l.trashed(n);
+}
+
+/**
+ * The mail screen's actions on one or more messages. All are optimistic: the cache changes at once, and an
+ * error puts back what did not happen and says so. Archive, move and delete to the trash are held for the
+ * undo bar before they reach the server (`undo.ts`); a permanent delete is sent at once, after the caller
+ * asked for confirmation.
+ */
+export function useMailActions() {
+  const qc = useQueryClient();
+
+  const setFlags = (targets: Entry[], flags: Flags, opts: { undo?: boolean } = {}) => {
+    if (targets.length === 0) return;
+    const ids = targets.map((e) => e.id);
+    const kind: ActionKind =
+      flags.is_read !== undefined
+        ? flags.is_read
+          ? 'read'
+          : 'unread'
+        : flags.is_starred
+          ? 'star'
+          : 'unstar';
+    void (async () => {
+      await cancelFor(qc, ids);
+      const undos = ids.map((id) => patchFlags(qc, id, flags));
+      const write = afterFlagWrites(ids, () => sendFlags(ids, flags));
+      await track(qc, ids, write).catch((err) => {
+        for (const undo of undos) undo();
+        notify(actionError(kind, err, ids.length));
+      });
+    })();
+    if (!opts.undo) return;
+    offerUndo(t.messages.done[kind](ids.length), () => {
+      // Each message gets back its own previous state.
+      const groups = new Map<boolean, Entry[]>();
+      for (const e of targets) {
+        const before = flags.is_read !== undefined ? e.isRead : e.isStarred;
+        groups.set(before, [...(groups.get(before) ?? []), e]);
+      }
+      const applied = flags.is_read ?? flags.is_starred;
+      for (const [before, group] of groups) {
+        // Those that already were as the action left them need nothing.
+        if (before === applied) continue;
+        setFlags(group, flags.is_read !== undefined ? { is_read: before } : { is_starred: before });
+      }
+    });
+  };
+
+  const remove = (targets: Entry[], removal: Removal) => {
+    if (targets.length === 0) return;
+    const ids = targets.map((e) => e.id);
+    const undos = new Map<string, () => void>();
+    const putBack = (which: string[]) => {
+      for (const id of which) undos.get(id)?.();
+    };
+    holdAction({
+      label: removalLabel(removal, ids.length),
+      ids,
+      apply: () => {
+        for (const id of ids) undos.set(id, removeMessage(qc, id));
+      },
+      revert: () => putBack(ids),
+      commit: () =>
+        track(qc, ids, sendRemoval(ids, removal)).catch((err) => {
+          putBack(err instanceof PartialError ? err.failed : ids);
+          notify(actionError(removal.kind, err, ids.length));
+        }),
+    });
+  };
+
+  /** Deletes for good (Trash, Drafts): no hold, no undo. The caller has confirmed. */
+  const removeForGood = (targets: Entry[]) => {
+    if (targets.length === 0) return;
+    const ids = targets.map((e) => e.id);
+    const undos = new Map(ids.map((id) => [id, removeMessage(qc, id)]));
+    void track(qc, ids, sendRemoval(ids, { kind: 'delete' })).catch((err) => {
+      for (const id of err instanceof PartialError ? err.failed : ids) undos.get(id)?.();
+      notify(actionError('delete', err, ids.length));
+    });
+  };
+
+  /** Sets a message aside until `until`; it leaves the list now and comes back then. */
+  const snooze = (target: Entry, until: Date, whenLabel: string) => {
+    const undo = removeMessage(qc, target.id);
+    void track(
+      qc,
+      [target.id],
+      api.call(route('mail.snooze'), { params: { id: target.id }, body: { until: until.toISOString() } }),
+    ).then(
+      () => notify(t.messages.done.snoozed(whenLabel), 'info'),
+      (err) => {
+        undo();
+        notify(actionError('snooze', err));
+      },
+    );
+  };
+
+  const unsnooze = (target: Entry) => {
+    const undo = removeMessage(qc, target.id);
+    void track(qc, [target.id], api.call(route('mail.unsnooze'), { params: { id: target.id } })).then(
+      () => notify(t.messages.done.unsnoozed, 'info'),
+      (err) => {
+        undo();
+        notify(actionError('unsnooze', err));
+      },
+    );
+  };
+
   return {
-    setRead: (id: string, read: boolean) => run({ id, kind: read ? 'read' : 'unread' }),
-    setStar: (id: string, starred: boolean) => run({ id, kind: 'star', value: starred }),
-    archive: (id: string) => run({ id, kind: 'archive' }),
-    remove: (id: string) => run({ id, kind: 'delete' }),
+    setRead: (targets: Entry[], read: boolean, opts?: { undo?: boolean }) =>
+      setFlags(targets, { is_read: read }, opts),
+    setStar: (targets: Entry[], starred: boolean, opts?: { undo?: boolean }) =>
+      setFlags(targets, { is_starred: starred }, opts),
+    archive: (targets: Entry[]) => remove(targets, { kind: 'archive' }),
+    trash: (targets: Entry[]) => remove(targets, { kind: 'delete' }),
+    move: (targets: Entry[], folder: string, label: string) =>
+      remove(targets, { kind: 'move', folder, label }),
+    removeForGood,
+    snooze,
+    unsnooze,
   };
 }
 

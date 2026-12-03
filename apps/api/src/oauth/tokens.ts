@@ -19,7 +19,7 @@
 // is not used; the Microsoft tenant, the only variable part, is checked to be a plain name.
 
 import type { Database, KeyInput, Logger } from '@plimail/core';
-import { decrypt, encrypt } from '@plimail/core';
+import { decrypt, encrypt, scrubEmails } from '@plimail/core';
 import { envFlag } from '../config.ts';
 
 /** Same shape as packages/imap's TokenProvider (#130) and packages/smtp's OAuthTokenSource. */
@@ -496,7 +496,7 @@ export function createTokenProvider(deps: TokenProviderDeps): TokenProvider {
       if (e.accountErrorCode) {
         terminal.set(accountId, { refreshToken: row.oauth_refresh_token, error: e, at: t });
         deps.log.error(
-          { accountId, provider, code: e.accountErrorCode, err: e.message },
+          { accountId, provider, code: e.accountErrorCode, err: scrubEmails(e.message) },
           'OAuth token refresh failed for good',
         );
         await deps.store
@@ -508,12 +508,12 @@ export function createTokenProvider(deps: TokenProviderDeps): TokenProvider {
       transient.set(accountId, { refreshToken: row.oauth_refresh_token, error: e, at: t });
       if (!forceRefresh && stillValid) {
         deps.log.warn(
-          { accountId, provider, err: e.message },
+          { accountId, provider, err: scrubEmails(e.message) },
           'OAuth token refresh failed, using the stored token',
         );
         return stored;
       }
-      deps.log.warn({ accountId, provider, err: e.message }, 'OAuth token refresh failed');
+      deps.log.warn({ accountId, provider, err: scrubEmails(e.message) }, 'OAuth token refresh failed');
       throw e;
     }
   }

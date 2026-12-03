@@ -6,6 +6,35 @@ import { type Outbound, systemOutbound } from '../mail/outbound.ts';
 import type { AiConfig } from './config.ts';
 import { type AiHttp, createAiHttp } from './http.ts';
 
+/**
+ * The runs in flight, each by its abort controller. A streamed answer may last up to the provider timeout
+ * (120 s): at shutdown `abortAll` ends them before the server waits for its connections to close.
+ */
+export class AiRuns {
+  private readonly open = new Set<AbortController>();
+  private stopping = false;
+
+  get size(): number {
+    return this.open.size;
+  }
+
+  /** Registers a run; the returned function forgets it. A run started after `abortAll` is aborted at once. */
+  track(run: AbortController): () => void {
+    if (this.stopping) {
+      run.abort(new Error('the server is stopping'));
+      return () => {};
+    }
+    this.open.add(run);
+    return () => void this.open.delete(run);
+  }
+
+  abortAll(): void {
+    this.stopping = true;
+    for (const run of this.open) run.abort(new Error('the server is stopping'));
+    this.open.clear();
+  }
+}
+
 export type AiServices = {
   config: AiConfig;
   http: AiHttp;
@@ -13,6 +42,8 @@ export type AiServices = {
   limiter: RateLimiter & { prune?(): void };
   /** Runs in flight, by user. */
   running: Map<string, number>;
+  /** Abort handles of the runs in flight, aborted first at shutdown. */
+  runs: AiRuns;
   now: () => Date;
 };
 
@@ -36,6 +67,7 @@ export function createAiServices(config: AiConfig, opts: AiServicesOptions = {})
       }),
     limiter: new MemoryRateLimiter(now),
     running: new Map(),
+    runs: new AiRuns(),
     now: () => new Date(now()),
   };
 }

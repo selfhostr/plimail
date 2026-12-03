@@ -746,6 +746,33 @@ describe('ai.run: failures map to the codes', () => {
     });
     expect(got.some((e) => e.event === 'result')).toBe(false);
   });
+
+  it('the shutdown aborts an open stream at once, and a run started after it', async () => {
+    const w = await setup();
+    const ai = w.deps.ai;
+    if (!ai) throw new Error('ai services expected');
+    // The provider sends one delta, then nothing until its 5 s timeout: the stream would hold the stop.
+    fake.handler = (_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Half' } }] })}\n\n`);
+    };
+    const res = await run(w, { action: 'improve', text: 'x' }, 'text/event-stream');
+    expect(res.status).toBe(200);
+    expect(ai.runs.size).toBe(1);
+    const started = Date.now();
+    ai.runs.abortAll();
+    const got = await events(res);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(got[0]).toEqual({ event: 'delta', data: { text: 'Half' } });
+    expect(got.at(-1)?.event).toBe('error');
+    expect(ai.runs.size).toBe(0);
+    expect(ai.running.size).toBe(0);
+
+    const late = await run(w, { action: 'improve', text: 'x' }, 'text/event-stream');
+    expect(late.status).toBeGreaterThanOrEqual(500);
+    expect(fake.requests).toHaveLength(1);
+    expect(ai.running.size).toBe(0);
+  });
 });
 
 describe('ai.run: limits and logs', () => {

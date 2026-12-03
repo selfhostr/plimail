@@ -9,6 +9,11 @@ export type ShutdownParts = {
   cancelBoot(): void;
   closeSockets(): void;
   /**
+   * Aborts the long requests the server would otherwise wait for (AI streams, up to the provider timeout of
+   * 120 s), so they end now instead of eating the budget of closeServer. Called synchronously, before it.
+   */
+  abortStreams(): void;
+  /**
    * Cancels the background search index build (a CREATE INDEX CONCURRENTLY can last minutes, and the pool
    * cannot end while it holds its client). Called at once with the synchronous steps; the promise, which
    * settles once the build let go of its connection, is awaited with the background drain.
@@ -129,6 +134,7 @@ export function createShutdown(parts: ShutdownParts): (code?: number) => void {
         },
       ],
       ['closeSockets', parts.closeSockets],
+      ['abortStreams', parts.abortStreams],
     ] as const) {
       try {
         sync();

@@ -33,6 +33,11 @@ export type SendInput = {
   attachments: Upload[];
   forwardedAttachments: ForwardedPartRef[];
   forwardedMessages: string[];
+  /**
+   * An OpenPGP message the browser encrypted (RFC 3156): the armored ciphertext with CRLF line ends. The body,
+   * quote, signature and files are inside it, so none of them is sent in the clear next to it.
+   */
+  pgp?: string;
 };
 
 /** CR, LF and NUL removed, then trimmed: a value that cannot end a header or start another. */
@@ -171,12 +176,47 @@ function forwardedMessages(value: unknown): string[] {
 /** The spec's answer to a `pgp` field in V1: refused, never ignored (that would send an empty body). */
 export const PGP_REFUSED = 'Encrypted messages are not supported yet';
 
-/** Checks the composer's body and returns it normalized. Throws SendError (400). */
-export function validateSendInput(raw: unknown): SendInput {
+/** Below the 25 MB of an ordinary send: armoring adds a third, and the send route reads 35 MB. */
+export const MAX_PGP_ARMORED_CHARS = 35 * 1024 * 1024;
+const PGP_ARMOR_RE = /^-----BEGIN PGP MESSAGE-----\r?\n[\s\S]+\r?\n-----END PGP MESSAGE-----\s*$/;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: only printable ASCII and line ends are armor
+const PRINTABLE_LINES_RE = /^[\x20-\x7e\r\n]*$/;
+
+/** A `pgp` field (`{ encrypted }`) checked: the armored message with CRLF line ends. Throws SendError (400). */
+export function checkedPgpArmor(pgp: unknown): string {
+  const encrypted = (pgp as { encrypted?: unknown } | null)?.encrypted;
+  if (typeof pgp !== 'object' || pgp === null || Array.isArray(pgp) || typeof encrypted !== 'string') {
+    throw new SendError(400, 'pgp.encrypted must be an armored OpenPGP message');
+  }
+  const armored = encrypted.trim();
+  if (armored.length > MAX_PGP_ARMORED_CHARS) throw new SendError(400, 'Total attachment size exceeds 25 MB');
+  if (!PGP_ARMOR_RE.test(armored) || !PRINTABLE_LINES_RE.test(armored)) {
+    throw new SendError(400, 'pgp.encrypted must be an armored OpenPGP message');
+  }
+  return `${armored.replace(/\r?\n/g, '\r\n')}\r\n`;
+}
+
+/**
+ * Checks the composer's body and returns it normalized. Throws SendError (400). `allowPgp`: the immediate send
+ * takes an encrypted message; a scheduled one and a draft still refuse it (their content would be stored).
+ */
+export function validateSendInput(raw: unknown, opts: { allowPgp?: boolean } = {}): SendInput {
   const missing = missingSendFields(raw);
   if (missing) throw new SendError(400, missing);
   const b = raw as Record<string, unknown>;
-  if (b.pgp !== undefined && b.pgp !== null) throw new SendError(400, PGP_REFUSED);
+  let pgp: string | undefined;
+  if (b.pgp !== undefined && b.pgp !== null) {
+    if (!opts.allowPgp) throw new SendError(400, PGP_REFUSED);
+    pgp = checkedPgpArmor(b.pgp);
+    // Everything goes inside the encryption. Anything the server would add in the clear next to it (files,
+    // forwarded parts) is refused rather than sent unencrypted or dropped.
+    for (const key of ['attachments', 'forwardedAttachments', 'forwardedMessages', 'uploadedAttachments']) {
+      const v = b[key];
+      if (Array.isArray(v) && v.length) {
+        throw new SendError(400, 'An encrypted message carries its attachments inside the encryption');
+      }
+    }
+  }
   const composeFont = checkComposeFont(b.composeFont);
   const attachments = uploads(b.attachments);
   const parts = forwardedParts(b.forwardedAttachments);
@@ -207,5 +247,6 @@ export function validateSendInput(raw: unknown): SendInput {
     attachments,
     forwardedAttachments: parts,
     forwardedMessages: messages,
+    ...(pgp ? { pgp } : {}),
   };
 }

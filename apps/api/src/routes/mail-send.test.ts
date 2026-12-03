@@ -141,8 +141,58 @@ describe('mailSend.send', () => {
     expect(await bad.json()).toEqual({ error: 'to[0] is not a valid email address' });
     const pgp = await call('POST', '/api/mail/send', { accountId, to: ['a@b.c'], pgp: { encrypted: 'x' } });
     expect(pgp.status).toBe(400);
-    expect(await pgp.json()).toEqual({ error: 'Encrypted messages are not supported yet' });
+    expect(await pgp.json()).toEqual({ error: 'pgp.encrypted must be an armored OpenPGP message' });
     expect(deps.smtp.sent).toHaveLength(0);
+  });
+
+  describe('an encrypted message', () => {
+    const ARMOR = '-----BEGIN PGP MESSAGE-----\n\nwcBMA0hello\n=abcd\n-----END PGP MESSAGE-----';
+
+    it('goes out as RFC 3156 multipart/encrypted with the ciphertext and nothing of the text in the clear', async () => {
+      const res = await call('POST', '/api/mail/send', {
+        accountId,
+        to: ['a@b.c'],
+        bcc: ['hidden@b.c'],
+        subject: 'Hello',
+        body: '',
+        pgp: { encrypted: ARMOR },
+      });
+      expect(res.status).toBe(200);
+      expect(deps.smtp.sent).toHaveLength(1);
+      const mail = deps.smtp.sent[0]?.mail as { raw: Buffer; envelope: { to: string[] } };
+      const raw = mail.raw.toString('latin1');
+      expect(raw).toMatch(/^Content-Type: multipart\/encrypted; protocol="application\/pgp-encrypted";/im);
+      expect(raw).toContain('Version: 1');
+      expect(raw).toContain(ARMOR.replace(/\n/g, '\r\n'));
+      expect(raw).toMatch(/^Subject: Hello/im);
+      // Blind copies are in the envelope only: no header tells the other recipients.
+      expect(raw).not.toMatch(/^bcc:/im);
+      expect(raw).not.toContain('hidden@b.c');
+      expect(mail.envelope.to).toEqual(['a@b.c', 'hidden@b.c']);
+    });
+
+    it('refuses files, forwarded parts and a malformed message, and never sends them in the clear', async () => {
+      const base = { accountId, to: ['a@b.c'], pgp: { encrypted: ARMOR } };
+      for (const extra of [
+        { attachments: [{ filename: 'a.txt', content: 'eA==' }] },
+        { forwardedMessages: [randomUUID()] },
+      ]) {
+        const res = await call('POST', '/api/mail/send', { ...base, ...extra });
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({
+          error: 'An encrypted message carries its attachments inside the encryption',
+        });
+      }
+      for (const encrypted of [
+        '-----BEGIN PGP MESSAGE-----\nx',
+        'hello\n',
+        ARMOR.replace('hello', 'h\u00e9llo'),
+      ]) {
+        const res = await call('POST', '/api/mail/send', { accountId, to: ['a@b.c'], pgp: { encrypted } });
+        expect(res.status, encrypted).toBe(400);
+      }
+      expect(deps.smtp.sent).toHaveLength(0);
+    });
   });
 
   it('refuses more than 100 recipients in to, cc and bcc together, before any SMTP', async () => {

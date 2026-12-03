@@ -6,9 +6,11 @@ import { TOTP_SETTINGS_LIMIT, TOTP_SETUP_LIMIT } from '../auth/limits.ts';
 import { verifyPassword } from '../auth/password.ts';
 import {
   deleteRecoveryCodes,
+  normalizeRecoveryCode,
   recoveryCodesStatus,
   recoveryKey,
   replaceRecoveryCodes,
+  useRecoveryCode,
 } from '../auth/recoveryCodes.ts';
 import { decryptTotpSecret, encryptTotpSecret, normalizeCode, totpSetup, verifyTotp } from '../auth/totp.ts';
 import type { Api } from '../route.ts';
@@ -64,17 +66,21 @@ export function registerTotpRoutes(api: Api): void {
     if (!(await verifyTotp(secret, normalizeCode(body.code), deps.auth.now()))) {
       return c.json({ error: 'Invalid code, check your device clock and try again.' }, 400);
     }
-    await deps.db.transaction().execute(async (trx) => {
+    // Made on the first generation of the instance, outside the user's transaction.
+    const hmacKey = await recoveryKey(deps.db, deps.config.encryptionKey, deps.log, { create: true });
+    if (!hmacKey) throw new Error('TOTP recovery code key missing after creation');
+    const recoveryCodes = await deps.db.transaction().execute(async (trx) => {
       await trx
         .updateTable('users')
         .set({ totp_secret: encryptTotpSecret(secret, deps.config.encryptionKey), totp_enabled: true })
         .where('id', '=', c.get('userId'))
         .execute();
-      // Codes of an earlier secret would no longer match anyway; they go.
-      await deleteRecoveryCodes(trx, c.get('userId'));
+      // Codes of an earlier secret would no longer match anyway; they are replaced by the new set, which
+      // the answer shows this once.
+      return replaceRecoveryCodes(trx, hmacKey, c.get('userId'), secret);
     });
     clearPending(c);
-    return c.json({ ok: true as const });
+    return c.json({ ok: true as const, recoveryCodes });
   });
 
   api.route(R['totp.cancel'], (c) => {
@@ -90,7 +96,7 @@ export function registerTotpRoutes(api: Api): void {
     const userId = c.get('userId');
     const user = await deps.db
       .selectFrom('users')
-      .select('password_hash')
+      .select(['password_hash', 'totp_enabled', 'totp_secret'])
       .where('id', '=', userId)
       .executeTakeFirst();
     if (!user) return c.json({ error: 'User not found' }, 401);
@@ -105,6 +111,20 @@ export function registerTotpRoutes(api: Api): void {
     // 403, not 401: the frontend takes a 401 outside /auth/ for an expired session.
     if (!(await verifyPassword(String(password), user.password_hash))) {
       return c.json({ error: 'Incorrect password' }, 403);
+    }
+    // The password is not enough: someone at an unlocked screen must also hold the authenticator (or one
+    // recovery code, which is used up).
+    const secret = user.totp_enabled
+      ? decryptTotpSecret(user.totp_secret, deps.config.encryptionKey, deps.log)
+      : null;
+    if (secret) {
+      if (!body.code) return c.json({ error: 'Code required' }, 400);
+      const code = normalizeCode(body.code);
+      const recovery = /^\d{6}$/.test(code) ? null : normalizeRecoveryCode(body.code);
+      const valid = recovery
+        ? await useRecoveryCode(deps.db, deps.config.encryptionKey, deps.log, userId, secret, recovery)
+        : await verifyTotp(secret, code, deps.auth.now());
+      if (!valid) return c.json({ error: 'Invalid code' }, 403);
     }
     await deps.db.transaction().execute(async (trx) => {
       await trx

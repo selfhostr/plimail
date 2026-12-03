@@ -544,7 +544,9 @@ Body: `{ code: string }`.
   the two parts with a long dash; the frontend only displays it, so the wording may follow our style).
 
 Success: store the encrypted secret, `totp_enabled = true`, regenerate the session, full sign-in,
-`totp_success`, `200 { "user": AuthUser }` with `totpEnabled: true`.
+`totp_success`, `200 { "user": AuthUser, "recoveryCodes": string[] }` with `totpEnabled: true`. New:
+the answer carries the ten [recovery codes](#totprecoverycodes) of the new secret, made in the same
+transaction (replacing any earlier set); this is the only time they are shown.
 
 Source: `backend/src/routes/auth.js:544-590`
 
@@ -1221,9 +1223,10 @@ Body: `{ code: string }`.
   expired: `400 "Setup session expired. Start over."`.
 - Wrong code: `400 "Invalid code, check your device clock and try again."`.
 
-Stores the encrypted secret, `totp_enabled = true`, clears the pending secret. New: deletes the user's
-[recovery codes](#totprecoverycodes) in the same transaction (they belong to an earlier secret and would
-not match anyway). `200 { "ok": true }`.
+Stores the encrypted secret, `totp_enabled = true`, clears the pending secret. New: replaces the user's
+[recovery codes](#totprecoverycodes) in the same transaction (an earlier set belongs to an earlier secret
+and would not match anyway) and returns the new ones, shown this once:
+`200 { "ok": true, "recoveryCodes": string[] }`.
 
 Source: `backend/src/routes/totp.js:54-80`
 
@@ -1237,12 +1240,14 @@ Source: `backend/src/routes/totp.js:82-87`
 
 `POST /api/totp/disable`. Auth: session. Rate limit: TOTP settings.
 
-Body: `{ password: string }`.
+Body: `{ password: string, code: string }`. New: `code` is a current authenticator code or an unused
+recovery code (used up by this call).
 
 - `400 "Password required"`; user gone: `401 "User not found"`.
 - No password on the account:
   `400 "Your account uses SSO login and has no password. Contact an administrator to disable 2FA."`.
 - Wrong password: `403 "Incorrect password"`.
+- TOTP on and no code: `400 "Code required"`; wrong code: `403 "Invalid code"`.
 
 Clears the secret, `totp_enabled = false`, and deletes the user's API tokens confirmed with TOTP
 (V1.1 table, harmless when empty) and, new, all the user's [recovery codes](#totprecoverycodes), in one

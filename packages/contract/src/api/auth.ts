@@ -19,6 +19,11 @@ export const AuthUser = z.object({
 
 export const SignedInBody = z.object({ user: AuthUser });
 
+/** `auth.enrollmentEnable`: the sign-in, plus the recovery codes of the new authenticator (shown this once). */
+export const EnrolledBody = SignedInBody.extend({ recoveryCodes: z.array(z.string()) });
+/** `totp.enable`: the recovery codes of the new authenticator, shown this once. */
+export const TotpEnabledBody = OkBody.extend({ recoveryCodes: z.array(z.string()) });
+
 /** `GET /api/auth/me`: the sign-in user plus what the app start needs. */
 export const MeUser = AuthUser.extend({
   hasPassword: z.boolean(),
@@ -261,7 +266,7 @@ export const authRoutes = defineRoutes([
     path: '/api/auth/2fa/enrollment/enable',
     auth: 'none',
     body: z.object({ code: z.string() }),
-    responses: { 200: SignedInBody, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody },
+    responses: { 200: EnrolledBody, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody },
     spec: `${SPEC}#authenrollmentenable`,
   },
   {
@@ -599,7 +604,7 @@ export const authRoutes = defineRoutes([
     path: '/api/totp/enable',
     auth: 'session',
     body: z.object({ code: z.string() }),
-    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody },
+    responses: { 200: TotpEnabledBody, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody },
     spec: `${SPEC}#totpenable`,
   },
   {
@@ -615,7 +620,7 @@ export const authRoutes = defineRoutes([
     method: 'POST',
     path: '/api/totp/disable',
     auth: 'session',
-    body: PasswordConfirm,
+    body: PasswordConfirm.extend({ code: z.string() }),
     responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 429: ErrorBody },
     spec: `${SPEC}#totpdisable`,
   },

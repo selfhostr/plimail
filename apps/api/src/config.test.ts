@@ -149,3 +149,14 @@ describe('VAPID keys', () => {
     ).toBeNull();
   });
 });
+
+describe('push relay origin', () => {
+  it('keeps the https origin of PUSH_RELAY_URL, null otherwise', () => {
+    expect(apiConfigFromEnv({ PUSH_RELAY_URL: ' https://push.example.org/x ' }, 's').pushRelayOrigin).toBe(
+      'https://push.example.org',
+    );
+    expect(apiConfigFromEnv({ PUSH_RELAY_URL: 'http://push.example.org' }, 's').pushRelayOrigin).toBeNull();
+    expect(apiConfigFromEnv({ PUSH_RELAY_URL: 'nope' }, 's').pushRelayOrigin).toBeNull();
+    expect(apiConfigFromEnv({}, 's').pushRelayOrigin).toBeNull();
+  });
+});

@@ -125,6 +125,11 @@ const newRoutesRun13 = [
 const newRoutesRun13Reason =
   'new routes (#409 calendar sharing, public ICS link and share targets, specs/api/calendar.md#calendarlistshares to #calendarsharetargets; #410 attachments uploaded once, specs/api/mail-send.md#mailsenduploadattachment, #mailsenddeleteattachment): the old backend has none and answers its HTML 404 page; a case that needs an id the old side never made (the share, the public token, the upload) does not run there (status 0)';
 
+/** Native app push (specs/api/push.md), added after G2 run 13: the old one answers its 404. */
+const newPushRoutes = ['push.config*', 'push.listDevices*', 'push.registerDevice*', 'push.unregisterDevice*'];
+const newPushRoutesReason =
+  'new routes (native app push, specs/api/push.md): the old backend has none and answers its HTML 404 page; the cases are legacySkip, so they do not run there (status 0)';
+
 /** New routes the contract run reaches on both backends since G2 run 14: the old one answers its 404. */
 const newRoutesRun14 = [
   'calendar.recurrenceSupport*',
@@ -951,6 +956,22 @@ export const explained: readonly Rule[] = [
     new: 400,
     reason:
       'bad input is a 400 in the new backend; the old one let it reach the database and answered 500. This includes a malformed JSON body: 400 `Invalid JSON body` where the old error handler answered 500 `Internal server error` (specs/api.md, Malformed JSON)',
+  },
+  // ---- Native app push ------------------------------------------------------------------------
+  {
+    route: newPushRoutes,
+    source: 'contract',
+    kind: 'status',
+    legacy: (v) => v === 404 || v === 0,
+    reason: newPushRoutesReason,
+  },
+  {
+    route: newPushRoutes,
+    source: 'contract',
+    path: ['content-type', 'response'],
+    kind: ['content-type', 'type'],
+    legacy: oldHtml404,
+    reason: `${newPushRoutesReason}. The new one answers JSON`,
   },
   // ---- G2 run 13 ------------------------------------------------------------------------------
   {

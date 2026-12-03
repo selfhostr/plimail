@@ -1,4 +1,5 @@
 import type { Logger } from '@plimail/core';
+import { fanOutToDevices, type MobileFanoutDeps, mobileNewMailPayload, type RetryOptions } from './mobile.ts';
 import { type AlertMessage, newMailPayload } from './payload.ts';
 import type { PushSender } from './sender.ts';
 import type { PushStore } from './store.ts';
@@ -7,6 +8,13 @@ export type NotifierDeps = {
   store: Pick<PushStore, 'list' | 'removeIds' | 'accountState' | 'unreadCount'>;
   send: PushSender;
   log: Pick<Logger, 'warn' | 'error'>;
+  /**
+   * The native app installs (`push_devices`). They get the same pushes, after the same mute, folder and
+   * dedup checks, with the minimal payload of `mobileNewMailPayload`, through the relay.
+   */
+  devices?: MobileFanoutDeps['devices'];
+  /** Retries of a native app send (tests pass no delays). */
+  retry?: RetryOptions;
   /** How long a message id stays remembered so a re-listed message does not alert twice. Default 10 minutes. */
   dedupMs?: number;
   now?: () => number;
@@ -97,7 +105,9 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
       if (!state.folders.includes(folder)) return;
 
       const subs = await store.list(userId);
-      if (subs.length === 0) return;
+      // A user without a browser subscription or an app install costs no unread count and no dedup entry.
+      const devices = deps.devices && (await deps.devices.any(userId)) ? deps.devices : null;
+      if (subs.length === 0 && !devices) return;
 
       const total = alertCount ?? messages.length;
       const list = fresh(messages);
@@ -114,7 +124,7 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
       const body = JSON.stringify(payload);
 
       const stale: number[] = [];
-      await Promise.allSettled(
+      const browsers = Promise.allSettled(
         subs.map(async (s) => {
           try {
             await send(s, body);
@@ -125,6 +135,14 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
           }
         }),
       );
+      const apps = devices
+        ? fanOutToDevices({ devices, send, log, ...(deps.retry ? { retry: deps.retry } : {}) }, userId, (d) =>
+            JSON.stringify(
+              mobileNewMailPayload(accountId, folder, list, count, d.previews, payload.unreadCount),
+            ),
+          )
+        : Promise.resolve();
+      await Promise.all([browsers, apps]);
       if (stale.length > 0) {
         await store
           .removeIds(stale)

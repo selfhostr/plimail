@@ -1,9 +1,9 @@
 import { LockedError, SessionExpiredError } from '@plimail/client';
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useState } from 'react';
-import { LockScreen } from '../screens/auth/LockScreen.tsx';
-import { useQueryClient } from '@tanstack/react-query';
 import { forgetOffline, useOfflineMode } from '../offline/offline.ts';
+import { LockScreen } from '../screens/auth/LockScreen.tsx';
 import { useMe } from './api.ts';
 import s from './Gate.module.css';
 import { useLiveUpdates } from './live.ts';

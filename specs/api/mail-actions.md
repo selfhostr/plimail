@@ -407,7 +407,8 @@ goes into a user folder.
   by Message-ID / In-Reply-To / References to this one, in **this message's folder**, not already
   snoozed, deduplicated by Message-ID, this message first (`mail.js` l. 2075-2145). Stale snooze records
   of those messages are deleted. The `Snoozed` folder is created if missing and its real server path is
-  used. Per message: guard (I6); the `snoozed_messages` record is inserted **before** the move (a crash
+  used; a folder just created is synced once while empty, before the first move, so its UIDVALIDITY is
+  known and its first sync does not void the rows moved in (new ids would break a later unsnooze). Per message: guard (I6); the `snoozed_messages` record is inserted **before** the move (a crash
   after the move must not leave a message in Snoozed with nothing to wake it); move (I3, I4); move
   failed: record deleted, and if it is the acted-on message, 500 and stop, else skip it. New uid: row
   repointed. Unknown: row dropped and Snoozed synced (the wake-up finds the message by Message-ID).

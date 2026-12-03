@@ -67,3 +67,7 @@ The AI assistant (`apps/web/e2e/ai.spec.ts`): `captures/ai-menu-mockup-app-diff.
 `aiOpen` of `Main.dc.html` (mockup, app, pixel diff; 2.58 % of the menu's pixels differ, all in the
 antialiasing of its text). `ai-summary.png`, `ai-tasks.png` and `ai-event.png` show the answer panel under the
 mail's header, `ai-settings.png` Réglages › Assistant IA. No mockup draws those.
+
+The sign-in screens (no mockup: the visual language of the boards above): `captures/auth-*.png`, sign-in, wrong
+password, too many attempts, expired session, TOTP, forced authenticator setup, invitation, forgot and reset
+password, lock screen, from `apps/web/e2e/auth.spec.ts` (which also runs axe on each, in both themes).

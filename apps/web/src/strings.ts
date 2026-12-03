@@ -154,10 +154,6 @@ export const t = {
   fold: 'Replier',
   unfold: 'Déplier',
   retry: 'Réessayer',
-  signInTitle: 'Connexion requise',
-  signInHint: "La session a expiré. L'écran de connexion arrive à l'étape suivante.",
-  lockedTitle: 'Session verrouillée',
-  lockedHint: "Déverrouille la session. L'écran de verrouillage arrive à l'étape suivante.",
   unread: (n: number) => (n === 1 ? '1 non lu' : `${n} non lus`),
   comingSoon: "Cet écran arrive à l'étape suivante.",
   composer: {

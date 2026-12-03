@@ -26,6 +26,13 @@ const CADENCE_ALPHA = 0.3;
 const MAX_CADENCE_GAP_MS = 30 * 60_000;
 /** Rotating folders a cycle may take when its cycles come late, as a multiple of the regular share. */
 const MAX_SHARE_FACTOR = 4;
+/** Past this gap (an outage, a sleep, a stopped account) a late cycle does not catch up: regular share. */
+const LONG_GAP_MS = 2 * MAX_SHARE_FACTOR * STATUS_INTERVAL_MS;
+/**
+ * Most STATUS one cycle of a tick-driven account sends, INBOX and touched folders included: the regular
+ * cycle's 6 at most `MAX_SHARE_FACTOR` times over the rotation, never more whatever the gap or the activity.
+ */
+export const MAX_TICK_CYCLE_STATUS = 1 + MAX_SHARE_FACTOR * (STATUS_FOLDER_BATCH - 1);
 
 /**
  * Rotating folders (INBOX and the touched ones aside) a cycle asks, given the time since the last rotation
@@ -36,6 +43,7 @@ const MAX_SHARE_FACTOR = 4;
 export function rotationShare(sinceLastStartMs: number): number {
   const regular = STATUS_FOLDER_BATCH - 1;
   if (!Number.isFinite(sinceLastStartMs) || sinceLastStartMs <= STATUS_INTERVAL_MS) return regular;
+  if (sinceLastStartMs > LONG_GAP_MS) return regular;
   return Math.min(regular * MAX_SHARE_FACTOR, Math.ceil((regular * sinceLastStartMs) / STATUS_INTERVAL_MS));
 }
 
@@ -237,9 +245,6 @@ export class StatusScheduler {
     s.timer = null;
     s.prompt = false;
     s.forced = false;
-    // The first cycle asks every folder, as `fullPass` does when a persistent account connects: on a slow
-    // tick the counts would otherwise stay unknown for several minutes.
-    if (!Number.isFinite(s.lastStart)) s.full = true;
     await this.runTracked(accountId, client);
   }
 
@@ -318,10 +323,15 @@ export class StatusScheduler {
     // Only a tick-driven account takes a larger share: its cycles ride the sync tick on the tick's own
     // connection. A persistent account's gap includes its previous cycle's own duration, so a slow server
     // would get more STATUS the slower it answers; and no account catches up right after a backoff.
+    // The first cycle of a tick-driven account takes the widest share, so its counts are known after a
+    // tick or two instead of several minutes (a persistent account gets `fullPass` on connect instead).
+    const tickDriven = this.deps.tickDriven?.(accountId) === true;
     const share =
-      this.deps.tickDriven?.(accountId) && s.failures === 0
-        ? rotationShare(s.lastAnyStart - s.lastStart)
-        : STATUS_FOLDER_BATCH - 1;
+      !tickDriven || s.failures > 0
+        ? STATUS_FOLDER_BATCH - 1
+        : Number.isFinite(s.lastStart)
+          ? rotationShare(s.lastAnyStart - s.lastStart)
+          : MAX_TICK_CYCLE_STATUS - 1;
     if (!narrow) s.lastStart = s.lastAnyStart;
     const changed = new Set(s.changed);
     s.changed.clear();
@@ -420,7 +430,8 @@ export class StatusScheduler {
     const { store, log } = this.deps;
     const s = this.state(accountId);
     const folders = await store.listSelectable(accountId);
-    const batch = pickCycleFolders(folders, changed, full ? Number.POSITIVE_INFINITY : share + 1, narrow);
+    const picked = pickCycleFolders(folders, changed, full ? Number.POSITIVE_INFINITY : share + 1, narrow);
+    const batch = this.deps.tickDriven?.(accountId) ? capTickCycle(picked, changed) : picked;
     if (!narrow) {
       s.rotating = folders.filter((f) => f.path.toUpperCase() !== 'INBOX').length;
       if (!full) s.share = share;
@@ -499,6 +510,23 @@ export class StatusScheduler {
       clearTimeout(timer);
     }
   }
+}
+
+/**
+ * A tick-driven cycle sends at most `MAX_TICK_CYCLE_STATUS` STATUS, on the tick's own connection: INBOX,
+ * then the touched folders, leaving the regular share to the rotation so steady activity cannot starve
+ * it, then the rest of the rotation. Touched folders cut here are noted again for the next cycle.
+ */
+export function capTickCycle(picked: FolderState[], changed: ReadonlySet<string>): FolderState[] {
+  if (picked.length <= MAX_TICK_CYCLE_STATUS) return picked;
+  const inbox = picked.filter((f) => f.path.toUpperCase() === 'INBOX');
+  const others = picked.filter((f) => f.path.toUpperCase() !== 'INBOX');
+  const touched = others.filter((f) => changed.has(f.path));
+  const rest = others.filter((f) => !changed.has(f.path));
+  const room = MAX_TICK_CYCLE_STATUS - inbox.length;
+  const keepRest = Math.min(rest.length, STATUS_FOLDER_BATCH - 1);
+  const keptTouched = touched.slice(0, Math.max(0, room - keepRest));
+  return [...inbox, ...keptTouched, ...rest.slice(0, room - keptTouched.length)];
 }
 
 class StatusTimeout extends Error {

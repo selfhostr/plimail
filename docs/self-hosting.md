@@ -149,6 +149,7 @@ process at start with a message on stderr; values are never printed.
 | `APP_URL`                                                                                 | Public URL, no trailing slash. The WebSocket only accepts browsers from this origin.                                                                            | required in production                                              |
 | `PORT`                                                                                    | HTTP listen port.                                                                                                                                               | `3000`                                                              |
 | `TRUST_PROXY_HOPS`                                                                        | Number of reverse proxies in front of the API. See below.                                                                                                       | `1`                                                                 |
+| `TRUST_PROXY_FROM`                                                                        | Addresses the proxies connect from. See below.                                                                                                                    | any                                                                 |
 | `FRONTEND_URL`                                                                            | CORS origin when the frontend is served elsewhere (development).                                                                                                | `APP_URL`, else `http://localhost:5173`                             |
 | `NODE_ENV`                                                                                | Only `production` matters: it makes `APP_URL` mandatory. The image sets it.                                                                                     | `production` in the image                                           |
 | `PLIMAIL_STATIC_DIR`                                                                      | Directory with the built frontend; empty means the default.                                                                                                     | `public`                                                            |
@@ -212,6 +213,11 @@ which is only sent when the proxy says HTTPS).
 - `0`: browsers connect to the backend directly (plain HTTP, LAN only).
 
 Only a whole number is accepted (`true`, `-1`, `1.5`, `loopback` stop the process). Unset or empty means `1`.
+
+When the port has to stay open to other machines (the proxy runs on another host of the LAN), set
+`TRUST_PROXY_FROM` to the proxy's address or range (`192.168.1.10`, `10.0.0.0/8`, comma separated): the
+backend then reads `X-Forwarded-For` only on connections from there, and counts anyone else by their own
+address.
 
 Example, Caddy:
 

@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
-import { resolveClientAddress, warnOnExposedProxyTrust } from './clientAddress.ts';
+import { fromTrustedProxy, resolveClientAddress, warnOnExposedProxyTrust } from './clientAddress.ts';
+import { parseTrustProxyFrom } from './config.ts';
 import { registerPgpRoutes } from './routes/pgp.ts';
 import { createTestApp, createTestDeps, loginCookie } from './testing.ts';
 
@@ -55,6 +56,47 @@ describe('a forged X-Forwarded-For', () => {
       body: JSON.stringify({ password: 'x' }),
     });
     expect(deps.passwords.calls.at(-1)?.address).toBe('198.51.100.20');
+  });
+});
+
+describe('TRUST_PROXY_FROM', () => {
+  const H = { 'Content-Type': 'application/json', 'X-Requested-With': 'Plimail' };
+
+  it('reads X-Forwarded-For only on a connection from a listed proxy', async () => {
+    const deps = createTestDeps({ trustProxy: true, trustProxyHops: 1, trustProxyFrom: ['192.168.10.10'] });
+    const { app } = createTestApp(deps);
+    const attempt = (socket: string, xff: string) =>
+      app.fetch(
+        new Request('http://x/api/auth/login', {
+          method: 'POST',
+          headers: { ...H, 'X-Forwarded-For': xff },
+          body: JSON.stringify({ username: 'nobody', password: 'whatever!' }),
+        }),
+        { incoming: { socket: { remoteAddress: socket } } },
+      );
+    // A host of the LAN that reaches the port itself: a new forged address each time, one budget all the same.
+    for (let i = 0; i < 10; i++) expect((await attempt('192.168.10.77', `203.0.113.${i}`)).status).toBe(401);
+    expect((await attempt('192.168.10.77', '203.0.113.200')).status).toBe(429);
+    // Through the proxy (IPv4-mapped socket address too), each client keeps its own.
+    expect((await attempt('::ffff:192.168.10.10', '203.0.113.201')).status).toBe(401);
+    expect((await attempt('192.168.10.10', '203.0.113.202')).status).toBe(401);
+  });
+
+  it('matches addresses and ranges, and every socket when the list is empty', () => {
+    expect(fromTrustedProxy('10.1.2.3', ['10.0.0.0/8'])).toBe(true);
+    expect(fromTrustedProxy('11.1.2.3', ['10.0.0.0/8'])).toBe(false);
+    expect(fromTrustedProxy('fd00::5', ['fd00::/8'])).toBe(true);
+    expect(fromTrustedProxy('::ffff:172.18.0.4', ['172.18.0.4'])).toBe(true);
+    expect(fromTrustedProxy('1.2.3.4', [])).toBe(true);
+    expect(fromTrustedProxy('1.2.3.4', undefined)).toBe(true);
+  });
+
+  it('refuses a malformed entry', () => {
+    expect(parseTrustProxyFrom(' 192.168.10.10 , fd00::/8 ')).toEqual(['192.168.10.10', 'fd00::/8']);
+    expect(parseTrustProxyFrom(undefined)).toEqual([]);
+    for (const bad of ['loopback', '10.0.0.0/33', '10.0.0.1/8/2', 'fd00::/129', '10.0.0.0/x']) {
+      expect(() => parseTrustProxyFrom(bad)).toThrow(/TRUST_PROXY_FROM/);
+    }
   });
 });
 

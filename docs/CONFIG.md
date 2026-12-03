@@ -154,13 +154,15 @@ Read by `apiConfigFromEnv` (`apps/api/src/config.ts`) and `main.ts`.
 | `APP_URL`            | Public URL people open, no trailing slash. The WebSocket accepts browsers from this origin only. Also the default CORS origin, the default VAPID subject and the fallback SMTP EHLO name. | none                                     | any URL; not validated here. Empty is treated as unset. **Required when `NODE_ENV=production`**: the process exits at start without it | `apps/api`, `packages/push`, `packages/smtp` | no        |
 | `FRONTEND_URL`       | Origin allowed by CORS when the frontend is served elsewhere (development).                                                                                                               | `APP_URL`, else `http://localhost:5173`  | any URL; empty is treated as unset                                                                                                     | `apps/api`                                   | no        |
 | `TRUST_PROXY_HOPS`   | Number of reverse proxies in front of the API, used for the client address and to decide whether the request is HTTPS (`Secure` cookie flag, CSP).                                        | `1`                                      | whole number, `0` for none. Unset or empty means 1. Anything else (`true`, `-1`, `1.5`, `loopback`) is refused and the process exits   | `apps/api`                                   | no        |
+| `TRUST_PROXY_FROM`   | Addresses or ranges the proxies connect from: `X-Forwarded-For` is read only on a connection from one of them, anyone else is counted by their socket address. | any address | comma-separated IP addresses or CIDR ranges; anything else is refused and the process exits | `apps/api`                                   | no        |
 | `NODE_ENV`           | Only the value `production` matters: it makes `APP_URL` mandatory.                                                                                                                        | unset (set to `production` in the image) | any string; anything but `production` is development                                                                                   | `apps/api`                                   | no        |
 | `PLIMAIL_STATIC_DIR` | Directory with the built frontend, relative to the working directory. Unknown paths fall back to its `index.html`.                                                                        | `public`                                 | any path; empty is treated as unset; a missing directory means the SPA routes answer 404                                               | `apps/api/src/static.ts`                     | no        |
 
 Notes:
 
 - With `TRUST_PROXY_HOPS=1` (default) only your proxy may reach the port: otherwise a client can forge its
-  address and the `Secure` decision. Use `0` when browsers connect directly.
+  address and the `Secure` decision. Use `0` when browsers connect directly. When the port stays open to
+  the LAN, `TRUST_PROXY_FROM` names the proxy, and only its connections have their `X-Forwarded-For` read.
 - The old backend also served HTTPS on a second port (`TLS_PORT`, `TLS_CERT_DIR`). The new backend serves
   plain HTTP only; terminate TLS in a reverse proxy.
 

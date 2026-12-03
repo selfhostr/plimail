@@ -17,6 +17,7 @@ export const KNOWN_ENV = [
   'FRONTEND_URL',
   'PORT',
   'TRUST_PROXY_HOPS',
+  'TRUST_PROXY_FROM',
   'NODE_ENV',
   'PLIMAIL_STATIC_DIR',
   'LOG_LEVEL',

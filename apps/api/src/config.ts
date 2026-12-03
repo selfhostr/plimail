@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import type { ApiConfig } from './env.ts';
 
 /**
@@ -45,6 +46,29 @@ export function envFlag(raw: string | undefined, rule: EnvFlagRule = 'strict'): 
   }
 }
 
+/**
+ * `TRUST_PROXY_FROM`: the addresses (`10.0.0.2`) or ranges (`192.168.10.0/24`, `fd00::/8`) the proxies connect
+ * from, comma separated. Empty means any. A malformed entry is refused, as for TRUST_PROXY_HOPS.
+ */
+export function parseTrustProxyFrom(raw: string | undefined): string[] {
+  const entries = (raw ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (const entry of entries) {
+    const [address = '', prefix, extra] = entry.split('/');
+    const family = isIP(address);
+    const bits = family === 4 ? 32 : 128;
+    const prefixOk = prefix === undefined || (/^\d{1,3}$/.test(prefix) && Number(prefix) <= bits);
+    if (!family || !prefixOk || extra !== undefined) {
+      throw new Error(
+        'TRUST_PROXY_FROM must list IP addresses or ranges (a.b.c.d or a.b.c.d/nn), comma separated',
+      );
+    }
+  }
+  return entries;
+}
+
 /** Reads the web settings the old backend took from the environment (APP_URL, FRONTEND_URL, ...). */
 export function apiConfigFromEnv(
   env: Record<string, string | undefined>,
@@ -62,6 +86,7 @@ export function apiConfigFromEnv(
     corsOrigin: env.FRONTEND_URL || appUrl || 'http://localhost:5173',
     trustProxy: trustProxyHops > 0,
     trustProxyHops,
+    trustProxyFrom: parseTrustProxyFrom(env.TRUST_PROXY_FROM),
     production: env.NODE_ENV === 'production',
     frontendUrl: env.FRONTEND_URL || null,
     encryptionKey,

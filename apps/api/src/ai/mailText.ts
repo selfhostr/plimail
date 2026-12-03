@@ -4,6 +4,7 @@
 // message is opened. The whole is capped so a long thread cannot make a huge (and costly) request.
 import type { Database, Logger } from '@plimail/core';
 import { sql } from 'kysely';
+import { htmlTokens, tidyLines } from '../htmlText.ts';
 import { type BodyRow, bodyRow, fetchBodyInto, hasStoredBody } from '../mail/body.ts';
 import type { MailOps } from '../mail/engine.ts';
 import { LOOSE_UUID } from '../mail/store.ts';
@@ -18,25 +19,44 @@ const BODY_FETCH_MS = 20_000;
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
-/** Plain text of an HTML body: blocks become lines, tags go, entities are decoded. */
+const DROPPED = new Set(['head', 'style', 'script', 'template']);
+const LINE_ENDS = new Set([
+  'p',
+  'div',
+  'li',
+  'tr',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'blockquote',
+  'table',
+  'section',
+  'article',
+]);
+
+function decodeEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
+    if (e[0] === '#') {
+      const code = e[1]?.toLowerCase() === 'x' ? Number.parseInt(e.slice(2), 16) : Number(e.slice(1));
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
+    }
+    return ENTITIES[e.toLowerCase()] ?? m;
+  });
+}
+
+/** Plain text of an HTML body: blocks become lines, tags go, entities are decoded. Linear in the input. */
 export function htmlToText(html: string): string {
-  return html
-    .replace(/<(head|style|script|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|li|tr|h[1-6]|blockquote|table|section|article)\s*>/gi, '\n')
-    .replace(/<li\b[^>]*>/gi, '- ')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
-      if (e[0] === '#') {
-        const code = e[1]?.toLowerCase() === 'x' ? Number.parseInt(e.slice(2), 16) : Number(e.slice(1));
-        return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
-      }
-      return ENTITIES[e.toLowerCase()] ?? m;
-    })
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  const out: string[] = [];
+  for (const t of htmlTokens(html, DROPPED)) {
+    if (t.kind === 'text') out.push(t.text);
+    else if (t.name === 'br') out.push('\n');
+    else if (t.closing && LINE_ENDS.has(t.name)) out.push('\n');
+    else if (!t.closing && t.name === 'li') out.push('- ');
+  }
+  return tidyLines(decodeEntities(out.join('')), ' \t');
 }
 
 const textOf = (r: { body_text: string | null; body_html: string | null }) =>

@@ -3,6 +3,7 @@
 // HTML (body or signature) for the text part.
 import { sanitizeComposeBody } from '@plimail/mime';
 import type { HtmlTools } from '@plimail/smtp';
+import { htmlTokens, tidyLines } from '../htmlText.ts';
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
@@ -17,26 +18,52 @@ function decodeEntities(text: string): string {
   });
 }
 
-/** Readable text of compose HTML: blocks and `<br>` become line breaks, links keep their target. */
+const DROPPED = new Set(['script', 'style', 'head', 'title']);
+const BLOCKS = new Set([
+  'p',
+  'div',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'tr',
+  'blockquote',
+  'pre',
+  'ul',
+  'ol',
+  'table',
+]);
+const HREF = /\bhref\s*=\s*(["'])(https?:[^"']*)\1/i;
+
+/**
+ * Readable text of compose HTML: blocks and `<br>` become line breaks, links keep their target. Linear in
+ * the input (it also renders the HTML of a received message forwarded without a text part).
+ */
 export function composeHtmlToText(html: string): string {
-  const text = html
-    .replace(/<(script|style|head|title)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(
-      /<a\b[^>]*\bhref\s*=\s*(["'])(https?:[^"']*)\1[^>]*>([\s\S]*?)<\/a>/gi,
-      (_m, _q, href: string, inner: string) => {
-        const label = inner.replace(/<[^>]*>/g, '').trim();
-        return label && label !== href ? `${inner} (${href})` : inner;
-      },
-    )
-    .replace(/<li\b[^>]*>/gi, '\n- ')
-    .replace(/<\/(p|div|h[1-6]|li|tr|blockquote|pre|ul|ol|table)\s*>/gi, '\n')
-    .replace(/<(p|div|h[1-6]|tr|blockquote|pre|ul|ol|table)\b[^>]*>/gi, '\n')
-    .replace(/<[^>]*>/g, '');
-  return decodeEntities(text)
-    .replace(/[ \t ]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  const out: string[] = [];
+  // The link being read: its target and where its text starts in `out`.
+  let link: { href: string; from: number } | undefined;
+  for (const t of htmlTokens(html, DROPPED)) {
+    if (t.kind === 'text') {
+      out.push(t.text);
+      continue;
+    }
+    if (t.name === 'a') {
+      if (!t.closing && !link) {
+        const href = HREF.exec(t.attrs)?.[2];
+        if (href !== undefined) link = { href, from: out.length };
+      } else if (t.closing && link) {
+        const label = out.slice(link.from).join('').trim();
+        if (label && label !== link.href) out.push(` (${link.href})`);
+        link = undefined;
+      }
+    } else if (t.name === 'br') out.push('\n');
+    else if (t.name === 'li') out.push(t.closing ? '\n' : '\n- ');
+    else if (BLOCKS.has(t.name)) out.push('\n');
+  }
+  return tidyLines(decodeEntities(out.join('')), ' \t\u00a0');
 }
 
 // On sanitize-html output only: every attribute is double-quoted there, with `"`, `<`, `>` and `&`

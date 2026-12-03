@@ -521,6 +521,9 @@ describe('accounts', () => {
         mode: null,
         lastSyncAt: null,
         lastError: null,
+        state: 'reconnecting',
+        problem: null,
+        lastSyncAgeMs: 0,
       });
       expect((await call('POST', `/api/accounts/${a.id}/reconnect?wait=1`)).json).toEqual({
         ok: true,
@@ -546,6 +549,9 @@ describe('accounts', () => {
         mode: state.connected ? 'idle' : null,
         lastSyncAt: null,
         lastError: state.lastError,
+        state: state.connected ? 'idle' : 'reconnecting',
+        problem: state.lastError ? `error: ${state.lastError}` : null,
+        lastSyncAgeMs: 0,
       });
       return state;
     };
@@ -703,7 +709,7 @@ describe('accounts', () => {
       deps.engine.reindex = async () => {
         runs++;
       };
-      Object.assign(deps.engine, { reindexRunning: (id: string) => id === a.id });
+      deps.engine.reindexRunning = (id) => id === a.id;
       expect((await call('POST', `/api/accounts/${a.id}/reindex`)).json).toEqual({
         ok: true,
         alreadyRunning: true,

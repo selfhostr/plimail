@@ -122,7 +122,7 @@ async function world(): Promise<World> {
     calls,
     async applyToInbox(accountId, rowIds) {
       calls.push(['applyToInbox', accountId, rowIds]);
-      return { remaining: [...rowIds] };
+      return { remaining: [...rowIds], skipped: [] };
     },
     plan(message) {
       calls.push(['plan', message]);

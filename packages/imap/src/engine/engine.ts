@@ -210,11 +210,14 @@ export type ImapMailEngineDeps = {
 };
 
 /**
- * `markAllRead` of the engine: the ceiling and its UIDVALIDITY default to the cache's; skipped UIDs come from
- * the cache. `marker` ends once the server took the change or it was given up, which may be after the call
- * failed and the operation was queued.
+ * `markAllRead` of the engine: the ceiling and its UIDVALIDITY, both or neither (then both are read from the
+ * cache in one query); skipped UIDs come from the cache. `marker` ends once the server took the change or it
+ * was given up, which may be after the call failed and the operation was queued.
  */
-export type EngineMarkAllReadOptions = Partial<Pick<MarkAllReadOptions, 'uidCeiling' | 'uidValidity'>> &
+export type EngineMarkAllReadOptions = (
+  | { uidCeiling: number; uidValidity: number }
+  | { uidCeiling?: never; uidValidity?: never }
+) &
   Pick<MarkAllReadOptions, 'retryDelaysMs' | 'chunkRetryDelayMs' | 'onProgress' | 'marker'>;
 
 export type FetchBodyOptions = { background?: boolean };
@@ -1035,19 +1038,28 @@ export class ImapMailEngine implements MailEngine {
     this.refuseIfReadOnly('markAllRead');
     // rows the caller stamped just before this call are the click's; an older marker is not
     const since = new Date(Date.now() - LOCAL_WINS_WINDOW_MS);
-    const cached =
-      options.uidCeiling === undefined || options.uidValidity === undefined
-        ? await this.store.folderCeiling(accountId, folder)
-        : null;
-    const uidCeiling = options.uidCeiling ?? cached?.uidCeiling ?? 0;
-    const uidValidity = options.uidValidity ?? cached?.uidValidity ?? undefined;
+    // the ceiling and its UIDVALIDITY come together, from the caller or from one read of the cache: a
+    // ceiling of one numbering checked against another would mark unseen mail read
+    const given = options.uidCeiling !== undefined || options.uidValidity !== undefined;
+    if (given && (options.uidCeiling === undefined || options.uidValidity === undefined))
+      throw new TypeError('markAllRead: uidCeiling and uidValidity go together');
+    const { uidCeiling, uidValidity } = given
+      ? { uidCeiling: options.uidCeiling ?? 0, uidValidity: options.uidValidity ?? null }
+      : await this.store.folderCeiling(accountId, folder);
     if (uidCeiling <= 0) return { marked: 0, skipped: 0, uidCeiling: 0 };
+    if (uidValidity === null) {
+      this.log.error(
+        { accountId, folder, uidCeiling },
+        'mark all read refused: no UIDVALIDITY known for the folder',
+      );
+      throw new MessageMismatchError('unprovable', `${folder} has no known UIDVALIDITY`);
+    }
     const op: MarkAllReadOp = {
       accountId,
       folder,
       uidCeiling,
       since,
-      ...(uidValidity === undefined ? {} : { uidValidity }),
+      uidValidity,
       ...(options.marker ? { marker: options.marker } : {}),
     };
     this.markQueue.hold(op);
@@ -1416,9 +1428,10 @@ export class ImapMailEngine implements MailEngine {
   private async restoreOne(row: PendingRow): Promise<string | null> {
     const { accountId, folder } = row;
     if (row.uidCeiling !== null) {
+      // a ceiling without its UIDVALIDITY cannot be checked on the server: never replayed
+      if (row.uidValidity === null) return 'uidvalidity_unknown';
       const cached = await this.store.folderCeiling(accountId, folder);
-      if (row.uidValidity !== null && cached.uidValidity !== null && cached.uidValidity !== row.uidValidity)
-        return 'uidvalidity_changed';
+      if (cached.uidValidity !== null && cached.uidValidity !== row.uidValidity) return 'uidvalidity_changed';
       const op = markAllReadOpOf({ ...row, uidCeiling: row.uidCeiling });
       if (this.markQueue.restore(op, row.attempts, row.id))
         await this.store.holdRead(accountId, folder, op.uidCeiling, op.since);

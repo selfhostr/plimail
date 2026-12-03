@@ -5,11 +5,11 @@ import type { AccountHealth } from '@plimail/contract';
 export const STALE_SYNC_MS = 10 * 60 * 1000;
 
 /**
- * `state` is the real engine's connection verdict (absent on the fake one): `syncing` is an IDLE-capable
- * connection that is up but has not entered IDLE yet, which takes about 3 s after connect and is not a fault
- * until the engine's own streak of missed health checks turns it into `polling`.
+ * `state` is the engine's connection verdict: `syncing` is an IDLE-capable connection that is up but has not
+ * entered IDLE yet (about 3 s after connect), not a fault until the engine's own streak of missed health
+ * checks turns it into `polling` with a `problem`.
  */
-export type ReportedHealth = AccountHealth & { state?: string };
+export type ReportedHealth = AccountHealth;
 
 export type AccountReport = {
   accountId: string;
@@ -28,9 +28,11 @@ export type HealthReport = {
 };
 
 /**
- * An enabled account is degraded when it is not connected, carries an error, has had no successful sync
- * within `staleMs` (an account that never synced counts from `startedAt`), or is IDLE-capable and
- * persistent but not idling (once past the engine's grace for IDLE to start).
+ * An enabled account is degraded when the engine reports a `problem` (reconnects failing, an error, no sync
+ * for too long, IDLE expected but missing on several checks in a row), carries an error, is not connected, or
+ * has had no successful sync within `staleMs` (an account that never synced counts from `startedAt`).
+ * `idling` alone proves nothing: it is false for a moment whenever a command runs, and a polled account
+ * (`mode: 'poll'`) never idles.
  */
 export function aggregateHealth(
   accounts: Array<{ accountId: string; health: ReportedHealth }>,
@@ -49,9 +51,9 @@ export function aggregateHealth(
     };
     const lastSync = h.lastSyncAt ? Date.parse(h.lastSyncAt) : Number.NaN;
     const since = Number.isNaN(lastSync) ? startedAt : lastSync;
-    if (h.lastError) report.problem = `error: ${h.lastError}`;
+    if (h.problem) report.problem = h.problem;
+    else if (h.lastError) report.problem = `error: ${h.lastError}`;
     else if (!h.connected) report.problem = 'not connected';
-    else if (h.mode === 'idle' && !h.idling && h.state !== 'syncing') report.problem = 'IDLE is not running';
     else if (now - since > staleMs) report.problem = 'no successful sync recently';
     return report;
   });

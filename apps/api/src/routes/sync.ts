@@ -56,7 +56,9 @@ export class RecentErrors {
  * The engine's own `state` when it gives one (the real engine does), else read from the other fields
  * (the fake engine, or an engine without the field).
  */
-export function syncStateOf(h: AccountHealth & { state?: unknown }, now: number): SyncState {
+type HealthFields = Omit<AccountHealth, 'state' | 'problem' | 'lastSyncAgeMs'> & { state?: unknown };
+
+export function syncStateOf(h: HealthFields, now: number): SyncState {
   if (typeof h.state === 'string' && STATES.has(h.state)) return h.state as SyncState;
   if (h.cooldownUntil && Date.parse(h.cooldownUntil) > now) return 'reconnecting';
   if (!h.connected) return h.lastError ? 'failed' : 'stopped';

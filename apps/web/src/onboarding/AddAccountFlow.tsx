@@ -7,6 +7,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { api } from '../app/api.ts';
 import { OauthChoice } from '../settings/accounts/AccountDialog.tsx';
+import { DavOfferFields, useDavOffer } from '../settings/accounts/DavOffer.tsx';
 import { a } from '../settings/accounts/strings.ts';
 import { useAccountForm } from '../settings/accounts/useAccountForm.ts';
 import { useOnline } from '../status/useOnline.ts';
@@ -150,12 +151,33 @@ export function AddAccountFlow({ onDone }: { onDone: () => void }) {
           />
         )}
         {step === 'folders' && accountId && (
-          <FoldersStep accountId={accountId} onDone={() => setStep('sync')} />
+          <>
+            <DavOfferSection accountId={accountId} />
+            <FoldersStep accountId={accountId} onDone={() => setStep('sync')} />
+          </>
         )}
         {step === 'sync' && accountId && (
           <SyncStep accountId={accountId} onOpen={onDone} onRestart={restart} />
         )}
       </main>
     </div>
+  );
+}
+
+/** The calendar and contacts of the new account, offered unticked above the folders. */
+function DavOfferSection({ accountId }: { accountId: string }) {
+  const offer = useDavOffer(accountId);
+  if (offer.nothing && !offer.found?.authFailed) return null;
+  return (
+    <section className={s.form} aria-label={a.davOffer.title}>
+      <DavOfferFields offer={offer} />
+      {offer.ticked && (
+        <div className={s.actions}>
+          <Button onPress={() => offer.enable.mutate()} isDisabled={offer.enable.isPending || !offer.ready}>
+            {a.davOffer.enable}
+          </Button>
+        </div>
+      )}
+    </section>
   );
 }

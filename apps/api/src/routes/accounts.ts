@@ -353,7 +353,8 @@ export const registerAccountRoutes: RouteModule = (api) => {
           fetchText: acc.fetchText,
         });
         if (!found) return c.json({ error: BAD_ADDRESS }, 400);
-        return c.json(found, 200);
+        const { caldavFromSrv: _internal, ...answer } = found;
+        return c.json(answer, 200);
       } catch (err) {
         log.warn({ err }, 'autodiscovery failed');
         return c.json({ error: 'Could not look up the settings for this address' }, 502);

@@ -50,9 +50,10 @@ describe('caldavUrlFor', () => {
         resolveTxt: async () => [['path=/dav/']],
       },
     });
-    expect(await caldavUrlFor('ann@example.org', { allowPrivate: false })).toBe(
-      'https://dav.example.org:8443/dav/',
-    );
+    expect(await caldavUrlFor('ann@example.org', { allowPrivate: false })).toEqual({
+      url: 'https://dav.example.org:8443/dav/',
+      fromSrv: true,
+    });
   });
 
   it('prefers the autoconfig document and fills its placeholders', async () => {
@@ -69,9 +70,10 @@ describe('caldavUrlFor', () => {
         ),
       },
     });
-    expect(await caldavUrlFor('ann@example.org', { allowPrivate: false })).toBe(
-      'https://cal.example.org/ann/',
-    );
+    expect(await caldavUrlFor('ann@example.org', { allowPrivate: false })).toEqual({
+      url: 'https://cal.example.org/ann/',
+      fromSrv: false,
+    });
     expect(fetched.every((u) => u.startsWith('https://'))).toBe(true);
   });
 

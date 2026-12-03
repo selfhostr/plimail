@@ -15,6 +15,7 @@ import { registerCalendarRecurrenceRoutes } from './calendarRecurrence.ts';
 import { registerCalendarShareRoutes } from './calendarShares.ts';
 import { categoryRoutes } from './categories.ts';
 import { registerContactsRoutes } from './contacts.ts';
+import { registerDavDiscoveryRoutes } from './davDiscovery.ts';
 import { mailRoutes } from './mail.ts';
 import { registerMailSendRoutes } from './mail-send.ts';
 import { registerMailAttachmentRoutes } from './mailAttachments.ts';
@@ -44,6 +45,7 @@ export const routeModules: RouteModule[] = [
   registerCalendarRecurrenceRoutes,
   categoryRoutes(),
   registerContactsRoutes,
+  registerDavDiscoveryRoutes,
   mailRoutes(mailRuntime),
   registerMailAttachmentRoutes,
   registerMailSendRoutes,

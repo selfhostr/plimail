@@ -26,7 +26,7 @@ export type TransportRequest = {
   url: URL;
   /** The checked address the socket must connect to. */
   address: ResolvedAddress;
-  method: 'GET' | 'POST';
+  method: OutboundMethod;
   headers: Record<string, string>;
   body?: string;
   signal: AbortSignal;
@@ -39,6 +39,9 @@ export type TransportResponse = {
   /** Stops reading and releases the connection. */
   cancel(): void;
 };
+
+/** PROPFIND: the CalDAV and CardDAV discovery (davDiscovery/discover.ts), never with redirects followed. */
+export type OutboundMethod = 'GET' | 'POST' | 'PROPFIND';
 
 /** One HTTP exchange, no redirect handling. */
 export type Transport = (req: TransportRequest) => Promise<TransportResponse>;
@@ -58,7 +61,7 @@ export class OutboundError extends Error {
 export const MAX_REDIRECTS = 5;
 
 export type GuardedRequest = {
-  method: 'GET' | 'POST';
+  method: OutboundMethod;
   headers?: Record<string, string>;
   body?: string;
   /** The answer (status line and headers) must arrive within this time. */

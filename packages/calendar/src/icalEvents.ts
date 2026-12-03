@@ -2034,3 +2034,169 @@ export function mergeInvite(
   }
   return root.toString();
 }
+
+// ── The whole rule of a series (calendar.getRecurrence / setRecurrence) ──────────
+
+const WIRE_FREQS = ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'] as const;
+const WIRE_DAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'] as const;
+type WireDay = (typeof WIRE_DAYS)[number];
+
+/** The RRULE of a series as the web edits it: the weekdays (`n`: the Nth of the month, 1 to 4 or -1), days of the month. */
+export type WireRule = {
+  freq: (typeof WIRE_FREQS)[number];
+  interval: number;
+  byDay?: { n: number | null; day: WireDay }[];
+  byMonthDay?: number[];
+  count?: number | null;
+  until?: string | null;
+};
+
+/** What `GET /api/calendar/events/:id/recurrence` lists for the cancelled, moved and edited occurrences. */
+export type SeriesException = {
+  recurrenceId: string;
+  kind: 'cancelled' | 'moved' | 'edited';
+  summary: string;
+  start: string;
+  end: string;
+  allDay: boolean;
+  newStart: string | null;
+};
+
+const BYDAY_RE = /^([+-]?\d{1,2})?(MO|TU|WE|TH|FR|SA|SU)$/;
+
+/** True for a rule `setSeriesRecurrence` writes: the checks the route answers 400 `Invalid recurrence` for. */
+export function validWireRule(rule: WireRule): boolean {
+  if (!WIRE_FREQS.includes(rule.freq)) return false;
+  if (!Number.isInteger(rule.interval) || rule.interval < 1 || rule.interval > 1000) return false;
+  if (rule.count != null && (!Number.isInteger(rule.count) || rule.count < 1 || rule.count > 10_000))
+    return false;
+  if (rule.count != null && rule.until) return false;
+  if (rule.until != null && !/^\d{4}-\d{2}-\d{2}$/.test(rule.until)) return false;
+  for (const d of rule.byDay ?? []) {
+    if (!WIRE_DAYS.includes(d.day)) return false;
+    // A rank only means something in a month (or a year); 5 is not in every month, so it is not offered.
+    if (
+      d.n != null &&
+      (!['MONTHLY', 'YEARLY'].includes(rule.freq) || !([1, 2, 3, 4, -1] as number[]).includes(d.n))
+    ) {
+      return false;
+    }
+  }
+  if ((rule.byDay?.length ?? 0) > 7) return false;
+  if (rule.byMonthDay?.length) {
+    if (rule.freq !== 'MONTHLY' || rule.byMonthDay.length > 31) return false;
+    if (rule.byMonthDay.some((d) => !Number.isInteger(d) || d < 1 || d > 31)) return false;
+    if (rule.byDay?.length) return false;
+  }
+  if (rule.byDay?.length && rule.freq === 'DAILY') return false;
+  return true;
+}
+
+function wireRuleOf(master: Component, b: Bounds, zones: Zones): WireRule | null {
+  const rules = rulesOf(master);
+  const rule = rules[0];
+  // Not representable without changing what it means: several rules, RDATEs, BYSETPOS, BYMONTH... The web
+  // opens such a series as "custom" and never rewrites it.
+  if (!rule || rules.length > 1 || master.hasProperty('rdate')) return null;
+  if (!WIRE_FREQS.includes(rule.freq as WireRule['freq'])) return null;
+  const parts = rule.parts as unknown as Record<string, unknown[] | undefined>;
+  for (const name of Object.keys(parts ?? {})) if (name !== 'BYDAY' && name !== 'BYMONTHDAY') return null;
+  const wire: WireRule = { freq: rule.freq as WireRule['freq'], interval: rule.interval || 1 };
+  if (parts?.BYDAY?.length) {
+    wire.byDay = [];
+    for (const raw of parts.BYDAY) {
+      const m = BYDAY_RE.exec(String(raw));
+      if (!m) return null;
+      wire.byDay.push({ n: m[1] ? Number(m[1]) : null, day: m[2] as WireDay });
+    }
+  }
+  if (parts?.BYMONTHDAY?.length) wire.byMonthDay = parts.BYMONTHDAY.map(Number);
+  const { recurrence } = recurrenceOf(master, b, zones);
+  wire.count = recurrence?.count ?? null;
+  wire.until = recurrence?.until ?? null;
+  return validWireRule(wire) ? wire : null;
+}
+
+/** The rule of the series and what was done to single occurrences of it. `rule` null: none, or too rich to edit. */
+export function seriesRecurrence(ics: string): { rule: WireRule | null; exceptions: SeriesException[] } {
+  const root = parseRoot(ics);
+  const zones = zonesOf(root);
+  const { master, overrides } = masterAndOverrides(root);
+  const b = master ? bounds(master, zones) : null;
+  if (!master || !b) return { rule: null, exceptions: [] };
+  const span = b.endMs - b.startMs;
+  const slot = (time: Time) => {
+    const ms = time.isDate ? dateToMs(isoDate(time)) : toUtcMs(time, b.tzid, zones);
+    return b.allDay
+      ? { start: msToDate(ms), end: msToDate(ms + span) }
+      : { start: new Date(ms).toISOString(), end: new Date(ms + span).toISOString() };
+  };
+  const summary = (v: Component) => text(v, 'summary') ?? '';
+  const exceptions: SeriesException[] = [];
+  for (const prop of master.getAllProperties('exdate')) {
+    for (const value of prop.getValues()) {
+      if (!(value instanceof ICAL.Time)) continue;
+      exceptions.push({
+        recurrenceId: value.toString(),
+        kind: 'cancelled',
+        summary: summary(master),
+        ...slot(value),
+        allDay: b.allDay,
+        newStart: null,
+      });
+    }
+  }
+  for (const o of overrides) {
+    const rid = timeValue(o.getFirstProperty('recurrence-id'));
+    const ob = bounds(o, zones);
+    if (!rid) continue;
+    const original = slot(rid);
+    const moved =
+      ob && (ob.allDay ? msToDate(ob.startMs) : new Date(ob.startMs).toISOString()) !== original.start;
+    exceptions.push({
+      recurrenceId: rid.toString(),
+      kind: moved ? 'moved' : 'edited',
+      summary: summary(o),
+      ...original,
+      allDay: b.allDay,
+      newStart: moved && ob ? (ob.allDay ? msToDate(ob.startMs) : new Date(ob.startMs).toISOString()) : null,
+    });
+  }
+  exceptions.sort((x, y) => x.start.localeCompare(y.start));
+  return { rule: wireRuleOf(master, b, zones), exceptions };
+}
+
+/**
+ * The series with `rule` as its only RRULE (null: none). Throws CalendarNotFoundError for a resource with no
+ * master. Everything else of the event is untouched, SEQUENCE and DTSTAMP are bumped.
+ */
+export function setSeriesRecurrence(ics: string, rule: WireRule | null): string {
+  const root = parseRoot(ics);
+  const zones = zonesOf(root);
+  const { master } = masterAndOverrides(root);
+  const b = master ? bounds(master, zones) : null;
+  if (!master || !b) throw new CalendarNotFoundError('Event not found');
+  const tzid = b.allDay || isUtc(b.start) ? null : b.tzid;
+  setRecurrence(
+    master,
+    rule
+      ? { freq: rule.freq, interval: rule.interval, until: rule.until ?? null, count: rule.count ?? null }
+      : null,
+    { allDay: b.allDay },
+    tzid,
+    zones,
+  );
+  const written = master.getFirstPropertyValue('rrule');
+  if (rule && written instanceof ICAL.Recur) {
+    if (rule.byDay?.length) {
+      written.setComponent(
+        'BYDAY',
+        rule.byDay.map((d) => `${d.n ?? ''}${d.day}`),
+      );
+    }
+    if (rule.byMonthDay?.length) written.setComponent('BYMONTHDAY', rule.byMonthDay);
+    master.updatePropertyWithValue('rrule', written);
+  }
+  touch(master);
+  return root.toString();
+}

@@ -6,6 +6,7 @@ import { TitleSync } from '../pages/TitleSync.tsx';
 import { Overlays } from '../palette/Overlays.tsx';
 import { UpdateBanner } from '../pwa/UpdateBanner.tsx';
 import { usePwa } from '../pwa/usePwa.ts';
+import { ComposeLayer } from '../screens/compose/ComposeLayer.tsx';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { usePreferencesQuery } from '../settings/prefs.ts';
 import { AccountIssues } from '../status/AccountIssues.tsx';
@@ -115,6 +116,7 @@ export function Shell() {
         <AccountIssues />
         <Outlet />
       </main>
+      <ComposeLayer />
       <Overlays />
       <TitleSync />
       {/* The agenda's reminders, from a chunk of their own: they may show a few seconds after the start. */}

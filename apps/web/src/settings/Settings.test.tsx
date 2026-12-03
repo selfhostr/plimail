@@ -106,7 +106,7 @@ describe('settings page', () => {
     expect(screen.getByRole('link', { name: 'Retour : Réglages' }).getAttribute('href')).toBe('/mail');
   });
 
-  it('shows the eight settings of Général in three groups', async () => {
+  it('shows the settings of Général in three groups', async () => {
     await renderApp('/settings/general');
     await screen.findByRole('heading', { level: 1, name: 'Général' });
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
@@ -114,20 +114,17 @@ describe('settings page', () => {
       'Lecture',
       'Envoi',
     ]);
-    for (const name of ['Langue', 'Marquer comme lu', 'Images distantes', "Annuler l'envoi"]) {
+    for (const name of ['Marquer comme lu', 'Images distantes', "Annuler l'envoi"]) {
       expect(screen.getByRole('combobox', { name })).toBeTruthy();
     }
-    expect(screen.getByRole('radio', { name: 'Répondre à tous' })).toBeTruthy();
     expect(screen.getByRole('switch', { name: 'Raccourcis clavier' })).toHaveProperty('checked', true);
   });
 
-  it('writes the language and the reply default to the preferences route', async () => {
-    const bodies = preferencePatches;
-    const user = userEvent.setup();
+  it('offers no control that changes nothing: Langue and Réponse par défaut are not there', async () => {
     await renderApp('/settings/general');
-    await user.selectOptions(await screen.findByRole('combobox', { name: 'Langue' }), 'de');
-    await user.click(screen.getByRole('radio', { name: 'Répondre à tous' }));
-    await waitFor(() => expect(bodies).toEqual([{ language: 'de' }, { replyDefault: 'replyAll' }]));
+    await screen.findByRole('heading', { level: 1, name: 'Général' });
+    expect(screen.queryByRole('combobox', { name: 'Langue' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Répondre à tous' })).toBeNull();
   });
 
   it('shows the assistant settings under Assistant IA', async () => {

@@ -9,6 +9,15 @@ import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { useCompose } from './store.ts';
 
+// The picker is emoji-mart in a shadow root; its own list is not what is tested here.
+vi.mock('../../emoji/EmojiPicker.tsx', () => ({
+  default: ({ onPick }: { onPick: (emoji: string) => void }) => (
+    <button type="button" onClick={() => onPick('🎉')}>
+      choisir 🎉
+    </button>
+  ),
+}));
+
 beforeAll(async () => {
   await import('./ComposeWindow.tsx');
   const empty = () => Object.assign([], { item: () => null }) as unknown as DOMRectList;
@@ -101,5 +110,48 @@ describe('the floating window', () => {
     expect(draft?.subject).toBe('Devis');
     expect(useCompose.getState().session).toBeNull();
     expect(await window.__plimailCompose?.(key)).toBeNull();
+  });
+});
+
+describe('the formatting bar', () => {
+  it('sits at the foot of the window, with the attach button; the header has none', async () => {
+    const win = await openWindow();
+    const bar = within(win).getByRole('toolbar', { name: 'Mise en forme' });
+    const header = win.querySelector('header') as HTMLElement;
+    expect(within(header).queryByRole('button', { name: 'Joindre un fichier' })).toBeNull();
+    expect(within(bar).getByRole('button', { name: 'Joindre un fichier' })).toBeTruthy();
+    const form = win.querySelector('form') as HTMLElement;
+    const body = form.querySelector('[class*="body"]') as HTMLElement;
+    expect(body.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const name of [
+      'Gras',
+      'Italique',
+      'Souligné',
+      'Couleur du texte',
+      'Liste',
+      'Liste numérotée',
+      'Citation',
+      'Lien',
+      'Emoji',
+    ]) {
+      expect(within(bar).getByRole('button', { name })).toBeTruthy();
+    }
+  });
+
+  it('underlines, colours and inserts an emoji into the HTML that leaves', async () => {
+    const win = await openWindow();
+    const editor = within(win).getByRole('textbox', { name: 'Corps du message' });
+    await userEvent.click(editor);
+    await userEvent.click(within(win).getByRole('button', { name: 'Souligné' }));
+    await userEvent.keyboard('sous');
+    await userEvent.click(within(win).getByRole('button', { name: 'Souligné' }));
+    await userEvent.click(within(win).getByRole('button', { name: 'Emoji' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'choisir 🎉' }));
+    expect(editor.innerHTML).toContain('<u>sous</u>');
+    expect(editor.textContent).toContain('🎉');
+    await userEvent.click(within(win).getByRole('button', { name: 'Couleur du texte' }));
+    await userEvent.click(await screen.findByRole('button', { name: '#d93025' }));
+    await userEvent.keyboard('rouge');
+    expect(editor.innerHTML).toMatch(/<span style="color: ?(#d93025|rgb\(217, 48, 37\))[^"]*">rouge<\/span>/);
   });
 });

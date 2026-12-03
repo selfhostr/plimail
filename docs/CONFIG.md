@@ -110,16 +110,20 @@ saved on the Settings page, the system email.
 Read by `loadConfig` in `packages/core/src/config.ts`, called from `apps/api/src/main.ts`. All errors are
 collected and reported together; an invalid value is a fatal start-up error, never a silent fallback.
 
-| Variable         | Role                                                                              | Default    | Accepted values                                                   | Sensitive                |
-| ---------------- | --------------------------------------------------------------------------------- | ---------- | ----------------------------------------------------------------- | ------------------------ |
-| `DATABASE_URL`   | Full PostgreSQL connection URL. Wins over the `DB_*` variables.                   | none       | non-empty string                                                  | yes (holds the password) |
-| `DB_HOST`        | PostgreSQL host, used when `DATABASE_URL` is unset.                               | `postgres` | non-empty string                                                  | no                       |
-| `DB_PORT`        | PostgreSQL port.                                                                  | `5432`     | integer 1 to 65535                                                | no                       |
-| `DB_USER`        | PostgreSQL user.                                                                  | `mailflow` | non-empty string                                                  | no                       |
-| `DB_PASSWORD`    | PostgreSQL password. Required when `DATABASE_URL` is unset.                       | none       | non-empty string                                                  | yes                      |
-| `DB_NAME`        | PostgreSQL database.                                                              | `mailflow` | non-empty string                                                  | no                       |
-| `SESSION_SECRET` | Signs session cookies. Required.                                                  | none       | at least 32 characters                                            | yes                      |
-| `ENCRYPTION_KEY` | AES-256-GCM key for stored mail passwords, OAuth tokens, SMTP settings. Required. | none       | exactly 64 hexadecimal characters (either case, stored lowercase) | yes                      |
+| Variable                  | Role                                                                              | Default    | Accepted values                                                   | Sensitive                |
+| ------------------------- | --------------------------------------------------------------------------------- | ---------- | ----------------------------------------------------------------- | ------------------------ |
+| `DATABASE_URL`            | Full PostgreSQL connection URL. Wins over the `DB_*` variables.                   | none       | non-empty string                                                  | yes (holds the password) |
+| `DB_HOST`                 | PostgreSQL host, used when `DATABASE_URL` is unset.                               | `postgres` | non-empty string                                                  | no                       |
+| `DB_PORT`                 | PostgreSQL port.                                                                  | `5432`     | integer 1 to 65535                                                | no                       |
+| `DB_USER`                 | PostgreSQL user.                                                                  | `mailflow` | non-empty string                                                  | no                       |
+| `DB_PASSWORD`             | PostgreSQL password. Required when `DATABASE_URL` is unset.                       | none       | non-empty string                                                  | yes                      |
+| `DB_NAME`                 | PostgreSQL database.                                                              | `mailflow` | non-empty string                                                  | no                       |
+| `PG_POOL_MAX`             | Connections of the PostgreSQL pool.                                               | `10`       | integer 1 to 1000                                                 | no                       |
+| `PG_STATEMENT_TIMEOUT_MS` | Longest a query may run (ms); `0` for no limit. Migrations are exempt.            | `30000`    | integer 0 to 86400000                                             | no                       |
+| `SESSION_SECRET`          | Signs session cookies. Required.                                                  | none       | at least 32 characters                                            | yes                      |
+| `ENCRYPTION_KEY`          | AES-256-GCM key for stored mail passwords, OAuth tokens, SMTP settings. Required. | none       | exactly 64 hexadecimal characters (either case, stored lowercase) | yes                      |
+
+A request waits at most 10 seconds for a free pool connection, then fails instead of queueing without bound.
 
 Reader of all of the above: `packages/core` (`parseConfig`). `ENCRYPTION_KEY` and `SESSION_SECRET` are then
 passed to `apps/api`, `packages/smtp` and the mail engine.
@@ -184,22 +188,24 @@ without allowing it to change anything. Each safeguard is independent; set all o
 
 Notes:
 
-- Every safeguard fails closed: any value but empty, `0` or `false` turns it on.
+- Every safeguard fails closed: any value but empty, `0` or `false` turns it on; `deploy/shadow/start.sh` still
+  requires exactly `1` for each.
 - `SMTP_DISABLED` also blocks the one-click unsubscribe POST (RFC 8058) to the list's server: the route
   answers the `url`/`mailto` fallback instead. The server never sends a `mailto` itself.
 - The password reset link and the email sign-in code leave **only** through the system email (admin
   settings). Without it, or when it fails, nothing is sent (the answer to the user stays the same and the
   log says `system email not configured`): configure it, or password reset by email does not work. Only
   admin invites still fall back to the admin's own account with SMTP.
-- Each of `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `CARDDAV_READ_ONLY`, `OAUTH_REFRESH_DISABLED` and `PUSH_DISABLED` (or `IMAP_READ_ONLY`, which implies it) that is on
-  logs one warn line at boot (`SMTP_DISABLED_BOOT_LINE`, `CALDAV_READ_ONLY_BOOT_LINE`, `CARDDAV_READ_ONLY_BOOT_LINE`, `OAUTH_REFRESH_DISABLED_BOOT_LINE`,
-  `PUSH_DISABLED_BOOT_LINE`), exported for `deploy/shadow` to match.
+- Each of `IMAP_READ_ONLY`, `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `CARDDAV_READ_ONLY`, `OAUTH_REFRESH_DISABLED` and
+  `PUSH_DISABLED` (or `IMAP_READ_ONLY`, which implies it) that is on logs one warn line at boot
+  (`IMAP_READ_ONLY_BOOT_LINE`, `SMTP_DISABLED_BOOT_LINE`, `CALDAV_READ_ONLY_BOOT_LINE`, `CARDDAV_READ_ONLY_BOOT_LINE`,
+  `OAUTH_REFRESH_DISABLED_BOOT_LINE`, `PUSH_DISABLED_BOOT_LINE`), exported for `deploy/shadow` to match.
   Sieve script writes log `SIEVE_READ_ONLY_BOOT_LINE` (`SIEVE_READ_ONLY: no Sieve script is written to any ManageSieve
   server`) when `SIEVE_READ_ONLY` or `IMAP_READ_ONLY` is on.
 - `CALDAV_READ_ONLY` also covers the task routes (`/api/tasks`): tasks live on the CalDAV accounts.
-- `deploy/shadow/compose.yml` sets `IMAP_READ_ONLY=1` and `SMTP_DISABLED=1` and also clears `smtp_host` in the
-  copied database. It does not set `CALDAV_READ_ONLY`; add it to the `api` service if the shadow accounts have
-  calendars.
+- `deploy/shadow/compose.yml` sets all seven to `1`. `deploy/shadow/start.sh` requires each of them, runs
+  `node dist/server.mjs --check-config=shadow` in the image and aborts unless it passes, clears `smtp_host` and
+  `system_settings.system_email_config` in the copied database and leaves OAuth accounts off.
 - `IMAP_READ_ONLY` also stops the snooze waker (`apps/api/src/mail/snoozeWaker.ts`): due snoozed messages stay
   in the snooze folder and are only counted in the log.
 
@@ -359,7 +365,8 @@ None of these is read by the production backend.
 | `PLIMAIL_TEST_MAILPIT_API`             | Mailpit HTTP API for the send tests.                                                                                                                                                     | `http://127.0.0.1:8025`                                                                                  | `apps/api/test/mail-send.pg.test.ts`                                |
 | `PLIMAIL_TEST_SMTP_PORT`               | Mailpit SMTP port for the send tests.                                                                                                                                                    | `1025`                                                                                                   | same                                                                |
 | `PLIMAIL_SOAK_DATABASE_URL`            | Database of the soak run (flag `--database-url` wins).                                                                                                                                   | the lab's Postgres                                                                                       | `lab/soak`                                                          |
-| `OLD_DATABASE_URL`, `NEW_DATABASE_URL` | Read-only database URLs compared by `scripts/shadow-compare.ts`. Both required, exit code 2 otherwise. Sessions are opened read-only.                                                    | none                                                                                                     | `scripts/shadow-compare.ts` (sensitive: hold passwords)             |
+| `OLD_DATABASE_URL`, `NEW_DATABASE_URL` | Database URLs compared by `scripts/shadow-compare.ts`. Both required, exit code 2 otherwise. Use a `pg_read_all_data` role for the old one (`start.sh` refuses a role that can write).   | none                                                                                                     | `scripts/shadow-compare.ts` (sensitive: hold passwords)             |
+| `SKIP_ACCOUNTS`                        | Comma separated account ids left out of the comparison on both sides (`start.sh` passes the OAuth accounts).                                                                             | none                                                                                                     | `scripts/shadow-compare.ts`                                         |
 
 Contract tests (`e2e/contract/src/env.ts`; whole numbers are validated and a bad value throws):
 
@@ -392,16 +399,30 @@ Render comparison (`e2e/diff/src/render.ts`): `RENDER_LEGACY_URL`, `RENDER_NEW_U
 
 Deployment scripts and compose files:
 
-| Variable           | Role                                                             | Default                            | Reader                          |
-| ------------------ | ---------------------------------------------------------------- | ---------------------------------- | ------------------------------- |
-| `PLIMAIL_DIR`      | Directory with the production `docker-compose.yml` and override. | current directory                  | `deploy/cutover/lib.sh`         |
-| `HEALTH_URL`       | Health endpoint polled after a cutover.                          | `http://127.0.0.1:8097/api/health` | `deploy/cutover/lib.sh`         |
-| `HEALTH_TIMEOUT`   | Seconds to wait for health before rolling back.                  | `120`                              | `deploy/cutover/lib.sh`         |
-| `PLIMAIL_TAG`      | Image tag of the shadow compose file.                            | `shadow`                           | `deploy/shadow/compose.yml`     |
-| `LEGACY_HTTP_PORT` | Host port of the legacy stack used for comparisons.              | `13000`                            | `e2e/legacy/docker-compose.yml` |
+| Variable           | Role                                                                            | Default                            | Reader                                            |
+| ------------------ | ------------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------- |
+| `PLIMAIL_DIR`      | Directory with the production `docker-compose.yml` and override.                | current directory                  | `deploy/cutover/lib.sh`                           |
+| `HEALTH_URL`       | Health endpoint polled after a cutover.                                         | `http://127.0.0.1:8097/api/health` | `deploy/cutover/lib.sh`                           |
+| `HEALTH_TIMEOUT`   | Seconds to wait for health before rolling back (cutover) or giving up (shadow). | `120`                              | `deploy/cutover/lib.sh`, `deploy/shadow/start.sh` |
+| `PLIMAIL_TAG`      | Image tag of the shadow compose file.                                           | `shadow`                           | `deploy/shadow/compose.yml`                       |
+| `LEGACY_HTTP_PORT` | Host port of the legacy stack used for comparisons.                             | `13000`                            | `e2e/legacy/docker-compose.yml`                   |
 
-`deploy/shadow/env.example` lists `ENCRYPTION_KEY`, `SESSION_SECRET` (both must be the production values) and
-`OLD_DATABASE_URL`. `lab/compose.yml` sets `MP_ENABLE_CHAOS` for Mailpit only.
+Shadow run (`deploy/shadow/`, read from the environment, then `deploy/shadow/.env`; see `env.example`):
+
+| Variable                                               | Role                                                                                    | Default                                 |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------- | --------------------------------------- |
+| `SOURCE_CONTAINER`                                     | The old backend's postgres container: `start.sh` takes its `pg_dump`.                   | none (required)                         |
+| `SOURCE_DB_USER`, `SOURCE_DB_NAME`                     | Role and database of that dump.                                                         | the container's `POSTGRES_USER` / `_DB` |
+| `ENCRYPTION_KEY`                                       | Production's key (account passwords in the copy are encrypted with it). Sensitive.      | none                                    |
+| `KEYS_FROM_CONTAINER`                                  | Old app container to read `ENCRYPTION_KEY` from when it is not set.                     | none                                    |
+| `COMPARE_DB_USER`, `COMPARE_DB_PASSWORD`               | `pg_read_all_data` role for the comparison, at `SOURCE_CONTAINER`'s address. Sensitive. | none (or `OLD_DATABASE_URL`)            |
+| `SHADOW_PORT`, `SHADOW_DB_PORT`                        | Loopback ports of the shadow api and of the copy.                                       | `8098`, `5498`                          |
+| `SHADOW_MEM_LIMIT`, `SHADOW_CPUS`                      | Limits of the shadow api, which runs next to production.                                | `1g`, `1`                               |
+| `SHADOW_LOG_DIR`                                       | Where `compare.log` (loop) and `compare-manual.log` go.                                 | `deploy/shadow`                         |
+| `SHADOW_OVERRIDE`                                      | Extra compose file (lab rehearsal, `test.sh`).                                          | none                                    |
+| `SHADOW_DB_PASSWORD`, `SESSION_SECRET`, `HEALTH_TOKEN` | Generated by `start.sh` for each run; never production's.                               | generated                               |
+
+`lab/compose.yml` sets `MP_ENABLE_CHAOS` for Mailpit only.
 
 ## Boolean switches
 

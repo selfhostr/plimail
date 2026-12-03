@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compareFolder } from './shadow-compare.ts';
+import { compareFolder, compareSnapshots, snapshot } from './shadow-compare.ts';
 
 const m = (uid: number, seen = false, flagged = false) => ({ uid, seen, flagged });
 
@@ -28,4 +28,47 @@ test('equal counts do not hide a different UID set', () => {
   );
   assert.deepEqual(d?.missingInNew, [2]);
   assert.deepEqual(d?.extraInNew, [3]);
+});
+
+// A database with one account, one folder and the given messages; WHERE on is_deleted follows SQL's
+// three-valued logic for the two forms a query could use.
+function fakePool(msgs: Array<{ uid: number; is_deleted: boolean | null }>) {
+  return {
+    async query(sql: string) {
+      if (sql.includes('FROM email_accounts')) return { rows: [{ id: 'a' }] };
+      if (sql.includes('FROM folders')) return { rows: [] };
+      const live = sql.includes('IS NOT TRUE')
+        ? (d: boolean | null) => d !== true
+        : (d: boolean | null) => d === false;
+      return {
+        rows: msgs
+          .filter((m) => live(m.is_deleted))
+          .map((m) => ({
+            account_id: 'a',
+            folder: 'INBOX',
+            uid: String(m.uid),
+            is_read: false,
+            is_starred: false,
+          })),
+      };
+    },
+  } as never;
+}
+
+test('a NULL is_deleted (old rows) is a live message, like false', async () => {
+  const oldS = await snapshot(
+    fakePool([
+      { uid: 1, is_deleted: null },
+      { uid: 2, is_deleted: true },
+    ]),
+  );
+  const newS = await snapshot(fakePool([{ uid: 1, is_deleted: false }]));
+  assert.deepEqual(compareSnapshots(oldS, newS, 5, true).lines, []);
+});
+
+test('skipped accounts are left out on both sides', async () => {
+  const oldS = await snapshot(fakePool([{ uid: 1, is_deleted: false }]));
+  const newS = await snapshot(fakePool([]));
+  assert.equal(compareSnapshots(oldS, newS, 5, true).differing, 1);
+  assert.equal(compareSnapshots(oldS, newS, 5, true, new Set(['a'])).differing, 0);
 });

@@ -81,9 +81,40 @@ null (`hasPhoto` stays true). A photo given as a link is never fetched nor retur
 `RemoteContactInput` (writes, all optional): `formattedName` (max 500), `name` (null clears it; given parts
 replace those parts), `emails` (max 50, each `{ value (1-320), types? (max 5, `[a-z0-9-]{1,30}`), pref? }`),
 `phones` (same, value max 100), `organization` (null or empty clears it), `categories` (max 50, each 1-100).
-A field left out keeps the card's value. Everything else on the card (birthday, addresses, notes, photo,
-other clients' properties, the group of a value that is kept) is written back unchanged. With no
-`formattedName`, it is built from the name, then the organization, then the first email address.
+`addresses` (max 20, each `{ street? (multi-line, 500), city?, region? (200), postalCode? (50), country? (200),
+types? }`), `birthday` (`YYYY-MM-DD` or `--MM-DD`; null or empty clears it), `note` (multi-line, max 10 000;
+null or empty clears it), `photo` (see below; null removes only a photo the detail shows, and the data URI
+the detail showed, sent back, keeps the photo unchanged without checking it again).
+A field left out keeps the card's value. Everything else on the card (other clients' properties, the group of
+a value that is kept) is written back unchanged. With no `formattedName`, it is built from the name, then the
+organization, then the first email address.
+
+- A value equal to what the detail showed keeps the card's line as it is, so a client that sends back the whole
+  detail loses nothing the detail could not show.
+- `addresses` replaces every `ADR` the detail shows. An address equal to one the card had (street, city, region,
+  postal code and country, case-insensitive) keeps that line's group (`item1.`) and its PO box and extended
+  parts, which the model does not show; an address that matches none takes those of the shown address at the
+  same position, if that one is not matched otherwise (an edited postal code keeps the rest). The label lines
+  (`X-ABLabel`, `X-ABADR`) of an address that goes are removed with it. An `ADR` the detail does not show (only
+  a PO box or an extended part) is kept verbatim. The new lines take the place of the first old one. Addresses
+  with every part empty are dropped.
+- `birthday: null` removes only a `BDAY` the detail could read; a text or reduced one (`BDAY;VALUE=text:...`,
+  `BDAY:1985`) shows as null and is kept.
+- `birthday` and `note` equal to what the card has leave its line as written (an Apple birthday without a year,
+  `BDAY;X-APPLE-OMIT-YEAR=1604:1604-02-03`, stays so). Otherwise the line is replaced: `BDAY:1980-02-03` /
+  `BDAY:--02-03` in a 3.0 card, `BDAY:19800203` / `BDAY:--0203` in a 4.0 one.
+- `photo`: a `data:image/(png|jpeg|gif|webp);base64,...` URI of at most `PHOTO_MAX_BASE64` characters of base64,
+  whose first decoded bytes are those of the declared type (PNG signature, JPEG SOI, `GIF87a`/`GIF89a`,
+  `RIFF....WEBP`). Anything else (SVG, HTML, a link, a type that does not match the bytes) answers
+  `400 { "error": "photo must be a data: URI of a PNG, JPEG, GIF or WebP image, at most 524288 characters of base64" }`
+  before anything is sent. The card stores it inline (`PHOTO;ENCODING=b;TYPE=PNG:` in 3.0, a `data:` URI in 4.0).
+
+The detail (`RemoteContactDetail`) adds to `RemoteContact`: `photo`, `addresses: [{ street, city, region,
+postalCode, country, types }]` (from `ADR`; PO box and extended parts are not shown; an address with every
+part empty is left out), `birthday: "YYYY-MM-DD" | "--MM-DD" | null` (the first `BDAY`; `VALUE=text`, an
+invalid date or none gives null; a date-time keeps its date; `X-APPLE-OMIT-YEAR` equal to the year gives
+`--MM-DD`), `note: string | null` (the first `NOTE`, unescaped). Requested by the new frontend on #49 (no old
+backend equivalent: the old one had no CardDAV client).
 
 ---
 
@@ -174,7 +205,7 @@ The filter runs in SQL on a folded search text stored with the card, and the lis
 
 ## addressBooks.getContact
 
-`GET /api/address-books/contacts/:id`. 200: `RemoteContact` plus `photo`. Unknown, foreign or unreadable: 404.
+`GET /api/address-books/contacts/:id`. 200: `RemoteContactDetail`. Unknown, foreign or unreadable: 404.
 
 ## addressBooks.createContact
 
@@ -184,8 +215,9 @@ The filter runs in SQL on a folded search text stored with the card, and the lis
   `400 { "error": "This address book is read-only", "code": "read_only_book" }`.
 - No name, organization, address or number: `400 { "error": "Give a name, an organization, an email address or a phone number" }`.
 - Invalid body: `400 { "error": "Invalid body: ..." }`.
+- A refused `photo`: 400 (see Conventions), nothing sent.
 - The card is a vCard 3.0 with a new UID, written as `<uid>.vcf` with `If-None-Match: *`. 201: the new
-  `RemoteContact`. `etag` is null when the server rewrote the card; the next sync fetches it.
+  `RemoteContactDetail`. `etag` is null when the server rewrote the card; the next sync fetches it.
 - A card already at that address: 409 `conflict`. Any other refusal or network failure: `502 { "error" }`.
 
 ## addressBooks.updateContact
@@ -198,13 +230,61 @@ The filter runs in SQL on a folded search text stored with the card, and the lis
   nothing sent.
 - The stored card is edited (see Conventions) and written with `If-Match`. The server answering 412: the same
   409, nothing changed. Gone on the server: 404. Other failure: 502.
-- 200: the `RemoteContact` with its new etag.
+- A refused `photo`: 400, nothing sent.
+- 200: the `RemoteContactDetail` with its new etag.
 
 ## addressBooks.deleteContact
 
 `DELETE /api/address-books/contacts/:id?etag=`. Same checks as the update (404, 503, 400 `read_only_book`,
 409 when `etag` differs). Deleted with `If-Match`; a 412 is a 409. Already gone on the server counts as
 deleted. 200 `{ ok: true }`, the local row removed.
+
+## addressBooks.exportContacts
+
+`GET /api/address-books/:id/export`. Auth: session. Unknown or foreign book: 404 `{ "error": "Not found" }`.
+
+200: every listed card of the book (unreadable and over-cap cards left out, as from the lists), sorted by name,
+as one vCard 3.0 document. Headers: `Content-Type: text/vcard; charset=utf-8`,
+`Content-Disposition: attachment; filename="<ascii>"; filename*=UTF-8''<book name>.vcf` (control characters,
+`/ \ : * ? " < > |` and leading dots removed, at most 100 characters, `contacts.vcf` when nothing is left; the
+ASCII form drops accents and turns other characters into `_`), `X-Content-Type-Options: nosniff`,
+`Cache-Control: no-store`. Each card is written again by the vCard model as 3.0: the fields Plimail reads are
+converted, every other property is copied as stored (a 4.0-only property of a 4.0 card stays as it was).
+Reads the synced copy: nothing reaches the CardDAV server, and it works under `CARDDAV_READ_ONLY`.
+
+## addressBooks.importContacts
+
+`POST /api/address-books/:id/import`. Auth: session. Body `{ vcf: string }` (1 to 5 MiB; the route's body limit
+is 6 MB, `413 { "error": "The file may be at most 5 MB" }` past it, read only for a signed-in session).
+
+- Unknown or foreign book: 404, nothing sent. `CARDDAV_READ_ONLY`: 503 `carddav_read_only`. Read-only book:
+  400 `read_only_book`. These three are answered before the rate limit.
+- One import per user at a time: `409 { "error": "An import is already in progress" }`. At most 5 imports per
+  user per minute: `429 { "error": "Too many imports, try again in a minute" }` with `Retry-After`.
+- No `BEGIN:VCARD` ... `END:VCARD` block: `400 { "error": "This file has no vCard" }`. More than 1000 cards:
+  `400 { "error": "At most 1000 contacts per import" }`. Nothing is written in either case.
+- Each card, in file order, one request at a time: skipped when it does not parse, is larger than 1 MiB, has no
+  name, organization, email address or number, or has a UID the book already holds (synced cards) or an
+  earlier card of the file had, or the server answers 412 to `If-None-Match: *` (a card at that address).
+  A card without UID gets one derived from the SHA-256 of the book id and the card text (UUID layout,
+  version 5), so importing the same file again skips those cards instead of creating them twice. It is written
+  again by the vCard model at its own version (unknown properties verbatim), as `<uid>.vcf`, then stored like
+  a `createContact`.
+- A server failure counts the card as failed and goes on; after 3 failures in a row the import stops and the
+  remaining cards count as failed. Nothing imported and at least one failure: `502 { "error" }` with the last
+  server message (or 503 when the transport's `CARDDAV_READ_ONLY` refusal was the cause).
+- 200 `{ imported, skipped, failed }`. `failed` is not in the frontend's proposal (#49); it is extra, so the
+  frontend's schema still parses.
+
+### Deviations from the frontend's proposal (#49, 2026-12-02 13:51Z)
+
+- A read-only book answers 400 `read_only_book` on every write, import included (the convention of the routes
+  above), not 503; 503 stays `carddav_read_only`, the server-wide switch.
+- `createContact` and `updateContact` answer the full `RemoteContactDetail` (the proposal had the detail on
+  create, the list shape on update; the detail is a superset of both).
+- `deleteContact` still requires `etag` (400 without it): a delete without precondition could remove a card
+  changed elsewhere.
+- `importContacts` adds `failed` to its answer, and answers 409 and 429 as described.
 
 ## addressBooks.suggest
 

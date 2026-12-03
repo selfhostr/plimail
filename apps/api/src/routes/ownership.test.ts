@@ -130,7 +130,7 @@ async function world(): Promise<World> {
     calls,
     async applyToInbox(accountId, rowIds) {
       calls.push(['applyToInbox', accountId, rowIds]);
-      return { remaining: [...rowIds] };
+      return { remaining: [...rowIds], skipped: [] };
     },
     plan(message) {
       calls.push(['plan', message]);
@@ -881,8 +881,16 @@ const EXEMPT: Record<string, string> = {
     'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
   'addressBooks.deleteContact':
     'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
+  'addressBooks.exportContacts':
+    'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: export and import of a book of another user answer 404 and reach no server")',
+  'addressBooks.importContacts':
+    'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: export and import of a book of another user answer 404 and reach no server")',
   'tasks.createList':
     'checked with a remote CalDAV double in routes/tasks.test.ts ("creating a list: the account is the user\'s, or the only one, else 400 or 404")',
+  'tasks.renameList':
+    'checked with a remote CalDAV double in routes/tasks.test.ts ("INV-24: an id of another user, or an address off the account server, answers 404")',
+  'tasks.deleteList':
+    'checked with a remote CalDAV double in routes/tasks.test.ts ("INV-24: an id of another user, or an address off the account server, answers 404")',
   'tasks.listTasks':
     'checked with a remote CalDAV double in routes/tasks.test.ts ("INV-24: an id of another user, or an address off the account server, answers 404")',
   'tasks.createTask':

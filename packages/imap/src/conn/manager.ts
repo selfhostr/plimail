@@ -46,6 +46,8 @@ export type ConnectionManagerOptions = {
   policy?: HostPolicySource;
   /** IMAP_MAX_PERSISTENT_PER_HOST, see parseMaxPersistentPerHost. Unlimited by default. */
   maxPersistentPerHost?: number;
+  /** IMAP_SYNC_INTERVAL_FLOOR_SECONDS, see parseSyncIntervalFloorSeconds. None (0) by default. */
+  syncIntervalFloorMs?: number;
   timings?: Partial<Timings>;
   logger?: Logger;
   lookup?: Lookup;
@@ -117,6 +119,16 @@ export function parseMaxPersistentPerHost(raw: string | undefined): number {
   return raw && raw.trim() !== '' && Number.isFinite(n) && n > 0 ? Math.floor(n) : Number.POSITIVE_INFINITY;
 }
 
+/**
+ * The shortest time between two sync ticks of any account, in ms, above the user's preference and the
+ * provider's ceiling: a shadow run polls real servers next to production and must stay gentle on them.
+ * Non-positive, empty or non-numeric means no floor (0, the default).
+ */
+export function parseSyncIntervalFloorSeconds(raw: string | undefined): number {
+  const n = Number(raw);
+  return raw && raw.trim() !== '' && Number.isFinite(n) && n > 0 ? Math.floor(n * 1000) : 0;
+}
+
 /** The user's `syncInterval` preference in seconds: 15..120, else the 60 s default. */
 export function parseSyncIntervalSeconds(seconds: unknown): number {
   const n = Number(seconds);
@@ -142,6 +154,7 @@ export class ConnectionManager {
   private readonly credentials: CredentialsProvider;
   private readonly tick: TickHandler | undefined;
   private readonly maxPersistent: number;
+  private readonly syncIntervalFloorMs: number;
   private readonly log: Logger | undefined;
   private readonly readOnly: boolean;
   private healthTimer: ReturnType<typeof setInterval> | null = null;
@@ -155,6 +168,7 @@ export class ConnectionManager {
     this.credentials = opts.credentials;
     this.tick = opts.tick;
     this.maxPersistent = opts.maxPersistentPerHost ?? Number.POSITIVE_INFINITY;
+    this.syncIntervalFloorMs = opts.syncIntervalFloorMs ?? 0;
     this.log = opts.logger;
     this.readOnly = opts.readOnly ?? false;
     this.cooldowns = new Cooldowns(this.t);
@@ -879,9 +893,12 @@ export class ConnectionManager {
   /** First run after a random jitter, then at the account's interval. */
   private schedule(a: Account, run: () => Promise<void>): void {
     if (a.tickTimer) clearTimeout(a.tickTimer);
-    const interval = Math.min(
-      a.creds.syncIntervalMs ?? this.t.defaultSyncIntervalMs,
-      a.profile.maxSyncIntervalMs ?? Number.POSITIVE_INFINITY,
+    const interval = Math.max(
+      this.syncIntervalFloorMs,
+      Math.min(
+        a.creds.syncIntervalMs ?? this.t.defaultSyncIntervalMs,
+        a.profile.maxSyncIntervalMs ?? Number.POSITIVE_INFINITY,
+      ),
     );
     const gen = a.generation;
     const loop = (delay: number) => {
@@ -1007,7 +1024,8 @@ export class ConnectionManager {
     lastSyncAgeMs: number,
   ): { state: ConnState; problem: string | null } {
     if (!a) return { state: 'stopped', problem: null };
-    const stale = lastSyncAgeMs > this.t.staleSyncWarnMs;
+    // A floor near the warning threshold would paint every quiet account red between two ticks.
+    const stale = lastSyncAgeMs > Math.max(this.t.staleSyncWarnMs, 2 * this.syncIntervalFloorMs);
     const idleMissed =
       this.idleExpected(a) && !a.client?.idling && a.idleMissStreak >= this.t.idleMissWarnStreak;
     const problem = a.reconnectFailing

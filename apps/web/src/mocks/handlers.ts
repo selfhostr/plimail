@@ -7,6 +7,7 @@ import { bookRoutes } from '../screens/contacts/routes.ts';
 import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
 import { adminHandlers } from './admin.ts';
 import { aiHandlers } from './aiFixtures.ts';
+import { authHandlers } from './authHandlers.ts';
 import { calendarMoreHandlers } from './calendarMore.ts';
 import { composeHandlers, signatureSwitch } from './compose.ts';
 import * as cx from './contactsFixtures.ts';
@@ -14,6 +15,7 @@ import * as fx from './fixtures.ts';
 import { mailActionHandlers } from './mailActions2.ts';
 import { mailExtraHandlers } from './mailExtras.ts';
 import * as mail from './mailFixtures.ts';
+import { notifyRulesHandlers, withNotificationFolders } from './notifyRules.ts';
 import { listAccounts, onboardingHandlers, setBroadcaster } from './onboardingMock.ts';
 import * as perf from './perfFixtures.ts';
 import { applyPreferencesPatch } from './preferences.ts';
@@ -300,7 +302,7 @@ export const handlers = [
   }),
   syncSocket(live),
   mock('system.version', () => ({ version: '0.1.0', sha: '9a3f1c7d2e4b5a60' })),
-  mock('auth.me', () => ({ user: fx.me })),
+  ...authHandlers(),
   mock('auth.getPreferences', () => preferences),
   http.patch(`*${contractRoute('auth.patchPreferences').path}`, async ({ request }) => {
     const patch = (await request.json()) as Record<string, unknown>;
@@ -309,7 +311,8 @@ export const handlers = [
     return HttpResponse.json({ ok: true });
   }),
   ...onboardingHandlers,
-  mock('accounts.list', () => listAccounts()),
+  ...notifyRulesHandlers,
+  mock('accounts.list', () => withNotificationFolders(listAccounts())),
   mock('mail.unreadCounts', () => ({ ...fx.unreadCounts, snoozed: mail.snoozedCount() })),
   mock('calendar.listCalendars', () => fx.calendars),
   ...composeHandlers,

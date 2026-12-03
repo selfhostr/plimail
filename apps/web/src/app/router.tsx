@@ -3,6 +3,7 @@ import {
   createRoute,
   createRouter,
   lazyRouteComponent,
+  Outlet,
   type RouterHistory,
   redirect,
   useRouter,
@@ -15,6 +16,11 @@ import { AboutPage } from '../pages/AboutPage.tsx';
 import { ErrorView } from '../pages/ErrorView.tsx';
 import { HelpPage } from '../pages/HelpPage.tsx';
 import { NotFound } from '../pages/NotFound.tsx';
+import { AuthWatcher } from '../screens/auth/AuthWatcher.tsx';
+import { LoginPage } from '../screens/auth/LoginPage.tsx';
+import { ForgotPage, ResetPage } from '../screens/auth/RecoveryPages.tsx';
+import { RegisterPage } from '../screens/auth/RegisterPage.tsx';
+import { validateLoginSearch } from '../screens/auth/session.ts';
 import { parseAgendaSearch } from '../screens/calendar/week.ts';
 import { AttachmentsScreen } from '../screens/mail/actions/AttachmentsScreen.tsx';
 import { CATEGORY_IDS } from '../screens/mail/actions/categories.ts';
@@ -54,25 +60,68 @@ function AriaRouter({ children }: { children: ReactNode }) {
   );
 }
 
-const root = createRootRoute({
+const top = createRootRoute({
   component: () => (
     <AriaRouter>
-      <Gate>
-        <FirstRun>
-          <Shell />
-        </FirstRun>
-      </Gate>
+      <AuthWatcher />
+      <Outlet />
     </AriaRouter>
+  ),
+});
+
+/** Every page of a signed-in user: behind the Gate, in the Shell. */
+const root = createRoute({
+  getParentRoute: () => top,
+  id: 'app',
+  component: () => (
+    <Gate>
+      <FirstRun>
+        <Shell />
+      </FirstRun>
+    </Gate>
   ),
 });
 
 const index = createRoute({
   getParentRoute: () => root,
   path: '/',
-  beforeLoad: () => {
+  // The password reset link is `/?reset_token=`: the token goes into the history entry, out of the address bar.
+  validateSearch: (search: Record<string, unknown>): { reset_token?: string } =>
+    typeof search.reset_token === 'string' ? { reset_token: search.reset_token } : {},
+  beforeLoad: ({ search }) => {
+    if (search.reset_token) {
+      throw redirect({ to: '/reset', state: { resetToken: search.reset_token } as never, replace: true });
+    }
     throw redirect({ to: '/mail' });
   },
 });
+
+const login = createRoute({
+  getParentRoute: () => top,
+  path: '/login',
+  validateSearch: validateLoginSearch,
+  component: function Login() {
+    return <LoginPage search={login.useSearch()} />;
+  },
+});
+
+const register = createRoute({
+  getParentRoute: () => top,
+  path: '/register',
+  // The invitation link is `/register?invite=`: same as the reset token, kept out of the address bar.
+  validateSearch: (search: Record<string, unknown>): { invite?: string } =>
+    typeof search.invite === 'string' ? { invite: search.invite } : {},
+  beforeLoad: ({ search }) => {
+    if (search.invite) {
+      throw redirect({ to: '/register', state: { invite: search.invite } as never, replace: true });
+    }
+  },
+  component: () => <RegisterPage />,
+});
+
+const forgot = createRoute({ getParentRoute: () => top, path: '/forgot', component: () => <ForgotPage /> });
+
+const reset = createRoute({ getParentRoute: () => top, path: '/reset', component: () => <ResetPage /> });
 
 /** `?m=<id>`: the open message. `?q=<text>`: the search shown in the list. Anything else is dropped. */
 function mailSearch(search: Record<string, unknown>): { m?: string; q?: string; acc?: string; cat?: string } {
@@ -262,23 +311,33 @@ const status = createRoute({
   },
 });
 
-export const routeTree = root.addChildren([
-  index,
-  mail,
-  mailSnoozed,
-  mailScheduled,
-  mailAttachments,
-  mailFolder,
-  calendar,
-  contacts,
-  tasks,
-  settings,
-  settingsSection,
-  help,
-  about,
-  admin,
-  adminSection,
-  status,
+/** Any other path: the 404 page, in the Shell like every page of the app (the sign-in pages sit outside it). */
+const notFound = createRoute({ getParentRoute: () => root, path: '$', component: NotFound });
+
+export const routeTree = top.addChildren([
+  root.addChildren([
+    index,
+    mail,
+    mailSnoozed,
+    mailScheduled,
+    mailAttachments,
+    mailFolder,
+    calendar,
+    contacts,
+    tasks,
+    settings,
+    settingsSection,
+    help,
+    about,
+    admin,
+    adminSection,
+    status,
+    notFound,
+  ]),
+  login,
+  register,
+  forgot,
+  reset,
 ]);
 
 export function makeRouter(history?: RouterHistory) {

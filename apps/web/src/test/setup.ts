@@ -7,6 +7,7 @@ import { resetAccountOpen } from '../accounts/collapsed.ts';
 import { resetContacts } from '../mocks/contactsFixtures.ts';
 import { resetMailExtras } from '../mocks/mailExtras.ts';
 import { resetMailMock } from '../mocks/mailFixtures.ts';
+import { resetNotifyRulesMock } from '../mocks/notifyRules.ts';
 import { resetOnboardingMock } from '../mocks/onboardingMock.ts';
 import { resetPerfMock } from '../mocks/perfFixtures.ts';
 import { resetReactionsMock } from '../mocks/reactions.ts';
@@ -41,6 +42,7 @@ afterEach(() => {
   resetPerfMock();
   resetMailExtras();
   resetOnboardingMock();
+  resetNotifyRulesMock();
   (globalThis as { __mockNoAccounts?: boolean }).__mockNoAccounts = false;
   resetReactionsMock();
   resetSyncMock();

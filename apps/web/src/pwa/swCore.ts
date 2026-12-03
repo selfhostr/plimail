@@ -49,6 +49,8 @@ export type PushData = {
   url?: unknown;
   messageId?: unknown;
   unreadCount?: unknown;
+  /** Messages the push is about (#275); older servers only said it in `body` ("3 new messages"). */
+  count?: unknown;
 };
 
 export function parsePush(text: string | null): PushData {
@@ -92,8 +94,14 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== 
 export function cardFor(data: PushData, prefs: NotifyPrefs): Card {
   const messageId = str(data.messageId);
   const body = str(data.body) ?? '';
-  const several = /^(\d+) new messages?$/.exec(body);
-  const count = several ? Number(several[1]) : 1;
+  const said = /^(\d+) new messages?$/.exec(body);
+  const count =
+    typeof data.count === 'number' && Number.isInteger(data.count) && data.count > 0
+      ? data.count
+      : said
+        ? Number(said[1])
+        : 1;
+  const several = count > 1;
   const manyText = `${count} nouveaux messages`;
   const hidden = prefs.hideContent;
   return {
@@ -102,7 +110,8 @@ export function cardFor(data: PushData, prefs: NotifyPrefs): Card {
       body: hidden ? (messageId ? 'Nouveau message' : manyText) : several ? manyText : body,
       icon: str(data.icon),
       badge: str(data.badge),
-      ...(messageId ? { tag: `msg:${messageId}` } : {}),
+      // One message: never shown twice. Several: the newest batch replaces the last one instead of piling up.
+      ...(messageId && !several ? { tag: `msg:${messageId}` } : several ? { tag: 'new-mail' } : {}),
       data: { path: targetPath(data.url), ...(messageId ? { messageId } : {}) },
     },
   };

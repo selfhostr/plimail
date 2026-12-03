@@ -1,6 +1,7 @@
 // The API client of the app and the queries of the shell. Query keys start with the contract route id.
 import {
   type CallResult,
+  type Client,
   createClient,
   LockedError,
   type RouteById,
@@ -8,11 +9,21 @@ import {
   SessionExpiredError,
 } from '@plimail/client';
 import { QueryClient, useQuery } from '@tanstack/react-query';
+import { reportCallError } from '../screens/auth/session.ts';
 
-export const api = createClient({
+const client = createClient({
   onResponseMismatch: import.meta.env.PROD ? 'report' : 'throw',
   onMismatch: (err) => console.error(err.message, err.issues),
 });
+
+/** Every call of the app: a 401 or a 423 from any of them moves the app to sign-in or to the lock screen. */
+export const api: Client = {
+  call: ((r, ...args) =>
+    client.call(r, ...args).catch((err: unknown) => {
+      reportCallError(r, err);
+      throw err;
+    })) as Client['call'],
+};
 
 export function createQueryClient() {
   return new QueryClient({
@@ -28,6 +39,7 @@ export function createQueryClient() {
   });
 }
 
+export type Me = CallResult<RouteById<'auth.me'>>['user'];
 export type Account = CallResult<RouteById<'accounts.list'>>[number];
 export type Folder = CallResult<RouteById<'mail.listFolders'>>[number];
 export type Calendar = CallResult<RouteById<'calendar.listCalendars'>>[number];

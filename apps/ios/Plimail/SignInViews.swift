@@ -4,6 +4,7 @@ import SwiftUI
 struct ServerView: View {
     @Environment(AppModel.self) private var model
     @State private var address = ""
+    @FocusState private var editing: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,6 +28,7 @@ struct ServerView: View {
                     .autocorrectionDisabled()
                     .submitLabel(.continue)
                     .onSubmit(connect)
+                    .focused($editing)
                     .accessibilityIdentifier("serverField")
             }
             .padding(.top, 48)
@@ -64,6 +66,8 @@ struct ServerView: View {
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 16)
+        .contentShape(Rectangle())
+        .onTapGesture { editing = false }
         .background(Color.canvas.ignoresSafeArea())
         .foregroundStyle(Color.ink)
         .onAppear { address = model.savedAddress }

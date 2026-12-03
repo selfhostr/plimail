@@ -1,0 +1,99 @@
+package io.selfhostr.plimail.feature.settings
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import com.github.takahirom.roborazzi.captureRoboImage
+import io.selfhostr.plimail.api.models.AuthDevice
+import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** JVM screenshots of Réglages and its screens, light and dark (see LoginScreenshotTest). */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+class SettingsScreenshotTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private fun shot(name: String, content: @Composable () -> Unit) {
+        var dark by mutableStateOf(false)
+        compose.setContent { PlimailTheme(dark = dark) { content() } }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/settings_${name}_light.png")
+        dark = true
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/settings_${name}_dark.png")
+    }
+
+    private val accounts = listOf(
+        MailAccount("a", "Personnel", "noe@exemple.ch", "#7da9ff"),
+        MailAccount("b", "Travail", "noe@atelier.ch", "#2fd17c", notificationsMuted = true),
+        MailAccount("c", "Association", "info@club.ch", "#f2b033", syncError = "Authentication failed"),
+        MailAccount("d", "Archives", "old@exemple.ch", "#c9cdd3", enabled = false, notificationsMuted = true),
+    )
+
+    @Test
+    fun main() = shot("main") {
+        SettingsScreen(
+            SettingsUiState(username = "noe", server = "mail.exemple.ch", accountCount = 4, notifiedCount = 4, deviceCount = 3, theme = ThemeMode.Dark),
+            object : SettingsActions {},
+        )
+    }
+
+    @Test
+    fun accounts() = shot("accounts") { AccountsScreen(AccountsUiState(accounts = accounts, loading = false), object : AccountsActions {}) }
+
+    @Test
+    fun notifications() = shot("notifications") {
+        NotificationsScreen(AccountsUiState(accounts = accounts, loading = false), object : AccountsActions {})
+    }
+
+    @Test
+    fun signatures() = shot("signatures") {
+        SignaturesScreen(
+            SignaturesUiState(
+                signatures = listOf(SignatureItem("s1", "Travail", "Noé, Atelier Martin"), SignatureItem("s2", "Perso", "Noé")),
+                loading = false,
+            ),
+            object : SignaturesActions {},
+        )
+    }
+
+    @Test
+    fun signatureFormatted() = shot("signature_formatted") {
+        SignatureEditScreen(
+            SignatureEditUiState(isNew = false, name = "Travail", text = "Noé\nAtelier Martin\nhttps://atelier.ch", editable = false),
+            object : SignatureEditActions {},
+        )
+    }
+
+    @Test
+    fun appearance() = shot("appearance") { AppearanceScreen(ThemeMode.System, onBack = {}, onSelect = {}) }
+
+    @Test
+    fun devices() = shot("devices") {
+        DevicesScreen(
+            DevicesUiState(
+                devices = listOf(
+                    AuthDevice("d1", "Pixel 8", "android", "2026-12-01T10:00:00Z", current = true),
+                    AuthDevice("d2", "iPad de Noé", "ios", "2026-11-01T10:00:00Z", current = false, lastUsedAt = "2026-12-02T10:00:00Z"),
+                ),
+                loading = false,
+            ),
+            object : DevicesActions {},
+        )
+    }
+
+    @Test
+    fun about() = shot("about") {
+        AboutScreen(AboutUiState(appVersion = "0.1.0", server = "https://mail.exemple.ch", serverVersion = "0.4.2"), onBack = {})
+    }
+}

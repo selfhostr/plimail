@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- French copy of Réglages. Wording of docs/design/mobile/Settings.dc.html (vouvoiement), and of the web for
+     what the mockup does not show. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <string name="settings_title">Réglages</string>
+    <string name="settings_back">Retour</string>
+    <string name="settings_retry">Réessayer</string>
+    <string name="settings_cancel">Annuler</string>
+    <string name="settings_save">Enregistrer</string>
+    <string name="settings_delete">Supprimer</string>
+    <string name="settings_selected">Sélectionné</string>
+    <plurals name="settings_account_count">
+        <item quantity="one">%d compte</item>
+        <item quantity="many">%d comptes</item>
+        <item quantity="other">%d comptes</item>
+    </plurals>
+
+    <string name="settings_accounts">Comptes mail</string>
+    <string name="settings_accounts_empty">Aucun compte mail pour l’instant.</string>
+    <string name="settings_accounts_web">Ajoutez, modifiez ou retirez un compte depuis Plimail sur le web.</string>
+    <string name="settings_account_disabled">Désactivé</string>
+
+    <string name="settings_signatures">Signatures</string>
+    <string name="settings_signatures_empty">Aucune signature pour l’instant.</string>
+    <string name="settings_signatures_note">Choisissez la signature de chaque compte depuis Plimail sur le web.</string>
+    <string name="settings_signature_new">Nouvelle signature</string>
+    <string name="settings_signature_edit">Modifier la signature</string>
+    <string name="settings_signature_name">Nom</string>
+    <string name="settings_signature_text">Texte</string>
+    <string name="settings_signature_formatted">Cette signature contient une mise en forme ou des images : modifiez son texte depuis Plimail sur le web.</string>
+    <string name="settings_signature_delete_title">Supprimer cette signature ?</string>
+    <string name="settings_signature_delete_body">Les comptes qui l’utilisent n’auront plus de signature.</string>
+
+    <string name="settings_notifications">Notifications</string>
+    <string name="settings_notifications_on">Activées</string>
+    <string name="settings_notifications_off">Désactivées</string>
+    <string name="settings_notifications_some">%1$d sur %2$d</string>
+    <string name="settings_notifications_note">Un compte coupé ne vous notifie plus de ses nouveaux messages, ici comme sur le web.</string>
+
+    <string name="settings_appearance">Apparence</string>
+    <string name="settings_theme_system">Système</string>
+    <string name="settings_theme_light">Clair</string>
+    <string name="settings_theme_dark">Sombre</string>
+    <string name="settings_appearance_note">« Système » suit le thème de votre téléphone.</string>
+
+    <string name="settings_devices">Appareils connectés</string>
+    <string name="settings_devices_note">Déconnecter un appareil lui retire l’accès à votre compte.</string>
+    <string name="settings_device_current">Cet appareil</string>
+    <string name="settings_device_seen">Vu le %1$s</string>
+    <string name="settings_device_revoke">Déconnecter</string>
+    <string name="settings_device_revoke_title">Déconnecter cet appareil ?</string>
+    <string name="settings_device_revoke_body">%1$s devra se connecter à nouveau.</string>
+
+    <string name="settings_about">À propos</string>
+    <string name="settings_about_app">Application</string>
+    <string name="settings_about_server">Serveur</string>
+    <string name="settings_about_unknown">Inconnue</string>
+    <string name="settings_about_source">Code source</string>
+    <string name="settings_about_license">Licence</string>
+
+    <string name="settings_sign_out">Se déconnecter</string>
+    <string name="settings_sign_out_title">Se déconnecter ?</string>
+    <string name="settings_sign_out_body">Cet appareil sera retiré de vos appareils connectés. Vous pourrez vous reconnecter à tout moment.</string>
+
+    <string name="settings_error_network">Le serveur ne répond pas. Vérifiez votre connexion.</string>
+    <string name="settings_error_load">Impossible de charger ces réglages.</string>
+    <string name="settings_error_save">Impossible d’enregistrer.</string>
+    <string name="settings_error_delete">Impossible de supprimer.</string>
+    <string name="settings_error_name_required">Indiquez un nom.</string>
+    <string name="settings_error_not_found">Cet élément n’existe plus.</string>
+</resources>

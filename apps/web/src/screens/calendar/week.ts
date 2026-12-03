@@ -27,13 +27,16 @@ export type View = 'day' | 'week' | 'month' | 'list';
 export const LIST_DAYS = 30;
 
 /** The search of `/calendar`: `week` is the day shown (any day of the week or month), `view` the layout. */
-export type AgendaSearch = { week?: string; view?: 'day' | 'month' | 'list'; new?: '1' };
+/** `open` is the id of an occurrence whose details come up as the agenda shows it (from a search). */
+export type AgendaSearch = { week?: string; view?: 'day' | 'month' | 'list'; new?: '1'; open?: string };
 
 export function parseAgendaSearch(search: Record<string, unknown>): AgendaSearch {
   const out: AgendaSearch = {};
   if (typeof search.week === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.week)) out.week = search.week;
   if (search.view === 'day' || search.view === 'month' || search.view === 'list') out.view = search.view;
   if (search.new === '1' || search.new === 1) out.new = '1';
+  if (typeof search.open === 'string' && search.open.length > 0 && search.open.length <= 200)
+    out.open = search.open;
   return out;
 }
 

@@ -4,6 +4,7 @@ import { route } from '@plimail/client';
 import { HttpResponse, http } from 'msw';
 import {
   calRoutes,
+  icsRoute,
   recRoutes,
   type SharedWithMeT,
   type ShareT,
@@ -109,7 +110,62 @@ const reminderDefaults = new Map<string, unknown[]>();
 /** The recurrence the mock server holds beyond the fixtures, by event id: the rule and the exceptions of a series. */
 export const seriesState = new Map<string, { rule: unknown; exceptions: unknown[] }>();
 
+/** The UIDs the mock server already holds (from imports), per calendar: a second import of the same file finds them. */
+const importedUids = new Map<string, Set<string>>();
+
+function readEvents(ics: string) {
+  const out: { uid: string; summary: string; start: string; allDay: boolean; recurring: boolean }[] = [];
+  for (const block of ics.split(/BEGIN:VEVENT/i).slice(1)) {
+    const field = (name: string) =>
+      new RegExp(`^${name}[^:\\r\\n]*:(.*)$`, 'im').exec(block)?.[1]?.trim() ?? '';
+    const dtstart = /^DTSTART([^:\r\n]*):(.*)$/im.exec(block);
+    const raw = dtstart?.[2]?.trim() ?? '';
+    const allDay = /VALUE=DATE(?!-)/i.test(dtstart?.[1] ?? '') || /^\d{8}$/.test(raw);
+    const start = allDay
+      ? `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`
+      : `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}T${raw.slice(9, 11)}:${raw.slice(11, 13)}:00.000Z`;
+    out.push({
+      uid: field('UID') || `no-uid-${out.length}`,
+      summary: field('SUMMARY'),
+      start,
+      allDay,
+      recurring: /^RRULE:/im.test(block),
+    });
+  }
+  return out;
+}
+
 export const calendarMoreHandlers = [
+  http.post(at(icsRoute.import.path), async ({ request, params }) => {
+    const b = (await request.json()) as { ics: string; dryRun: boolean };
+    const id = String(params.id);
+    const known = importedUids.get(id) ?? new Set<string>();
+    const events = readEvents(b.ics);
+    const items = events
+      .slice(0, 50)
+      .map((e) => ({ ...e, duplicate: known.has(e.uid) || e.uid.startsWith('dup') }));
+    const fresh = events.filter((e) => !(known.has(e.uid) || e.uid.startsWith('dup')));
+    if (!b.dryRun) for (const e of fresh) known.add(e.uid);
+    importedUids.set(id, known);
+    return HttpResponse.json({
+      dryRun: b.dryRun,
+      total: events.length,
+      created: fresh.length,
+      skipped: events.length - fresh.length,
+      failed: [],
+      items,
+    });
+  }),
+  http.get(
+    at(icsRoute.export.path),
+    () =>
+      new HttpResponse('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n', {
+        headers: {
+          'Content-Type': 'text/calendar',
+          'Content-Disposition': 'attachment; filename="agenda.ics"',
+        },
+      }),
+  ),
   // The mock server can do everything the screens offer: weekdays, "the second Thursday", "this and the following".
   http.get(at(recRoutes.support.path), () =>
     HttpResponse.json({ rules: true, following: true, exceptions: true }),

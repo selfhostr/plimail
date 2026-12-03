@@ -22,8 +22,10 @@ export function globalTarget(id: string): GlobalTarget | null {
   const [kind, ...rest] = id.split(':');
   const value = rest.join(':');
   if (kind === 'contact') return { to: '/contacts', search: { c: value } };
-  // An event id is `<day>:<id>` and a task id `<list>:<id>`: the second part only keeps the keys apart.
-  if (kind === 'event') return { to: '/calendar', search: { week: value.slice(0, 10) } };
+  // A task id is `<list>:<id>`: the second part only keeps the keys apart.
+  // An event id is `<day>:<occurrence id>`: the agenda goes to the day and brings the event's details up.
+  if (kind === 'event')
+    return { to: '/calendar', search: { week: value.slice(0, 10), open: value.slice(11) } };
   if (kind === 'task') return { to: '/tasks', search: { list: value.split(':')[0] ?? '' } };
   return null;
 }

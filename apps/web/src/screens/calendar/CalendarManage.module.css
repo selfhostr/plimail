@@ -440,3 +440,8 @@
 .item:focus-visible {
   outline: none;
 }
+
+.modal:focus-visible,
+.dialog:focus-visible {
+  outline: none;
+}

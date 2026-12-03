@@ -133,3 +133,28 @@ export async function verifiedAddressHolders(
   for (const r of rows) out.set(r.address, [...(out.get(r.address) ?? []), r.user_id]);
   return out;
 }
+
+/**
+ * SQL: true when the user in column `userColumn` holds a current proof for the normalized address in column
+ * `addressColumn`. For queries that join many rows (calendar shares).
+ */
+export function provenAddressSql(userColumn: string, addressColumn: string) {
+  return sql<boolean>`EXISTS (
+    SELECT 1 FROM email_accounts pe JOIN email_account_verifications pv ON pv.account_id = pe.id
+    WHERE pe.user_id = ${sql.ref(userColumn)} AND pv.user_id = pe.user_id
+      AND pv.address = ${sql.ref(addressColumn)} AND pv.verified_at IS NOT NULL
+      AND pv.account_email = pe.email_address
+      AND pv.verified_at > now() - ${PROOF_VALID_MS / 1000}::int * interval '1 second'
+  )`;
+}
+
+/** SQL: the first verified address (by account creation) of the user in column `userColumn`, or NULL. */
+export function firstVerifiedAddressSql(userColumn: string) {
+  return sql<string | null>`(
+    SELECT pv.address FROM email_accounts pe JOIN email_account_verifications pv ON pv.account_id = pe.id
+    WHERE pe.user_id = ${sql.ref(userColumn)} AND pv.user_id = pe.user_id AND pv.verified_at IS NOT NULL
+      AND pv.account_email = pe.email_address
+      AND pv.verified_at > now() - ${PROOF_VALID_MS / 1000}::int * interval '1 second'
+    ORDER BY pe.created_at LIMIT 1
+  )`;
+}

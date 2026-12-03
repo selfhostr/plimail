@@ -40,6 +40,7 @@ import {
   ValidationError,
 } from '../accounts/validation.ts';
 import { SystemEmailNotConfigured } from '../auth/mailer.ts';
+import { syncShareBindings } from '../calendar/shares.ts';
 import type { AppEnv } from '../env.ts';
 import type { EngineExtras } from '../mail/engine.ts';
 import { mailHostRefusal } from '../privateTargets.ts';
@@ -1077,6 +1078,10 @@ export const registerAccountRoutes: RouteModule = (api) => {
       }
       if (sameHash(codeHash(verifyKey, account.id, row.address, cleanCode(body.code)), pending)) {
         if (await store.markAddressVerified(account.id, pending, now)) {
+          // Calendar shares made to this address while nobody proved it are this user's now (pending).
+          await syncShareBindings(deps.db, [row.address]).catch((err: unknown) => {
+            log.warn({ err, accountId: account.id }, 'calendar shares not bound after an address proof');
+          });
           return c.json({ verified: true as const }, 200);
         }
         return (await proven()) ? c.json({ verified: true as const }, 200) : notPending();

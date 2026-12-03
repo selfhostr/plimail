@@ -1,6 +1,7 @@
 import { Button, EmptyState, IconStar, Skeleton } from '@plimail/ui';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { type DragEvent, type MouseEvent, useEffect, useRef } from 'react';
+import { AccountDot, type AccountMark } from '../../accounts/AccountDot.tsx';
 import { Marked } from '../../search/Highlight.tsx';
 import { t } from '../../strings.ts';
 import type { Row, ThreadMsg } from './cache.ts';
@@ -40,6 +41,8 @@ export type ListProps = {
   onDragStart: (e: DragEvent, entry: Entry) => void;
   onDragEnd: () => void;
   ownAddresses: ReadonlySet<string>;
+  /** Account colours, given where several mailboxes share the list: each row then says which one. */
+  accountMarks?: ReadonlyMap<string, AccountMark>;
   now: Date;
 };
 
@@ -253,12 +256,14 @@ function MessageRow(
   const { entry, from, countSuffix, subject, time, unread, thread } = props;
   const selected = props.selectedId === entry.id;
   const checked = props.checked.has(entry.id);
+  const mark = props.accountMarks?.get(entry.accountId);
   const label = [
     `${from}${countSuffix}`,
     subject,
     time,
     unread ? t.messages.unreadSuffix : null,
     entry.isStarred ? t.messages.starredSuffix : null,
+    mark?.name,
     checked ? t.bulk.checkedSuffix : null,
   ]
     .filter(Boolean)
@@ -342,9 +347,21 @@ function MessageRow(
           </button>
           <span className={s.time}>{time}</span>
         </span>
-        <span className={s.subject}>
-          <Marked text={subject} />
-        </span>
+        {mark ? (
+          <span className={s.subjectLine}>
+            <span className={s.subject}>
+              <Marked text={subject} />
+            </span>
+            <span className={s.account} data-account-mark>
+              <AccountDot color={mark.color} />
+              {mark.name}
+            </span>
+          </span>
+        ) : (
+          <span className={s.subject}>
+            <Marked text={subject} />
+          </span>
+        )}
       </span>
     </div>
   );

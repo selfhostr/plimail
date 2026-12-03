@@ -14,7 +14,8 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { type MouseEvent, type ReactNode, useRef, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover, Separator } from 'react-aria-components';
-import { api } from '../../app/api.ts';
+import { AccountTag, accountMarks } from '../../accounts/AccountDot.tsx';
+import { api, useAccounts } from '../../app/api.ts';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { Marked } from '../../search/Highlight.tsx';
@@ -381,6 +382,7 @@ function MessageView({
   const reactions = useReactions(m.id);
   const prefs = usePreferences();
   const qc = useQueryClient();
+  const mark = accountMarks(useAccounts().data)?.get(m.account_id);
   const [chosenTheme, setTheme] = useState<BodyTheme | null>(null);
   const [images, setImages] = useState(false);
   const [preview, setPreview] = useState<Attachment | null>(null);
@@ -471,7 +473,14 @@ function MessageView({
           {from}
           {onFold ? null : <SenderSigns signs={safe.signs} authentication={safe.authentication} />}
         </span>
-        {meta ? <span className={s.meta}>{meta}</span> : null}
+        {mark ? (
+          <span className={s.metaLine}>
+            {meta ? <span className={s.meta}>{meta}</span> : null}
+            <AccountTag account={mark} />
+          </span>
+        ) : meta ? (
+          <span className={s.meta}>{meta}</span>
+        ) : null}
       </div>
       <time className={s.date} dateTime={m.date ?? undefined} title={fullDate(m.date)}>
         {readingDate(m.date, now)}

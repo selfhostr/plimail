@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { type RouteContract, v11EmptyRoutes } from '@plimail/contract';
 import { createLogger, encrypt } from '@plimail/core';
 import { Hono } from 'hono';
+import { generateKey } from 'openpgp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PgAccountStore } from '../accounts/pgStore.ts';
 import { aiConfigFromEnv } from '../ai/config.ts';
@@ -22,6 +23,7 @@ import { createAiServices } from '../ai/services.ts';
 import { fakeCaldav } from '../calendar/fakeCaldav.ts';
 import { upsertEvent } from '../calendar/store.ts';
 import { ics } from '../calendar/testKit.ts';
+import { PgpKeyStore } from '../pgp/store.ts';
 import { createApi } from '../route.ts';
 import type { RulesRunner } from '../rules/runner.ts';
 import { engineMailbox } from '../send/engineMailbox.ts';
@@ -61,6 +63,36 @@ afterAll(async () => {
 });
 
 type Row = Record<string, unknown>;
+
+/** Key material per fixture name, made once: a key per user is what the keys routes are scoped by. */
+const pgpKeys = new Map<
+  string,
+  Promise<{ own: { privateKey: string }; ring: { publicKey: string; fingerprint: string } }>
+>();
+function pgpMaterial(name: string) {
+  let made = pgpKeys.get(name);
+  if (!made) {
+    const make = async (email: string) => {
+      const { privateKey, publicKey } = await generateKey({
+        type: 'ecc',
+        curve: 'curve25519Legacy',
+        userIDs: [{ email }],
+        passphrase: 'owner passphrase',
+        format: 'armored',
+      });
+      return { privateKey, publicKey };
+    };
+    made = (async () => {
+      const own = await make(`own-${name}@example.org`);
+      const ring = await make(`ring-${name}@example.org`);
+      const { readKey } = await import('openpgp');
+      const fingerprint = (await readKey({ armoredKey: ring.publicKey })).getFingerprint().toLowerCase();
+      return { own, ring: { publicKey: ring.publicKey, fingerprint } };
+    })();
+    pgpKeys.set(name, made);
+  }
+  return made;
+}
 const q = async (text: string, values: unknown[] = []) => (await t.pool.query(text, values)).rows as Row[];
 
 async function insert(table: string, row: Row): Promise<string> {
@@ -100,6 +132,10 @@ type Owned = {
   signatureId: string;
   signatureImageId: string;
   categorySourceId: string;
+  /** One of the user's own OpenPGP keys, its private half (passphrase-protected), and a keyring entry's fingerprint. */
+  pgpKeyId: string;
+  pgpPrivate: string;
+  pgpFingerprint: string;
   /** Public handle of the user's session (auth.sessions). */
   sessionHandle: string;
 };
@@ -310,8 +346,19 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     if (!pick(v, 'id') && !pick((v as Row)?.signature, 'id'))
       throw new Error(`fixture ${k} for ${name}: ${JSON.stringify(v)}`);
   }
+  const keys = await pgpMaterial(name);
+  const pgpStore = new PgpKeyStore(t.db);
+  const ownKey = await pgpStore.addOwn(userId, {
+    armoredPrivate: keys.own.privateKey,
+    accountId,
+    protection: 'passphrase',
+  });
+  await pgpStore.addToKeyring(userId, { armored: keys.ring.publicKey, source: 'manual', email: null });
   deps.engine.calls.length = 0;
   return {
+    pgpKeyId: ownKey.id,
+    pgpPrivate: keys.own.privateKey,
+    pgpFingerprint: keys.ring.fingerprint,
     userId,
     cookie,
     email,
@@ -932,6 +979,29 @@ const CASES: Record<string, Case> = {
   },
   'signatures.delete': { error: 'Signature not found', req: (v) => del(`/api/signatures/${v.signatureId}`) },
 
+  // OpenPGP keys and keyring: another user's key, account or fingerprint is simply not found
+  'pgp.addKey': {
+    error: ACCOUNT,
+    req: (v) => post('/api/pgp/keys', { armoredPrivate: v.pgpPrivate, accountId: v.accountId }),
+  },
+  'pgp.setProtection': {
+    error: 'Key not found',
+    req: (v) =>
+      put('/api/pgp/keys/protection', {
+        keys: [{ id: v.pgpKeyId, armoredPrivate: v.pgpPrivate, protection: 'passphrase' }],
+      }),
+  },
+  'pgp.patchKey': {
+    error: 'Not found',
+    req: (v) => patch(`/api/pgp/keys/${v.pgpKeyId}`, { accountId: v.accountId }),
+  },
+  'pgp.removeKey': { error: 'Not found', req: (v) => del(`/api/pgp/keys/${v.pgpKeyId}`) },
+  'pgp.setVerified': {
+    error: 'Not found',
+    req: (v) => patch(`/api/pgp/keyring/${v.pgpFingerprint}`, { verified: true }),
+  },
+  'pgp.removeFromKeyring': { error: 'Not found', req: (v) => del(`/api/pgp/keyring/${v.pgpFingerprint}`) },
+
   // Categories
   'categories.toggleSource': {
     error: 'Source not found',
@@ -998,6 +1068,10 @@ const VARIANTS: Record<string, Case> = {
 
 /** Routes that take an id but are not about something a user owns, or are guarded another way. */
 const EXEMPT: Record<string, string> = {
+  'oauth.googleStart':
+    'a browser navigation answering 302: another user’s accountId redirects with oauth_error=account_not_found and stores no flow (routes/oauth.test.ts, "refuses to repair an account that is not the user’s"); no engine, SMTP or CalDAV',
+  'oauth.microsoftStart':
+    'a browser navigation answering 302: another user’s accountId redirects with oauth_error=account_not_found and stores no flow (routes/oauth.test.ts, "refuses to repair an account that is not the user’s"); no engine, SMTP or CalDAV',
   'mailSend.sendStatus':
     'held send ids are kept per user in memory; another user reads `unknown` (held.test.ts)',
   'mailSend.cancelSend':

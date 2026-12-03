@@ -141,7 +141,7 @@ export function CalendarMenu({
         </Popover>
       </MenuTrigger>
       {point && onPointClose && (
-        <PointPopover point={point} onClose={onPointClose}>
+        <PointPopover point={point} onClose={onPointClose} label={tc.manage.menu(name)}>
           {menu}
         </PointPopover>
       )}

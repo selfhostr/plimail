@@ -444,6 +444,38 @@ const APP_MIGRATIONS: Migration[] = [
       'INSERT INTO calendar_share_recipients_backfill (id) VALUES (1) ON CONFLICT (id) DO NOTHING',
     ],
   },
+  {
+    // The category badges (mail/lists.ts categoryCounts) count the INBOX rows of every account by category, on every
+    // app open and every `sync_complete`. They read the whole `messages` table, whatever the folder: 61 ms on
+    // 50 000 messages in 10 accounts, growing with all the mail rather than with the INBOX. This partial index holds
+    // only live INBOX rows that are not placeholders (the predicate repeats NOT_PLACEHOLDER of mail/store.ts word
+    // for word, as 0012 does) and carries `category` and `is_read`, so the count is an index-only scan of those rows:
+    // 17 ms. A plain CREATE INDEX for the same reason as 0012 (this runs in the startup transaction, where
+    // CONCURRENTLY is not allowed): it blocks writes to `messages` while it builds, a few seconds per million rows
+    // and a small index, before the server listens. IF NOT EXISTS makes a later start a no-op; the old backend
+    // ignores it after a rollback and `DROP INDEX CONCURRENTLY` removes it.
+    name: '0020_messages_inbox_category_counts_index',
+    statements: [
+      `CREATE INDEX IF NOT EXISTS idx_messages_inbox_category_counts ON messages (account_id, category) INCLUDE (is_read)
+        WHERE is_deleted = false AND folder = 'INBOX'
+          AND NOT (message_id IS NULL AND (subject IS NULL OR subject = '(no subject)') AND coalesce(snippet, '') = '')`,
+    ],
+  },
+  {
+    // specs/api/oauth.md: who signed in to an OAuth account at the provider (Google `sub`, Microsoft `tid:oid`).
+    // A table of its own rather than a column: `email_accounts` keeps the old backend's shape. Accounts the old
+    // backend linked have no row until they are signed in again.
+    name: '0022_oauth_identities',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS oauth_account_identities (
+        account_id  UUID PRIMARY KEY REFERENCES email_accounts(id) ON DELETE CASCADE,
+        provider    TEXT NOT NULL CHECK (provider IN ('google', 'microsoft')),
+        subject     TEXT NOT NULL CHECK (length(subject) BETWEEN 1 AND 300),
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      'CREATE INDEX IF NOT EXISTS oauth_account_identities_subject_idx ON oauth_account_identities (provider, subject)',
+    ],
+  },
 ];
 
 /**

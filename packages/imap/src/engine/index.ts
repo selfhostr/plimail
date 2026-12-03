@@ -7,6 +7,7 @@ import {
   parseSyncIntervalFloorSeconds,
 } from '../conn/manager.ts';
 import type { TokenProvider } from '../conn/oauth.ts';
+import { STALENESS_CHECK_MS } from '../conn/staleness.ts';
 import type { HostPolicySource } from '../conn/types.ts';
 import type { RuleForwarder, RuleProblem } from '../rules/index.ts';
 import type { NewMessagesHook } from '../sync/exec/calendarParts.ts';
@@ -97,6 +98,7 @@ export function imapReadOnly(env: Record<string, string | undefined>): boolean {
 export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine {
   const env = opts.env ?? process.env;
   const readOnly = imapReadOnly(env);
+  const syncIntervalFloorMs = parseSyncIntervalFloorSeconds(env.IMAP_SYNC_INTERVAL_FLOOR_SECONDS);
   if (readOnly) opts.log.warn(IMAP_READ_ONLY_BOOT_LINE);
   return new ImapMailEngine({
     db: opts.db,
@@ -104,6 +106,9 @@ export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine 
     store: createEngineStore(opts.db, opts.config.encryptionKey, opts.log),
     pending: createPendingPushStore(opts.db, { log: opts.log }),
     readOnly,
+    // The staleness probe logs in afresh each time: below the floor it would log in more often than the
+    // floor allows the sync itself, on the servers the floor is there to spare.
+    stalenessCheckMs: Math.max(STALENESS_CHECK_MS, syncIntervalFloorMs),
     ...(opts.bus ? { bus: opts.bus } : {}),
     ...(opts.backfill ? { backfill: opts.backfill } : {}),
     ...(opts.ruleForwarder ? { ruleForwarder: opts.ruleForwarder } : {}),
@@ -115,7 +120,7 @@ export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine 
         tick,
         policy: opts.policy,
         maxPersistentPerHost: parseMaxPersistentPerHost(env.IMAP_MAX_PERSISTENT_PER_HOST),
-        syncIntervalFloorMs: parseSyncIntervalFloorSeconds(env.IMAP_SYNC_INTERVAL_FLOOR_SECONDS),
+        syncIntervalFloorMs,
         timings: {
           idleProbeMs: parseIdleProbeSeconds(env.IMAP_IDLE_PROBE_SECONDS, defaultTimings.idleProbeMs),
           ...opts.timings,

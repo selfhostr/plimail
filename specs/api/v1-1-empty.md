@@ -1,11 +1,11 @@
 # V1.1 and removed routes the frontend still calls
 
 The frontend ships unchanged, so it keeps calling routes of features that are not in V1 (`docs/PLAN.md`):
-V1.1 features (pgp, contact-groups, api-tokens, integrations, oauth,
+V1.1 features (pgp, contact-groups, api-tokens, integrations, the Microsoft device-code sign-in,
 mail-transfer, backup) and removed features (ai, secure-messages, diagnostics). This file
 lists every such call found in `frontend/src/utils/api.js`, the raw `fetch` calls in `frontend/src`, and the
 components that read the answers, and fixes the smallest answer the frontend accepts without an error screen
-or a broken page. Inbox rules and the block list are implemented: see `specs/api/rules.md`; server filters and the out-of-office reply (Sieve): `specs/api/sieve.md`; sender favicons: `specs/api/sender-favicons.md`; categories: `specs/api/categories.md`, except their AI classification (`categories.aiClassify`, below). It feeds issue #19. Contract: `packages/contract/src/api/v1-1-empty.ts`.
+or a broken page. Inbox rules and the block list are implemented: see `specs/api/rules.md`; server filters and the out-of-office reply (Sieve): `specs/api/sieve.md`; sender favicons: `specs/api/sender-favicons.md`; the OAuth sign-in of Google and Microsoft accounts and `integrations.status`: `specs/api/oauth.md`; categories: `specs/api/categories.md`, except their AI classification (`categories.aiClassify`, below). It feeds issue #19. Contract: `packages/contract/src/api/v1-1-empty.ts`.
 
 Old paths below are in the old backend (`backend/src/...`); "front" paths are in `frontend/src/...`.
 
@@ -22,7 +22,7 @@ Old paths below are in the old backend (`backend/src/...`); "front" paths are in
 3. **Writes answer `404`** with `{ "error": "Not available in this version", "code": "not_available" }`.
    The frontend's `request()` turns any non-OK answer into `Error(error)` carrying `status` and `code`, and
    every call site here is inside a `try` or `.catch` that shows the text or ignores it. The exceptions are
-   marked in each route (`409` for `pgp.addKey`, `403` for `apiTokens.create`, `302` for the browser
+   marked in each route (`403` for `apiTokens.create`, `302` for the browser
    navigations, `200` empty for the two real PGP routes).
 4. **Nothing is stored.** No table, no migration, no event, no background job.
 5. A `404` with a JSON body is deliberate for writes: it is not the framework's HTML 404, so the frontend
@@ -40,10 +40,7 @@ Two PGP routes look V1.1 but are used by a V1 screen, so V1 must implement them:
   check of the user's current password against the auth store, with the login rate limiter.
 
 This is a decision for Theroxat: either implement these two in the auth package (same checks as login), or
-keep them here. Everything else PGP is empty.
-
-`pgp.addKey` answers `409`, not `404`, to stop the browser from generating a key pair at every login: see
-its entry. This depends on the default preference `pgpAutoKeys: true` and on `kdf` being implemented.
+keep them here. Every other PGP route is implemented: see `specs/api/pgp.md`.
 
 ## Gating already done by the frontend
 
@@ -72,55 +69,10 @@ Front: Only offered when the AI status is enabled (`MessagePane.jsx` l. 1918), w
 
 Source: `backend/src/routes/categories.js` l. 235.
 
-## pgp.listKeys
 
-`GET /api/pgp/keys`. Session.
 
-**V1.1-empty.** `200` `{ "keys": [] }`.
 
-Front: Loaded once per page by `loadOwnKeys()` (`utils/pgpOwnKeys.js`, `r.keys || []`): composer, reader, unlock prompt, password change, Settings > PGP, and the background auto-key hook. Sent with `Cache-Control: no-store` in the old backend.
 
-Source: `backend/src/routes/pgp.js` l. 30-33.
-
-## pgp.addKey
-
-`POST /api/pgp/keys`. Session.
-
-**V1.1-empty.** `409` `{ "error": "Not available in this version", "code": "not_available" }` (see below).
-
-Front: Body `{ armoredPrivate, armoredPublic, accountId, protection, auto }`. **Answer 409, not 404.** Once a user has signed in, the browser derives a key secret (`GET /api/pgp/kdf`) and, with the default preference `pgpAutoKeys: true`, generates an OpenPGP key for each of their addresses and posts it (`hooks/usePgpAutoKeys.js`, `utils/pgpKeys.js` `ensureAutoKeys`). Any error other than 409 is logged and the address is retried at every effect run (each run generates a key pair, which is CPU work). A 409 is read as "a key for this address already exists elsewhere": the address is marked settled for the page and the key list is reloaded once (it stays empty). Settings > PGP "Add key" shows the error text.
-
-Source: `backend/src/routes/pgp.js` l. 35.
-
-## pgp.setProtection
-
-`PUT /api/pgp/keys/protection`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Body `{ keys }`. Only sent by a password change when the user has own keys, which is never the case with an empty key list.
-
-Source: `backend/src/routes/pgp.js` l. 45.
-
-## pgp.markStale
-
-`PATCH /api/pgp/keys/:id`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Body `{ stale }`. Only sent for an existing key: never called.
-
-Source: `backend/src/routes/pgp.js` l. 88.
-
-## pgp.removeKey
-
-`DELETE /api/pgp/keys/:id`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Only sent for an existing key: never called.
-
-Source: `backend/src/routes/pgp.js` l. 95.
 
 ## pgp.kdf
 
@@ -142,55 +94,10 @@ Front: **Not empty, V1 must implement it.** Body `{ password: string }` (1 to 10
 
 Source: `backend/src/routes/pgp.js` l. 71-86.
 
-## pgp.listKeyring
 
-`GET /api/pgp/keyring`. Session.
 
-**V1.1-empty.** `200` `{ "keys": [] }`.
 
-Front: Settings > PGP (`PgpSettingsSection.jsx` l. 525) loads keys and keyring together; `.keys` must be an array.
 
-Source: `backend/src/routes/pgp.js` l. 101-104.
-
-## pgp.addToKeyring
-
-`POST /api/pgp/keyring`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Import of a public key from the settings screen or from a received key attachment: error text shown.
-
-Source: `backend/src/routes/pgp.js` l. 106.
-
-## pgp.setVerified
-
-`PATCH /api/pgp/keyring/:fingerprint`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Only for an existing keyring entry: never called.
-
-Source: `backend/src/routes/pgp.js` l. 117.
-
-## pgp.removeFromKeyring
-
-`DELETE /api/pgp/keyring/:fingerprint`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Only for an existing keyring entry: never called.
-
-Source: `backend/src/routes/pgp.js` l. 125.
-
-## pgp.lookup
-
-`POST /api/pgp/lookup`. Session.
-
-**V1.1-empty.** `200` `{ "results": { "ann@example.org": { "source": null, "keys": [] } } }`.
-
-Front: Body `{ emails: string[] (at most 50, 320 chars each), local?: true }`, else `400 { "error": "emails must be an array of at most 50 addresses" }`; `local` is read as in the old route (only `true` means local, any other value is ignored). The composer (`ComposeModal.jsx` l. 1548, `PgpSendPanel.jsx` l. 29) and the reader (`utils/pgpReader.js` `senderKeysFor`) read `results[<address>]` with `keys` and `source`. Answer one entry per requested address with no key: `{ source: null, keys: [] }`, keyed by the address exactly as sent and, if different, its lowercase form (the reader looks up the lowercase one, the composer the one it sent). Never set `error: true` (the composer reads it as a failed lookup and blocks encryption with an error, instead of "no key found").
-
-Source: `backend/src/routes/pgp.js` l. 138-170.
 
 ## contactGroups.list
 
@@ -325,16 +232,6 @@ Front: Admin only (a non-admin keeps getting `403 { "error": "Admin access requi
 
 Source: `backend/src/routes/integrations.js` l. 104-117.
 
-## integrations.status
-
-`GET /api/integrations/status`. Session.
-
-**V1.1-empty.** `200` `{ "microsoft": { "configured": false, "builtinApp": false, "builtinAppShipped": false, "personalAccounts": false, "personalVia": null, "workAccounts": false, "workRedirect": false, "personalRedirect": false }, "google": { "configured": false, "signIn": false, "envRedirectUri": false } }`.
-
-Front: Any signed-in user. Read at account creation (`AdminPanel.jsx` l. 200, 814) and by the sign-in-again dialog (`SignInAgainDialog.jsx` l. 32). With nothing configured the add-account screen offers the app-password form for Gmail and Microsoft instead of the provider sign-in. The front reads `microsoft.builtinAppShipped`, `personalAccounts`, `workAccounts`, `workRedirect`, `configured`, `google.signIn`, `google.configured`, `google.envRedirectUri`; every one false. Both objects are always present (the front also tolerates `{}`).
-
-Source: `backend/src/routes/integrations.js` l. 130-160.
-
 ## integrations.save
 
 `POST /api/integrations/:provider`. Admin: a signed-in non-admin gets `403 { "error": "Admin access required" }` (old `requireAdmin`).
@@ -364,56 +261,6 @@ Source: `backend/src/routes/integrations.js` l. 217.
 Front: Body `{ enabled }`. Error text shown in the provider card.
 
 Source: `backend/src/routes/integrations.js` l. 162.
-
-## oauth.result
-
-`GET /oauth/result`. Session.
-
-**V1.1-empty.** `200` `{ "result": null }`.
-
-Front: Path is `/oauth`, not `/api/oauth`. Called only when the URL carries `oauth_result` (`App.jsx` l. 49, `MailApp.jsx` l. 680, 692) and always `.catch`ed. `result` is read once and forgotten in the old backend; `401 { "error": "Not authenticated" }` without a session. Answer `{ "result": null }`.
-
-Source: `backend/src/routes/oauth.js` l. 69-74.
-
-## oauth.microsoftStart
-
-`GET /oauth/microsoft`. Session.
-
-**V1.1-empty.** `302` to `/?oauth_error=not_available`.
-
-Front: A browser navigation (`MicrosoftSignIn.jsx` l. 48, `SignInAgainDialog.jsx` l. 103 with `?accountId=`), never a fetch. Answer `302` to `/?oauth_error=not_available`. `App.jsx` l. 44 / `MailApp.jsx` l. 665 read `oauth_error` and show the generic "sign-in failed" notification (`accountErrors.signInFailed`); `not_available` is not a value the front knows and it falls to the generic text. The button is only offered when `integrations.status` says the provider is configured, so this is a safety net.
-
-Source: `backend/src/routes/oauth.js` l. 88.
-
-## oauth.googleStart
-
-`GET /oauth/google`. Session.
-
-**V1.1-empty.** `302` to `/?oauth_error=not_available`.
-
-Front: Same as `oauth.microsoftStart`.
-
-Source: `backend/src/routes/oauth.js` l. 588.
-
-## oauth.microsoftCallback
-
-`GET /oauth/microsoft/callback`. Session.
-
-**V1.1-empty.** `302` to `/?oauth_error=not_available`.
-
-Front: The provider's redirect, not a front call. Same redirect answer.
-
-Source: `backend/src/routes/oauth.js` l. 123.
-
-## oauth.googleCallback
-
-`GET /oauth/google/callback`. Session.
-
-**V1.1-empty.** `302` to `/?oauth_error=not_available`.
-
-Front: The provider's redirect, not a front call. Same redirect answer.
-
-Source: `backend/src/routes/oauth.js` l. 622.
 
 ## oidc.start
 

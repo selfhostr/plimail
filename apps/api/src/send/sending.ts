@@ -9,6 +9,7 @@ import { sanitizeComposeBody } from '@plimail/mime';
 import {
   accountTransportOptions,
   type BuildOptions,
+  type BuiltMessage,
   buildMessage,
   type DeliverDeps,
   type Delivery,
@@ -45,6 +46,7 @@ import { sendAccessToken } from '../oauth/sendToken.ts';
 import { sanitizeSignatureHtml } from '../signatureHtml.ts';
 import type { EngineRef, SendMailbox } from './engineMailbox.ts';
 import { htmlTools, remoteOnly } from './html.ts';
+import { renderPgpMime } from './pgpMime.ts';
 import type { AccountRow, MessageRow, SendStore } from './store.ts';
 
 export const MAILER = 'Plimail';
@@ -493,10 +495,18 @@ export async function prepareDelivery(
   const ready = await inlineComposeImages(svc.store, userId, input, svc.deliver.log);
   const built = buildMessage(ready, resolved.identity, svc.html, extra, { mailer: MAILER, ...options });
   const text = typeof built.mail.text === 'string' ? built.mail.text : '';
+  // An encrypted message: the headers are the message's own, the body is the browser's ciphertext, so the
+  // text of this message (empty: it was never sent here) is not what the Sent row shows.
+  const delivered: BuiltMessage = input.pgp
+    ? {
+        ...built,
+        mail: { raw: await renderPgpMime(built.mail, input.pgp), envelope: built.envelope },
+      }
+    : built;
   return {
     userId,
     accountId: resolved.account.id,
-    built,
+    built: delivered,
     send,
     serverAutoSaves: serverAutoSavesSent(resolved.account, googleImap(resolved.account)),
     sentMeta: sentRowMeta(built, text, input.attachments.length + extra.length > 0),

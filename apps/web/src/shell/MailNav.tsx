@@ -70,12 +70,17 @@ export function initials(name: string): string {
   return [...name.trim()].slice(0, 2).join('').toUpperCase() || '?';
 }
 
-/** Black or white, whichever reads better on the account's colour. */
+/** Black or white, whichever has the higher WCAG contrast on the account's colour. */
 export function onColor(color: string): string {
   const hex = safeColor(color).replace('#', '');
   const full = hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex.slice(0, 6);
-  const [r = 0, g = 0, b = 0] = [0, 2, 4].map((i) => Number.parseInt(full.slice(i, i + 2), 16));
-  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#07080a' : '#ffffff';
+  const [r = 0, g = 0, b = 0] = [0, 2, 4].map((i) => {
+    const c = Number.parseInt(full.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  // Contrast with black (#07080a, luminance 0.0024) against white (1).
+  return (luminance + 0.05) / 0.0524 > 1.05 / (luminance + 0.05) ? '#07080a' : '#ffffff';
 }
 
 export function folderHref(accountId: string, path: string): string {
@@ -218,13 +223,15 @@ function AccountChip(props: { account: Account; unread: AccountUnread; error: bo
   return (
     <Link
       href={folderHref(account.id, inbox)}
-      aria-label={label}
       aria-current={active ? 'page' : undefined}
       data-chip
       className={cx(s.chip, active && s.chipActive)}
       style={{ background: safeColor(account.color), color: onColor(account.color) }}
     >
+      {/* The name comes from the hidden text, not an aria-label: a label that omits the visible letters fails
+          "label in name" for voice control. */}
       <span aria-hidden="true">{initials(account.name)}</span>
+      <span className="sr-only">{label}</span>
       {error || n > 0 ? <span aria-hidden="true" className={cx(s.chipMark, error && s.chipError)} /> : null}
     </Link>
   );

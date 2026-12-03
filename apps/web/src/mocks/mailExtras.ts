@@ -101,6 +101,8 @@ async function json<T>(request: Request): Promise<T> {
 }
 
 export const mailExtraHandlers = [
+  // No message of the mock mailbox asks for a read receipt.
+  http.get(path('mailSend.getReadReceipt'), () => HttpResponse.json({ status: 'none', mode: 'ask' })),
   http.get(path('mail.listFolders'), ({ params }) => HttpResponse.json(foldersOf(String(params.id)))),
   http.post(path('mail.bulkRead'), async ({ request }) => {
     const { ids, read } = await json<{ ids: string[]; read: boolean }>(request);

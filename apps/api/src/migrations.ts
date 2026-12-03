@@ -375,6 +375,32 @@ const APP_MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS mail_attachment_uploads_expires_idx ON mail_attachment_uploads (expires_at)',
     ],
   },
+  {
+    // specs/api/push.md: native app installs that get new-mail pushes through the push relay (endpoint and
+    // Web Push keys only; the FCM or APNs token stays on the relay). A new table; the old backend ignores it
+    // after a rollback. `device_token_id` names the device token the app signs in with, without a foreign key
+    // (that table is added separately): revoking the token deletes the rows by user and id.
+    name: '0021_push_devices',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS push_devices (
+        id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id          UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        platform         TEXT NOT NULL CHECK (platform IN ('android', 'ios')),
+        endpoint         TEXT NOT NULL,
+        p256dh           TEXT NOT NULL,
+        auth             TEXT NOT NULL,
+        device_token_id  TEXT,
+        app_version      TEXT NOT NULL,
+        locale           TEXT NOT NULL,
+        previews         BOOLEAN NOT NULL DEFAULT false,
+        created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_push_at     TIMESTAMPTZ,
+        UNIQUE (user_id, endpoint)
+      )`,
+      'CREATE INDEX IF NOT EXISTS push_devices_device_token_idx ON push_devices (user_id, device_token_id) WHERE device_token_id IS NOT NULL',
+    ],
+  },
 ];
 
 /**

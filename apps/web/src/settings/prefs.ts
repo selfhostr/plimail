@@ -9,6 +9,7 @@ import { api } from '../app/api.ts';
 import { setUndoNotices } from '../screens/mail/undo.ts';
 import { setShortcutsEnabled, setTasksEnabled } from '../shortcuts/enabled.ts';
 import { type Theme, toTheme } from '../theme.ts';
+import { type Density, densityOf, layoutValue, type TextSize, textSizeOf } from './appearance.ts';
 
 export type { Theme };
 export type Language = 'fr' | 'en' | 'de';
@@ -85,6 +86,8 @@ export type General = {
   shortcuts: boolean;
   undoNotices: boolean;
   receipts: ReceiptMode;
+  textSize: TextSize;
+  density: Density;
 };
 
 /** The effective value of `remoteImages`: the new key, or the old `blockRemoteImages` when only that is stored. */
@@ -115,11 +118,15 @@ export function useGeneral() {
     shortcuts: p?.shortcutsEnabled ?? true,
     undoNotices: p?.undoNotices ?? true,
     receipts: p?.readReceiptReply ?? 'ask',
+    textSize: textSizeOf(p?.fontSize),
+    density: densityOf(p?.layout),
   };
   return {
     query,
     patch,
     general,
+    setTextSize: (size: TextSize) => patch.mutate({ fontSize: size }),
+    setDensity: (d: Density) => patch.mutate({ layout: layoutValue[d] }),
     setTheme: (theme: Theme) => patch.mutate({ theme: storedTheme[theme] }),
     setMarkRead: (mode: MarkRead) =>
       patch.mutate(

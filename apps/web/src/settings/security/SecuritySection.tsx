@@ -6,6 +6,7 @@ import { LockGroup } from './LockGroup.tsx';
 import { PasskeysGroup } from './PasskeysGroup.tsx';
 import { PasswordGroup } from './PasswordGroup.tsx';
 import { PgpGroup } from './PgpGroup.tsx';
+import { PhonesGroup } from './PhonesGroup.tsx';
 import { SessionsGroup } from './SessionsGroup.tsx';
 import { TokensGroup } from './TokensGroup.tsx';
 import { TotpGroup } from './TotpGroup.tsx';
@@ -24,6 +25,7 @@ export function SecuritySection() {
       <LockGroup hasPin={hasLockPin} />
       <TokensGroup />
       <PgpGroup />
+      <PhonesGroup />
       <SessionsGroup />
       <EventsGroup />
     </Grid>

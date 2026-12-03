@@ -1076,10 +1076,25 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     it('does not list a copy of a message cached in another folder', async () => {
       box.add('moved', [], { messageId: '<moved@t>' });
       await sync('INBOX', box);
+      // the INBOX row was written before the window: an older message, now filed in Archive
+      await pool.query(
+        `UPDATE messages SET synced_at = now() - interval '11 minutes' WHERE account_id = $1 AND folder = 'INBOX'`,
+        [accountId],
+      );
       events.length = 0;
       archive.add('moved', [], { messageId: '<moved@t>' });
       await sync('Archive', archive);
       expect(newMessages()).toEqual([]);
+    });
+
+    it('lists new mail the server filed in two folders at once (a label, a Sieve fileinto :copy)', async () => {
+      box.add('labelled', [], { messageId: '<copy@t>' });
+      await sync('INBOX', box); // INBOX idles, so it syncs first
+      events.length = 0;
+      archive.add('labelled', [], { messageId: '<copy@t>' });
+      await sync('Archive', archive);
+      const [e] = newMessages();
+      expect(e && 'messages' in e ? e.messages.map((m) => m.subject) : []).toEqual(['labelled']);
     });
 
     it('does not list mail whose source row the sync just dropped', async () => {

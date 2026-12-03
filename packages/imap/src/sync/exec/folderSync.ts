@@ -32,6 +32,7 @@ import { formatUidSet, type Uid } from '../uidSet.ts';
 import { calendarPartsOf, type NewCalendarPart, type NewMessagesEvent } from './calendarParts.ts';
 import { FetchLadder, imapErrorText } from './fetchLadder.ts';
 import { loadFolderRoles } from './folderList.ts';
+import { GONE_TTL_MS } from './gone.ts';
 import { fetchQueries, flagsOf, type MessageRow, rowFromEnvelope, rowFromHeaders } from './rows.ts';
 import {
   dbNow,
@@ -477,8 +478,11 @@ async function rememberGone(deps: SyncDeps, accountId: string, path: string, uid
 
 /**
  * New unread rows of a folder other than INBOX, minus the mail another client moved there (INV-23: a message
- * re-filed by a move is not new). A row is a move when its Message-ID is cached in another folder of the
- * account, or left one within the window. Without a Message-ID there is nothing to tell, so it stays.
+ * re-filed by a move is not new). A row is a move when its Message-ID left another folder of the account within
+ * the window, or is cached in another folder by a row written before the window. A copy written within the
+ * window is not proof: the server may have filed the same new mail in two folders (a Gmail label, a Sieve
+ * `fileinto :copy`), and dropping it would lose a real alert. Mail moved within minutes of its arrival alerts
+ * once: visible noise rather than a silent loss. Without a Message-ID there is nothing to tell, so it stays.
  */
 async function notMoved(
   deps: SyncDeps,
@@ -496,6 +500,7 @@ async function notMoved(
       .where('account_id', '=', accountId)
       .where('folder', '<>', path)
       .where('message_id', '=', sql<string>`ANY(${ids}::text[])`)
+      .where(sql<boolean>`coalesce(synced_at < now() - make_interval(secs => ${GONE_TTL_MS / 1000}), true)`)
       .execute();
     const cached = new Set(elsewhere.map((r) => r.message_id));
     return unread.filter((m) => {

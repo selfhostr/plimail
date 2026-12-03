@@ -253,6 +253,10 @@ once, lets scheduled sends finish, closes the HTTP server and the database pool,
 at the latest. Docker's default of 10 seconds would kill the process in the middle of that and could lose a
 send that was still being held.
 
+A stop during the first search index build (minutes on a large mailbox) cancels the build at once
+(`pg_cancel_backend` on its connection) and logs `search index build stopped: the next start resumes it`; the
+index it left unfinished is dropped and built again at the next start.
+
 A crash (an uncaught exception or an unhandled promise rejection) is logged at `fatal` and runs the same
 stop, then the process exits with code 1, so the restart policy brings it back.
 

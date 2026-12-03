@@ -1,10 +1,10 @@
 import { PGlite } from '@electric-sql/pglite';
-import { CORE_MIGRATIONS, type DB, searchSetupGaps } from '@plimail/core';
+import { CORE_MIGRATIONS, type DB, IndexBuildStopped, searchSetupGaps } from '@plimail/core';
 import { Kysely } from 'kysely';
 import { PGliteDialect } from 'kysely-pglite-dialect';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ensureBaseSchema } from './baseline.ts';
-import { applyMigrations, buildIndexesInBackground, MIGRATIONS } from './migrations.ts';
+import { applyMigrations, buildIndexesInBackground, MIGRATIONS, startIndexBuild } from './migrations.ts';
 import { createTestDb, PGLITE_EXTENSIONS, type TestDb } from './testing/db.ts';
 
 /**
@@ -457,6 +457,28 @@ describe('buildIndexesInBackground', () => {
       notOwned: [],
       sql: 'CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;',
     });
+  });
+
+  it('stop() cancels the build through its signal and settles once the build let go, logging a warning', async () => {
+    const { lines, log } = logs();
+    let seen: AbortSignal | undefined;
+    const build = (_db: unknown, signal?: AbortSignal) =>
+      new Promise<string[]>((_, reject) => {
+        seen = signal;
+        signal?.addEventListener('abort', () => reject(new IndexBuildStopped(['idx_messages_search_order'])));
+      });
+    const handle = startIndexBuild(db, log, build, none);
+    await vi.waitFor(() => expect(seen).toBeDefined());
+    await expect(handle.stop()).resolves.toBeUndefined();
+    expect(seen?.aborted).toBe(true);
+    expect(lines.map(([level, , msg]) => [level, msg])).toEqual([
+      ['warn', 'search index build stopped: the next start resumes it'],
+    ]);
+    expect((lines[0]?.[1] as { built?: string[] } | undefined)?.built).toEqual(['idx_messages_search_order']);
+    // A build already over: stop() resolves at once.
+    const over = startIndexBuild(db, log, async () => [], none);
+    await over.done;
+    await expect(over.stop()).resolves.toBeUndefined();
   });
 
   it('on the real search setup of a fresh database, finds nothing missing', async () => {

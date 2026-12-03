@@ -8,6 +8,7 @@ import {
   buildConcurrentIndexes,
   CORE_MIGRATIONS,
   type Database,
+  IndexBuildStopped,
   type Logger,
   searchSetupGaps,
 } from '@plimail/core';
@@ -378,8 +379,10 @@ type SetupGaps = Awaited<ReturnType<typeof searchSetupGaps>>;
 export async function buildIndexesInBackground(
   db: Database,
   log: Pick<Logger, 'info' | 'warn' | 'error'>,
-  build: (db: Database) => Promise<string[] | null> = buildConcurrentIndexes,
+  build: (db: Database, signal?: AbortSignal) => Promise<string[] | null> = (d, signal) =>
+    buildConcurrentIndexes(d, undefined, signal),
   gaps: (db: Database) => Promise<SetupGaps> = searchSetupGaps,
+  signal?: AbortSignal,
 ): Promise<void> {
   try {
     const found = await gaps(db);
@@ -395,11 +398,38 @@ export async function buildIndexesInBackground(
   }
   const started = Date.now();
   try {
-    const built = await build(db);
+    if (signal?.aborted) return;
+    const built = await build(db, signal);
     if (built === null) log.info('search indexes: another process is building them');
     else if (built.length > 0) log.info({ built, ms: Date.now() - started }, 'search indexes built');
   } catch (err) {
     // The next start tries again (an index left INVALID is dropped and built anew).
+    if (err instanceof IndexBuildStopped || signal?.aborted) {
+      const built = err instanceof IndexBuildStopped ? err.built : [];
+      log.warn({ built, ms: Date.now() - started }, 'search index build stopped: the next start resumes it');
+      return;
+    }
     log.error({ err }, 'search indexes not built: search works, but scans the messages');
   }
+}
+
+/** The background index build of a running app: `stop()` cancels it and resolves once it let go of its connection. */
+export type IndexBuild = { done: Promise<void>; stop(): Promise<void> };
+
+/** Starts `buildIndexesInBackground` with a stop handle for the graceful shutdown (main.ts). */
+export function startIndexBuild(
+  db: Database,
+  log: Pick<Logger, 'info' | 'warn' | 'error'>,
+  build?: Parameters<typeof buildIndexesInBackground>[2],
+  gaps?: Parameters<typeof buildIndexesInBackground>[3],
+): IndexBuild {
+  const controller = new AbortController();
+  const done = buildIndexesInBackground(db, log, build, gaps, controller.signal);
+  return {
+    done,
+    stop: () => {
+      controller.abort();
+      return done;
+    },
+  };
 }

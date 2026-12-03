@@ -31,7 +31,7 @@ import type { AppDeps } from './env.ts';
 import { createApiLogger } from './logging.ts';
 import { BACKGROUND_CLOSE_MS } from './mail/context.ts';
 import { startSnoozeWaker } from './mail/snoozeWaker.ts';
-import { applyMigrations, buildIndexesInBackground, logDisplacedRecoveryEmails } from './migrations.ts';
+import { applyMigrations, logDisplacedRecoveryEmails, startIndexBuild } from './migrations.ts';
 import { createOAuthTokens } from './oauth/tokens.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
@@ -106,8 +106,8 @@ try {
 await logDisplacedRecoveryEmails(db, log).catch((err) =>
   log.error({ err }, 'could not read recovery_email_displaced'),
 );
-// Not awaited: the server answers while the search indexes are built.
-void buildIndexesInBackground(db, log);
+// Not awaited: the server answers while the search indexes are built. The stop cancels it.
+const indexBuild = startIndexBuild(db, log);
 const bus = new EventBus((err, userId, event) =>
   log.error({ err, userId, type: event.type }, 'bus listener failed'),
 );
@@ -288,6 +288,7 @@ shutdown = createShutdown({
     accountsBoot?.cancel();
     cancelInviteCatchUp?.();
   },
+  stopIndexBuild: () => indexBuild.stop(),
   closeSockets: () => hub.closeAll(WsCloseCode.goingAway, WsCloseReason.shuttingDown),
   flushSends: () => flushSends(send.outbox.held, send.scheduler, FLUSH_MS),
   closeServer: () => new Promise<void>((resolve) => server.close(() => resolve())),

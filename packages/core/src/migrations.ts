@@ -252,6 +252,16 @@ export async function searchSetupGaps(
 // first is still building.
 const INDEX_LOCK_KEY = 7_361_204_920;
 
+/** A build stopped by its signal (the app is stopping); `built` lists the indexes finished before. */
+export class IndexBuildStopped extends Error {
+  override name = 'IndexBuildStopped';
+  readonly built: string[];
+  constructor(built: string[], options?: ErrorOptions) {
+    super('search index build stopped', options);
+    this.built = built;
+  }
+}
+
 /**
  * Builds the missing indexes, one at a time, CONCURRENTLY. A build that died halfway leaves an INVALID
  * index that IF NOT EXISTS would keep forever: it is dropped and built again. So is one built under
@@ -267,14 +277,25 @@ const INDEX_LOCK_KEY = 7_361_204_920;
 export async function buildConcurrentIndexes(
   db: Database,
   indexes: ConcurrentIndex[] = SEARCH_INDEXES,
+  signal?: AbortSignal,
 ): Promise<string[] | null> {
   return db.connection().execute(async (conn) => {
-    const { rows } = await sql<{ ok: boolean }>`SELECT pg_try_advisory_lock(${INDEX_LOCK_KEY}) AS ok`.execute(
-      conn,
-    );
+    const { rows } = await sql<{ ok: boolean; pid: number }>`
+      SELECT pg_try_advisory_lock(${INDEX_LOCK_KEY}) AS ok, pg_backend_pid() AS pid`.execute(conn);
     if (!rows[0]?.ok) return null;
     const built: string[] = [];
+    // A stop (`signal`) cancels the statement running on this connection from another one of the pool:
+    // a CREATE INDEX CONCURRENTLY can last minutes, and the pool cannot end while it holds its client.
+    // The index it leaves INVALID is dropped and built again at the next start. Not during the cleanup
+    // below, which must release the lock.
+    let cancellable = true;
+    const cancel = () => {
+      if (!cancellable) return;
+      void sql`SELECT pg_cancel_backend(${rows[0]?.pid ?? 0})`.execute(db).catch(() => {});
+    };
+    signal?.addEventListener('abort', cancel, { once: true });
     try {
+      signal?.throwIfAborted();
       // A build goes on in the server after its client is gone (a stop or a crash of the app) unless the
       // server checks the connection: it would keep its lock on the table, and the next start's migrations
       // (a CREATE INDEX IF NOT EXISTS on messages, 0012) would wait for it, or die in a deadlock. Every 2 s
@@ -298,6 +319,7 @@ export async function buildConcurrentIndexes(
       const extensions = new Set(state[0]?.extensions ?? []);
       const notOwned = await tablesNotOwned(conn, [...new Set(indexes.map((ix) => ix.table))]);
       for (const ix of indexes) {
+        signal?.throwIfAborted();
         if (ix.extension && !extensions.has(ix.extension)) continue;
         if (notOwned.includes(ix.table)) continue;
         const want = ix.folded && !state[0]?.unaccent ? `${stamp}, no unaccent` : stamp;
@@ -326,8 +348,17 @@ export async function buildConcurrentIndexes(
         built.push(ix.name);
       }
       const analyzed = new Set(indexes.filter((ix) => built.includes(ix.name)).map((ix) => ix.table));
-      for (const table of analyzed) await sql`ANALYZE ${sql.id('public', table)}`.execute(conn);
+      for (const table of analyzed) {
+        signal?.throwIfAborted();
+        await sql`ANALYZE ${sql.id('public', table)}`.execute(conn);
+      }
+    } catch (err) {
+      // The cancelled statement's error says "canceling statement due to user request": the stop is the cause.
+      if (signal?.aborted) throw new IndexBuildStopped(built, { cause: err });
+      throw err;
     } finally {
+      cancellable = false;
+      signal?.removeEventListener('abort', cancel);
       await sql`RESET search_path`.execute(conn);
       await sql`SELECT set_config(name, reset_val, false) FROM pg_settings
         WHERE name = 'client_connection_check_interval'`.execute(conn);

@@ -201,40 +201,40 @@
 }
 
 .tile[data-kind="pdf"] {
-  --kind: hsl(2 72% 62%);
+  --kind: var(--c-warning-ink);
 }
 
 .tile[data-kind="image"] {
-  --kind: hsl(168 55% 48%);
+  --kind: var(--c-signal);
 }
 
 .tile[data-kind="sheet"] {
-  --kind: hsl(140 50% 48%);
+  --kind: var(--c-signal);
 }
 
 .tile[data-kind="doc"] {
-  --kind: hsl(214 75% 64%);
+  --kind: var(--c-info);
 }
 
 .tile[data-kind="slides"] {
-  --kind: hsl(28 85% 58%);
+  --kind: var(--c-advisory);
 }
 
 .tile[data-kind="archive"] {
-  --kind: hsl(45 80% 52%);
+  --kind: var(--c-advisory);
 }
 
 .tile[data-kind="audio"],
 .tile[data-kind="video"] {
-  --kind: hsl(280 55% 66%);
+  --kind: var(--c-info);
 }
 
 .tile[data-kind="code"] {
-  --kind: hsl(190 60% 52%);
+  --kind: var(--c-ink-body);
 }
 
 .tile[data-kind="calendar"] {
-  --kind: hsl(340 65% 62%);
+  --kind: var(--c-info);
 }
 
 .thumb {

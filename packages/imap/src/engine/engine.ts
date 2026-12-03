@@ -57,6 +57,7 @@ import {
   type BodyService,
   BodyUidValidityError,
   createBodyService,
+  isTransientImapError,
   type ParseWarningCounts,
   prefetchRecentBodies,
   WARM_MAX_NEW_MESSAGES,
@@ -270,6 +271,8 @@ export class ImapMailEngine implements MailEngine {
   private readonly onNewMessages: NewMessagesHook | undefined;
   private readonly emitter: EngineEmitter;
   private readonly withClient: WithClient;
+  /** A one-off login, for a read whose pooled session dropped under it. */
+  private readonly withFreshLogin: WithClient;
   private readonly deps: EngineSyncDeps;
   private readonly bodies: BodyService;
   private readonly scheduler: StatusScheduler;
@@ -340,13 +343,14 @@ export class ImapMailEngine implements MailEngine {
     });
     const guard = (w: WithClient): WithClient => (this.readOnly ? readOnlyWithClient(w) : w);
     this.withClient = guard(this.conn.withClient);
+    this.withFreshLogin = guard(this.conn.withFreshLogin);
     this.deps = this.syncDeps(this.withClient);
     this.bodies =
       deps.bodies ??
       createBodyService({
         db: this.db,
         withClient: this.withClient,
-        withFreshClient: guard(this.conn.withFreshLogin),
+        withFreshClient: this.withFreshLogin,
         withBackgroundClient: guard((id, fn) => this.conn.withClient(id, fn, { background: true })),
         withBackgroundFreshClient: guard((id, fn) => this.conn.withFreshLogin(id, fn, { background: true })),
         log: this.log,
@@ -1459,44 +1463,63 @@ export class ImapMailEngine implements MailEngine {
    * Checks the ref against the server under the folder's lock (UIDVALIDITY, then Message-ID; a message
    * without a Message-ID passes only on a ref that carries its UIDVALIDITY), then runs `fn` on the same
    * selection. A refusal is thrown after the client went back to the pool: a healthy
-   * session is not discarded because the message moved.
+   * session is not discarded because the message moved. Every caller only reads, so a pooled session that
+   * dropped under the read gets one more try over a fresh login, whose SELECT sees the folder as it is now:
+   * Dovecot closes a session whose selected folder another client deleted and created again only once it
+   * reads from it, after the pool's NOOP passed and the stale UIDVALIDITY check let the read through (INV-06).
    */
   private async onServerMessage<T>(ref: MessageRef, fn: (client: ImapFlow) => Promise<T>): Promise<T> {
-    const verdict = await this.withClient(ref.accountId, async (client): Promise<Verdict<T>> => {
-      const lock = await client.getMailboxLock(ref.folder);
-      try {
-        if (uidValidityChanged(client, ref))
-          return {
-            ok: false,
-            error: new MessageMismatchError('uidvalidity_changed', `${ref.folder} was renumbered`),
-          };
-        const ids = await fetchIdentities(client, [ref.uid]);
-        const identity = await verifyIdentity(client, ref.uid, ids.get(ref.uid), ref.messageId);
-        if (identity === 'absent')
-          return { ok: false, error: new NotFoundError(`no message at UID ${ref.uid} in ${ref.folder}`) };
-        // No Message-ID on either side (some senders omit it): UID plus a checked UIDVALIDITY names the
-        // message (RFC 3501), as for setFlags and copy, and a read changes nothing.
-        const named =
-          identity === 'match' ||
-          (identity === 'unprovable' &&
-            ref.uidValidity !== undefined &&
-            client.mailbox !== false &&
-            client.mailbox.uidValidity != null);
-        if (!named)
-          return {
-            ok: false,
-            error: new MessageMismatchError(
-              identity,
-              `UID ${ref.uid} in ${ref.folder} is not the expected message`,
-            ),
-          };
-        return { ok: true, value: await fn(client) };
-      } finally {
-        lock.release();
-      }
-    });
+    let verdict: Verdict<T>;
+    try {
+      verdict = await this.withClient(ref.accountId, (client) => this.checkedRead(client, ref, fn));
+    } catch (err) {
+      if (!isTransientImapError(err)) throw err;
+      this.log.warn(
+        { accountId: ref.accountId, folder: ref.folder, uid: ref.uid, err },
+        'server read failed, retrying on a fresh login',
+      );
+      verdict = await this.withFreshLogin(ref.accountId, (client) => this.checkedRead(client, ref, fn));
+    }
     if (!verdict.ok) throw verdict.error;
     return verdict.value;
+  }
+
+  private async checkedRead<T>(
+    client: ImapFlow,
+    ref: MessageRef,
+    fn: (client: ImapFlow) => Promise<T>,
+  ): Promise<Verdict<T>> {
+    const lock = await client.getMailboxLock(ref.folder);
+    try {
+      if (uidValidityChanged(client, ref))
+        return {
+          ok: false,
+          error: new MessageMismatchError('uidvalidity_changed', `${ref.folder} was renumbered`),
+        };
+      const ids = await fetchIdentities(client, [ref.uid]);
+      const identity = await verifyIdentity(client, ref.uid, ids.get(ref.uid), ref.messageId);
+      if (identity === 'absent')
+        return { ok: false, error: new NotFoundError(`no message at UID ${ref.uid} in ${ref.folder}`) };
+      // No Message-ID on either side (some senders omit it): UID plus a checked UIDVALIDITY names the
+      // message (RFC 3501), as for setFlags and copy, and a read changes nothing.
+      const named =
+        identity === 'match' ||
+        (identity === 'unprovable' &&
+          ref.uidValidity !== undefined &&
+          client.mailbox !== false &&
+          client.mailbox.uidValidity != null);
+      if (!named)
+        return {
+          ok: false,
+          error: new MessageMismatchError(
+            identity,
+            `UID ${ref.uid} in ${ref.folder} is not the expected message`,
+          ),
+        };
+      return { ok: true, value: await fn(client) };
+    } finally {
+      lock.release();
+    }
   }
 
   private rememberUid(accountId: string, folder: string, uid: number, uidValidity: number): void {

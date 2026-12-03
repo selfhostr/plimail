@@ -8,6 +8,7 @@ import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
 import { adminHandlers } from './admin.ts';
 import { aiHandlers } from './aiFixtures.ts';
 import { calendarMoreHandlers } from './calendarMore.ts';
+import { composeHandlers, signatureSwitch } from './compose.ts';
 import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
 import { mailExtraHandlers } from './mailExtras.ts';
@@ -285,6 +286,7 @@ export function resetPreferences() {
 }
 
 export const handlers = [
+  signatureSwitch,
   ...syncHandlers,
   ...calendarWriteHandlers(),
   ...calendarMoreHandlers,
@@ -307,6 +309,7 @@ export const handlers = [
   mock('accounts.list', () => listAccounts()),
   mock('mail.unreadCounts', () => ({ ...fx.unreadCounts, snoozed: mail.snoozedCount() })),
   mock('calendar.listCalendars', () => fx.calendars),
+  ...composeHandlers,
   mock(
     'calendar.updateCalendar',
     ({ params }) => fx.calendars.find((c) => c.id === params.id) ?? fx.calendars[0],

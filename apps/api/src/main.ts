@@ -295,8 +295,12 @@ shutdown = createShutdown({
     if (!(await mailRuntime.close(BACKGROUND_CLOSE_MS)))
       log.error({ pending: mailRuntime.pendingCount }, 'mail background work abandoned at shutdown');
   },
-  closePool: () => pool.end().catch(() => {}),
+  // Calendar work started by requests or the boot (first syncs, invitation catch-up) must not hit an
+  // ended pool. After the engine: its IMAP connections are closed, so that work ends quickly.
+  drainBackground: () => calendar.idle(),
+  closePool: () => pool.end(),
   exit: (code) => process.exit(code),
+  stepFailed: (step, err) => log.error({ err, step }, `shutdown: ${step} failed`),
 });
 installSignalHandlers(process, () => shutdown?.());
 

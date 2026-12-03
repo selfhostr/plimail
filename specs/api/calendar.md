@@ -848,8 +848,12 @@ the user's.
 ## calendar.createPublicLink
 
 `PUT /api/calendar/calendars/:id/public-link` creates, or returns the existing, read-only ICS link. The token is
-32 random bytes (base64url) and is the only credential. `calendar.revokePublicLink` (`DELETE`, same path)
-deletes it: the old address answers 404 at once, and a new `PUT` makes a different token.
+32 random bytes (base64url) and is the only credential.
+
+## calendar.revokePublicLink
+
+`DELETE /api/calendar/calendars/:id/public-link` deletes the link: the old address answers 404 at once, and a
+new `PUT` makes a different token.
 
 ## calendar.publicFeed
 

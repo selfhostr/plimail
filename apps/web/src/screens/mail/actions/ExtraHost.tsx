@@ -15,11 +15,9 @@ import {
   useState,
 } from 'react';
 import { Dialog, Heading, Menu, MenuItem, Popover, Separator, SubmenuTrigger } from 'react-aria-components';
-import { createPortal } from 'react-dom';
 import { useFolders } from '../../../app/api.ts';
 import { folderRole } from '../../../shell/folders.ts';
 import { t } from '../../../strings.ts';
-import { BodyFrame } from '../BodyFrame.tsx';
 import { ConfirmDialog, Frame } from '../Dialogs.tsx';
 import { fullDate } from '../format.ts';
 import type { Entry } from '../items.ts';
@@ -27,6 +25,7 @@ import s from '../MailScreen.module.css';
 import { notify } from '../Notices.tsx';
 import p from '../Popover.module.css';
 import pv from '../Preview.module.css';
+import { printMail } from '../print/printMail.ts';
 import { useBody, useMessage } from '../queries.ts';
 import { CATEGORY_IDS, categoryColor, categoryOf } from './categories.ts';
 import x from './Extra.module.css';
@@ -438,16 +437,14 @@ function SourceDialog({ id, onClose }: { id: string; onClose: () => void }) {
 }
 
 /**
- * Print: a sheet with the message's headers and its body in the same sandboxed frame as the reading pane
- * (light theme), laid out off screen. When the body has loaded the browser's print dialog opens; the page
- * itself is hidden by the print stylesheet, so the interface does not print.
+ * Print: the message alone (its headers, then its sanitized body) on A4, through a hidden frame built in
+ * print/printMail.ts. The interface is not printed.
  */
 function PrintSheet({ id, onDone }: { id: string; onDone: () => void }) {
   const message = useMessage(id);
   const body = useBody(id);
-  const printed = useRef(false);
+  const started = useRef(false);
   const m = message.data?.id === id ? message.data : undefined;
-  const attachments = body.data?.attachments ?? [];
 
   useEffect(() => {
     if (message.isError || body.isError) {
@@ -456,49 +453,34 @@ function PrintSheet({ id, onDone }: { id: string; onDone: () => void }) {
     }
   }, [message.isError, body.isError, onDone]);
 
-  const ready = () => {
-    if (printed.current) return;
-    printed.current = true;
-    window.addEventListener('afterprint', onDone, { once: true });
-    // Two frames: the frame's own measure lands first.
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        if (typeof window.print === 'function') window.print();
-        else onDone();
-      }),
-    );
-  };
+  useEffect(() => {
+    if (!m || !body.data || started.current) return;
+    started.current = true;
+    const list = (a: { name: string; email: string }[] | null) =>
+      (a ?? []).map((r) => (r.name ? `${r.name} <${r.email}>` : r.email)).join(', ');
+    printMail(
+      id,
+      {
+        subject: m.subject?.trim() || t.messages.noSubject,
+        from: m.from_name ? `${m.from_name} <${m.from_email}>` : (m.from_email ?? ''),
+        to: list(m.to_addresses),
+        cc: list(m.cc_addresses),
+        date: fullDate(m.date) ?? '',
+        attachments: (body.data.attachments ?? []).map((a) => a.filename),
+      },
+      {
+        from: xt.printFrom,
+        to: xt.printTo,
+        cc: xt.printCc,
+        date: xt.printDate,
+        attachments: xt.printAttachments,
+      },
+    )
+      .catch(() => notify(xt.errors.print))
+      .finally(onDone);
+  }, [id, m, body.data, onDone]);
 
-  if (!m || !body.data) return null;
-  const list = (a: { name: string; email: string }[] | null) =>
-    (a ?? []).map((r) => (r.name ? `${r.name} <${r.email}>` : r.email)).join(', ');
-  return createPortal(
-    <div className={x.sheet} data-print-root>
-      <h1 className={x.sheetTitle}>{m.subject?.trim() || t.messages.noSubject}</h1>
-      <dl className={x.sheetMeta}>
-        <dt>{xt.printFrom}</dt>
-        <dd>{m.from_name ? `${m.from_name} <${m.from_email}>` : m.from_email}</dd>
-        <dt>{xt.printTo}</dt>
-        <dd>{list(m.to_addresses)}</dd>
-        {m.cc_addresses?.length ? (
-          <>
-            <dt>{xt.printCc}</dt>
-            <dd>{list(m.cc_addresses)}</dd>
-          </>
-        ) : null}
-        <dt>{xt.printDate}</dt>
-        <dd>{fullDate(m.date)}</dd>
-        {attachments.length > 0 ? (
-          <>
-            <dt>{xt.printAttachments}</dt>
-            <dd>{attachments.map((a) => a.filename).join(', ')}</dd>
-          </>
-        ) : null}
-      </dl>
-      <BodyFrame id={id} theme="light" onReady={ready} />
-    </div>,
-    document.body,
-  );
+  return null;
 }
 
 export type { ExtraActions };

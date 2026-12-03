@@ -4,14 +4,14 @@ import { route } from '@plimail/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useAnnounce } from '../../a11y/announce.ts';
-import { expectedUser } from '../../app/activeUser.ts';
 import { api } from '../../app/api.ts';
 import { FailureNotice } from '../../status/FailureNotice.tsx';
 import { kit } from '../kit/Kit.tsx';
 import s from './Accounts.module.css';
+import { type OAuthProvider, oauthStartHref } from './oauthParams.ts';
 import { a } from './strings.ts';
 
-export type OAuthProvider = 'google' | 'microsoft';
+export { type OAuthProvider, oauthStartHref };
 
 /** Which provider sign-ins the server offers. Asked once per page; nothing is offered while it loads. */
 export function useOAuthProviders(enabled = true) {
@@ -21,25 +21,6 @@ export function useOAuthProviders(enabled = true) {
     enabled,
     staleTime: 5 * 60_000,
   });
-}
-
-/**
- * The address of the start route: a browser navigation, not a fetch. It names the user the page shows (the
- * server refuses when the browser switched to another one), the account to sign in again, and the page to
- * come back to.
- */
-export function oauthStartHref(
-  provider: OAuthProvider,
-  opts: { accountId?: string; from?: 'settings' | 'app' } = {},
-): string {
-  const q = new URLSearchParams();
-  if (opts.accountId) q.set('accountId', opts.accountId);
-  const user = expectedUser();
-  if (user) q.set('user', user);
-  if (opts.from) q.set('from', opts.from);
-  const path = route(provider === 'google' ? 'oauth.googleStart' : 'oauth.microsoftStart').path;
-  const query = q.toString();
-  return query ? `${path}?${query}` : path;
 }
 
 /** "Se connecter avec Google" and "Microsoft", for the providers the server offers; nothing otherwise. */

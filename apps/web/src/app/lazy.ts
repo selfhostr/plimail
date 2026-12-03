@@ -41,6 +41,19 @@ export const InvitationCard = lazyRouteComponent(
   () => import('../screens/calendar/InvitationCard.tsx'),
   'InvitationCard',
 );
+export const OAuthResultNotice = lazyRouteComponent(
+  () => import('../settings/accounts/oauth.tsx'),
+  'OAuthResultNotice',
+);
+export const PgpHost = lazyRouteComponent(() => import('../pgp/PgpReader.tsx'), 'PgpHost');
+export const ReadAssistantHost = lazyRouteComponent(
+  () => import('../screens/ai/ReadAssistant.tsx'),
+  'ReadAssistantHost',
+);
+export const IcsAttachmentButton = lazyRouteComponent(
+  () => import('../screens/calendar/IcsAttachment.tsx'),
+  'IcsAttachmentButton',
+);
 export const AddAccountFlow = lazyRouteComponent(
   () => import('../onboarding/AddAccountFlow.tsx'),
   'AddAccountFlow',
@@ -92,6 +105,9 @@ const all = [
   ScheduledScreen,
   AttachmentsScreen,
   InvitationCard,
+  IcsAttachmentButton,
+  ReadAssistantHost,
+  PgpHost,
   AddAccountFlow,
 ];
 

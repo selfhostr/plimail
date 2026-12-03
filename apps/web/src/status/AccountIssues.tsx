@@ -5,7 +5,7 @@ import { Link } from '@tanstack/react-router';
 import { useAnnounce } from '../a11y/announce.ts';
 import { type Account, api, useAccounts } from '../app/api.ts';
 import { describeFailure } from '../onboarding/errors.ts';
-import { oauthStartHref } from '../settings/accounts/oauth.tsx';
+import { oauthStartHref } from '../settings/accounts/oauthParams.ts';
 import { lastSyncLabel } from '../shell/ConnectionBanner.tsx';
 import { t } from '../strings.ts';
 import { FailureNotice } from './FailureNotice.tsx';

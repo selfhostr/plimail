@@ -16,16 +16,14 @@ import { type MouseEvent, type ReactNode, Suspense, useEffect, useRef, useState 
 import { Menu, MenuItem, MenuTrigger, Popover, Separator } from 'react-aria-components';
 import { AccountTag, accountMarks } from '../../accounts/AccountDot.tsx';
 import { api, useAccounts } from '../../app/api.ts';
-import { InvitationCard } from '../../app/lazy.ts';
-import { PgpBody, pgpSigns } from '../../pgp/PgpReader.tsx';
-import { usePgpReading } from '../../pgp/reader.ts';
+import { IcsAttachmentButton, InvitationCard, load, PgpHost, ReadAssistantHost } from '../../app/lazy.ts';
+import type { PgpPart } from '../../pgp/PgpReader.tsx';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { Marked } from '../../search/Highlight.tsx';
 import { type NotifyMenuKey, useNotifyMenu } from '../../settings/notifications/useNotifyMenu.ts';
 import { t } from '../../strings.ts';
-import { useReadAssistant } from '../ai/ReadAssistant.tsx';
-import { IcsAttachmentButton, isIcsAttachment } from '../calendar/IcsAttachment.tsx';
+import { isIcsAttachment } from '../calendar/isIcs.ts';
 import { textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
 import { type Attachment, AttachmentPreview, attachmentUrl, previewKind } from './AttachmentPreview.tsx';
@@ -143,19 +141,15 @@ export function ReadingPane(props: Props) {
   useEffect(() => setFind(null), [id]);
   const message = useMessage(id);
   const detail = message.data?.id === id ? message.data : undefined;
+  // The assistant is a chunk of its own: asked for as soon as a message is, so that it is there before the message.
+  useEffect(() => {
+    if (id) void load(ReadAssistantHost);
+  }, [id]);
 
   // Opening a message marks it read as the user's setting says (Réglages > Général).
   const { actions } = props;
   useAutoRead(detail, (_id, read) => {
     if (detail) actions.setRead([entryOfDetail(detail)], read);
-  });
-
-  // "Rédiger une réponse" opens Écrire on a reply that starts with the assistant's text.
-  const assistant = useReadAssistant(detail ? { id: detail.id, messageId: detail.message_id } : undefined, {
-    onReplyDraft: (text) => {
-      if (detail)
-        openCompose({ mode: 'reply', messageId: detail.id, prefill: { html: textToParagraphs(text), text } });
-    },
   });
 
   return (
@@ -186,13 +180,33 @@ export function ReadingPane(props: Props) {
           <Skeleton width="90%" />
         </div>
       ) : (
-        <Conversation
-          key={detail.id}
-          detail={detail}
-          ai={assistant.panel}
-          aiMenu={assistant.menu}
-          {...props}
-        />
+        // "Rédiger une réponse" opens Écrire on a reply that starts with the assistant's text. The assistant is
+        // loaded with the first message opened; until then the pane is shown without it.
+        <Suspense
+          fallback={<Conversation key={detail.id} detail={detail} ai={null} aiMenu={null} {...props} />}
+        >
+          <ReadAssistantHost
+            key={detail.id}
+            message={{ id: detail.id, messageId: detail.message_id }}
+            onReplyDraft={(text) =>
+              openCompose({
+                mode: 'reply',
+                messageId: detail.id,
+                prefill: { html: textToParagraphs(text), text },
+              })
+            }
+          >
+            {(assistant) => (
+              <Conversation
+                key={detail.id}
+                detail={detail}
+                ai={assistant.panel}
+                aiMenu={assistant.menu}
+                {...props}
+              />
+            )}
+          </ReadAssistantHost>
+        </Suspense>
       )}
     </section>
   );
@@ -453,7 +467,42 @@ function FoldedMessage(props: Props & { m: ThreadMsg }) {
   );
 }
 
-function MessageView({
+const NO_PGP: PgpPart = { signs: [], body: null };
+
+function BodySkeleton() {
+  return (
+    <div role="status" aria-label={t.loading} className={s.bodyState}>
+      <Skeleton width="85%" />
+      <Skeleton width="70%" />
+      <Skeleton width="40%" />
+    </div>
+  );
+}
+
+type MessageProps = Props & {
+  m: Shown;
+  primary: boolean;
+  count: number;
+  onFold?: () => void;
+  ai?: ReactNode;
+  /** The open message's actions, in its own header. */
+  toolbar?: ReactNode;
+};
+
+/** A message of the pane. One OpenPGP message loads the reader first (it shows a skeleton meanwhile). */
+function MessageView(props: MessageProps) {
+  const kind = useBody(props.m.id).data?.pgp ?? null;
+  if (!kind) return <MessageContent {...props} pgp={NO_PGP} />;
+  return (
+    <Suspense fallback={<MessageContent {...props} pgp={{ signs: [], body: <BodySkeleton /> }} />}>
+      <PgpHost id={props.m.id} kind={kind} from={props.m.from_email ?? null}>
+        {(pgp) => <MessageContent {...props} pgp={pgp} />}
+      </PgpHost>
+    </Suspense>
+  );
+}
+
+function MessageContent({
   m,
   primary,
   count,
@@ -462,15 +511,8 @@ function MessageView({
   toolbar,
   ownAddresses,
   now,
-}: Props & {
-  m: Shown;
-  primary: boolean;
-  count: number;
-  onFold?: () => void;
-  ai?: ReactNode;
-  /** The open message's actions, in its own header. */
-  toolbar?: ReactNode;
-}) {
+  pgp,
+}: MessageProps & { pgp: PgpPart }) {
   const body = useBody(m.id);
   const reactions = useReactions(m.id);
   const prefs = usePreferences();
@@ -506,10 +548,9 @@ function MessageView({
     body: loaded,
     ownAddresses,
   });
-  const pgpReading = usePgpReading(m.id, loaded?.pgp ?? null, m.from_email ?? null);
   const signs = [
     ...(loaded?.pgp ? safe.signs.filter((x) => x.key !== 'encrypted' && x.key !== 'signed') : safe.signs),
-    ...pgpSigns(pgpReading),
+    ...pgp.signs,
   ];
   const risky = attachments
     .map((a) => ({ a, risk: attachmentRisk(a) }))
@@ -546,15 +587,9 @@ function MessageView({
       </div>
     );
   } else if (!loaded) {
-    content = (
-      <div role="status" aria-label={t.loading} className={s.bodyState}>
-        <Skeleton width="85%" />
-        <Skeleton width="70%" />
-        <Skeleton width="40%" />
-      </div>
-    );
-  } else if (pgpReading.kind === 'encrypted') {
-    content = <PgpBody reading={pgpReading} />;
+    content = <BodySkeleton />;
+  } else if (pgp.body) {
+    content = pgp.body;
   } else {
     content = (
       <BodyFrame
@@ -708,11 +743,13 @@ function MessageView({
                   {a.size > 0 ? <span className={s.size}>{fileSize(a.size)}</span> : null}
                 </a>
                 {isIcsAttachment(a) && (
-                  <IcsAttachmentButton
-                    messageId={m.id}
-                    filename={a.filename}
-                    href={attachmentUrl(m.id, a.part)}
-                  />
+                  <Suspense fallback={null}>
+                    <IcsAttachmentButton
+                      messageId={m.id}
+                      filename={a.filename}
+                      href={attachmentUrl(m.id, a.part)}
+                    />
+                  </Suspense>
                 )}
               </li>
             );

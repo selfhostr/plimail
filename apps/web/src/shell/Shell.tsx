@@ -9,14 +9,22 @@ import {
   useState,
 } from 'react';
 import { Announcer } from '../a11y/Announcer.tsx';
-import { AdminNav, CalendarNav, ContactsNav, ReminderToasts, SettingsNav, TasksNav } from '../app/lazy.ts';
+import {
+  AdminNav,
+  CalendarNav,
+  ContactsNav,
+  OAuthResultNotice,
+  ReminderToasts,
+  SettingsNav,
+  TasksNav,
+} from '../app/lazy.ts';
 import { SLOW_MS } from '../motion/reduced.ts';
 import { TitleSync } from '../pages/TitleSync.tsx';
 import { Overlays } from '../palette/Overlays.tsx';
 import { UpdateBanner } from '../pwa/UpdateBanner.tsx';
 import { usePwa } from '../pwa/usePwa.ts';
 import { ComposeLayer } from '../screens/compose/ComposeLayer.tsx';
-import { OAuthResultNotice } from '../settings/accounts/oauth.tsx';
+import { hasOAuthParams } from '../settings/accounts/oauthParams.ts';
 import { useAppearance } from '../settings/appearance.ts';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { usePreferencesQuery } from '../settings/prefs.ts';
@@ -56,6 +64,8 @@ export function Shell() {
   usePwa();
   const sidebar = useSidebar();
   // The column's width glides when it folds or unfolds, and only then: dragging its edge must follow the pointer.
+  // The sign-in outcome the provider put in the address, read before anything else can take it out.
+  const [oauthBack] = useState(hasOAuthParams);
   const [wasCompact, setWasCompact] = useState(sidebar.compact);
   const [gliding, setGliding] = useState(false);
   if (wasCompact !== sidebar.compact) {
@@ -202,7 +212,11 @@ export function Shell() {
         <UpdateBanner />
         <OfflineBanner />
         <ConnectionBanner />
-        <OAuthResultNotice />
+        {oauthBack && (
+          <Suspense fallback={null}>
+            <OAuthResultNotice />
+          </Suspense>
+        )}
         <AccountIssues />
         <Outlet />
       </main>

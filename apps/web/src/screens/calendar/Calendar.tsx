@@ -22,7 +22,9 @@ import { writeError } from './errors.ts';
 import { Next, Prev, Printer, Search } from './icons.tsx';
 import { useAgendaKeys } from './keys.ts';
 import { ListView } from './ListView.tsx';
-import { tc } from './moreStrings.ts';
+import { tc, tr } from './moreStrings.ts';
+import { useEventReminders, useReminderDefaults, useSetEventReminders } from './reminderQueries.ts';
+import { fitsLegacy, type Reminder, sameReminders } from './reminders.ts';
 import './print.css';
 import { MonthGrid } from './MonthGrid.tsx';
 import { useNow } from './now.ts';
@@ -108,6 +110,9 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   const moveEvent = useMoveEvent();
   const remove = useDeleteEvent();
   const replyEvent = useReplyEvent();
+  const setReminders = useSetEventReminders();
+  const defaults = useReminderDefaults().data;
+  const defaultsOf = (calendarId: string): Reminder[] => defaults?.get(calendarId) ?? [];
 
   const [form, setForm] = useState<Form | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -138,7 +143,13 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
 
   const openNew = (slot: { day: Date; start: number; end: number }) => {
     setFormError(null);
-    setForm({ draft: newDraft({ ...slot, calendarId: defaultCalendar }), initial: null });
+    setForm({
+      draft: {
+        ...newDraft({ ...slot, calendarId: defaultCalendar }),
+        reminders: defaultsOf(defaultCalendar),
+      },
+      initial: null,
+    });
   };
 
   // "Nouvel événement" of the left column asks through `?new=1`: the next full hour of today, else 9:00.
@@ -173,11 +184,33 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   });
 
   // The calendar list may load after the form opened.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `defaultsOf` reads the defaults, which are not a reason to run again
   useEffect(() => {
     if (form && form.draft.calendarId === '' && defaultCalendar) {
-      setForm({ ...form, draft: { ...form.draft, calendarId: defaultCalendar } });
+      setForm({
+        ...form,
+        draft: { ...form.draft, calendarId: defaultCalendar, reminders: defaultsOf(defaultCalendar) },
+      });
     }
   }, [form, defaultCalendar]);
+
+  // The other reminders of an event being edited are read when its form opens.
+  const loading = form?.initial && !form.draft.remindersLoaded ? form.draft.eventId : null;
+  const extras = useEventReminders(loading ?? undefined);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per answer of the read
+  useEffect(() => {
+    if (!form || !loading || form.draft.eventId !== loading) return;
+    if (!extras.isSuccess && !extras.isError) return;
+    // A route that is not there (404) leaves the reminder the event carries.
+    const list = extras.isSuccess ? extras.data.reminders : form.draft.reminders;
+    const mark = (d: Draft): Draft => ({ ...d, reminders: list, remindersLoaded: true });
+    setForm({
+      draft: sameReminders(form.draft.reminders, form.initial?.reminders ?? [])
+        ? mark(form.draft)
+        : { ...form.draft, remindersLoaded: true },
+      initial: form.initial ? mark(form.initial) : null,
+    });
+  }, [extras.isSuccess, extras.isError, loading]);
 
   const finishWrite = (result: { inviteError?: string | undefined }) => {
     if (result.inviteError) setNotice(t.agenda.errors.inviteFailed(result.inviteError));
@@ -187,21 +220,44 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
     if (!form) return;
     const { draft, initial } = form;
     setFormError(null);
+    let eventId: string | null = draft.eventId;
     try {
       if (!initial) {
         const body = createBody(draft, zone);
         if (!body) return;
-        finishWrite(await create.mutateAsync(body));
+        const made = await create.mutateAsync(body);
+        eventId = made.eventId;
+        finishWrite(made);
       } else {
         if (!draft.eventId) return;
         const body = updateBody(draft, initial, zone, scope);
         if (!body) return;
-        finishWrite(await update.mutateAsync({ eventId: draft.eventId, body }));
+        // A change of reminders alone has nothing for this route to write.
+        const nothing = scope === 'all' && Object.keys(body).every((k) => k === 'lang' || k === 'scope');
+        if (!nothing) finishWrite(await update.mutateAsync({ eventId: draft.eventId, body }));
       }
-      setForm(null);
     } catch (err) {
       setFormError(writeError(err));
+      return;
     }
+    // The first relative reminder went with the event; anything more goes by its own route, and its failure is
+    // said, because the event itself is saved.
+    const before = initial?.reminders ?? [];
+    const extra =
+      !sameReminders(draft.reminders, before) && !(fitsLegacy(draft.reminders) && fitsLegacy(before));
+    if (extra && eventId) {
+      try {
+        await setReminders.mutateAsync({
+          eventId,
+          reminders: draft.reminders,
+          scope,
+          recurrenceId: scope === 'this' ? draft.recurrenceId : null,
+        });
+      } catch {
+        setNotice(tr.extraFailed);
+      }
+    }
+    setForm(null);
   }
 
   const submit = () => {
@@ -423,7 +479,18 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
       {form && (
         <EventForm
           draft={form.draft}
-          onChange={(draft) => setForm({ ...form, draft })}
+          onChange={(draft) =>
+            setForm({
+              ...form,
+              // A new event follows the default reminders of the calendar chosen, until they were edited.
+              draft:
+                !form.initial &&
+                draft.calendarId !== form.draft.calendarId &&
+                sameReminders(form.draft.reminders, defaultsOf(form.draft.calendarId))
+                  ? { ...draft, reminders: defaultsOf(draft.calendarId) }
+                  : draft,
+            })
+          }
           calendars={calendars}
           zone={zone}
           error={formError}

@@ -5,6 +5,7 @@ import { AdminNav } from '../admin/AdminNav.tsx';
 import { TitleSync } from '../pages/TitleSync.tsx';
 import { Overlays } from '../palette/Overlays.tsx';
 import { CalendarNav } from '../screens/calendar/CalendarNav.tsx';
+import { ReminderToasts } from '../screens/calendar/ReminderToasts.tsx';
 import { ContactsNav } from '../screens/contacts/ContactsNav.tsx';
 import { TasksNav } from '../screens/tasks/TasksNav.tsx';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
@@ -90,6 +91,7 @@ export function Shell() {
       </main>
       <Overlays />
       <TitleSync />
+      <ReminderToasts />
     </div>
   );
 }

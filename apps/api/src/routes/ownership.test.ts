@@ -846,6 +846,8 @@ const EXEMPT: Record<string, string> = {
   'mailSend.sendHeldNow':
     'held send ids are kept per user in memory; another user reads `unknown` (held.test.ts)',
   'calendar.listEvents': 'no id: the calendars are the user’s',
+  'calendar.dueReminders':
+    'no id: reads only the session user’s events, read only, no CalDAV (calendar.test.ts, due reminders)',
   'auth.validateInvite': 'an invitation token, not a resource of a user',
   'senderFavicons.get': 'a public domain name, not a resource of a user; no engine, SMTP or CalDAV',
   'oidc.unlinkIdentity': 'the session user’s own identities (oidc tests); no engine, SMTP or CalDAV',

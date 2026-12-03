@@ -14,6 +14,13 @@ const range = () => ({
   to: new Date(Date.now() + 30 * DAY).toISOString(),
   tz: TZ,
 });
+/** The window the web polls reminders with: from two hours ago to three days ahead. */
+const soon = () => ({
+  from: new Date(Date.now() - 2 * 3600_000).toISOString(),
+  to: new Date(Date.now() + 3 * DAY).toISOString(),
+  tz: TZ,
+});
+const NEW_REMINDERS = 'new route (#49, event reminders): the old backend has none';
 const calendarAccount = (ctx: Ctx) => ({ id: stored<string>(ctx, 'calendarAccount') });
 const event = (ctx: Ctx) => ({ eventId: stored<string>(ctx, 'event') });
 
@@ -217,6 +224,27 @@ export default defineFixtures({
         // The invitation goes out through the lab account's SMTP, the lab's Mailpit.
         attendees: [{ email: `guest.${ctx.runId}@contract.plimail.test`, name: 'Guest' }],
       }),
+    },
+  ],
+  'calendar.dueReminders': [
+    { name: 'before any account', query: soon, legacySkip: NEW_REMINDERS },
+    {
+      name: 'range too large',
+      query: { from: new Date(0).toISOString(), to: new Date().toISOString() },
+      expectStatus: 400,
+      legacySkip: NEW_REMINDERS,
+    },
+    {
+      // createEvent comes first in the contract order: its events start in two days with a 15 minute reminder.
+      name: 'with the events of the run',
+      phase: 'write',
+      query: soon,
+      after: (ctx, body) => {
+        const reminders = (body as { reminders: { summary: string }[] }).reminders;
+        if (!reminders.some((r) => r.summary.includes(ctx.runId)))
+          throw new Error(`no reminder of the run's events: ${JSON.stringify(reminders)}`);
+      },
+      legacySkip: NEW_REMINDERS,
     },
   ],
   'calendar.updateEvent': [

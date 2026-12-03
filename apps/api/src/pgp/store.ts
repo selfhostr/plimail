@@ -2,7 +2,7 @@
 // (`pgp_public_keys`). Every query is scoped to the user: another user's key is simply not found.
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
-import { type ParsedKey, parseOwnKey, parsePublicKeys, PgpFormatError } from './keys.ts';
+import { type ParsedKey, PgpFormatError, parseOwnKey, parsePublicKeys } from './keys.ts';
 
 export const MAX_OWN_KEYS = 50;
 export const MAX_KEYRING_ROWS = 5000;
@@ -55,7 +55,8 @@ export type OwnKey = {
   stale: boolean;
 };
 
-const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+const strings = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
 
 const ownKey = (r: OwnRow): OwnKey => ({
   id: r.id,
@@ -240,16 +241,18 @@ export class PgpKeyStore {
     }
     if (updates.some((u) => !isUuid(u.id))) throw new PgpRequestError(404, 'Key not found');
     const checked = await parsed(
-      Promise.all(
-        updates.map(async (u) => ({ ...u, pair: await parseOwnKey(u.armoredPrivate) })),
-      ),
+      Promise.all(updates.map(async (u) => ({ ...u, pair: await parseOwnKey(u.armoredPrivate) }))),
     );
     return this.db.transaction().execute(async (trx) => {
       const rows = await trx
         .selectFrom('pgp_keys')
         .select(['id', 'fingerprint'])
         .where('user_id', '=', userId)
-        .where('id', 'in', updates.map((u) => u.id))
+        .where(
+          'id',
+          'in',
+          updates.map((u) => u.id),
+        )
         .forUpdate()
         .execute();
       const byId = new Map(rows.map((r) => [r.id, r.fingerprint]));
@@ -348,7 +351,8 @@ export class PgpKeyStore {
     const only = input.email ? input.email.trim().toLowerCase() : null;
     const wanted: Array<{ email: string; key: ParsedKey }> = [];
     for (const key of keys) {
-      for (const email of only ? key.emails.filter((e) => e === only) : key.emails) wanted.push({ email, key });
+      for (const email of only ? key.emails.filter((e) => e === only) : key.emails)
+        wanted.push({ email, key });
     }
     if (!wanted.length) {
       throw new PgpRequestError(
@@ -442,12 +446,16 @@ export class PgpKeyStore {
     for (const email of wanted) {
       const mine = own
         .filter((r) => strings(r.emails).includes(email))
-        .sort((a, b) => new Date(b.key_created_at ?? 0).getTime() - new Date(a.key_created_at ?? 0).getTime());
+        .sort(
+          (a, b) => new Date(b.key_created_at ?? 0).getTime() - new Date(a.key_created_at ?? 0).getTime(),
+        );
       const first = mine[0];
       if (first) {
         results[email] = {
           source: 'own',
-          keys: [{ fingerprint: first.fingerprint, armored: first.armored_public, source: 'own', verified: true }],
+          keys: [
+            { fingerprint: first.fingerprint, armored: first.armored_public, source: 'own', verified: true },
+          ],
         };
         continue;
       }
@@ -455,7 +463,14 @@ export class PgpKeyStore {
       if (best) {
         results[email] = {
           source: 'keyring',
-          keys: [{ fingerprint: best.fingerprint, armored: best.armored, source: best.source, verified: best.verified }],
+          keys: [
+            {
+              fingerprint: best.fingerprint,
+              armored: best.armored,
+              source: best.source,
+              verified: best.verified,
+            },
+          ],
         };
       }
     }
@@ -477,11 +492,23 @@ export class PgpKeyStore {
           results[email] = { source: null, keys: [], ...(found?.error ? { error: true } : {}) };
           return;
         }
-        const saved: Array<{ fingerprint: string; armored: string; source: string; verified: boolean; last_seen: Date | string }> = [];
+        const saved: Array<{
+          fingerprint: string;
+          armored: string;
+          source: string;
+          verified: boolean;
+          last_seen: Date | string;
+        }> = [];
         for (const key of found.keys) {
           const row = await this.db
             .insertInto('pgp_public_keys')
-            .values({ user_id: userId, email, fingerprint: key.fingerprint, armored: key.armored, source: 'wkd' })
+            .values({
+              user_id: userId,
+              email,
+              fingerprint: key.fingerprint,
+              armored: key.armored,
+              source: 'wkd',
+            })
             .onConflict((oc) =>
               oc.columns(['user_id', 'email', 'fingerprint']).doUpdateSet({
                 armored: key.armored,
@@ -497,7 +524,14 @@ export class PgpKeyStore {
         results[email] = best
           ? {
               source: 'wkd',
-              keys: [{ fingerprint: best.fingerprint, armored: best.armored, source: 'wkd', verified: best.verified }],
+              keys: [
+                {
+                  fingerprint: best.fingerprint,
+                  armored: best.armored,
+                  source: 'wkd',
+                  verified: best.verified,
+                },
+              ],
             }
           : { source: null, keys: [] };
       }),
@@ -505,4 +539,3 @@ export class PgpKeyStore {
     return results;
   }
 }
-

@@ -29,7 +29,10 @@ export function zbase32(bytes: Uint8Array): string {
 export const wkdHash = (local: string): string =>
   zbase32(
     createHash('sha1')
-      .update(local.replace(/[A-Z]/g, (c) => c.toLowerCase()), 'utf8')
+      .update(
+        local.replace(/[A-Z]/g, (c) => c.toLowerCase()),
+        'utf8',
+      )
       .digest(),
   );
 
@@ -86,7 +89,9 @@ async function fetchOne(fetchPublic: PublicFetch, start: string): Promise<Buffer
         headers: { Accept: 'application/octet-stream', 'User-Agent': 'Plimail-WKD/1.0' },
       });
     } catch (err) {
-      const code = (err as { code?: string; cause?: { code?: string } })?.cause?.code ?? (err as { code?: string })?.code;
+      const code =
+        (err as { code?: string; cause?: { code?: string } })?.cause?.code ??
+        (err as { code?: string })?.code;
       if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'ENODATA') return null;
       throw err;
     }
@@ -155,7 +160,11 @@ export function createWkd(fetchPublic: PublicFetch, now: () => number = Date.now
       return { keys: [], error: true };
     }
     const matching = only(found);
-    remember(wanted, matching.map((k) => k.armored), matching.length ? FOUND_TTL_MS : MISSING_TTL_MS);
+    remember(
+      wanted,
+      matching.map((k) => k.armored),
+      matching.length ? FOUND_TTL_MS : MISSING_TTL_MS,
+    );
     return { keys: matching };
   };
 }

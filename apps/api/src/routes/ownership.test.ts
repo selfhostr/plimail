@@ -65,7 +65,10 @@ afterAll(async () => {
 type Row = Record<string, unknown>;
 
 /** Key material per fixture name, made once: a key per user is what the keys routes are scoped by. */
-const pgpKeys = new Map<string, Promise<{ own: { privateKey: string }; ring: { publicKey: string; fingerprint: string } }>>();
+const pgpKeys = new Map<
+  string,
+  Promise<{ own: { privateKey: string }; ring: { publicKey: string; fingerprint: string } }>
+>();
 function pgpMaterial(name: string) {
   let made = pgpKeys.get(name);
   if (!made) {

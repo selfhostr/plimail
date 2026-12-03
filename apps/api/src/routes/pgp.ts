@@ -5,8 +5,8 @@ import { pgpRoutes, v11EmptyRoutes } from '@plimail/contract';
 import type { Context } from 'hono';
 import { clientAddress } from '../clientAddress.ts';
 import type { AppEnv } from '../env.ts';
-import { createWkd } from '../pgp/wkd.ts';
 import { isFingerprint, PgpKeyStore, PgpRequestError } from '../pgp/store.ts';
+import { createWkd } from '../pgp/wkd.ts';
 import type { Api } from '../route.ts';
 
 function pick<const Id extends string>(id: Id) {
@@ -119,7 +119,9 @@ export function registerPgpRoutes(api: Api, opts: { now?: () => number } = {}): 
   });
 
   api.route(route('pgp.removeKey'), async (c, { params }) =>
-    (await store.removeOwn(c.get('userId'), params.id)) ? c.json({ ok: true as const }, 200) : c.json(NOT_FOUND, 404),
+    (await store.removeOwn(c.get('userId'), params.id))
+      ? c.json({ ok: true as const }, 200)
+      : c.json(NOT_FOUND, 404),
   );
 
   api.route(route('pgp.listKeyring'), async (c) => {
@@ -132,7 +134,11 @@ export function registerPgpRoutes(api: Api, opts: { now?: () => number } = {}): 
     // The directory adds its own finds (pgp.lookup); nobody posts a key as found there.
     if (source === 'wkd') return c.json({ error: 'Invalid source' }, 400);
     try {
-      const added = await store.addToKeyring(c.get('userId'), { armored: body.armored, source, email: body.email ?? null });
+      const added = await store.addToKeyring(c.get('userId'), {
+        armored: body.armored,
+        source,
+        email: body.email ?? null,
+      });
       return c.json({ added }, 201);
     } catch (err) {
       return refused(c, err) as never;
@@ -161,20 +167,25 @@ export function registerPgpRoutes(api: Api, opts: { now?: () => number } = {}): 
       const userId = c.get('userId');
       c.header('Cache-Control', 'no-store');
       let wait = 0;
-      const results = await store.lookup(userId, body.emails, {
-        local: body.local === true,
-        directory: (email) => wkd(email),
-        chargeDirectory: (n) => {
-          wait = charge(userId, n);
-          if (wait) throw new PgpRequestError(400, 'rate limited', 'rate_limited');
-        },
-      }).catch((err) => {
-        if (wait) return null;
-        throw err;
-      });
+      const results = await store
+        .lookup(userId, body.emails, {
+          local: body.local === true,
+          directory: (email) => wkd(email),
+          chargeDirectory: (n) => {
+            wait = charge(userId, n);
+            if (wait) throw new PgpRequestError(400, 'rate limited', 'rate_limited');
+          },
+        })
+        .catch((err) => {
+          if (wait) return null;
+          throw err;
+        });
       if (!results) {
         c.header('Retry-After', String(wait));
-        return c.json({ error: 'Too many key lookups. Try again later.', code: 'rate_limited' as const }, 429);
+        return c.json(
+          { error: 'Too many key lookups. Try again later.', code: 'rate_limited' as const },
+          429,
+        );
       }
       // Keyed by the lowercase address, and by the address as sent when that differs (the composer reads it).
       const out = { ...results };

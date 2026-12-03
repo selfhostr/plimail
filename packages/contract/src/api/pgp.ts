@@ -50,7 +50,10 @@ export const PgpErrorBody = ErrorBody.extend({ code: z.string().optional() });
 export const PgpAddKeyBody = z.object({
   armoredPrivate: z.string().max(512 * 1024),
   /** Ignored when sent: the public key is always derived from the private one. */
-  armoredPublic: z.string().max(512 * 1024).optional(),
+  armoredPublic: z
+    .string()
+    .max(512 * 1024)
+    .optional(),
   accountId: z.string().nullish(),
   protection: PgpProtection.optional(),
   auto: z.boolean().optional(),
@@ -58,7 +61,9 @@ export const PgpAddKeyBody = z.object({
 
 export const PgpSetProtectionBody = z.object({
   keys: z
-    .array(z.object({ id: z.string(), armoredPrivate: z.string().max(512 * 1024), protection: PgpProtection }))
+    .array(
+      z.object({ id: z.string(), armoredPrivate: z.string().max(512 * 1024), protection: PgpProtection }),
+    )
     .min(1)
     .max(50),
 });
@@ -66,7 +71,10 @@ export const PgpSetProtectionBody = z.object({
 export const PgpKeyIdParams = z.object({ id: z.string() });
 
 /** `stale`: a `login` key the current password no longer opens. `accountId`: the account the key belongs to, null for none. */
-export const PgpPatchKeyBody = z.object({ stale: z.boolean().optional(), accountId: z.string().nullable().optional() });
+export const PgpPatchKeyBody = z.object({
+  stale: z.boolean().optional(),
+  accountId: z.string().nullable().optional(),
+});
 
 export const PgpFingerprintParams = z.object({ fingerprint: z.string() });
 
@@ -120,7 +128,13 @@ export const pgpRoutes = defineRoutes([
     path: '/api/pgp/keys',
     auth: 'session',
     body: PgpAddKeyBody,
-    responses: { 400: PgpErrorBody, 401: ErrorBody, 404: PgpErrorBody, 409: PgpErrorBody, 201: z.object({ key: PgpOwnKey }) },
+    responses: {
+      400: PgpErrorBody,
+      401: ErrorBody,
+      404: PgpErrorBody,
+      409: PgpErrorBody,
+      201: z.object({ key: PgpOwnKey }),
+    },
     spec: `${SPEC}#pgpaddkey`,
   },
   {
@@ -129,7 +143,12 @@ export const pgpRoutes = defineRoutes([
     path: '/api/pgp/keys/protection',
     auth: 'session',
     body: PgpSetProtectionBody,
-    responses: { 400: PgpErrorBody, 401: ErrorBody, 404: PgpErrorBody, 200: z.object({ updated: z.number() }) },
+    responses: {
+      400: PgpErrorBody,
+      401: ErrorBody,
+      404: PgpErrorBody,
+      200: z.object({ updated: z.number() }),
+    },
     spec: `${SPEC}#pgpsetprotection`,
   },
   {

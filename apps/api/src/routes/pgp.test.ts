@@ -82,7 +82,6 @@ describe('pgp.verifyPassword', () => {
   });
 });
 
-
 // ── Keys and keyring ──
 
 let t: TestDb;
@@ -274,7 +273,8 @@ describe('keyring', () => {
 });
 
 describe('pgp.lookup', () => {
-  const post = (w: Awaited<ReturnType<typeof world>>, body: unknown) => w.asAnn('POST', '/api/pgp/lookup', body);
+  const post = (w: Awaited<ReturnType<typeof world>>, body: unknown) =>
+    w.asAnn('POST', '/api/pgp/lookup', body);
 
   it('answers the user’s own key, then the keyring’s, keyed as sent and lowercased', async () => {
     const w = await world();

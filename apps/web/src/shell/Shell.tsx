@@ -1,6 +1,7 @@
 import { Button, cx, IconPlus } from '@plimail/ui';
 import { Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { useEffect } from 'react';
+import { Announcer } from '../a11y/Announcer.tsx';
 import { AdminNav } from '../admin/AdminNav.tsx';
 import { TitleSync } from '../pages/TitleSync.tsx';
 import { Overlays } from '../palette/Overlays.tsx';
@@ -105,6 +106,7 @@ export function Shell() {
       <Overlays />
       <TitleSync />
       <ReminderToasts />
+      <Announcer />
     </div>
   );
 }

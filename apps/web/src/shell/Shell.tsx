@@ -1,6 +1,7 @@
 import { Button, cx, IconPlus } from '@plimail/ui';
 import { Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { Suspense, useEffect } from 'react';
+import { Announcer } from '../a11y/Announcer.tsx';
 import { AdminNav, CalendarNav, ContactsNav, ReminderToasts, SettingsNav, TasksNav } from '../app/lazy.ts';
 import { TitleSync } from '../pages/TitleSync.tsx';
 import { Overlays } from '../palette/Overlays.tsx';
@@ -123,6 +124,7 @@ export function Shell() {
       <Suspense fallback={null}>
         <ReminderToasts />
       </Suspense>
+      <Announcer />
     </div>
   );
 }

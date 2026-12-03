@@ -401,7 +401,8 @@ export class FakeMailEngine implements MailEngine {
 
   /**
    * As packages/imap: `\Seen` on the unseen messages up to the ceiling (default: the folder's highest UID),
-   * refused for a folder renumbered since `uidValidity`. The fake has no cache, so nothing is skipped.
+   * refused for a folder renumbered since `uidValidity`; a ceiling and a UIDVALIDITY come together or not
+   * at all (TypeError otherwise). The fake has no cache, so nothing is skipped.
    */
   async markAllRead(
     accountId: string,
@@ -409,6 +410,9 @@ export class FakeMailEngine implements MailEngine {
     options: MarkAllReadOptions = {},
   ): Promise<MarkAllReadResult> {
     this.record('markAllRead', [accountId, folder, options]);
+    // as packages/imap: a ceiling of one numbering checked against another would mark unseen mail read
+    if ((options.uidCeiling === undefined) !== (options.uidValidity === undefined))
+      throw new TypeError('markAllRead: uidCeiling and uidValidity go together');
     const f = this.folder(accountId, folder, false);
     if (options.uidValidity !== undefined && options.uidValidity !== f.uidValidity)
       throw new MessageMismatchError(`${folder} was renumbered`, 'uidvalidity_changed');

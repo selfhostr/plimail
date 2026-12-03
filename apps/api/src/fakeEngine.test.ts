@@ -365,4 +365,20 @@ describe('markAllRead', () => {
     );
     expect(seen(late)).toBe(false);
   });
+
+  it('rejects a ceiling without its UIDVALIDITY, or the reverse, like the real engine', async () => {
+    const engine = new FakeMailEngine();
+    const a = engine.seed('acc', 'INBOX', { messageId: 'a@x' });
+    const uidValidity = engine.ref('acc', 'INBOX', a).uidValidity ?? 0;
+    // the type forbids it already; a caller that casts or reads JSON must still be stopped at run time
+    await expect(engine.markAllRead('acc', 'INBOX', { uidCeiling: a } as never)).rejects.toBeInstanceOf(
+      TypeError,
+    );
+    await expect(engine.markAllRead('acc', 'INBOX', { uidValidity } as never)).rejects.toBeInstanceOf(
+      TypeError,
+    );
+    expect(engine.messages('acc', 'INBOX')[0]?.flags.has('\\Seen')).toBe(false);
+    // neither: the folder's own ceiling, as the real engine reads it from the cache
+    expect((await engine.markAllRead('acc', 'INBOX')).marked).toBe(1);
+  });
 });

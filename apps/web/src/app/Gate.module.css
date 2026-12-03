@@ -1,6 +1,8 @@
-.page {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
+/* The app behind the gate keeps the layout it would have without the wrapper. */
+.app {
+  display: contents;
+}
+
+.app[hidden] {
+  display: none;
 }

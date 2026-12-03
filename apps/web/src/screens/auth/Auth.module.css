@@ -1,0 +1,251 @@
+/* Signed-out pages: the whole window in the canvas colour, one column of 360 px in the middle. Sizes,
+   radii and colours are the mockups' (Réglages heading and hint, search field, buttons of Main). */
+
+.page {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  overflow: auto;
+  padding: 48px var(--space-12);
+  background: var(--c-canvas);
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  width: 360px;
+  max-height: 100%;
+}
+
+.brand {
+  margin: 0 0 32px;
+  color: var(--c-ink);
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semibold);
+  letter-spacing: -0.02em;
+}
+
+.title {
+  margin: 0 0 4px;
+  font-size: 24px;
+  font-weight: var(--fw-semibold);
+}
+
+.hint {
+  margin: 0 0 22px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.label {
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+}
+
+.fieldHint {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.input {
+  box-sizing: border-box;
+  height: 38px;
+  padding: 0 var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-block);
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  font: var(--fs-base) var(--font-ui);
+}
+
+.input::placeholder {
+  color: var(--c-ink-3);
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.invalid {
+  border-color: var(--c-warning);
+}
+
+.code {
+  font-family: var(--font-code);
+  font-size: var(--fs-lg);
+  letter-spacing: 0.2em;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--c-ink-soft);
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+
+.check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--c-ink);
+}
+
+.submit {
+  justify-content: center;
+  width: 100%;
+  margin-top: var(--space-2);
+}
+
+.wide {
+  justify-content: center;
+  width: 100%;
+}
+
+.alertSlot:empty {
+  display: none;
+}
+
+.alert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  margin: 0;
+  color: var(--c-warning-ink);
+  font-size: var(--fs-md);
+  line-height: 1.45;
+}
+
+.alert svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.notice {
+  margin: 0 0 var(--space-8);
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-block);
+  background: var(--c-surface-2);
+  color: var(--c-ink-soft);
+  font-size: var(--fs-md);
+  line-height: 1.45;
+}
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin: var(--space-10) 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
+.divider::before,
+.divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--c-line);
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  margin: var(--space-12) 0 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.links a,
+.inline {
+  color: var(--c-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--c-connector);
+}
+
+.links a:hover,
+.inline:hover {
+  color: var(--c-ink-bright);
+  text-decoration-color: currentColor;
+}
+
+.forgot {
+  align-self: flex-end;
+  margin-top: calc(-1 * var(--space-3));
+  font-size: var(--fs-sm);
+}
+
+.linkButton {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--c-ink-2);
+  font: var(--fs-md) var(--font-ui);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--c-connector);
+  cursor: pointer;
+}
+
+.linkButton:hover {
+  color: var(--c-ink);
+}
+
+.linkButton:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.qr {
+  display: block;
+  width: 168px;
+  height: 168px;
+  margin: 0 0 var(--space-6);
+  border-radius: var(--radius-item);
+  image-rendering: pixelated;
+}
+
+.secret {
+  margin: 0 0 var(--space-10);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.secret code {
+  display: block;
+  margin-top: var(--space-2);
+  color: var(--c-ink);
+  font-family: var(--font-code);
+  font-size: var(--fs-md);
+  word-spacing: 0.3em;
+  user-select: all;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}

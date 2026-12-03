@@ -7,6 +7,7 @@ import { bookRoutes } from '../screens/contacts/routes.ts';
 import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
 import { adminHandlers } from './admin.ts';
 import { aiHandlers } from './aiFixtures.ts';
+import { authHandlers } from './authHandlers.ts';
 import { calendarMoreHandlers } from './calendarMore.ts';
 import { composeHandlers, signatureSwitch } from './compose.ts';
 import * as cx from './contactsFixtures.ts';
@@ -297,7 +298,7 @@ export const handlers = [
   }),
   syncSocket(live),
   mock('system.version', () => ({ version: '0.1.0', sha: '9a3f1c7d2e4b5a60' })),
-  mock('auth.me', () => ({ user: fx.me })),
+  ...authHandlers(),
   mock('auth.getPreferences', () => preferences),
   http.patch(`*${contractRoute('auth.patchPreferences').path}`, async ({ request }) => {
     const patch = (await request.json()) as Record<string, unknown>;

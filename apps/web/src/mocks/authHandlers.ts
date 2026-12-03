@@ -1,0 +1,124 @@
+// Sign-in routes of the mock API, with a session that changes as on the server: sign in, lock, unlock,
+// sign out. `localStorage['plimail.mock.session']` (`signedOut`, `locked`) picks the state the page starts
+// in; the default is signed in, so every other screen opens as before.
+//
+// Mock accounts: any username with the password `wrong` is refused, `totp` asks for an authenticator
+// code, `email` for an e-mailed code, `enroll` for the forced setup, `lent` is rate limited. Codes: `123456`.
+// PIN: `1234`. Taken username: `pris`. Invite token: `invitation`. Dead reset token: `expired`.
+import { type RouteId, route } from '@plimail/client';
+import { HttpResponse, http } from 'msw';
+import * as fx from './fixtures.ts';
+
+type SessionState = 'signedIn' | 'signedOut' | 'locked';
+
+const KEY = 'plimail.mock.session';
+
+function initial(): SessionState {
+  try {
+    const stored = globalThis.localStorage?.getItem(KEY);
+    if (stored === 'signedOut' || stored === 'locked') return stored;
+  } catch {
+    // storage blocked
+  }
+  return 'signedIn';
+}
+
+let state: SessionState = initial();
+
+/** Tests start each case signed in. */
+export function resetMockSession(next: SessionState = 'signedIn') {
+  state = next;
+}
+
+const CODE = '123456';
+const json = (body: unknown, status = 200) => HttpResponse.json(body as never, { status });
+const err = (status: number, error: string, extra: object = {}) => json({ error, ...extra }, status);
+const signedIn = () => {
+  state = 'signedIn';
+  const { hasPassword: _p, hasLockPin: _l, locked: _k, ...user } = fx.me;
+  return json({ user });
+};
+
+function on(id: RouteId, resolve: (request: Request) => Response | Promise<Response>) {
+  const r = route(id);
+  const method = r.method.toLowerCase() as 'get' | 'post' | 'patch' | 'delete';
+  return http[method](`*${r.path}`, ({ request }) => resolve(request));
+}
+
+async function body(request: Request): Promise<Record<string, unknown>> {
+  try {
+    return (await request.json()) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+/** A small black-and-white pattern standing in for the server's QR code. */
+const QR =
+  'data:image/svg+xml;base64,' +
+  btoa(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 7 7" shape-rendering="crispEdges"><rect width="7" height="7" fill="#fff"/>' +
+      '<path d="M0 0h3v3H0zM4 0h3v3H4zM0 4h3v3H0zM4 4h1v1H4zM6 5h1v2H6zM4 6h1v1H4z" fill="#000"/></svg>',
+  );
+
+export function authHandlers() {
+  return [
+    on('auth.me', () => {
+      if (state === 'signedOut') return err(401, 'Not authenticated');
+      return json({ user: { ...fx.me, hasLockPin: true, locked: state === 'locked' } });
+    }),
+    on('auth.registrationStatus', () => json({ open: true, internalAuthDisabled: false })),
+    on('passkeys.status', () => json({ available: true, rpId: 'localhost' })),
+    on('passkeys.loginOptions', () =>
+      json({ options: { challenge: 'bW9jay1jaGFsbGVuZ2U', userVerification: 'required', timeout: 300000 } }),
+    ),
+    on('passkeys.loginVerify', () => signedIn()),
+    on('auth.login', async (request) => {
+      const { username, password } = await body(request);
+      if (password === 'wrong') return err(401, 'Invalid credentials');
+      if (username === 'lent') return err(429, 'Too many attempts. Please try again later.');
+      if (username === 'totp') return json({ requiresTOTP: true, deviceTrustAvailable: true });
+      if (username === 'email') {
+        return json({ requiresEmailOTP: true, emailHint: 'n**e@example.com', deviceTrustAvailable: true });
+      }
+      if (username === 'enroll') return json({ requiresMFAEnrollment: true });
+      return signedIn();
+    }),
+    on('auth.totpChallenge', async (request) =>
+      (await body(request)).code === CODE ? signedIn() : err(401, 'Invalid code'),
+    ),
+    on('auth.sendEmailOtp', () => json({ ok: true, emailHint: 'n**e@example.com' })),
+    on('auth.verifyEmailOtp', async (request) =>
+      (await body(request)).code === CODE ? signedIn() : err(401, 'Invalid or expired code'),
+    ),
+    on('auth.enrollmentSetup', () => json({ secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', qrCode: QR })),
+    on('auth.enrollmentEnable', async (request) =>
+      (await body(request)).code === CODE
+        ? signedIn()
+        : err(400, 'Invalid code, check your device clock and try again.'),
+    ),
+    on('auth.logout', () => {
+      state = 'signedOut';
+      return json({ ok: true, endSessionUrl: null });
+    }),
+    on('auth.unlock', async (request) => {
+      if ((await body(request)).pin !== '1234') return err(401, 'Incorrect PIN');
+      state = 'signedIn';
+      return json({ ok: true });
+    }),
+    on('auth.register', async (request) =>
+      (await body(request)).username === 'pris' ? err(409, 'Username already taken') : signedIn(),
+    ),
+    http.get(`*${route('auth.validateInvite').path}`, ({ params }) =>
+      params.token === 'invitation'
+        ? json({ valid: true, email: 'marc@example.com' })
+        : err(404, 'Invalid or expired invite'),
+    ),
+    on('auth.forgotPassword', () => json({ ok: true })),
+    on('auth.resetPassword', async (request) =>
+      (await body(request)).token === 'expired'
+        ? err(400, 'Invalid or expired reset link')
+        : json({ ok: true }),
+    ),
+  ];
+}

@@ -2,8 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 // The compose journey against a real `apps/api` and the lab's Mailpit (e2e/compose.lab.ts). The app is
 // served by `vite preview`, which proxies `/api` to PLIMAIL_API_URL; both are started by the caller.
-const baseURL = process.env.PLIMAIL_WEB_LAB_URL;
-if (!baseURL) throw new Error('PLIMAIL_WEB_LAB_URL is required (the app served against apps/api)');
+const baseURL =
+  process.env.PLIMAIL_WEB_LAB_URL ?? process.env.PLIMAIL_E2E_BASE_URL ?? 'http://localhost:13400';
 
 export default defineConfig({
   testDir: 'e2e',

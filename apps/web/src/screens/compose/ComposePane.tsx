@@ -64,6 +64,7 @@ import {
   IconRestore,
   IconSparkle,
 } from './icons.tsx';
+import { OptionsButton } from './Options.tsx';
 import { offerDraft } from './popout.ts';
 import { QuoteFold } from './Quote.tsx';
 import { type Field, RecipientRow } from './Recipients.tsx';
@@ -860,6 +861,7 @@ export function ComposeForm(props: {
           <Button className={s.iconBtn} aria-label={t.composer.deleteDraft} onPress={askDelete}>
             <IconTrash />
           </Button>
+          <OptionsButton priority={draft.priority} readReceipt={draft.readReceipt} onChange={update} />
           <ScheduleButton onSchedule={(at) => request(at)} isDisabled={busy} />
           <button type="submit" className={s.send} disabled={busy}>
             {t.composer.send}

@@ -29,7 +29,7 @@ async function connect(user: ReturnType<typeof userEvent.setup>, password: strin
 }
 
 async function setHost(user: ReturnType<typeof userEvent.setup>, host: string) {
-  await user.click(screen.getByText('Réglages du serveur'));
+  await user.click(screen.getByText('Réglages du serveur (avancé)'));
   const field = screen.getByLabelText('Serveur IMAP');
   await user.clear(field);
   await user.type(field, host);
@@ -42,7 +42,7 @@ describe('first run', () => {
     await toServerStep(user, 'noe@exemple.ch');
     expect(screen.queryByRole('navigation', { name: 'Boîtes aux lettres' })).toBeNull();
     expect(screen.getByText(/Réglages trouvés/)).toBeTruthy();
-    await user.click(screen.getByText('Réglages du serveur'));
+    await user.click(screen.getByText('Réglages du serveur (avancé)'));
     expect((screen.getByLabelText('Serveur IMAP') as HTMLInputElement).value).toBe('imap.exemple.ch');
     expect((screen.getByLabelText('Port SMTP') as HTMLInputElement).value).toBe('587');
   });
@@ -86,7 +86,11 @@ describe('first run', () => {
     await toServerStep(user, 'noe@gmail.com');
     await connect(user, 'wrong');
     expect((await screen.findByRole('alert')).textContent).toContain('Mot de passe d’application requis');
-    expect(screen.getByRole('link', { name: 'Créer un mot de passe d’application' })).toBeTruthy();
+    expect(
+      within(screen.getByRole('region', { name: 'Aide pour Gmail' })).getByRole('link', {
+        name: 'Créer un mot de passe d’application',
+      }),
+    ).toBeTruthy();
   });
 
   it('says the server does not exist and opens the server settings', async () => {
@@ -148,10 +152,10 @@ describe('first run', () => {
     expect(screen.getByRole('button', { name: 'Continuer en arrière-plan' })).toBeTruthy();
   });
 
-  it('says every folder is synced when the server cannot limit them yet (404)', async () => {
+  it('says the choice could not be saved and lets the user go on without it', async () => {
     server.use(
       http.put('*/api/accounts/:id/synced-folders', () =>
-        HttpResponse.json({ error: 'Not found' }, { status: 404 }),
+        HttpResponse.json({ error: 'Unknown folder: X' }, { status: 400 }),
       ),
     );
     const user = userEvent.setup();
@@ -159,7 +163,9 @@ describe('first run', () => {
     await connect(user, 'secret');
     await screen.findByRole('list', { name: 'Dossiers à synchroniser' });
     await user.click(screen.getByRole('button', { name: 'Continuer' }));
-    expect(await screen.findByText(/tous sont synchronisés/)).toBeTruthy();
+    expect((await screen.findByRole('alert')).textContent).toContain('Impossible d’enregistrer ce choix');
+    await user.click(screen.getByRole('button', { name: 'Continuer sans choisir' }));
+    expect(await screen.findByRole('progressbar')).toBeTruthy();
   });
 
   it('shows an account error during the first sync with a way back, never silently', async () => {
@@ -181,5 +187,35 @@ describe('first run', () => {
     });
     expect((await screen.findByRole('alert')).textContent).toContain('Mot de passe refusé');
     expect(screen.getByRole('button', { name: 'Réessayer' })).toBeTruthy();
+  });
+
+  it('explains Gmail before the password is asked, with the links to enable IMAP and make an app password', async () => {
+    const user = userEvent.setup();
+    await toServerStep(user, 'noe@gmail.com');
+    const help = screen.getByRole('region', { name: 'Aide pour Gmail' });
+    expect(within(help).getByRole('link', { name: 'Activer IMAP dans Gmail' })).toBeTruthy();
+    expect(within(help).getByRole('link', { name: 'Créer un mot de passe d’application' })).toBeTruthy();
+  });
+
+  it('tells a Proton user to run Bridge and which settings to type', async () => {
+    const user = userEvent.setup();
+    await toServerStep(user, 'noe@proton.me');
+    const help = screen.getByRole('region', { name: 'Aide pour Proton Mail' });
+    expect(help.textContent).toMatch(/Proton Bridge.*127\.0\.0\.1.*1143/);
+    expect(within(help).getByRole('link', { name: 'Installer Proton Mail Bridge' })).toBeTruthy();
+  });
+
+  it('shows no help block for an address of a provider that needs none', async () => {
+    const user = userEvent.setup();
+    await toServerStep(user, 'noe@exemple.ch');
+    expect(screen.queryByRole('region', { name: /Aide pour/ })).toBeNull();
+  });
+
+  it('warns when the IMAP port and its security do not go together', async () => {
+    const user = userEvent.setup();
+    await toServerStep(user, 'noe@exemple.ch');
+    await user.click(screen.getByText('Réglages du serveur (avancé)'));
+    await user.selectOptions(screen.getByLabelText('Sécurité IMAP'), 'STARTTLS');
+    expect(screen.getByText('Le port 993 s’utilise avec SSL, pas avec STARTTLS.')).toBeTruthy();
   });
 });

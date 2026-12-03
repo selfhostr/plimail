@@ -5,7 +5,6 @@ import { useState } from 'react';
 import { api, type Folder } from '../app/api.ts';
 import { folderLabel } from '../shell/folders.ts';
 import { t } from '../strings.ts';
-import { setSyncedFolders } from './contract.ts';
 import s from './Onboarding.module.css';
 
 /** How many times the list may come back empty (the server is still reading it) before saying so. */
@@ -15,13 +14,7 @@ const EMPTY_POLLS = 10;
  * The folders of the new account, all ticked. The account's first folder sync runs while the user reads
  * this page, so an empty list is polled for a while instead of being taken as final.
  */
-export function FoldersStep({
-  accountId,
-  onDone,
-}: {
-  accountId: string;
-  onDone: (result: { unsupported: boolean }) => void;
-}) {
+export function FoldersStep({ accountId, onDone }: { accountId: string; onDone: () => void }) {
   const key = ['mail.listFolders', { id: accountId }];
   const queryClient = useQueryClient();
   const folders = useQuery({
@@ -38,15 +31,9 @@ export function FoldersStep({
   const save = useMutation({
     mutationFn: async () => {
       const paths = list.filter((f) => !off.has(f.path)).map((f) => f.path);
-      try {
-        await api.call(setSyncedFolders, { params: { id: accountId }, body: { paths } });
-        return { unsupported: false };
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 404) return { unsupported: true };
-        throw err;
-      }
+      await api.call(route('accounts.setSyncedFolders'), { params: { id: accountId }, body: { paths } });
     },
-    onSuccess: onDone,
+    onSuccess: () => onDone(),
   });
   const none = list.length > 0 && off.size >= list.length;
   return (
@@ -104,7 +91,7 @@ export function FoldersStep({
           {t.onboarding.next}
         </Button>
         {(save.isError || list.length === 0) && !searching && (
-          <Button onPress={() => onDone({ unsupported: false })}>{t.onboarding.skipChoice}</Button>
+          <Button onPress={() => onDone()}>{t.onboarding.skipChoice}</Button>
         )}
       </div>
     </div>

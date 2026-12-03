@@ -4,8 +4,10 @@ import type { Draft, Test } from '../settings/accounts/useAccountForm.ts';
 import { FailureNotice } from '../status/FailureNotice.tsx';
 import { useOnline } from '../status/useOnline.ts';
 import { t } from '../strings.ts';
-import { appPasswordLinks, appPasswordProvider, describeFailure, type FailureView } from './errors.ts';
+import { appPasswordProvider, describeFailure, type FailureView } from './errors.ts';
 import s from './Onboarding.module.css';
+import { ProviderHelp } from './ProviderHelp.tsx';
+import { portHint } from './providerHelp.ts';
 
 /** What the connection test said, as a failure the person can act on; null while it has not failed. */
 export function failureOf(test: Test | null, email: string): FailureView | null {
@@ -133,13 +135,9 @@ export function ServerStep({
             )}
           </FailureNotice>
           {failure.action === 'trust' && <p className={s.warn}>{t.onboarding.trustWarn}</p>}
-          {failure.kind === 'app_password' && provider && (
-            <a className={s.link} href={appPasswordLinks[provider]} target="_blank" rel="noreferrer noopener">
-              {t.onboarding.appPasswordLink}
-            </a>
-          )}
         </div>
       )}
+      <ProviderHelp email={email} />
       {oauth}
       <Field
         label={t.onboarding.password}
@@ -158,6 +156,7 @@ export function ServerStep({
       </Field>
       <details className={s.details} open={manual || serverWrong || undefined}>
         <summary>{t.onboarding.server}</summary>
+        <p className={s.notice}>{t.onboarding.serverExplain}</p>
         <Text label={t.onboarding.username} value={draft.user} onChange={(v) => set('user', v)} />
         <Text
           label={t.onboarding.imapHost}
@@ -173,6 +172,20 @@ export function ServerStep({
           value={draft.imapPort}
           onChange={(v) => set('imapPort', v)}
         />
+        <Field
+          label={t.onboarding.imapSecurity}
+          hint={portHint('imap', draft.imapPort, draft.imapSecurity) ?? undefined}
+        >
+          <select
+            className={s.input}
+            aria-label={t.onboarding.imapSecurity}
+            value={draft.imapSecurity}
+            onChange={(e) => set('imapSecurity', e.target.value === 'STARTTLS' ? 'STARTTLS' : 'SSL')}
+          >
+            <option value="SSL">SSL</option>
+            <option value="STARTTLS">STARTTLS</option>
+          </select>
+        </Field>
         <Text label={t.onboarding.smtpHost} value={draft.smtpHost} onChange={(v) => set('smtpHost', v)} />
         <Text
           label={t.onboarding.smtpPort}
@@ -180,7 +193,10 @@ export function ServerStep({
           value={draft.smtpPort}
           onChange={(v) => set('smtpPort', v)}
         />
-        <Field label={t.onboarding.smtpSecurity}>
+        <Field
+          label={t.onboarding.smtpSecurity}
+          hint={portHint('smtp', draft.smtpPort, draft.smtpSecurity) ?? undefined}
+        >
           <select
             className={s.input}
             aria-label={t.onboarding.smtpSecurity}

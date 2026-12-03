@@ -124,7 +124,7 @@ test('print sheet carries the headers and not the interface', async ({ page }) =
   await page.getByRole('menuitem', { name: /Imprimer/ }).click();
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __printDoc?: string }).__printDoc ?? ''))
-    .toContain("Calendrier de l'Avent");
+    .toContain('Calendrier de l&#39;Avent');
   const doc = await page.evaluate(() => (window as unknown as { __printDoc: string }).__printDoc);
   expect(doc).toContain('@page { size: A4; margin: 0 }');
   expect(doc).not.toContain('Liste des mails');

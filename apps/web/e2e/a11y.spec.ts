@@ -174,6 +174,8 @@ test.describe('au clavier seul', () => {
 
 test.describe('lecteur d’écran', () => {
   test('chaque écran a un seul titre de niveau 1 et ne saute pas de niveau', async ({ page }) => {
+    // About thirty screens in a row, each settled.
+    test.setTimeout(180_000);
     const bad: string[] = [];
     for (const url of [...new Set(screens.map((s) => s.url))]) {
       await page.goto(url);

@@ -34,7 +34,7 @@ test('a user with no account goes from the address to a synced mailbox', async (
   await axe(page);
   await page.getByRole('button', { name: 'Continuer' }).click();
 
-  await page.getByLabel('Mot de passe').fill('refuse');
+  await page.getByLabel('Mot de passe').fill('wrong');
   await page.getByRole('button', { name: 'Se connecter' }).click();
   await expect(page.getByRole('alert')).toContainText('Mot de passe refusé');
   await shot(page, '2-mot-de-passe-refuse');
@@ -80,4 +80,26 @@ test('the offline banner shows when the network goes and leaves when it is back'
   await axe(page);
   await context.setOffline(false);
   await expect(page.getByText('Hors ligne')).toBeHidden();
+});
+
+test('Réglages > Comptes adds an account with the same detect, test and create as the first run', async ({
+  page,
+}) => {
+  await page.goto('/settings/accounts');
+  await page.getByRole('button', { name: 'Ajouter un compte' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Ajouter un compte mail' });
+  await dialog.getByRole('textbox', { name: 'Adresse e-mail' }).fill('noe@exemple.ch');
+  await dialog.getByRole('button', { name: 'Détecter les réglages' }).click();
+  await expect(dialog.getByText(/Réglages de exemple\.ch trouvés/)).toBeVisible();
+  await dialog.getByLabel('Mot de passe').fill('wrong');
+  await dialog.getByRole('button', { name: 'Tester la connexion' }).click();
+  // The first run says the same thing about the same test: the password was refused.
+  await expect(dialog.getByRole('list', { name: /test/i })).toContainText('échec (auth_failed)');
+  await axe(page);
+  await dialog.getByLabel('Mot de passe').fill('bon');
+  await dialog.getByRole('button', { name: 'Tester la connexion' }).click();
+  await expect(dialog.getByRole('list', { name: /test/i })).not.toContainText('échec (auth_failed)');
+  await dialog.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('noe@exemple.ch').first()).toBeVisible();
 });

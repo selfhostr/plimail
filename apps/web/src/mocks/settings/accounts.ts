@@ -20,11 +20,14 @@ let passwords: Record<string, string> = {};
 let caldav: Cal[] = [];
 let carddav: CarddavAccount[] = [];
 let next = 1;
+/** Ids of the accounts created through the mock, for `createdMailAccounts`. */
+const created = new Set<string>();
 /** What the mock saw, newest last: tests read the bodies the screen sent. */
 export const accountCalls: { route: string; id?: string; body?: unknown }[] = [];
 
 function seed() {
   next = 1;
+  created.clear();
   accountCalls.length = 0;
   mail = fx.accounts.map((acc) => ({ ...acc, aliases: [...acc.aliases] }));
   const proton = mail[3];
@@ -82,6 +85,9 @@ seed();
 /** The mock server's own set of accounts, for tests that need a count. */
 export const mailAccountCount = () => mail.length;
 
+/** The accounts added since the last reset, for the first-run flow (which starts with none). */
+export const createdMailAccounts = () => mail.filter((m) => created.has(m.id));
+
 const find = (id: string | readonly string[] | undefined) => mail.find((x) => x.id === id);
 const norm = (h: string | null | undefined) => (h ?? '').trim().toLowerCase().replace(/\.+$/, '');
 
@@ -112,6 +118,7 @@ export const accountsHandlers: RequestHandler[] = [
       aliases: [],
     };
     passwords[acc.id] = String(b.auth_pass ?? '');
+    created.add(acc.id);
     mail = [...mail, acc];
     const { aliases: _a, ...plain } = acc;
     return plain;
@@ -171,9 +178,13 @@ export const accountsHandlers: RequestHandler[] = [
     if (!imapHost) return fail(400, 'imap_host is required');
     const imap = imapHost.startsWith('slow')
       ? { ok: false, code: 'connection', error: 'connect ETIMEDOUT' }
-      : pass === 'wrong'
-        ? { ok: false, code: 'auth_failed', error: 'Invalid credentials (Failure)' }
-        : { ok: true };
+      : imapHost.includes('introuvable')
+        ? { ok: false, code: 'connection', error: `getaddrinfo ENOTFOUND ${imapHost}` }
+        : imapHost.includes('cert') && b.imap_skip_tls_verify !== true
+          ? { ok: false, code: 'connection', error: 'self-signed certificate' }
+          : pass === 'wrong'
+            ? { ok: false, code: 'auth_failed', error: 'Invalid credentials (Failure)' }
+            : { ok: true };
     const smtpHost = (b.smtp_host as string | null | undefined) ?? null;
     const smtp = !smtpHost
       ? null

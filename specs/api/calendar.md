@@ -810,3 +810,71 @@ answer the invitation" }`; for calendar source also the write errors (`conflict`
 
 Front: `afterAnswer` moves the entry into `answered` locally, so the response body is not read beyond errors.
 Source: `routes/calendar.js` 872-980 (`writeInvite` 882, `answerMail` 914); `services/calendarInvites.js`; `services/icalEvents.js` 1106-1236.
+
+## Sharing
+
+New in the rewrite (asked on issue #49). CalDAV has no sharing standard, so shares and public links are kept
+in Postgres (`calendar_shares`, `calendar_public_links`, migration `0016_calendar_shares`); nothing is written
+to the CalDAV server. A shared calendar is **read-only** for the person it is shared with: the events are the
+owner's rows, read as they were last synced. A share with `permission: 'write'` is refused with
+`400 { code: 'write_unavailable' }` rather than accepted and silently read-only. Events the owner marked
+`CLASS:PRIVATE` or `CLASS:CONFIDENTIAL` are left out of shared calendars and of the public feed.
+
+A share names an address (lower case). Its recipient is whoever has a mail account with that address; an
+address that a CalDAV server merely lists for someone grants nothing. `kind` is `user` when an account of the
+instance has the address, `email` otherwise. A share starts `pending`; the recipient accepts it
+(`calendar.answerShare`) and it becomes `active`, which adds the calendar to `calendar.listCalendars`
+(`readOnly: true`, `accountId` = the share id, `accountName` = the owner) and its events to
+`calendar.listEvents`. Removing the share, or the calendar, takes it away at once.
+
+## calendar.listShares
+
+`GET /api/calendar/calendars/:id/shares`. The owner's shares and public link. 404 for a calendar that is not
+the user's.
+
+## calendar.addShare
+
+`POST /api/calendar/calendars/:id/shares` `{ email, permission }`. 400 `invalid_email`, `own_address`,
+`write_unavailable`; 409 `already_shared`; 404.
+
+## calendar.updateShare
+
+`PATCH .../shares/:shareId` `{ permission }`. Only `read` is accepted today (400 `write_unavailable`).
+
+## calendar.removeShare
+
+`DELETE .../shares/:shareId`.
+
+## calendar.createPublicLink
+
+`PUT /api/calendar/calendars/:id/public-link` creates, or returns the existing, read-only ICS link. The token is
+32 random bytes (base64url) and is the only credential.
+
+## calendar.revokePublicLink
+
+`DELETE /api/calendar/calendars/:id/public-link` deletes the link: the old address answers 404 at once, and a
+new `PUT` makes a different token.
+
+## calendar.publicFeed
+
+`GET /api/calendar/public/:token` (the link ends in `.ics`, accepted with or without). No session. `text/calendar`,
+`Cache-Control: no-store`, one VCALENDAR with the calendar's events and their time zones. 404 for an unknown or
+revoked token.
+
+## calendar.listSharedWithMe
+
+`GET /api/calendar/shared-with-me`: the shares addressed to the user's mail addresses, pending and active.
+
+## calendar.answerShare
+
+`POST /api/calendar/shared-with-me/:id` `{ accept }`. Accepting activates the share; refusing deletes it. 404 for
+a share not addressed to the user.
+
+## calendar.leaveShare
+
+`DELETE /api/calendar/shared-with-me/:id`: stop following. 404 as above.
+
+## calendar.shareTargets
+
+`GET /api/calendar/share-targets?q=` (2 characters or more, else 400): accounts of the instance whose mail
+address or name contains `q`, never the asker, at most 8.

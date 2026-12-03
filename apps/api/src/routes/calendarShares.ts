@@ -1,0 +1,227 @@
+// Calendar sharing (specs/api/calendar.md#sharing): shares by address, the read-only ICS link, and the
+// calendars other people shared with the user. Stored in Postgres (calendar/shares.ts).
+import { randomBytes } from 'node:crypto';
+import { calendarRoutes } from '@plimail/contract';
+import type { Context } from 'hono';
+import { sql } from 'kysely';
+import {
+  EMAIL_RE,
+  mergeIcs,
+  ownedCalendar,
+  ownMailAddresses,
+  publicShared,
+  sharedWithUser,
+  shareForUser,
+  sharesOf,
+  sharing,
+  viewShares,
+} from '../calendar/shares.ts';
+import { UUID_RE } from '../calendar/store.ts';
+import type { AppEnv } from '../env.ts';
+import type { Api, RouteModule } from '../route.ts';
+
+const R = Object.fromEntries(calendarRoutes.map((r) => [r.id, r])) as {
+  [K in (typeof calendarRoutes)[number] as K['id']]: K;
+};
+
+const notFound = (c: Context<AppEnv>) => c.json({ error: 'Not found' }, 404);
+const WRITE_UNAVAILABLE = {
+  error: 'Sharing with write access is not available: a shared calendar is read-only',
+  code: 'write_unavailable',
+} as const;
+const MIN_TARGET_QUERY = 2;
+const MAX_TARGETS = 8;
+
+export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
+  const { deps } = api;
+  const { db } = deps;
+
+  const publicUrl = (c: Context<AppEnv>, token: string) => {
+    const origin = deps.config.appUrl ?? new URL(c.req.url).origin;
+    return `${origin.replace(/\/+$/, '')}/api/calendar/public/${token}.ics`;
+  };
+  const linkView = (c: Context<AppEnv>, l: { token: string; created_at: Date } | undefined) =>
+    l ? { url: publicUrl(c, l.token), createdAt: new Date(l.created_at).toISOString() } : null;
+  const linkOf = (calendarId: string) =>
+    sharing(db)
+      .selectFrom('calendar_public_links')
+      .select(['token', 'created_at'])
+      .where('calendar_id', '=', calendarId)
+      .executeTakeFirst();
+
+  api.route(R['calendar.listShares'], async (c, { params }) => {
+    const cal = UUID_RE.test(params.id) ? await ownedCalendar(db, c.get('userId'), params.id) : null;
+    if (!cal) return notFound(c);
+    return c.json({ shares: await sharesOf(db, cal.id), publicLink: linkView(c, await linkOf(cal.id)) }, 200);
+  });
+
+  api.route(R['calendar.addShare'], async (c, { params, body }) => {
+    const userId = c.get('userId');
+    const cal = UUID_RE.test(params.id) ? await ownedCalendar(db, userId, params.id) : null;
+    if (!cal) return notFound(c);
+    const email = body.email.trim().toLowerCase();
+    if (email.length > 254 || !EMAIL_RE.test(email)) {
+      return c.json({ error: 'Invalid email address', code: 'invalid_email' }, 400);
+    }
+    if (body.permission !== 'read') return c.json(WRITE_UNAVAILABLE, 400);
+    if ((await ownMailAddresses(db, userId)).includes(email)) {
+      return c.json({ error: 'This calendar is already yours', code: 'own_address' }, 400);
+    }
+    const row = await sharing(db)
+      .insertInto('calendar_shares')
+      .values({ calendar_id: cal.id, email, permission: body.permission })
+      .onConflict((oc) => oc.columns(['calendar_id', 'email']).doNothing())
+      .returning(['id', 'email', 'permission', 'status'])
+      .executeTakeFirst();
+    if (!row) return c.json({ error: 'Already shared with this address', code: 'already_shared' }, 409);
+    const [view] = await viewShares(db, [row]);
+    return c.json(view as NonNullable<typeof view>, 200);
+  });
+
+  api.route(R['calendar.updateShare'], async (c, { params, body }) => {
+    const cal = UUID_RE.test(params.id) ? await ownedCalendar(db, c.get('userId'), params.id) : null;
+    if (!cal || !UUID_RE.test(params.shareId)) return notFound(c);
+    if (body.permission !== 'read') return c.json(WRITE_UNAVAILABLE, 400);
+    const row = await sharing(db)
+      .updateTable('calendar_shares')
+      .set({ permission: body.permission })
+      .where('id', '=', params.shareId)
+      .where('calendar_id', '=', cal.id)
+      .returning(['id', 'email', 'permission', 'status'])
+      .executeTakeFirst();
+    if (!row) return notFound(c);
+    const [view] = await viewShares(db, [row]);
+    return c.json(view as NonNullable<typeof view>, 200);
+  });
+
+  api.route(R['calendar.removeShare'], async (c, { params }) => {
+    const cal = UUID_RE.test(params.id) ? await ownedCalendar(db, c.get('userId'), params.id) : null;
+    if (!cal || !UUID_RE.test(params.shareId)) return notFound(c);
+    const gone = await sharing(db)
+      .deleteFrom('calendar_shares')
+      .where('id', '=', params.shareId)
+      .where('calendar_id', '=', cal.id)
+      .returning('id')
+      .executeTakeFirst();
+    return gone ? c.json({ ok: true as const }, 200) : notFound(c);
+  });
+
+  // ── The public link ──
+
+  api.route(R['calendar.createPublicLink'], async (c, { params }) => {
+    const cal = UUID_RE.test(params.id) ? await ownedCalendar(db, c.get('userId'), params.id) : null;
+    if (!cal) return notFound(c);
+    // 32 random bytes: the token is the whole credential. A second request returns the same link.
+    await sharing(db)
+      .insertInto('calendar_public_links')
+      .values({ calendar_id: cal.id, token: randomBytes(32).toString('base64url') })
+      .onConflict((oc) => oc.column('calendar_id').doNothing())
+      .execute();
+    const link = await linkOf(cal.id);
+    return c.json(linkView(c, link) as NonNullable<ReturnType<typeof linkView>>, 200);
+  });
+
+  api.route(R['calendar.revokePublicLink'], async (c, { params }) => {
+    const cal = UUID_RE.test(params.id) ? await ownedCalendar(db, c.get('userId'), params.id) : null;
+    if (!cal) return notFound(c);
+    await sharing(db).deleteFrom('calendar_public_links').where('calendar_id', '=', cal.id).execute();
+    return c.json({ ok: true as const }, 200);
+  });
+
+  api.route(R['calendar.publicFeed'], async (c, { params }) => {
+    const token = params.token.replace(/\.ics$/i, '');
+    const link = /^[A-Za-z0-9_-]{20,100}$/.test(token)
+      ? await sharing(db)
+          .selectFrom('calendar_public_links as l')
+          .innerJoin('calendars as c', 'c.id', 'l.calendar_id')
+          .select(['l.calendar_id', sql<string>`COALESCE(c.display_name, c.name)`.as('name')])
+          .where('l.token', '=', token)
+          .where('c.ignored', '=', false)
+          .executeTakeFirst()
+      : undefined;
+    if (!link) return notFound(c);
+    const rows = await db
+      .selectFrom('calendar_events')
+      .select('ical')
+      .where('calendar_id', '=', link.calendar_id)
+      .execute();
+    return new Response(
+      mergeIcs(
+        link.name,
+        rows.map((r) => r.ical),
+      ),
+      {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/calendar; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Robots-Tag': 'noindex',
+          'Referrer-Policy': 'no-referrer',
+        },
+      },
+    );
+  });
+
+  // ── Calendars shared with the user ──
+
+  api.route(R['calendar.listSharedWithMe'], async (c) => {
+    const rows = await sharedWithUser(db, c.get('userId'));
+    return c.json({ calendars: rows.map(publicShared) }, 200);
+  });
+
+  api.route(R['calendar.answerShare'], async (c, { params, body }) => {
+    const share = UUID_RE.test(params.id) ? await shareForUser(db, c.get('userId'), params.id) : null;
+    if (!share) return notFound(c);
+    if (body.accept) {
+      await sharing(db)
+        .updateTable('calendar_shares')
+        .set({ status: 'active' })
+        .where('id', '=', share.id)
+        .execute();
+    } else {
+      await sharing(db).deleteFrom('calendar_shares').where('id', '=', share.id).execute();
+    }
+    return c.json({ ok: true as const }, 200);
+  });
+
+  api.route(R['calendar.leaveShare'], async (c, { params }) => {
+    const share = UUID_RE.test(params.id) ? await shareForUser(db, c.get('userId'), params.id) : null;
+    if (!share) return notFound(c);
+    await sharing(db).deleteFrom('calendar_shares').where('id', '=', share.id).execute();
+    return c.json({ ok: true as const }, 200);
+  });
+
+  api.route(
+    R['calendar.shareTargets'],
+    async (c, { query }) => {
+      const q = query.q.trim().toLowerCase();
+      if (q.length < MIN_TARGET_QUERY) return c.json({ error: 'Type at least 2 characters' }, 400);
+      // Accounts of this instance, by mail address or name: the person sharing picks from these.
+      const like = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+      const rows = await db
+        .selectFrom('email_accounts as e')
+        .innerJoin('users as u', 'u.id', 'e.user_id')
+        .select([sql<string>`lower(e.email_address)`.as('email'), 'u.display_name as name'])
+        .where('e.user_id', '<>', c.get('userId'))
+        .where((eb) =>
+          eb.or([
+            sql<boolean>`lower(e.email_address) LIKE ${like}`,
+            sql<boolean>`lower(COALESCE(u.display_name, '')) LIKE ${like}`,
+          ]),
+        )
+        .orderBy('email')
+        .limit(MAX_TARGETS * 3)
+        .execute();
+      const seen = new Set<string>();
+      const users = [];
+      for (const r of rows) {
+        if (seen.has(r.email)) continue;
+        seen.add(r.email);
+        users.push({ name: r.name, email: r.email });
+        if (users.length === MAX_TARGETS) break;
+      }
+      return c.json({ users }, 200);
+    },
+    { onInvalid: (c) => c.json({ error: 'Type at least 2 characters' }, 400) },
+  );
+};

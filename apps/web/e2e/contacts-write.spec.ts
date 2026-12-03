@@ -2,6 +2,7 @@
 // what the contact sent, and ⌘K reaches the contact commands. On the MSW fixtures (`pnpm build:mock`).
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { fromPicker } from './fromPicker.ts';
 import { expect, test } from '@playwright/test';
 import { contacts } from '../src/mocks/contactsFixtures.ts';
 
@@ -23,7 +24,7 @@ test('contact → Écrire opens the composer with the address in To', async ({ p
     .click();
   await expect(page).toHaveURL(/\/mail/);
   const pane = page.getByRole('region', { name: 'Nouveau message' });
-  await expect(pane.getByRole('combobox', { name: 'De' })).toBeVisible();
+  await expect(fromPicker(pane)).toBeVisible();
   await expect(pane.getByText(ADDRESS)).toBeVisible();
   await expect(pane.getByRole('textbox', { name: 'Objet' })).toHaveValue('');
   await page.screenshot({ path: join(out, 'contact-write.png') });

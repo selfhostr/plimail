@@ -44,6 +44,13 @@
     color: var(--paper-ink) !important;
   }
 
+  /* The sheet is never mid-fade: a colour transition on the body would start from the screen's dark theme. */
+  body[data-agenda-print],
+  body[data-agenda-print] * {
+    transition: none !important;
+    animation: none !important;
+  }
+
   /* No interface: the left column, the toolbar's buttons and view switch, errors, the "now" line. */
   body[data-agenda-print] aside,
   body[data-agenda-print] .skip,

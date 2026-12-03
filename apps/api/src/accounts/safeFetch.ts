@@ -6,6 +6,7 @@ import dns from 'node:dns';
 import { request } from 'node:https';
 import { isIP } from 'node:net';
 import { isBlockedAddress } from '@plimail/core';
+import { davTargetRefusal, urlPort } from '../privateTargets.ts';
 import { validateHostLiteral } from './hosts.ts';
 
 export const FETCH_TIMEOUT_MS = 6000;
@@ -21,6 +22,7 @@ export function guardedLookup(
   allowPrivate: boolean,
   resolve: typeof dns.lookup = dns.lookup,
   timeoutMs = 15_000,
+  port = 443,
 ) {
   return (hostname: string, options: dns.LookupOptions, cb0: LookupCallback): void => {
     // INV-18: a resolver that never answers fails the request after 15 s
@@ -44,6 +46,12 @@ export function guardedLookup(
           }),
         );
       }
+      // Even when private hosts are allowed: never loopback, link-local or metadata, usual ports only.
+      const refusal = davTargetRefusal(
+        addresses.map((a) => a.address),
+        port,
+      );
+      if (refusal) return callback(Object.assign(new Error(refusal), { code: 'ERR_BLOCKED_PRIVATE_IP' }));
       const first = addresses[0];
       if (!first) return callback(Object.assign(new Error('No address'), { code: 'ENOTFOUND' }));
       if (options?.all) return callback(null, addresses);
@@ -66,12 +74,16 @@ function once(
     if (isIP(host) && !allowPrivate && validateHostLiteral(host)) {
       return reject(new Error('Host is a private or reserved IP address'));
     }
+    if (isIP(host)) {
+      const refusal = davTargetRefusal([host], urlPort(url));
+      if (refusal) return reject(new Error(refusal));
+    }
     const req = request(
       url,
       {
         method: 'GET',
         headers,
-        lookup: guardedLookup(allowPrivate) as never,
+        lookup: guardedLookup(allowPrivate, undefined, undefined, urlPort(url)) as never,
         timeout: timeoutMs,
       },
       (res) => {

@@ -16,6 +16,8 @@ import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts
 import { createTestApp, createTestDeps, jsonOf, loginCookie } from '../src/testing.ts';
 
 const SERVER = process.env.PLIMAIL_TEST_CARDDAV_URL ?? 'http://127.0.0.1:5232/';
+// The lab Radicale listens on loopback, which production never reaches (privateTargets.ts).
+const LAB_TARGETS = { allowLoopback: true, portAllowed: () => true };
 const USER = 'u2';
 const PASSWORD = 'test';
 const AUTH = `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString('base64')}`;
@@ -59,10 +61,10 @@ describe.skipIf(!url)('address books and tasks against Radicale', () => {
     deps = createTestDeps();
     deps.db = t.db;
     // The real network side, as main.ts builds it, with private hosts allowed by the admin.
-    deps.calendar.transport = caldavTransport(resolveHostSystem);
+    deps.calendar.transport = caldavTransport(resolveHostSystem, undefined, LAB_TARGETS);
     deps.calendar.privateHosts.allowed = true;
     deps.remoteDav = {
-      carddav: new CarddavClient(carddavTransport(resolveHostSystem)),
+      carddav: new CarddavClient(carddavTransport(resolveHostSystem, LAB_TARGETS)),
       tasks: new TasksClient(deps.calendar.transport),
     };
     const userId = await addUser(t.db);

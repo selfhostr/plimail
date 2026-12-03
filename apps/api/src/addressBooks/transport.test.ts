@@ -12,7 +12,12 @@ afterEach(() => vi.unstubAllEnvs());
 
 // A port nothing listens on: a request that got past the check would fail with a connection error.
 const URL_ = 'http://127.0.0.1:9/dav/ann/book/card.vcf';
-const policy = { allowPrivate: true, plaintextPrivateOnly: false };
+// Tests reach throwaway servers on 127.0.0.1 and port 9: a rule production never uses.
+const policy = {
+  allowPrivate: true,
+  plaintextPrivateOnly: false,
+  targets: { allowLoopback: true, portAllowed: () => true },
+};
 
 describe('CARDDAV_READ_ONLY', () => {
   it('fails closed: any value but empty, 0 or false', () => {

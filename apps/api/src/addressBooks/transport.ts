@@ -6,6 +6,7 @@ import { ResponseTooLargeError as CaldavTooLarge } from '@plimail/calendar';
 import { type CarddavTransport, ResponseTooLargeError } from '@plimail/carddav';
 import { type HostResolver, validateHost } from '../accounts/hosts.ts';
 import { guardedPinnedFetch, type Policy } from '../calendar/transport.ts';
+import { type TargetRule, withNeverReachable } from '../privateTargets.ts';
 import { assertCarddavMethodAllowed } from './readOnly.ts';
 
 type Fetch = (url: string, init: RequestInit, policy: Policy) => Promise<Response>;
@@ -70,9 +71,12 @@ export async function carddavFetch(url: string, init: RequestInit, policy: Polic
   }
 }
 
-export function carddavTransport(resolveHost: HostResolver): CarddavTransport {
+/** `targets` replaces the production rule of privateTargets.ts: only the lab tests pass one. */
+export function carddavTransport(resolveHost: HostResolver, targets?: TargetRule): CarddavTransport {
+  const check = (hostname: string, opts: { allowPrivate: boolean }) =>
+    validateHost(hostname, resolveHost, opts);
   return {
-    fetch: carddavFetch,
-    validateHost: (hostname, opts) => validateHost(hostname, resolveHost, opts),
+    fetch: targets ? (url, init, policy) => carddavFetch(url, init, { ...policy, targets }) : carddavFetch,
+    validateHost: targets?.allowLoopback ? check : withNeverReachable(check, resolveHost),
   };
 }

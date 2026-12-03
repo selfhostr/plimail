@@ -214,6 +214,7 @@ Notes:
 | Variable                   | Role                                                                                                                                                                                    | Default                                                                                                  | Accepted values                                       | Reader                                                                         | Sensitive |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------ | --------- |
 | `ALLOW_PRIVATE_IMAP_HOSTS` | Lets people add mail servers on local, private or reserved addresses, and lets the account forms use non-standard ports (a mail host other than 143/993 for IMAP and 465/587 for SMTP). | off                                                                                                      | exactly `1` or `true`; any other value is off         | `apps/api` (`main.ts`: ports, and the host policy it hands `createMailEngine`) | no        |
+| `PLIMAIL_DAV_PRIVATE_PORTS` | Extra ports a CalDAV or CardDAV server on a private address may use, on top of 80, 443, 5232, 8008 and 8443 (only matters when private hosts are allowed). The server's own `PORT` is never allowed. | none | comma-separated ports 1 to 65535; anything else is ignored | `apps/api` (`privateTargets.ts`) | no |
 | `SMTP_EHLO_NAME`           | Name announced in the SMTP `EHLO`.                                                                                                                                                      | host name of `APP_URL` if it is a dotted name and not an IPv4 literal, else the mailer library's default | any non-empty string (trimmed); blank counts as unset | `packages/smtp` (`ehloName`), `apps/api/src/send/sending.ts`                   | no        |
 
 Notes:
@@ -227,6 +228,9 @@ Notes:
   allows private hosts whatever the setting says. There is no environment variable for TLS verification.
 - HTTP fetches the backend makes itself (autoconfig, CalDAV discovery) use a fetch that refuses private
   targets unless the instance allows them (`apps/api/src/accounts/safeFetch.ts`).
+- Allowing private hosts never opens loopback, link-local (cloud metadata included), unspecified, multicast or
+  broadcast addresses to CalDAV and CardDAV, and a DAV server on a private address must use a usual DAV port
+  or one listed in `PLIMAIL_DAV_PRIVATE_PORTS` (`apps/api/src/privateTargets.ts`).
 
 ## IMAP engine
 

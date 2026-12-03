@@ -8,7 +8,9 @@ afterEach(() => vi.unstubAllEnvs());
 
 // A port nothing listens on: a request that got past the check would fail with a connection error.
 const URL_ = 'http://127.0.0.1:9/cal/e.ics';
-const policy = { allowPrivate: true, plaintextPrivateOnly: false };
+// Tests reach throwaway servers on 127.0.0.1 and port 9: a rule production never uses.
+const testTargets = { allowLoopback: true, portAllowed: () => true };
+const policy = { allowPrivate: true, plaintextPrivateOnly: false, targets: testTargets };
 
 describe('pinnedFetch with CALDAV_READ_ONLY', () => {
   it('refuses a write verb before any lookup or connection', async () => {
@@ -31,7 +33,8 @@ describe('pinnedFetch with CALDAV_READ_ONLY', () => {
   });
 });
 
-const strict = { allowPrivate: true, plaintextPrivateOnly: true };
+const strict = { allowPrivate: true, plaintextPrivateOnly: true, targets: testTargets };
+const strictProd = { allowPrivate: true, plaintextPrivateOnly: true };
 
 describe('pinnedFetch plaintext literal', () => {
   const cases: [
@@ -41,8 +44,17 @@ describe('pinnedFetch plaintext literal', () => {
     'refused' | 'passes',
   ][] = [
     ['http://172.17.0.5:9/', 'private v4', strict, 'passes'],
-    ['http://127.0.0.1:9/', 'loopback v4', strict, 'passes'],
-    ['http://[::1]:9/', 'loopback v6', strict, 'passes'],
+    ['http://127.0.0.1:9/', 'loopback v4, test rule', strict, 'passes'],
+    ['http://[::1]:9/', 'loopback v6, test rule', strict, 'passes'],
+    ['http://127.0.0.1:443/', 'loopback v4', strictProd, 'refused'],
+    ['http://[::1]:443/', 'loopback v6', strictProd, 'refused'],
+    ['http://169.254.169.254:80/', 'link-local metadata', strictProd, 'refused'],
+    ['http://[fd00:ec2::254]:80/', 'metadata v6', strictProd, 'refused'],
+    ['http://[::ffff:169.254.169.254]:80/', 'mapped metadata', strictProd, 'refused'],
+    ['http://0.0.0.0:443/', 'unspecified', strictProd, 'refused'],
+    ['http://2130706433:443/', 'loopback, integer form', strictProd, 'refused'],
+    ['http://172.17.0.5:9/', 'private v4, port 9', strictProd, 'refused'],
+    ['http://172.17.0.5:3000/', 'private v4, the API port', strictProd, 'refused'],
     ['http://[fd00::5]:9/', 'unique-local v6', strict, 'passes'],
     ['http://93.184.216.34:9/', 'public v4', strict, 'refused'],
     ['http://[2606:2800:220:1::1]:9/', 'public v6', strict, 'refused'],
@@ -64,13 +76,25 @@ describe('pinnedFetch plaintext literal', () => {
       (e: unknown) => e,
     )) as Error;
     // "passes" means it got past the policy and failed on the connection (nothing listens there).
-    const policyError = /only allowed for a private|private or reserved/.test(err.message);
+    const policyError =
+      /only allowed for a private|private or reserved|loopback, link-local|port is not allowed/.test(
+        err.message,
+      );
     expect(policyError).toBe(verdict === 'refused');
   });
 });
 
 describe('checkAddresses (names resolved to addresses)', () => {
   const off = { allowPrivate: false, plaintextPrivateOnly: true };
+  it('refuses, even with private hosts allowed, never-reachable addresses and other ports', () => {
+    const allow = { allowPrivate: true, plaintextPrivateOnly: false };
+    expect(checkAddresses(['127.0.0.1'], allow, false, 443)).toMatch(/loopback/);
+    expect(checkAddresses(['169.254.169.254'], allow, false, 80)).toMatch(/loopback/);
+    expect(checkAddresses(['172.17.0.5', '127.0.0.1'], allow, false, 443)).toMatch(/loopback/);
+    expect(checkAddresses(['192.168.1.10'], allow, false, 6379)).toMatch(/port is not allowed/);
+    expect(checkAddresses(['192.168.1.10'], allow, false, 5232)).toBeNull();
+    expect(checkAddresses(['93.184.216.34'], allow, false, 6379)).toBeNull();
+  });
   it.each([
     [['172.17.0.5'], strict, true, null],
     [['fd00::5'], strict, true, null],

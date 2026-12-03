@@ -12,6 +12,8 @@ import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts
 import { createTestApp, createTestDeps, jsonOf, loginCookie } from '../src/testing.ts';
 
 const SERVER = process.env.PLIMAIL_TEST_CARDDAV_URL ?? 'http://127.0.0.1:5232/';
+// The lab Radicale listens on loopback, which production never reaches (privateTargets.ts).
+const LAB_TARGETS = { allowLoopback: true, portAllowed: () => true };
 const USER = 'u2';
 const PASSWORD = 'test';
 const AUTH = `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString('base64')}`;
@@ -92,7 +94,7 @@ describe.skipIf(!url)('calendar .ics import and export against Radicale', () => 
     t = await createTestDb();
     const deps = createTestDeps();
     deps.db = t.db;
-    deps.calendar.transport = caldavTransport(resolveHostSystem);
+    deps.calendar.transport = caldavTransport(resolveHostSystem, undefined, LAB_TARGETS);
     deps.calendar.privateHosts.allowed = true;
     const userId = await addUser(t.db);
     deps.users.add(userId);

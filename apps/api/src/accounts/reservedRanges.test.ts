@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { isPublicHost } from '../auth/hosts.ts';
 import { checkAddresses } from '../calendar/transport.ts';
 import { checkedAddress, OutboundError } from '../mail/outbound.ts';
+import { isNeverReachable } from '../privateTargets.ts';
 import { validateHost, validateHostLiteral } from './hosts.ts';
 
 const REFUSED = [
@@ -123,7 +124,10 @@ describe('reserved ranges', () => {
 
   it.each(REFUSED)('CalDAV address check refuses %s', (ip) => {
     expect(checkAddresses([ip], { allowPrivate: false, plaintextPrivateOnly: false }, false)).not.toBeNull();
-    expect(checkAddresses([ip], { allowPrivate: true, plaintextPrivateOnly: false }, false)).toBeNull();
+    // Allowing private hosts never opens loopback, link-local, metadata and the like (privateTargets.ts).
+    const allowed = checkAddresses([ip], { allowPrivate: true, plaintextPrivateOnly: false }, false);
+    if (isNeverReachable(ip)) expect(allowed).not.toBeNull();
+    else expect(allowed).toBeNull();
   });
 
   it.each(ALLOWED)('CalDAV address check accepts %s', (ip) => {

@@ -71,7 +71,9 @@ test('left column matches the Main mockup', async ({ page }) => {
   await openApp(page);
   await shellReady(page);
   // The account colours and the Attachments view are additions to the mockup: compare without them.
-  await page.addStyleTag({ content: '[data-account-dot], a[href="/mail/attachments"] { display: none !important; }' });
+  await page.addStyleTag({
+    content: '[data-account-dot], a[href="/mail/attachments"] { display: none !important; }',
+  });
   const actual = PNG.sync.read(await page.locator('aside').first().screenshot());
   await page.screenshot({ path: join(outDir, 'app-full.png') });
 

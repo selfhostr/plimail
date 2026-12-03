@@ -22,7 +22,12 @@ function Harness() {
   );
 }
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  // jsdom has no pointer capture; the handle asks for it on press.
+  HTMLElement.prototype.setPointerCapture = () => {};
+  HTMLElement.prototype.releasePointerCapture = () => {};
+});
 
 describe('list width', () => {
   it('stays between the bounds', () => {

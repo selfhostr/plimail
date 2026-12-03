@@ -1,0 +1,25 @@
+name: Mobile client
+# The Kotlin client generated from packages/contract/openapi.json must compile and decode real answers
+# (packages/contract/scripts/kotlin-client.sh). Only when the contract or this check changes.
+on:
+  push:
+    branches: [main]
+    paths:
+      - packages/contract/**
+      - .github/workflows/mobile-client.yml
+  pull_request:
+    paths:
+      - packages/contract/**
+      - .github/workflows/mobile-client.yml
+
+jobs:
+  kotlin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: ~/.gradle
+          key: gradle-kotlin-client-${{ hashFiles('packages/contract/scripts/kotlin-client.sh') }}
+      - run: packages/contract/scripts/kotlin-client.sh "$RUNNER_TEMP/kotlin-client"

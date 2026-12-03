@@ -403,7 +403,7 @@ describe('public link', () => {
     const feed = await kit.app.request(feedPath);
     expect(feed.status).toBe(200);
     expect(feed.headers.get('content-type')).toContain('text/calendar');
-    expect(feed.headers.get('cache-control')).toBe('no-store');
+    expect(feed.headers.get('cache-control')).toBe('private, no-cache');
     const text = await feed.text();
     expect(text).toContain('BEGIN:VCALENDAR');
     expect(text).toContain('SUMMARY:Dinner');
@@ -420,7 +420,94 @@ describe('public link', () => {
   });
 });
 
+describe('public feed hardening', () => {
+  async function feedLink() {
+    const { cal } = await setup();
+    const made = await json(await kit.call('PUT', `/api/calendar/calendars/${cal.calendarId}/public-link`));
+    return { cal, feedPath: new URL(made.url).pathname };
+  }
+  const from = (ip: string, path: string, headers: Record<string, string> = {}) =>
+    kit.app.request(path, { headers: { 'x-forwarded-for': ip, ...headers } });
+
+  it('leaves out every instance of a private series, its exceptions included', async () => {
+    const { cal, feedPath } = await feedLink();
+    await kit.seedEvent(
+      cal,
+      'c.ics',
+      [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'BEGIN:VEVENT',
+        'UID:priv-series',
+        'DTSTART:20990301T090000Z',
+        'RRULE:FREQ=WEEKLY',
+        'SUMMARY:Therapy',
+        'CLASS:PRIVATE',
+        'END:VEVENT',
+        'BEGIN:VEVENT',
+        'UID:priv-series',
+        'RECURRENCE-ID:20990308T090000Z',
+        'DTSTART:20990308T100000Z',
+        'SUMMARY:Therapy moved',
+        'END:VEVENT',
+        'END:VCALENDAR',
+        '',
+      ].join('\r\n'),
+    );
+    const text = await (await kit.app.request(feedPath)).text();
+    expect(text).toContain('SUMMARY:Dinner');
+    expect(text).not.toContain('Therapy');
+    expect(text).not.toContain('priv-series');
+  });
+
+  it('answers 304 to an If-None-Match naming the current ETag, 200 once the feed changes', async () => {
+    const { cal, feedPath } = await feedLink();
+    const first = await kit.app.request(feedPath);
+    const etag = first.headers.get('etag') as string;
+    expect(etag).toMatch(/^"[A-Za-z0-9_-]{43}"$/);
+    const same = await kit.app.request(feedPath, { headers: { 'if-none-match': `"x", W/${etag}` } });
+    expect(same.status).toBe(304);
+    expect(same.headers.get('etag')).toBe(etag);
+    expect(await same.text()).toBe('');
+    expect((await kit.app.request(feedPath, { headers: { 'if-none-match': '"other"' } })).status).toBe(200);
+    await kit.seedEvent(cal, 'd.ics', ics({ uid: 'pub-2', summary: 'Lunch' }));
+    const changed = await kit.app.request(feedPath, { headers: { 'if-none-match': etag } });
+    expect(changed.status).toBe(200);
+    expect(changed.headers.get('etag')).not.toBe(etag);
+    expect(await changed.text()).toContain('SUMMARY:Lunch');
+  });
+
+  it('limits fetches per link, whatever the address', async () => {
+    const { feedPath } = await feedLink();
+    for (let i = 0; i < 30; i++) expect((await from(`198.51.100.${i}`, feedPath)).status).toBe(200);
+    const over = await from('198.51.100.200', feedPath);
+    expect(over.status).toBe(429);
+    expect(Number(over.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect((await json(over)).error).toMatch(/too many/i);
+  });
+
+  it('limits fetches per address, unknown tokens included', async () => {
+    const { feedPath } = await feedLink();
+    for (let i = 0; i < 60; i++) {
+      expect(
+        (await from('203.0.113.7', `/api/calendar/public/${String(i).padStart(43, 'A')}.ics`)).status,
+      ).toBe(404);
+    }
+    expect((await from('203.0.113.7', feedPath)).status).toBe(429);
+    expect((await from('203.0.113.8', feedPath)).status).toBe(200);
+  });
+});
+
 describe('share targets', () => {
+  it('limits lookups per user', async () => {
+    await setup();
+    for (let i = 0; i < 30; i++)
+      expect((await kit.call('GET', '/api/calendar/share-targets?q=bob')).status).toBe(200);
+    const over = await kit.call('GET', '/api/calendar/share-targets?q=bob');
+    expect(over.status).toBe(429);
+    expect(over.headers.get('retry-after')).toBeTruthy();
+  });
+
   it('suggests accounts of the instance by address or name, not the asker', async () => {
     const { asBob } = await setup();
     const hit = await json(await kit.call('GET', '/api/calendar/share-targets?q=bob'));

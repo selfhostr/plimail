@@ -169,7 +169,7 @@ describe('rules', () => {
       rule([act('delete')], { conditions: [null, 'x'] as unknown[] }),
       rule([act('move', 'Receipts')]),
     ]);
-    expect(p.destinations).toEqual([{ kind: 'move', folder: 'Receipts' }]);
+    expect(p.destinations).toMatchObject([{ kind: 'move', folder: 'Receipts' }]);
   });
 
   it('stop_processing ends the list', () => {
@@ -187,10 +187,10 @@ describe('rules', () => {
   });
 
   it('a rule acts on its first destination only, even a blank move', () => {
-    expect(plan([rule([act('move', 'A'), act('archive')])]).destinations).toEqual([
+    expect(plan([rule([act('move', 'A'), act('archive')])]).destinations).toMatchObject([
       { kind: 'move', folder: 'A' },
     ]);
-    expect(plan([rule([act('move', 'A'), act('delete')])]).destinations).toEqual([
+    expect(plan([rule([act('move', 'A'), act('delete')])]).destinations).toMatchObject([
       { kind: 'move', folder: 'A' },
     ]);
     expect(plan([rule([act('move', '  '), act('delete')])]).destinations).toEqual([]);
@@ -198,7 +198,12 @@ describe('rules', () => {
 
   it('keeps one destination per matching rule, in priority order', () => {
     const p = plan([rule([act('move', 'A')]), rule([act('delete')]), rule([act('archive')])]);
-    expect(p.destinations).toEqual([{ kind: 'move', folder: 'A' }, { kind: 'trash' }, { kind: 'archive' }]);
+    expect(p.destinations).toMatchObject([
+      { kind: 'move', folder: 'A' },
+      { kind: 'trash' },
+      { kind: 'archive' },
+    ]);
+    expect(p.destinations.map((d) => d.ruleId)).toEqual(p.matched);
   });
 
   it('non-destination actions run alongside a destination', () => {

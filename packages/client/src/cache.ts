@@ -152,6 +152,7 @@ const effects: { [T in WsServerEventType]: (event: Event<T>) => Effect } = {
   mail_import_progress: (e) => (e.done ? { invalidate: mailOf(e.accountId) } : {}),
   rules_run_complete: (e) => (e.ok ? { invalidate: mailOf(null) } : {}),
   secure_message_reply: () => ({ invalidate: [{ queryKey: ['secureMessages.list'] }] }),
+  notification: () => ({ invalidate: [{ queryKey: ['notifications.list'] }] }),
 };
 
 function patchRow(row: unknown, byId: Map<string, FlagChange>): unknown {

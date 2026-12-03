@@ -571,6 +571,15 @@ Who: the public secure-message reply route. The feature is removed in V1: never 
 
 Source: `backend/src/routes/secureMessagesPublic.js:134`, `frontend/src/hooks/useWebSocket.js:327-340`.
 
+### notification
+
+`{ "type": "notification", "id": "<uuid>", "kind": "rule_failed" | "ai_quota" }`
+
+Who: `apps/api`, when it adds a server notification for the user (`specs/api/notifications.md`). New in the
+rewrite, the old frontend ignores it; the new web client reads `notifications.list` again.
+
+Source: none in the old backend (asked on #49, 2026-12-02 18:22).
+
 ## Scope in V1
 
 | Event                                                                                                                                                    | Emitted by the new backend               | Producer                            |
@@ -582,6 +591,7 @@ Source: `backend/src/routes/secureMessagesPublic.js:134`, `frontend/src/hooks/us
 | `mail_import_progress`                                                                                                                                   | no (mail-transfer is not in the V1 list) | `apps/api`                          |
 | `rules_run_complete`                                                                                                                                     | yes, at the end of `rules.run`           | `apps/api` rules route              |
 | `secure_message_reply`                                                                                                                                   | no (removed)                             |                                     |
+| `notification`                                                                                                                                           | yes, when a notification is added        | `apps/api` notifications            |
 
 The contract keeps every event the frontend handles, so a schema exists even for events V1 never
 sends (`WsEventsNotSentInV1` in `ws.ts`).

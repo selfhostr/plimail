@@ -4,7 +4,7 @@ import { parseIdleProbeSeconds } from '../conn/idleProbe.ts';
 import { ConnectionManager, parseMaxPersistentPerHost } from '../conn/manager.ts';
 import type { TokenProvider } from '../conn/oauth.ts';
 import type { HostPolicySource } from '../conn/types.ts';
-import type { RuleForwarder } from '../rules/index.ts';
+import type { RuleForwarder, RuleProblem } from '../rules/index.ts';
 import type { NewMessagesHook } from '../sync/exec/calendarParts.ts';
 import type { BackfillTuning } from '../sync/exec/types.ts';
 import { ImapMailEngine } from './engine.ts';
@@ -59,6 +59,8 @@ export type CreateMailEngineOptions = {
   backfill?: BackfillTuning;
   /** Sends the forwards of inbox rules (the SMTP side). Without it a forward fails and its message stays put. */
   ruleForwarder?: RuleForwarder;
+  /** A stored inbox rule could not do its work: the API turns it into a notification for the user. */
+  onRuleProblem?: (problem: RuleProblem) => void;
   /**
    * New messages carrying `text/calendar` / `application/ics` parts, once per written batch and folder
    * (incremental syncs and backfill), parts read from BODYSTRUCTURE. Never awaited; a rejection is logged.
@@ -98,6 +100,7 @@ export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine 
     ...(opts.bus ? { bus: opts.bus } : {}),
     ...(opts.backfill ? { backfill: opts.backfill } : {}),
     ...(opts.ruleForwarder ? { ruleForwarder: opts.ruleForwarder } : {}),
+    ...(opts.onRuleProblem ? { onRuleProblem: opts.onRuleProblem } : {}),
     ...(opts.onNewMessages ? { onNewMessages: opts.onNewMessages } : {}),
     connect: ({ credentials, tick }) =>
       new ConnectionManager({

@@ -32,12 +32,14 @@ import { createApiLogger } from './logging.ts';
 import { BACKGROUND_CLOSE_MS } from './mail/context.ts';
 import { startSnoozeWaker } from './mail/snoozeWaker.ts';
 import { applyMigrations, buildIndexesInBackground, logDisplacedRecoveryEmails } from './migrations.ts';
+import { ruleProblemNotifier } from './notifications/store.ts';
 import { createOAuthTokens } from './oauth/tokens.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
 import { startBusPush } from './push/notifier.ts';
 import { scheduledPush } from './push/scheduledPush.ts';
 import { mailRuntime } from './routes/index.ts';
+import { notificationsOf } from './routes/notifications.ts';
 import { createEngineRulesRunner } from './rules/runner.ts';
 import { engineMailbox } from './send/engineMailbox.ts';
 import { PgSendStore } from './send/pgStore.ts';
@@ -241,6 +243,7 @@ bindHooks({
     log,
   }),
   onNewMessages: calendar.newMessagesHook(),
+  onRuleProblem: ruleProblemNotifier(db, notificationsOf(deps), log),
 });
 calendar.sync.start();
 const snoozeWaker = startSnoozeWaker({ db, engine, log, notify: (userId, event) => hub.send(userId, event) });

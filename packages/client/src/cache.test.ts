@@ -40,6 +40,7 @@ const keys = {
   scheduledOther: ['mailSend.getScheduled', { id: 's2' }],
   drafts: ['mailSend.replyDraftIndicators'],
   secure: ['secureMessages.list'],
+  notifications: ['notifications.list'],
   me: ['auth.me'],
   calendars: ['calendar.listCalendars'],
 } as const;
@@ -242,6 +243,11 @@ const table: Row[] = [
   },
   { name: 'rules_run_complete failed', event: { type: 'rules_run_complete', ok: false }, invalidates: [] },
   { name: 'secure_message_reply', event: { type: 'secure_message_reply', id: 'x' }, invalidates: ['secure'] },
+  {
+    name: 'notification',
+    event: { type: 'notification', id: '5b0d3c3e-2f43-4f6b-9a8e-0c1d2e3f4a5b', kind: 'rule_failed' },
+    invalidates: ['notifications'],
+  },
 ];
 
 describe('applyEvent', () => {

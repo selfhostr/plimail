@@ -13,6 +13,7 @@ import d from './Dialogs.module.css';
 import { Confirm, Sheet } from './Dialogs.tsx';
 import { changedFields, writeFromDetail } from './form.ts';
 import { ImportDialog } from './ImportDialog.tsx';
+import { AUTO_BOOK, isLocalBook } from './local.ts';
 import { MergeDialog } from './MergeDialog.tsx';
 import { findDuplicates, type mergePlan } from './merge.ts';
 import { displayName, FAVORITES, initials, matches, sections } from './model.ts';
@@ -33,7 +34,7 @@ import { Toasts, useToasts } from './Toasts.tsx';
 
 const c = t.contactsPage;
 
-export type ContactsSearch = { group?: string; c?: string; new?: true; import?: true };
+export type ContactsSearch = { group?: string; book?: string; c?: string; new?: true; import?: true };
 
 type Dialog = 'edit' | 'delete' | 'merge' | 'renameGroup' | 'deleteGroup' | null;
 
@@ -68,19 +69,27 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
   const local = useLocalGroups();
   const go = (href: string) => router.history.push(href);
 
-  const inGroup = search.group
-    ? contacts.filter((x) => x.categories.includes(search.group as string))
-    : contacts;
+  const inBook = search.book ? contacts.filter((x) => x.bookId === search.book) : contacts;
+  const inGroup = search.group ? inBook.filter((x) => x.categories.includes(search.group as string)) : inBook;
   const shown = inGroup.filter((x) => matches(x, query));
   const selected = search.c ? contacts.find((x) => x.id === search.c) : undefined;
   const book = selected ? books?.find((b) => b.id === selected.bookId) : undefined;
   const detail = useContactDetail(selected?.id, true);
-  const writable = (books ?? []).filter((b) => !b.readOnly);
+  // Collected contacts are made by sending mail, not by hand: a new card never goes there. CardDAV books come
+  // first, so a new card keeps going to the user's own server when there is one.
+  const writableBooks = (books ?? []).filter((b) => !b.readOnly && b.id !== AUTO_BOOK);
+  const writable = [
+    ...writableBooks.filter((b) => !isLocalBook(b.id)),
+    ...writableBooks.filter((b) => isLocalBook(b.id)),
+  ];
   const duplicates = findDuplicates(contacts);
   const creating = search.new === true;
   const importing = search.import === true;
   const managedGroup = search.group && search.group !== FAVORITES ? search.group : undefined;
-  const keep = { ...(search.group ? { group: search.group } : {}) };
+  const keep = {
+    ...(search.group ? { group: search.group } : {}),
+    ...(search.book ? { book: search.book } : {}),
+  };
   // The palette's "Nouveau contact" and "Importer des contacts".
   useCommand('newContact', () => go(contactsHref({ ...keep, new: true })));
   useCommand('importContacts', () => go(contactsHref({ ...keep, import: true })));
@@ -155,7 +164,9 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
 
   const runImport = async (vcf: string) => {
     setFailed(null);
-    const target = writable.find((b) => b.id === selected?.bookId) ?? writable[0];
+    // Only the CardDAV books take a vCard file.
+    const remote = writable.filter((b) => !isLocalBook(b.id));
+    const target = remote.find((b) => b.id === selected?.bookId) ?? remote[0];
     if (!target) return setFailed('import');
     try {
       const done = await importer.mutateAsync({ bookId: target.id, vcf });
@@ -251,7 +262,11 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
                   <Link
                     key={p.id}
                     to="/contacts"
-                    search={{ ...(search.group ? { group: search.group } : {}), c: p.id }}
+                    search={{
+                      ...(search.group ? { group: search.group } : {}),
+                      ...(search.book ? { book: search.book } : {}),
+                      c: p.id,
+                    }}
                     className={s.row}
                     data-kb-item
                     data-selected={p.id === selected?.id ? '' : undefined}
@@ -287,7 +302,7 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
         onDelete={() => setDialog('delete')}
         onViewMails={(email) => go(`/mail?q=${encodeURIComponent(`from:${email}`)}`)}
       />
-      {creating && (
+      {creating && !isPending && (
         <ContactForm
           books={writable}
           busy={create.isPending}

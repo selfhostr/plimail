@@ -226,6 +226,10 @@ export const t = {
   contactsPage: {
     all: 'Tous les contacts',
     groups: 'Groupes',
+    books: 'Carnets',
+    localBook: 'Contacts',
+    autoBook: 'Collectés automatiquement',
+    localAccount: 'Plimail',
     newGroup: 'Nouveau groupe',
     newGroupName: 'Nom du nouveau groupe',
     enter: 'Entrée',

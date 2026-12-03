@@ -17,7 +17,9 @@ service "postgres" (user/db mailflow), health at http://127.0.0.1:8097/api/healt
        (to reach postgres) with PGOPTIONS='-c default_transaction_read_only=on': it reads the database in a
        read-only session, applies nothing, and must exit 0 with `schema ok` last, else the script stops and
        nothing is touched. It refuses what the start would refuse: tables without `users`, or an old backend
-       schema missing migrations (named). An unreachable database fails after 10 s. It runs only after step 2,
+       schema missing migrations (named), or a sequence behind the rows it numbers (a data copy without
+       the sequence values: run apps/api/scripts/resync-sequences.sql with psql, then again; docs/GATES.md G4).
+       An unreachable database fails after 10 s. It runs only after step 2,
        which proves the image has the check modes (an image without them would start on the network).
     4. pg_dump -Fc -> backups/pre-cutover-<stamp>.dump (mode 600)
     5. copies the override -> backups/override-pre-cutover-<stamp>.yml

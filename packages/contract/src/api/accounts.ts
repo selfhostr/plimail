@@ -185,14 +185,11 @@ export const ReconnectAccepted = OkBody;
 
 /** Answer of `reconnect?wait=1`. `code` falls back to `connection`. */
 export const ReconnectReport = z.discriminatedUnion('connection', [
-  z.object({ ok: z.literal(true), connection: z.literal('connected') }),
-  z.object({ ok: z.literal(true), connection: z.literal('connecting') }),
-  z.object({
-    ok: z.literal(true),
-    connection: z.literal('failed'),
-    code: z.string(),
-    error: z.string(),
-  }),
+  z.object({ ok: z.literal(true), connection: z.literal('connected') }).meta({ id: 'ReconnectConnected' }),
+  z.object({ ok: z.literal(true), connection: z.literal('connecting') }).meta({ id: 'ReconnectConnecting' }),
+  z
+    .object({ ok: z.literal(true), connection: z.literal('failed'), code: z.string(), error: z.string() })
+    .meta({ id: 'ReconnectFailed' }),
 ]);
 
 export const ReindexResult = z.object({ ok: z.literal(true), alreadyRunning: z.boolean() });
@@ -218,8 +215,10 @@ export const TestAccountBody = z.object({
 
 /** What one server answered: logged in, or why not (`code` as `sync_error_code`). */
 export const ConnectionProbe = z.union([
-  z.object({ ok: z.literal(true) }),
-  z.object({ ok: z.literal(false), code: AccountErrorCode, error: z.string() }),
+  z.object({ ok: z.literal(true) }).meta({ id: 'ConnectionProbeOk' }),
+  z
+    .object({ ok: z.literal(false), code: AccountErrorCode, error: z.string() })
+    .meta({ id: 'ConnectionProbeFailed' }),
 ]);
 
 /** `smtp` is null when no SMTP server was given. */

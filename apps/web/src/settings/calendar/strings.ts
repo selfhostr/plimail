@@ -1,6 +1,6 @@
 export const c = {
   calendarsTitle: 'Agendas',
-  empty: "Aucun agenda pour l'instant. Ajoute un compte CalDAV dans Comptes.",
+  empty: "Aucun agenda pour l'instant. Ajoutez un compte CalDAV dans Comptes.",
   listLabel: (account: string) => `Agendas de ${account}`,
   visible: (name: string) => `Afficher ${name}`,
   readOnly: 'Lecture seule',
@@ -11,7 +11,7 @@ export const c = {
   unignore: 'Ne plus ignorer',
   editTitle: "Modifier l'agenda",
   nameLabel: 'Nom affiché',
-  nameHint: 'Laisse vide pour reprendre le nom du serveur.',
+  nameHint: 'Laissez vide pour reprendre le nom du serveur.',
   colorLabel: 'Couleur',
   prefsTitle: 'Affichage',
   timezone: 'Fuseau horaire',

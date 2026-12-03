@@ -419,8 +419,11 @@ Order:
    `200 { "requiresTOTP": true, "deviceTrustAvailable": boolean }`.
 9. `mfa_enforcement = 'required'` (user has no TOTP): store `pendingUserId`, expiry 10 min. If the
    user has a `recovery_email` and sending a code to it works, set `pendingMethod = 'email'` and answer
-   `200 { "requiresEmailOTP": true, "emailHint": string, "deviceTrustAvailable": boolean }`.
-   Otherwise set `pendingMFAEnrollment` and answer `200 { "requiresMFAEnrollment": true }`.
+   `200 { "requiresEmailOTP": true, "emailHint": string, "deviceTrustAvailable": boolean }`. If the user
+   has a `recovery_email` and sending fails, clear the pending sign-in and answer
+   `503 "The sign-in code could not be sent, try again in a few minutes"`: offering enrollment then would let
+   the password alone register its own authenticator. A user with no `recovery_email`: set
+   `pendingMFAEnrollment` and answer `200 { "requiresMFAEnrollment": true }`.
 10. Otherwise: full sign-in.
 
 A full sign-in stores `userId`, `username`, `isAdmin`, starts the user's mail connections, logs

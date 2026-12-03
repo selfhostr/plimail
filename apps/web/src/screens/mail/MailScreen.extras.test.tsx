@@ -259,7 +259,7 @@ describe('selection and bulk actions', () => {
     await user.keyboard('{/Control}');
     expect(
       within(list())
-        .getByRole('button', { name: /^Déplacer : choisis des mails/ })
+        .getByRole('button', { name: /^Déplacer : choisissez des mails/ })
         .hasAttribute('disabled'),
     ).toBe(true);
   });
@@ -326,7 +326,7 @@ describe('folders', () => {
     await user.click(within(menu).getByRole('menuitem', { name: 'Nouveau sous-dossier…' }));
     const dialog = await screen.findByRole('dialog', { name: 'Nouveau dossier dans « Archives »' });
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
-    expect(within(dialog).getByRole('alert').textContent).toBe('Donne un nom au dossier.');
+    expect(within(dialog).getByRole('alert').textContent).toBe('Donnez un nom au dossier.');
     await user.type(within(dialog).getByRole('textbox', { name: 'Nom' }), '2026');
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
     await waitFor(() => expect(calls).toContain('POST /api/mail/folders'));

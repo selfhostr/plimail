@@ -31,10 +31,10 @@
   border-bottom: 0;
 }
 
-/* The groups side by side, as many on a line as 380 px each allows. */
+/* The groups one under the other (side by side they left gaps). */
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  grid-template-columns: minmax(0, 760px);
   gap: 12px 48px;
   align-items: start;
 }
@@ -112,11 +112,11 @@
 }
 
 .sel {
-  height: var(--sel-h);
-  padding: 0 var(--sel-pad);
+  height: var(--sel-h, 34px);
+  padding: 0 var(--sel-pad, 10px);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-item);
-  background: var(--ctl-bg);
+  background: var(--ctl-bg, var(--c-surface-2));
   color: var(--c-ink);
   font: var(--fs-md) var(--font-ui);
 }

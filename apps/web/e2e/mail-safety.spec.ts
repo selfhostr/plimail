@@ -87,7 +87,7 @@ for (const theme of ['dark', 'light'] as const) {
     await shot(page, `${theme}-hover`, false);
 
     await body.getByRole('link', { name: 'pаypal.com' }).click();
-    const dialog = page.getByRole('alertdialog', { name: 'Ce lien ne mène peut-être pas où tu crois' });
+    const dialog = page.getByRole('alertdialog', { name: 'Ce lien ne mène peut-être pas où vous croyez' });
     await expect(dialog).toContainText('xn--pypal-4ve.com');
     await axe(page);
     await shot(page, `${theme}-link-lookalike`);
@@ -113,7 +113,7 @@ for (const theme of ['dark', 'light'] as const) {
 
   test(`${theme}: a contact's name from another address, a signed mail`, async ({ page }) => {
     await open(page, NAMESAKE, theme);
-    await expect(reading(page).getByText(/Mathieu Roux est dans tes contacts/)).toBeVisible();
+    await expect(reading(page).getByText(/Mathieu Roux est dans vos contacts/)).toBeVisible();
     await axe(page);
     await shot(page, `${theme}-namesake`);
 

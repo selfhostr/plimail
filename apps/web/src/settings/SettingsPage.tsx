@@ -29,11 +29,15 @@ export function SettingsPage({ section, part }: { section: SectionId; part?: Par
         <p className={s.sub}>{k.hints[section]}</p>
         {Single && <Single />}
         {parts?.map(({ id, Content }) => (
-          <section key={id} id={`settings-${id}`} aria-labelledby={`settings-${id}-title`} className={s.part}>
-            <h2 id={`settings-${id}-title`} className={s.partTitle}>
-              {t.parts[id]}
-            </h2>
-            <p className={s.partSub}>{k.partHints[id]}</p>
+          <section key={id} id={`settings-${id}`} aria-label={t.parts[id]} className={s.part}>
+            {parts.length > 1 && (
+              <>
+                <h2 id={`settings-${id}-title`} className={s.partTitle}>
+                  {t.parts[id]}
+                </h2>
+                <p className={s.partSub}>{k.partHints[id]}</p>
+              </>
+            )}
             <Content />
           </section>
         ))}

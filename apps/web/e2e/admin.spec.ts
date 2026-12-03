@@ -77,7 +77,7 @@ for (const theme of themes) {
     const d = page.getByRole('alertdialog', { name: 'Supprimer claire ?' });
     await expect(d).toBeVisible();
     await expect(d.getByRole('button', { name: 'Supprimer définitivement' })).toBeDisabled();
-    await d.getByLabel('Tape « claire » pour confirmer').fill('claire');
+    await d.getByLabel('Tapez « claire » pour confirmer').fill('claire');
     await expect(d.getByRole('button', { name: 'Supprimer définitivement' })).toBeEnabled();
     await page.screenshot({ path: join(outDir, `dialog-delete-${theme}.png`) });
     expect(await violations(page)).toEqual([]);

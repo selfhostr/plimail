@@ -6,6 +6,7 @@ import type { Context } from 'hono';
 import { sql } from 'kysely';
 import {
   EMAIL_RE,
+  insertShare,
   mergeIcs,
   ownedCalendar,
   ownMailAddresses,
@@ -67,12 +68,7 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
     if ((await ownMailAddresses(db, userId)).includes(email)) {
       return c.json({ error: 'This calendar is already yours', code: 'own_address' }, 400);
     }
-    const row = await sharing(db)
-      .insertInto('calendar_shares')
-      .values({ calendar_id: cal.id, email, permission: body.permission })
-      .onConflict((oc) => oc.columns(['calendar_id', 'email']).doNothing())
-      .returning(['id', 'email', 'permission', 'status'])
-      .executeTakeFirst();
+    const row = await insertShare(db, userId, { calendarId: cal.id, email, permission: body.permission });
     if (!row) return c.json({ error: 'Already shared with this address', code: 'already_shared' }, 409);
     const [view] = await viewShares(db, [row]);
     return c.json(view as NonNullable<typeof view>, 200);

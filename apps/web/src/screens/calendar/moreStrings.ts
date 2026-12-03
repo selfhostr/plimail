@@ -15,11 +15,11 @@ export const tc = {
     reply: 'Réponse à une invitation',
     previous: (when: string) => `Avant : ${when}`,
     from: (who: string) => `De la part de ${who}`,
-    conflicts: (n: number) => (n === 1 ? '1 conflit avec ton agenda' : `${n} conflits avec ton agenda`),
+    conflicts: (n: number) => (n === 1 ? '1 conflit avec votre agenda' : `${n} conflits avec votre agenda`),
     answered: {
-      ACCEPTED: 'Tu as accepté',
-      TENTATIVE: 'Tu as répondu peut-être',
-      DECLINED: 'Tu as refusé',
+      ACCEPTED: 'Vous avez accepté',
+      TENTATIVE: 'Vous avez répondu peut-être',
+      DECLINED: 'Vous avez refusé',
     } as Record<string, string>,
     replier: (who: string, status: string) =>
       `${who} ${({ ACCEPTED: 'a accepté', TENTATIVE: 'a répondu peut-être', DECLINED: 'a refusé' } as Record<string, string>)[status] ?? 'a répondu'}`,
@@ -28,7 +28,7 @@ export const tc = {
     removeFromCalendar: "Retirer de l'agenda",
     calendar: 'Agenda de destination',
     failed: "La réponse n'a pas pu être envoyée.",
-    smtpOff: "L'envoi de courrier est désactivé sur ce serveur : ta réponse n'a pas été envoyée.",
+    smtpOff: "L'envoi de courrier est désactivé sur ce serveur : votre réponse n'a pas été envoyée.",
     readOnly: "Cet agenda est en lecture seule : l'invitation n'y a pas été ajoutée.",
     noCalendar: "Aucun agenda ne permet d'ajouter l'événement.",
   },
@@ -85,7 +85,7 @@ export const tc = {
     suggestions: 'Suggestions',
     badAddress: "Cette adresse n'est pas valide.",
     already: 'Cet agenda est déjà partagé avec cette personne.',
-    notAllowed: 'Tu ne peux pas partager cet agenda.',
+    notAllowed: 'Vous ne pouvez pas partager cet agenda.',
     failed: "Le partage n'a pas pu être modifié.",
     loadFailed: 'Impossible de lire les partages de cet agenda.',
     link: 'Lien public',
@@ -173,11 +173,11 @@ export const trc = {
     count: "Le nombre d'occurrences doit être de 1 à 10 000.",
     until: 'La date de fin de la répétition est invalide.',
     untilBeforeStart: 'La répétition ne peut pas finir avant le début.',
-    leapDay: "Le 29 février n'existe pas tous les ans : choisis une autre date de début.",
+    leapDay: "Le 29 février n'existe pas tous les ans : choisissez une autre date de début.",
     unsupported:
-      'Ce serveur ne gère pas encore ce type de répétition : choisis un jour par semaine, ou le même jour du mois.',
+      'Ce serveur ne gère pas encore ce type de répétition : choisissez un jour par semaine, ou le même jour du mois.',
     monthlyDay:
-      "Le 29, le 30 et le 31 n'existent pas tous les mois : choisis une autre date de début, ou « le dernier » jour de la semaine.",
+      "Le 29, le 30 et le 31 n'existent pas tous les mois : choisissez une autre date de début, ou « le dernier » jour de la semaine.",
   },
   monthsMissing: "Attention : ce jour n'existe pas tous les mois.",
   scope: {

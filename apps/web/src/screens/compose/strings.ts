@@ -10,7 +10,7 @@ export const tc = {
   removeSignature: 'Retirer la signature',
   addSignature: 'Ajouter la signature',
   noSignature: 'Sans signature',
-  dropFiles: 'Dépose les fichiers pour les joindre',
+  dropFiles: 'Déposez les fichiers pour les joindre',
   limit: (used: number, max: number) => `${formatSize(used)} sur ${formatSize(max)}`,
   limitHint: (max: number) => `Jusqu'à ${formatSize(max)} de pièces jointes par message.`,
   tooLarge: (name: string, room: number) =>
@@ -33,5 +33,5 @@ export const tc = {
   sendAnyway: 'Envoyer',
   scheduleAnyway: 'Programmer',
   backToMessage: 'Revenir au message',
-  waitFiles: 'Attends la fin de l’ajout des pièces jointes.',
+  waitFiles: 'Attendez la fin de l’ajout des pièces jointes.',
 };

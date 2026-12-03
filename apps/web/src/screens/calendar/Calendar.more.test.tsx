@@ -89,7 +89,7 @@ describe('invitation card in the mail', () => {
     expect(region.textContent).toContain('jeudi 3 décembre 2026, 10:00 – 11:00');
     expect(region.textContent).toContain('Salle Léman');
     expect(region.textContent).toContain('Sophie Martin');
-    expect(region.textContent).toContain('1 conflit avec ton agenda');
+    expect(region.textContent).toContain('1 conflit avec votre agenda');
     expect(region.textContent).toContain('Dentiste, 10:30 – 11:30');
   });
 

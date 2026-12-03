@@ -287,11 +287,21 @@ function contactWrites() {
 }
 
 /** The preferences the mock server holds: a PATCH changes them, so a reload shows what was saved. */
-let preferences: Record<string, unknown> = { ...fx.preferences };
+let preferences: Record<string, unknown> = { ...fx.preferences, ...mockTheme() };
 /** The bodies of the PATCH requests it received, oldest first. */
 export const preferencePatches: Record<string, unknown>[] = [];
+/** `localStorage['plimail.mock.theme']` = `light` starts the mock account on the light theme (screenshots, QA). */
+function mockTheme(): Record<string, unknown> {
+  try {
+    return globalThis.localStorage?.getItem('plimail.mock.theme') === 'light'
+      ? { theme: 'selfhostr-light' }
+      : {};
+  } catch {
+    return {};
+  }
+}
 export function resetPreferences() {
-  preferences = { ...fx.preferences };
+  preferences = { ...fx.preferences, ...mockTheme() };
   preferencePatches.length = 0;
 }
 

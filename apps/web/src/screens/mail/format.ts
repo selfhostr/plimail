@@ -133,8 +133,27 @@ export function extLabel(filename: string, type: string): string {
 export function faviconDomain(email: string | null): string | null {
   const domain = email?.split('@')[1]?.trim().toLowerCase();
   if (!domain || !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) return null;
+  // The server refuses these last labels with a 400 (specs/api/sender-favicons.md): not asking keeps the
+  // console and the network log free of an error that is the answer by design.
+  if (reservedLabels.has(domain.split('.').at(-1) ?? '') || domain.endsWith('.home.arpa')) return null;
   return personalProviders.has(domain) ? null : domain;
 }
+
+const reservedLabels = new Set([
+  'localhost',
+  'local',
+  'localdomain',
+  'internal',
+  'intranet',
+  'lan',
+  'home',
+  'corp',
+  'invalid',
+  'test',
+  'example',
+  'onion',
+  'arpa',
+]);
 
 /** Mail providers whose favicon says nothing about the sender. */
 export const personalProviders = new Set([

@@ -20,7 +20,8 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      testIgnore: 'pwa.spec.ts',
+      // demo-smoke.spec.ts reads a running demo (playwright.demo.config.ts), not the mock build.
+      testIgnore: ['pwa.spec.ts', 'demo-smoke.spec.ts'],
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 },
     },
     {

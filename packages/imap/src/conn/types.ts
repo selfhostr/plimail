@@ -1,5 +1,6 @@
 import type { ImapFlow, ImapFlowOptions } from 'imapflow';
 import type { AccountErrorCode } from './errors.ts';
+import type { IdleProbeHealth } from './idleProbe.ts';
 
 /**
  * What the connection layer needs to know about an account. Defined here rather than in
@@ -61,6 +62,8 @@ export type TickHandler = (ctx: {
 
 export type ConnWarningKind =
   | 'idle_not_running'
+  /** The IDLE deafness probe (rule 37a) found mail the idling session was not told about. */
+  | 'idle_deaf'
   | 'sync_stale'
   | 'initial_sync_failed'
   | 'tick_failed'
@@ -99,6 +102,8 @@ export type ConnHealth = {
   idleExpected: boolean;
   /** Consecutive health checks that found an IDLE-capable connection not idling. */
   idleMissStreak: number;
+  /** What the IDLE deafness probe (rule 37a) last saw. */
+  idleProbe: IdleProbeHealth;
   /** Last successful sync; kept across reconnects, so its age is the account's real staleness. */
   lastSyncAt: string | null;
   /** Age of lastSyncAt, or since the account was started when it never synced. */

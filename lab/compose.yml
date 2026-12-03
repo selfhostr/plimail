@@ -5,7 +5,7 @@
 #   pnpm lab:other-client  second IMAP session helper (add, flag, move, expunge)
 #   pnpm test:lab          integration tests (need the lab up)
 # Ports: IMAP 1143, ManageSieve 4190 (no STARTTLS), LMTP 2424 (Sieve runs for u1..u3, u5 and test users), IMAP via
-# Toxiproxy 1144, Toxiproxy API 8474, test proxies 1150-1199, SMTP 1025, Mailpit API 8025 (PLIMAIL_LAB_SMTP_PORT, _MAILPIT_PORT), Postgres 5433, CardDAV 5232.
+# Toxiproxy 1144, Dovecot without inotify IMAP 1145 / LMTP 2425, Toxiproxy API 8474, test proxies 1150-1199, SMTP 1025, Mailpit API 8025 (PLIMAIL_LAB_SMTP_PORT, _MAILPIT_PORT), Postgres 5433, CardDAV 5232.
 # A PLIMAIL_LAB_* variable (see src/constants.ts) moves one, for a second lab beside the shared one.
 # Logins: any user / test (a test file takes a user of its own: src/isolation.ts).  Postgres: plimail / plimail / plimail.
 name: plimail-lab
@@ -32,6 +32,30 @@ services:
       - "${PLIMAIL_LAB_IMAP_PORT:-1143}:143"
       - "${PLIMAIL_LAB_MANAGESIEVE_PORT:-4190}:4190"
       - "${PLIMAIL_LAB_LMTP_PORT:-2424}:24"
+    volumes:
+      - ./dovecot/dovecot.conf:/etc/dovecot/dovecot.conf:ro
+      - ./dovecot/users:/etc/dovecot/users:ro
+    tmpfs:
+      - /srv/vmail:uid=1000,gid=1000,mode=0770
+    healthcheck:
+      test: ["CMD-SHELL", "doveadm service status >/dev/null 2>&1 || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # The same Dovecot, refused every inotify instance (EMFILE, as when fs.inotify.max_user_instances is used up):
+  # it logs "Inotify instance limit ... exceeded, disabling" and an idling session hears of new mail only when
+  # Dovecot looks on its own, every 30 s. The IDLE deafness tests (packages/imap) use it; same users and mail.
+  dovecot-noinotify:
+    image: dovecot/dovecot:latest
+    depends_on:
+      introspect:
+        condition: service_healthy
+    security_opt:
+      - seccomp=./dovecot/no-inotify.json
+    ports:
+      - "${PLIMAIL_LAB_NOINOTIFY_IMAP_PORT:-1145}:143"
+      - "${PLIMAIL_LAB_NOINOTIFY_LMTP_PORT:-2425}:24"
     volumes:
       - ./dovecot/dovecot.conf:/etc/dovecot/dovecot.conf:ro
       - ./dovecot/users:/etc/dovecot/users:ro

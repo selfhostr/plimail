@@ -1,18 +1,13 @@
 import { Button, cx, IconPlus } from '@plimail/ui';
 import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
-import { useEffect } from 'react';
-import { AdminNav } from '../admin/AdminNav.tsx';
+import { Suspense, useEffect } from 'react';
+import { AdminNav, CalendarNav, ContactsNav, ReminderToasts, SettingsNav, TasksNav } from '../app/lazy.ts';
 import { TitleSync } from '../pages/TitleSync.tsx';
 import { Overlays } from '../palette/Overlays.tsx';
 import { UpdateBanner } from '../pwa/UpdateBanner.tsx';
 import { usePwa } from '../pwa/usePwa.ts';
-import { CalendarNav } from '../screens/calendar/CalendarNav.tsx';
-import { ReminderToasts } from '../screens/calendar/ReminderToasts.tsx';
-import { ContactsNav } from '../screens/contacts/ContactsNav.tsx';
-import { TasksNav } from '../screens/tasks/TasksNav.tsx';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { usePreferencesQuery } from '../settings/prefs.ts';
-import { SettingsNav } from '../settings/SettingsNav.tsx';
 import { AccountIssues } from '../status/AccountIssues.tsx';
 import { OfflineBanner } from '../status/OfflineBanner.tsx';
 import { t } from '../strings.ts';
@@ -66,7 +61,11 @@ export function Shell() {
       <aside className={s.sidebar}>
         <div className={s.top}>
           {mailNav && <MailNav />}
-          {app === 'tasks' && <TasksNav />}
+          {app === 'tasks' && (
+            <Suspense fallback={null}>
+              <TasksNav />
+            </Suspense>
+          )}
           {action && (
             <Button
               variant="primary"
@@ -82,10 +81,26 @@ export function Shell() {
               {action}
             </Button>
           )}
-          {app === 'calendar' && <CalendarNav {...calendarView} />}
-          {app === 'contacts' && <ContactsNav />}
-          {app === 'settings' && <SettingsNav />}
-          {app === 'admin' && <AdminNav />}
+          {app === 'calendar' && (
+            <Suspense fallback={null}>
+              <CalendarNav {...calendarView} />
+            </Suspense>
+          )}
+          {app === 'contacts' && (
+            <Suspense fallback={null}>
+              <ContactsNav />
+            </Suspense>
+          )}
+          {app === 'settings' && (
+            <Suspense fallback={null}>
+              <SettingsNav />
+            </Suspense>
+          )}
+          {app === 'admin' && (
+            <Suspense fallback={null}>
+              <AdminNav />
+            </Suspense>
+          )}
         </div>
         {mailNav && <Upcoming />}
         <NotificationBell />
@@ -100,7 +115,10 @@ export function Shell() {
       </main>
       <Overlays />
       <TitleSync />
-      <ReminderToasts />
+      {/* The agenda's reminders, from a chunk of their own: they may show a few seconds after the start. */}
+      <Suspense fallback={null}>
+        <ReminderToasts />
+      </Suspense>
     </div>
   );
 }

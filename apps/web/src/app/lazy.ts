@@ -1,0 +1,93 @@
+// The code the first screen does not need, each in its own chunk: the screens other than mail, their left
+// columns, and the parts of mail that only some messages or the first run show. `lazyRouteComponent` renders
+// at once a component already loaded, and otherwise suspends until it is. The routes load what they show
+// before rendering (`loader`), and `preloadLazy` fetches all of it once the app is idle, so that no screen
+// waits on its code after the first seconds.
+import { lazyRouteComponent } from '@tanstack/react-router';
+
+export const CalendarScreen = lazyRouteComponent(
+  () => import('../screens/calendar/Calendar.tsx'),
+  'CalendarScreen',
+);
+export const CalendarNav = lazyRouteComponent(
+  () => import('../screens/calendar/CalendarNav.tsx'),
+  'CalendarNav',
+);
+export const ContactsPage = lazyRouteComponent(
+  () => import('../screens/contacts/ContactsPage.tsx'),
+  'ContactsPage',
+);
+export const ContactsNav = lazyRouteComponent(
+  () => import('../screens/contacts/ContactsNav.tsx'),
+  'ContactsNav',
+);
+export const TasksPage = lazyRouteComponent(() => import('../screens/tasks/TasksPage.tsx'), 'TasksPage');
+export const TasksNav = lazyRouteComponent(() => import('../screens/tasks/TasksNav.tsx'), 'TasksNav');
+export const SettingsPage = lazyRouteComponent(() => import('../settings/SettingsPage.tsx'), 'SettingsPage');
+export const SettingsNav = lazyRouteComponent(() => import('../settings/SettingsNav.tsx'), 'SettingsNav');
+export const AdminPage = lazyRouteComponent(() => import('../admin/AdminPage.tsx'), 'AdminPage');
+export const AdminNav = lazyRouteComponent(() => import('../admin/AdminNav.tsx'), 'AdminNav');
+export const StatusPage = lazyRouteComponent(() => import('../syncstatus/StatusPage.tsx'), 'StatusPage');
+export const HelpPage = lazyRouteComponent(() => import('../pages/HelpPage.tsx'), 'HelpPage');
+export const AboutPage = lazyRouteComponent(() => import('../pages/AboutPage.tsx'), 'AboutPage');
+export const ScheduledScreen = lazyRouteComponent(
+  () => import('../screens/mail/ScheduledScreen.tsx'),
+  'ScheduledScreen',
+);
+export const InvitationCard = lazyRouteComponent(
+  () => import('../screens/calendar/InvitationCard.tsx'),
+  'InvitationCard',
+);
+export const AddAccountFlow = lazyRouteComponent(
+  () => import('../onboarding/AddAccountFlow.tsx'),
+  'AddAccountFlow',
+);
+
+export const CommandPalette = lazyRouteComponent(
+  () => import('../palette/CommandPalette.tsx'),
+  'CommandPalette',
+);
+export const ShortcutsHelp = lazyRouteComponent(() => import('../help/ShortcutsHelp.tsx'), 'ShortcutsHelp');
+
+export const TasksProposal = lazyRouteComponent(() => import('../screens/ai/Proposals.tsx'), 'TasksProposal');
+export const EventProposal = lazyRouteComponent(() => import('../screens/ai/Proposals.tsx'), 'EventProposal');
+
+export const ReminderToasts = lazyRouteComponent(
+  () => import('../screens/calendar/ReminderToasts.tsx'),
+  'ReminderToasts',
+);
+
+const all = [
+  ReminderToasts,
+  TasksProposal,
+  CommandPalette,
+  ShortcutsHelp,
+  CalendarScreen,
+  CalendarNav,
+  ContactsPage,
+  ContactsNav,
+  TasksPage,
+  TasksNav,
+  SettingsPage,
+  SettingsNav,
+  AdminPage,
+  AdminNav,
+  StatusPage,
+  HelpPage,
+  AboutPage,
+  ScheduledScreen,
+  InvitationCard,
+  AddAccountFlow,
+];
+
+type Lazy = { preload?: () => Promise<void> | undefined };
+
+/** Loads a screen and its left column, for a route's `loader`. */
+export function load(...parts: Lazy[]): Promise<unknown> {
+  return Promise.all(parts.map((p) => p.preload?.()));
+}
+
+/** Fetches every chunk above, once the first screen is up. */
+export function preloadLazy(): Promise<unknown> {
+  return load(...all);
+}

@@ -1,11 +1,11 @@
 // The assistant in the reading pane: the menu goes in the toolbar, the answer under the mail's header.
 // The pane holds one `useReadAssistant` per open message, so switching message drops the answer.
 import { Button } from '@plimail/ui';
-import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
+import { type ReactNode, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
+import { EventProposal, TasksProposal } from '../../app/lazy.ts';
 import s from './Ai.module.css';
 import { AiMenu, type AiMenuItem } from './AiMenu.tsx';
 import type { AiRunInput, ReadAction } from './contract.ts';
-import { EventProposal, TasksProposal } from './Proposals.tsx';
 import { useAiRun, useAiSettings } from './queries.ts';
 import { ResultPanel } from './ResultPanel.tsx';
 import { languageLabel, languages, ta } from './strings.ts';
@@ -108,9 +108,13 @@ export function useReadAssistant(message: Message | undefined, { onReplyDraft }:
         }
         structured={
           done && action === 'tasks' ? (
-            <TasksProposal tasks={done.tasks ?? []} messageId={message.messageId} />
+            <Suspense fallback={null}>
+              <TasksProposal tasks={done.tasks ?? []} messageId={message.messageId} />
+            </Suspense>
           ) : done && action === 'event' ? (
-            <EventProposal event={done.event ?? null} />
+            <Suspense fallback={null}>
+              <EventProposal event={done.event ?? null} />
+            </Suspense>
           ) : undefined
         }
         actions={

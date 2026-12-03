@@ -15,6 +15,9 @@ export type PushSender = (target: PushTarget, body: string) => Promise<void>;
 /** How long (seconds) the push service keeps an undelivered message: a day, then it is no longer timely. */
 export const PUSH_TTL_SECONDS = 86400;
 
+/** Longest silence on the socket to a push service before the send fails (web-push waits forever by default). */
+export const PUSH_SOCKET_TIMEOUT_MS = 10_000;
+
 /** Resolves a push service's name to its addresses. Injected in tests so they never touch the network. */
 export type PushLookup = (hostname: string) => Promise<dns.LookupAddress[]>;
 
@@ -25,6 +28,8 @@ export type PushNetworkOptions = {
    * default agent. Never set in production.
    */
   allowLocal?: boolean;
+  /** Tests only: a shorter PUSH_SOCKET_TIMEOUT_MS. */
+  timeoutMs?: number;
 };
 
 /** The endpoint was refused before any connection: private or reserved address, or a port other than 443. */
@@ -91,6 +96,7 @@ export function webPushSender(
       body,
       {
         TTL: PUSH_TTL_SECONDS,
+        timeout: network.timeoutMs ?? PUSH_SOCKET_TIMEOUT_MS,
         vapidDetails: { subject: vapid.subject, publicKey: vapid.publicKey, privateKey: vapid.privateKey },
         headers: relayHeaders(relay, target.endpoint),
         ...(agent ? { agent } : {}),

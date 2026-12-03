@@ -204,6 +204,7 @@ describe('sendWithRetry', () => {
       port: 25,
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
+      socketTimeout: 60_000,
       transactionLog: true,
     });
   });

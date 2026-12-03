@@ -1,6 +1,19 @@
 import type { Database } from '@plimail/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { ConnectionManagerOptions } from '../conn/manager.ts';
 import { createMailEngine } from './index.ts';
+
+const managerOptions: ConnectionManagerOptions[] = [];
+vi.mock('../conn/manager.ts', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../conn/manager.ts')>();
+  class Recorded extends real.ConnectionManager {
+    constructor(opts: ConnectionManagerOptions) {
+      super(opts);
+      managerOptions.push(opts);
+    }
+  }
+  return { ...real, ConnectionManager: Recorded };
+});
 
 const silent = {
   debug() {},
@@ -37,5 +50,23 @@ describe('IMAP_READ_ONLY', () => {
       expect(await refusesWrites(v)).toBe(true);
     for (const v of [undefined, '', '0', 'false', 'FALSE', ' false '])
       expect(await refusesWrites(v)).toBe(false);
+  });
+
+  it('reaches the connection manager, so the IDLE session EXAMINEs INBOX', async () => {
+    for (const [value, expected] of [
+      ['1', true],
+      [undefined, false],
+    ] as const) {
+      managerOptions.length = 0;
+      const engine = createMailEngine({
+        db: {} as Database,
+        config: { encryptionKey: '0'.repeat(64) },
+        log: silent,
+        policy: {},
+        env: value === undefined ? {} : { IMAP_READ_ONLY: value },
+      });
+      await engine.shutdown();
+      expect(managerOptions.map((o) => o.readOnly)).toEqual([expected]);
+    }
   });
 });

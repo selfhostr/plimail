@@ -103,6 +103,7 @@ export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine 
           ...opts.timings,
         },
         ...(opts.tokens ? { tokens: opts.tokens } : {}),
+        readOnly,
         logger: opts.log,
       }),
   });

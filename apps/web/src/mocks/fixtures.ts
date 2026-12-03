@@ -241,7 +241,6 @@ export function mockupWeekEvents(): In<typeof Occurrence>[] {
  * and the effective values the API always adds (checked against the contract by fixtures.test.ts).
  */
 export const preferences = {
-  defaultSender: `account:${accounts[1]?.id}`,
   theme: 'selfhostr',
   language: 'fr',
   threadedView: true,

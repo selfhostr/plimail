@@ -3,7 +3,7 @@
 // selection are local.
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { type DragEvent, useEffect, useMemo, useState } from 'react';
+import { type DragEvent, lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { accountMarks } from '../../accounts/AccountDot.tsx';
 import { AccountFilter } from '../../accounts/AccountFilter.tsx';
 import { sortAccounts } from '../../accounts/order.ts';
@@ -14,7 +14,6 @@ import { highlightTerms } from '../../search/query.ts';
 import { SearchBox } from '../../search/SearchBox.tsx';
 import { folderLabel, folderRole } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
-import { ComposePane } from '../compose/ComposePane.tsx';
 import { openCompose, useCompose } from '../compose/store.ts';
 import { BulkBar } from './BulkBar.tsx';
 import type { ListPage, Row, ThreadResult } from './cache.ts';
@@ -38,6 +37,11 @@ import {
 import { entryOfDetail, ReadingPane } from './ReadingPane.tsx';
 import { emptySelection, extend, prune, type Selection, toggle } from './selection.ts';
 import { useHiddenIds, useUndoKeys } from './undo.ts';
+
+/** Écrire and its editor (Tiptap) load on first use: they are not part of the first screen's bundle. */
+const ComposePane = lazy(() =>
+  import('../compose/ComposePane.tsx').then((m) => ({ default: m.ComposePane })),
+);
 
 /** The current time, moved on every minute so that "Aujourd'hui" and "Hier" stay right. */
 function useNow(): Date {
@@ -373,7 +377,9 @@ export function MailScreen({
           />
         </section>
         {composing ? (
-          <ComposePane />
+          <Suspense fallback={null}>
+            <ComposePane />
+          </Suspense>
         ) : (
           <ReadingPane
             id={openId}

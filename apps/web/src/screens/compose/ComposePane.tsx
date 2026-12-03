@@ -584,8 +584,9 @@ export function ComposeForm(props: {
   });
   editorRef.current = editor;
 
+  // The editor can come a render late (Tiptap creates it in an effect when it cannot right away).
   useEffect(() => {
-    if (focusBody) editor.commands.focus('start');
+    if (focusBody && editor && !editor.isDestroyed) editor.commands.focus('start');
   }, [editor, focusBody]);
 
   const moveChip = (to: Field) => (r: Recipient, from: Field) => {
@@ -730,7 +731,7 @@ export function ComposeForm(props: {
           />
         </div>
 
-        <Toolbar editor={editor} />
+        {editor ? <Toolbar editor={editor} /> : <div className={s.toolbar} />}
 
         {/* A click below the text puts the caret at its end, as in a page. */}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: the editor inside is the keyboard target. */}
@@ -739,11 +740,11 @@ export function ComposeForm(props: {
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) {
               e.preventDefault();
-              editor.commands.focus('end');
+              editor?.commands.focus('end');
             }
           }}
         >
-          <EditorBody editor={editor} />
+          {editor ? <EditorBody editor={editor} /> : null}
           {draft.signature !== 'inText' ? (
             <SignatureBlock
               html={signatureHtml}

@@ -1,11 +1,10 @@
-// What compose needs outside its pane, mounted once by the shell: the `c` shortcut and the palette's
-// "Écrire", `mailto:` links (in the app, or `/mail?mailto=…` as a registered handler opens it), and the bar
+// What compose needs outside its pane, mounted once by the shell: the `compose` command (the palette's
+// "Écrire", and `c` in the mail through shortcuts/GlobalKeys.tsx), `mailto:` links (in the app, or `/mail?mailto=…` as a registered handler opens it), and the bar
 // that follows a send ("Envoyé · Annuler" for the undo window).
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { useEffect, useEffectEvent, useRef } from 'react';
 import { Button } from 'react-aria-components';
 import { useCommand } from '../../palette/bus.ts';
-import { shortcutsEnabled } from '../../shortcuts/enabled.ts';
 import { t } from '../../strings.ts';
 import s from './Compose.module.css';
 import { undoHeldSend } from './held.ts';
@@ -14,33 +13,6 @@ import { useCompose } from './store.ts';
 
 /** How long a bar without undo stays. */
 const TOAST_MS = 5_000;
-
-/** Fields, editors, menus and dialogs keep their keys. */
-export function isTyping(target: EventTarget | null): boolean {
-  if (!target || typeof (target as Element).closest !== 'function') return false;
-  const el = target as HTMLElement;
-  if (el.isContentEditable) return true;
-  return !!el.closest(
-    'input, textarea, select, [contenteditable], [role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]',
-  );
-}
-
-function useComposeShortcut() {
-  const navigate = useNavigate();
-  const pathname = useRouterState({ select: (st) => st.location.pathname });
-  const onKey = useEffectEvent((e: KeyboardEvent) => {
-    if (e.key !== 'c' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || e.isComposing) return;
-    if (isTyping(e.target) || !shortcutsEnabled()) return;
-    e.preventDefault();
-    if (!pathname.startsWith('/mail')) void navigate({ to: '/mail' });
-    useCompose.getState().openCompose({ mode: 'new' });
-  });
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => onKey(e);
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
-  }, []);
-}
 
 /** The palette's "Écrire", and `mailto:` links anywhere in the app or in the address (`?mailto=`). */
 function useComposeEntries() {
@@ -115,7 +87,6 @@ function SendToast() {
 }
 
 export function ComposeLayer() {
-  useComposeShortcut();
   useComposeEntries();
   return <SendToast />;
 }

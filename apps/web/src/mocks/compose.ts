@@ -20,7 +20,7 @@ export const contacts: In<typeof ContactSuggestion>[] = [
 
 /** The message the reply and forward tests start from. */
 export const message: In<typeof MessageDetail> = {
-  id: fx.id(7901),
+  id: fx.id(7961),
   uid: '412',
   folder: 'INBOX',
   message_id: '<shadow-run-g3@selfhostr.test>',
@@ -113,19 +113,26 @@ export const composeHandlers = [
   // Mathieu of the mockup; any other search goes on to the address book's suggestions.
   on('search.contacts', ({ request }) => {
     const q = (new URL(request.url).searchParams.get('q') ?? '').toLowerCase();
-    const found = contacts.filter(
-      (c) => c.email.toLowerCase().includes(q) || (c.name ?? '').toLowerCase().includes(q),
-    );
+    const found = q
+      ? contacts.filter(
+          (c) => c.email.toLowerCase().startsWith(q) || (c.name ?? '').toLowerCase().startsWith(q),
+        )
+      : [];
     return found.length ? HttpResponse.json({ contacts: found.slice(0, 10) }) : undefined;
   }),
   // Only the compose tests' message: the mail screen's own handlers answer the others.
   on('mail.getMessage', ({ params }) => (params.id === message.id ? HttpResponse.json(message) : undefined)),
   on('mail.getBody', ({ params }) => (params.id === message.id ? HttpResponse.json(messageBody) : undefined)),
-  // Every attachment reads as its part name: enough to check that a reopened draft carries its files.
+  // The reopened draft's file reads as its part name; every other attachment is the mail screen's.
   on('mail.getAttachment', ({ params }) =>
-    HttpResponse.arrayBuffer(new TextEncoder().encode(`part ${String(params.part)}`).buffer as ArrayBuffer, {
-      headers: { 'Content-Type': 'application/octet-stream' },
-    }),
+    params.id === fx.id(7801)
+      ? HttpResponse.arrayBuffer(
+          new TextEncoder().encode(`part ${String(params.part)}`).buffer as ArrayBuffer,
+          {
+            headers: { 'Content-Type': 'application/octet-stream' },
+          },
+        )
+      : undefined,
   ),
   on('mailSend.saveDraft', async ({ request }) => {
     composeState.drafts.push(await request.json());
@@ -190,3 +197,13 @@ export function signedAccounts() {
         : a,
   );
 }
+
+/**
+ * First of all handlers: with `window.__mockSignatures` set before the page loads (compose captures), the
+ * accounts carry signatures; otherwise the other `accounts.list` handlers answer.
+ */
+export const signatureSwitch = on('accounts.list', () =>
+  (globalThis as { __mockSignatures?: boolean }).__mockSignatures
+    ? HttpResponse.json(signedAccounts())
+    : undefined,
+);

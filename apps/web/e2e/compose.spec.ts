@@ -92,6 +92,8 @@ async function openCompose(page: Page, path = '/mail') {
   await page.getByRole('button', { name: 'Écrire' }).click();
   const pane = page.getByRole('region', { name: 'Nouveau message' });
   await expect(pane.getByRole('combobox', { name: 'De' })).toBeVisible();
+  // The mockup writes from selfhostr (the fixtures have no default sender: the first account is used).
+  await pane.getByRole('combobox', { name: 'De' }).selectOption({ label: 'selfhostr · noe@selfhostr.test' });
   return pane;
 }
 
@@ -166,6 +168,9 @@ test.describe('compose', () => {
     await page.getByRole('button', { name: 'Écrire' }).click();
     const pane = page.getByRole('region', { name: 'Nouveau message' });
     await expect(pane.getByRole('combobox', { name: 'De' })).toBeVisible();
+    await pane
+      .getByRole('combobox', { name: 'De' })
+      .selectOption({ label: 'selfhostr · noe@selfhostr.test' });
     await pane.getByRole('combobox', { name: 'À' }).fill('Mathieu');
     await page.getByRole('option', { name: /Mathieu/ }).click();
     await pane.getByRole('textbox', { name: 'Objet' }).fill('Shadow run G3 : lancement ce soir');

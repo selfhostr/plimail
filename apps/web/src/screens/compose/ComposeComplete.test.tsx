@@ -43,7 +43,17 @@ beforeAll(() => {
   document.elementFromPoint = () => null;
 });
 
+/** The mockup writes from selfhostr: the default sender of the preferences (Réglages › Comptes). */
+function defaultSenderSelfhostr() {
+  server.use(
+    http.get(`*${route('auth.getPreferences').path}`, () =>
+      HttpResponse.json({ ...fx.preferences, defaultSender: `account:${fx.accounts[1]?.id}` }),
+    ),
+  );
+}
+
 beforeEach(() => {
+  defaultSenderSelfhostr();
   resetComposeMock();
   localStorage.clear();
   forgetRecents();

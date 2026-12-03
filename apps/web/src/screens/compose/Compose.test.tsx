@@ -36,7 +36,17 @@ beforeAll(() => {
   document.elementFromPoint = () => null;
 });
 
+/** The mockup writes from selfhostr: the default sender of the preferences (Réglages › Comptes). */
+function defaultSenderSelfhostr() {
+  server.use(
+    http.get(`*${route('auth.getPreferences').path}`, () =>
+      HttpResponse.json({ ...fx.preferences, defaultSender: `account:${fx.accounts[1]?.id}` }),
+    ),
+  );
+}
+
 beforeEach(() => {
+  defaultSenderSelfhostr();
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(2026, 10, 30, 9, 0));
   resetComposeMock();
@@ -238,7 +248,12 @@ describe('compose', () => {
   it('uses the undo delay of the settings', async () => {
     server.use(
       http.get(`*${route('auth.getPreferences').path}`, () =>
-        HttpResponse.json({ ...fx.preferences, undoSendDelay: 0, undoSend: false }),
+        HttpResponse.json({
+          ...fx.preferences,
+          defaultSender: `account:${fx.accounts[1]?.id}`,
+          undoSendDelay: 0,
+          undoSend: false,
+        }),
       ),
     );
     const { pane } = await openNew();

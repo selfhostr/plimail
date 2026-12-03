@@ -19,7 +19,6 @@ import { api, useAccounts } from '../../app/api.ts';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { Marked } from '../../search/Highlight.tsx';
-import { SoonTag } from '../../soon/Soon.tsx';
 import { t } from '../../strings.ts';
 import { useReadAssistant } from '../ai/ReadAssistant.tsx';
 import { InvitationCard } from '../calendar/InvitationCard.tsx';

@@ -18,8 +18,10 @@ import {
   replyMessage,
   resourceInfo,
   seriesMarkers,
+  seriesRecurrence,
   setInviteReply,
   setReply,
+  setSeriesRecurrence,
   vtimezoneBlock,
 } from './icalEvents.ts';
 import { fixture } from './testing/fixtures.ts';
@@ -457,5 +459,67 @@ describe('invitations (iTIP)', () => {
     const next = nextOccurrence(fixture('weekly-zurich.ics'), null, at('2026-04-01T00:00:00Z'));
     expect(next?.start).toBe('2026-04-08T08:00:00.000Z');
     expect(nextOccurrence(request, null, at('2027-01-01T00:00:00Z'))).toBeNull();
+  });
+});
+
+describe('setSeriesRecurrence', () => {
+  const series = (...rules: string[]) =>
+    [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//test//EN',
+      'BEGIN:VEVENT',
+      'UID:series-1',
+      'DTSTAMP:20990101T000000Z',
+      'DTSTART:20990302T090000Z',
+      'DTEND:20990302T100000Z',
+      'SUMMARY:Standup',
+      ...rules,
+      'END:VEVENT',
+      'END:VCALENDAR',
+      '',
+    ].join('\r\n');
+  const window = [at('2099-03-01T00:00:00Z'), at('2099-07-01T00:00:00Z')] as const;
+  const starts = (ics: string) => expandResource(ics, ...window).map((o) => o.start.slice(0, 10));
+
+  it('writes a rule the editor holds, weekdays included', () => {
+    const out = setSeriesRecurrence(series('RRULE:FREQ=DAILY;COUNT=3'), {
+      freq: 'WEEKLY',
+      interval: 1,
+      byDay: [{ n: null, day: 'TU' }],
+      count: 2,
+    });
+    expect(starts(out)).toEqual(['2099-03-03', '2099-03-10']);
+  });
+
+  it.each([
+    ['BYSETPOS', ['RRULE:FREQ=MONTHLY;COUNT=3;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1']],
+    [
+      'several RRULEs',
+      ['RRULE:FREQ=MONTHLY;COUNT=2;BYMONTHDAY=2', 'RRULE:FREQ=MONTHLY;COUNT=2;BYMONTHDAY=20'],
+    ],
+    ['an RDATE', ['RRULE:FREQ=WEEKLY;COUNT=2', 'RDATE:20990320T090000Z']],
+    ['an EXRULE', ['RRULE:FREQ=DAILY;COUNT=10', 'EXRULE:FREQ=WEEKLY;BYDAY=SA,SU']],
+  ])('refuses to replace a rule with %s, and leaves the event as it was', (_, rules) => {
+    const ics = series(...rules);
+    const copy = `${ics}`;
+    expect(seriesRecurrence(ics).rule).toBeNull();
+    for (const rule of [{ freq: 'MONTHLY' as const, interval: 1 }, null]) {
+      let err: unknown;
+      try {
+        setSeriesRecurrence(ics, rule);
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(CalendarCodeError);
+      expect((err as CalendarCodeError).code).toBe('rule_not_editable');
+    }
+    expect(ics).toBe(copy);
+    expect(starts(ics).length).toBeGreaterThan(1);
+  });
+
+  it('gives a rule to an event that had none', () => {
+    const out = setSeriesRecurrence(series(), { freq: 'DAILY', interval: 1, count: 2 });
+    expect(starts(out)).toEqual(['2099-03-02', '2099-03-03']);
   });
 });

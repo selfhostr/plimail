@@ -57,6 +57,10 @@ export async function writeFailure(deps: AppDeps, err: unknown, accountId: strin
   if (err instanceof CalendarCodeError && err.code === 'no_organizer') {
     return { status: 400, body: { error: message, code: 'no_sender' } };
   }
+  // The series' rule is richer than the editor's (BYSETPOS, several RRULEs, RDATE...): nothing was written.
+  if (err instanceof CalendarCodeError && err.code === 'rule_not_editable') {
+    return { status: 409, body: { error: 'rule_not_editable', code: 'rule_not_editable' } };
+  }
   if (err instanceof BadRequestError) return { status: 400, body: { error: message } };
   deps.log.warn({ err }, 'calendar: write failed');
   return { status: 502, body: { error: message } };

@@ -73,7 +73,12 @@ type AccountState = {
   timer: ReturnType<typeof setTimeout> | null;
 };
 
-type CycleResult = { observed: number; failed: number };
+type CycleResult = {
+  observed: number;
+  failed: number;
+  /** Folders STATUS found in need of a sync, asked for once the cycle's session is back in the pool. */
+  candidates: { folder: FolderState; sample: StatusSample }[];
+};
 
 export class StatusScheduler {
   private readonly accountsState = new Map<string, AccountState>();
@@ -279,7 +284,7 @@ export class StatusScheduler {
     s.changed.clear();
     const full = !narrow && s.full;
     if (!narrow) s.full = false;
-    let result: CycleResult = { observed: 0, failed: 1 };
+    let result: CycleResult = { observed: 0, failed: 1, candidates: [] };
     try {
       result = client
         ? await this.cycle(accountId, client, changed, full, narrow)
@@ -297,6 +302,13 @@ export class StatusScheduler {
       s.running = false;
     }
     if (this.gone(accountId, s)) return;
+    // After the lease, not inside it: a sync asked for while STATUS still held the pooled session would log in
+    // a second one, which then sat unused until its idle TTL closed it, at every membership check.
+    let queued = 0;
+    for (const { folder } of orderSyncCandidates(result.candidates)) {
+      if (queued >= MAX_SYNCS_QUEUED_PER_CYCLE) break;
+      if (this.deps.requestSync(accountId, folder.path)) queued += 1;
+    }
     if (result.failed > 0) {
       s.failures += 1;
       s.nextCheck = this.now() + accountBackoffMs(s.failures);
@@ -337,8 +349,8 @@ export class StatusScheduler {
     const inBatch = new Set(batch.map((f) => f.path));
     // Touched folders beyond this cycle's share wait for the next one; a folder gone from the list is dropped.
     for (const f of folders) if (changed.has(f.path) && !inBatch.has(f.path)) s.changed.add(f.path);
-    const result: CycleResult = { observed: 0, failed: 0 };
-    const candidates: { folder: FolderState; sample: StatusSample }[] = [];
+    const result: CycleResult = { observed: 0, failed: 0, candidates: [] };
+    const candidates = result.candidates;
     const reached = new Set<string>();
 
     for (const folder of batch) {
@@ -369,17 +381,11 @@ export class StatusScheduler {
       if (folderRowNeedsSync(folder, sample, new Date(this.now()))) candidates.push({ folder, sample });
     }
 
-    if (!this.isActive(accountId)) return result;
+    if (!this.isActive(accountId)) return { ...result, candidates: [] };
     // Folders the cycle never reached are noted again for the next one.
     // An interrupted full pass is run again in full.
     for (const f of batch) if (!reached.has(f.path)) s.changed.add(f.path);
     if (full && reached.size < batch.length) s.full = true;
-
-    let queued = 0;
-    for (const { folder } of orderSyncCandidates(candidates)) {
-      if (queued >= MAX_SYNCS_QUEUED_PER_CYCLE) break;
-      if (this.deps.requestSync(accountId, folder.path)) queued += 1;
-    }
     return result;
   }
 

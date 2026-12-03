@@ -918,7 +918,8 @@ export const t = {
     title: (name: string) => `Aide pour ${name}`,
     google: {
       name: 'Gmail',
-      intro: 'Gmail n’accepte pas ton mot de passe habituel. Il faut activer IMAP, puis créer un mot de passe d’application (la validation en deux étapes doit être active).',
+      intro:
+        'Gmail n’accepte pas ton mot de passe habituel. Il faut activer IMAP, puis créer un mot de passe d’application (la validation en deux étapes doit être active).',
       links: [
         ['Activer IMAP dans Gmail', 'https://support.google.com/mail/answer/7126229'],
         ['Créer un mot de passe d’application', 'https://myaccount.google.com/apppasswords'],
@@ -926,15 +927,23 @@ export const t = {
     },
     microsoft: {
       name: 'Outlook',
-      intro: 'Outlook, Hotmail et Microsoft 365 refusent souvent le mot de passe habituel. Active IMAP, et crée un mot de passe d’application si la validation en deux étapes est active. Un compte professionnel peut être bloqué par son administrateur.',
+      intro:
+        'Outlook, Hotmail et Microsoft 365 refusent souvent le mot de passe habituel. Active IMAP, et crée un mot de passe d’application si la validation en deux étapes est active. Un compte professionnel peut être bloqué par son administrateur.',
       links: [
-        ['Activer IMAP dans Outlook', 'https://support.microsoft.com/fr-fr/office/pop-imap-et-smtp-d-outlook-com-d088b986-291d-42b8-9564-9c414e2aa040'],
-        ['Mot de passe d’application Microsoft', 'https://support.microsoft.com/fr-fr/account-billing/gérer-les-mots-de-passe-d-application-pour-la-vérification-en-deux-étapes-d6dc8c6d-4bf7-4851-ad95-6d07799387e9'],
+        [
+          'Activer IMAP dans Outlook',
+          'https://support.microsoft.com/fr-fr/office/pop-imap-et-smtp-d-outlook-com-d088b986-291d-42b8-9564-9c414e2aa040',
+        ],
+        [
+          'Mot de passe d’application Microsoft',
+          'https://support.microsoft.com/fr-fr/account-billing/gérer-les-mots-de-passe-d-application-pour-la-vérification-en-deux-étapes-d6dc8c6d-4bf7-4851-ad95-6d07799387e9',
+        ],
       ],
     },
     icloud: {
       name: 'iCloud',
-      intro: 'iCloud demande un mot de passe d’application, jamais le mot de passe Apple. Crée-le dans les réglages de ton identifiant Apple, rubrique Connexion et sécurité.',
+      intro:
+        'iCloud demande un mot de passe d’application, jamais le mot de passe Apple. Crée-le dans les réglages de ton identifiant Apple, rubrique Connexion et sécurité.',
       links: [
         ['Créer un mot de passe d’application Apple', 'https://support.apple.com/fr-fr/102654'],
         ['Réglages IMAP d’iCloud', 'https://support.apple.com/fr-fr/102525'],
@@ -942,10 +951,14 @@ export const t = {
     },
     proton: {
       name: 'Proton Mail',
-      intro: 'Proton Mail ne s’ouvre qu’à travers Proton Bridge, une app à lancer sur ton ordinateur. Dans Plimail : serveur 127.0.0.1, port 1143 (IMAP, STARTTLS), port 1025 (SMTP, STARTTLS), et le mot de passe que Bridge affiche, pas celui de ton compte Proton. Le certificat de Bridge est auto-signé.',
+      intro:
+        'Proton Mail ne s’ouvre qu’à travers Proton Bridge, une app à lancer sur ton ordinateur. Dans Plimail : serveur 127.0.0.1, port 1143 (IMAP, STARTTLS), port 1025 (SMTP, STARTTLS), et le mot de passe que Bridge affiche, pas celui de ton compte Proton. Le certificat de Bridge est auto-signé.',
       links: [
         ['Installer Proton Mail Bridge', 'https://proton.me/support/protonmail-bridge-install'],
-        ['Réglages de Bridge dans un client', 'https://proton.me/support/protonmail-bridge-clients-apple-mail'],
+        [
+          'Réglages de Bridge dans un client',
+          'https://proton.me/support/protonmail-bridge-clients-apple-mail',
+        ],
       ],
     },
     yahoo: {
@@ -1006,7 +1019,6 @@ export const t = {
     trust: 'Accepter ce certificat',
     trustWarn:
       'Le trafic ne sera plus vérifié contre une usurpation de ce serveur. À réserver à un serveur à toi.',
-    appPasswordLink: 'Créer un mot de passe d’application',
     folders: 'Dossiers à synchroniser',
     foldersHint: 'Décoche ceux dont tu n’as pas besoin ici. Tu pourras les changer dans les réglages.',
     foldersSearching: 'Recherche des dossiers…',

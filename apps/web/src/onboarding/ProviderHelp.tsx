@@ -1,6 +1,6 @@
-import { providerHelpOf } from './providerHelp.ts';
-import s from './Onboarding.module.css';
 import { t } from '../strings.ts';
+import s from './Onboarding.module.css';
+import { providerHelpOf } from './providerHelp.ts';
 
 /** The help block of a known provider: what to enable, which password, and where to do it. */
 export function ProviderHelp({ email }: { email: string }) {

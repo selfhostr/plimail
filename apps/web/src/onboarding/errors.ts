@@ -44,18 +44,17 @@ function classify(code: string | null, raw: string, email: string): Failure {
   if (code === 'oauth_app_config') return 'oauth_config';
   if (code === 'ms_imap_disabled_personal' || code === 'ms_imap_disabled_work') return 'ms_imap';
   const text = raw.toLowerCase();
-  if (/certificate|self[- ]signed|cert_|unable to verify|ssl routines|altnames/.test(text))
-    return 'certificate';
+  if (/wrong version number|packet length|ssl3_get_record|unexpected eof|bad record mac/.test(text))
+    return 'tls_mismatch';
+  if (/certificate|self[- ]signed|cert_|unable to verify|altnames/.test(text)) return 'certificate';
   if (/enotfound|getaddrinfo|eai_again|name not resolved|dns/.test(text)) return 'not_found';
   if (/application-specific|app password|app-specific|web login required|webalert/.test(text))
     return 'app_password';
   if (code === 'auth_failed' || /authenticat|credentials|login failed|invalid password|\[auth/.test(text))
     return appPasswordProvider(email) ? 'app_password' : 'password';
-  if (/wrong version number|packet length|ssl3_get_record|unexpected eof|greeting|bad record mac|protocol/.test(text))
-    return 'tls_mismatch';
+  if (/greeting/.test(text)) return 'tls_mismatch';
   if (/econnrefused|connection refused/.test(text)) return 'port_closed';
-  if (/etimedout|timeout|timed out|ehostunreach|enetunreach|econnreset/.test(text))
-    return 'unreachable';
+  if (/etimedout|timeout|timed out|ehostunreach|enetunreach|econnreset/.test(text)) return 'unreachable';
   return 'unknown';
 }
 

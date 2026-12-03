@@ -86,7 +86,11 @@ describe('first run', () => {
     await toServerStep(user, 'noe@gmail.com');
     await connect(user, 'wrong');
     expect((await screen.findByRole('alert')).textContent).toContain('Mot de passe d’application requis');
-    expect(screen.getByRole('link', { name: 'Créer un mot de passe d’application' })).toBeTruthy();
+    expect(
+      within(screen.getByRole('region', { name: 'Aide pour Gmail' })).getByRole('link', {
+        name: 'Créer un mot de passe d’application',
+      }),
+    ).toBeTruthy();
   });
 
   it('says the server does not exist and opens the server settings', async () => {

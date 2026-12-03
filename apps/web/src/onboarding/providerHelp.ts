@@ -29,11 +29,7 @@ export const providerHelpOf = (email: string): ProviderHelpContent | null => {
 };
 
 /** Says when a port and its security do not go together (993 is SSL, 143 is STARTTLS), else null. */
-export function portHint(
-  kind: 'imap' | 'smtp',
-  port: string,
-  security: 'SSL' | 'STARTTLS',
-): string | null {
+export function portHint(kind: 'imap' | 'smtp', port: string, security: 'SSL' | 'STARTTLS'): string | null {
   const n = port.trim();
   if (kind === 'imap') {
     if (n === '143' && security === 'SSL') return t.portHint.sslOn143;

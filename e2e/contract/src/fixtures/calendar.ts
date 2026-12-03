@@ -247,6 +247,72 @@ export default defineFixtures({
       legacySkip: NEW_REMINDERS,
     },
   ],
+  'calendar.getEventReminders': [
+    { name: 'not found', params: { eventId: NO_ID }, expectStatus: 404, legacySkip: NEW_REMINDERS },
+    {
+      // createEvent's event has a 15 minute reminder.
+      name: 'ok',
+      params: event,
+      after: (_ctx, body) => {
+        const reminders = (body as { reminders: { kind: string; minutes?: number }[] }).reminders;
+        if (!reminders.some((r) => r.kind === 'relative' && r.minutes === 15))
+          throw new Error(`the 15 minute reminder is missing: ${JSON.stringify(reminders)}`);
+      },
+      legacySkip: NEW_REMINDERS,
+    },
+  ],
+  'calendar.setEventReminders': [
+    {
+      name: 'not found',
+      params: { eventId: NO_ID },
+      body: { reminders: [] },
+      expectStatus: 404,
+      legacySkip: NEW_REMINDERS,
+    },
+    {
+      name: 'more than five',
+      params: event,
+      body: { reminders: [0, 5, 10, 15, 30, 60].map((minutes) => ({ kind: 'relative', minutes })) },
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: NEW_REMINDERS,
+    },
+    {
+      name: 'ok',
+      params: event,
+      body: () => ({
+        reminders: [
+          { kind: 'relative', minutes: 15 },
+          { kind: 'relative', minutes: 1440 },
+          { kind: 'absolute', at: new Date(Date.now() + DAY).toISOString() },
+        ],
+      }),
+      legacySkip: NEW_REMINDERS,
+    },
+  ],
+  'calendar.listReminderDefaults': [{ name: 'ok', legacySkip: NEW_REMINDERS }],
+  'calendar.setReminderDefaults': [
+    {
+      name: 'not found',
+      params: { id: NO_ID },
+      body: { reminders: [] },
+      expectStatus: 404,
+      legacySkip: NEW_REMINDERS,
+    },
+    {
+      name: 'absolute',
+      params: async (ctx) => ({ id: await calendarId(ctx) }),
+      body: { reminders: [{ kind: 'absolute', at: '2099-03-01T08:00:00.000Z' }] },
+      expectStatus: 400,
+      legacySkip: NEW_REMINDERS,
+    },
+    {
+      name: 'ok',
+      params: async (ctx) => ({ id: await calendarId(ctx) }),
+      body: { reminders: [{ kind: 'relative', minutes: 10 }] },
+      legacySkip: NEW_REMINDERS,
+    },
+  ],
   'calendar.updateEvent': [
     { name: 'not found', params: { eventId: NO_ID }, body: { summary: 'x' }, expectStatus: 404 },
     {

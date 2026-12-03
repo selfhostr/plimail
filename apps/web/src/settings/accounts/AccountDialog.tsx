@@ -1,5 +1,6 @@
 // Add and edit a mail account in Réglages. The logic is `useAccountForm`, shared with the first-run page.
 import { route } from '@plimail/client';
+import { ColorPicker } from '../../accounts/ColorPicker.tsx';
 import { Select } from '../Controls.tsx';
 import { Check, Field, FormDialog, kit, Status, TextButton } from '../kit/Kit.tsx';
 import s from './Accounts.module.css';
@@ -107,22 +108,12 @@ export function AccountDialog({ account, onClose }: { account: Account | null; o
               error={passwordError}
             />
           )}
+          <div className={s.fieldGroup}>
+            <span className={s.fieldLabel}>{a.form.color}</span>
+            <ColorPicker value={draft.color} onChange={(c) => set('color', c)} />
+          </div>
           {!adding && (
-            <>
-              <div className={s.fieldGroup}>
-                <label className={s.fieldLabel} htmlFor="account-color">
-                  {a.form.color}
-                </label>
-                <input
-                  id="account-color"
-                  type="color"
-                  className={s.colorInput}
-                  value={draft.color}
-                  onChange={(e) => set('color', e.target.value)}
-                />
-              </div>
-              <Check label={a.form.unified} checked={draft.unified} onChange={(v) => set('unified', v)} />
-            </>
+            <Check label={a.form.unified} checked={draft.unified} onChange={(v) => set('unified', v)} />
           )}
           <TextButton className={s.start} onPress={() => setShowServer((v) => !v)} aria-expanded={showServer}>
             {showServer ? a.form.serverHide : a.form.serverShow}

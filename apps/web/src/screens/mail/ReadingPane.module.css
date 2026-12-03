@@ -85,6 +85,13 @@
   text-overflow: ellipsis;
 }
 
+.metaLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
 .date {
   white-space: nowrap;
 }

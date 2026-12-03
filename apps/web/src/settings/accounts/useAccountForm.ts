@@ -6,7 +6,8 @@ import type { ConnectionProbe } from '@plimail/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { z } from 'zod';
-import { api } from '../../app/api.ts';
+import { nextFreeColor } from '../../accounts/palette.ts';
+import { api, useAccounts } from '../../app/api.ts';
 import { codeOf, statusOf } from './errors.ts';
 import { a } from './strings.ts';
 
@@ -33,7 +34,7 @@ export type Draft = {
   unified: boolean;
 };
 
-export function draftOf(acc: Account | null): Draft {
+export function draftOf(acc: Account | null, taken: readonly string[]): Draft {
   return {
     email: acc?.email_address ?? '',
     name: acc?.name ?? '',
@@ -48,7 +49,7 @@ export function draftOf(acc: Account | null): Draft {
     user: acc?.auth_user ?? '',
     smtpUser: acc?.smtp_auth_user ?? '',
     skipVerify: acc?.imap_skip_tls_verify ?? false,
-    color: acc?.color ?? '#6366f1',
+    color: acc?.color ?? nextFreeColor(taken),
     unified: acc?.include_in_unified_inbox ?? true,
   };
 }
@@ -77,7 +78,8 @@ export function useAccountForm(
   const qc = useQueryClient();
   const adding = account === null;
   const oauth = account?.oauth_provider ?? null;
-  const [draft, setDraft] = useState(() => draftOf(account));
+  const taken = useAccounts().data?.map((x) => x.color) ?? [];
+  const [draft, setDraft] = useState(() => draftOf(account, taken));
   const [test, setTest] = useState<Test | null>(null);
   // A result is about the form as it was tested: any change to the form makes it stale.
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
@@ -171,6 +173,7 @@ export function useAccountForm(
             name: draft.name.trim(),
             email_address: draft.email.trim(),
             sender_name: draft.senderName.trim() || null,
+            color: draft.color,
             imap_host: draft.imapHost.trim(),
             imap_port: port,
             imap_skip_tls_verify: draft.skipVerify,

@@ -119,11 +119,7 @@ function FilterEditor({ accountId, status }: { accountId: string; status: SieveS
         </PrimaryButton>
       </div>
       {saver.error && <ErrorText>{saver.error}</ErrorText>}
-      {saver.notice && !dirty && (
-        <p className={s.status} role="status">
-          {saver.notice}
-        </p>
-      )}
+      {saver.notice && !dirty && <p className={s.status}>{saver.notice}</p>}
       {saver.dialog}
       {form && (
         <FilterForm
@@ -315,19 +311,9 @@ function UnmanagedScript({ accountId, status }: { accountId: string; status: Sie
             <TextButton onPress={() => setEditing(false)}>{rt.scriptClose}</TextButton>
           </div>
           {checked &&
-            (checked.ok ? (
-              <p className={s.status} role="status">
-                {checked.text}
-              </p>
-            ) : (
-              <ErrorText>{checked.text}</ErrorText>
-            ))}
+            (checked.ok ? <p className={s.status}>{checked.text}</p> : <ErrorText>{checked.text}</ErrorText>)}
           {saver.error && <ErrorText>{saver.error}</ErrorText>}
-          {saver.notice && (
-            <p className={s.status} role="status">
-              {saver.notice}
-            </p>
-          )}
+          {saver.notice && <p className={s.status}>{saver.notice}</p>}
           {saver.dialog}
         </div>
       )}

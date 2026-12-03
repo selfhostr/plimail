@@ -2,6 +2,7 @@
 import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useAnnounce } from '../../a11y/announce.ts';
 import { api } from '../../app/api.ts';
 import { Select } from '../Controls.tsx';
 import { useCarddavAccounts } from '../kit/addressBooks.ts';
@@ -160,6 +161,8 @@ function DavGroup({
   const [dialog, setDialog] = useState<Dav | 'new' | null>(null);
   const [removing, setRemoving] = useState<Dav | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  // An error is an alert where it shows; the rest is read out by the page's live region.
+  useAnnounce(notice && !notice.error ? notice.text : null);
   const refresh = () => qc.invalidateQueries({ queryKey: [kind.key] });
 
   const sync = useMutation({
@@ -203,13 +206,7 @@ function DavGroup({
       {query.isError && !unavailable && <ErrorText>{a.dav.loadError}</ErrorText>}
       {query.data?.length === 0 && <Empty>{kind.empty}</Empty>}
       {notice &&
-        (notice.error ? (
-          <ErrorText>{notice.text}</ErrorText>
-        ) : (
-          <p role="status" className={s.hintBox}>
-            {notice.text}
-          </p>
-        ))}
+        (notice.error ? <ErrorText>{notice.text}</ErrorText> : <p className={s.hintBox}>{notice.text}</p>)}
       {query.data && query.data.length > 0 && (
         <List label={kind.list}>
           {query.data.map((acc) => {

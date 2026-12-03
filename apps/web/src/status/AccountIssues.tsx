@@ -2,6 +2,7 @@ import { route } from '@plimail/client';
 import { Button } from '@plimail/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { useAnnounce } from '../a11y/announce.ts';
 import { type Account, api, useAccounts } from '../app/api.ts';
 import { describeFailure } from '../onboarding/errors.ts';
 import { lastSyncLabel } from '../shell/ConnectionBanner.tsx';
@@ -28,12 +29,13 @@ function AccountIssue({ account }: { account: Account }) {
   });
   const failedAgain =
     reconnect.data && 'connection' in reconnect.data && reconnect.data.connection === 'failed';
+  useAnnounce(failedAgain ? t.accountIssue.stillFailing : null);
   const last = account.last_sync
     ? lastSyncLabel(new Date(account.last_sync), new Date())
     : t.accountIssue.never;
   return (
     <FailureNotice view={{ ...view, title: `${account.name} : ${view.title}`, hint: `${view.hint} ${last}` }}>
-      {failedAgain && <span role="status">{t.accountIssue.stillFailing}</span>}
+      {failedAgain && <span>{t.accountIssue.stillFailing}</span>}
       {view.action === 'reauth' && account.oauth_provider ? (
         <a className={s.link} href={`/oauth/${account.oauth_provider}`}>
           {t.accountIssue.reauth}

@@ -20,6 +20,7 @@ import {
   TextArea,
   TextField,
 } from 'react-aria-components';
+import { useAnnounce } from '../../a11y/announce.ts';
 import s from './Kit.module.css';
 import { k } from './strings.ts';
 
@@ -107,7 +108,9 @@ export function List({ label, children }: { label: string; children: ReactNode }
 export type Tone = 'ok' | 'busy' | 'warn' | 'bad' | 'muted';
 
 /** A state as a dot plus a word (never colour alone). */
-export function Status({ tone, children }: { tone: Tone; children: ReactNode }) {
+/** `live`: the status is the result of an action, read out when it appears or changes. */
+export function Status({ tone, children, live }: { tone: Tone; children: ReactNode; live?: boolean }) {
+  useAnnounce(live && typeof children === 'string' ? children : null);
   return <span className={cx(s.status, s[tone])}>{children}</span>;
 }
 

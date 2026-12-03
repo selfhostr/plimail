@@ -14,7 +14,14 @@ import { itipObjects, resourceInfo } from './icalEvents.ts';
 import type { InvitePart } from './inviteParts.ts';
 
 /** A message as MailEngine names it (same shape as `MessageRef` in packages/contract). */
-export type InviteMessageRef = { accountId: string; folder: string; uid: number; messageId: string | null };
+export type InviteMessageRef = {
+  accountId: string;
+  folder: string;
+  uid: number;
+  /** The folder's UIDVALIDITY as last synced: with it, a message without a Message-ID can still be read. */
+  uidValidity?: number;
+  messageId: string | null;
+};
 
 /**
  * What the calendar needs from the mail engine: the decoded bytes (transfer encoding undone, charset
@@ -39,6 +46,8 @@ export type InviteDescription = {
 export const INVITE_LOOKBACK_DAYS = 120;
 /** A fetch that failed is not tried again for this long, so a polling tab does not hammer IMAP. */
 export const RETRY_AFTER_MS = 10 * 60 * 1000;
+/** Failed fetches remembered at most (a message id and a time each); the oldest goes first. */
+export const FAILED_FETCHES_MAX = 10_000;
 
 const validParts = (parts: unknown): parts is InvitePart[] =>
   Array.isArray(parts) &&
@@ -86,6 +95,7 @@ type PendingRow = {
   folder: string;
   account_id: string;
   rfc_message_id: string | null;
+  uid_validity: string | number | null;
 };
 
 export type MailInvitesDeps = {
@@ -135,7 +145,13 @@ export class MailInvites {
     if (!reader || !validParts(row.parts)) return '';
     const parts = row.parts;
     const buffers = await reader.fetchParts(
-      { accountId: row.account_id, folder: row.folder, uid: Number(row.uid), messageId: row.rfc_message_id },
+      {
+        accountId: row.account_id,
+        folder: row.folder,
+        uid: Number(row.uid),
+        ...(row.uid_validity == null ? {} : { uidValidity: Number(row.uid_validity) }),
+        messageId: row.rfc_message_id,
+      },
       parts.map((p) => ({ part: p.part, encoding: p.encoding })),
     );
     // Nothing came back: the message may be gone or the server failing. Unknown, not invalid.
@@ -150,6 +166,27 @@ export class MailInvites {
     return '';
   }
 
+  /**
+   * Remembers a failed fetch. Failures older than RETRY_AFTER_MS are dropped as new ones arrive and at
+   * most FAILED_FETCHES_MAX are kept: a message that is gone for good is not held for the process life.
+   */
+  #noteFailed(key: string): void {
+    const t = Date.now();
+    this.#failedAt.delete(key);
+    for (const [k, at] of this.#failedAt) {
+      if (t - at < RETRY_AFTER_MS) break;
+      this.#failedAt.delete(k);
+    }
+    this.#failedAt.set(key, t);
+    if (this.#failedAt.size > FAILED_FETCHES_MAX)
+      this.#failedAt.delete(this.#failedAt.keys().next().value as string);
+  }
+
+  /** Failed fetches remembered now (tests). */
+  get failuresHeld(): number {
+    return this.#failedAt.size;
+  }
+
   async #readOne(row: PendingRow, now: number): Promise<void> {
     const key = row.message_id;
     if (now - (this.#failedAt.get(key) ?? 0) < RETRY_AFTER_MS) return;
@@ -162,7 +199,7 @@ export class MailInvites {
       try {
         const got = await this.#fetchIcs(row);
         if (got === undefined) {
-          this.#failedAt.set(key, Date.now());
+          this.#noteFailed(key);
           return;
         }
         this.#failedAt.delete(key);
@@ -184,7 +221,7 @@ export class MailInvites {
           .where('ical', 'is', null)
           .execute();
       } catch (err) {
-        this.#failedAt.set(key, Date.now());
+        this.#noteFailed(key);
         this.#deps.log?.warn({ messageId: key, err }, 'calendar: invitation part fetch failed');
       } finally {
         this.#inFlight.delete(key);
@@ -215,6 +252,10 @@ export class MailInvites {
         'm.account_id',
         'm.message_id as rfc_message_id',
       ])
+      .select(
+        sql<string | null>`(SELECT f.uid_validity FROM folders f
+          WHERE f.account_id = m.account_id AND f.path = m.folder)`.as('uid_validity'),
+      )
       .where('a.user_id', '=', userId)
       .where('a.enabled', '=', true)
       .where('i.ical', 'is', null)

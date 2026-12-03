@@ -258,7 +258,10 @@ describe('allowlist', () => {
 
   it('the shipped allowlist explains V1 nulls and V1.1-empty routes, not a lost key', () => {
     const result = diffRecordings(legacy, neu, { rules: explained, matcher });
-    expect(result.unexplained).toBe(0);
+    // `category` is explained, `pgp` is not: the new backend fills it, so it must match.
+    expect(result.differences.filter((d) => d.explainedBy === undefined).map((d) => d.path)).toEqual([
+      'response[].pgp',
+    ]);
     const lost = diffRecordings([get('/api/accounts', [{ name: 'a' }])], [get('/api/accounts', [{}])], {
       rules: explained,
       matcher,
@@ -490,6 +493,57 @@ describe('shipped allowlist, G2 run 4 (issue #49)', () => {
     expect(diffRecordings([inv], [inv, inv, inv], { rules: explained }).unexplained).toBe(1);
     expect(diffRecordings([inv, inv], [inv], { rules: explained }).unexplained).toBe(1);
   });
+
+  it('after the logout: its body cut on one side, and one more status call of the login page only', () => {
+    const logout = (body: Json | undefined) => ({
+      method: 'POST',
+      url: '/api/auth/logout',
+      status: 200,
+      responseBody: body,
+    });
+    const body = { ok: true, endSessionUrl: null };
+    expect(diffRecordings([logout(undefined)], [logout(body)], { rules: explained }).unexplained).toBe(0);
+    expect(
+      diffRecordings([logout(body)], [logout({ ok: true, endSessionUrl: 'x' })], { rules: explained })
+        .unexplained,
+    ).toBe(1);
+    const status = get('/api/passkeys/status', { available: true });
+    expect(diffRecordings([status], [status, status], { rules: explained }).unexplained).toBe(0);
+    expect(diffRecordings([status], [status, status, status], { rules: explained }).unexplained).toBe(1);
+  });
+
+  // G2 run 9: routes and a query that the old backend does not have.
+  const status = (c: string, routeId: string, legacy: Json, neu: Json): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId,
+    case: c,
+    path: 'status',
+    kind: 'status',
+    legacy,
+    new: neu,
+  });
+
+  it('own sessions and security log: the old 404 only', () => {
+    expect(unexplained([status('auth.sessions [ok]', 'auth.sessions', 404, 200)])).toBe(0);
+    expect(unexplained([status('auth.events [bad date]', 'auth.events', 404, 400)])).toBe(0);
+    expect(unexplained([status('auth.sessions [ok]', 'auth.sessions', 200, 500)])).toBe(1);
+    const html = (path: string, kind: Difference['kind'], legacy: Json, neu: Json): Difference => ({
+      ...status('auth.revokeSession [unknown handle]', 'auth.revokeSession', legacy, neu),
+      path,
+      kind,
+    });
+    expect(unexplained([html('content-type', 'content-type', 'text/html', 'application/json')])).toBe(0);
+    expect(unexplained([html('response', 'type', '<!DOCTYPE html>\n<html>', { error: 'x' })])).toBe(0);
+    expect(unexplained([html('content-type', 'content-type', 'application/json', 'text/html')])).toBe(1);
+  });
+
+  it('inline preview: the text file refused, nothing else', () => {
+    const c = 'mail.getAttachment [text inline refused]';
+    expect(unexplained([status(c, 'mail.getAttachment', 200, 415)])).toBe(0);
+    expect(unexplained([status(c, 'mail.getAttachment', 200, 500)])).toBe(1);
+    expect(unexplained([status('mail.getAttachment [text]', 'mail.getAttachment', 200, 415)])).toBe(1);
+  });
 });
 
 describe('aliases', () => {
@@ -565,5 +619,247 @@ describe('shipped allowlist, G2 run 5 (issue #49): the recovery address confirme
         status('auth.confirmRecoveryEmail [unknown token]', 'auth.confirmRecoveryEmail', 200, 400),
       ]),
     ).toBe(1);
+  });
+});
+
+describe('shipped allowlist, G2 run 8: new routes of the new frontend, the shared box u5', () => {
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+  const status = (c: string, routeId: string, legacy: number, neu: number): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId,
+    case: c,
+    path: 'status',
+    kind: 'status',
+    legacy,
+    new: neu,
+  });
+
+  it('mail.renderBody (#233): the old 404 against any answer of ours, not another old status', () => {
+    expect(unexplained([status('mail.renderBody [html, dark]', 'mail.renderBody', 404, 200)])).toBe(0);
+    expect(unexplained([status('mail.renderBody [html, dark]', 'mail.renderBody', 200, 500)])).toBe(1);
+  });
+
+  it('mail.messageByMessageId (#232): the old "Invalid message ID" 400, not another old status', () => {
+    const c = 'mail.messageByMessageId [unknown]';
+    expect(unexplained([status(c, 'mail.messageByMessageId', 400, 404)])).toBe(0);
+    expect(unexplained([status(c, 'mail.messageByMessageId', 200, 404)])).toBe(1);
+  });
+
+  it('calendar.listInvitations [auto]: one invitation more on the new side, once, never one less', () => {
+    const item = (kind: 'extra-item' | 'missing-item'): Difference => ({
+      source: 'contract',
+      key: '(contract)',
+      routeId: 'calendar.listInvitations',
+      case: 'calendar.listInvitations [auto]',
+      path: 'response.invitations[]',
+      kind,
+      ...(kind === 'extra-item' ? { new: '<uuid> (2)' } : { legacy: '<uuid> (2)' }),
+    });
+    expect(unexplained([item('extra-item')])).toBe(0);
+    expect(unexplained([item('extra-item'), item('extra-item')])).toBe(1);
+    expect(unexplained([item('missing-item')])).toBe(1);
+  });
+});
+
+describe('shipped allowlist, G2 run 5 (issue #49): ManageSieve without STARTTLS in the lab', () => {
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+  const diff = (
+    routeId: string,
+    path: string,
+    kind: Difference['kind'],
+    legacy: Json | undefined,
+    neu: Json | undefined,
+  ): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId,
+    case: routeId,
+    path,
+    kind,
+    legacy,
+    new: neu,
+  });
+
+  it('the old no_starttls status against the status of the server the new backend reached', () => {
+    expect(
+      unexplained([
+        diff('sieve.status', 'response.supported', 'value', false, true),
+        diff('sieve.status', 'response.reason', 'missing-key', 'no_starttls', undefined),
+        diff('sieve.status', 'response.scripts', 'extra-key', undefined, []),
+        diff('sieve.status', 'response.active', 'null-vs-absent', undefined, null),
+        diff('sieve.status', 'response.plimail', 'extra-key', undefined, { exists: false }),
+      ]),
+    ).toBe(0);
+    // The new backend losing Sieve, another refusal reason, or a changed field stays reported.
+    expect(unexplained([diff('sieve.status', 'response.supported', 'value', true, false)])).toBe(1);
+    expect(unexplained([diff('sieve.status', 'response.reason', 'missing-key', 'timeout', undefined)])).toBe(
+      1,
+    );
+    expect(unexplained([diff('sieve.status', 'response.scripts', 'length', ['a'], [])])).toBe(1);
+  });
+
+  it('the writes the old backend refused with 502, only when the new one succeeded', () => {
+    for (const id of [
+      'sieve.check',
+      'sieve.getScript',
+      'sieve.saveRules',
+      'sieve.saveVacation',
+      'sieve.setActive',
+    ])
+      expect(unexplained([diff(id, 'status', 'status', 502, 200)])).toBe(0);
+    expect(unexplained([diff('sieve.saveRules', 'status', 'status', 502, 503)])).toBe(1);
+    expect(unexplained([diff('sieve.saveRules', 'status', 'status', 200, 502)])).toBe(1);
+  });
+});
+
+describe('shipped allowlist, malformed JSON body', () => {
+  it('explains the 400 `Invalid JSON body` where the old backend answered 500', () => {
+    const post = (status: number, error: string): Entry => ({
+      method: 'POST',
+      url: '/api/mail/messages/bulk-move',
+      status,
+      responseBody: { error },
+      responseType: 'application/json',
+    });
+    const result = diffRecordings([post(500, 'Internal server error')], [post(400, 'Invalid JSON body')], {
+      rules: explained,
+      matcher,
+    });
+    expect(result.differences.map((d) => d.kind)).toEqual(['status']);
+    expect(result.unexplained).toBe(0);
+    expect(result.differences[0]?.explainedBy).toContain('Invalid JSON body');
+  });
+});
+
+describe('allowlist, pair', () => {
+  it('explains only the relation the rule names between the two values', () => {
+    const rule: Rule = {
+      route: 'x',
+      pair: (legacy, next) => (next as number) < (legacy as number),
+      reason: 'lower',
+    };
+    const d = (legacy: number, neu: number): Difference => ({
+      source: 'contract',
+      key: 'x',
+      path: 'response.n',
+      kind: 'value',
+      legacy,
+      new: neu,
+    });
+    expect(explain([d(4, 3)], [rule]).unexplained).toBe(0);
+    expect(explain([d(3, 4)], [rule]).unexplained).toBe(1);
+  });
+});
+
+describe('shipped allowlist, G2 run 10: counts of #273, new routes and checks since run 9', () => {
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+  const har = (legacy: Entry[], neu: Entry[]) =>
+    diffRecordings(legacy, neu, { rules: explained }).unexplained;
+  const contract = (
+    c: string,
+    path: string,
+    kind: Difference['kind'],
+    legacy: Json | undefined,
+    neu: Json | undefined,
+  ): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId: c.replace(/ \[.*$/, ''),
+    case: c,
+    path,
+    kind,
+    legacy,
+    new: neu,
+  });
+
+  it('a badge one lower on the new side (the change just made), not higher, not two lower', () => {
+    const counts = (total: number) => get('/api/mail/unread-counts', { total });
+    expect(har([counts(4)], [counts(3)])).toBe(0);
+    expect(har([counts(3)], [counts(4)])).toBe(1);
+    expect(har([counts(4)], [counts(2)])).toBe(1);
+    const inbox = (n: number) => get('/api/accounts/<uuid:1>/folders', [{ path: 'INBOX', unread_count: n }]);
+    expect(har([inbox(3)], [inbox(2)])).toBe(0);
+    expect(har([inbox(2)], [inbox(3)])).toBe(1);
+  });
+
+  it('one more or one less call of the login page after the logout, once per route', () => {
+    const page = [get('/api/auth/registration-status', {}), get('/api/auth/oidc/providers', [])];
+    expect(har([...page, ...page], page)).toBe(0);
+    expect(har([...page, ...page, ...page], page)).toBe(2);
+  });
+
+  it('two more badge calls at most, never a missing one', () => {
+    const c = get('/api/mail/unread-counts', { total: 1 });
+    expect(har([c], [c, c, c])).toBe(0);
+    expect(har([c], [c, c, c, c])).toBe(1);
+    expect(har([c, c], [c])).toBe(1);
+  });
+
+  it('STATUS counters of the journey differ, "0" against a count is still compared', () => {
+    const rev = (r: string) =>
+      get('/api/accounts/<uuid:1>/folders', [{ path: 'INBOX', status_attempt_revision: r }]);
+    expect(har([rev('8')], [rev('2')])).toBe(0);
+    expect(har([rev('2')], [rev('0')])).toBe(1);
+  });
+
+  it('new routes: the old 404 page or a case it could not run, not another old answer', () => {
+    expect(unexplained([contract('sync.status [ok]', 'status', 'status', 404, 200)])).toBe(0);
+    expect(
+      unexplained([contract('calendar.deleteCalendar [created by the run]', 'status', 'status', 0, 200)]),
+    ).toBe(0);
+    expect(unexplained([contract('accounts.test [lab server]', 'status', 'status', 200, 500)])).toBe(1);
+    const html = '<!DOCTYPE html>\n<html lang="en">';
+    expect(
+      unexplained([contract('calendar.addInvitation [gone]', 'response', 'type', html, { error: 'x' })]),
+    ).toBe(0);
+    expect(
+      unexplained([
+        contract(
+          'mail.renderBody [unknown id]',
+          'content-type',
+          'content-type',
+          'text/html',
+          'application/json',
+        ),
+      ]),
+    ).toBe(0);
+    expect(
+      unexplained([
+        contract('mail.renderBody [ok]', 'content-type', 'content-type', 'text/html', 'application/json'),
+      ]),
+    ).toBe(1);
+  });
+
+  it('checks of the new backend, each only in its own direction', () => {
+    expect(
+      unexplained([contract('auth.patchPreferences [bad weekStart]', 'status', 'status', 200, 400)]),
+    ).toBe(0);
+    expect(unexplained([contract('auth.patchPreferences [ok]', 'status', 'status', 200, 400)])).toBe(1);
+    expect(
+      unexplained([contract('auth.updateRecoveryEmail [wrong password]', 'status', 'status', 200, 403)]),
+    ).toBe(0);
+    expect(unexplained([contract('dav.putCard [not a vCard]', 'status', 'status', 204, 400)])).toBe(0);
+    expect(unexplained([contract('dav.putCard [not a vCard]', 'status', 'status', 204, 500)])).toBe(1);
+    expect(unexplained([contract('sieve.check [not a script]', 'status', 'status', 502, 422)])).toBe(0);
+    expect(unexplained([contract('sieve.check [not a script]', 'status', 'status', 502, 500)])).toBe(1);
+    expect(
+      unexplained([contract('mail.getAttachment [svg inline refused]', 'status', 'status', 200, 415)]),
+    ).toBe(0);
+    const svg = (neu: string) =>
+      contract('mail.getAttachment [svg]', 'content-type', 'content-type', 'image/svg+xml', neu);
+    expect(unexplained([svg('application/octet-stream')])).toBe(0);
+    expect(unexplained([svg('text/html')])).toBe(1);
+  });
+
+  it('the reply to an invitation already added, and the first sync stamp, in one direction only', () => {
+    const reply = (kind: Difference['kind']) =>
+      contract('calendar.replyInvitation [mail invitation]', 'response.eventId', kind, '<uuid:2>', undefined);
+    expect(unexplained([reply('missing-key')])).toBe(0);
+    expect(unexplained([reply('value')])).toBe(1);
+    const stamp = (legacy: Json, neu: Json) =>
+      contract('accounts.update', 'response.last_sync', 'type', legacy, neu);
+    expect(unexplained([stamp('<date>', null)])).toBe(0);
+    expect(unexplained([stamp(null, '<date>')])).toBe(1);
   });
 });

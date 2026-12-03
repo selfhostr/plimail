@@ -1,16 +1,21 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as accounts from './api/accounts.ts';
+import * as addressBooks from './api/address-books.ts';
 import * as admin from './api/admin.ts';
+import * as ai from './api/ai.ts';
 import * as auth from './api/auth.ts';
 import * as calendar from './api/calendar.ts';
 import * as contacts from './api/contacts.ts';
 import * as mailActions from './api/mail-actions.ts';
 import * as mailRead from './api/mail-read.ts';
 import * as mailSend from './api/mail-send.ts';
+import * as notifications from './api/notifications.ts';
 import * as rules from './api/rules.ts';
 import * as signatures from './api/signatures.ts';
+import * as sync from './api/sync.ts';
 import * as system from './api/system.ts';
+import * as tasks from './api/tasks.ts';
 import * as v11Empty from './api/v1-1-empty.ts';
 import * as common from './common.ts';
 import * as dav from './dav.ts';
@@ -19,16 +24,21 @@ import * as ws from './ws.ts';
 
 const apiModules = {
   accounts,
+  addressBooks,
   admin,
+  ai,
   auth,
   calendar,
   contacts,
   mailActions,
   mailRead,
   mailSend,
+  notifications,
   rules,
   signatures,
+  sync,
   system,
+  tasks,
   v11Empty,
 };
 const allModules: Record<string, Record<string, unknown>> = { ...apiModules, common, dav, route, ws };

@@ -1,15 +1,18 @@
-// Accounts (specs/api/accounts.md): CRUD, autodiscovery, sidebar order, aliases, reconnect and reindex.
+// Accounts (specs/api/accounts.md): CRUD, autodiscovery, sidebar order, aliases, reconnect, reindex and the
+// choice of synced folders.
 // The password is encrypted here (`enc:v1:` of @plimail/core) and never leaves the API; the mail connection
 // itself belongs to the MailEngine, which this module starts, stops and asks about.
 import { accountsRoutes } from '@plimail/contract';
-import { encrypt } from '@plimail/core';
+import { decrypt, encrypt } from '@plimail/core';
 import type { Context } from 'hono';
 import type { z } from 'zod';
 import { discoverAccountSettings } from '../accounts/autodiscover.ts';
 import { classifyAccountError } from '../accounts/errorCodes.ts';
 import { IMAP_PORTS, SMTP_PORTS, validateHost, validatePort } from '../accounts/hosts.ts';
+import type { ProbeResult } from '../accounts/probe.ts';
 import type { AccountPatch, AccountRow, AliasRow, NewAccount } from '../accounts/store.ts';
 import { createKeyedSerializer, ReconnectQueue } from '../accounts/support.ts';
+import { setSyncedFolders } from '../accounts/syncedFolders.ts';
 import {
   hasHeaderInjectionChars,
   normalizeAccountIcon,
@@ -18,6 +21,7 @@ import {
   ValidationError,
 } from '../accounts/validation.ts';
 import type { AppEnv } from '../env.ts';
+import type { EngineExtras } from '../mail/engine.ts';
 import type { InputPart, RouteModule } from '../route.ts';
 import { sanitizeSignatureHtml } from '../signatureHtml.ts';
 
@@ -34,9 +38,18 @@ const [
   updateAlias,
   deleteAlias,
   reindex,
+  updateNotificationFolders,
+  testConnection,
+  setSynced,
 ] = accountsRoutes;
 
 const AUTODISCOVER_PER_MINUTE = 20;
+const TESTS_PER_MINUTE = 10;
+/** Each create starts an IMAP connection, each reconnect another login: per-user minute budgets. */
+export const CREATES_PER_MINUTE = 10;
+export const RECONNECTS_PER_MINUTE = 20;
+/** Most mail accounts one user may have: each one holds IMAP connections and a sync loop. */
+export const MAX_ACCOUNTS_PER_USER = 50;
 const SIGNATURE_MOVED = {
   error: 'Signatures are now edited in Settings > Signatures. Reload the page to use it.',
   code: 'signature_moved' as const,
@@ -76,6 +89,7 @@ function publicAccount(a: AccountRow) {
     enabled: a.enabled,
     include_in_unified_inbox: a.include_in_unified_inbox,
     notifications_muted: a.notifications_muted,
+    notificationFolders: a.notification_folders,
     last_sync: iso(a.last_sync),
     sync_error: a.sync_error,
     sync_error_code: a.sync_error_code,
@@ -108,6 +122,20 @@ function bodyMessage(fields: Record<string, string>, error: z.ZodError): string 
   return typeof key === 'string' ? (fields[key] ?? null) : null;
 }
 
+/**
+ * A port the contract cannot read as a number (`"abc"`, `""`, `993.5`) answers as the old port check did:
+ * `IMAP: Port abc is not a valid port number`, with the value as sent.
+ */
+async function portMessage(c: Context<AppEnv>, error: z.ZodError): Promise<string | null> {
+  const key = error.issues[0]?.path[0];
+  if (key !== 'imap_port' && key !== 'smtp_port') return null;
+  const sent = await c.req.json().then(
+    (b: Record<string, unknown>) => b[key],
+    () => undefined,
+  );
+  return `${key === 'imap_port' ? 'IMAP' : 'SMTP'}: Port ${sent} is not a valid port number`;
+}
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const badId = (c: Context<AppEnv>, _part: InputPart, error: z.ZodError) =>
@@ -122,11 +150,6 @@ export const registerAccountRoutes: RouteModule = (api) => {
   const serialized = createKeyedSerializer();
   const reconnects = new ReconnectQueue();
   const reindexing = new Set<string>();
-  /** The engine's own view, when it has one (packages/imap `ImapMailEngine.reindexRunning`; not in MailEngine). */
-  const reindexRunning = (accountId: string): boolean => {
-    const probe = (engine as { reindexRunning?: (accountId: string) => boolean }).reindexRunning;
-    return typeof probe === 'function' ? probe.call(engine, accountId) === true : false;
-  };
 
   const seal = (value: string | null | undefined) => encrypt(value, acc.encryptionKey);
   const ownerId = (c: Context<AppEnv>) => c.get('userId');
@@ -194,6 +217,14 @@ export const registerAccountRoutes: RouteModule = (api) => {
     create,
     async (c, { body }) => {
       const userId = ownerId(c);
+      const rate = acc.rateLimiter.consume(`account-create:${userId}`, CREATES_PER_MINUTE, 60_000);
+      if (rate.limited) {
+        c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
+        return c.json({ error: 'Too many accounts added, try again in a minute' }, 429);
+      }
+      if ((await store.list(userId)).length >= MAX_ACCOUNTS_PER_USER) {
+        return c.json({ error: `Too many accounts (max ${MAX_ACCOUNTS_PER_USER})` }, 400);
+      }
       const icon = normalizeAccountIcon(body.icon);
       if (icon.error !== undefined) return c.json({ error: icon.error }, 400);
       if (hasHeaderInjectionChars(body.name) || hasHeaderInjectionChars(body.email_address)) {
@@ -271,7 +302,9 @@ export const registerAccountRoutes: RouteModule = (api) => {
       return c.json(publicAccount(account), 200);
     },
     {
-      onInvalid: (c, _part, error) => {
+      onInvalid: async (c, _part, error) => {
+        const port = await portMessage(c, error);
+        if (port) return c.json({ error: port }, 400);
         const message = bodyMessage(
           {
             name: 'Name and email required',
@@ -501,6 +534,11 @@ export const registerAccountRoutes: RouteModule = (api) => {
   api.route(
     reconnect,
     async (c, { params, query }) => {
+      const rate = acc.rateLimiter.consume(`reconnect:${ownerId(c)}`, RECONNECTS_PER_MINUTE, 60_000);
+      if (rate.limited) {
+        c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
+        return c.json({ error: 'Too many reconnect requests, try again in a minute' }, 429);
+      }
       const account = await store.find(ownerId(c), params.id);
       if (!account) return notFound(c);
       const id = account.id;
@@ -658,7 +696,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
         const account = await store.find(ownerId(c), params.id);
         if (!account?.enabled || account.protocol !== 'imap') return notFound(c);
         // The engine also starts a reindex by itself, for a new account (#122): that one counts too.
-        const alreadyRunning = reindexing.has(account.id) || reindexRunning(account.id);
+        const alreadyRunning = reindexing.has(account.id) || engine.reindexRunning(account.id);
         if (!alreadyRunning) {
           reindexing.add(account.id);
           void (async () => {
@@ -680,7 +718,197 @@ export const registerAccountRoutes: RouteModule = (api) => {
     { onInvalid: badId },
   );
 
-  function invalidUpdate(c: Context<AppEnv>, error: z.ZodError) {
+  api.route(
+    updateNotificationFolders,
+    async (c, { params, body }) => {
+      // Order kept, repeats dropped: the list is a set of paths.
+      const folders = [...new Set(body.folders)];
+      const updated = await store.update(ownerId(c), params.id, { notification_folders: folders });
+      if (!updated) return notFound(c);
+      return c.json(publicAccount(updated), 200);
+    },
+    {
+      onInvalid: (c, part, error) =>
+        part === 'params' ? badId(c, part, error) : c.json({ error: 'Invalid folders' }, 400),
+    },
+  );
+
+  api.route(
+    testConnection,
+    async (c, { body }) => {
+      const userId = ownerId(c);
+      const rate = acc.rateLimiter.consume(`account-test:${userId}`, TESTS_PER_MINUTE, 60_000);
+      if (rate.limited) {
+        c.header('Retry-After', String(Math.ceil(rate.resetMs / 1000)));
+        return c.json({ error: 'Too many connection tests, try again in a minute' }, 429);
+      }
+      let stored: AccountRow | null = null;
+      if (body.accountId) {
+        stored = await store.find(userId, body.accountId);
+        if (!stored) return notFound(c);
+        if (stored.oauth_provider) {
+          return c.json({ error: 'This account signs in with OAuth: use Reconnect to test it' }, 400);
+        }
+      }
+      const has = (k: keyof typeof body) => Object.hasOwn(body, k);
+      const imapHost = (has('imap_host') ? body.imap_host : stored?.imap_host)?.trim() || null;
+      if (!imapHost) return c.json({ error: 'IMAP host required' }, 400);
+      const smtpHost = (has('smtp_host') ? body.smtp_host : stored?.smtp_host)?.trim() || null;
+      if (stored) {
+        // A saved password is never sent to a host the account does not already use (as accounts.update).
+        const changes: Record<string, unknown> = { ...body };
+        if (!smtpHost) delete changes.smtp_host;
+        const missing = passwordMissingForNewHost(stored, changes);
+        if (missing) {
+          return c.json(
+            {
+              error: `Type the ${missing === 'smtp' ? 'SMTP ' : ''}password again to test another server: the stored one is not sent to a new host`,
+              code: 'password_required_for_host' as const,
+            },
+            400,
+          );
+        }
+      }
+      const email = (body.email_address ?? stored?.email_address ?? '').trim();
+      const imapUser = (has('auth_user') ? body.auth_user : stored?.auth_user) || email;
+      const smtpUser = (has('smtp_auth_user') ? body.smtp_auth_user : stored?.smtp_auth_user) || imapUser;
+      if ([email, imapUser, smtpUser].some((v) => hasHeaderInjectionChars(v))) {
+        return c.json({ error: 'Name and email address cannot contain control characters' }, 400);
+      }
+      const open = (v: string | null | undefined) => (v ? decrypt(v, acc.encryptionKey) || null : null);
+      const imapPass = body.auth_pass || open(stored?.auth_pass);
+      if (!imapPass) return c.json({ error: 'Password required' }, 400);
+      const ownSmtpPass = has('smtp_auth_pass') ? body.smtp_auth_pass || null : open(stored?.smtp_auth_pass);
+
+      const settings = await policy.get();
+      const imapPort = Number(body.imap_port ?? stored?.imap_port ?? 993);
+      const smtpPort = Number(body.smtp_port ?? stored?.smtp_port ?? 587);
+      const imapError = await checkServer('IMAP', imapHost, imapPort, settings);
+      if (imapError) return c.json({ error: imapError }, 400);
+      if (smtpHost) {
+        const smtpError = await checkServer('SMTP', smtpHost, smtpPort, settings);
+        if (smtpError) return c.json({ error: smtpError }, 400);
+      }
+      const skipTlsVerify = body.imap_skip_tls_verify ?? stored?.imap_skip_tls_verify ?? false;
+      if (body.imap_skip_tls_verify === true && !stored?.imap_skip_tls_verify && !settings.allowInsecureTls) {
+        return c.json({ error: INSECURE_TLS_REFUSED }, 400);
+      }
+
+      const budget = acc.testTimeoutMs;
+      const guarded = async (
+        label: 'IMAP' | 'SMTP',
+        run: () => Promise<ProbeResult>,
+      ): Promise<ProbeResult> => {
+        const unknown: ProbeResult = {
+          ok: false,
+          code: 'connection',
+          error: `${label}: the connection test failed`,
+        };
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<ProbeResult>((resolve) => {
+          timer = setTimeout(
+            () =>
+              resolve({
+                ok: false,
+                code: 'connection',
+                error: `${label} connection timed out after ${Math.round(budget / 1000)}s`,
+              }),
+            budget + 1_000,
+          );
+        });
+        try {
+          return await Promise.race([
+            run().catch((err: unknown) => {
+              // Only the error class and the host: the message of a library error is not trusted to be clean.
+              log.warn(
+                { errName: err instanceof Error ? err.name : typeof err, label },
+                'account connection test crashed',
+              );
+              return unknown;
+            }),
+            late,
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+      const [imap, smtp] = await Promise.all([
+        guarded('IMAP', () =>
+          acc.prober.imap(
+            {
+              host: imapHost,
+              port: imapPort,
+              secure: imapPort % 1000 === 993,
+              user: imapUser,
+              pass: imapPass,
+              skipTlsVerify,
+              email,
+            },
+            settings,
+            budget,
+          ),
+        ),
+        smtpHost
+          ? guarded('SMTP', () =>
+              acc.prober.smtp(
+                {
+                  host: smtpHost,
+                  port: smtpPort,
+                  tls: body.smtp_tls ?? stored?.smtp_tls ?? 'STARTTLS',
+                  user: smtpUser,
+                  pass: ownSmtpPass || imapPass,
+                  skipTlsVerify,
+                  email,
+                },
+                settings,
+                budget,
+              ),
+            )
+          : Promise.resolve(null),
+      ]);
+      return c.json({ ok: true as const, imap, smtp }, 200);
+    },
+    {
+      onInvalid: (c, _part, error) =>
+        c.json(
+          {
+            error:
+              `Invalid body: ${error.issues[0]?.path.join('.') || ''} ${error.issues[0]?.message}`.trim(),
+          },
+          400,
+        ),
+    },
+  );
+
+  api.route(
+    setSynced,
+    async (c, { params, body }) => {
+      const result = await setSyncedFolders(deps.db, ownerId(c), params.id, body.paths);
+      if (!result.ok) {
+        return 'notFound' in result
+          ? notFound(c)
+          : c.json({ error: `Unknown folder: ${result.unknown}` }, 400);
+      }
+      // Saved: the engine takes it now. If it cannot, the choice still holds from the account's next start.
+      const reload = (engine as typeof engine & EngineExtras).reloadSyncSelection;
+      if (typeof reload === 'function') {
+        await reload.call(engine, params.id).catch((err: unknown) => {
+          log.warn({ err, accountId: params.id }, 'engine did not take the new folder sync selection');
+        });
+      }
+      return c.json({ ok: true as const }, 200);
+    },
+    {
+      onInvalid: (c, part, error) =>
+        part === 'params'
+          ? badId(c, part, error)
+          : c.json({ error: 'paths must be a list of 1 to 2000 folder paths' }, 400),
+    },
+  );
+
+  async function invalidUpdate(c: Context<AppEnv>, error: z.ZodError) {
+    const port = await portMessage(c, error);
+    if (port) return c.json({ error: port }, 400);
     // The automatic Cc/Bcc lists keep their labelled messages (accounts.md, automatic Cc and Bcc).
     for (const issue of error.issues) {
       const [key, index] = issue.path;

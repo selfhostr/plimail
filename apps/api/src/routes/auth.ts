@@ -39,6 +39,12 @@ import {
 } from '../auth/password.ts';
 import { effectivePreferences, normalizePreferencesPatch } from '../auth/preferences.ts';
 import {
+  deleteRecoveryCodes,
+  normalizeRecoveryCode,
+  recoveryCodesStatus,
+  useRecoveryCode,
+} from '../auth/recoveryCodes.ts';
+import {
   dropPendingRecoveryEmail,
   findRecoveryChange,
   newRecoveryToken,
@@ -59,6 +65,7 @@ import {
 import { deviceTrustMs, passwordLoginDisabled, readSetting, readSettings } from '../auth/settings.ts';
 import { decryptTotpSecret, encryptTotpSecret, normalizeCode, totpSetup, verifyTotp } from '../auth/totp.ts';
 import { background } from '../background.ts';
+import { retimeScheduler, syncIntervalChanged } from '../mail/syncInterval.ts';
 import { requestIsSecure } from '../middleware.ts';
 import type { Api } from '../route.ts';
 import { clearSessionCookie } from '../session.ts';
@@ -187,32 +194,33 @@ function secondFactorHit(c: Ctx, userId: string): Response | null {
 }
 
 /**
- * The re-authentication a recovery email change needs: `currentPassword` when given (checked as
+ * The re-authentication a sensitive change needs: the current password when given (checked as
  * auth.changePassword checks it, same answers), else a sign-in or password check of the last
  * REAUTH_FRESH_MS. Null when it passes; a correct password also counts as a fresh re-authentication.
+ * `field` names the body field in the 400 answer; `what` ends the `reauth_required` texts.
  */
-async function recoveryReauth(
+export async function requireReauth(
   c: Ctx,
   user: { username: string; hash: string | null },
-  body: { currentPassword?: unknown },
+  given: unknown,
+  opts: { field: string; what: string },
 ): Promise<Response | null> {
   const deps = c.get('deps');
   const session = c.get('session');
-  const given = body.currentPassword;
   if (given === undefined || given === null || given === '') {
     if (reauthenticatedRecently(session.data, deps.auth.now())) return null;
     return c.json(
       {
         error: user.hash
-          ? 'Enter your current password to change the recovery email.'
-          : 'Sign out and sign in again, then change the recovery email within 10 minutes.',
+          ? `Enter your current password to ${opts.what}.`
+          : `Sign out and sign in again, then ${opts.what} within 10 minutes.`,
         code: 'reauth_required',
       },
       403,
     );
   }
   if (typeof given !== 'string' || given.length > 1024) {
-    return c.json({ error: 'currentPassword is required' }, 400);
+    return c.json({ error: `${opts.field} is required` }, 400);
   }
   if (!user.hash) {
     return c.json({ error: 'This account signs in without a password', code: 'no_password' }, 400);
@@ -452,6 +460,32 @@ export function registerAuthRoutes(api: Api): void {
     const secret = user && decryptTotpSecret(user.totp_secret, deps.config.encryptionKey, deps.log);
     if (!user || !secret) return fail('Authentication failed');
     const code = normalizeCode(body.code);
+    // A recovery code stands in for the authenticator (specs/api/auth.md#totprecoverycodes): same
+    // budgets as a TOTP code (counted above), single use, and never remembers the device.
+    const recovery = /^\d{6}$/.test(code) ? null : normalizeRecoveryCode(body.code);
+    if (recovery) {
+      const key = deps.config.encryptionKey;
+      if (!(await useRecoveryCode(deps.db, key, deps.log, user.id, secret, recovery))) {
+        void logAuthEvent(deps.db, deps.log, 'recovery_code_fail', {
+          username: user.username,
+          userId: user.id,
+          ip,
+          success: false,
+        });
+        return c.json({ error: 'Invalid code' }, 401);
+      }
+      const answer = await completeSignIn(c, user, null, pendingEpoch(c, user));
+      void logAuthEvent(deps.db, deps.log, 'recovery_code_used', {
+        username: user.username,
+        userId: user.id,
+        ip,
+        success: true,
+      });
+      const { remaining } = await recoveryCodesStatus(deps.db, key, deps.log, user.id, secret);
+      budget.release();
+      deps.auth.limiter.reset(`totp:${pending.userId}`);
+      return c.json({ ...answer, recoveryCodesRemaining: remaining });
+    }
     if (!(await verifyTotp(secret, code, deps.auth.now()))) return fail('Invalid code');
     if (!deps.auth.once.first(`totp_used:${user.id}:${code}`, REPLAY_MS)) return fail('Invalid code');
 
@@ -556,11 +590,15 @@ export function registerAuthRoutes(api: Api): void {
     if (!(await verifyTotp(secret, normalizeCode(body.code), deps.auth.now()))) {
       return c.json({ error: 'Invalid code, check your device clock and try again.' }, 400);
     }
-    await deps.db
-      .updateTable('users')
-      .set({ totp_secret: encryptTotpSecret(secret, deps.config.encryptionKey), totp_enabled: true })
-      .where('id', '=', pending.userId)
-      .execute();
+    await deps.db.transaction().execute(async (trx) => {
+      await trx
+        .updateTable('users')
+        .set({ totp_secret: encryptTotpSecret(secret, deps.config.encryptionKey), totp_enabled: true })
+        .where('id', '=', pending.userId)
+        .execute();
+      // Codes of an earlier secret would no longer match anyway; they go.
+      await deleteRecoveryCodes(trx, pending.userId);
+    });
     const user = await selectUser(c, pending.userId);
     if (!user) return c.json({ error: 'Authentication failed' }, 401);
     const answer = await completeSignIn(c, user, 'totp_success', pendingEpoch(c, user));
@@ -641,7 +679,8 @@ export function registerAuthRoutes(api: Api): void {
       return c.json({ error: 'Incorrect PIN' }, 401);
     }
     deps.auth.limiter.reset(failKey);
-    c.get('session').data.locked = false;
+    // The dedicated path: a plain `locked = false` is not saved over a stored lock.
+    c.get('session').unlock();
     return c.json({ ok: true as const });
   });
 
@@ -743,15 +782,28 @@ export function registerAuthRoutes(api: Api): void {
   api.route(loose(R['auth.patchPreferences']), async (c, { body }) => {
     const result = normalizePreferencesPatch(body);
     if ('error' in result) return c.json({ error: result.error }, 400);
+    const userId = c.get('userId');
+    let retime = false;
     if (Object.keys(result.set).length > 0) {
+      if ('syncInterval' in result.set) {
+        const before = await deps.db
+          .selectFrom('users')
+          .select(sql<unknown>`preferences->'syncInterval'`.as('v'))
+          .where('id', '=', userId)
+          .executeTakeFirst();
+        retime = syncIntervalChanged(before?.v, result.set.syncInterval);
+      }
       await deps.db
         .updateTable('users')
         .set({ preferences: sql`preferences || ${JSON.stringify(result.set)}::jsonb` })
-        .where('id', '=', c.get('userId'))
+        .where('id', '=', userId)
         .execute();
     }
-    // syncInterval and folderSyncInterval also retimed the user's IMAP polling in the old backend;
-    // MailEngine has no per-user interval yet, so the stored value is all that changes for now.
+    // The engine reads syncInterval when it connects an account: connect the user's accounts again so
+    // the new interval applies now, as the old backend retimed its pollers. folderSyncInterval is read
+    // the same way and only applies on the next connect. Debounced per user: a burst of changes shares one
+    // restart, and a user's accounts are never restarted more than once a minute.
+    if (retime) retimeScheduler(deps).schedule(userId);
     return c.json({ ok: true as const });
   });
 
@@ -814,7 +866,12 @@ export function registerAuthRoutes(api: Api): void {
     // Pointing reset links elsewhere, or removing them, takes the current password or a sign-in of the
     // last minutes (specs/api/auth.md#authupdaterecoveryemail): a stolen session alone is not enough.
     if (email !== active) {
-      const refused = await recoveryReauth(c, { username: user.username, hash: user.password_hash }, body);
+      const refused = await requireReauth(
+        c,
+        { username: user.username, hash: user.password_hash },
+        body.currentPassword,
+        { field: 'currentPassword', what: 'change the recovery email' },
+      );
       if (refused) return refused;
     }
     if (!email || email === active) {
@@ -1140,8 +1197,9 @@ export function registerAuthRoutes(api: Api): void {
 
 /**
  * The forgot-password mail, run after the answer. Only an address held by exactly one account with a
- * password gets a link: `recovery_email` has no unique index, and with several holders there is no right
- * account to pick, so none is mailed and the admin is told in the log.
+ * password gets a link. A unique index on `lower(recovery_email)` now prevents duplicates; the several-holders
+ * check stays as a guard for a database that has not been migrated yet, where there is no right account to
+ * pick, so none is mailed and the admin is told in the log.
  */
 async function sendResetLink(c: Ctx, address: string): Promise<void> {
   const { db, auth, config, log } = c.get('deps');

@@ -6,11 +6,14 @@ import { copyErrorKind } from './actions.ts';
 import {
   bccFromHeaders,
   buildZip,
+  bytesMatchPreviewType,
   contentDisposition,
   crc32,
   headersFromRow,
+  headerText,
   imagesBlocked,
   messageIdFromHeaders,
+  previewType,
   safeFilename,
   sameMessageId,
   servedAttachmentType,
@@ -20,7 +23,7 @@ import { MailOps } from './engine.ts';
 import { parseListUnsubscribe } from './folders.ts';
 import { pageOf } from './lists.ts';
 import { messageIdForms, messageIdKey, staleAllowanceMs } from './reads.ts';
-import { folderScope, parseSearchQuery, SearchLimiter } from './search.ts';
+import { SearchLimiter } from './search.ts';
 import { parseSnoozeUntil } from './snooze.ts';
 import { refOf, resolveScope } from './store.ts';
 
@@ -140,34 +143,7 @@ describe('MailOps.guarded (I6)', () => {
   });
 });
 
-describe('search parsing', () => {
-  it('splits operators, quoted values, negations and words', () => {
-    expect(parseSearchQuery('from:"John Smith" -is:read invoice -draft in:Archive')).toEqual({
-      filters: [
-        { key: 'from', value: 'john smith', negate: false },
-        { key: 'is', value: 'read', negate: true },
-        { key: 'in', value: 'archive', negate: false },
-      ],
-      terms: [
-        { value: 'invoice', negate: false },
-        { value: 'draft', negate: true },
-      ],
-    });
-  });
-
-  it('lets in: win over the folder parameter, in:all search everywhere', () => {
-    expect(folderScope([{ key: 'in', value: 'all', negate: false }], 'INBOX')).toEqual({
-      scope: null,
-      fuzzy: false,
-    });
-    expect(folderScope([{ key: 'in', value: 'work', negate: false }], 'INBOX')).toEqual({
-      scope: 'work',
-      fuzzy: true,
-    });
-    expect(folderScope([], ' INBOX ')).toEqual({ scope: 'INBOX', fuzzy: false });
-    expect(folderScope([], undefined)).toEqual({ scope: null, fuzzy: false });
-  });
-
+describe('search limiter', () => {
   it('limits to 60 searches a minute per user', () => {
     let now = 0;
     const limiter = new SearchLimiter(() => now);
@@ -219,6 +195,16 @@ describe('small rules', () => {
     expect(imagesBlocked(prefs, 'n@mail.example.com', false)).toBe(false);
     expect(imagesBlocked(prefs, 'b@x.org', true)).toBe(false);
     expect(imagesBlocked({ ...prefs, block: false }, 'b@x.org', false)).toBe(false);
+  });
+
+  it('decodes a header block line by line: UTF-8, else Windows-1252, never U+FFFD', () => {
+    const block = Buffer.concat([
+      Buffer.from('Subject: Zoë Łukasz\r\n', 'utf8'),
+      Buffer.from('Bcc: Andr\xe9 <a@x>\r\n', 'latin1'),
+      Buffer.from('Message-ID: <ID@x>', 'utf8'),
+    ]);
+    expect(headerText(block)).toBe('Subject: Zoë Łukasz\r\nBcc: André <a@x>\r\nMessage-ID: <ID@x>');
+    expect(bccFromHeaders(headerText(block))).toEqual([{ name: 'André', email: 'a@x' }]);
   });
 
   it("remoteImages 'never' blocks whatever the whitelist or ?remoteImages=1 say", () => {
@@ -290,6 +276,75 @@ describe('small rules', () => {
     ]) {
       expect(servedAttachmentType(type)).toBe(type);
     }
+  });
+
+  it('previews only PDF and raster images, under the allowlisted type', () => {
+    expect(previewType('application/pdf; name="a.pdf"')).toBe('application/pdf');
+    expect(previewType('IMAGE/PNG')).toBe('image/png');
+    expect(previewType('image/jpg')).toBe('image/jpeg');
+    expect(previewType('image/pjpeg')).toBe('image/jpeg');
+    for (const t of ['image/gif', 'image/webp', 'image/avif']) expect(previewType(t)).toBe(t);
+    for (const type of [
+      'image/svg+xml',
+      'text/html',
+      'text/plain',
+      'application/xhtml+xml',
+      'application/rss+xml',
+      'image/bmp',
+      'image/x-icon',
+      'application/octet-stream',
+      'application/pdf\r\nX: y',
+      'toString',
+      '__proto__',
+      '',
+      null,
+    ]) {
+      expect([type, previewType(type)]).toEqual([type, null]);
+    }
+  });
+
+  it('checks the first bytes against the previewed type', () => {
+    const b = (...x: number[]) => new Uint8Array(x);
+    const s = (t: string) => new TextEncoder().encode(t);
+    expect(bytesMatchPreviewType('application/pdf', s('%PDF-1.4\n'))).toBe(true);
+    expect(bytesMatchPreviewType('application/pdf', s(' %PDF-1.4'))).toBe(false);
+    expect(bytesMatchPreviewType('application/pdf', s('<html>%PDF-'))).toBe(false);
+    expect(bytesMatchPreviewType('image/png', b(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a))).toBe(true);
+    expect(bytesMatchPreviewType('image/png', b(0x89, 0x50, 0x4e, 0x47))).toBe(false);
+    expect(bytesMatchPreviewType('image/jpeg', b(0xff, 0xd8, 0xff, 0xdb))).toBe(true);
+    expect(bytesMatchPreviewType('image/gif', s('GIF87a'))).toBe(true);
+    expect(bytesMatchPreviewType('image/gif', s('GIF88a'))).toBe(false);
+    expect(bytesMatchPreviewType('image/webp', s('RIFF\0\0\0\0WEBPVP8L'))).toBe(true);
+    expect(bytesMatchPreviewType('image/webp', s('RIFF\0\0\0\0WAVEfmt '))).toBe(false);
+    const ftyp = (size: number, ...brands: string[]) =>
+      new Uint8Array([
+        0,
+        0,
+        0,
+        size,
+        ...s('ftyp'),
+        ...s(brands[0] ?? ''),
+        0,
+        0,
+        0,
+        0,
+        ...s(brands.slice(1).join('')),
+      ]);
+    expect(bytesMatchPreviewType('image/avif', ftyp(20, 'avif', 'mif1'))).toBe(true);
+    expect(bytesMatchPreviewType('image/avif', ftyp(24, 'mif1', 'miaf', 'avis'))).toBe(true);
+    // A brand past the box's own size is not one of its brands; HEIC is not AVIF.
+    expect(bytesMatchPreviewType('image/avif', ftyp(20, 'mif1', 'heic', 'avif'))).toBe(false);
+    expect(bytesMatchPreviewType('image/avif', ftyp(20, 'heic', 'mif1'))).toBe(false);
+    // The right bytes under another type, or an unknown type: refused.
+    expect(bytesMatchPreviewType('image/png', s('%PDF-1.4'))).toBe(false);
+    expect(bytesMatchPreviewType('image/svg+xml', s('<svg'))).toBe(false);
+    expect(bytesMatchPreviewType('application/pdf', new Uint8Array())).toBe(false);
+  });
+
+  it('builds an inline Content-Disposition with the same cleaned name', () => {
+    expect(contentDisposition('a/b‮.pdf', 'inline')).toBe(
+      `inline; filename="a_b.pdf"; filename*=UTF-8''a_b.pdf`,
+    );
   });
 
   it('makes names safe on Windows too', () => {

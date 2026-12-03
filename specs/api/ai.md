@@ -64,11 +64,28 @@ and names the variable. Details and defaults in [docs/CONFIG.md](../../docs/CONF
 
 ## Storage
 
-Table `user_ai_settings` (migration `0005_user_ai_settings`, additive): `user_id` (primary key, cascades
+Table `user_ai_settings` (migration `0014_user_ai_settings`, additive): `user_id` (primary key, cascades
 with the user), `enabled` (default false), `provider`, `model`, `base_url`, `api_key`, `translate_to`,
-`updated_at`. No row reads as everything off. `api_key` is encrypted with `ENCRYPTION_KEY` exactly like
-the IMAP passwords (`enc:v1:`, `@plimail/core` `encrypt`); it is decrypted only to build a provider
-request, and is never sent back, logged or put in an error.
+`updated_at`. No row reads as everything off. `api_key` is encrypted with `ENCRYPTION_KEY` like the
+IMAP passwords (`enc:v1:`, `@plimail/core` `encrypt`), but the clear text is
+`ai-key:v2:<user_id>:<provider>:<sha256 hex of the base URL>:<key>`: the key is bound to its user, its
+provider and the address it is sent to (the provider's fixed or operator address when it has one, else the
+user's `baseUrl`, without trailing slashes). It is decrypted only to build a provider request, and is
+never sent back, logged or put in an error.
+
+- Why the binding: this is the only stored secret whose clear value goes to an address the user picks
+  (`baseUrl`, as a bearer token). Without it, anyone able to write the database but not holding
+  `ENCRYPTION_KEY` (SQL injection, an edited dump restored) could copy an `email_accounts.auth_pass`, or
+  another user's key, into their own `api_key` and have the server decrypt and send it to them. The
+  same writer could also leave the ciphertext alone and point the victim's `provider` or `base_url` at
+  their own endpoint: the provider and address in the binding stop that.
+- The address in the binding is the one a request would use, so a key saved for a user's own Ollama or
+  OpenAI-compatible address is not sent to an `AI_OLLAMA_URL` or `AI_OPENAI_COMPATIBLE_URL` the operator
+  sets later (nor after the operator changes it). Ollama then runs without a key.
+- A value that is not `enc:v1:`, does not decrypt, or does not carry `ai-key:v2:` with this user's id,
+  this provider and this address is unreadable: an error is logged (without the value), it is never sent,
+  `hasKey` reads false and `ai.run` answers `409 ai_not_configured` when the provider needs a key. The
+  user types the key again.
 
 ## ai.getSettings
 
@@ -112,7 +129,8 @@ request, and is never sent back, logged or put in an error.
 - `enabled`: the user's switch, reported false while `providers` is empty.
 - `provider`, `model`, `baseUrl`: as stored, even when the operator no longer offers that provider (then
   `ai.run` answers `409 ai_not_configured`).
-- `hasKey`: a key is stored. **The key is never returned.**
+- `hasKey`: a key this user can use is stored (an unreadable one reads false, see Storage). **The key is
+  never returned.**
 - `translateTo`: the stored tag, else the user's `preferences.language` when it is a language tag, else
   `en`.
 
@@ -232,7 +250,7 @@ before anything else; then, in this order:
 | ------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 403    | `ai_disabled`       | no provider offered to the user, or the user has not turned it on: **nothing was sent**                                                                                   |
 | 400    | `invalid_request`   | body against the contract (unknown action, `text` over 50 000), a missing `messageId`, `text` or `prompt`, a bad `language` or `timeZone`                                 |
-| 409    | `ai_not_configured` | turned on, but the provider is no longer offered, or no address, model or (needed) key; a key that no longer decrypts counts as none                                      |
+| 409    | `ai_not_configured` | turned on, but the provider is no longer offered, or no address, model or (needed) key; a key that is unreadable (see Storage) counts as none                             |
 | 429    | `ai_quota`          | the instance's quota (`retryAfter`: seconds to the end of the hour window), a third run at once (`retryAfter: null`), or the provider's 429 (its `Retry-After`, or null)  |
 | 404    | none                | the message is not the user's (`{ "error": "Message not found" }`)                                                                                                        |
 | 502    | `ai_unreachable`    | DNS failure, connection refused, timeout, the address refused by the outbound guard, a stream cut                                                                         |

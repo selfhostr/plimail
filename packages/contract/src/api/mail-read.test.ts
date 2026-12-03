@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { RouteContract } from '../route.ts';
 import {
+  AttachmentQuery,
   FlatMessageList,
   MessageBody,
   MessageListResponse,
@@ -167,6 +168,8 @@ const examples: Record<string, Array<{ status: number; body: unknown }>> = {
           counts_stale: true,
           server_counts_at: null,
           status_attempt_revision: null,
+          // the new backend: left out of the sync by the user
+          synced: false,
         },
       ],
     },
@@ -218,9 +221,29 @@ const examples: Record<string, Array<{ status: number; body: unknown }>> = {
     },
     { status: 200, body: { messages: [threadRow], total: 120, threaded: true } },
     { status: 200, body: { messages: [], total: 0 } },
+    {
+      status: 200,
+      body: {
+        messages: [listRow],
+        total: 338,
+        nextCursor:
+          'eyJ0IjowLCJhIjowLCJmIjowLCJkIjoiMjAyNi0xMS0wNVQwODowMDowMC4xMjM0NTZaIiwiayI6IjZmMWMxYTU0LThjN2UtNGM1NS05ZDQzLTFiMWYwYjZhN2YxMCJ9',
+      },
+    },
+    { status: 200, body: { messages: [threadRow], total: 120, threaded: true, nextCursor: null } },
     { status: 400, body: { error: 'Invalid sort' } },
+    { status: 400, body: { error: 'Invalid cursor' } },
   ],
   'mail.getThread': [
+    {
+      status: 200,
+      body: {
+        messages: [
+          { ...listRow, thread_id: 'list@x', unsubscribed_at: null, is_draft: false, in_trash: false },
+        ],
+        truncated: true,
+      },
+    },
     {
       status: 200,
       body: {
@@ -362,6 +385,7 @@ const examples: Record<string, Array<{ status: number; body: unknown }>> = {
   'mail.getAttachment': [
     { status: 200, body: new Uint8Array([0x25, 0x50, 0x44, 0x46]) },
     { status: 413, body: { error: 'Attachment exceeds the 50 MB download limit.' } },
+    { status: 415, body: { error: 'Not previewable' } },
   ],
   'mail.getAttachmentsZip': [
     { status: 200, body: new Uint8Array([0x50, 0x4b, 0x03, 0x04]) },
@@ -372,7 +396,11 @@ const examples: Record<string, Array<{ status: number; body: unknown }>> = {
     { status: 304, body: undefined },
     { status: 404, body: undefined },
   ],
-  'mail.getRawMessage': [{ status: 200, body: new Uint8Array([0x46, 0x72, 0x6f, 0x6d]) }],
+  'mail.getRawMessage': [
+    { status: 200, body: new Uint8Array([0x46, 0x72, 0x6f, 0x6d]) },
+    { status: 413, body: { error: 'Message source exceeds the 150 MB download limit.' } },
+    { status: 429, body: { error: 'A message source is already being downloaded, try again shortly' } },
+  ],
   'search.messages': [
     {
       status: 200,
@@ -380,6 +408,7 @@ const examples: Record<string, Array<{ status: number; body: unknown }>> = {
     },
     { status: 200, body: { messages: [] } },
     { status: 429, body: { error: 'Too many search requests. Try again shortly.' } },
+    { status: 503, body: { error: 'Search took too long. Try a more specific query.' } },
   ],
   'search.contacts': [
     {
@@ -439,6 +468,13 @@ describe('message list shapes', () => {
     expect(threaded.threaded).toBe(true);
   });
 
+  it('takes nextCursor as a string, null at the end, or absent (offset-only lists)', () => {
+    for (const nextCursor of ['abc', null, undefined]) {
+      expect(FlatMessageList.safeParse({ messages: [listRow], total: 1, nextCursor }).success).toBe(true);
+    }
+    expect(FlatMessageList.safeParse({ messages: [listRow], total: 1, nextCursor: 3 }).success).toBe(false);
+  });
+
   it('refuses a numeric uid: node-postgres sends BIGINT as a string', () => {
     expect(FlatMessageList.safeParse({ messages: [{ ...listRow, uid: 4211 }], total: 1 }).success).toBe(
       false,
@@ -470,6 +506,15 @@ describe('message body shape', () => {
     for (const pgp of ['encrypted', 'signed', null]) {
       expect(MessageBody.safeParse({ ...body, pgp }).success).toBe(true);
     }
+  });
+});
+
+describe('mail.getAttachment', () => {
+  it('takes inline=1 and nothing else for the preview', () => {
+    expect(AttachmentQuery.safeParse({}).success).toBe(true);
+    expect(AttachmentQuery.safeParse({ inline: '1' }).success).toBe(true);
+    expect(AttachmentQuery.safeParse({ inline: 'true' }).success).toBe(false);
+    expect(AttachmentQuery.safeParse({ inline: '0' }).success).toBe(false);
   });
 });
 

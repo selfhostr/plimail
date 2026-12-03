@@ -421,12 +421,12 @@ describe('session revocation (security audit, findings 1, 4 and 9)', () => {
     const gate = new Promise<void>((r) => (release = r));
     let held!: () => void;
     const reached = new Promise<void>((r) => (held = r));
-    store.update = async (id, data, expiresAt) => {
+    store.update = async (id, data, expiresAt, opts) => {
       if (id === sessionId()) {
         held();
         await gate;
       }
-      return update(id, data, expiresAt);
+      return update(id, data, expiresAt, opts);
     };
     return { reached, release };
   }
@@ -492,6 +492,49 @@ describe('session revocation (security audit, findings 1, 4 and 9)', () => {
     t.cookies.set('connect.sid', stolen);
     expect((await t.get('/api/auth/me')).status).toBe(401);
     expect(await sessionIds()).toEqual([sid(b)]);
+  });
+
+  it('a request in flight during auth.lock does not unlock the session when it saves', async () => {
+    const { app, deps } = build();
+    const { b } = await register(app, 'alice');
+    expect((await b.post('/api/auth/lock-pin', { pin: '4815' })).status).toBe(200);
+    const id = sid(b);
+    let hold = true;
+    const { reached, release } = holdWrites(deps, () => (hold ? id : undefined));
+    // Loaded the session unlocked, wrote a new TOTP secret into it, and waits to save.
+    const inflight = b.get('/api/totp/setup');
+    await reached;
+    hold = false;
+    expect((await b.post('/api/auth/lock')).status).toBe(200);
+    release();
+    expect((await inflight).status).toBe(200);
+    expect((await b.get('/api/auth/me')).body.user.locked).toBe(true);
+    expect((await b.get('/api/auth/preferences')).status).toBe(423);
+    expect((await b.post('/api/auth/unlock', { pin: '4815' })).body).toEqual({ ok: true });
+    expect((await b.get('/api/auth/preferences')).status).toBe(200);
+  });
+
+  it('a request loaded while locked does not re-lock the session when it saves after the unlock', async () => {
+    const { app, deps } = build();
+    const { b } = await register(app, 'alice');
+    expect((await b.post('/api/auth/lock-pin', { pin: '4815' })).status).toBe(200);
+    expect((await b.post('/api/auth/lock')).status).toBe(200);
+    const id = sid(b);
+    // auth.me saves the session only when it changes: make the stored isAdmin stale so that it does.
+    await sql`UPDATE sessions SET data = jsonb_set(data, '{isAdmin}', to_jsonb(NOT COALESCE((data->>'isAdmin')::boolean, false))) WHERE id = ${id}`.execute(
+      db,
+    );
+    let hold = true;
+    const { reached, release } = holdWrites(deps, () => (hold ? id : undefined));
+    // Loaded the session locked and waits to save.
+    const inflight = b.get('/api/auth/me');
+    await reached;
+    hold = false;
+    expect((await b.post('/api/auth/unlock', { pin: '4815' })).body).toEqual({ ok: true });
+    release();
+    await inflight;
+    expect((await b.get('/api/auth/me')).body.user.locked).toBe(false);
+    expect((await b.get('/api/auth/preferences')).status).toBe(200);
   });
 
   it('refuses a session signed in before the epoch moved, even when its row is still there', async () => {

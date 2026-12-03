@@ -1,6 +1,5 @@
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
-import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
 import type { DB } from '@plimail/core';
 import { Kysely } from 'kysely';
 import { PGliteDialect } from 'kysely-pglite-dialect';
@@ -10,11 +9,14 @@ import {
   dumpStatements,
   ensureBaseSchema,
   loadBaselineSchema,
+  readLegacySchema,
+  runSchemaCheck,
   SchemaRefusedError,
 } from './baseline.ts';
 import { applyMigrations } from './migrations.ts';
 import { OLD_BACKEND_MIGRATIONS } from './oldMigrations.ts';
 import { registerAdminSettingsRoutes } from './routes/adminSettings.ts';
+import { PGLITE_EXTENSIONS } from './testing/db.ts';
 import { createTestApp, createTestDeps, loginCookie } from './testing.ts';
 
 const ADMIN = '0f8fad5b-d9cb-469f-a165-70867728950e';
@@ -24,7 +26,7 @@ afterEach(() => client?.close());
 
 /** An empty database, as `createDb` gives it at startup. */
 function emptyPglite() {
-  client = new PGlite({ extensions: { pg_trgm } });
+  client = new PGlite({ extensions: PGLITE_EXTENSIONS });
   return { client, db: new Kysely<DB>({ dialect: new PGliteDialect(client) }) };
 }
 
@@ -158,5 +160,106 @@ describe('ensureBaseSchema', () => {
     };
     await expect(ensureBaseSchema(db, undefined, () => broken)).rejects.toThrow();
     expect(await tables()).toEqual([]);
+  });
+});
+
+// A database the old backend left: the dump plus its `schema_migrations` rows, as `ensureBaseSchema` records them.
+describe('the old backend schema level', () => {
+  async function oldBackendDb() {
+    const { db } = emptyPglite();
+    expect(await ensureBaseSchema(db)).toBe('applied');
+    return db;
+  }
+  function recordingLog() {
+    const warnings: string[] = [];
+    return { warnings, log: { info: () => {}, warn: (msg: string) => warnings.push(msg) } };
+  }
+  function capture() {
+    const lines = { stdout: [] as string[], stderr: [] as string[] };
+    return {
+      lines,
+      out: { stdout: (l: string) => lines.stdout.push(l), stderr: (l: string) => lines.stderr.push(l) },
+    };
+  }
+
+  it('starts without a warning when schema_migrations is exactly the expected list', async () => {
+    const db = await oldBackendDb();
+    expect(await readLegacySchema(db)).toEqual({ kind: 'tracked', missing: [], extra: [] });
+    const { warnings, log } = recordingLog();
+    expect(await ensureBaseSchema(db, log)).toBe('present');
+    expect(warnings).toEqual([]);
+    const { lines, out } = capture();
+    expect(await runSchemaCheck(db, out)).toBe(0);
+    expect(lines).toEqual({ stdout: ['schema ok'], stderr: [] });
+  });
+
+  it('refuses an older database before any write, naming the missing migrations and the fix', async () => {
+    const db = await oldBackendDb();
+    await client.query(
+      "DELETE FROM schema_migrations WHERE version IN ('0105_signature_library', '0106_calendar_invitations')",
+    );
+    const before = await tables();
+    const refused = ensureBaseSchema(db);
+    await expect(refused).rejects.toThrow(SchemaRefusedError);
+    await expect(refused).rejects.toThrow(
+      /2 migration\(s\) missing.*\(0105_signature_library, 0106_calendar_invitations\).*Upgrade the old backend/,
+    );
+    // Refused before applyMigrations would run: none of the new backend's tables is there.
+    expect(await tables()).toEqual(before);
+    expect(before).not.toContain('sessions');
+    const { lines, out } = capture();
+    expect(await runSchemaCheck(db, out)).toBe(1);
+    expect(lines.stdout).toEqual([]);
+    expect(lines.stderr.join('\n')).toMatch(/0105_signature_library, 0106_calendar_invitations/);
+  });
+
+  it('starts on a newer database with a warning naming the unknown migrations', async () => {
+    const db = await oldBackendDb();
+    await client.query("INSERT INTO schema_migrations (version) VALUES ('0107_future_feature')");
+    const { warnings, log } = recordingLog();
+    expect(await ensureBaseSchema(db, log)).toBe('present');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(
+      /1 migration\(s\) of the old backend this backend does not know \(0107_future_feature\)/,
+    );
+    const { lines, out } = capture();
+    expect(await runSchemaCheck(db, out)).toBe(0);
+    expect(lines.stdout).toEqual(['schema ok']);
+    expect(lines.stderr).toEqual([expect.stringMatching(/^warning: .*0107_future_feature/)]);
+  });
+
+  it('takes the normal path on a fresh empty database (no schema_migrations yet)', async () => {
+    const { db } = emptyPglite();
+    const { lines, out } = capture();
+    expect(await runSchemaCheck(db, out)).toBe(0);
+    expect(lines.stdout).toEqual([
+      'the database is empty: the base schema will be applied at the first start',
+      'schema ok',
+    ]);
+    expect(await tables()).toEqual([]); // the check applies nothing
+    const { warnings, log } = recordingLog();
+    expect(await ensureBaseSchema(db, log)).toBe('applied');
+    expect(warnings).toEqual([]);
+    expect(await readLegacySchema(db)).toEqual({ kind: 'tracked', missing: [], extra: [] });
+  });
+
+  it('only warns when the level cannot be told (dump loaded by hand, or no schema_migrations table)', async () => {
+    const db = await oldBackendDb();
+    await client.query('DELETE FROM schema_migrations');
+    const { warnings, log } = recordingLog();
+    expect(await ensureBaseSchema(db, log)).toBe('present');
+    expect(warnings).toEqual([expect.stringMatching(/"schema_migrations" is empty/)]);
+    await client.query('DROP TABLE schema_migrations');
+    expect(await readLegacySchema(db)).toEqual({ kind: 'untracked' });
+    expect(await ensureBaseSchema(db, log)).toBe('present');
+    expect(warnings[1]).toMatch(/no "schema_migrations" table/);
+  });
+
+  it('check mode refuses a partial database as a start would', async () => {
+    const { db } = emptyPglite();
+    await client.exec('CREATE TABLE other (x int)');
+    const { lines, out } = capture();
+    expect(await runSchemaCheck(db, out)).toBe(1);
+    expect(lines.stderr.join('\n')).toMatch(/no "users" table \(other\)/);
   });
 });

@@ -9,7 +9,8 @@ export function parseTrustProxyHops(raw: string | undefined): number {
   const value = (raw ?? '').trim();
   if (value === '') return 1;
   if (!/^\d+$/.test(value)) {
-    throw new Error(`TRUST_PROXY_HOPS must be a whole number (0 for no proxy), got "${raw}"`);
+    // The value is not echoed: the check-config output may end up in a shared log.
+    throw new Error('TRUST_PROXY_HOPS must be a whole number (0 for no proxy)');
   }
   return Number(value);
 }
@@ -19,7 +20,7 @@ export function parseTrustProxyHops(raw: string | undefined): number {
  * variables that use it (documented in docs/CONFIG.md, "Boolean switches"):
  * - `strict`: on only for exactly `1` or `true` (`ALLOW_PRIVATE_IMAP_HOSTS`, `PLIMAIL_CHECK_CONFIG`).
  * - `failClosed`: on for any value but empty, `0` or `false` (trimmed, any case); for safeguards
- *   (`SMTP_DISABLED`, `OAUTH_REFRESH_DISABLED`, `PUSH_DISABLED`, `IMAP_READ_ONLY` as seen by push).
+ *   (`SMTP_DISABLED`, `OAUTH_REFRESH_DISABLED`, `PUSH_DISABLED`, `SIEVE_READ_ONLY`, `IMAP_READ_ONLY` as seen by push).
  * - `words`: on for `1`, `true`, `yes` or `on` (any case, no trimming) (`UPDATE_CHECK_DISABLED`).
  * - `defaultOn`: off only for `0` or `false` (trimmed, any case); unset or anything else is on
  *   (`INVITE_CATCHUP`).

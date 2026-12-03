@@ -140,6 +140,13 @@ describe('accounts', () => {
     expect(await err({ smtp_host: 'smtp.example.org', smtp_port: 25 })).toBe(
       'SMTP: Port 25 is not allowed. Allowed: 465, 587',
     );
+    // A port that is not a number: the old port check's words, with the value as sent.
+    expect(await err({ imap_host: 'imap.example.org', imap_port: 'abc' })).toBe(
+      'IMAP: Port abc is not a valid port number',
+    );
+    expect(await err({ smtp_host: 'smtp.example.org', smtp_port: 587.5 })).toBe(
+      'SMTP: Port 587.5 is not a valid port number',
+    );
     deps.mailAccounts.resolveHost = async () => ['192.168.1.2'];
     expect(await err({ imap_host: 'sneaky.example.org' })).toBe(
       'IMAP: Host resolves to a private or reserved IP address',
@@ -208,6 +215,12 @@ describe('accounts', () => {
       expect(r.status).toBe(200);
       return deps.mailAccounts.store.accounts.get(acct.id)?.imap_tls;
     };
+    // An id of the right shape but no version nibble is unknown (404), not malformed (400).
+    const odd = '11111111-1111-1111-1111-111111111111';
+    expect((await call('PUT', `/api/accounts/${odd}`, { name: 'x' })).status).toBe(404);
+    expect((await call('DELETE', `/api/accounts/${odd}`)).status).toBe(404);
+    const bad = await call('PUT', `/api/accounts/${acct.id}`, { smtp_port: 'abc' });
+    expect([bad.status, bad.json.error]).toEqual([400, 'SMTP: Port abc is not a valid port number']);
     expect(await tlsAfter(143)).toBe(false);
     expect(await tlsAfter(993)).toBe(true);
   });
@@ -431,6 +444,38 @@ describe('accounts', () => {
     expect((await call('DELETE', `/api/accounts/${a.id}`)).status).toBe(404);
   });
 
+  describe('notification-folders', () => {
+    it('defaults to INBOX, stores the list without repeats, and is the owner only', async () => {
+      const { call, add, other } = await setup();
+      const a = await add();
+      expect(a.notificationFolders).toEqual(['INBOX']);
+      const url = `/api/accounts/${a.id}/notification-folders`;
+      const r = await call('PUT', url, { folders: ['INBOX', 'Work', 'Work', 'Lists/News'] });
+      expect([r.status, r.json.notificationFolders]).toEqual([200, ['INBOX', 'Work', 'Lists/News']]);
+      expect((await call('GET', '/api/accounts')).json[0].notificationFolders).toEqual([
+        'INBOX',
+        'Work',
+        'Lists/News',
+      ]);
+      expect((await call('PUT', url, { folders: [] })).json.notificationFolders).toEqual([]);
+      const theirs = await call('PUT', url, { folders: ['INBOX'] }, other);
+      expect([theirs.status, theirs.json]).toEqual([404, { error: 'Account not found' }]);
+      expect((await call('GET', '/api/accounts')).json[0].notificationFolders).toEqual([]);
+    });
+
+    it('400 for a malformed list, 404 for an unknown account', async () => {
+      const { call, add } = await setup();
+      const a = await add();
+      const url = `/api/accounts/${a.id}/notification-folders`;
+      for (const body of [{}, { folders: 'INBOX' }, { folders: [''] }, { folders: [1] }]) {
+        const r = await call('PUT', url, body);
+        expect([r.status, r.json]).toEqual([400, { error: 'Invalid folders' }]);
+      }
+      const r = await call('PUT', `/api/accounts/${randomUUID()}/notification-folders`, { folders: [] });
+      expect([r.status, r.json]).toEqual([404, { error: 'Account not found' }]);
+    });
+  });
+
   describe('reorder', () => {
     it('rewrites sort_order, 409 when the list is not exactly the accounts, 400 when malformed', async () => {
       const { call, add } = await setup();
@@ -459,7 +504,50 @@ describe('accounts', () => {
     });
   });
 
+  it('limits account creation to 10 a minute per user', async () => {
+    const { call, add, other } = await setup();
+    for (let i = 0; i < 10; i++) await add();
+    const fast = await call('POST', '/api/accounts', { name: 'X', email_address: 'x@example.org' });
+    expect([fast.status, fast.json]).toEqual([
+      429,
+      { error: 'Too many accounts added, try again in a minute' },
+    ]);
+    expect(Number(fast.res.headers.get('retry-after'))).toBeGreaterThan(0);
+    const elsewhere = await call(
+      'POST',
+      '/api/accounts',
+      { name: 'X', email_address: 'x@example.org' },
+      other,
+    );
+    expect(elsewhere.status).toBe(200);
+  });
+
+  it('refuses a 51st account', async () => {
+    const { deps, call, add } = await setup();
+    const first = await add();
+    const row = deps.mailAccounts.store.accounts.get(first.id);
+    if (!row) throw new Error('no stored account');
+    // 50 accounts in the store, as a cutover can leave them; only one create, so no rate limit.
+    for (let i = 1; i < 50; i++)
+      deps.mailAccounts.store.accounts.set(`extra-${i}`, { ...row, id: `extra-${i}` });
+    const full = await call('POST', '/api/accounts', { name: 'X', email_address: 'x@example.org' });
+    expect([full.status, full.json]).toEqual([400, { error: 'Too many accounts (max 50)' }]);
+  });
+
   describe('reconnect', () => {
+    it('is limited to 20 a minute per user', async () => {
+      const { call, add } = await setup();
+      const a = await add();
+      for (let i = 0; i < 20; i++)
+        expect((await call('POST', `/api/accounts/${a.id}/reconnect`)).status).toBe(200);
+      const over = await call('POST', `/api/accounts/${a.id}/reconnect`);
+      expect([over.status, over.json]).toEqual([
+        429,
+        { error: 'Too many reconnect requests, try again in a minute' },
+      ]);
+      expect(over.res.headers.get('retry-after')).toBeTruthy();
+    });
+
     it('without wait answers ok at once and restarts the engine in the background', async () => {
       const { deps, call, add, tick } = await setup();
       const a = await add();
@@ -508,6 +596,9 @@ describe('accounts', () => {
         mode: null,
         lastSyncAt: null,
         lastError: null,
+        state: 'reconnecting',
+        problem: null,
+        lastSyncAgeMs: 0,
       });
       expect((await call('POST', `/api/accounts/${a.id}/reconnect?wait=1`)).json).toEqual({
         ok: true,
@@ -533,6 +624,9 @@ describe('accounts', () => {
         mode: state.connected ? 'idle' : null,
         lastSyncAt: null,
         lastError: state.lastError,
+        state: state.connected ? 'idle' : 'reconnecting',
+        problem: state.lastError ? `error: ${state.lastError}` : null,
+        lastSyncAgeMs: 0,
       });
       return state;
     };
@@ -690,7 +784,7 @@ describe('accounts', () => {
       deps.engine.reindex = async () => {
         runs++;
       };
-      Object.assign(deps.engine, { reindexRunning: (id: string) => id === a.id });
+      deps.engine.reindexRunning = (id) => id === a.id;
       expect((await call('POST', `/api/accounts/${a.id}/reindex`)).json).toEqual({
         ok: true,
         alreadyRunning: true,
@@ -886,5 +980,179 @@ describe('password storage compatibility', () => {
     const enc = Buffer.concat([c.update('x y z', 'utf8'), c.final()]);
     const manual = `enc:v1:${nonce.toString('hex')}:${c.getAuthTag().toString('hex')}:${enc.toString('hex')}`;
     expect(decrypt(manual, TEST_ENCRYPTION_KEY)).toBe('x y z');
+  });
+});
+
+describe('accounts.test', () => {
+  type Seen = { kind: 'imap' | 'smtp'; target: Record<string, unknown> };
+  async function withProber(
+    answer: (kind: 'imap' | 'smtp') => Promise<unknown> = async () => ({ ok: true }),
+  ) {
+    const s = await setup();
+    const seen: Seen[] = [];
+    s.deps.mailAccounts.prober = {
+      imap: async (target) => {
+        seen.push({ kind: 'imap', target });
+        return answer('imap') as never;
+      },
+      smtp: async (target) => {
+        seen.push({ kind: 'smtp', target });
+        return answer('smtp') as never;
+      },
+    };
+    return { ...s, seen };
+  }
+  const NEW = {
+    email_address: 'me@example.org',
+    imap_host: 'imap.example.org',
+    imap_port: 993,
+    smtp_host: 'smtp.example.org',
+    smtp_port: 587,
+    smtp_tls: 'STARTTLS',
+    auth_user: 'me',
+    auth_pass: 'typed-secret',
+  };
+
+  it('tests IMAP and SMTP without saving anything', async () => {
+    const { deps, call, seen } = await withProber();
+    const r = await call('POST', '/api/accounts/test', NEW);
+    expect(r.status).toBe(200);
+    expect(r.json).toEqual({ ok: true, imap: { ok: true }, smtp: { ok: true } });
+    expect(deps.mailAccounts.store.accounts.size).toBe(0);
+    expect(deps.engine.calls).toEqual([]);
+    expect(seen.find((x) => x.kind === 'imap')?.target).toMatchObject({
+      host: 'imap.example.org',
+      port: 993,
+      secure: true,
+      user: 'me',
+      pass: 'typed-secret',
+    });
+    expect(seen.find((x) => x.kind === 'smtp')?.target).toMatchObject({
+      host: 'smtp.example.org',
+      port: 587,
+      tls: 'STARTTLS',
+      user: 'me',
+      pass: 'typed-secret',
+    });
+  });
+
+  it('reports each failure with its code, smtp null without an SMTP server, never the password', async () => {
+    const { call } = await withProber(async (kind) =>
+      kind === 'imap'
+        ? { ok: false, code: 'auth_failed', error: 'IMAP: [AUTHENTICATIONFAILED] Authentication failed.' }
+        : { ok: true },
+    );
+    const r = await call('POST', '/api/accounts/test', { ...NEW, smtp_host: '' });
+    expect(r.status).toBe(200);
+    expect(r.json).toEqual({
+      ok: true,
+      imap: { ok: false, code: 'auth_failed', error: 'IMAP: [AUTHENTICATIONFAILED] Authentication failed.' },
+      smtp: null,
+    });
+    expect(JSON.stringify(r.json)).not.toContain('typed-secret');
+  });
+
+  it('answers a crashed or hung probe as a connection failure', async () => {
+    const { deps, call } = await withProber(async (kind) => {
+      if (kind === 'imap') throw new Error('boom typed-secret');
+      return new Promise(() => {});
+    });
+    deps.mailAccounts.testTimeoutMs = 10;
+    const r = await call('POST', '/api/accounts/test', NEW);
+    expect(r.status).toBe(200);
+    expect(r.json.imap).toEqual({ ok: false, code: 'connection', error: 'IMAP: the connection test failed' });
+    expect(r.json.smtp).toMatchObject({ ok: false, code: 'connection' });
+    expect(r.json.smtp.error).toMatch(/^SMTP connection timed out/);
+  });
+
+  it('applies the host, port and TLS policy of accounts.create before any connection', async () => {
+    const { call, seen } = await withProber();
+    const err = async (extra: Record<string, unknown>) => {
+      const r = await call('POST', '/api/accounts/test', { ...NEW, ...extra });
+      expect(r.status).toBe(400);
+      return r.json.error;
+    };
+    expect(await err({ imap_host: '127.0.0.1' })).toBe(
+      'IMAP: Host cannot be a private or reserved IP address',
+    );
+    expect(await err({ smtp_host: 'localhost' })).toBe('SMTP: Host cannot be a local address');
+    expect(await err({ imap_port: 1143 })).toBe('IMAP: Port 1143 is not allowed. Allowed: 143, 993');
+    expect(await err({ imap_skip_tls_verify: true })).toBe(
+      'Skipping TLS verification is not allowed: admin must enable "Allow insecure TLS"',
+    );
+    expect(await err({ imap_host: '' })).toBe('IMAP host required');
+    expect(await err({ auth_pass: '' })).toBe('Password required');
+    expect(await err({ auth_pass: 5 })).toMatch(/^Invalid body/);
+    expect(seen).toEqual([]);
+  });
+
+  it('reuses the saved passwords of the session user account, only for its own hosts', async () => {
+    const { call, add, seen } = await withProber();
+    const acct = await add({ smtp_auth_pass: 'smtp-secret' });
+    const same = await call('POST', '/api/accounts/test', { accountId: acct.id, smtp_port: 465 });
+    expect(same.status).toBe(200);
+    expect(seen.map((x) => [x.kind, x.target.host, x.target.pass])).toEqual([
+      ['imap', 'imap.example.org', 'secret'],
+      ['smtp', 'smtp.example.org', 'smtp-secret'],
+    ]);
+    expect(seen[1]?.target.port).toBe(465);
+
+    seen.length = 0;
+    const moved = await call('POST', '/api/accounts/test', {
+      accountId: acct.id,
+      imap_host: 'evil.example.net',
+    });
+    expect(moved.status).toBe(400);
+    expect(moved.json.code).toBe('password_required_for_host');
+    const smtpMoved = await call('POST', '/api/accounts/test', {
+      accountId: acct.id,
+      smtp_host: 'evil.example.net',
+      auth_pass: 'typed',
+    });
+    expect(smtpMoved.status).toBe(400);
+    expect(smtpMoved.json).toMatchObject({ code: 'password_required_for_host' });
+    expect(smtpMoved.json.error).toContain('SMTP password');
+    expect(seen).toEqual([]);
+
+    const typed = await call('POST', '/api/accounts/test', {
+      accountId: acct.id,
+      imap_host: 'other.example.net',
+      auth_pass: 'typed',
+    });
+    expect(typed.status).toBe(200);
+    expect(seen.map((x) => [x.kind, x.target.host, x.target.pass])).toEqual([
+      ['imap', 'other.example.net', 'typed'],
+      ['smtp', 'smtp.example.org', 'smtp-secret'],
+    ]);
+  });
+
+  it('INV-24: an account of another user is not found and its password never used', async () => {
+    const { call, add, other, seen } = await withProber();
+    const acct = await add();
+    const r = await call('POST', '/api/accounts/test', { accountId: acct.id }, other);
+    expect(r.status).toBe(404);
+    expect(r.json).toEqual({ error: 'Account not found' });
+    const unknown = await call('POST', '/api/accounts/test', { accountId: randomUUID() });
+    expect(unknown.status).toBe(404);
+    expect(seen).toEqual([]);
+  });
+
+  it('is rate limited per user', async () => {
+    const { call, other } = await withProber();
+    for (let i = 0; i < 10; i++) expect((await call('POST', '/api/accounts/test', NEW)).status).toBe(200);
+    const r = await call('POST', '/api/accounts/test', NEW);
+    expect(r.status).toBe(429);
+    expect(r.res.headers.get('Retry-After')).toMatch(/^\d+$/);
+    expect((await call('POST', '/api/accounts/test', NEW, other)).status).toBe(200);
+  });
+
+  it('needs a session', async () => {
+    const { app } = await setup();
+    const res = await app.request('/api/accounts/test', {
+      method: 'POST',
+      headers: JSON_H,
+      body: JSON.stringify(NEW),
+    });
+    expect(res.status).toBe(401);
   });
 });

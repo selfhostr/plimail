@@ -27,7 +27,7 @@ const Empty = z.string();
 const photoContract = { ...photo, responses: { ...photo.responses, 400: Empty, 404: Empty, 500: Empty } };
 const gravatarContract = {
   ...gravatar,
-  responses: { ...gravatar.responses, 400: Empty, 404: Empty, 502: Empty },
+  responses: { ...gravatar.responses, 400: Empty, 404: Empty, 429: Empty, 502: Empty },
 };
 
 const IMAGE_SAFETY_HEADERS = {
@@ -36,7 +36,10 @@ const IMAGE_SAFETY_HEADERS = {
   'Cross-Origin-Resource-Policy': 'same-origin',
 };
 
-const empty = (c: Context<AppEnv>, status: 400 | 404 | 500 | 502) => c.body(null, status);
+const empty = (c: Context<AppEnv>, status: 400 | 404 | 429 | 500 | 502) => c.body(null, status);
+
+/** Gravatar fetches (cache misses) one user may start in a minute. */
+export const GRAVATAR_FETCHES_PER_MINUTE = 120;
 
 const image = (c: Context<AppEnv>, type: string, bytes: Buffer, etag?: string) => {
   const headers: Record<string, string> = {
@@ -85,8 +88,9 @@ export const registerContactsRoutes: RouteModule = (api) => {
   const log = (c: Context<AppEnv>, err: unknown, msg: string) => c.get('deps').log.error({ err }, msg);
 
   api.route(list, async (c, { query }) => {
-    const limit = Math.min(Number.parseInt(query.limit ?? '', 10) || 50, 500);
-    const offset = Math.max(0, Number.parseInt(query.offset ?? '', 10) || 0);
+    // `String` of a repeated key is `1,2`, which parses as 1, as in the old route.
+    const limit = Math.min(Number.parseInt(String(query.limit ?? ''), 10) || 50, 500);
+    const offset = Math.max(0, Number.parseInt(String(query.offset ?? ''), 10) || 0);
     const isAuto = query.is_auto === 'true' ? true : query.is_auto === 'false' ? false : null;
     try {
       const out = await listContacts(deps.db, c.get('userId'), { q: query.q, limit, offset, isAuto });
@@ -120,7 +124,17 @@ export const registerContactsRoutes: RouteModule = (api) => {
   api.route(
     gravatarContract,
     async (c, { query }) => {
-      const out = await gravatarProxy.lookup(query.email);
+      let resetMs = 0;
+      const out = await gravatarProxy.lookup(query.email, () => {
+        const rate = deps.mailAccounts.rateLimiter.consume(
+          `gravatar:${c.get('userId')}`,
+          GRAVATAR_FETCHES_PER_MINUTE,
+          60_000,
+        );
+        resetMs = rate.resetMs;
+        return !rate.limited;
+      });
+      if (out.status === 429) c.header('Retry-After', String(Math.max(1, Math.ceil(resetMs / 1000))));
       return out.status === 200 ? image(c, out.type, out.bytes) : empty(c, out.status);
     },
     { onInvalid: (c) => empty(c, 400) },

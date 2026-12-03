@@ -15,6 +15,7 @@ import type { MailEngine, MessageRef } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
 import { parseMessage } from '@plimail/mime';
 import { sql } from 'kysely';
+import { FOLDER_UID_VALIDITY } from '../mail/store.ts';
 
 /** One `text/calendar` (or `.ics`) part of a stored message, as BODYSTRUCTURE shows it. */
 export type CalendarPartInfo = {
@@ -79,7 +80,9 @@ export function createInviteRecorder(deps: InviteRecorderDeps): NewMessagesHook 
       try {
         const parts = selectInviteParts(m.calendarParts ?? []);
         if (!parts.length) continue;
-        await deps.mailInvites.recordInviteParts(event.accountId, event.folder, m.ref.uid, parts);
+        // The ref is the final one: the engine hands INBOX invitations over after the rules, read again
+        // from the row, so a message a rule filed away is recorded where it now is.
+        await deps.mailInvites.recordInviteParts(m.ref.accountId, m.ref.folder, m.ref.uid, parts);
       } catch (err) {
         deps.log.warn(
           { err, accountId: event.accountId, folder: event.folder, rowId: m.rowId },
@@ -116,6 +119,8 @@ type Candidate = {
   folder: string;
   uid: string;
   message_id: string | null;
+  /** UIDVALIDITY of the row's folder as last synced (BIGINT as a string), null when unknown. */
+  uid_validity: string | number | null;
   attachments: unknown;
   /** Characters of the stored bodies (null when absent). */
   text_len: string | number | null;
@@ -178,6 +183,7 @@ export async function catchUpInvites(
       .select([
         sql<number | null>`length(m.body_text)`.as('text_len'),
         sql<number | null>`length(m.body_html)`.as('html_len'),
+        FOLDER_UID_VALIDITY.as('uid_validity'),
       ])
       .where('i.message_id', 'is', null)
       .where('a.enabled', '=', true)
@@ -205,6 +211,9 @@ export async function catchUpInvites(
         accountId: row.account_id,
         folder: row.folder,
         uid: Number(row.uid),
+        // Without it a message that has no Message-ID cannot be told from another one at the same UID: the
+        // engine refuses it (`unprovable`) and the catch-up failed on every such message, at every start.
+        ...(row.uid_validity == null ? {} : { uidValidity: Number(row.uid_validity) }),
         messageId: row.message_id,
       };
       try {

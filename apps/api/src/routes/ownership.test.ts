@@ -16,6 +16,9 @@ import { createLogger, encrypt } from '@plimail/core';
 import { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PgAccountStore } from '../accounts/pgStore.ts';
+import { aiConfigFromEnv } from '../ai/config.ts';
+import { type FakeProvider, sendJson, startFakeProvider } from '../ai/fakeProvider.ts';
+import { createAiServices } from '../ai/services.ts';
 import { fakeCaldav } from '../calendar/fakeCaldav.ts';
 import { upsertEvent } from '../calendar/store.ts';
 import { ics } from '../calendar/testKit.ts';
@@ -36,6 +39,7 @@ import {
   type TestDeps,
   testAccountsDeps,
 } from '../testing.ts';
+import { sessionHandle } from './authSessions.ts';
 import { routeModules } from './index.ts';
 
 const XRW = { 'X-Requested-With': 'Plimail' };
@@ -43,11 +47,16 @@ const enc = (s: string) => new TextEncoder().encode(s);
 
 let t: TestDb;
 let n = 0;
+/** The AI provider (an operator Ollama on a local server): a request reaching it counts as reached. */
+let aiProvider: FakeProvider;
 
 beforeAll(async () => {
   t = await createTestDb();
+  aiProvider = await startFakeProvider();
+  aiProvider.handler = (_req, res) => sendJson(res, 200, { message: { content: 'summary' }, done: true });
 });
 afterAll(async () => {
+  await aiProvider?.close();
   await t?.close();
 });
 
@@ -86,6 +95,8 @@ type Owned = {
   scheduledId: string;
   signatureId: string;
   signatureImageId: string;
+  /** Public handle of the user's session (auth.sessions). */
+  sessionHandle: string;
 };
 
 type World = {
@@ -119,7 +130,7 @@ async function world(): Promise<World> {
     calls,
     async applyToInbox(accountId, rowIds) {
       calls.push(['applyToInbox', accountId, rowIds]);
-      return { remaining: [...rowIds] };
+      return { remaining: [...rowIds], skipped: [] };
     },
     plan(message) {
       calls.push(['plan', message]);
@@ -133,6 +144,9 @@ async function world(): Promise<World> {
   const dav = fakeCaldav({ home: `/cal/${++n}/` });
   deps.calendar.dav.handler = dav.handler;
   deps.hub.send = () => {};
+  deps.ai = createAiServices(
+    aiConfigFromEnv({ AI_PROVIDERS: 'ollama', AI_OLLAMA_URL: aiProvider.origin, AI_OLLAMA_MODEL: 'm' }),
+  );
   const { app } = createTestApp(deps);
   const ann = await owner(deps, app as never, dav, 'ann');
   const bob = await owner(deps, app as never, dav, 'bob');
@@ -143,7 +157,9 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
   const tag = `${name}-${++n}-${randomUUID().slice(0, 8)}`;
   const userId = await insert('users', { username: tag, password_hash: 'x' });
   deps.users.add(userId);
-  const cookie = await loginCookie(deps, { userId });
+  await q("INSERT INTO user_ai_settings (user_id, enabled, provider) VALUES ($1, true, 'ollama')", [userId]);
+  const sessionId = `sess-${tag}`;
+  const cookie = await loginCookie(deps, { userId }, sessionId);
   const as = (method: string, path: string, body?: unknown) => call(app, cookie, method, path, body);
   const email = `${tag}@example.org`;
   const accountId = await insert('email_accounts', {
@@ -292,6 +308,7 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     scheduledId: pick(scheduled, 'id'),
     signatureId: pick(signature, 'id') || pick((signature as Row).signature, 'id'),
     signatureImageId: pick(image, 'id'),
+    sessionHandle: sessionHandle(sessionId),
   } satisfies Owned;
 }
 
@@ -361,7 +378,19 @@ const sendBody = (v: Owned, extra: Row = {}) => ({
   ...extra,
 });
 
+function sieveCases(reqs: Record<string, Case['req']>): Record<string, Case> {
+  const noControl = 'the owner would connect to the fixture host over ManageSieve';
+  return Object.fromEntries(
+    Object.entries(reqs).map(([id, req]) => [id, { error: 'Not found', noControl, req } satisfies Case]),
+  );
+}
+
 const CASES: Record<string, Case> = {
+  // Auth
+  'auth.revokeSession': {
+    error: 'Session not found',
+    req: (v) => del(`/api/auth/sessions/${v.sessionHandle}`),
+  },
   // Accounts
   'accounts.reorder': {
     status: 409,
@@ -369,9 +398,18 @@ const CASES: Record<string, Case> = {
     req: (v) => patch('/api/accounts/order', { ids: [v.accountId] }),
   },
   'accounts.update': { error: ACCOUNT, req: (v) => put(`/api/accounts/${v.accountId}`, { name: 'x' }) },
+  'accounts.updateNotificationFolders': {
+    error: ACCOUNT,
+    req: (v) => put(`/api/accounts/${v.accountId}/notification-folders`, { folders: ['INBOX'] }),
+  },
   'accounts.delete': { error: ACCOUNT, req: (v) => del(`/api/accounts/${v.accountId}`) },
   'accounts.reconnect': { error: ACCOUNT, req: (v) => post(`/api/accounts/${v.accountId}/reconnect`) },
   'accounts.reindex': { error: ACCOUNT, req: (v) => post(`/api/accounts/${v.accountId}/reindex`) },
+  'accounts.test': { error: ACCOUNT, req: (v) => post('/api/accounts/test', { accountId: v.accountId }) },
+  'accounts.setSyncedFolders': {
+    error: ACCOUNT,
+    req: (v) => put(`/api/accounts/${v.accountId}/synced-folders`, { paths: ['INBOX'] }),
+  },
   'accounts.listAliases': { error: ACCOUNT, req: (v) => get(`/api/accounts/${v.accountId}/aliases`) },
   'accounts.createAlias': {
     error: ACCOUNT,
@@ -408,7 +446,9 @@ const CASES: Record<string, Case> = {
   'mail.getMessage': { error: MESSAGE, req: (v) => get(`/api/mail/messages/${v.messageId}`) },
   'mail.messageByMessageId': {
     error: MESSAGE,
-    req: (v) => get(`/api/mail/messages/by-message-id?messageId=${encodeURIComponent(`<${v.messageRef}>`)}`),
+    // The bare Message-ID: `messageIdForms` accepts it with or without brackets, and the coverage check
+    // compares the sent value with the owner's `messageRef` as is.
+    req: (v) => get(`/api/mail/messages/by-message-id?messageId=${encodeURIComponent(v.messageRef)}`),
   },
   'mail.resolveMessage': {
     error: MESSAGE,
@@ -683,6 +723,16 @@ const CASES: Record<string, Case> = {
     error: 'Not found',
     req: (v) => patch(`/api/calendar/calendars/${v.calendarId}`, { color: '#112233' }),
   },
+  'calendar.createCalendar': {
+    error: 'Not found',
+    noControl: 'the owner would reach a CalDAV server',
+    req: (v) => post('/api/calendar/calendars', { accountId: v.caldavAccountId, name: 'x' }),
+  },
+  'calendar.deleteCalendar': {
+    error: 'Not found',
+    noControl: 'the owner would reach a CalDAV server',
+    req: (v) => del(`/api/calendar/calendars/${v.calendarId}`),
+  },
   'calendar.createEvent': {
     error: 'Calendar not found',
     req: (v) =>
@@ -698,9 +748,30 @@ const CASES: Record<string, Case> = {
     req: (v) => patch(`/api/calendar/events/${v.eventId}`, { title: 'u' }),
   },
   'calendar.deleteEvent': { error: EVENT, req: (v) => del(`/api/calendar/events/${v.eventId}`) },
+  'calendar.getEventReminders': {
+    error: EVENT,
+    req: (v) => get(`/api/calendar/events/${v.eventId}/reminders`),
+  },
+  'calendar.setEventReminders': {
+    error: EVENT,
+    req: (v) => put(`/api/calendar/events/${v.eventId}/reminders`, { reminders: [] }),
+  },
+  'calendar.setReminderDefaults': {
+    error: 'Calendar not found',
+    req: (v) => put(`/api/calendar/calendars/${v.calendarId}/reminder-defaults`, { reminders: [] }),
+  },
   'calendar.replyEvent': {
     error: EVENT,
     req: (v) => post(`/api/calendar/events/${v.eventId}/reply`, { status: 'ACCEPTED' }),
+  },
+  'calendar.getMessageInvitation': {
+    error: 'Not found',
+    req: (v) => get(`/api/calendar/invitations/by-message/${v.messageId}`),
+  },
+  'calendar.addInvitation': {
+    status: 404,
+    noControl: 'an open invitation needs the mail side',
+    req: (v) => post('/api/calendar/invitations/add', { uid: v.eventUid, calendarId: v.calendarId }),
   },
   'calendar.replyInvitation': {
     status: 404,
@@ -753,6 +824,33 @@ const CASES: Record<string, Case> = {
     req: (v) => put(`/api/signatures/${v.signatureId}`, { name: 's2', content: '<p>t</p>' }),
   },
   'signatures.delete': { error: 'Signature not found', req: (v) => del(`/api/signatures/${v.signatureId}`) },
+
+  // AI assistant: the text of the message and its thread is read only through the user's accounts
+  'ai.run': {
+    error: MESSAGE,
+    req: (v) => post('/api/ai/run', { action: 'summarize', messageId: v.messageId }),
+  },
+
+  // Server filters (Sieve): the owner's own request would open a ManageSieve connection to the fixture's
+  // host, so there is no control; the bodies are valid, so the 404 is the account check (specs/api/sieve.md).
+  ...sieveCases({
+    'sieve.status': (v) => get(`/api/sieve/${v.accountId}`),
+    'sieve.getScript': (v) => get(`/api/sieve/${v.accountId}/scripts/plimail`),
+    'sieve.check': (v) => post(`/api/sieve/${v.accountId}/check`, { content: 'keep;' }),
+    'sieve.saveRules': (v) => put(`/api/sieve/${v.accountId}/rules`, { rules: [] }),
+    'sieve.saveVacation': (v) => put(`/api/sieve/${v.accountId}/vacation`, { vacation: {} }),
+    'sieve.saveScript': (v) => put(`/api/sieve/${v.accountId}/scripts/plimail`, { content: 'keep;' }),
+    'sieve.setActive': (v) => post(`/api/sieve/${v.accountId}/active`, { name: 'plimail' }),
+  }),
+};
+
+/** More requests of a route already in CASES, under a label of their own (the route id, then what differs). */
+const VARIANTS: Record<string, Case> = {
+  // The preview's type checks come after ownership: another user's PDF or image is not found, not 415.
+  'mail.getAttachment?inline=1': {
+    error: MESSAGE,
+    req: (v) => get(`/api/mail/messages/${v.messageId}/attachments/2?inline=1`),
+  },
 };
 
 /** Routes that take an id but are not about something a user owns, or are guarded another way. */
@@ -764,11 +862,51 @@ const EXEMPT: Record<string, string> = {
   'mailSend.sendHeldNow':
     'held send ids are kept per user in memory; another user reads `unknown` (held.test.ts)',
   'calendar.listEvents': 'no id: the calendars are the user’s',
+  'calendar.dueReminders':
+    'no id: reads only the session user’s events, read only, no CalDAV (calendar.test.ts, due reminders)',
   'auth.validateInvite': 'an invitation token, not a resource of a user',
   'senderFavicons.get': 'a public domain name, not a resource of a user; no engine, SMTP or CalDAV',
+  'notifications.markRead':
+    'scoped by user_id in SQL; another user’s id is not marked (notifications.test.ts); no engine, SMTP or CalDAV',
   'oidc.unlinkIdentity': 'the session user’s own identities (oidc tests); no engine, SMTP or CalDAV',
   'passkeys.rename': 'the session user’s own passkeys (passkeys tests); no engine, SMTP or CalDAV',
   'passkeys.remove': 'the session user’s own passkeys (passkeys tests); no engine, SMTP or CalDAV',
+  'addressBooks.updateAccount':
+    'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
+  'addressBooks.syncAccount':
+    'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
+  'addressBooks.removeAccount':
+    'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
+  'addressBooks.listContacts':
+    'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
+  'addressBooks.getContact':
+    'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
+  'addressBooks.createContact':
+    'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
+  'addressBooks.updateContact':
+    'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
+  'addressBooks.deleteContact':
+    'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
+  'addressBooks.exportContacts':
+    'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: export and import of a book of another user answer 404 and reach no server")',
+  'addressBooks.importContacts':
+    'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: export and import of a book of another user answer 404 and reach no server")',
+  'tasks.createList':
+    'checked with a remote CalDAV double in routes/tasks.test.ts ("creating a list: the account is the user\'s, or the only one, else 400 or 404")',
+  'tasks.renameList':
+    'checked with a remote CalDAV double in routes/tasks.test.ts ("INV-24: an id of another user, or an address off the account server, answers 404")',
+  'tasks.deleteList':
+    'checked with a remote CalDAV double in routes/tasks.test.ts ("INV-24: an id of another user, or an address off the account server, answers 404")',
+  'tasks.listTasks':
+    'checked with a remote CalDAV double in routes/tasks.test.ts ("INV-24: an id of another user, or an address off the account server, answers 404")',
+  'tasks.createTask':
+    'checked with a remote CalDAV double in routes/tasks.test.ts ("INV-24: an id of another user, or an address off the account server, answers 404")',
+  'tasks.updateTask':
+    'checked with a remote CalDAV double in routes/tasks.test.ts ("INV-24: an id of another user, or an address off the account server, answers 404")',
+  'tasks.completeTask':
+    'checked with a remote CalDAV double in routes/tasks.test.ts ("INV-24: an id of another user, or an address off the account server, answers 404")',
+  'tasks.deleteTask':
+    'checked with a remote CalDAV double in routes/tasks.test.ts ("INV-24: an id of another user, or an address off the account server, answers 404")',
 };
 
 type StringKey = { [K in keyof Owned]: Owned[K] extends string ? K : never }[keyof Owned];
@@ -1001,13 +1139,14 @@ function snapshot(w: World) {
     dav: w.deps.calendar.seen.length,
     itip: w.deps.calendar.sent.length,
     rules: w.runner.calls.length,
+    ai: aiProvider.requests.length,
   };
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 15));
 
 describe('ids of another user never reach the engine (INV-24)', () => {
-  for (const [id, c] of Object.entries(CASES)) {
+  for (const [id, c] of [...Object.entries(CASES), ...Object.entries(VARIANTS)]) {
     it(id, async () => {
       const w = await world();
       const r = c.req(w.bob);
@@ -1130,6 +1269,10 @@ describe('coverage of INV-24', () => {
   it('has no case for a route that does not exist', () => {
     const known = new Set(routesTakingAnId());
     expect(Object.keys({ ...CASES, ...NESTED }).filter((id) => !known.has(id))).toEqual([]);
+  });
+
+  it('has variants only of routes that have a case', () => {
+    expect(Object.keys(VARIANTS).filter((label) => !((label.split('?')[0] as string) in CASES))).toEqual([]);
   });
 });
 

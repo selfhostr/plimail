@@ -8,7 +8,7 @@
   align-items: flex-start;
   justify-content: center;
   padding-top: 14vh;
-  background: rgb(0 0 0 / 0.55);
+  background: var(--shadow-scrim);
 }
 
 .modal {
@@ -152,4 +152,10 @@
 
 .error {
   color: var(--c-warning-ink);
+}
+
+.item[data-disabled] {
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  color: var(--c-ink-3);
+  cursor: default;
 }

@@ -7,9 +7,17 @@
 //   (connection lost) fails its whole batch.
 // - A message without a Message-ID is never handed to move or remove: without the engine's fallback
 //   evidence (INV-01, date + sender + subject) nothing proves the UID still holds it. It comes back failed.
-// - Capabilities MailEngine does not have (headers, copy, folder management) are called when the engine
+// - Capabilities MailEngine does not have (copy, folder management) are called when the engine
 //   object provides them, and throw EngineUnsupportedError otherwise.
-import type { AttachmentMeta, MailEngine, MessageRef, MoveGuard } from '@plimail/contract';
+import type {
+  AttachmentMeta,
+  FetchBodyOptions,
+  MailEngine,
+  MarkAllReadOptions,
+  MarkAllReadResult,
+  MessageRef,
+  MoveGuard,
+} from '@plimail/contract';
 import type { Logger } from '@plimail/core';
 import { parseMessage } from '@plimail/mime';
 
@@ -34,7 +42,6 @@ export class EngineUnsupportedError extends Error {
 
 /** Capabilities MailEngine does not declare. The fake engine has them. */
 export type EngineExtras = {
-  fetchHeaders?(ref: MessageRef): Promise<string>;
   copy?(refs: MessageRef[], target: string): Promise<Array<{ from: MessageRef; newUid: number | null }>>;
   /**
    * Creates the folder (an existing one is not an error) and returns its real server path. `path` names
@@ -43,6 +50,8 @@ export type EngineExtras = {
   createFolder?(accountId: string, path: string): Promise<string>;
   renameFolder?(accountId: string, oldPath: string, newPath: string): Promise<void>;
   deleteFolder?(accountId: string, path: string): Promise<void>;
+  /** Reads again which folders the account does not sync (`folder_sync_exclusions`). */
+  reloadSyncSelection?(accountId: string): Promise<void>;
 };
 
 export type FlagName = 'seen' | 'flagged';
@@ -73,8 +82,9 @@ export class MailOps {
     return this.engine.syncFolders(accountId);
   }
 
-  fetchBody(ref: MessageRef): Promise<BodyFromEngine> {
-    return this.engine.fetchBody(ref);
+  /** `background`: a hover prefetch, not the user reading (the engine keeps its pace and priorities). */
+  fetchBody(ref: MessageRef, opts: FetchBodyOptions = {}): Promise<BodyFromEngine> {
+    return this.engine.fetchBody(ref, opts);
   }
 
   fetchRaw(ref: MessageRef): Promise<Uint8Array> {
@@ -118,9 +128,14 @@ export class MailOps {
     return until && Date.parse(until) > Date.now() ? 'later' : 'yes';
   }
 
-  async fetchHeaders(ref: MessageRef): Promise<string> {
-    if (!this.engine.fetchHeaders) throw new EngineUnsupportedError('fetchHeaders');
+  /** The header block as the server holds it: decode with `headerText` (mail/body.ts, INV-13). */
+  fetchHeaders(ref: MessageRef): Promise<Uint8Array> {
     return this.engine.fetchHeaders(ref);
+  }
+
+  /** `\Seen` on the folder's unseen mail up to `uidCeiling` (MailEngine.markAllRead). Throws engine errors. */
+  markAllRead(accountId: string, folder: string, options: MarkAllReadOptions): Promise<MarkAllReadResult> {
+    return this.engine.markAllRead(accountId, folder, options);
   }
 
   /** STORE on every ref; the answer says which ones the server took. Never throws. */
@@ -221,6 +236,11 @@ export class MailOps {
   async deleteFolder(accountId: string, path: string): Promise<void> {
     if (!this.engine.deleteFolder) throw new EngineUnsupportedError('deleteFolder');
     await this.engine.deleteFolder(accountId, path);
+  }
+
+  /** Tells the engine the account's folder sync choice changed; nothing when the engine has no such choice. */
+  async reloadSyncSelection(accountId: string): Promise<void> {
+    await this.engine.reloadSyncSelection?.(accountId);
   }
 
   async emptyFolder(accountId: string, path: string): Promise<void> {

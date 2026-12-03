@@ -18,6 +18,7 @@ beforeEach(async () => {
   kit.runner.moves.clear();
   kit.runner.failFor = null;
   kit.runner.gate = null;
+  kit.runner.busy.clear();
   vi.restoreAllMocks();
 });
 
@@ -73,6 +74,37 @@ describe('without a session', () => {
 });
 
 describe('rules CRUD', () => {
+  test('reads the scalar fields as the old backend did, whatever their type', async () => {
+    const odd = await createRule({ name: 123, enabled: 'false', stopProcessing: 1, conditionLogic: 7 });
+    expect(odd).toMatchObject({
+      name: '123',
+      enabled: true,
+      stop_processing: true,
+      condition_logic: 'AND',
+    });
+    const off = await createRule({ name: null, enabled: false, stopProcessing: 'yes' });
+    expect(off).toMatchObject({ name: '', enabled: false, stop_processing: true });
+    const put = await send(
+      'PUT',
+      `/api/rules/${odd.id}`,
+      rule({ name: false, enabled: 0, stopProcessing: 0 }),
+    );
+    expect(put.status).toBe(200);
+    expect(await put.json()).toMatchObject({ name: '', enabled: true, stop_processing: false });
+  });
+
+  test('refuses a name over 255 characters with its own message', async () => {
+    for (const [method, path] of [
+      ['POST', '/api/rules'],
+      ['PUT', '/api/rules/00000000-0000-4000-8000-000000000000'],
+    ] as const) {
+      const res = await send(method, path, rule({ name: 'x'.repeat(256) }));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'A rule name may be at most 255 characters' });
+    }
+    expect((await send('POST', '/api/rules', rule({ name: 'x'.repeat(255) }))).status).toBe(201);
+  });
+
   test('creates rules last, lists them in order, and keeps the stored shape', async () => {
     expect(await (await call('/api/rules')).json()).toEqual([]);
     const a = await createRule({ name: 'A' });
@@ -301,8 +333,22 @@ describe('rules.run', () => {
     kit.runner.failFor = accountId;
     release();
     const [, event] = await completion(spy);
-    expect(event).toEqual({ type: 'rules_run_complete', ok: true, processed: 0, matched: 0 });
+    // a failed account is reported, never read as "nothing matched"
+    expect(event).toEqual({ type: 'rules_run_complete', ok: false });
     await vi.waitFor(async () => expect((await send('POST', '/api/rules/run', {})).status).toBe(202));
+  });
+
+  test('rows another run is handling count neither as looked at nor as matched', async () => {
+    const spy = vi.spyOn(kit.deps.hub, 'send');
+    await createRule();
+    const busy = await addMessage();
+    const moved = await addMessage();
+    await addMessage();
+    kit.runner.busy.add(busy);
+    kit.runner.moves.add(moved);
+    expect((await send('POST', '/api/rules/run', { accountId })).status).toBe(202);
+    const [, event] = await completion(spy);
+    expect(event).toEqual({ type: 'rules_run_complete', ok: true, processed: 2, matched: 1 });
   });
 
   test("someone else's account is 404", async () => {

@@ -4,12 +4,19 @@
 // migration agreed on #49 (option A, https://github.com/selfhostr/plimail/issues/49#issuecomment-7321830393):
 // NULL `messages.is_deleted` become false, and duplicate recovery addresses are resolved. See docs/GATES.md
 // (G4, Migrations) for what to count and backfill before the cutover.
-import { CORE_MIGRATIONS, type Database } from '@plimail/core';
+import {
+  buildConcurrentIndexes,
+  CORE_MIGRATIONS,
+  type Database,
+  type Logger,
+  searchSetupGaps,
+} from '@plimail/core';
 import { sql } from 'kysely';
 
 export type Migration = { name: string; statements: string[] };
 
-export const MIGRATIONS: Migration[] = [
+// apps/api and @plimail/core share one numbering (0006 and 0015 are core's): the name gives the order.
+const APP_MIGRATIONS: Migration[] = [
   {
     // specs/api/auth.md#storage-in-postgres: sessions move from Redis to Postgres.
     name: '0001_sessions',
@@ -157,10 +164,95 @@ export const MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // specs/api/address-books.md: remote CardDAV address books (V1.1, new: the old backend had none). The
+    // account password is encrypted like a CalDAV one; `sync_state` is @plimail/carddav's SyncState as is;
+    // a card keeps its vCard text (written back with what Plimail does not model) and a summary for lists
+    // and recipient suggestions. The old backend ignores the three tables after a rollback.
+    name: '0008_carddav_address_books',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS carddav_accounts (
+        id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name          TEXT NOT NULL,
+        server_url    TEXT NOT NULL,
+        username      TEXT NOT NULL,
+        password      TEXT NOT NULL,
+        last_sync_at  TIMESTAMPTZ,
+        last_error    TEXT,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (user_id, server_url, username)
+      )`,
+      `CREATE TABLE IF NOT EXISTS carddav_books (
+        id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        account_id   UUID NOT NULL REFERENCES carddav_accounts(id) ON DELETE CASCADE,
+        user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        url          TEXT NOT NULL,
+        name         TEXT NOT NULL,
+        description  TEXT,
+        read_only    BOOLEAN NOT NULL DEFAULT FALSE,
+        sync_state   JSONB,
+        last_error   TEXT,
+        UNIQUE (account_id, url)
+      )`,
+      `CREATE TABLE IF NOT EXISTS carddav_cards (
+        id        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        book_id   UUID NOT NULL REFERENCES carddav_books(id) ON DELETE CASCADE,
+        user_id   UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        href      TEXT NOT NULL,
+        href_key  TEXT NOT NULL,
+        etag      TEXT,
+        vcard     TEXT NOT NULL,
+        summary   JSONB NOT NULL,
+        UNIQUE (book_id, href_key)
+      )`,
+      'CREATE INDEX IF NOT EXISTS carddav_accounts_user_idx ON carddav_accounts (user_id)',
+      'CREATE INDEX IF NOT EXISTS carddav_books_user_idx ON carddav_books (user_id)',
+      'CREATE INDEX IF NOT EXISTS carddav_cards_user_idx ON carddav_cards (user_id)',
+    ],
+  },
+  {
+    // specs/api/accounts.md#accountsupdatenotificationfolders: the IMAP paths whose new mail sends a Web Push.
+    // New in this backend (the old one pushed for INBOX only, with no setting). A table beside
+    // `email_accounts` (no row = ['INBOX'], the old behaviour), so `email_accounts` is untouched and the old
+    // backend ignores it after a rollback.
+    name: '0010_account_notification_folders',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS account_notification_folders (
+        account_id  UUID PRIMARY KEY REFERENCES email_accounts(id) ON DELETE CASCADE,
+        folders     TEXT[] NOT NULL
+      )`,
+    ],
+  },
+  {
+    // specs/api/auth.md#totprecoverycodes: one row per TOTP recovery code (new: the old backend had none).
+    // Only a keyed hash of each code is kept, plus a keyed hash of the TOTP secret the codes were made for,
+    // so codes left behind by the old backend after a rollback (it ignores the table) never work with a
+    // secret enabled later. Used codes keep their row (`used_at`) until the next set replaces them.
+    name: '0011_totp_recovery_codes',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS totp_recovery_codes (
+        id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        code_hash    TEXT NOT NULL,
+        secret_hash  TEXT NOT NULL,
+        used_at      TIMESTAMPTZ,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (user_id, code_hash)
+      )`,
+      // Instance-wide random keys, each stored encrypted under ENCRYPTION_KEY (`enc:v1`). Row
+      // `totp_recovery_codes` is the HMAC key of the codes above, made on the first generation. A key
+      // rotation re-encrypts `value`, so the codes survive it (a key derived from ENCRYPTION_KEY would not).
+      `CREATE TABLE IF NOT EXISTS instance_keys (
+        name         TEXT PRIMARY KEY,
+        value        TEXT NOT NULL,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    ],
+  },
+  {
     // specs/api/auth.md#session-epoch: bumped by a password change, a reset or an admin password set; a
     // session signed in under an older value is revoked. A table beside `users` (no row = epoch 0), so
-    // `users` is untouched and the old backend ignores it after a rollback. Named to sort before the core
-    // migrations, which come last.
+    // `users` is untouched and the old backend ignores it after a rollback.
     name: '0005_user_session_epochs',
     statements: [
       `CREATE TABLE IF NOT EXISTS user_session_epochs (
@@ -170,9 +262,82 @@ export const MIGRATIONS: Migration[] = [
       )`,
     ],
   },
-  // the mail engine's own tables (pending_flag_pushes), declared in @plimail/core
-  ...CORE_MIGRATIONS,
+  {
+    // specs/api/notifications.md: server notifications per user (an inbox rule that failed during a sync, an
+    // AI quota). New table, new feature: the old backend ignores it after a rollback.
+    name: '0013_user_notifications',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS user_notifications (
+        id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind        TEXT NOT NULL,
+        at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        title       TEXT NOT NULL,
+        detail      TEXT,
+        account_id  UUID,
+        ref         TEXT,
+        read        BOOLEAN NOT NULL DEFAULT FALSE
+      )`,
+      'CREATE INDEX IF NOT EXISTS user_notifications_user_at_idx ON user_notifications (user_id, at DESC)',
+      // One unread line per (kind, ref, detail): a repeat folds into it, even from concurrent adds.
+      `CREATE UNIQUE INDEX IF NOT EXISTS user_notifications_unread_key ON user_notifications
+        (user_id, kind, coalesce(ref, ''), md5(coalesce(detail, ''))) WHERE NOT read`,
+    ],
+  },
+  {
+    // Two read indexes on `messages`, measured on 250 000 rows (one account of 200 000 messages in 50 folders):
+    // - `idx_messages_thread_page`: the threaded list (the default view) groups every listed message of the
+    //   folder by thread before it pages. Its predicate is the list's WHERE (`is_deleted = false` and
+    //   NOT_PLACEHOLDER of mail/store.ts, word for word: the planner only uses a partial index whose predicate
+    //   the query implies, mail/indexes.test.ts checks it), and it carries every column that step reads, so
+    //   the step is an index-only scan instead of reading the whole table: 157 ms to 49 ms on a 65 000
+    //   message INBOX, 105 ms to 15 ms with the unread filter.
+    // - `idx_messages_account_message_id_lower`: the second pass of mail.messageByMessageId (a Message-ID
+    //   stored with another case in its domain, or not synced at all) compares `lower(message_id)` and read
+    //   every message of the user: 80 ms to 1 ms on a miss.
+    // A plain CREATE INDEX (the migrations run in one transaction, where CONCURRENTLY is not allowed): it
+    // takes a SHARE lock on `messages` while it builds, so writes to `messages` wait and reads go on. It runs
+    // at startup before the server listens; 0.35 s and 0.5 s for 250 000 rows
+    // on the lab, so a few seconds per million rows plus reading the table from disk. Once built, IF NOT
+    // EXISTS makes them a no-op. The old backend ignores them after a rollback (they only cost it a little
+    // on writes); `DROP INDEX CONCURRENTLY` removes them.
+    name: '0012_messages_read_indexes',
+    statements: [
+      `CREATE INDEX IF NOT EXISTS idx_messages_thread_page ON messages (account_id, folder, thread_key, date)
+        INCLUDE (is_starred, is_read)
+        WHERE is_deleted = false
+          AND NOT (message_id IS NULL AND (subject IS NULL OR subject = '(no subject)') AND coalesce(snippet, '') = '')`,
+      `CREATE INDEX IF NOT EXISTS idx_messages_account_message_id_lower ON messages (account_id, lower(message_id))
+        WHERE message_id IS NOT NULL`,
+    ],
+  },
+  {
+    // specs/api/ai.md#storage: per-user settings of the AI assistant (new: the old backend had one
+    // instance-wide configuration in system_settings). Off by default; `api_key` is encrypted like the IMAP
+    // passwords. The old backend ignores the table after a rollback.
+    name: '0014_user_ai_settings',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS user_ai_settings (
+        user_id       UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        enabled       BOOLEAN NOT NULL DEFAULT FALSE,
+        provider      TEXT,
+        model         TEXT,
+        base_url      TEXT,
+        api_key       TEXT,
+        translate_to  TEXT,
+        updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    ],
+  },
 ];
+
+/**
+ * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the
+ * order of their names. Each one only creates its own tables, so a later app migration may follow a core one.
+ */
+export const MIGRATIONS: Migration[] = [...APP_MIGRATIONS, ...CORE_MIGRATIONS].sort((a, b) =>
+  a.name.localeCompare(b.name),
+);
 
 // Distinct from the base schema lock in baseline.ts: two replicas starting together run the migrations one
 // after the other (CREATE TABLE IF NOT EXISTS alone can still fail when two sessions race on it).
@@ -185,6 +350,9 @@ const LOCK_KEY = 7_361_204_919;
  */
 export async function applyMigrations(db: Database): Promise<void> {
   await db.transaction().execute(async (trx) => {
+    // The pool's statement_timeout (PG_STATEMENT_TIMEOUT_MS) is for requests: a long migration (an index on
+    // a large table, a backfill) must not be cancelled half way. Lifted for this transaction only.
+    await sql`SET LOCAL statement_timeout = 0`.execute(trx);
     await sql`SELECT pg_advisory_xact_lock(${LOCK_KEY})`.execute(trx);
     for (const m of MIGRATIONS) {
       for (const statement of m.statements) await sql.raw(statement).execute(trx);
@@ -230,4 +398,43 @@ export async function logDisplacedRecoveryEmails(
       '. Drop table recovery_email_displaced once they have been told.',
   );
   return rows.length;
+}
+
+type SetupGaps = Awaited<ReturnType<typeof searchSetupGaps>>;
+
+/**
+ * Builds the indexes that are too slow for the startup transaction (the search indexes of
+ * @plimail/core, about a minute per 100 000 messages with bodies) without blocking writes, then
+ * analyzes the table. Called after applyMigrations and not awaited: search works meanwhile, only slower.
+ * First, one warning when the database role could not create the search extensions or does not own
+ * `messages`, with the SQL an administrator runs (search works without, accents are not ignored without
+ * unaccent and it scans the messages without pg_trgm or the indexes). Never rejects, it logs.
+ */
+export async function buildIndexesInBackground(
+  db: Database,
+  log: Pick<Logger, 'info' | 'warn' | 'error'>,
+  build: (db: Database) => Promise<string[] | null> = buildConcurrentIndexes,
+  gaps: (db: Database) => Promise<SetupGaps> = searchSetupGaps,
+): Promise<void> {
+  try {
+    const found = await gaps(db);
+    if (found.statements.length > 0) {
+      log.warn(
+        { extensions: found.extensions, notOwned: found.notOwned, sql: found.statements.join(' ') },
+        'search extensions or indexes missing: run `sql` in the Plimail database as a superuser or the owner ' +
+          'of messages, then restart; search works meanwhile, slower, and without unaccent it minds accents',
+      );
+    }
+  } catch (err) {
+    log.error({ err }, 'could not check the search extensions');
+  }
+  const started = Date.now();
+  try {
+    const built = await build(db);
+    if (built === null) log.info('search indexes: another process is building them');
+    else if (built.length > 0) log.info({ built, ms: Date.now() - started }, 'search indexes built');
+  } catch (err) {
+    // The next start tries again (an index left INVALID is dropped and built anew).
+    log.error({ err }, 'search indexes not built: search works, but scans the messages');
+  }
 }

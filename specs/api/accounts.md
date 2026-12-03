@@ -17,38 +17,39 @@ IMAP connection are in `ws.md` and the engine specs.
 
 What `GET`, `POST` and `PUT` return (the old `SAFE_FIELDS`). Credentials and OAuth tokens are never returned.
 
-| Field                                     | Type                          | Notes                                                                                        |
-| ----------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------- |
-| `id`                                      | uuid                          |                                                                                              |
-| `name`                                    | string                        | label shown in the sidebar, 255 chars at most in the DB                                      |
-| `sender_name`                             | string or null                | display name of the From header; null means use `name`                                       |
-| `email_address`                           | string                        |                                                                                              |
-| `color`                                   | string                        | `#rrggbb`, default `#6366f1`                                                                 |
-| `icon`                                    | string or null                | one emoji or null, see Icon below                                                            |
-| `protocol`                                | string                        | `imap` for everything V1 creates                                                             |
-| `imap_host`, `smtp_host`                  | string or null                |                                                                                              |
-| `imap_port`, `smtp_port`                  | integer or decimal string     | defaults 993 and 587; the form sends `"1143"`, read as a number (`""`, `"abc"`, floats: 400) |
-| `imap_tls`                                | boolean                       | derived from the port, see Ports                                                             |
-| `imap_skip_tls_verify`                    | boolean                       |                                                                                              |
-| `smtp_tls`                                | string                        | `STARTTLS` by default; free text in the DB, front sends `STARTTLS` or `SSL`                  |
-| `auth_user`                               | string or null                | IMAP login                                                                                   |
-| `smtp_auth_user`                          | string or null                | null means SMTP logs in as `auth_user`                                                       |
-| `oauth_provider`                          | `microsoft`, `google` or null |                                                                                              |
-| `oauth_public_client`                     | boolean                       |                                                                                              |
-| `enabled`                                 | boolean                       |                                                                                              |
-| `include_in_unified_inbox`                | boolean                       |                                                                                              |
-| `notifications_muted`                     | boolean                       |                                                                                              |
-| `last_sync`                               | ISO timestamp or null         |                                                                                              |
-| `sync_error`                              | string or null                | raw error text of the last failed connection                                                 |
-| `sync_error_code`                         | string or null                | stable code, see Error codes                                                                 |
-| `sort_order`                              | integer                       | 0 for the first account in the sidebar                                                       |
-| `folder_mappings`                         | object                        | role to folder path, `{}` by default (`sent`, `drafts`, `trash`, ... as the engine defines)  |
-| `signature`                               | string or null                | sanitized HTML copy of the assigned library signature, see `signatures.md`                   |
-| `signature_id`                            | uuid or null                  | library entry assigned to the account                                                        |
-| `signature_enabled`                       | boolean                       | false means the composer leaves the signature out                                            |
-| `created_at`                              | ISO timestamp                 |                                                                                              |
-| `categorization_enabled`                  | boolean                       | V1.1 feature flag, see `v1-1-empty.md`                                                       |
-| `auto_cc_addresses`, `auto_bcc_addresses` | string[]                      | automatic recipients, see below                                                              |
+| Field                                     | Type                          | Notes                                                                                                                                                                                                    |
+| ----------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                                      | uuid                          |                                                                                                                                                                                                          |
+| `name`                                    | string                        | label shown in the sidebar, 255 chars at most in the DB                                                                                                                                                  |
+| `sender_name`                             | string or null                | display name of the From header; null means use `name`                                                                                                                                                   |
+| `email_address`                           | string                        |                                                                                                                                                                                                          |
+| `color`                                   | string                        | `#rrggbb`, default `#6366f1`                                                                                                                                                                             |
+| `icon`                                    | string or null                | one emoji or null, see Icon below                                                                                                                                                                        |
+| `protocol`                                | string                        | `imap` for everything V1 creates                                                                                                                                                                         |
+| `imap_host`, `smtp_host`                  | string or null                |                                                                                                                                                                                                          |
+| `imap_port`, `smtp_port`                  | integer or decimal string     | defaults 993 and 587; the form sends `"1143"`, read as a number (`""`, `"abc"`, floats: 400)                                                                                                             |
+| `imap_tls`                                | boolean                       | derived from the port, see Ports                                                                                                                                                                         |
+| `imap_skip_tls_verify`                    | boolean                       |                                                                                                                                                                                                          |
+| `smtp_tls`                                | string                        | `STARTTLS` by default; free text in the DB, front sends `STARTTLS` or `SSL`                                                                                                                              |
+| `auth_user`                               | string or null                | IMAP login                                                                                                                                                                                               |
+| `smtp_auth_user`                          | string or null                | null means SMTP logs in as `auth_user`                                                                                                                                                                   |
+| `oauth_provider`                          | `microsoft`, `google` or null |                                                                                                                                                                                                          |
+| `oauth_public_client`                     | boolean                       |                                                                                                                                                                                                          |
+| `enabled`                                 | boolean                       |                                                                                                                                                                                                          |
+| `include_in_unified_inbox`                | boolean                       |                                                                                                                                                                                                          |
+| `notifications_muted`                     | boolean                       |                                                                                                                                                                                                          |
+| `notificationFolders`                     | string[]                      | camelCase on purpose (the web reads it). IMAP paths whose new mail sends a Web Push, `["INBOX"]` by default. New in Plimail: the old backend pushed INBOX only. See `accounts.updateNotificationFolders` |
+| `last_sync`                               | ISO timestamp or null         |                                                                                                                                                                                                          |
+| `sync_error`                              | string or null                | raw error text of the last failed connection                                                                                                                                                             |
+| `sync_error_code`                         | string or null                | stable code, see Error codes                                                                                                                                                                             |
+| `sort_order`                              | integer                       | 0 for the first account in the sidebar                                                                                                                                                                   |
+| `folder_mappings`                         | object                        | role to folder path, `{}` by default (`sent`, `drafts`, `trash`, ... as the engine defines)                                                                                                              |
+| `signature`                               | string or null                | sanitized HTML copy of the assigned library signature, see `signatures.md`                                                                                                                               |
+| `signature_id`                            | uuid or null                  | library entry assigned to the account                                                                                                                                                                    |
+| `signature_enabled`                       | boolean                       | false means the composer leaves the signature out                                                                                                                                                        |
+| `created_at`                              | ISO timestamp                 |                                                                                                                                                                                                          |
+| `categorization_enabled`                  | boolean                       | V1.1 feature flag, see `v1-1-empty.md`                                                                                                                                                                   |
+| `auto_cc_addresses`, `auto_bcc_addresses` | string[]                      | automatic recipients, see below                                                                                                                                                                          |
 
 `GET /api/accounts` adds `aliases` (array of alias objects, oldest first) to each account. `POST` and `PUT`
 return the account without `aliases`.
@@ -281,7 +282,10 @@ Responses:
   new account goes last), `imap_tls` derived from the port, `enabled` true.
 - `400` `Name and email required`, `icon must be a single emoji` / `icon must be a string`,
   `signature_enabled must be a boolean`, `Name and email address cannot contain control characters`,
-  `Sender name cannot contain control characters`, `IMAP: <host or port error>`, `SMTP: <...>`.
+  `Sender name cannot contain control characters`, `IMAP: <host or port error>`, `SMTP: <...>`,
+  `Too many accounts (max 50)` (the user already has 50 accounts; new, the old backend had no cap).
+- `429` `Too many accounts added, try again in a minute` with `Retry-After` (seconds): more than 10 creates
+  a minute per user, checked first (before the body checks). New.
 - `500` `Failed to add account` (database or encryption failure, e.g. missing `ENCRYPTION_KEY`).
 
 Side effects: when `protocol` is `imap` an immediate connection attempt starts in the background (its
@@ -456,6 +460,8 @@ answer `ok` while the engine silently skipped the attempt.
   - `{ "connection": "failed", "code": <error code>, "error": <raw text> }`: the error recorded on the
     account; `code` falls back to `connection`.
 - `404 Account not found`.
+- `429 Too many reconnect requests, try again in a minute` with `Retry-After`: more than 20 reconnects a
+  minute per user (all accounts together), checked before the account lookup. New.
 
 One reconnect attempt per account runs at a time, and lasts until its connect logs in or fails (at most
 the wait). A reconnect asked meanwhile (with or without `wait`) is queued and runs once that attempt is
@@ -467,6 +473,62 @@ The front uses `wait=1` as "Try again" after an OAuth sign-in whose mailbox refu
 treats any result other than `failed` as success.
 
 Source: `backend/src/routes/accounts.js` l. 471-490; `services/connectReport.js`.
+
+## accounts.test
+
+`POST /api/accounts/test`. Session. New route: the old backend has none (its front created the account,
+then read `sync_error`). The shape is the new frontend's proposal (issue #49, 2026-12-02), which uses it
+in the account form and the first-run flow instead of `create` then `reconnect?wait=1` then `delete`.
+
+Tests settings without saving anything: one IMAP login and, when an SMTP server is given, one SMTP AUTH,
+both closed at once. No row is written, the engine is not called, no event is emitted.
+
+Body: the connection fields of `accounts.create`, all optional (`email_address`, `imap_host`,
+`imap_port`, `imap_skip_tls_verify`, `smtp_host`, `smtp_port`, `smtp_tls`, `auth_user`, `auth_pass`,
+`smtp_auth_user`, `smtp_auth_pass`), plus `accountId` (uuid) to test an edit of a saved account: a field
+left out is then the saved one, the passwords included (decrypted in memory, never returned). Other
+keys are ignored. Effective values: IMAP user `auth_user`, else `email_address`; SMTP user
+`smtp_auth_user`, else the IMAP user; SMTP password `smtp_auth_pass`, else the IMAP one; implicit TLS on
+any x993 IMAP port, STARTTLS elsewhere (as `create`); `smtp_tls` defaults to `STARTTLS`; an empty or
+null `smtp_host` means no SMTP test.
+
+Checks, in order, all before any connection:
+
+- `429 Too many connection tests, try again in a minute` with `Retry-After`: 10 tests per user per
+  minute (each one opens two connections to a host the user chose).
+- `accountId` not one of the session user's accounts: `404 Account not found` (INV-24).
+- An OAuth account: `400 This account signs in with OAuth: use Reconnect to test it`.
+- No IMAP host: `400 IMAP host required`.
+- With `accountId`, a host that differs from the saved one while its password is not typed again:
+  `400 { error, code: "password_required_for_host" }`, the rule of `accounts.update` ("Password and
+  hosts"): a saved password is never sent to a host the account does not already use.
+- Control characters in a user name: `400`.
+- No password: `400 Password required`.
+- The hosts and ports policy of `create` ("Ports and hosts policy"), same messages (`IMAP: ...`,
+  `SMTP: ...`), and `imap_skip_tls_verify: true` refused without the insecure TLS setting (unless the
+  saved account already has it, as `update`).
+- A body that does not parse: `400 Invalid body: <field> <reason>`.
+
+Then both servers are tried in parallel, each bounded by 20 s (the wait of `reconnect?wait=1`); a probe
+that hangs past it answers a timeout. The connection rules are the engine's: the host is resolved once,
+every address is checked against the blocked ranges (unless private hosts are allowed), and the client
+connects to a checked address with the name only as TLS servername, so a DNS answer that changes between
+the check and the connection is not followed; certificates are verified unless insecure TLS is allowed
+and the account skips the check; a non-TLS IMAP port must upgrade with STARTTLS, and SMTP refuses plain
+text, unless insecure TLS is allowed. With `SMTP_DISABLED`, the SMTP side contacts nothing and answers
+`{ ok: false, code: "connection", error: <the SMTP_DISABLED text> }`.
+
+`200 { "ok": true, "imap": <result>, "smtp": <result> | null }`, whatever the servers said. A result is
+`{ "ok": true }` or `{ "ok": false, "code": <error code>, "error": <text> }`: `code` is one of the
+account error codes above (`auth_failed` for a rejected login, else `connection`), `error` the server's
+text prefixed `IMAP: ` or `SMTP: `, at most 300 characters, with the password masked if a server echoed
+it. Neither the body nor a password is ever logged.
+
+Deviation from the proposal: none in the shape. The IMAP probe opens its own client in `apps/api`
+(`accounts/probe.ts`) with the rules of the engine's connector, because `@plimail/imap` does not export
+the connector; it should move there once it does.
+
+Source: no old route; behaviour of the new frontend's request (issue #49, 2026-12-02 13:24Z and 13:47Z).
 
 ## accounts.listAliases
 
@@ -515,6 +577,32 @@ Source: `backend/src/routes/accounts.js` l. 552-560.
 `GET /api/accounts/:id/folders` is specified in `specs/api/mail-read.md#maillistfolders` (route id
 `mail.listFolders`) and is not part of the accounts contract.
 
+## accounts.updateNotificationFolders
+
+`PUT /api/accounts/:id/notification-folders`. Session. Body `{ "folders": string[] }`: the IMAP paths whose
+new mail sends a Web Push. Each path is a non-empty string of at most 512 characters, at most 500 paths;
+repeats are dropped, order kept. An empty list means no push at all for the account (INBOX included).
+
+- `200` the updated account (same shape as `accounts.update`, with `notificationFolders`).
+- `400 { "error": "Invalid folders" }` for a body that is not that shape, `400 Invalid id` for a bad id.
+- `404 Account not found`: unknown account or another user's.
+- Paths are not checked against the synced folders: a path that does not exist never notifies.
+
+Push rules, in the notifier (`packages/push`): nothing is sent while `PUSH_DISABLED` or `IMAP_READ_ONLY`, for a
+muted or disabled account, or for a folder not in the list (all read fresh on every event). INBOX pushes its
+alerts (`alertMessages`, INV-23: new unread mail, rules and block list applied). Another folder in the list
+pushes the event's `messages` (new to the database and unread; the first sync and backfill list none, so
+nothing from them alerts, INV-23) with the same payload. A folder that is not notified does not use the
+user's push rate budget.
+
+Push payload (JSON, all devices): `title`, `body`, `icon`, `badge`, `url`, `count` (number of messages the push
+is about, also the N of the English body `"N new messages"`), `messageId` (only when `count` is 1),
+`unreadCount` (INBOX unread of the user; left out when unknown). `count` is new in Plimail: the old backend
+sent no such field.
+
+Source: none, new in Plimail (requested by the web on #49). Old behaviour kept as the default:
+`backend/src/services/imapManager.js` l. 5130-5195 (INBOX only), `inboxRules.js` l. 346-366.
+
 ## accounts.reindex
 
 `POST /api/accounts/:id/reindex`. Session. Starts a full backfill of the account's folders (the "Reindex"
@@ -522,9 +610,36 @@ button).
 
 - `200 { "ok": true, "alreadyRunning": boolean }`. When one is already running for the account nothing new
   starts and `alreadyRunning` is true: one this route started, or the walk the engine starts by itself
-  after the first INBOX fill of a new account (#122, read from the engine's `reindexRunning` when it has
-  one).
+  after the first INBOX fill of a new account (#122, read from `MailEngine.reindexRunning`).
 - `404 Account not found`: unknown account, or account not enabled, or not IMAP.
 - `500 Failed to start reindex`.
 
 Source: `backend/src/routes/accounts.js` l. 575-590.
+
+## accounts.setSyncedFolders
+
+`PUT /api/accounts/:id/synced-folders`. Session. New in the new backend (asked on #49 for the first-run
+screen): which folders of the account are synced. The old backend synced every folder and had no such
+choice, no column and no route.
+
+- **Body.** `{ "paths": string[] }`: the IMAP paths (`MailFolder.path`, as `mail.listFolders` gives them)
+  to sync, 1 to 2000 of them, each 1 to 500 characters. Duplicates are ignored. `INBOX` is always synced,
+  listed or not.
+- **Effect.** Replaces the account's choice: every folder of the account (its `folders` rows) that is not
+  in `paths` stops being synced; the listed ones are synced again. A left-out folder is not walked by a
+  reindex, not polled with STATUS, not synced on demand nor after a move into it; its message rows stay as
+  they are and nothing is deleted on the IMAP server. A folder that appears on the server later is synced
+  (the choice stores the folders left out, `folder_sync_exclusions`). A folder taken back in is synced
+  right away. The engine reads the choice again before the answer (`reloadSyncSelection`, not in
+  MailEngine, one read at a time per account so a slower read never brings back an older choice); a sync
+  already running on a folder just left out finishes. The choice follows the folder: `mail.renameFolder`
+  moves it to the new path (subtree included), `mail.deleteFolder` drops it, so a folder made later under
+  that path is synced.
+- `200 { "ok": true }`.
+- `400 { "error": "Invalid id" }`: the id is not a UUID. `400 { "error": "paths must be a list of 1 to
+  2000 folder paths" }`: missing, empty, too long, or not a list of non-empty strings.
+  `400 { "error": "Unknown folder: <path>" }`: a path that is not a folder of the account (the first one).
+- `401`. `404 { "error": "Account not found" }`: not an account of the session's user (INV-24).
+- **Rollback.** The old backend ignores `folder_sync_exclusions` and syncs every folder again.
+
+Source: none in the old backend (new route, #49). Storage: core migration `0009_folder_sync_exclusions`.

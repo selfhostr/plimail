@@ -42,11 +42,17 @@ app and their pixel diff side by side (`f0-left-column-mockup-app-diff.png`, 0 d
 1440 × 900), and the whole app on `/mail` (`f0-shell-mail.png`). The test regenerates them in
 `apps/web/test-results/visual/`.
 
-The agenda: `captures/calendar-mockup-app-diff.png` (mockup, app, pixel diff; 0.005 % of pixels differ at 1440 × 900 with the mockup's week injected by fixtures) and `captures/calendar-app.png`, from `apps/web/e2e/calendar.spec.ts`.
+The agenda: `captures/calendar-mockup-app-diff.png` (mockup, app, pixel diff; 0.005 % of pixels differ at 1440 × 900 with the mockup's week injected by fixtures) and `captures/calendar-app.png`, from `apps/web/e2e/calendar.spec.ts`. The day and month views, the event form and the search are in `captures/calendar-day.png`, `calendar-month.png`, `calendar-form.png` and `calendar-search.png`.
 
 `mail-app-mockup-diff.png` is the mail screen (`apps/web/e2e/mail.spec.ts`): the app on the mockup's open
 thread, the mockup and their pixel diff, at 1440 × 900. The test regenerates it in
 `apps/web/test-results/visual-mail/`.
+
+`captures/mail-extras/` shows the mail screen's additions, which have no mockup of their own and reuse the
+Main mockup's surfaces, menus and rows: the selection bar, the undo bar, the move menu, a folder's menu,
+the whole thread under the open message, the remote images bar, a PDF preview, the original headers, the
+snooze menu and the snoozed view, and the scheduled sends. `apps/web/e2e/mail-extras.spec.ts` and
+`mail-pdf.spec.ts` regenerate them in `apps/web/test-results/mail-extras/`, with axe on each state.
 
 The AI assistant (`apps/web/e2e/ai.spec.ts`): `captures/ai-menu-mockup-app-diff.png` is its menu against
 `aiOpen` of `Main.dc.html` (mockup, app, pixel diff; 2.58 % of the menu's pixels differ, all in the

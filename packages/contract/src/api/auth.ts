@@ -87,6 +87,12 @@ export const Preferences = z.object({
   listSort: z.record(z.string(), ListSortEntry).optional(),
   defaultSender: z.string().optional(),
   customCss: z.string().optional(),
+  /** New key: the calendar's time zone, an IANA name (`Europe/Zurich`). Absent: the browser's zone. */
+  calendarTimezone: z.string().optional(),
+  /** New key: the first day of the calendar week. Absent: `monday`. */
+  weekStart: z.enum(['monday', 'sunday', 'saturday']).optional(),
+  /** New key: the user's saved searches ("smart folders"), replaced as a whole. Absent: none. */
+  savedSearches: z.array(z.object({ id: z.string(), name: z.string(), q: z.string() })).optional(),
 });
 
 /** `PATCH /api/auth/preferences`: any subset; the server checks and normalizes each key. */
@@ -106,14 +112,49 @@ export const PasskeyStatus = z.union([
   z.object({ available: z.literal(false), reason: z.enum(['noAppUrl', 'ip', 'insecure']) }),
 ]);
 
+/** `totp.recoveryCodes`: the new codes, `abcde-fghjk`, shown this once. */
+export const RecoveryCodesBody = z.object({ codes: z.array(z.string()) });
+
+/** `totp.recoveryCodesStatus`: how many codes of the current TOTP secret are left. */
+export const RecoveryCodesStatusBody = z.object({
+  remaining: z.number().int(),
+  used: z.number().int(),
+  generatedAt: z.string().nullable(),
+});
+
 /** A refused password or code confirmation: says what to confirm with. */
 export const ReauthErrorBody = ErrorBody.extend({ reauth: z.string() });
 
 const PasskeyUnavailable = CodedErrorBody.extend({ reason: z.string() });
 const PasswordConfirm = z.object({ password: z.string() });
 /** A WebAuthn JSON object from `@simplewebauthn/browser`; checked by the WebAuthn library, not here. */
-const WebAuthnJson = z.object({ id: z.string() });
-const WebAuthnOptions = z.object({ options: z.object({ challenge: z.string() }) });
+/**
+ * Loose objects: a client that parses with these schemas must keep every key (`rawId`, `response`, `rp`,
+ * `user`, `pubKeyCredParams`...), which the browser and the server need; a plain `z.object` would strip them.
+ */
+const WebAuthnJson = z.looseObject({ id: z.string() });
+const WebAuthnOptions = z.object({ options: z.looseObject({ challenge: z.string() }) });
+
+/** One signed-in session of the user (`auth.sessions`). */
+export const AuthSession = z.object({
+  /** An opaque handle (a hash of the session id), never the session id itself. */
+  id: z.string(),
+  current: z.boolean(),
+  createdAt: z.string(),
+  lastSeenAt: z.string(),
+  ip: z.string().nullable(),
+  userAgent: z.string().nullable(),
+});
+
+/** One row of the user's own security log (`auth.events`). */
+export const UserAuthEvent = z.object({
+  id: z.string(),
+  type: z.string(),
+  at: z.string(),
+  ip: z.string().nullable(),
+  userAgent: z.string().nullable(),
+  success: z.boolean(),
+});
 
 export const OidcProvider = z.object({ id: Uuid, name: z.string(), slug: z.string() });
 
@@ -156,7 +197,12 @@ export const authRoutes = defineRoutes([
     path: '/api/auth/2fa/challenge',
     auth: 'none',
     body: SecondFactorBody,
-    responses: { 200: SignedInBody, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody },
+    responses: {
+      200: SignedInBody.extend({ recoveryCodesRemaining: z.number().int().optional() }),
+      400: ErrorBody,
+      401: ErrorBody,
+      429: ErrorBody,
+    },
     spec: `${SPEC}#authtotpchallenge`,
   },
   {
@@ -215,6 +261,40 @@ export const authRoutes = defineRoutes([
     auth: 'session',
     responses: { 200: z.object({ user: MeUser }), 401: ErrorBody },
     spec: `${SPEC}#authme`,
+  },
+  {
+    id: 'auth.sessions',
+    method: 'GET',
+    path: '/api/auth/sessions',
+    auth: 'session',
+    responses: { 200: z.object({ sessions: z.array(AuthSession) }), 401: ErrorBody },
+    spec: `${SPEC}#authsessions`,
+  },
+  {
+    id: 'auth.revokeOtherSessions',
+    method: 'POST',
+    path: '/api/auth/sessions/revoke-others',
+    auth: 'session',
+    responses: { 200: z.object({ ok: z.literal(true), revoked: z.number() }), 401: ErrorBody },
+    spec: `${SPEC}#authrevokeothersessions`,
+  },
+  {
+    id: 'auth.revokeSession',
+    method: 'DELETE',
+    path: '/api/auth/sessions/:id',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#authrevokesession`,
+  },
+  {
+    id: 'auth.events',
+    method: 'GET',
+    path: '/api/auth/events',
+    auth: 'session',
+    query: z.object({ limit: z.string().optional(), before: z.string().optional() }),
+    responses: { 200: z.object({ events: z.array(UserAuthEvent) }), 400: ErrorBody, 401: ErrorBody },
+    spec: `${SPEC}#authevents`,
   },
   {
     id: 'auth.lock',
@@ -475,6 +555,29 @@ export const authRoutes = defineRoutes([
     body: PasswordConfirm,
     responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 429: ErrorBody },
     spec: `${SPEC}#totpdisable`,
+  },
+  {
+    id: 'totp.recoveryCodesStatus',
+    method: 'GET',
+    path: '/api/totp/recovery-codes',
+    auth: 'session',
+    responses: { 200: RecoveryCodesStatusBody, 401: ErrorBody },
+    spec: `${SPEC}#totprecoverycodesstatus`,
+  },
+  {
+    id: 'totp.recoveryCodes',
+    method: 'POST',
+    path: '/api/totp/recovery-codes',
+    auth: 'session',
+    body: z.object({ password: z.string().optional() }),
+    responses: {
+      200: RecoveryCodesBody,
+      400: z.union([CodedErrorBody, ErrorBody]),
+      401: ErrorBody,
+      403: CodedErrorBody,
+      429: z.union([CodedErrorBody, ErrorBody]),
+    },
+    spec: `${SPEC}#totprecoverycodes`,
   },
   {
     id: 'passkeys.status',

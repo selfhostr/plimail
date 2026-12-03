@@ -65,6 +65,15 @@ const ALIAS_COLUMNS = [
   'created_at',
 ] as const;
 
+/** The folders that push, as an expression for a select on `email_accounts` (no row = INBOX only). */
+const NOTIFICATION_FOLDERS = sql<
+  string[]
+>`COALESCE((SELECT folders FROM account_notification_folders n WHERE n.account_id = email_accounts.id), ARRAY['INBOX']::text[])`.as(
+  'notification_folders',
+);
+
+type NotificationFoldersDb = { account_notification_folders: { account_id: string; folders: string[] } };
+
 const toAccount = (row: Record<string, unknown>): AccountRow => row as unknown as AccountRow;
 
 export class PgAccountStore implements AccountStore {
@@ -77,6 +86,7 @@ export class PgAccountStore implements AccountStore {
     const rows = await this.db
       .selectFrom('email_accounts')
       .select(ACCOUNT_COLUMNS)
+      .select(NOTIFICATION_FOLDERS)
       .where('user_id', '=', userId)
       .orderBy('sort_order')
       .orderBy('created_at')
@@ -98,6 +108,7 @@ export class PgAccountStore implements AccountStore {
     const row = await this.db
       .selectFrom('email_accounts')
       .select(ACCOUNT_COLUMNS)
+      .select(NOTIFICATION_FOLDERS)
       .where('id', '=', id)
       .where('user_id', '=', userId)
       .executeTakeFirst();
@@ -113,12 +124,23 @@ export class PgAccountStore implements AccountStore {
         sort_order: sql<number>`(SELECT COALESCE(MAX(sort_order), -1) + 1 FROM email_accounts WHERE user_id = ${userId})`,
       })
       .returning(ACCOUNT_COLUMNS)
+      .returning(NOTIFICATION_FOLDERS)
       .executeTakeFirstOrThrow();
     return toAccount(row);
   }
 
   async update(userId: string, id: string, patch: AccountPatch): Promise<AccountRow | null> {
-    const { folder_mappings, ...rest } = patch;
+    const { folder_mappings, notification_folders, ...rest } = patch;
+    if (notification_folders !== undefined) {
+      if (!(await this.find(userId, id))) return null;
+      await this.db
+        .withTables<NotificationFoldersDb>()
+        .insertInto('account_notification_folders')
+        .values({ account_id: id, folders: notification_folders })
+        .onConflict((oc) => oc.column('account_id').doUpdateSet({ folders: notification_folders }))
+        .execute();
+      if (Object.keys(rest).length === 0 && folder_mappings === undefined) return this.find(userId, id);
+    }
     const set = {
       ...rest,
       ...(folder_mappings !== undefined ? { folder_mappings: JSON.stringify(folder_mappings) } : {}),
@@ -129,6 +151,7 @@ export class PgAccountStore implements AccountStore {
       .where('id', '=', id)
       .where('user_id', '=', userId)
       .returning(ACCOUNT_COLUMNS)
+      .returning(NOTIFICATION_FOLDERS)
       .executeTakeFirst();
     return row ? toAccount(row) : null;
   }

@@ -23,7 +23,7 @@ function element(html: string, selector: string): Element {
 
 describe('shortcutOf', () => {
   it('maps the old app’s keys', () => {
-    expect(['j', 'k', 'o', 'Enter', 'e', '#', 's'].map((k) => key(k))).toEqual([
+    expect(['j', 'k', 'o', 'Enter', 'e', '#', 's', 'x', 'Escape', 'i'].map((k) => key(k))).toEqual([
       'next',
       'previous',
       'open',
@@ -31,14 +31,35 @@ describe('shortcutOf', () => {
       'archive',
       'delete',
       'star',
+      'select',
+      'clear',
+      'images',
     ]);
-    expect(key('x')).toBeNull();
+    expect(key('q')).toBeNull();
   });
 
   it('leaves keys with a modifier to the browser', () => {
     expect(key('s', document.body, { ctrlKey: true })).toBeNull();
     expect(key('e', document.body, { metaKey: true })).toBeNull();
     expect(key('j', document.body, { altKey: true })).toBeNull();
+  });
+
+  it('takes # typed with AltGr (Ctrl+Alt) or Option, as on Swiss and French keyboards', () => {
+    expect(key('#', document.body, { ctrlKey: true, altKey: true })).toBe('delete');
+    expect(key('#', document.body, { altKey: true })).toBe('delete');
+    expect(key('#', document.body, { ctrlKey: true })).toBeNull();
+    expect(key('#', document.body, { metaKey: true })).toBeNull();
+    expect(key('e', document.body, { ctrlKey: true, altKey: true })).toBeNull();
+  });
+
+  it('acts once on a held key, while moving through the list still repeats', () => {
+    for (const k of ['e', '#', 's', 'o', 'Enter']) expect(key(k, document.body, { repeat: true })).toBeNull();
+    expect(key('j', document.body, { repeat: true })).toBe('next');
+    expect(key('k', document.body, { repeat: true })).toBe('previous');
+  });
+
+  it('does nothing inside an alert dialog (a confirmation)', () => {
+    expect(key('e', element('<div role="alertdialog"><button>x</button></div>', 'button'))).toBeNull();
   });
 
   it('does nothing while typing or inside a menu or dialog', () => {

@@ -1,6 +1,8 @@
 import { encrypt } from '@plimail/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DAV_PER_USER } from '../addressBooks/davSlots.ts';
 import { createCaldavDiscovery } from '../calendar/discovery.ts';
+import { MAX_PARALLEL_CALENDAR_SYNCS } from '../calendar/runtime.ts';
 import { createKit, ics, type Kit } from '../calendar/testKit.ts';
 
 let kit: Kit;
@@ -85,6 +87,24 @@ describe('accounts', () => {
       password: 'b',
     });
     expect(empty.status).toBe(400);
+  });
+
+  it('answers one sentence for a refused, reset or silent server, never the socket reason', async () => {
+    kit = await createKit();
+    const body = { serverUrl: 'https://dav.example/', username: 'a', password: 'b' };
+    for (const reason of ['connect ECONNREFUSED 93.184.216.34:22', 'read ECONNRESET']) {
+      kit.deps.calendar.dav.handler = () => {
+        throw new TypeError('fetch failed', { cause: new Error(reason) });
+      };
+      const res = await kit.call('POST', '/api/calendar/accounts', body);
+      expect(res.status).toBe(400);
+      expect(await json(res)).toEqual({ error: 'Could not reach the CalDAV server' });
+    }
+    kit.deps.calendar.dav.handler = () => {
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    };
+    const slow = await kit.call('POST', '/api/calendar/accounts', body);
+    expect(await json(slow)).toEqual({ error: 'Could not reach the CalDAV server' });
   });
 
   it('patches the name, interval and password; unknown or malformed ids are 404', async () => {
@@ -522,6 +542,156 @@ const create = (cal: { calendarId: string }, over: Record<string, unknown> = {})
   ...over,
 });
 
+describe('due reminders', () => {
+  const window = (from: string, to: string, tz?: string) =>
+    `/api/calendar/reminders/due?from=${from}&to=${to}${tz ? `&tz=${tz}` : ''}`;
+  const alarm = (trigger: string) => ['BEGIN:VALARM', 'ACTION:DISPLAY', trigger, 'END:VALARM'];
+
+  it('lists the reminders due in the window, series expanded, sorted, with their keys', async () => {
+    kit = await createKit();
+    const cal = await kit.seedCalendar();
+    const one = await kit.seedEvent(
+      cal,
+      'a.ics',
+      ics({ uid: 'a', summary: 'Dentist', extra: ['LOCATION:Bern', ...alarm('TRIGGER:-PT15M')] }),
+    );
+    const daily = await kit.seedEvent(
+      cal,
+      'b.ics',
+      ics({
+        uid: 'b',
+        summary: 'Standup',
+        start: '20990228T080000Z',
+        end: '20990228T081500Z',
+        extra: ['RRULE:FREQ=DAILY;COUNT=5', ...alarm('TRIGGER:-PT5M')],
+      }),
+    );
+    await kit.seedEvent(cal, 'c.ics', ics({ uid: 'c', summary: 'No alarm' }));
+    const res = await kit.call('GET', window('2099-03-01T00:00:00Z', '2099-03-02T00:00:00Z'));
+    expect(res.status).toBe(200);
+    const { reminders } = await json(res);
+    expect(reminders).toEqual([
+      {
+        key: `${daily.eventId}|2099-03-01T08:00:00Z|${Date.parse('2099-03-01T07:55:00Z') / 60_000}`,
+        eventId: daily.eventId,
+        calendarId: cal.calendarId,
+        recurrenceId: '2099-03-01T08:00:00Z',
+        summary: 'Standup',
+        location: null,
+        allDay: false,
+        start: '2099-03-01T08:00:00.000Z',
+        end: '2099-03-01T08:15:00.000Z',
+        at: '2099-03-01T07:55:00.000Z',
+      },
+      {
+        key: `${one.eventId}||${Date.parse('2099-03-01T08:45:00Z') / 60_000}`,
+        eventId: one.eventId,
+        calendarId: cal.calendarId,
+        recurrenceId: null,
+        summary: 'Dentist',
+        location: 'Bern',
+        allDay: false,
+        start: '2099-03-01T09:00:00.000Z',
+        end: '2099-03-01T10:00:00.000Z',
+        at: '2099-03-01T08:45:00.000Z',
+      },
+    ]);
+  });
+
+  it('finds a reminder days before its event, and starts an all-day event at midnight of tz', async () => {
+    kit = await createKit();
+    const cal = await kit.seedCalendar();
+    await kit.seedEvent(cal, 'a.ics', ics({ uid: 'a', extra: alarm('TRIGGER:-P20D') }));
+    await kit.seedEvent(
+      cal,
+      'b.ics',
+      ics({ uid: 'b', start: '20990209', end: '20990210', extra: alarm('TRIGGER:-PT1H') }).replace(
+        /DTSTART:(\d+)\r\nDTEND:(\d+)/,
+        'DTSTART;VALUE=DATE:$1\r\nDTEND;VALUE=DATE:$2',
+      ),
+    );
+    const { reminders } = await json(
+      await kit.call('GET', window('2099-02-08T00:00:00Z', '2099-02-10T00:00:00Z', 'Europe/Zurich')),
+    );
+    expect(reminders.map((r: { at: string }) => r.at)).toEqual([
+      '2099-02-08T22:00:00.000Z',
+      '2099-02-09T09:00:00.000Z',
+    ]);
+    expect(reminders[0]).toMatchObject({ allDay: true, start: '2099-02-09', end: '2099-02-10' });
+  });
+
+  it('reads only the user’s events in visible calendars, and skips what it cannot parse', async () => {
+    kit = await createKit();
+    const a = await kit.seedCalendar({ name: 'A' });
+    const hidden = await kit.seedCalendar({ name: 'B', accountId: a.accountId });
+    await kit.seedEvent(a, 'a.ics', ics({ uid: 'a', extra: alarm('TRIGGER:-PT15M') }));
+    const broken = await kit.seedEvent(a, 'x.ics', ics({ uid: 'x', extra: alarm('TRIGGER:-PT15M') }));
+    await kit.pg.db
+      .updateTable('calendar_events')
+      .set({ ical: 'BEGIN:VALARM garbage' })
+      .where('id', '=', broken.eventId)
+      .execute();
+    await kit.seedEvent(hidden, 'b.ics', ics({ uid: 'b', extra: alarm('TRIGGER:-PT15M') }));
+    await kit.pg.db
+      .updateTable('calendars')
+      .set({ visible: false })
+      .where('id', '=', hidden.calendarId)
+      .execute();
+
+    // Bob has the same event in his own calendar: Ann never sees it, and Bob sees only his.
+    const bob = await kit.pg.db
+      .insertInto('users')
+      .values({ username: 'bob' })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    kit.deps.users.add(bob.id);
+    const bobAccount = await kit.pg.db
+      .insertInto('caldav_accounts')
+      .values({
+        user_id: bob.id,
+        name: 'Bob',
+        server_url: `${kit.dav.origin}/`,
+        username: 'bob',
+        password: 'x',
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const bobCal = await kit.pg.db
+      .insertInto('calendars')
+      .values({ account_id: bobAccount.id, user_id: bob.id, url: `${kit.dav.origin}/bob/`, name: 'Bob' })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const { upsertEvent } = await import('../calendar/store.ts');
+    const bobEvent = await upsertEvent(kit.pg.db, {
+      calendarId: bobCal.id,
+      userId: bob.id,
+      href: `${kit.dav.origin}/bob/a.ics`,
+      etag: null,
+      ical: ics({ uid: 'a', extra: alarm('TRIGGER:-PT15M') }),
+    });
+
+    const path = window('2099-03-01T00:00:00Z', '2099-03-02T00:00:00Z');
+    const ann = (await json(await kit.call('GET', path))).reminders;
+    expect(ann.map((r: { calendarId: string }) => r.calendarId)).toEqual([a.calendarId]);
+    const { loginCookie } = await import('../testing.ts');
+    const cookie = await loginCookie(kit.deps, { userId: bob.id });
+    const theirs = (await json(await kit.app.request(path, { headers: { cookie } }))).reminders;
+    expect(theirs.map((r: { eventId: string }) => r.eventId)).toEqual([bobEvent]);
+  });
+
+  it.each([
+    ['', 'Invalid date range'],
+    ['?from=2099-03-08T00:00:00Z&to=2099-03-01T00:00:00Z', 'Invalid date range'],
+    ['?from=x&to=y', 'Invalid date range'],
+    ['?from=2099-01-01T00:00:00Z&to=2099-03-01T00:00:00Z', 'Date range too large'],
+  ])('refuses the range %s', async (qs, error) => {
+    kit = await createKit();
+    const res = await kit.call('GET', `/api/calendar/reminders/due${qs}`);
+    expect(res.status).toBe(400);
+    expect(await json(res)).toEqual({ error });
+  });
+});
+
 describe('creating events', () => {
   it('creates on the server first, stores what it holds and returns the id', async () => {
     kit = await createKit();
@@ -575,6 +745,40 @@ describe('creating events', () => {
     expect(res.status).toBe(400);
     expect(await json(res)).toEqual({ error });
     expect(kit.deps.calendar.seen.filter((r) => r.method === 'PUT')).toHaveLength(0);
+  });
+
+  it.each([[[{ email: 5 }]], [[{ name: 'No address' }]], [['bob@example.org']], [[null]]])(
+    'flags an attendee that is not an object with an email, %j, as the old route did',
+    async (attendees) => {
+      kit = await createKit();
+      const cal = await kit.seedCalendar();
+      const res = await kit.call('POST', '/api/calendar/events', create(cal, { attendees }));
+      expect(res.status).toBe(400);
+      expect(await json(res)).toEqual({ error: 'Invalid attendee address', code: 'bad_attendee' });
+      const name = await kit.call(
+        'POST',
+        '/api/calendar/events',
+        create(cal, { attendees: [{ email: 'bob@example.org', name: 5 }] }),
+      );
+      expect(await json(name)).toEqual({ error: 'Invalid attendees' });
+    },
+  );
+
+  it('answers 404 for a malformed id before it reads the body, on every route with an :id', async () => {
+    kit = await createKit();
+    const bad = 'not-a-uuid';
+    const cases: [string, string, unknown][] = [
+      ['PATCH', `/api/calendar/accounts/${bad}`, { name: 5 }],
+      ['PATCH', `/api/calendar/calendars/${bad}`, { visible: 'no' }],
+      ['PATCH', `/api/calendar/events/${bad}`, { summary: 5 }],
+      ['DELETE', `/api/calendar/events/${bad}`, { timezone: 5 }],
+      ['POST', `/api/calendar/events/${bad}/reply`, { status: 'NO' }],
+    ];
+    for (const [method, path, body] of cases) {
+      const res = await kit.call(method, path, body);
+      expect(res.status, `${method} ${path}`).toBe(404);
+      expect(await json(res)).toEqual({ error: 'Not found' });
+    }
   });
 
   it('flags a bad attendee address with its code, and drops duplicates', async () => {
@@ -1332,5 +1536,63 @@ describe('invitations', () => {
     expect(await json(res)).toMatchObject({ ok: true, invitesSent: 1 });
     const row = await kit.pg.db.selectFrom('calendar_events').select('ical').executeTakeFirstOrThrow();
     expect(row.ical).toContain('PARTSTAT=ACCEPTED');
+  });
+});
+
+describe('limits on remote CalDAV work', () => {
+  /** Holds every request of the fake server until `open()`, and counts how many wait at once. */
+  function holdServer(k: Kit, only: (method: string) => boolean) {
+    const real = k.deps.calendar.dav.handler;
+    let open: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const state = { inFlight: 0, most: 0, open: () => open() };
+    k.deps.calendar.dav.handler = async (req) => {
+      if (!only(req.method)) return real(req);
+      state.inFlight++;
+      state.most = Math.max(state.most, state.inFlight);
+      try {
+        await gate;
+        return await real(req);
+      } finally {
+        state.inFlight--;
+      }
+    };
+    return state;
+  }
+
+  it('runs at most DAV_PER_USER event writes of one user against the server at once', async () => {
+    kit = await createKit();
+    const cal = await kit.seedCalendar();
+    const held = holdServer(kit, (m) => m === 'PUT');
+    const pending = Array.from({ length: 5 }, (_, i) =>
+      kit.call('POST', '/api/calendar/events', create(cal, { summary: `Event ${i}` })),
+    );
+    await vi.waitFor(() => expect(held.inFlight).toBe(DAV_PER_USER));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(held.most).toBe(DAV_PER_USER);
+    held.open();
+    const statuses = await Promise.all(pending.map(async (p) => (await p).status));
+    expect(statuses).toEqual([200, 200, 200, 200, 200]);
+    expect(held.most).toBe(DAV_PER_USER);
+  });
+
+  it('runs at most MAX_PARALLEL_CALENDAR_SYNCS account syncs at once in the process', async () => {
+    kit = await createKit();
+    const accounts = [];
+    for (let i = 0; i < 5; i++)
+      accounts.push(await kit.seedCalendar({ name: `Cal ${i}`, username: `u${i}` }));
+    const held = holdServer(kit, () => true);
+    const syncs = accounts.map((a) => kit.runtime().sync.syncAccount(a.accountId, { discover: true }));
+    await vi.waitFor(() => expect(held.inFlight).toBe(MAX_PARALLEL_CALENDAR_SYNCS));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(held.most).toBe(MAX_PARALLEL_CALENDAR_SYNCS);
+    // A waiting sync already counts as running.
+    expect(kit.runtime().sync.isSyncing(accounts[4]?.accountId as string)).toBe(true);
+    held.open();
+    const results = await Promise.all(syncs);
+    expect(results.map((r) => r.ok)).toEqual([true, true, true, true, true]);
+    expect(held.most).toBe(MAX_PARALLEL_CALENDAR_SYNCS);
   });
 });

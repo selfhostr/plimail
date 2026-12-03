@@ -1,9 +1,10 @@
 import type { Config, Database, EventBus, Logger } from '@plimail/core';
-import type { Timings } from '../conn/constants.ts';
+import { defaultTimings, type Timings } from '../conn/constants.ts';
+import { parseIdleProbeSeconds } from '../conn/idleProbe.ts';
 import { ConnectionManager, parseMaxPersistentPerHost } from '../conn/manager.ts';
 import type { TokenProvider } from '../conn/oauth.ts';
 import type { HostPolicySource } from '../conn/types.ts';
-import type { RuleForwarder } from '../rules/index.ts';
+import type { RuleForwarder, RuleProblem } from '../rules/index.ts';
 import type { NewMessagesHook } from '../sync/exec/calendarParts.ts';
 import type { BackfillTuning } from '../sync/exec/types.ts';
 import { ImapMailEngine } from './engine.ts';
@@ -35,6 +36,7 @@ export {
   type LoadedAccount,
   type MessageAt,
 } from './store.ts';
+export { createSyncSelectionStore, type SyncSelectionStore } from './syncSelection.ts';
 
 export type CreateMailEngineOptions = {
   db: Database;
@@ -49,14 +51,16 @@ export type CreateMailEngineOptions = {
    * default (STARTTLS required, certificates checked, private hosts refused).
    */
   policy: HostPolicySource;
-  /** Read for `IMAP_MAX_PERSISTENT_PER_HOST` and `IMAP_READ_ONLY`. Defaults to `process.env`. */
+  /** Read for `IMAP_MAX_PERSISTENT_PER_HOST`, `IMAP_IDLE_PROBE_SECONDS` and `IMAP_READ_ONLY`. Defaults to `process.env`. */
   env?: Record<string, string | undefined>;
-  /** Connection timings; tests shrink them. */
+  /** Connection timings; tests shrink them. `idleProbeMs` given here wins over `IMAP_IDLE_PROBE_SECONDS`. */
   timings?: Partial<Timings>;
   /** Backfill pacing for every account instead of the provider profile's. */
   backfill?: BackfillTuning;
   /** Sends the forwards of inbox rules (the SMTP side). Without it a forward fails and its message stays put. */
   ruleForwarder?: RuleForwarder;
+  /** A stored inbox rule could not do its work: the API turns it into a notification for the user. */
+  onRuleProblem?: (problem: RuleProblem) => void;
   /**
    * New messages carrying `text/calendar` / `application/ics` parts, once per written batch and folder
    * (incremental syncs and backfill), parts read from BODYSTRUCTURE. Never awaited; a rejection is logged.
@@ -69,17 +73,24 @@ export type CreateMailEngineOptions = {
   tokens?: TokenProvider;
 };
 
-/** Fail-closed: a value set by mistake ("yes", "on", a typo) keeps the engine read-only. */
-const readOnlyFlag = (v: string | undefined) => {
-  const s = (v ?? '').trim().toLowerCase();
-  return s !== '' && s !== '0' && s !== 'false';
-};
+/** Logged at boot when IMAP_READ_ONLY is on; deploy/shadow/start.sh refuses to run without it. */
+export const IMAP_READ_ONLY_BOOT_LINE = 'IMAP_READ_ONLY: the mail engine will not change any mailbox';
+
+/**
+ * Whether IMAP_READ_ONLY is on. Fails closed, like SMTP_DISABLED and CALDAV_READ_ONLY: any value but
+ * empty, `0` or `false` (any case, surrounding spaces ignored) keeps every mailbox untouched, so a typo
+ * such as `yes` or `TRUE` cannot let a shadow run write to real accounts.
+ */
+export function imapReadOnly(env: Record<string, string | undefined>): boolean {
+  const v = env.IMAP_READ_ONLY?.trim().toLowerCase();
+  return v !== undefined && v !== '' && v !== '0' && v !== 'false';
+}
 
 /** The production engine: Postgres for accounts and cache, imapflow for the servers. */
 export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine {
   const env = opts.env ?? process.env;
-  const readOnly = readOnlyFlag(env.IMAP_READ_ONLY);
-  if (readOnly) opts.log.warn('IMAP_READ_ONLY: the mail engine will not change any mailbox');
+  const readOnly = imapReadOnly(env);
+  if (readOnly) opts.log.warn(IMAP_READ_ONLY_BOOT_LINE);
   return new ImapMailEngine({
     db: opts.db,
     log: opts.log,
@@ -89,6 +100,7 @@ export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine 
     ...(opts.bus ? { bus: opts.bus } : {}),
     ...(opts.backfill ? { backfill: opts.backfill } : {}),
     ...(opts.ruleForwarder ? { ruleForwarder: opts.ruleForwarder } : {}),
+    ...(opts.onRuleProblem ? { onRuleProblem: opts.onRuleProblem } : {}),
     ...(opts.onNewMessages ? { onNewMessages: opts.onNewMessages } : {}),
     connect: ({ credentials, tick }) =>
       new ConnectionManager({
@@ -96,8 +108,12 @@ export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine 
         tick,
         policy: opts.policy,
         maxPersistentPerHost: parseMaxPersistentPerHost(env.IMAP_MAX_PERSISTENT_PER_HOST),
-        ...(opts.timings ? { timings: opts.timings } : {}),
+        timings: {
+          idleProbeMs: parseIdleProbeSeconds(env.IMAP_IDLE_PROBE_SECONDS, defaultTimings.idleProbeMs),
+          ...opts.timings,
+        },
         ...(opts.tokens ? { tokens: opts.tokens } : {}),
+        readOnly,
         logger: opts.log,
       }),
   });

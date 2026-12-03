@@ -107,13 +107,13 @@ Source: `backend/src/routes/rules.js` l. 93-104.
 `POST /api/rules`. Session. Body `{ name?, accountId?, conditionLogic?, conditions: [], actions: [],
 enabled?, stopProcessing? }`.
 
-- Checks: see [Validation](#validation). `name` longer than 255 characters: `400` (the old backend failed
+- Checks: see [Validation](#validation). `name` longer than 255 characters: `400 A rule name may be at most 255 characters` (the old backend failed
   with 500).
 - `accountId` set and not one of the user's accounts (or not a UUID): `403 { "error": "Account not found" }`.
 - A `move` whose folder is not among the account's known folders: `400 { "error": "Move destination
   folder not found for this account" }`. When the account has no folder rows yet, any path is accepted.
 - Stored: `name` (`''` when missing), `account_id` (null when empty), `enabled` (true unless `false`),
-  `stop_processing` (true only for `true`), `condition_logic` (`OR` only for exactly `OR`, else `AND`),
+  `stop_processing` (`!!stopProcessing`: any truthy value), `condition_logic` (`OR` only for exactly `OR`, else `AND`),
   `conditions` as sent, the normalized actions, and `priority` = the number of rules the user has, so the
   new rule goes last.
 - `201` the new row. `500 { "error": "Failed to create rule" }`.
@@ -173,16 +173,23 @@ Runs the rules now on mail already in INBOX ("Run rules now").
 
 - `accountId` set and not one of the user's accounts: `404 { "error": "Account not found" }`.
 - No rules engine in this server (no `RulesRunner` wired): `503 { "error": "Rules cannot run on this
-  server yet", "code": "rules_unavailable" }`. New backend only, until the engine hook of #87 is wired.
+  server yet", "code": "rules_unavailable" }`. New backend only, until main.ts sets `deps.rules =
+  createEngineRulesRunner(engine)` (`apps/api/src/rules/runner.ts`: `MailEngine.applyInboxRules` with
+  `skipBlockList`, and the engine package's `planMessage` and `isUnsafePattern`).
 - A run of this user already going on: `409 { "error": "Rules are already running" }`. One run per user.
 - Otherwise `202 { "ok": true, "started": true }` at once; the run goes on in the background (a large
   mailbox takes minutes, past any proxy timeout). For each account in turn: skipped when the user has no
   enabled rule for it; otherwise its INBOX rows (not deleted) in batches of 500, by id, go through the
   engine's rules as new mail does, **without the block list**, as the old "run now"
   (`RulesRunner.applyToInbox` with `skipBlockList: true`, the engine's `applyInboxRules` of #141). One
-  account failing is logged and the others go on.
+  account failing is logged and the others go on. An account fails when the engine throws or says the
+  rules did not run at all (`status: 'not_run'`: an error before any message was handled, such as a
+  database timeout reading the rules, read-only mode with mail the rules would have moved, the account
+  gone): a failure never reads as "nothing matched". Rows the engine reports as `skipped` (another run, the
+  sync's screening or a second "run now", was handling them) count neither as looked at nor as matched.
 - At the end, to the user's sockets: `rules_run_complete` with `ok: true, processed, matched` (`processed`
-  = rows looked at, `matched` = rows that left INBOX), or `ok: false` if the run itself failed.
+  = rows looked at, `matched` = rows that left INBOX), or `ok: false` if the run itself or any account
+  failed.
 
 Differences with the old backend, on purpose:
 

@@ -32,6 +32,16 @@ describe('sseParser', () => {
     ]);
   });
 
+  it('reads a CRLF split between its CR and its LF as one line end, not two', () => {
+    expect(parse(['event: result\r', '\ndata: {}\r', '\n', '\r', '\n'])).toEqual([
+      { event: 'result', data: '{}' },
+    ]);
+    expect(parse(['data: a\r', '\n', '\ndata: b\n\n'])).toEqual([
+      { event: 'message', data: 'a' },
+      { event: 'message', data: 'b' },
+    ]);
+  });
+
   it('joins data lines, skips comments, defaults to message', () => {
     expect(parse([': keep-alive\n\ndata: a\ndata: b\n\n'])).toEqual([{ event: 'message', data: 'a\nb' }]);
   });

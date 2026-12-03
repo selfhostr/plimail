@@ -25,18 +25,22 @@ import {
   bccFromHeaders,
   bodyRow,
   buildZip,
+  bytesMatchPreviewType,
   contentDisposition,
   FetchTimeoutError,
   fetchBodyInto,
   hasStoredBody,
   headersFromRow,
+  headerText,
   imagePrefs,
   MAX_ATTACHMENT_BYTES,
+  MAX_RAW_BYTES,
   MAX_ZIP_BYTES,
   MAX_ZIP_FILES,
   messageIdFromHeaders,
   needsRepair,
-  REPAIR_RETRY_MS,
+  PREVIEW_CSP,
+  previewType,
   safeFilename,
   sameMessageId,
   serveBody,
@@ -58,7 +62,7 @@ import {
   imageRefsOf,
   proxyWidth,
 } from '../mail/imageProxy.ts';
-import { listMessages, pageOf } from '../mail/lists.ts';
+import { cursorPageable, decodeCursor, listMessages, pageOf } from '../mail/lists.ts';
 import { type Outbound, systemOutbound } from '../mail/outbound.ts';
 import {
   getMessage,
@@ -71,7 +75,7 @@ import {
   unreadCounts,
 } from '../mail/reads.ts';
 import { RENDER_HEADERS, renderDocument } from '../mail/render.ts';
-import { searchMessages, suggestContacts } from '../mail/search.ts';
+import { SearchTimeoutError, searchMessages, suggestContacts } from '../mail/search.ts';
 import { changeSnooze, parseSnoozeUntil, snooze, unsnooze } from '../mail/snooze.ts';
 import { enabledAccounts, ownedAccount, ownedMessage, ownedMessages, refOf } from '../mail/store.ts';
 import { unsubscribe } from '../mail/unsubscribe.ts';
@@ -87,7 +91,7 @@ function actionRoute<I extends ActionRoute['id']>(id: I): Extract<ActionRoute, {
   return mailActionsRoutes.find((r) => r.id === id) as Extract<ActionRoute, { id: I }>;
 }
 
-type Status = 400 | 404 | 409 | 413 | 422 | 429 | 500 | 502 | 503 | 504;
+type Status = 400 | 404 | 409 | 413 | 415 | 422 | 429 | 500 | 502 | 503 | 504;
 
 const fail = (c: Context<AppEnv>, status: Status, error: string, extra: Record<string, unknown> = {}) =>
   c.json({ error, ...extra }, status);
@@ -101,6 +105,24 @@ const invalidWith =
   };
 
 const fixed = (message: string) => invalidWith(() => message);
+
+/** Per-user minute budgets of the routes that start engine or outbound work (in memory, per process). */
+export const ACTION_LIMITS = {
+  sync: { max: 20, error: 'Too many sync requests, try again in a minute' },
+  syncFolders: { max: 10, error: 'Too many sync requests, try again in a minute' },
+  // Also sent by the front on its own when a folder opens with no local mail.
+  syncFolder: { max: 60, error: 'Too many sync requests, try again in a minute' },
+  unsubscribe: { max: 20, error: 'Too many unsubscribe requests, try again in a minute' },
+} as const;
+
+/** The 429 (with Retry-After) once the user spent `kind`'s minute budget, else null. */
+function overBudget(c: Context<AppEnv>, kind: keyof typeof ACTION_LIMITS) {
+  const { max, error } = ACTION_LIMITS[kind];
+  const rate = c.get('deps').mailAccounts.rateLimiter.consume(`${kind}:${c.get('userId')}`, max, 60_000);
+  if (!rate.limited) return null;
+  c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
+  return fail(c, 429, error);
+}
 
 /** A bad id gets `message`; a bad query the default `Invalid query: <field>: <issue>`. */
 const idOrQuery = (message: string) =>
@@ -128,6 +150,22 @@ const download = (bytes: Uint8Array, type: string, name: string) =>
       'Content-Disposition': contentDisposition(name),
       'Content-Length': String(bytes.byteLength),
       ...attachmentSafetyHeaders,
+    },
+  });
+
+const NOT_PREVIEWABLE = 'Not previewable';
+
+/** A PDF or raster image shown in the reading pane: its type from the allowlist, never the sender's. */
+const inlinePreview = (bytes: Uint8Array, type: string, name: string) =>
+  new Response(bytes, {
+    status: 200,
+    headers: {
+      'Content-Type': type,
+      'Content-Disposition': contentDisposition(name, 'inline'),
+      'Content-Length': String(bytes.byteLength),
+      ...attachmentSafetyHeaders,
+      'Content-Security-Policy': PREVIEW_CSP,
+      'Cache-Control': 'private, no-store',
     },
   });
 
@@ -250,9 +288,13 @@ export function mailRoutes(runtime = new MailRuntime(), outbound: Outbound = sys
   };
 }
 
+const RAW_TOO_LARGE = 'Message source exceeds the 150 MB download limit.';
+
 function registerReads(api: Api, ctx: MailContext) {
   /** Users with a ZIP being built (in memory, per process). */
   const zipsInProgress = new Set<string>();
+  /** Users with a message source being fetched: it is buffered whole, so one at a time per user. */
+  const rawsInProgress = new Set<string>();
   const { db } = ctx;
 
   api.route(readRoute('mail.listFolders'), async (c, { params }) => {
@@ -281,17 +323,27 @@ function registerReads(api: Api, ctx: MailContext) {
       // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
       if (/[\x00-\x1f\x7f]/.test(folder)) return fail(c, 400, 'Invalid folder name');
       const page = pageOf(query.limit, query.offset);
+      const order = {
+        threaded: query.threaded === 'true',
+        sort: query.sort ?? 'date',
+        dir: query.dir ?? 'desc',
+        starredFirst: query.starredFirst === 'true',
+      } as const;
+      // A cursor replaces `offset` (ignored with it); only a date-sorted list outside Snoozed takes one.
+      let cursor: ReturnType<typeof decodeCursor>;
+      if (query.cursor !== undefined) {
+        cursor = cursorPageable({ folder, sort: order.sort }) ? decodeCursor(query.cursor, order) : undefined;
+        if (!cursor) return fail(c, 400, 'Invalid cursor');
+      }
       return c.json(
         await listMessages(db, {
           userId: c.get('userId'),
           accountId: query.accountId,
           folder,
           ...page,
+          ...(cursor ? { offset: 0, cursor } : {}),
           unreadOnly: query.unreadOnly === 'true',
-          threaded: query.threaded === 'true',
-          sort: query.sort ?? 'date',
-          dir: query.dir ?? 'desc',
-          starredFirst: query.starredFirst === 'true',
+          ...order,
         }),
       );
     },
@@ -301,14 +353,18 @@ function registerReads(api: Api, ctx: MailContext) {
           ? 'Invalid sort'
           : field === 'dir'
             ? 'Invalid sort direction'
-            : 'Invalid folder name',
+            : field === 'cursor'
+              ? 'Invalid cursor'
+              : 'Invalid folder name',
       ),
     },
   );
 
   const thread = async (c: Context<AppEnv>, id: string, unified: string | undefined) => {
     try {
-      return c.json({ messages: await getThread(db, c.get('userId'), id, unified === 'true') });
+      const { messages, truncated } = await getThread(db, c.get('userId'), id, unified === 'true');
+      // `truncated` only when cut, so every other answer stays the old one.
+      return c.json(truncated ? { messages, truncated } : { messages });
     } catch (err) {
       ctx.log.error({ err }, 'thread fetch failed');
       return fail(c, 500, 'Failed to load thread');
@@ -380,8 +436,7 @@ function registerReads(api: Api, ctx: MailContext) {
   const loadBody = async (row: StoredRow, prefetch: boolean): Promise<BodyLoad> => {
     if (hasStoredBody(row)) {
       if (!needsRepair(row)) return { row };
-      const failedAt = ctx.runtime.repairFailed.get(row.id);
-      if (failedAt !== undefined && ctx.runtime.now() - failedAt < REPAIR_RETRY_MS) return { row };
+      if (ctx.runtime.repairFailedRecently(row.id)) return { row };
       if (prefetch) return { decline: 'repair' };
       // The repair runs to its end (and stores what it gets) even when the answer stops waiting.
       const repair = fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS);
@@ -389,14 +444,14 @@ function registerReads(api: Api, ctx: MailContext) {
       try {
         return { row: await withTimeout(repair, BODY_REPAIR_TIMEOUT_MS) };
       } catch (err) {
-        ctx.runtime.repairFailed.set(row.id, ctx.runtime.now());
+        ctx.runtime.noteRepairFailed(row.id);
         ctx.log.warn({ err, messageId: row.id }, 'body repair failed');
         return { row };
       }
     }
     if (prefetch && ctx.ops.prefetchVerdict(row.account_id) !== 'yes') return { decline: 'later' };
     try {
-      return { row: await fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS) };
+      return { row: await fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS, { background: prefetch }) };
     } catch (err) {
       const refused = bodyFetchRefusal(err);
       if (refused) return refused;
@@ -450,7 +505,7 @@ function registerReads(api: Api, ctx: MailContext) {
       if (!row) return fail(c, 404, 'Message not found');
       let headers = '';
       try {
-        headers = await withTimeout(ctx.ops.fetchHeaders(refOf(row)), BODY_FETCH_TIMEOUT_MS);
+        headers = headerText(await withTimeout(ctx.ops.fetchHeaders(refOf(row)), BODY_FETCH_TIMEOUT_MS));
       } catch {
         headers = '';
       }
@@ -485,7 +540,7 @@ function registerReads(api: Api, ctx: MailContext) {
       }
       let headers = '';
       try {
-        headers = await withTimeout(ctx.ops.fetchHeaders(refOf(row)), BODY_FETCH_TIMEOUT_MS);
+        headers = headerText(await withTimeout(ctx.ops.fetchHeaders(refOf(row)), BODY_FETCH_TIMEOUT_MS));
       } catch {
         headers = '';
       }
@@ -578,16 +633,23 @@ function registerReads(api: Api, ctx: MailContext) {
 
   api.route(
     readRoute('mail.getAttachment'),
-    async (c, { params }) => {
+    async (c, { params, query }) => {
       const row = await bodyRow(db, c.get('userId'), params.id);
       if (!row) return fail(c, 404, 'Message not found');
       const att = attachmentsOf(row.attachments).find((a) => a.part === params.part);
       if (!att) return fail(c, 404, 'Attachment not found');
       if (att.size > MAX_ATTACHMENT_BYTES)
         return fail(c, 413, 'Attachment exceeds the 50 MB download limit.');
+      // Inline only for a type that can hold no script, checked before any IMAP connection.
+      const preview = query.inline === '1' ? previewType(att.type) : null;
+      if (query.inline === '1' && !preview) return fail(c, 415, NOT_PREVIEWABLE);
       try {
         const part = await withTimeout(ctx.ops.fetchPart(refOf(row), att.part), BODY_FETCH_TIMEOUT_MS);
         if (!part) return fail(c, 404, 'Could not fetch attachment');
+        if (preview) {
+          if (!bytesMatchPreviewType(preview, part.content)) return fail(c, 415, NOT_PREVIEWABLE);
+          return inlinePreview(part.content, preview, att.filename);
+        }
         return download(part.content, att.type || 'application/octet-stream', att.filename);
       } catch (err) {
         if ((err as Error).name === 'EngineUnsupportedError')
@@ -598,7 +660,11 @@ function registerReads(api: Api, ctx: MailContext) {
     },
     {
       onInvalid: invalidWith((_p, field) =>
-        field === 'part' ? 'Invalid attachment part identifier' : 'Invalid message id',
+        field === 'part'
+          ? 'Invalid attachment part identifier'
+          : field === 'inline'
+            ? 'Invalid inline flag'
+            : 'Invalid message id',
       ),
     },
   );
@@ -662,11 +728,20 @@ function registerReads(api: Api, ctx: MailContext) {
   api.route(
     readRoute('mail.getRawMessage'),
     async (c, { params }) => {
-      const row = await bodyRow(db, c.get('userId'), params.id);
+      const userId = c.get('userId');
+      const row = await bodyRow(db, userId, params.id);
       if (!row) return fail(c, 404, 'Message not found');
+      // The decoded attachment sizes are a floor of the source size: over the cap, no fetch at all.
+      if (attachmentsOf(row.attachments).reduce((n, a) => n + a.size, 0) > MAX_RAW_BYTES) {
+        return fail(c, 413, RAW_TOO_LARGE);
+      }
+      if (rawsInProgress.has(userId))
+        return fail(c, 429, 'A message source is already being downloaded, try again shortly');
+      rawsInProgress.add(userId);
       try {
         const raw = await withTimeout(ctx.ops.fetchRaw(refOf(row)), BODY_FETCH_TIMEOUT_MS);
         if (raw.byteLength === 0) return fail(c, 404, 'Could not fetch message source');
+        if (raw.byteLength > MAX_RAW_BYTES) return fail(c, 413, RAW_TOO_LARGE);
         const base = truncateName(row.subject ?? '', 80).trim() || 'message';
         return download(raw, 'message/rfc822', `${base}.eml`);
       } catch (err) {
@@ -674,6 +749,8 @@ function registerReads(api: Api, ctx: MailContext) {
           return fail(c, 404, 'Could not fetch message source');
         ctx.log.warn({ err }, 'raw fetch failed');
         return fail(c, 500, 'Failed to fetch message source');
+      } finally {
+        rawsInProgress.delete(userId);
       }
     },
     { onInvalid: fixed('Invalid message id') },
@@ -701,9 +778,15 @@ function registerReads(api: Api, ctx: MailContext) {
         accountId: query.accountId,
         folder: query.folder,
         ...page,
+        timeoutMs: ctx.runtime.searchTimeoutMs,
       });
       return c.json(rows === null ? { messages: [] } : { messages: rows, query: q });
     } catch (err) {
+      // By name too: the engine's search (packages/imap) throws its own class of the same name.
+      if (err instanceof SearchTimeoutError || (err as Error | null)?.name === 'SearchTimeoutError') {
+        ctx.log.warn('search timed out');
+        return fail(c, 503, 'Search took too long. Try a more specific query.');
+      }
       ctx.log.error({ err }, 'search failed');
       return fail(c, 500, 'Search failed');
     }
@@ -985,6 +1068,8 @@ function registerActions(api: Api, ctx: MailContext) {
   api.route(
     actionRoute('mail.unsubscribe'),
     async (c, { params }) => {
+      const over = overBudget(c, 'unsubscribe');
+      if (over) return over;
       const row = await ownedMessage(db, c.get('userId'), params.id);
       if (!row) return fail(c, 404, 'Message not found');
       const header = await db
@@ -1025,6 +1110,8 @@ function registerActions(api: Api, ctx: MailContext) {
   api.route(
     actionRoute('mail.syncNow'),
     async (c, { body }) => {
+      const over = overBudget(c, 'sync');
+      if (over) return over;
       const userId = c.get('userId');
       const ids = await accountsFor(userId, body.accountId);
       if (!ids) return fail(c, 404, 'Account not found');
@@ -1054,6 +1141,8 @@ function registerActions(api: Api, ctx: MailContext) {
   api.route(
     actionRoute('mail.syncFolders'),
     async (c, { body }) => {
+      const over = overBudget(c, 'syncFolders');
+      if (over) return over;
       const userId = c.get('userId');
       const ids = await accountsFor(userId, body.accountId);
       if (!ids) return fail(c, 404, 'Account not found');
@@ -1071,6 +1160,8 @@ function registerActions(api: Api, ctx: MailContext) {
   api.route(
     actionRoute('mail.syncFolder'),
     async (c, { body }) => {
+      const over = overBudget(c, 'syncFolder');
+      if (over) return over;
       const userId = c.get('userId');
       const ids = await accountsFor(userId, body.accountId);
       if (!ids) return fail(c, 404, 'Account not found');

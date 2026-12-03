@@ -3,6 +3,7 @@
 import {
   blockListRoutes,
   MAX_RULE_CONDITIONS,
+  MAX_RULE_NAME_LENGTH,
   MAX_RULE_REGEX_PATTERNS,
   RuleCategory,
   rulesRoutes,
@@ -24,6 +25,13 @@ const [blockedList, block, unblock] = blockListRoutes;
 export const RUN_BATCH = 500;
 
 const UNAVAILABLE = { error: 'Rules cannot run on this server yet', code: 'rules_unavailable' } as const;
+
+/** The `name` column as the old backend filled it: `name || ''`, any other type as the driver would send it. */
+function nameText(name: unknown): string {
+  if (!name) return '';
+  if (typeof name === 'string') return name;
+  return typeof name === 'object' ? JSON.stringify(name) : String(name);
+}
 
 const badRule = (c: Context<AppEnv>, part: InputPart, e: z.ZodError) => {
   if (part === 'params') return c.json({ error: 'Rule not found' }, 404);
@@ -53,6 +61,12 @@ export function registerRulesRoutes(api: Api): void {
     exceptId: string | null,
   ): Promise<{ fields: RuleFields } | { refusal: Response }> {
     const accountId = body.accountId ? body.accountId : null;
+    const name = nameText(body.name);
+    if (name.length > MAX_RULE_NAME_LENGTH) {
+      return {
+        refusal: c.json({ error: `A rule name may be at most ${MAX_RULE_NAME_LENGTH} characters` }, 400),
+      };
+    }
     const checked = checkRule(body.conditions, body.actions, accountId !== null, unsafe);
     if ('error' in checked) return { refusal: c.json({ error: checked.error }, 400) };
     // Only an enabled rule counts: turning rules off or deleting them is always allowed.
@@ -85,10 +99,10 @@ export function registerRulesRoutes(api: Api): void {
     }
     return {
       fields: {
-        name: body.name ?? '',
+        name,
         accountId,
         enabled: body.enabled !== false,
-        stopProcessing: body.stopProcessing === true,
+        stopProcessing: Boolean(body.stopProcessing),
         conditionLogic: body.conditionLogic === 'OR' ? 'OR' : 'AND',
         conditions: body.conditions,
         actions: checked.actions,
@@ -159,12 +173,16 @@ export function registerRulesRoutes(api: Api): void {
     { onInvalid: (c) => c.json({ error: 'ids must be an array' }, 400) },
   );
 
-  /** Every INBOX row of each account through the engine; totals for `rules_run_complete`. */
+  /**
+   * Every INBOX row of each account through the engine; totals for `rules_run_complete`. `failed`: an account
+   * whose run threw or did not run at all, so the user is told instead of reading "0 matched".
+   */
   async function sweep(userId: string, accountIds: readonly string[]) {
     const runner = api.deps.rules;
     let processed = 0;
     let matched = 0;
-    if (!runner) return { processed, matched };
+    let failed = false;
+    if (!runner) return { processed, matched, failed };
     for (const accountId of accountIds) {
       try {
         if ((await store.enabledRulesFor(userId, accountId)).length === 0) continue;
@@ -174,16 +192,23 @@ export function registerRulesRoutes(api: Api): void {
           if (ids.length === 0) break;
           after = ids[ids.length - 1] as string;
           // The rules only, as the old "run now": the block list is for new mail (rules.md, rules.run).
-          const { remaining } = await runner.applyToInbox(accountId, ids, { skipBlockList: true });
-          processed += ids.length;
-          matched += ids.length - remaining.length;
+          const out = await runner.applyToInbox(accountId, ids, { skipBlockList: true });
+          // rows another run was handling are that run's: neither looked at nor matched by this one
+          const skipped = new Set(out.skipped);
+          const left = new Set(out.remaining);
+          for (const id of ids) {
+            if (skipped.has(id)) continue;
+            processed++;
+            if (!left.has(id)) matched++;
+          }
           if (ids.length < RUN_BATCH) break;
         }
       } catch (err) {
+        failed = true;
         log.error({ err, accountId }, 'rules: run failed for one account, the others go on');
       }
     }
-    return { processed, matched };
+    return { processed, matched, failed };
   }
 
   api.route(run, async (c, { body }) => {
@@ -205,8 +230,13 @@ export function registerRulesRoutes(api: Api): void {
     running.add(userId);
     void sweep(userId, accountIds)
       .then(
-        ({ processed, matched }) =>
-          hub.send(userId, { type: 'rules_run_complete', ok: true, processed, matched }),
+        ({ processed, matched, failed }) =>
+          hub.send(
+            userId,
+            failed
+              ? { type: 'rules_run_complete', ok: false }
+              : { type: 'rules_run_complete', ok: true, processed, matched },
+          ),
         (err: unknown) => {
           log.error({ err }, 'rules: run failed');
           hub.send(userId, { type: 'rules_run_complete', ok: false });

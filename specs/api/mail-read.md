@@ -15,7 +15,8 @@ Contract: `packages/contract/src/api/mail-read.ts` (`mailReadRoutes`).
 - **Errors.** Every JSON error is `{ "error": string }`, sometimes with extra flags (listed per route).
   An exception a route does not catch answers `500 { "error": "Internal server error" }`.
 - **Ownership.** A message or account that exists but belongs to another user is answered exactly
-  like a missing one (404). Message ids are UUIDs; a malformed one is a 400 before any lookup.
+  like a missing one (404). Message and account ids are checked against a loose UUID pattern (8-4-4-4-12 hex, any version nibble,
+  case-insensitive) as in the old backend; a malformed one is a 400 before any lookup.
 - **Scope.** "The user's accounts" means the user's accounts with `enabled = true`. "The unified
   scope" is those of them whose `include_in_unified_inbox` is not `false`. An `accountId` that is not
   one of the user's enabled accounts is not an error on the list routes: it silently falls back to the
@@ -32,9 +33,10 @@ Contract: `packages/contract/src/api/mail-read.ts` (`mailReadRoutes`).
   `null` for rows synced before it existed.
 - **Placeholder rows.** A row whose envelope has not been fetched yet (no `message_id`, subject null or
   `"(no subject)"`, empty snippet) is hidden from lists and counts computed over rows.
-- **V1.1 fields kept empty.** Categories and PGP are V1.1. The response fields the frontend reads for
-  them stay in the responses with their empty value: `category` is always `null`, `pgp` is always
-  `null`. The differential (G2) must ignore these two fields, since the old backend fills them.
+- **V1.1 field kept empty.** Categories are V1.1. The response field the frontend reads for it stays in
+  the responses with its empty value: `category` is always `null`. The differential (G2) must ignore it,
+  since the old backend fills it. `pgp` is not empty: the body route fills it (see `mail.getBody`); the
+  list rows carry no `pgp` field, an encrypted message is recognized there by its snippet.
 
 ### Message row fields
 
@@ -105,6 +107,9 @@ mail reading.
   - `server_counts_at` (ISO or null), `status_attempt_revision` (decimal string or null).
     The other columns (`uid_validity`, `server_*`, `status_*`, `updated_at`, `highest_modseq`) are also
     present; the frontend does not read them and the new backend may omit them.
+  - `synced` (boolean, new backend only): false when the user left the folder out of the sync
+    (`specs/api/accounts.md#accountssetsyncedfolders`), true otherwise and always for INBOX. The old backend
+    synced every folder and has no such field.
 - **404.** `{ "error": "Account not found" }` when the account is not the user's.
 - **Side effects.** None.
 
@@ -194,6 +199,9 @@ thread.
   - `starredFirst`: `"true"` puts starred rows (threaded: threads with any starred row) first.
   - `category`: V1.1. The old backend filtered INBOX by category (`primary` meaning null or primary).
     The new backend ignores it. The frontend sends it only when categorization is enabled.
+  - `cursor`: new backend only (#49). The `nextCursor` of the previous page; 1 to 4096 characters.
+    Taken only by a **cursor list** (`sort=date`, not the Snoozed view), flat or threaded. It replaces
+    `offset`, which is then ignored. See **Cursor pages**.
 - **Order.** `date` sorts by date, ties broken by `id` (threaded: newest date in the thread, ties by
   thread key). `from` sorts on the lowercased sender name, or address when the name is empty;
   `subject` on the subject without its reply/forward prefixes (`normalized_subject`); both with empty
@@ -202,8 +210,13 @@ thread.
 - **200 flat.** `{ "messages": MessageListItem[], "total": number }`.
 - **200 threaded.** `{ "messages": ThreadListItem[], "total": number, "threaded": true }`. The key
   `threaded` is absent from a flat answer.
+- **`nextCursor`** (new backend only): on a cursor list, a string while more rows may follow, `null`
+  on the last page; absent from the other lists (`sort=from`/`subject`, Snoozed view), which page with
+  `offset` only. Also there (null) when the user has no account in scope.
 - **400.** `{ "error": "Invalid folder name" }`, `{ "error": "Invalid sort" }`,
-  `{ "error": "Invalid sort direction" }`.
+  `{ "error": "Invalid sort direction" }`, `{ "error": "Invalid cursor" }` (unreadable, too long, empty,
+  sent to a list that is not a cursor list, or taken from a list with another `threaded`, `dir` or
+  `starredFirst`).
 - **`total`** (the frontend pages with `messages.length < total`):
   - Flat, one account: the folder's **cached** `total_count` (or `unread_count` with `unreadOnly`) from
     the `folders` table, 0 when the folder row is missing. It is the cache counter, not a row count,
@@ -213,6 +226,22 @@ thread.
   - Threaded: the number of distinct thread keys among the matching rows.
   - Any failure of the count query gives 0, not an error.
   - The user has no account in scope: `{ "messages": [], "total": 0 }`.
+- **Cursor pages** (keyset, the new frontend's way to page; `offset` stays as it was). The cursor is
+  opaque to the client: base64url JSON of the last row's sort keys in the list's order (`starredFirst`
+  flag, the date in UTC to the microsecond or null, then the row id, or the thread key when threaded)
+  plus the order it was taken from. The next page is the rows **strictly after** that position in the
+  same order (date `desc`: null dates first; `asc`: null dates last; ties by id or thread key), so mail
+  that arrives or leaves meanwhile never repeats or skips a row the way it shifts an `offset` page. A
+  row moved before the cursor (a new message) shows up on the next refetch of the first page, not in the
+  following pages. `nextCursor` comes from one extra row read past `limit`, so it is null exactly on the
+  last page. `total` is computed as for an offset page (threaded: every thread of the list, not the
+  rest). The other filters (`accountId`, `folder`, `unreadOnly`) are taken from the request, not the
+  cursor: keep them the same while following one. Cost: flat, the date range starts on the list
+  indexes (`idx_messages_list`, `idx_messages_list_unread`, `idx_messages_date` for the unified
+  INBOX), so a deep page costs what the first one does (EXPLAIN on 150k rows: page 51 in 0.3 ms, the
+  same page by `offset` 8.8 ms); threaded, every thread of the list is still grouped (the count needs
+  it), so a cursor makes it stable, not faster. The cursor's values are only compared with rows of the
+  user's own scope, never looked up (INV-24): a forged one can only move where the page starts.
 - **Threaded rows.** One row per thread among the matching rows (same folder, filters). Within a
   thread, copies of one email in the same account collapse to one (the INBOX copy, else the oldest).
   The row is the thread's **newest** listed message (on equal dates the unread one), with:
@@ -263,6 +292,9 @@ threaded row.
   different accounts both stay: the thread is the key in every account of the scope, as in the
   threaded list (INV-15). Each row adds `is_draft` (Draft flag or a drafts folder) and
   `in_trash` (in the account's trash folder).
+- **Cap.** At most 500 messages: past that, the newest 500 (still oldest first) and `"truncated": true`.
+  The key is absent on every thread that fits. New: the old backend returned every row, and a
+  mailing-list subject can thread thousands of them.
 - **200 empty.** `{ "messages": [] }` when the user has no account in scope or nothing matches.
 - **400.** `{ "error": "threadId required" }` when `id` is missing or empty.
 - **500.** `{ "error": "Failed to load thread" }`.
@@ -420,13 +452,25 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
     forwarded by a service, and which service. All null when unknown.
   - `bccAddresses`: the Bcc Plimail recorded for a message it sent or a draft it saved (address[]),
     `[]` otherwise.
-  - `pgp`: V1.1, always `null` in the new backend (the old one gave `"encrypted"`, `"signed"` or null).
+  - `pgp`: `"encrypted"`, `"signed"` or `null`. The server only recognizes OpenPGP mail, with no key:
+    decrypting and verifying stay in the browser, from `mail.getRaw`. Nothing is stored for it but the
+    snippet, so the first open and every later one agree: an encrypted message (PGP/MIME `multipart/encrypted`
+    at the root, or a text body that starts with `-----BEGIN PGP MESSAGE-----` and has its END line) has the
+    snippet `-----BEGIN PGP MESSAGE-----`, written at sync and at body fetch, and that snippet alone gives
+    `"encrypted"` (it is also what the list shows for it). Otherwise `"signed"` for PGP/MIME
+    `multipart/signed`, for a text body that starts with a `-----BEGIN PGP SIGNED MESSAGE-----` block, or for
+    any message with an `application/pgp-signature` attachment; a signed text next to an HTML body is not
+    `"signed"` (the HTML is what is shown, nothing signs it). Armor quoted below other text is not OpenPGP
+    mail. Autocrypt headers are not part of the response (the old backend read them into its key store on
+    the first fetch; the key routes are V1.1-empty).
 - **204 (prefetch only).** With `prefetch=1`, a stored body is served as usual (200); otherwise the
   server may decline with `204`, no body, and header `X-Prefetch` set to `later` (the provider is
   being backed off), `never` (prefetches are off for this account) or `repair` (the stored body is
   due a repair, which the real click does). A prefetch never counts as user activity.
-  New backend: `later` is answered while the engine's health reports a connection cooldown
-  (`cooldownUntil`); `never` is not answered (no per-provider prefetch profile).
+  New backend: a prefetch that fetches calls `MailEngine.fetchBody(ref, { background: true })` (low
+  priority, no user-activity stamp); a real read calls it with `background: false`. `later` is answered
+  while the engine's health reports a connection cooldown (`cooldownUntil`); `never` is not answered (no
+  per-provider prefetch profile).
 - **400.** `{ "error": "Invalid message id" }`.
 - **404.** `{ "error": "Message not found" }`. Deleted rows are still served if they belong to the user.
 - **503.** Fixed sentences, never the raw error, checked in this order:
@@ -562,11 +606,13 @@ Source: `backend/src/routes/mail.js:359-386`.
 
 ## mail.getAttachment
 
-`GET /api/mail/messages/:id/attachments/:part`
+`GET /api/mail/messages/:id/attachments/:part[?inline=1]`
 
-One attachment's bytes.
+One attachment's bytes, as a download, or inline for the reading pane's preview.
 
 - **Params.** `part`: the attachment's `part` from the body's list, URL-encoded.
+- **Query.** `inline`: absent, or `1` for the preview (below). Any other value:
+  `400 { "error": "Invalid inline flag" }`.
 - **200.** The decoded bytes. `Content-Type`: the attachment's type, or `application/octet-stream`.
   `Content-Disposition: attachment; filename="<ascii>"; filename*=UTF-8''<encoded>` where the name has
   slashes replaced by `_`, control and bidi characters removed, at most 255 characters, `attachment`
@@ -578,12 +624,36 @@ One attachment's bytes.
   `application/octet-stream`, so a `<script src>` or `<link>` can never load it. The frontend reads
   the type from the body's list and sniffs the bytes for its viewer, never from this header. The
   ZIP (`mail.getAttachmentsZip`) and the raw source (`mail.getRaw`) carry the same headers.
+- **Inline preview (`inline=1`).** New, not in the old backend. A file served inline is a document of
+  Plimail's origin, and the PDF viewer's iframe cannot carry a `sandbox` attribute (Chromium then shows an
+  error page instead of the PDF), so only types that can hold no script are served inline:
+  - **Allowlist.** The attachment's type in the body's list (parameters dropped, case ignored) must be
+    `application/pdf`, `image/png`, `image/jpeg` (`image/jpg` and `image/pjpeg` are taken as it),
+    `image/gif`, `image/webp` or `image/avif`. Anything else, SVG, HTML, `*+xml`, `text/*` and BMP
+    included: `415 { "error": "Not previewable" }`, decided before any IMAP connection. The frontend then
+    offers the download (the same URL without `inline`).
+  - **Magic bytes.** The fetched bytes must start like the allowlisted type: `%PDF-`; PNG signature
+    `89 50 4E 47 0D 0A 1A 0A`; JPEG `FF D8 FF`; `GIF87a` or `GIF89a`; `RIFF` then `WEBP` at offset 8; an
+    ISO BMFF `ftyp` box whose major or compatible brand is `avif` or `avis`. Otherwise
+    `415 { "error": "Not previewable" }`: the sender's declared type is not trusted alone.
+  - **200.** The bytes, with `Content-Type` set by the server to the allowlisted type (never the
+    sender's string, no parameters), `Content-Disposition: inline; filename="<ascii>";
+    filename*=UTF-8''<encoded>` (same cleaned name as the download), `Content-Length`,
+    `X-Content-Type-Options: nosniff`, `Cross-Origin-Resource-Policy: same-origin`,
+    `Cache-Control: private, no-store`, and
+    `Content-Security-Policy: default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox; frame-ancestors 'self'`
+    (the browser's own image document and nothing else, an opaque origin, framed only by Plimail).
+    Chromium's PDF viewer renders under this header, `sandbox` included, top level and in an iframe
+    without a `sandbox` attribute (checked in Chromium 159); only the iframe attribute breaks it.
+  - The 400, 404, 413 and 500 answers are the download's; ownership comes first (INV-24): another user's
+    message is `404 Message not found` whatever its attachment's type.
 - **400.** `{ "error": "Invalid message id" }`, `{ "error": "Invalid attachment part identifier" }`
-  (undecodable `part`).
+  (undecodable `part`), `{ "error": "Invalid inline flag" }`.
 - **404.** `{ "error": "Message not found" }`, `{ "error": "Attachment not found" }` (no such part in
   the stored list), `{ "error": "Account not found" }`, `{ "error": "Could not fetch attachment" }`.
 - **413.** `{ "error": "Attachment exceeds the 50 MB download limit." }` when its known size is over
   50 MiB (checked before any IMAP connection; size 0 means unknown and passes).
+- **415.** `{ "error": "Not previewable" }`, with `inline=1` only (see above).
 - **500.** `{ "error": "Failed to fetch attachment" }`.
 
 Source: `backend/src/routes/mail.js:912-956`, `backend/src/utils/contentDisposition.js`.
@@ -656,6 +726,11 @@ The message source exactly as the server stores it ("Download .eml").
 - **400.** `{ "error": "Invalid message id" }`.
 - **404.** `{ "error": "Message not found" }`, `{ "error": "Account not found" }`,
   `{ "error": "Could not fetch message source" }`.
+- **413.** `{ "error": "Message source exceeds the 150 MB download limit." }`: before any fetch when the
+  stored attachment sizes already add up to more than 150 MiB, else once the fetched source is over it.
+  New: the old backend had no cap (the source is buffered whole before it is sent).
+- **429.** `{ "error": "A message source is already being downloaded, try again shortly" }`: one source
+  download at a time per user (in memory, per process), as the ZIP. New.
 - **500.** `{ "error": "Failed to fetch message source" }`.
 
 Source: `backend/src/routes/mail.js:1036-1063`.
@@ -682,9 +757,16 @@ Message search with operators.
   - `after:<date>` (date at or after), `before:<date>` (strictly before); unparsable dates ignored.
   - `in:<name>`: folder whose path equals `<name>` or ends with `/<name>`, case-insensitive; `in:all`
     searches every folder. `in:` wins over the `folder` parameter; negation ignored.
-- **Free text.** Up to 10 words; words of 1 character are ignored. Every word must match the sender
-  name or address, the subject (contains, case-insensitive), or the body text (full-text, English
-  stemming, `simple` config for stop words; body capped at 600 000 characters). `-word` must match none.
+- **Free text.** Up to 10 words or quoted phrases (`"two words"` is matched as a whole); words of 1
+  character are ignored. Every word must be contained in the subject, the sender name or address, the
+  snippet or the first 50 000 characters of the body text, ignoring case and accents (`eleve` finds
+  `élève`), in any script (a Chinese or Japanese word is found inside a sentence without spaces). An
+  English word of 4 letters or more also matches through its stem (`invoices` finds `invoice`).
+  `-word` must match none. `from:`, `to:` and `subject:` ignore accents too.
+- **Engine.** The query language and the WHERE clause are the engine's (`planSearch` in
+  `packages/imap/src/search`), on the folded text of the core search functions migration,
+  backed by the trigram index `idx_messages_search_trgm`, built in the background at startup. Until
+  it is built, search is correct but slower. A body never fetched is not searched.
 - **No condition.** When neither an operator nor a word gives a condition (for example `q=in:inbox`):
   `200 { "messages": [], "query": "<q>" }`.
 - **Scope.** Deleted rows excluded. Without a folder scope (no `in:` and no `folder`), messages in trash
@@ -693,6 +775,10 @@ Message search with operators.
   column `S` of the field table.
 - **200 empty.** `{ "messages": [] }` when the user has no account in scope.
 - **500.** `{ "error": "Search failed" }`.
+- **503.** `{ "error": "Search took too long. Try a more specific query." }` when Postgres cancels the
+  query past its timeout (10 s, `statement_timeout` local to the search's transaction, so the pooled
+  connection is not held): `SearchTimeoutError`, from the API's search or the engine's. New, the old
+  backend had no timeout. The frontend shows its own text on any 503.
 
 Source: `backend/src/routes/search.js:1-268`.
 
@@ -725,14 +811,18 @@ front does not depend on any of them.
   store time what the old route patched at serve time. A stored `''`, or a body of attachments only,
   counts as stored (S/MIME), where the old route fetched again. The snippet of a fetched body is
   built from its text part only.
-- **Prefetch and user activity.** `MailEngine.fetchBody` has no `background` flag: a hover prefetch
-  counts as user activity in the engine, and getBcc no longer marks activity. Needs a contract change.
+- **Prefetch and user activity: closed.** `prefetch=1` passes `fetchBody(ref, { background: true })`, so a
+  hover prefetch no longer counts as user activity in the engine. getBcc no longer marks activity.
 - **Reactions with an unknown emoji** are not read from the server again (V1.1; the new sync always
   stores the emoji with the reaction).
 - **Threads.** Rows without a Message-ID are kept one by one (the old `DISTINCT ON` merged them), and a
   null date sorts last.
 - **Search.** Null dates sort last; `%` and `_` in a word match themselves; `to:` matches one address
-  entry, not the JSON text. Contact suggestions lowercase addresses, filter bulk mail per message and
+  entry, not the JSON text, and To or Cc that is not a JSON array counts as no recipient (no error).
+  Free words are substrings of the folded text (accents and case ignored, any script) instead of the
+  old full-text match, so `inv` finds `invoice` and a stop word like `the` is searched too; a quoted
+  phrase is one term (the old route split it and kept the quotes); the body is searched up to 50 000
+  characters (old: 600 000); a search over 10 s is a 503 (old: no limit). Contact suggestions lowercase addresses, filter bulk mail per message and
   use a broader machine-address pattern.
 - **Input strictness.** A repeated query key, `remoteImages=0`, `original=true` or an empty
   `accountId` is a 400 (the old routes ignored them). A non-UUID account id on listFolders is 404 (old:

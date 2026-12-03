@@ -1,6 +1,6 @@
 import { invitationUid } from '../seed.ts';
 import { plantCalendar } from './caldav.ts';
-import { stored } from './helpers.ts';
+import { seeded, stored } from './helpers.ts';
 import { type Ctx, defineFixtures } from './types.ts';
 
 // The CalDAV server is the Radicale of e2e/legacy. calendar.addAccount plants a calendar there
@@ -14,10 +14,30 @@ const range = () => ({
   to: new Date(Date.now() + 30 * DAY).toISOString(),
   tz: TZ,
 });
+/** The window the web polls reminders with: from two hours ago to three days ahead. */
+const soon = () => ({
+  from: new Date(Date.now() - 2 * 3600_000).toISOString(),
+  to: new Date(Date.now() + 3 * DAY).toISOString(),
+  tz: TZ,
+});
+const NEW_REMINDERS = 'new route (#49, event reminders): the old backend has none';
 const calendarAccount = (ctx: Ctx) => ({ id: stored<string>(ctx, 'calendarAccount') });
 const event = (ctx: Ctx) => ({ eventId: stored<string>(ctx, 'event') });
 
 type Occurrence = { eventId: string; summary: string };
+
+/**
+ * The old backend also answers 409 while a sync of the account runs, and addAccount starts one in the
+ * background. Waits (bounded) until a manual sync is accepted, so the case below asserts a real answer.
+ * Only a 409 is waited out: any other status ends the wait and the case judges it.
+ */
+async function waitForIdleSync(ctx: Ctx): Promise<void> {
+  const path = `/api/calendar/accounts/${stored<string>(ctx, 'calendarAccount')}/sync`;
+  const deadline = Date.now() + 60_000;
+  while ((await ctx.http.post(path)).status === 409 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
 
 /** The run's calendar, as the backend lists it. */
 async function calendarId(ctx: Ctx): Promise<string> {
@@ -96,7 +116,7 @@ export default defineFixtures({
   ],
   'calendar.syncAccount': [
     { name: 'not found', params: { id: NO_ID }, expectStatus: 404 },
-    { name: 'ok', params: calendarAccount },
+    { name: 'ok', params: calendarAccount, before: waitForIdleSync },
   ],
   'calendar.removeAccount': [
     { name: 'not found', params: { id: NO_ID }, expectStatus: 404 },
@@ -113,6 +133,51 @@ export default defineFixtures({
       name: 'ok',
       params: async (ctx) => ({ id: await calendarId(ctx) }),
       body: { color: '#10b981', displayName: 'Contract calendar', visible: true },
+    },
+  ],
+  'calendar.createCalendar': [
+    {
+      // After addAccount, in the write phase; deleteCalendar removes it again.
+      name: 'ok',
+      phase: 'write',
+      body: (ctx) => ({
+        accountId: stored<string>(ctx, 'calendarAccount'),
+        name: `Created ${ctx.runId}`,
+        color: '#3b82f6',
+      }),
+      legacySkip: 'new route (#49): the old backend has none',
+      after: (ctx, body) => {
+        ctx.store.set('createdCalendar', (body as { id: string }).id);
+      },
+    },
+    {
+      name: 'blank name',
+      phase: 'write',
+      body: (ctx) => ({ accountId: stored<string>(ctx, 'calendarAccount'), name: '   ' }),
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      name: 'not found',
+      body: { accountId: NO_ID, name: 'Contract' },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+  ],
+  'calendar.deleteCalendar': [
+    {
+      name: 'created by the run',
+      // Write phase: the destroy phase deletes the CalDAV account first, calendars with it.
+      phase: 'write',
+      params: (ctx) => ({ id: stored<string>(ctx, 'createdCalendar') }),
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      name: 'not found',
+      params: { id: NO_ID },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
     },
   ],
   'calendar.listEvents': [
@@ -135,6 +200,16 @@ export default defineFixtures({
       expectStatus: 404,
     },
     {
+      name: 'ends before it starts',
+      phase: 'write',
+      body: async (ctx) => {
+        const event = await newEvent(ctx, 'backwards');
+        return { ...event, end: new Date(Date.parse(event.start) - 3600_000).toISOString() };
+      },
+      invalidInput: true,
+      expectStatus: 400,
+    },
+    {
       name: 'ok',
       body: (ctx) => newEvent(ctx, 'event'),
       after: (ctx, body) => {
@@ -149,6 +224,94 @@ export default defineFixtures({
         // The invitation goes out through the lab account's SMTP, the lab's Mailpit.
         attendees: [{ email: `guest.${ctx.runId}@contract.plimail.test`, name: 'Guest' }],
       }),
+    },
+  ],
+  'calendar.dueReminders': [
+    { name: 'before any account', query: soon, legacySkip: NEW_REMINDERS },
+    {
+      name: 'range too large',
+      query: { from: new Date(0).toISOString(), to: new Date().toISOString() },
+      expectStatus: 400,
+      legacySkip: NEW_REMINDERS,
+    },
+    {
+      // createEvent comes first in the contract order: its events start in two days with a 15 minute reminder.
+      name: 'with the events of the run',
+      phase: 'write',
+      query: soon,
+      after: (ctx, body) => {
+        const reminders = (body as { reminders: { summary: string }[] }).reminders;
+        if (!reminders.some((r) => r.summary.includes(ctx.runId)))
+          throw new Error(`no reminder of the run's events: ${JSON.stringify(reminders)}`);
+      },
+      legacySkip: NEW_REMINDERS,
+    },
+  ],
+  'calendar.getEventReminders': [
+    { name: 'not found', params: { eventId: NO_ID }, expectStatus: 404, legacySkip: NEW_REMINDERS },
+    {
+      // createEvent's event (write phase) has a 15 minute reminder.
+      name: 'ok',
+      phase: 'write',
+      params: event,
+      after: (_ctx, body) => {
+        const reminders = (body as { reminders: { kind: string; minutes?: number }[] }).reminders;
+        if (!reminders.some((r) => r.kind === 'relative' && r.minutes === 15))
+          throw new Error(`the 15 minute reminder is missing: ${JSON.stringify(reminders)}`);
+      },
+      legacySkip: NEW_REMINDERS,
+    },
+  ],
+  'calendar.setEventReminders': [
+    {
+      name: 'not found',
+      params: { eventId: NO_ID },
+      body: { reminders: [] },
+      expectStatus: 404,
+      legacySkip: NEW_REMINDERS,
+    },
+    {
+      name: 'more than five',
+      params: event,
+      body: { reminders: [0, 5, 10, 15, 30, 60].map((minutes) => ({ kind: 'relative', minutes })) },
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: NEW_REMINDERS,
+    },
+    {
+      name: 'ok',
+      params: event,
+      body: () => ({
+        reminders: [
+          { kind: 'relative', minutes: 15 },
+          { kind: 'relative', minutes: 1440 },
+          { kind: 'absolute', at: new Date(Date.now() + DAY).toISOString() },
+        ],
+      }),
+      legacySkip: NEW_REMINDERS,
+    },
+  ],
+  'calendar.listReminderDefaults': [{ name: 'ok', legacySkip: NEW_REMINDERS }],
+  'calendar.setReminderDefaults': [
+    {
+      name: 'not found',
+      params: { id: NO_ID },
+      body: { reminders: [] },
+      expectStatus: 404,
+      legacySkip: NEW_REMINDERS,
+    },
+    {
+      name: 'absolute',
+      params: async (ctx) => ({ id: await calendarId(ctx) }),
+      body: { reminders: [{ kind: 'absolute', at: '2099-03-01T08:00:00.000Z' }] },
+      expectStatus: 400,
+      legacySkip: NEW_REMINDERS,
+    },
+    {
+      name: 'ok',
+      params: async (ctx) => ({ id: await calendarId(ctx) }),
+      body: { reminders: [{ kind: 'relative', minutes: 10 }] },
+      legacySkip: NEW_REMINDERS,
     },
   ],
   'calendar.updateEvent': [
@@ -166,10 +329,59 @@ export default defineFixtures({
   ],
   'calendar.replyEvent': [
     { name: 'not found', params: { eventId: NO_ID }, body: { status: 'ACCEPTED' }, expectStatus: 404 },
+    // The old router rejected a malformed :eventId with its generic 404 before it read the body.
+    {
+      name: 'malformed id',
+      params: { eventId: 'not-an-id' },
+      body: { status: 'ACCEPTED' },
+      expectStatus: 404,
+    },
+    {
+      name: 'invalid answer',
+      params: async (ctx) => ({ eventId: await plantedEvent(ctx) }),
+      body: { status: 'MAYBE' },
+      invalidInput: true,
+      expectStatus: 400,
+    },
     {
       name: 'planted invitation',
       params: async (ctx) => ({ eventId: await plantedEvent(ctx) }),
       body: { status: 'TENTATIVE', timezone: TZ },
+    },
+  ],
+  'calendar.getMessageInvitation': [
+    {
+      name: 'invitation mail',
+      params: async (ctx) => ({ id: (await seeded(ctx, 'invitation')).id }),
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      name: 'not found',
+      params: { id: NO_ID },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+  ],
+  'calendar.addInvitation': [
+    {
+      name: 'blank uid',
+      body: { uid: '' },
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      // Runs before the reply below (contract order): the invitation goes into the calendar and stays open.
+      name: 'mail invitation',
+      phase: 'write',
+      body: async (ctx) => ({ uid: invitationUid(ctx.runId), calendarId: await calendarId(ctx) }),
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      name: 'gone',
+      body: { uid: 'missing@contract.plimail.test' },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
     },
   ],
   'calendar.replyInvitation': [

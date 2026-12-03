@@ -838,7 +838,9 @@ export class ConnectionManager {
     // Entering poll-only is not a success (INV-11): only a poll that succeeds announces the account (clearError).
     a.announced = false;
     void this.pollTick(a);
-    this.schedule(a, () => this.pollTick(a));
+    // The poll above is this cycle's: the next one is a whole interval away. Started at the usual jitter, a
+    // second login came within 30 s of the first on every start and every switch to poll-only.
+    this.schedule(a, () => this.pollTick(a), true);
   }
 
   /** SPEC rule 20: open, sync, close, inside the host's background budget. */
@@ -900,8 +902,8 @@ export class ConnectionManager {
     }
   }
 
-  /** First run after a random jitter, then at the account's interval. */
-  private schedule(a: Account, run: () => Promise<void>): void {
+  /** First run after a random jitter (plus one interval when `justRan`), then at the account's interval. */
+  private schedule(a: Account, run: () => Promise<void>, justRan = false): void {
     if (a.tickTimer) clearTimeout(a.tickTimer);
     const interval = Math.max(
       this.syncIntervalFloorMs,
@@ -920,7 +922,8 @@ export class ConnectionManager {
         }, delay),
       );
     };
-    loop(Math.floor(Math.random() * Math.min(interval, this.t.maxTickJitterMs)));
+    const jitter = Math.floor(Math.random() * Math.min(interval, this.t.maxTickJitterMs));
+    loop(justRan ? interval + jitter : jitter);
   }
 
   private async openSecondary(a: Account, background: boolean, timeoutMs?: number): Promise<ImapFlow> {

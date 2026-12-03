@@ -9,7 +9,7 @@ export type UnreadCounts = CallResult<RouteById<'mail.unreadCounts'>>;
 
 export type AccountUnread =
   | { state: 'certain'; count: number }
-  /** The last observed number, no longer fresh: shown like a fresh one. */
+  /** The last observed number, no longer fresh: shown faint, as unconfirmed (never with a tilde). */
   | { state: 'stale'; count: number }
   | { state: 'unknown' };
 

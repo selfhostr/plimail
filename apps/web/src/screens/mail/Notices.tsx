@@ -45,6 +45,11 @@ export function useNotices() {
   return { notices: list, notify, dismiss: dismissNotice };
 }
 
+/** The bar reaching its end closes the notice (a native listener: React does not map the event everywhere). */
+function endWhenBarEnds(el: HTMLElement | null) {
+  el?.addEventListener('animationend', () => dismissUndo(), { once: true });
+}
+
 /** The screen's errors, and the bar that takes the last action back. */
 export function Notices() {
   const { notices, dismiss } = useNotices();
@@ -79,6 +84,7 @@ export function Notices() {
               aria-hidden="true"
               className={s.undoProgress}
               data-undo-progress
+              ref={endWhenBarEnds}
               style={{ animationDuration: `${UNDO_MS}ms` }}
             />
           </div>

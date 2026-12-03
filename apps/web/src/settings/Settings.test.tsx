@@ -65,6 +65,27 @@ describe('settings saving', () => {
     expect(bodies).toEqual([{ shortcutsEnabled: false }, { shortcutsEnabled: true }]);
   });
 
+  it('turns the undo notices off in Courrier, and the bar stops being offered', async () => {
+    const bodies = preferencePatches;
+    const user = userEvent.setup();
+    await renderApp('/settings/mail');
+    await user.click(await screen.findByRole('switch', { name: "Afficher les notifications d'annulation" }));
+    await waitFor(() => expect(bodies).toEqual([{ undoNotices: false }]));
+    const { holdAction, resetUndo } = await import('../screens/mail/undo.ts');
+    let sent = false;
+    holdAction({
+      label: 'Mail archivé.',
+      ids: ['x'],
+      apply: () => {},
+      revert: () => {},
+      commit: async () => {
+        sent = true;
+      },
+    });
+    expect(sent).toBe(true);
+    resetUndo();
+  });
+
   it('puts a setting back when the server refuses it', async () => {
     server.use(
       http.patch('*/api/auth/preferences', () => HttpResponse.json({ error: 'non' }, { status: 400 })),

@@ -18,6 +18,8 @@ import { SyncButton } from '../../syncbutton/SyncButton.tsx';
 import { openCompose } from '../compose/store.ts';
 import { categoryOf } from './actions/categories.ts';
 import { ExtraProvider } from './actions/ExtraHost.tsx';
+import type { Target } from './actions/target.ts';
+import { useExtraActions } from './actions/useExtraActions.ts';
 import { BulkBar } from './BulkBar.tsx';
 import type { ListPage, Row, ThreadResult } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
@@ -28,6 +30,7 @@ import { ListResizer } from './ListResizer.tsx';
 import { useListWidth } from './listWidth.ts';
 import s from './MailScreen.module.css';
 import { MessageList } from './MessageList.tsx';
+import { MovePopover } from './MoveMenu.tsx';
 import { Notices } from './Notices.tsx';
 import { usePendingOverlay } from './pendingOverlay.ts';
 import {
@@ -55,6 +58,19 @@ function useNow(): Date {
   return now;
 }
 
+/** What the junk action reads of a message: only its id, when the list has nothing more to give. */
+const bareTarget = (entry: Entry): Target => ({
+  entry,
+  fromName: null,
+  fromEmail: null,
+  subject: null,
+  category: null,
+  pinned: false,
+  muted: false,
+  threadId: null,
+  listUnsubscribe: null,
+});
+
 export function MailScreen({
   scope,
   openId,
@@ -78,6 +94,9 @@ export function MailScreen({
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (st) => st.location.pathname });
   const actions = useMailActions();
+  const extraActions = useExtraActions();
+  const listPaneRef = useRef<HTMLElement>(null);
+  const [moving, setMoving] = useState(false);
   const hidden = useHiddenIds();
   useUndoKeys();
   usePendingOverlay();
@@ -318,6 +337,32 @@ export function MailScreen({
         actions.setStar(list, !list.every((e) => e.isStarred), { undo: list.length > 1 });
         return;
       }
+      case 'back':
+        if (!openId) return false;
+        closeMessage();
+        return;
+      case 'markRead':
+      case 'markUnread': {
+        const list = targets();
+        if (list.length > 0) actions.setRead(list, shortcut === 'markRead', { undo: list.length > 1 });
+        return;
+      }
+      case 'junk': {
+        const entry = targets()[0];
+        if (!entry || !requireNetwork()) return;
+        void (async () => {
+          const list = await qc.fetchQuery(foldersQuery(entry.accountId)).catch(() => []);
+          const inJunk = list.some((f) => f.path === entry.folder && folderRole(f) === 'junk');
+          leave([entry]);
+          extraActions.junk(bareTarget(entry), !inJunk);
+        })();
+        return;
+      }
+      case 'move': {
+        const list = targets();
+        if (list.length > 0 && new Set(list.map((e) => e.accountId)).size === 1) setMoving(true);
+        return;
+      }
       case 'images':
         // The reading pane shows the open message's images.
         return false;
@@ -345,7 +390,12 @@ export function MailScreen({
       <ExtraProvider onLeave={leave}>
         <div className={s.screen}>
           <h1 className="sr-only">{title}</h1>
-          <section aria-label={t.messages.list} className={s.listPane} style={{ width: listWidth }}>
+          <section
+            ref={listPaneRef}
+            aria-label={t.messages.list}
+            className={s.listPane}
+            style={{ width: listWidth }}
+          >
             <div className={s.searchWrap}>
               {selected.length > 0 ? (
                 <BulkBar
@@ -413,6 +463,16 @@ export function MailScreen({
               now={now}
             />
           </section>
+          {moving && targets()[0] ? (
+            <MovePopover
+              accountId={targets()[0]?.accountId as string}
+              currentFolders={[...new Set(targets().map((e) => e.folder))]}
+              triggerRef={listPaneRef}
+              isOpen={moving}
+              onOpenChange={setMoving}
+              onMove={(target) => move(targets(), target.path, target.label)}
+            />
+          ) : null}
           <ListResizer width={listWidth} onChange={setListWidth} />
           <ReadingPane
             id={openId}

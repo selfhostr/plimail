@@ -21,6 +21,35 @@ function element(html: string, selector: string): Element {
   return el;
 }
 
+describe('shortcutOf, the standard keys', () => {
+  it('Delete and Backspace delete, * stars, u goes back', () => {
+    expect(key('Delete')).toBe('delete');
+    expect(key('Backspace')).toBe('delete');
+    expect(key('*')).toBe('star');
+    expect(key('u')).toBe('back');
+  });
+  it('Shift+I and Shift+U mark read and unread, ! reports junk, v moves', () => {
+    expect(key('I', document.body, { shiftKey: true })).toBe('markRead');
+    expect(key('U', document.body, { shiftKey: true })).toBe('markUnread');
+    expect(key('!')).toBe('junk');
+    expect(key('v')).toBe('move');
+  });
+  it('ignores them in a field, an editor or a contenteditable', () => {
+    for (const html of [
+      '<input id="x">',
+      '<textarea id="x"></textarea>',
+      '<div id="x" contenteditable="true"></div>',
+    ]) {
+      const el = element(html, '#x');
+      for (const k of ['Delete', 'Backspace', '*', 'u', 'I', 'U', '!', 'v']) expect(key(k, el), k).toBeNull();
+    }
+  });
+  it('does not repeat an action when the key is held', () => {
+    expect(key('Delete', document.body, { repeat: true })).toBeNull();
+    expect(key('v', document.body, { repeat: true })).toBeNull();
+  });
+});
+
 describe('shortcutOf', () => {
   it('maps the old app’s keys', () => {
     expect(['j', 'k', 'o', 'Enter', 'e', '#', 's', 'x', 'Escape', 'i'].map((k) => key(k))).toEqual([

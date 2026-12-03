@@ -869,6 +869,7 @@ filled with the old frontend's defaults when absent, so the new frontend never h
 | `markReadDelay`     | `"1"`-`"10"` (seconds, a string)         | `"1"`                                                  | same key, same string |
 | `replyDefault`      | `reply`, `replyAll`                      | `reply`                                                | same key, same values |
 | `shortcutsEnabled`  | boolean                                  | `true`                                                 | none (new)            |
+| `undoNotices`       | boolean                                  | `true`                                                 | none (new)            |
 | `undoSendDelay`     | `0`, `5`, `10`, `30` (seconds, a number) | `10`, or `0` when `undoSend` is `false`                | `undoSend` (boolean)  |
 | `undoSend`          | boolean                                  | `true`                                                 | same key              |
 | `remoteImages`      | `ask`, `always`, `never`                 | `ask`, or `always` when `blockRemoteImages` is `false` | `blockRemoteImages`   |

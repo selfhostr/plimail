@@ -35,13 +35,15 @@ follow the `Task` model of `packages/tasks`.
   `409 { "error": "This task changed on the server: reload the list and try again", "code": "conflict" }`,
   nothing sent. The write itself goes with `If-Match` (create: `If-None-Match: *`); a 412 is the same 409.
   Any other refusal or network failure: `502 { "error" }`.
-- Writes edit the object as read: what Plimail does not model (alarms, X- properties, overridden instances,
-  other clients' parameters) goes back unchanged. The recurrence rule is read-only.
+- Writes edit the object as read: what Plimail does not model (other alarms, X- properties, overridden
+  instances, other clients' parameters) goes back unchanged. Only the properties of a field the body changes
+  are rewritten.
 
 ### Task writes switched off
 
 Tasks live on CalDAV servers, so `CALDAV_READ_ONLY` covers them (specs/api/calendar.md, "Calendar writes
-switched off"): `createList`, `createTask`, `updateTask`, `completeTask` and `deleteTask` answer
+switched off"): `createList`, `renameList`, `deleteList`, `createTask`, `updateTask`, `completeTask` and
+`deleteTask` answer
 `503 { "error": "Calendar writes are turned off on this server (CALDAV_READ_ONLY).", "code": "caldav_read_only" }`
 after the ownership check and before any request. `packages/tasks` asserts the verb again before its transport.
 
@@ -66,8 +68,10 @@ after the ownership check and before any request. `packages/tasks` asserts the v
   "priority": 1,
   "categories": ["car"],
   "parentUid": null,
-  "rrule": null,
-  "messageId": "abc@example.org"
+  "rrule": "FREQ=WEEKLY;INTERVAL=2;BYDAY=TH",
+  "messageId": "abc@example.org",
+  "reminderMinutes": 15,
+  "sortOrder": 2048
 }
 ```
 
@@ -75,11 +79,58 @@ Dates: `value` is `YYYY-MM-DD` when `dateOnly`, else `YYYY-MM-DDTHH:MM:SS` with 
 date-time with neither `Z` nor `tzid` is floating. `completed` is UTC. `priority` 1 (highest) to 9, or null.
 `messageId` links a mail by its Message-ID (no angle brackets).
 
+Three fields map to properties other clients share:
+
+- `rrule`: the RRULE value without its name, as ical.js writes it back (`FREQ=WEEKLY;INTERVAL=2;BYDAY=TH`),
+  or null. Any rule another client wrote is read as is.
+- `reminderMinutes`: a reminder that many minutes before `due` (0 is at the due time), or null. It is one
+  VALARM: the first whose TRIGGER is a duration with `RELATED=END`, zero or negative
+  (`TRIGGER;RELATED=END:-PT15M`). Alarms at an absolute time, relative to the start, or after the due
+  date are another client's: they read as no reminder and are never changed.
+- `sortOrder`: the manual order among the tasks of a list, smaller first, from `X-APPLE-SORT-ORDER`
+  (what Apple Reminders and tasks.org write), or null. A value that is not a safe integer reads as null.
+
 Task input (all optional on update): `summary` (1-1000, required on create), `description` (max 20000, null
 or empty clears), `start`, `due` (`{ value, dateOnly, tzid? }` or null), `status` (`NEEDS-ACTION`,
 `IN-PROCESS`, `COMPLETED`, `CANCELLED`), `priority` (1-9 or null), `categories` (max 50, each 1-100),
-`parentUid`, `messageId` (angle brackets dropped). A status change resets `completed`: set to now when the new
-status is `COMPLETED`, removed otherwise. A field left out keeps its value.
+`parentUid`, `messageId` (angle brackets dropped), `rrule` (max 500, null stops the repeat), `reminderMinutes`
+(integer 0 to 525600, a year; null removes it), `sortOrder` (integer; null removes it). A status change resets
+`completed`: set to now when the new status is `COMPLETED`, removed otherwise. A field left out keeps its value.
+
+- `rrule` written: the parts of RFC 5545 3.3.10, each once (`FREQ`, `UNTIL`, `COUNT`, `INTERVAL`, `BY*`,
+  `WKST`), `FREQ` one of `DAILY`, `WEEKLY`, `MONTHLY`, `YEARLY`, `INTERVAL` and `COUNT` 1 to 9999, not both
+  `COUNT` and `UNTIL`. Each BY part only where its frequency takes it (RFC 5545 table, narrower for
+  `BYMONTH`): `BYMONTH` 1-12 YEARLY only (ical.js does not keep to it in a MONTHLY rule, and no Plimail
+  screen writes it elsewhere), `BYDAY` everywhere, `BYMONTHDAY` ±1-31 except WEEKLY, `BYYEARDAY` ±1-366 and `BYWEEKNO` ±1-53 YEARLY only,
+  `BYSETPOS` ±1-366 next to another BY part; `BYDAY` ordinals only MONTHLY (±1-5) and YEARLY (±1-53, none with
+  `BYWEEKNO`); no `BYHOUR`, `BYMINUTE`, `BYSECOND`; 31 values at most per part. Otherwise
+  `400 { "error" }` with one of `Invalid repeat rule`, `A repeat rule needs a FREQ`,
+  `A task repeats daily, weekly, monthly or yearly`, `A repeat rule takes COUNT or UNTIL, not both`,
+  `A <freq> rule cannot use <PART>`.
+- A rule that never gives a date is refused: a `BYMONTHDAY` none of the `BYMONTH` months has (31 February),
+  or, walked from the task's start (else due) date, no instance (`FREQ=DAILY;INTERVAL=7;BYDAY=MO` from a
+  Tuesday, the first Monday of April between the 15th and the 21st):
+  `400 { "error": "This repeat rule gives no date to repeat on" }`. The walk is bounded: 50 000 candidate
+  days, 75 ms (the clock read at every candidate, as one can cost milliseconds, and at each candidate year a YEARLY rule lays out, so a
+  rule whose candidates are dear, `FREQ=YEARLY;BYSETPOS=-366;BYDAY=MO,...,SU;BYMONTH=1,...,12`, is
+  refused within about 80 ms instead of holding the event loop for seconds) and 400 years past the start.
+  The candidate and year bounds give that 400; the time bound gives
+  `400 { "error": "This repeat rule takes too long to work out" }`. Which bound stops a rule with no date
+  first can depend on the load of the server, so a client reads both as "refused". A rule that ends by its
+  own `COUNT` or `UNTIL` is fine.
+  A rule equal to the one read is not checked (another client's `FREQ=HOURLY` sent back unchanged passes).
+  A new rule on a task with neither `start` nor `due` (after the write):
+  `400 { "error": "A repeating task needs a start or due date" }`. Only the RRULE is replaced: RDATE,
+  EXDATE and overridden instances stay.
+- `reminderMinutes` set without a `due` (after the write): `400 { "error": "A reminder needs a due date" }`.
+  Setting it rewrites the TRIGGER of the reminder alarm (its other properties stay; its `ACKNOWLEDGED` goes,
+  RFC 9074, as it has not rung at the new time), or adds `BEGIN:VALARM` with a new `UID`,
+  `ACTION:DISPLAY`, `DESCRIPTION` the summary and the trigger. Null removes that one alarm.
+- A write that removes `due` and leaves `reminderMinutes` out removes the reminder too; one that leaves
+  neither `start` nor `due` and leaves `rrule` out removes the repeat too. A value the body gives wins
+  (and gets the 400 above).
+- `sortOrder` is written as `X-APPLE-SORT-ORDER:<n>`.
+- These checks run before anything is sent: a 400 reaches no server.
 
 ---
 
@@ -112,6 +163,41 @@ character), `accountId` the CalDAV account (uuid; may be left out when the user 
   on the server). Any other refusal or network failure: `502 { "error" }`.
 - The new list joins the lists known for the account, so its id resolves at once.
 
+## tasks.renameList
+
+`PUT /api/tasks/lists/:id`. Body `{ name, color? }`: `name` 1-100 characters (trimmed, no control character),
+`color` `#RRGGBB` to set the Apple `calendar-color`, null to remove it, left out to keep it. 200: the `TaskList`
+as the server lists it afterwards (same `id`).
+
+- The id resolves as in Conventions (INV-24): another user's, off the account's server, or not a task list
+  of the account: `404 { "error": "Not found" }`, nothing sent to that address.
+- `CALDAV_READ_ONLY`: `503` with `code: "caldav_read_only"` after the id check, before any request.
+- The account's discovery runs again (the lists held are refreshed). The list gone: 404. A list the server
+  says this login cannot write (`current-user-privilege-set` without write):
+  `409 { "error": "The CalDAV server does not let this account change this list", "code": "read_only_list" }`.
+- On the server: `PROPPATCH` (RFC 4918 9.2) of the list with `displayname`, and `calendar-color` set or
+  removed. A property the server refuses in its multistatus:
+  `502 { "error": "The CalDAV server did not rename the list: displayname (403 Forbidden)" }`; any other
+  refusal or network failure, `502 { "error" }`.
+- A list that also takes events is a calendar: renaming it renames that calendar everywhere.
+
+## tasks.deleteList
+
+`DELETE /api/tasks/lists/:id`. 200 `{ ok: true }`: the list and every task in it are deleted on the server.
+
+- Id, `CALDAV_READ_ONLY` and read-only list: as for `tasks.renameList` (404, 503, 409 `read_only_list`).
+- A list whose collection takes anything but VTODO (also VEVENT, or a server that does not say, which means
+  every component) is a calendar: deleting it would delete its events.
+  `409 { "error": "This list is also a calendar with events: delete it from the calendar app", "code": "calendar_list" }`,
+  nothing deleted. Only a list made for tasks alone (as `tasks.createList` makes them) is deleted.
+- On the server: `DELETE` of the collection (RFC 4918 9.6.1), no etag precondition (a collection has none
+  that every server honours). Already gone (404, 410) counts as deleted. Any other refusal or network
+  failure: `502 { "error" }`.
+- The list leaves the lists held for the account, so its id answers 404 at once.
+- No rule keeps the last list or a "default" one: the old backend had no tasks to copy a rule from, and a
+  user without a task list can make one (`tasks.createList`). The front asks for a confirmation (it shows how
+  many tasks go with the list).
+
 ## tasks.listTasks
 
 `GET /api/tasks/lists/:id/tasks`. 200 `{ tasks: [Task], invalid: number }` sorted by summary; objects of the
@@ -132,7 +218,24 @@ task on the server: 404. 409, 502, 503 as in Conventions.
 
 `POST /api/tasks/items/:id/complete`. Body `{ etag }`. 200: the `Task` plus `advanced`. A recurring task
 moves to its next instance (`advanced: true`, status back to `NEEDS-ACTION`, dates moved, a `COUNT` decreased);
-otherwise it is completed now (`advanced: false`). Errors as for the update.
+otherwise it is completed now (`advanced: false`). Errors as for the update, plus: a rule (another client's,
+or one whose dates moved) that gives no next instance within the bounds of the walk above,
+`400 { "error": "This repeat rule gives no date to repeat on" }` (or `takes too long to work out` past the
+time bound; `Invalid repeat rule` for an `INTERVAL` over 9999, as one step of ical.js costs as many days),
+nothing written. Every expansion runs under
+that budget (candidates and time, one budget for the whole completion), so no rule can hold the API.
+
+- The next instance keeps to the months and days of its rule: its `BYMONTH` and `BYMONTHDAY`, or, for a
+  MONTHLY or YEARLY rule with no day part (`BYDAY`, `BYMONTHDAY`, `BYYEARDAY`, `BYWEEKNO`), the day of the
+  anchor (and, YEARLY without `BYMONTH`, its month), as RFC 5545 3.3.10 takes what the rule does not say
+  from DTSTART. ical.js breaks them in a few cases, and such an instance is skipped (an RDATE is kept):
+  `FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29` gives 2028-02-29, not 2026-03-01; `FREQ=YEARLY` from 2028-02-29
+  gives 2032-02-29, not 2029-03-01 (ical.js moves 29 February to 1 March); `FREQ=YEARLY;BYMONTH=2,3` from a
+  31 January gives 31 March, not 3 March; `FREQ=YEARLY;INTERVAL=4;BYMONTH=2;BYMONTHDAY=29` from 2026 gives
+  no date (none of 2026, 2030, ... is a leap year), so the 400 above.
+- A MONTHLY rule with `BYMONTH` (another client's: Plimail refuses to write one) never lands outside its
+  months, but ical.js may skip one of them: `FREQ=MONTHLY;BYMONTH=4;BYMONTHDAY=30` from 2026-01-06 gives
+  2027-04-30 (ical.js gives 2026-01-30 first, skipped, then misses April 2026).
 
 ## tasks.deleteTask
 

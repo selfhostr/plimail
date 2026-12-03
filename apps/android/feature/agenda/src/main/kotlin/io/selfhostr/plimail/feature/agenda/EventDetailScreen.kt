@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -56,7 +57,7 @@ internal fun repeatLabel(repeat: Repeat): String = stringResource(
 internal fun reminderLabel(minutes: Int?): String = when {
     minutes == null -> stringResource(R.string.reminder_none)
     minutes == 0 -> stringResource(R.string.reminder_at_start)
-    minutes % 1440 == 0 -> stringResource(R.string.reminder_days, minutes / 1440)
+    minutes % 1440 == 0 -> pluralStringResource(R.plurals.reminder_days, minutes / 1440, minutes / 1440)
     minutes % 60 == 0 -> stringResource(R.string.reminder_hours, minutes / 60)
     else -> stringResource(R.string.reminder_minutes, minutes)
 }

@@ -231,7 +231,7 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
             onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedTrackColor = colors.signal,
-                checkedThumbColor = colors.inkBright,
+                checkedThumbColor = androidx.compose.ui.graphics.Color.White,
                 uncheckedTrackColor = colors.surface2,
                 uncheckedBorderColor = colors.lineStrong,
                 uncheckedThumbColor = colors.ink2,

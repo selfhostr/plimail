@@ -86,5 +86,9 @@
     <string name="reminder_at_start">Au début</string>
     <string name="reminder_minutes">%1$d min avant</string>
     <string name="reminder_hours">%1$d h avant</string>
-    <string name="reminder_days">%1$d jour(s) avant</string>
+    <plurals name="reminder_days">
+        <item quantity="one">%1$d jour avant</item>
+        <item quantity="many">%1$d jours avant</item>
+        <item quantity="other">%1$d jours avant</item>
+    </plurals>
 </resources>

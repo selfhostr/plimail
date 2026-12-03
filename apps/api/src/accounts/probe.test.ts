@@ -90,6 +90,18 @@ describe('account prober, IMAP', () => {
     expect(allowed).toEqual({ ok: true });
   });
 
+  it('refuses metadata and link-local addresses even with private hosts allowed', async () => {
+    const imap = fakeImap(async () => {});
+    for (const ip of ['169.254.169.254', '168.63.129.16', 'fd00:ec2::254']) {
+      const prober = createAccountProber({ lookup: async () => [ip], createImapClient: imap.factory });
+      expect(await prober.imap(IMAP, { ...POLICY, allowPrivateHosts: true }, 1000)).toMatchObject({
+        ok: false,
+        error: 'IMAP: Host is a loopback, link-local or reserved address',
+      });
+    }
+    expect(imap.made).toEqual([]);
+  });
+
   it('classifies a rejected login and keeps the password out of the text', async () => {
     const imap = fakeImap(async () => {
       throw Object.assign(new Error('Command failed'), {

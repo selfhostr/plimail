@@ -122,6 +122,7 @@ export async function startStack(workerIndex: number): Promise<Stack> {
     TRUST_PROXY_HOPS: '0',
     // The lab: 127.0.0.1, non-standard ports, no TLS.
     ALLOW_PRIVATE_IMAP_HOSTS: 'true',
+    PLIMAIL_LAB_LOOPBACK_MAIL_HOSTS: '1',
     PLIMAIL_STATIC_DIR: relative(apiDir, distDir),
     LOG_LEVEL: process.env.WEB_E2E_API_LOG_LEVEL ?? 'info',
   };

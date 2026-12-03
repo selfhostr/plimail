@@ -17,6 +17,7 @@ import { sql } from 'kysely';
 import type { HostResolver } from '../accounts/hosts.ts';
 import type { AccountRow, ConnectionSettings } from '../accounts/store.ts';
 import { createKeyedSerializer } from '../accounts/support.ts';
+import { mailTargetRefusal } from '../privateTargets.ts';
 import { SieveReadOnlyError, sieveReadOnly } from './readOnly.ts';
 
 /** What a session needs from the account row. */
@@ -117,8 +118,14 @@ export function createAccountSieve(opts: {
   const serialize = createKeyedSerializer();
   /** Account id -> the stored (encrypted) password the server refused, and when. */
   const refused = new Map<string, { pass: string; at: number }>();
-  const lookup = async (host: string): Promise<Address[]> =>
-    (await opts.resolveHost(host)).map((address) => ({ address, family: isIP(address) || 4 }));
+  // Even with private hosts allowed: never loopback, link-local or metadata (a literal host is checked
+  // before the connection, a name on what it resolves to).
+  const lookup = async (host: string): Promise<Address[]> => {
+    const found = await opts.resolveHost(host);
+    const never = mailTargetRefusal(found);
+    if (never) throw new SieveError('host_refused', never);
+    return found.map((address) => ({ address, family: isIP(address) || 4 }));
+  };
 
   return {
     async run(account, fn) {
@@ -134,6 +141,10 @@ export function createAccountSieve(opts: {
       if (!host || !isAccountMailHost(account, host)) {
         throw new SieveAccountError('host_refused', "The account's password is only sent to its own servers");
       }
+      const literalRefusal = isIP(host.replace(/^\[|\]$/g, ''))
+        ? mailTargetRefusal([host.replace(/^\[|\]$/g, '')])
+        : null;
+      if (literalRefusal) throw new SieveError('host_refused', literalRefusal);
       const locked = opts.lock ?? (<T>(_id: string, fn: () => Promise<T>) => fn());
       return serialize(account.id, () =>
         locked(account.id, async () => {

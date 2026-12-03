@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isBlockedAddress } from './blockedRanges.ts';
+import { ipv4CarriedBy, isBlockedAddress } from './blockedRanges.ts';
 
 const BLOCKED = [
   // IPv4 special-purpose registry
@@ -97,4 +97,20 @@ const PUBLIC = [
 describe('isBlockedAddress', () => {
   it.each(BLOCKED)('blocks %j', (ip) => expect(isBlockedAddress(ip)).toBe(true));
   it.each(PUBLIC)('lets %j through', (ip) => expect(isBlockedAddress(ip)).toBe(false));
+});
+
+describe('ipv4CarriedBy', () => {
+  it.each([
+    ['::ffff:127.0.0.1', '127.0.0.1'],
+    ['::ffff:a9fe:a9fe', '169.254.169.254'],
+    ['::FFFF:0:7f00:1', '127.0.0.1'],
+    ['2002:a9fe:a9fe::1', '169.254.169.254'],
+    ['64:ff9b::a9fe:a9fe', '169.254.169.254'],
+    ['64:ff9b::8.8.8.8', '8.8.8.8'],
+    ['fe80::ffff:7f00:1%eth0', null],
+    ['::1', null],
+    ['2606:2800:220:1::1', null],
+    ['127.0.0.1', null],
+    ['not an address', null],
+  ])('%s carries %s', (ip, v4) => expect(ipv4CarriedBy(ip)).toBe(v4));
 });

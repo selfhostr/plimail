@@ -50,6 +50,8 @@ jobs:
       # allow_insecure_tls and allow_private_hosts in the admin settings (the lab's TLS policy); the env switch
       # is the engine's own private-host allowance.
       ALLOW_PRIVATE_IMAP_HOSTS: "true"
+      # Dovecot is published on 127.0.0.1 only: loopback mail servers are refused unless this lab switch is on.
+      PLIMAIL_LAB_LOOPBACK_MAIL_HOSTS: "1"
       # Loopback is never a CalDAV target: the API reaches Radicale through the runner's own address, on the
       # published port, which a private address may only use when listed here.
       PLIMAIL_DAV_PRIVATE_PORTS: "15232"

@@ -9,6 +9,8 @@ export default defineConfig({
     include: ['src/**/*.test.ts'],
     testTimeout: 20_000,
     hookTimeout: 60_000,
+    // The fake mail servers of the tests listen on 127.0.0.1 (privateTargets.ts, never in production).
+    env: { PLIMAIL_LAB_LOOPBACK_MAIL_HOSTS: '1' },
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],

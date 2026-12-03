@@ -77,6 +77,22 @@ function embeddedIPv4(g: number[]): string | null {
 }
 
 /**
+ * The IPv4 address an IPv6 address hands traffic to: IPv4-mapped, IPv4-translated, 6to4, or the well-known
+ * NAT64 prefix 64:ff9b::/96. Null for any other IPv6 address and for a string that is not IPv6. Shared with
+ * apps/api, which refuses some IPv4 addresses whatever their spelling.
+ */
+export function ipv4CarriedBy(ip: string): string | null {
+  const bare = ip.trim().split('%')[0] as string;
+  if (!isIPv6(bare)) return null;
+  const g = groups(bare);
+  const carried = embeddedIPv4(g);
+  if (carried !== null) return carried;
+  const at = (i: number) => g[i] as number;
+  if (at(0) === 0x64 && at(1) === 0xff9b && g.slice(2, 6).every((x) => x === 0)) return dotted(at(6), at(7));
+  return null;
+}
+
+/**
  * True when a host must not be reached at this address: anything but a public unicast IPv4 or IPv6
  * address. A string that is not an IP address at all is blocked too, so a caller can never mistake a
  * failed parse for a public address. An IPv6 zone index (`fe80::1%eth0`) is ignored.

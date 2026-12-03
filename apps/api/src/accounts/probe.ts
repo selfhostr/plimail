@@ -17,6 +17,7 @@ import {
   smtpDisabled,
 } from '@plimail/smtp';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
+import { mailTargetRefusal } from '../privateTargets.ts';
 import { classifyAccountError } from './errorCodes.ts';
 import type { ConnectionSettings } from './store.ts';
 
@@ -101,6 +102,9 @@ async function checkedAddresses(
   if (!policy.allowPrivateHosts && addresses.some(isBlockedAddress)) {
     return `${label}: Host resolves to a private or reserved IP address`;
   }
+  // Even with private hosts allowed: never loopback, link-local or metadata.
+  const never = mailTargetRefusal(addresses);
+  if (never) return `${label}: ${never}`;
   return addresses;
 }
 

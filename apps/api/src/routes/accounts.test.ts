@@ -1,6 +1,6 @@
 import { createCipheriv, randomBytes, randomUUID } from 'node:crypto';
 import { decrypt } from '@plimail/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { DiscoveryDns } from '../accounts/autodiscover.ts';
 import { createTestApp, createTestDeps, loginCookie, TEST_ENCRYPTION_KEY } from '../testing.ts';
 
@@ -166,6 +166,39 @@ describe('accounts', () => {
     });
     expect(ok.status).toBe(200);
     expect(ok.json).toMatchObject({ imap_port: 1143, imap_tls: false });
+  });
+
+  it('refuses never-reachable mail hosts even with private hosts allowed', async () => {
+    const { deps, call } = await setup();
+    deps.mailAccounts.store.settings = {
+      allowPrivateHosts: true,
+      allowInsecureTls: false,
+      allowNonstandardPorts: true,
+    };
+    deps.mailAccounts.policy.invalidate();
+    const create = (extra: Record<string, unknown>) =>
+      call('POST', '/api/accounts', { name: 'X', email_address: 'x@lab.test', ...extra });
+    for (const host of ['169.254.169.254', '[fd00:ec2::254]', '168.63.129.16', '0.0.0.0']) {
+      const r = await create({ imap_host: host });
+      expect([r.status, r.json.error]).toEqual([
+        400,
+        'IMAP: Host is a loopback, link-local or reserved address',
+      ]);
+    }
+    deps.mailAccounts.resolveHost = async () => ['10.0.0.5', '169.254.169.254'];
+    expect((await create({ smtp_host: 'smtp.lan' })).json.error).toBe(
+      'SMTP: Host is a loopback, link-local or reserved address',
+    );
+    // Loopback: refused outside the lab switch (the unit tests run with it on, see vitest.config.ts).
+    vi.stubEnv('PLIMAIL_LAB_LOOPBACK_MAIL_HOSTS', '');
+    try {
+      expect((await create({ imap_host: '127.0.0.1' })).status).toBe(400);
+      expect((await create({ imap_host: 'localhost' })).status).toBe(400);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    deps.mailAccounts.resolveHost = async () => ['10.0.0.5'];
+    expect((await create({ imap_host: 'imap.lan' })).status).toBe(200);
   });
 
   it('refuses imap_skip_tls_verify unless the admin allows insecure TLS', async () => {

@@ -9,6 +9,8 @@ export default defineConfig({
     hookTimeout: 60_000,
     fileParallelism: false,
     env: {
+      // The lab mail servers listen on 127.0.0.1 (privateTargets.ts, never in production).
+      PLIMAIL_LAB_LOOPBACK_MAIL_HOSTS: '1',
       PLIMAIL_TEST_DATABASE_URL:
         process.env.PLIMAIL_TEST_DATABASE_URL ?? 'postgres://plimail:plimail@localhost:5433/plimail',
     },

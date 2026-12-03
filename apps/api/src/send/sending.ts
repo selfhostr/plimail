@@ -42,6 +42,7 @@ import {
 } from '@plimail/smtp';
 import { scrubEmails } from '../logging.ts';
 import { sendAccessToken } from '../oauth/sendToken.ts';
+import { mailTargetRefusal } from '../privateTargets.ts';
 import { sanitizeSignatureHtml } from '../signatureHtml.ts';
 import type { EngineRef, SendMailbox } from './engineMailbox.ts';
 import { htmlTools, remoteOnly } from './html.ts';
@@ -390,6 +391,8 @@ export function smtpConnector(
     if (!policy.allowPrivateHosts && addresses.some(isBlockedAddress)) {
       throw refused('This SMTP server is on a private network: admin must enable "Allow private hosts"');
     }
+    // Even with private hosts allowed: never loopback, link-local or metadata.
+    if (mailTargetRefusal(addresses)) throw refused('This SMTP server address is not allowed');
     const failover: FailoverOptions = {
       addresses,
       host,

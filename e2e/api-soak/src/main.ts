@@ -156,6 +156,8 @@ function startApi(): ChildProcess {
     TRUST_PROXY_HOPS: '0',
     HEALTH_TOKEN: healthToken,
     ALLOW_PRIVATE_IMAP_HOSTS: 'true',
+    // The lab mail servers listen on 127.0.0.1 (refused otherwise, even with private hosts allowed).
+    PLIMAIL_LAB_LOOPBACK_MAIL_HOSTS: '1',
     // The shadow safeguards, except IMAP_READ_ONLY: the soak writes to the lab mailboxes on purpose.
     SMTP_DISABLED: '1',
     CALDAV_READ_ONLY: '1',

@@ -2,12 +2,15 @@
 // `allow_private_hosts` (or ALLOW_PRIVATE_IMAP_HOSTS) lets people reach a server on the instance's own network,
 // for a self-hosted Radicale or Nextcloud. It never opens:
 // - loopback, link-local, the unspecified address, multicast and broadcast, and the known cloud metadata
-//   addresses (169.254.169.254, fd00:ec2::254 and the others), in any spelling that carries one of them;
+//   addresses (169.254.169.254, fd00:ec2::254, 168.63.129.16 and the others), in any spelling that carries
+//   one of them (the IPv6 forms are read by core's ipv4CarriedBy, the parser of the blocked ranges);
 // - on a private address, any port but the usual DAV ones (80, 443, 5232, 8008, 8443) and the ones the admin
 //   lists in PLIMAIL_DAV_PRIVATE_PORTS, and never the port this server listens on (PORT).
 // A public address keeps any port: the rule is about the instance's own network.
+// Mail servers (IMAP, SMTP, ManageSieve) get the same never-reachable list (mailTargetRefusal), without the
+// port rule, which the mail host policy has its own way.
 import { BlockList, isIPv4, isIPv6 } from 'node:net';
-import { isBlockedAddress } from '@plimail/core';
+import { ipv4CarriedBy, isBlockedAddress } from '@plimail/core';
 
 /** The ports a DAV server on a private address may use without the admin listing more. */
 export const DAV_PRIVATE_PORTS: readonly number[] = [80, 443, 5232, 8008, 8443];
@@ -21,9 +24,13 @@ for (const [net, bits] of [
   ['240.0.0.0', 4], // reserved and broadcast
   ['100.100.100.200', 32], // metadata (Alibaba Cloud)
   ['192.0.0.192', 32], // metadata (Oracle Cloud)
+  ['168.63.129.16', 32], // platform endpoint (Azure), a public-range address
 ] as const) {
   never4.addSubnet(net, bits, 'ipv4');
 }
+
+const LOOPBACK6 = new BlockList();
+LOOPBACK6.addAddress('::1', 'ipv6');
 
 const never6 = new BlockList();
 for (const [net, bits] of [
@@ -38,43 +45,13 @@ for (const [net, bits] of [
   never6.addSubnet(net, bits, 'ipv6');
 }
 
-/** The eight 16-bit groups of a valid IPv6 address, whatever its spelling. */
-function groups(ip: string): number[] {
-  let text = ip;
-  const tail = text.slice(text.lastIndexOf(':') + 1);
-  if (isIPv4(tail)) {
-    const [a, b, c, d] = tail.split('.').map(Number) as [number, number, number, number];
-    text = `${text.slice(0, -tail.length)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
-  }
-  const parse = (s: string) => (s ? s.split(':').map((g) => Number.parseInt(g, 16)) : []);
-  const [head = '', rest] = text.split('::');
-  if (rest === undefined) return parse(head);
-  const hi = parse(head);
-  const lo = parse(rest);
-  return [...hi, ...new Array<number>(8 - hi.length - lo.length).fill(0), ...lo];
-}
-
-const dotted = (hi: number, lo: number) => `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`;
-
-/** The IPv4 address an IPv6 form hands traffic to: mapped, translated, 6to4, well-known NAT64. */
-function carriedIPv4(g: number[]): string | null {
-  const at = (i: number) => g[i] as number;
-  const zero = (from: number, to: number) => g.slice(from, to).every((x) => x === 0);
-  if (zero(0, 5) && at(5) === 0xffff) return dotted(at(6), at(7));
-  if (zero(0, 4) && at(4) === 0xffff && at(5) === 0) return dotted(at(6), at(7));
-  if (at(0) === 0x2002) return dotted(at(1), at(2));
-  if (at(0) === 0x64 && at(1) === 0xff9b && zero(2, 6)) return dotted(at(6), at(7));
-  return null;
-}
-
 function loopback(ip: string): boolean {
   const address = ip.trim().split('%')[0] as string;
   if (isIPv4(address)) return address.startsWith('127.');
   if (!isIPv6(address)) return false;
-  const g = groups(address);
-  const v4 = carriedIPv4(g);
+  const v4 = ipv4CarriedBy(address);
   if (v4) return v4.startsWith('127.');
-  return g.slice(0, 7).every((x) => x === 0) && g[7] === 1;
+  return LOOPBACK6.check(address, 'ipv6');
 }
 
 /**
@@ -85,7 +62,7 @@ export function isNeverReachable(ip: string): boolean {
   const address = ip.trim().split('%')[0] as string;
   if (isIPv4(address)) return never4.check(address, 'ipv4');
   if (!isIPv6(address)) return true;
-  const v4 = carriedIPv4(groups(address));
+  const v4 = ipv4CarriedBy(address);
   if (v4 !== null) return never4.check(v4, 'ipv4');
   return never6.check(address, 'ipv6');
 }
@@ -171,4 +148,48 @@ export function withNeverReachable(
 ): (hostname: string, opts: { allowPrivate: boolean }) => Promise<string | null> {
   return async (hostname, opts) =>
     (await validate(hostname, opts)) ?? (opts.allowPrivate ? neverReachableHost(hostname, resolve) : null);
+}
+
+/**
+ * Loopback mail servers for the lab and the end-to-end stacks: PLIMAIL_LAB_LOOPBACK_MAIL_HOSTS=1, never
+ * honoured when NODE_ENV is production (the container image sets it).
+ */
+export function labLoopbackMailHosts(env: NodeJS.ProcessEnv = process.env): boolean {
+  const v = env.PLIMAIL_LAB_LOOPBACK_MAIL_HOSTS;
+  return env.NODE_ENV !== 'production' && (v === '1' || v === 'true');
+}
+
+export const MAIL_NEVER_REACHABLE = 'Host is a loopback, link-local or reserved address';
+
+/**
+ * The never-reachable list for a mail server (IMAP, SMTP, ManageSieve), applied whatever the private-host
+ * switch says. Null means go ahead.
+ */
+export function mailTargetRefusal(
+  addresses: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): string | null {
+  const lab = labLoopbackMailHosts(env);
+  for (const a of addresses) {
+    if (lab && loopback(a)) continue;
+    if (isNeverReachable(a)) return MAIL_NEVER_REACHABLE;
+  }
+  return null;
+}
+
+/** mailTargetRefusal on a host name: reserved names, literals (inet_aton forms too), then its addresses. */
+export async function mailHostRefusal(
+  hostname: string,
+  resolve: (host: string) => Promise<string[]>,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<string | null> {
+  if (labLoopbackMailHosts(env)) {
+    let h = hostname.trim().toLowerCase();
+    if (h.startsWith('[') && h.endsWith(']')) h = h.slice(1, -1);
+    if (isIPv4(h) || isIPv6(h)) return mailTargetRefusal([h], env);
+    const name = h.replace(/\.+$/, '');
+    if (name === 'localhost') return null;
+    return mailTargetRefusal(await resolve(name).catch(() => [] as string[]), env);
+  }
+  return neverReachableHost(hostname, resolve);
 }

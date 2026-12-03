@@ -74,6 +74,18 @@ describe('smtpConnector: the admin connection policy', () => {
     await expect(connector(policy({ allowPrivateHosts: true }))(account())).resolves.toBeTypeOf('function');
   });
 
+  it('refuses metadata and link-local SMTP addresses even with private hosts allowed', async () => {
+    for (const host of ['169.254.169.254', '168.63.129.16', '::ffff:169.254.169.254']) {
+      await expect(
+        connector(policy({ allowPrivateHosts: true }))(account({ smtp_host: host })),
+        host,
+      ).rejects.toMatchObject({
+        status: 403,
+        hostRefused: true,
+      });
+    }
+  });
+
   it('refuses a port outside 25, 465 and 587 unless the admin allowed other ports', async () => {
     await expect(
       connector(policy())(account({ smtp_port: 6379, smtp_host: '93.184.216.34' })),

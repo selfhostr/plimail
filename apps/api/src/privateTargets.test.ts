@@ -6,6 +6,10 @@ import {
   davTargetRefusal,
   davTargetRule,
   isNeverReachable,
+  labLoopbackMailHosts,
+  MAIL_NEVER_REACHABLE,
+  mailHostRefusal,
+  mailTargetRefusal,
   NEVER_REACHABLE,
   neverReachableHost,
   PRIVATE_PORT_REFUSED,
@@ -36,6 +40,7 @@ const NEVER = [
   '64:ff9b::a9fe:a9fe',
   '64:ff9b:1::1',
   '2001::1',
+  '168.63.129.16',
   'not an address',
 ];
 
@@ -140,5 +145,44 @@ describe('neverReachableHost and the DAV transports', () => {
     expect(
       await caldavTransport(resolveTo(['10.0.0.5'])).validateHost('dav.lan', { allowPrivate: true }),
     ).toBeNull();
+  });
+});
+
+describe('mail servers (IMAP, SMTP, ManageSieve)', () => {
+  const prod = { NODE_ENV: 'production', PLIMAIL_LAB_LOOPBACK_MAIL_HOSTS: '1' };
+  const lab = { NODE_ENV: 'test', PLIMAIL_LAB_LOOPBACK_MAIL_HOSTS: '1' };
+
+  it('refuses never-reachable addresses, private ones pass (the switch is applied elsewhere)', () => {
+    for (const ip of [
+      '127.0.0.1',
+      '::1',
+      '169.254.169.254',
+      '168.63.129.16',
+      '::ffff:168.63.129.16',
+      'fd00:ec2::254',
+    ]) {
+      expect(mailTargetRefusal([ip], {})).toBe(MAIL_NEVER_REACHABLE);
+    }
+    expect(mailTargetRefusal(['10.0.0.5', '192.168.1.2'], {})).toBeNull();
+    expect(mailTargetRefusal(['93.184.216.34'], {})).toBeNull();
+  });
+
+  it('lets loopback through only with the lab switch, never in production', () => {
+    expect(labLoopbackMailHosts(lab)).toBe(true);
+    expect(labLoopbackMailHosts(prod)).toBe(false);
+    expect(labLoopbackMailHosts({})).toBe(false);
+    expect(mailTargetRefusal(['127.0.0.1', '::1', '::ffff:127.0.0.1'], lab)).toBeNull();
+    expect(mailTargetRefusal(['127.0.0.1'], prod)).toBe(MAIL_NEVER_REACHABLE);
+    expect(mailTargetRefusal(['169.254.169.254'], lab)).toBe(MAIL_NEVER_REACHABLE);
+  });
+
+  it('checks a host name the same way', async () => {
+    const to = (ips: string[]) => async () => ips;
+    expect(await mailHostRefusal('localhost', to([]), {})).toBe(NEVER_REACHABLE);
+    expect(await mailHostRefusal('localhost', to([]), lab)).toBeNull();
+    expect(await mailHostRefusal('127.0.0.1', to([]), lab)).toBeNull();
+    expect(await mailHostRefusal('[fd00:ec2::254]', to([]), lab)).toBe(MAIL_NEVER_REACHABLE);
+    expect(await mailHostRefusal('imap.lan', to(['168.63.129.16']), lab)).toBe(MAIL_NEVER_REACHABLE);
+    expect(await mailHostRefusal('imap.lan', to(['10.0.0.5']), {})).toBeNull();
   });
 });

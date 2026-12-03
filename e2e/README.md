@@ -287,7 +287,7 @@ docker compose -p smoke -f e2e/har/smoke.compose.yml exec -T postgres psql -q -U
 # the new backend on the host, serving the frontend of the old image:
 cid=$(docker create ghcr.io/laupernoe/plimail:latest) && docker cp $cid:/app/public /tmp/plimail-public && docker rm $cid
 DATABASE_URL=postgres://plimail:plimail@localhost:15535/smoke SESSION_SECRET=... ENCRYPTION_KEY=... \
-  PORT=13300 APP_URL=http://localhost:13300 TRUST_PROXY_HOPS=0 ALLOW_PRIVATE_IMAP_HOSTS=true \
+  PORT=13300 APP_URL=http://localhost:13300 TRUST_PROXY_HOPS=0 ALLOW_PRIVATE_IMAP_HOSTS=true PLIMAIL_LAB_LOOPBACK_MAIL_HOSTS=1 \
   PLIMAIL_STATIC_DIR=/tmp/plimail-public pnpm --filter @plimail/api start
 BASE_URL=http://localhost:13300 LAB_USER=u7 LAB_IMAP_PORT=21243 \
   LAB_BACKEND_IMAP_HOST=127.0.0.1 LAB_BACKEND_IMAP_PORT=21243 LAB_BACKEND_SMTP_HOST=127.0.0.1 \

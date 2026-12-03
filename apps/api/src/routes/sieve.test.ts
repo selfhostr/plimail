@@ -192,6 +192,19 @@ describe('GET /api/sieve/:accountId', () => {
     expect(s.connections).toBe(0);
   });
 
+  it('refuses a loopback host outside the lab switch, even with private hosts allowed', async () => {
+    const s = await boot();
+    vi.stubEnv('PLIMAIL_LAB_LOOPBACK_MAIL_HOSTS', '');
+    try {
+      const res = await call('GET', `/${ACCOUNT}`);
+      expect(res.status).toBe(400);
+      expect((await json(res)).code).toBe('sieve_host_refused');
+      expect(s.connections).toBe(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('does not log in again right after the server refused the stored password', async () => {
     const s = await boot({ pass: 'changed elsewhere' });
     for (let i = 0; i < 2; i++) {

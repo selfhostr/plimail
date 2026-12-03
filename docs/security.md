@@ -61,6 +61,12 @@ HKDF-SHA256). The format is the old backend's, so the same key reads data writte
   not inside, your database dumps.
 - Changing or losing it does not corrupt anything but makes every stored credential unreadable: each account
   must be signed in again. There is no key rotation command in this repository.
+- TOTP recovery codes are hashed under a random instance key stored encrypted in `instance_keys` (row
+  `totp_recovery_codes`). The clear text is `totp-recovery-key:v1:<64 hex>`, so an encrypted value copied from
+  another column is refused, never taken as the key. A key rotation must re-encrypt that row like the other
+  encrypted columns (keeping the clear text as is); then the codes keep working. If the key is changed
+  without it, or the row holds anything else, generating or using a code answers 500 (logged) until an admin
+  deletes that row; users then generate new codes.
 - Values without the `enc:v1:` prefix are legacy plaintext and are returned unchanged.
 - `SESSION_SECRET` (32 characters or more) only signs session cookies. Changing it signs everyone out.
 - Logs are JSON on stdout; secrets and passwords are not logged.

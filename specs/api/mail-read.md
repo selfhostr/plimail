@@ -464,8 +464,10 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   server may decline with `204`, no body, and header `X-Prefetch` set to `later` (the provider is
   being backed off), `never` (prefetches are off for this account) or `repair` (the stored body is
   due a repair, which the real click does). A prefetch never counts as user activity.
-  New backend: `later` is answered while the engine's health reports a connection cooldown
-  (`cooldownUntil`); `never` is not answered (no per-provider prefetch profile).
+  New backend: a prefetch that fetches calls `MailEngine.fetchBody(ref, { background: true })` (low
+  priority, no user-activity stamp); a real read calls it with `background: false`. `later` is answered
+  while the engine's health reports a connection cooldown (`cooldownUntil`); `never` is not answered (no
+  per-provider prefetch profile).
 - **400.** `{ "error": "Invalid message id" }`.
 - **404.** `{ "error": "Message not found" }`. Deleted rows are still served if they belong to the user.
 - **503.** Fixed sentences, never the raw error, checked in this order:
@@ -747,9 +749,16 @@ Message search with operators.
   - `after:<date>` (date at or after), `before:<date>` (strictly before); unparsable dates ignored.
   - `in:<name>`: folder whose path equals `<name>` or ends with `/<name>`, case-insensitive; `in:all`
     searches every folder. `in:` wins over the `folder` parameter; negation ignored.
-- **Free text.** Up to 10 words; words of 1 character are ignored. Every word must match the sender
-  name or address, the subject (contains, case-insensitive), or the body text (full-text, English
-  stemming, `simple` config for stop words; body capped at 600 000 characters). `-word` must match none.
+- **Free text.** Up to 10 words or quoted phrases (`"two words"` is matched as a whole); words of 1
+  character are ignored. Every word must be contained in the subject, the sender name or address, the
+  snippet or the first 50 000 characters of the body text, ignoring case and accents (`eleve` finds
+  `élève`), in any script (a Chinese or Japanese word is found inside a sentence without spaces). An
+  English word of 4 letters or more also matches through its stem (`invoices` finds `invoice`).
+  `-word` must match none. `from:`, `to:` and `subject:` ignore accents too.
+- **Engine.** The query language and the WHERE clause are the engine's (`planSearch` in
+  `packages/imap/src/search`), on the folded text of the core search functions migration,
+  backed by the trigram index `idx_messages_search_trgm`, built in the background at startup. Until
+  it is built, search is correct but slower. A body never fetched is not searched.
 - **No condition.** When neither an operator nor a word gives a condition (for example `q=in:inbox`):
   `200 { "messages": [], "query": "<q>" }`.
 - **Scope.** Deleted rows excluded. Without a folder scope (no `in:` and no `folder`), messages in trash
@@ -794,14 +803,18 @@ front does not depend on any of them.
   store time what the old route patched at serve time. A stored `''`, or a body of attachments only,
   counts as stored (S/MIME), where the old route fetched again. The snippet of a fetched body is
   built from its text part only.
-- **Prefetch and user activity.** `MailEngine.fetchBody` has no `background` flag: a hover prefetch
-  counts as user activity in the engine, and getBcc no longer marks activity. Needs a contract change.
+- **Prefetch and user activity: closed.** `prefetch=1` passes `fetchBody(ref, { background: true })`, so a
+  hover prefetch no longer counts as user activity in the engine. getBcc no longer marks activity.
 - **Reactions with an unknown emoji** are not read from the server again (V1.1; the new sync always
   stores the emoji with the reaction).
 - **Threads.** Rows without a Message-ID are kept one by one (the old `DISTINCT ON` merged them), and a
   null date sorts last.
 - **Search.** Null dates sort last; `%` and `_` in a word match themselves; `to:` matches one address
-  entry, not the JSON text. Contact suggestions lowercase addresses, filter bulk mail per message and
+  entry, not the JSON text, and To or Cc that is not a JSON array counts as no recipient (no error).
+  Free words are substrings of the folded text (accents and case ignored, any script) instead of the
+  old full-text match, so `inv` finds `invoice` and a stop word like `the` is searched too; a quoted
+  phrase is one term (the old route split it and kept the quotes); the body is searched up to 50 000
+  characters (old: 600 000); a search over 10 s is a 503 (old: no limit). Contact suggestions lowercase addresses, filter bulk mail per message and
   use a broader machine-address pattern.
 - **Input strictness.** A repeated query key, `remoteImages=0`, `original=true` or an empty
   `accountId` is a 400 (the old routes ignored them). A non-UUID account id on listFolders is 404 (old:

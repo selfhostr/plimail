@@ -26,7 +26,7 @@ export type SchemaSnapshot = {
   indexes: string[];
   /** `key=value` of every system_settings row. */
   settings: string[];
-  /** `name schema` of every installed extension (0007 adds unaccent and pg_trgm). */
+  /** `name schema` of every installed extension (0015 adds unaccent and pg_trgm). */
   extensions: string[];
   /** `name(arguments)` of the public schema's own functions, not those an extension installs. */
   functions: string[];

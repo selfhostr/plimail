@@ -113,6 +113,11 @@ const justified: readonly Exemption[] = [
     reason: 'needs a live authenticator code (the HAR journey does it)',
   },
   {
+    route: 'totp.recoveryCodes',
+    want: 'success',
+    reason: 'needs two-factor on, so a live authenticator code (covered by the unit tests of apps/api)',
+  },
+  {
     route: 'passkeys.loginVerify',
     want: 'success',
     reason: 'needs a WebAuthn authenticator (covered by the unit tests of apps/api)',
@@ -157,6 +162,11 @@ const justified: readonly Exemption[] = [
     want: 'success',
     reason: 'needs a contact with a photo, which the contract has no way to upload',
   },
+  {
+    route: 'addressBooks.importContacts',
+    want: 409,
+    reason: 'a second import of the same user while one runs: a race the sequential run cannot hold open',
+  },
   { route: 'mail.getImage', want: 'success', reason: 'proxies a remote image from the internet' },
   {
     route: 'mailSend.getScheduledAttachment',
@@ -195,6 +205,18 @@ const justified: readonly Exemption[] = [
     want: 409,
     reason:
       'needs a CalDAV object already at that URL that the run has not synced, or a second call in flight',
+  },
+  {
+    route: 'calendar.setEventReminders',
+    want: 403,
+    reason:
+      'needs a calendar the server marks read-only; the lab Radicale gives write rights (apps/api calendarReminders.test.ts covers it)',
+  },
+  {
+    route: 'calendar.setEventReminders',
+    want: 409,
+    reason:
+      'needs the event changed on the server between sync and write (apps/api calendarReminders.test.ts covers it)',
   },
   { route: 'rules.test', want: 'success', reason: 'V1.1: the rules engine is not wired (answers empty)' },
   {

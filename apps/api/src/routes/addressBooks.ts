@@ -17,11 +17,19 @@ import { addressBooksRoutes } from '@plimail/contract';
 import { encrypt } from '@plimail/core';
 import { sql } from 'kysely';
 import { remoteDavClients } from '../addressBooks/clients.ts';
-import { applyInput, type ContactInput, hasContent, photoDataUri } from '../addressBooks/contact.ts';
+import {
+  applyInput,
+  type ContactInput,
+  ContactInputError,
+  hasContent,
+  photoDataUri,
+  readDetails,
+} from '../addressBooks/contact.ts';
 import { davRoute } from '../addressBooks/davSlots.ts';
 import { CARDDAV_READ_ONLY_CODE, CARDDAV_READ_ONLY_TEXT, carddavReadOnly } from '../addressBooks/readOnly.ts';
 import { serverUrlError } from '../addressBooks/serverUrl.ts';
 import {
+  type CardRow,
   type CardSummary,
   fold,
   listAccounts,
@@ -36,6 +44,7 @@ import {
   upsertCard,
 } from '../addressBooks/store.ts';
 import { AddressBookSync } from '../addressBooks/sync.ts';
+import { exportBook, importCards } from '../addressBooks/vcf.ts';
 import type { AppDeps } from '../env.ts';
 import { unreachableAnswer } from '../remoteDavErrors.ts';
 import type { Api, RouteModule } from '../route.ts';
@@ -92,6 +101,26 @@ function writeFailed(c: Ctx, err: unknown) {
   if (err instanceof CarddavError) return c.json({ error: err.message }, 502);
   throw err;
 }
+
+/** The detail of a card: the list fields, the photo as a data URI, addresses, birthday and note. */
+const detailOf = (card: CardRow) => ({
+  ...publicCard(card),
+  photo: photoDataUri(card.vcard),
+  ...readDetails(card.vcard),
+});
+
+/** The card with the write applied, or the 400 answer of a refused field. */
+function applied(c: Ctx, contact: Contact, body: ContactInput): Contact | Response {
+  try {
+    return applyInput(contact, body);
+  } catch (err) {
+    if (err instanceof ContactInputError) return bad(c, err.message);
+    throw err;
+  }
+}
+
+/** Imports a user may start per minute (each one may write up to IMPORT_MAX_CARDS cards). */
+const IMPORTS_PER_MINUTE = 5;
 
 /** The sync machinery and the background runs of one app. */
 class AddressBookRuntime {
@@ -316,7 +345,7 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
   api.route(R['addressBooks.getContact'], async (c, { params }) => {
     const card = UUID_RE.test(params.id) ? await loadCard(db, c.get('userId'), params.id) : null;
     if (!card || card.summary.invalid) return notFound(c);
-    return c.json({ ...publicCard(card), photo: photoDataUri(card.vcard) }, 200);
+    return c.json(detailOf(card), 200);
   });
 
   davRouted(R['addressBooks.createContact'], async (c, { params, body }) => {
@@ -326,7 +355,8 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
     const off = writesOff(c);
     if (off) return off;
     if (book.read_only) return bad(c, 'This address book is read-only', 'read_only_book');
-    const contact = applyInput(emptyContact(randomUUID()), body as ContactInput);
+    const contact = applied(c, emptyContact(randomUUID()), body as ContactInput);
+    if (contact instanceof Response) return contact;
     if (!hasContent(contact))
       return bad(c, 'Give a name, an organization, an email address or a phone number');
     const account = await loadAccount(db, userId, book.account_id);
@@ -336,7 +366,7 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
       const creds = await rt.sync.credentials(account);
       const saved = await client().createCard(book.url, vcard, creds, { uid: contact.uid ?? undefined });
       const row = await upsertCard(db, { bookId: book.id, userId, href: saved.url, etag: saved.etag, vcard });
-      return c.json(publicCard(row), 201);
+      return c.json(detailOf(row), 201);
     } catch (err) {
       return writeFailed(c, err);
     }
@@ -359,7 +389,8 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
         409,
       );
     }
-    const contact = applyInput(parseVCard(card.vcard), body as ContactInput);
+    const contact = applied(c, parseVCard(card.vcard), body as ContactInput);
+    if (contact instanceof Response) return contact;
     if (!hasContent(contact))
       return bad(c, 'Give a name, an organization, an email address or a phone number');
     const account = await loadAccount(db, userId, card.book.account_id);
@@ -375,7 +406,7 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
         etag: saved.etag,
         vcard,
       });
-      return c.json(publicCard(row), 200);
+      return c.json(detailOf(row), 200);
     } catch (err) {
       if (err instanceof CarddavError && err.notFound && !(err instanceof CarddavConflictError))
         return notFound(c);
@@ -416,6 +447,60 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
       .where('user_id', '=', userId)
       .execute();
     return c.json({ ok: true as const }, 200);
+  });
+
+  api.route(R['addressBooks.exportContacts'], async (c, { params }) => {
+    const userId = c.get('userId');
+    const book = UUID_RE.test(params.id) ? await loadBook(db, userId, params.id) : null;
+    if (!book) return notFound(c);
+    const { text, filename } = await exportBook(db, userId, book);
+    return c.body(text, 200, {
+      'Content-Type': 'text/vcard; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${filename.ascii}"; filename*=UTF-8''${encodeURIComponent(filename.utf8)}`,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-store',
+    });
+  });
+
+  const importing = new Set<string>();
+  api.route(R['addressBooks.importContacts'], async (c, { params, body }) => {
+    const userId = c.get('userId');
+    const book = UUID_RE.test(params.id) ? await loadBook(db, userId, params.id) : null;
+    if (!book) return notFound(c);
+    const off = writesOff(c);
+    if (off) return off;
+    if (book.read_only) return bad(c, 'This address book is read-only', 'read_only_book');
+    const account = await loadAccount(db, userId, book.account_id);
+    if (!account) return notFound(c);
+    if (importing.has(userId)) return c.json({ error: 'An import is already in progress' }, 409);
+    const rate = deps.mailAccounts.rateLimiter.consume(
+      `carddav-import:${userId}`,
+      IMPORTS_PER_MINUTE,
+      60_000,
+    );
+    if (rate.limited) {
+      c.header('Retry-After', String(Math.ceil(rate.resetMs / 1000)));
+      return c.json({ error: 'Too many imports, try again in a minute' }, 429);
+    }
+    importing.add(userId);
+    try {
+      let creds: Awaited<ReturnType<typeof rt.sync.credentials>>;
+      try {
+        creds = await rt.sync.credentials(account);
+      } catch (err) {
+        return writeFailed(c, err);
+      }
+      const result = await importCards({ db, client: client(), userId, book, creds }, body.vcf);
+      if ('error' in result) return bad(c, result.error);
+      if (result.imported === 0 && result.failed > 0 && result.lastError) {
+        if (isCarddavReadOnly(result.lastError)) return writeFailed(c, result.lastError);
+        return c.json({ error: (result.lastError as Error).message }, 502);
+      }
+      const { imported, skipped, failed } = result;
+      return c.json({ imported, skipped, failed }, 200);
+    } finally {
+      importing.delete(userId);
+    }
   });
 
   api.route(R['addressBooks.suggest'], async (c, { query }) => {

@@ -245,6 +245,16 @@ be a 429), then the case expects the 429. First pass: HAR 1, contract 28 unexpla
 404, also without a session), and the two 429s past the budget (old 404 for the unknown id). Second pass: HAR
 0 (312 explained), contract 0 (754), render 0 (374).
 
+**Run 13 (2026-12-03)**, on origin/main cdcc1d8e (#405 to #408 search index builder, #406 windows-1252 reading
+of iso-8859-1 and us-ascii text parts, #409 calendar sharing, #410 attachments uploaded once, since run 12).
+Three new render fixtures for #406: windows-1252 bytes (0x80-0x9F) labelled `iso-8859-1` (quoted-printable and
+8bit) and labelled `us-ascii`. The `iso-8859-1` ones read the same on both sides (`J’ai reçu`). The `us-ascii`
+one is the only render difference: the new backend reads it as windows-1252, as browsers do, in the list
+preview and the reader alike, where the old one showed U+FFFD (explained, #406 and INV-13). First pass: HAR 0,
+contract 37 unexplained, none a bug: the new calendar sharing and public feed routes (#409) and attachment
+upload routes (#410), old 404 (or 401 without a session for the public feed). Second pass: HAR 0 (310
+explained), contract 0 (785), render 0 (399, 47 messages).
+
 **Left.**
 
 - Record `legacy.har.json` again if the old image changes.
@@ -578,7 +588,7 @@ a login, a send and a receive by hand, logs quiet for an hour.
 | ---- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------- |
 | G0   | `pnpm test:contract`, CI `contract`                | 2026-12-01: 222 pass, 0 fail on the old backend (#57); new backend in CI since 2026-12-02 (#113, #147) | none, done                             |
 | G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; 2026-12-01: load 0 lost, 0 errors (#128); 2026-12-02: read indexes (#254, #289)          | per PR                                 |
-| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | 2026-12-03, run 12 (main 4e69482d): HAR 0, contract 0, render 0 (#401)                                 | a run after the next API merges        |
+| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | 2026-12-03, run 13 (main cdcc1d8e): HAR 0, contract 0, render 0 (#RUN13)                              | a run after the next API merges        |
 | G3   | `deploy/shadow`, `e2e/api-soak`                    | 2026-12-02: soak 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap; lab rehearsal 2 h PASS (#315)                  | #351, prerequisites above, a night     |
 | G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: fwd 37/0/1, rev 18/0, roll fwd 4/0/1                                                       | check-list above (0012 timing), G2, G3 |
 

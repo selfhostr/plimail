@@ -264,3 +264,36 @@ describe('render allowlist, G2 run 8: local references (#233)', () => {
     ).toBeGreaterThan(0);
   });
 });
+
+describe('render allowlist, G2 run 13: windows-1252 bytes under a us-ascii label (#406)', () => {
+  const withText = (text: string): Snapshot => {
+    const s = snap('s', '<p>x</p>');
+    return {
+      ...s,
+      listAfter: { ...(s.listAfter as object), snippet: text },
+      bodies: { default: { status: 200, body: { html: null, text, attachments: [], pgp: null } } },
+    };
+  };
+  const run = (msg: string, legacy: string, neu: string) => {
+    const corpus = [{ name: msg, messageId: '<a@x>' }];
+    const result = diffSnapshots(
+      corpus,
+      new Map([['<a@x>', withText(legacy)]]),
+      new Map([['<a@x>', withText(neu)]]),
+    );
+    return renderReport(corpus, result, [...renderExplained, ...explained], { legacy: 'old', new: 'new' })
+      .unexplained;
+  };
+  const old = 'It�s �fine� � really�';
+
+  it('the windows-1252 reading of us-ascii-c1-8bit, where the old side showed U+FFFD', () => {
+    expect(run('us-ascii-c1-8bit', old, 'It’s “fine” – really…')).toBe(0);
+  });
+
+  it('not a C1 control left in, nor another message, nor the iso-8859-1 fixtures', () => {
+    expect(run('us-ascii-c1-8bit', old, 'It\u0092s \u0093fine\u0094 \u0096 really\u0085')).toBeGreaterThan(0);
+    expect(run('us-ascii-c1-8bit', old, 'It’s �fine�')).toBeGreaterThan(0);
+    expect(run('newsletter', old, 'It’s “fine” – really…')).toBeGreaterThan(0);
+    expect(run('iso-8859-1-c1-8bit', 'J’ai', 'J\u0092ai')).toBeGreaterThan(0);
+  });
+});

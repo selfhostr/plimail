@@ -54,7 +54,14 @@ export const RuleBody = z.object({
 /** Longest rule name (the column is `varchar(255)`). */
 export const MAX_RULE_NAME_LENGTH = 255;
 
-export const ReorderRulesBody = z.object({ ids: z.array(z.string()) });
+/** The most rule ids one reorder may carry (a user never has anywhere near this many rules). */
+export const MAX_REORDER_IDS = 1000;
+/** A rule id is a UUID; anything longer cannot match a rule. */
+export const MAX_REORDER_ID_LENGTH = 64;
+
+export const ReorderRulesBody = z.object({
+  ids: z.array(z.string().max(MAX_REORDER_ID_LENGTH)).max(MAX_REORDER_IDS),
+});
 
 export const RunRulesBody = z.object({ accountId: z.string().nullish() });
 

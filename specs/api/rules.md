@@ -155,7 +155,8 @@ Source: `backend/src/routes/rules.js` l. 438-450.
 
 `PATCH /api/rules/reorder`. Session. Body `{ ids: string[] }`, the new order.
 
-- `ids` not an array: `400`.
+- `ids` not an array, more than 1000 entries, or an entry longer than 64 characters: `400 { "error": "ids must be
+  an array of at most 1000 rule ids" }` (a bound the old backend lacked; the web sends at most a user's rule list).
 - Every id must be one of the user's rules, and each one only once: otherwise `403 { "error": "One or more
   rules not found" }` and nothing changes (an id that is not a UUID counts as not found).
 - Each listed rule gets `priority` = its index. Rules not listed keep theirs. Done in one transaction.

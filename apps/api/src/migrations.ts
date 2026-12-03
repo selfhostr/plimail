@@ -416,25 +416,31 @@ const APP_MIGRATIONS: Migration[] = [
   },
   {
     // specs/api/accounts.md#address-verification: proof that the user receives mail at an account's address,
-    // by a code the system email sends there. A new table, nothing existing touched: the old backend ignores it
-    // after a rollback. `address` is the address the proof is for (lower case): the account counts as verified
-    // only while its own address is that one. It goes with the account (ON DELETE CASCADE).
+    // by a code the system email sends there, and the codes sent lately (for the send limits, which must
+    // outlive an account that is removed and added again). Two new tables, nothing existing touched: the old
+    // backend ignores them after a rollback. `address` is normalized by the API; `account_email` is the
+    // account's address byte for byte when the code was sent: the proof holds only while it is unchanged.
     name: '0020_account_address_verifications',
     statements: [
       `CREATE TABLE IF NOT EXISTS email_account_verifications (
         account_id       UUID PRIMARY KEY REFERENCES email_accounts(id) ON DELETE CASCADE,
         user_id          UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         address          TEXT NOT NULL,
+        account_email    TEXT NOT NULL,
         verified_at      TIMESTAMPTZ,
         code_hash        TEXT,
         code_expires_at  TIMESTAMPTZ,
-        attempts         INTEGER NOT NULL DEFAULT 0,
-        sent_at          TIMESTAMPTZ,
-        sends            INTEGER NOT NULL DEFAULT 0,
-        sends_since      TIMESTAMPTZ,
-        CONSTRAINT email_account_verifications_address_lower CHECK (address = lower(address))
+        attempts         INTEGER NOT NULL DEFAULT 0
       )`,
       'CREATE INDEX IF NOT EXISTS email_account_verifications_address_idx ON email_account_verifications (address) WHERE verified_at IS NOT NULL',
+      `CREATE TABLE IF NOT EXISTS address_verification_sends (
+        id       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id  UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        address  TEXT NOT NULL,
+        sent_at  TIMESTAMPTZ NOT NULL
+      )`,
+      'CREATE INDEX IF NOT EXISTS address_verification_sends_user_idx ON address_verification_sends (user_id, sent_at)',
+      'CREATE INDEX IF NOT EXISTS address_verification_sends_address_idx ON address_verification_sends (address, sent_at)',
     ],
   },
 ];

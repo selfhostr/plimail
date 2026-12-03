@@ -124,18 +124,26 @@ export type ConnectionSettings = {
 export type AddressVerificationRow = {
   account_id: string;
   user_id: string;
-  /** The address the code was sent to, or proven, lower case. */
+  /** The address the code was sent to, or proven, normalized (addressVerification.ts `normalizeAddress`). */
   address: string;
+  /** `email_accounts.email_address` as it was then, byte for byte: the proof holds only while it is unchanged. */
+  account_email: string;
   verified_at: Date | null;
-  /** HMAC of the pending code; null once used or when none was sent. */
+  /** HMAC of the pending code; null once used, dropped, or when none was sent. */
   code_hash: string | null;
   code_expires_at: Date | null;
-  /** Wrong codes entered against the pending code. */
+  /** Tries consumed against the pending code. */
   attempts: number;
-  sent_at: Date | null;
-  /** Codes sent since `sends_since` (the hourly budget). */
-  sends: number;
-  sends_since: Date | null;
+};
+
+/** Codes sent lately, for the send limits (they outlive the account). */
+export type VerificationSendCounts = {
+  /** By this user to this address in the last minute. */
+  pairMinute: number;
+  userHour: number;
+  userDay: number;
+  /** To this address by anyone in the last hour. */
+  addressHour: number;
 };
 
 export interface AccountStore {
@@ -180,8 +188,28 @@ export interface AccountStore {
 
   /** The address proofs of these accounts. */
   addressVerifications(accountIds: string[]): Promise<AddressVerificationRow[]>;
-  /** Writes the proof row of an account, replacing the one it had. */
-  putAddressVerification(row: AddressVerificationRow): Promise<void>;
-  /** Counts one wrong code against the pending one; the attempts after it. */
-  countVerificationAttempt(accountId: string): Promise<number>;
+  /**
+   * Stores a newly sent code (row with `code_hash` set and `attempts` 0). A proof already there is kept when the
+   * new row is for the same address and the same `account_email`, dropped otherwise.
+   */
+  saveSentCode(row: AddressVerificationRow): Promise<void>;
+  /**
+   * Takes one try against the pending code, atomically: only while `code_hash` is still `codeHash`, unexpired at
+   * `now`, and under `max` tries. The tries after it, or null when no try was left to take.
+   */
+  consumeVerificationAttempt(
+    accountId: string,
+    codeHash: string,
+    max: number,
+    now: Date,
+  ): Promise<number | null>;
+  /** Marks the proof, only while the pending code is still `codeHash`; false when it was not. */
+  markAddressVerified(accountId: string, codeHash: string, at: Date): Promise<boolean>;
+  /** Drops the pending code, only while it is still `codeHash`. */
+  dropVerificationCode(accountId: string, codeHash: string): Promise<void>;
+  /** Records one code sent by the user to the address; the id, to release it if nothing went out. */
+  reserveVerificationSend(userId: string, address: string, at: Date): Promise<string>;
+  releaseVerificationSend(id: string): Promise<void>;
+  /** The sends that count against the limits at `now`, the reserved one included. */
+  verificationSendCounts(userId: string, address: string, now: Date): Promise<VerificationSendCounts>;
 }

@@ -72,6 +72,22 @@ export function buildCommands(
       to: '/tasks',
     },
     {
+      id: 'newContact',
+      group: 'actions',
+      label: p.newContact,
+      keywords: 'carnet adresses fiche ajouter',
+      run: 'newContact',
+      to: '/contacts',
+    },
+    {
+      id: 'importContacts',
+      group: 'actions',
+      label: p.importContacts,
+      keywords: 'carnet adresses vcard vcf fichier',
+      run: 'importContacts',
+      to: '/contacts',
+    },
+    {
       id: 'newEvent',
       group: 'actions',
       label: p.newEvent,

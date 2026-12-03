@@ -2,28 +2,22 @@ import { describe, expect, it, vi } from 'vitest';
 import { applyBadge } from './badge.ts';
 
 describe('the unread badge', () => {
-  it('sets the icon badge and the tab title', () => {
+  it('sets the icon badge', () => {
     const nav = { setAppBadge: vi.fn().mockResolvedValue(undefined), clearAppBadge: vi.fn() };
-    const doc = { title: '' };
-    applyBadge(7, nav, doc);
+    applyBadge(7, nav);
     expect(nav.setAppBadge).toHaveBeenCalledWith(7);
-    expect(doc.title).toBe('(7) Plimail');
   });
 
-  it('clears both at zero', () => {
+  it('clears it at zero', () => {
     const nav = { setAppBadge: vi.fn(), clearAppBadge: vi.fn().mockResolvedValue(undefined) };
-    const doc = { title: '(3) Plimail' };
-    applyBadge(0, nav, doc);
+    applyBadge(0, nav);
     expect(nav.clearAppBadge).toHaveBeenCalled();
-    expect(doc.title).toBe('Plimail');
   });
 
-  it('keeps the title when the browser has no Badging API or refuses it', async () => {
-    const doc = { title: '' };
-    applyBadge(120, {}, doc);
-    expect(doc.title).toBe('(99+) Plimail');
+  it('does nothing when the browser has no Badging API, and survives a refusal', async () => {
+    expect(() => applyBadge(120, {})).not.toThrow();
     const nav = { setAppBadge: vi.fn().mockRejectedValue(new Error('denied')) };
-    expect(() => applyBadge(2, nav, doc)).not.toThrow();
+    expect(() => applyBadge(2, nav)).not.toThrow();
     await Promise.resolve();
   });
 });

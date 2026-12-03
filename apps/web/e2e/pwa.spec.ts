@@ -130,7 +130,7 @@ test.describe('PWA', () => {
     await stubApi(page, seen);
     await stubPermission(page);
     await page.goto('/mail');
-    await expect(page).toHaveTitle(`(${fx.unreadCounts.total}) Plimail`);
+    await expect(page).toHaveTitle(new RegExp(`\\(${fx.unreadCounts.total}\\) — Plimail$`));
     expect(await page.evaluate(() => (window as unknown as { __badge: number[] }).__badge)).toContain(
       fx.unreadCounts.total,
     );

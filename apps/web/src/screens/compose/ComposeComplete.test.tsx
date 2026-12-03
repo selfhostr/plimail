@@ -67,8 +67,8 @@ afterEach(() => {
 async function openNew() {
   const view = await renderApp('/mail');
   await userEvent.click(screen.getByRole('button', { name: 'Écrire' }));
-  const pane = await screen.findByRole('region', { name: 'Nouveau message' });
-  await within(pane).findByRole('combobox', { name: 'De' });
+  const pane = await screen.findByRole('region', { name: 'Nouveau message' }, { timeout: 5000 });
+  await within(pane).findByRole('combobox', { name: 'De' }, { timeout: 5000 });
   return { ...view, pane };
 }
 

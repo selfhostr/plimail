@@ -1,7 +1,7 @@
 import XCTest
 
-/// Runs the app against `MockServer/server.mjs` (started by the workflow) from the server screen to the mail
-/// list, and keeps a screenshot of each screen in the test results.
+/// Runs the app against `MockServer/server.mjs` (started by the workflow) from the server screen through the
+/// mail screens, and keeps a screenshot of each screen in the test results.
 final class SignInFlowUITests: XCTestCase {
     private var mockURL: String {
         ProcessInfo.processInfo.environment["PLIMAIL_MOCK_URL"] ?? "http://localhost:8787"
@@ -78,6 +78,25 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].waitForDisappearance())
         XCTAssertTrue(app.staticTexts["Photos de la randonnée"].waitForExistence(timeout: 15))
         screenshot("6-boite-de-reception")
+
+        // Reading: the sender's address under the name, the hidden images, then archive and "Annuler".
+        app.staticTexts["Dîner samedi ?"].tap()
+        let email = app.staticTexts["senderEmail"]
+        XCTAssertTrue(email.waitForExistence(timeout: 15))
+        XCTAssertEqual(email.label, "camille@example.net")
+        XCTAssertEqual(app.staticTexts["senderName"].label, "Camille Durand")
+        XCTAssertTrue(app.buttons["showImagesButton"].waitForExistence(timeout: 15))
+        screenshot("8-lecture")
+        app.buttons["showImagesButton"].tap()
+        XCTAssertTrue(app.buttons["showImagesButton"].waitForDisappearance())
+        app.buttons["archiveButton"].tap()
+        XCTAssertTrue(app.staticTexts["listTitle"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForDisappearance(timeout: 5))
+        let undo = app.buttons["toastUndo"]
+        XCTAssertTrue(undo.exists)
+        screenshot("9-archive-annuler")
+        undo.tap()
+        XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForExistence(timeout: 5))
     }
 
     @MainActor

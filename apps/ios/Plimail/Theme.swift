@@ -7,12 +7,11 @@ import UIKit
 
 extension Color {
     static func token(_ token: ColorToken) -> Color {
-        let dark = UIColor(hex: token.dark)
-        let light = UIColor(hex: token.light)
-        return Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+        Color(uiColor: UIColor.token(token))
     }
 
     static let canvas = token(.canvas)
+    static let surface = token(.surface)
     static let surfaceRaised = token(.surfaceRaised)
     static let surface2 = token(.surface2)
     static let line = token(.line)
@@ -27,6 +26,7 @@ extension Color {
     static let warning = token(.warning)
     static let warningInk = token(.warningInk)
     static let info = token(.info)
+    static let connector = token(.connector)
 
     /// The ink on an account's colour chip: dark in both themes, the chips being light colours.
     static let onAccent = Color(uiColor: UIColor(hex: ColorToken.onPrimary.dark))
@@ -39,6 +39,13 @@ extension Color {
 }
 
 extension UIColor {
+    /// The token, dark or light with the trait collection.
+    static func token(_ token: ColorToken) -> UIColor {
+        let dark = UIColor(hex: token.dark)
+        let light = UIColor(hex: token.light)
+        return UIColor { $0.userInterfaceStyle == .dark ? dark : light }
+    }
+
     static func isHex(_ text: String) -> Bool {
         let digits = text.hasPrefix("#") ? text.dropFirst() : Substring(text)
         return digits.count == 6 && UInt32(digits, radix: 16) != nil

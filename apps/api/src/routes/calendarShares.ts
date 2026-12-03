@@ -16,6 +16,7 @@ import {
   shareForUser,
   sharesOf,
   sharing,
+  syncSharesFor,
   viewShares,
 } from '../calendar/shares.ts';
 import { UUID_RE } from '../calendar/store.ts';
@@ -162,6 +163,10 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
   // ── Calendars shared with the user ──
 
   api.route(R['calendar.listSharedWithMe'], async (c) => {
+    // Shares that wait for a proof this user now holds are bound first; a failure there never fails the list.
+    await syncSharesFor(db, c.get('userId')).catch((err: unknown) => {
+      deps.log.warn({ err }, 'calendar share bindings not brought up to date');
+    });
     const rows = await sharedWithUser(db, c.get('userId'));
     return c.json({ calendars: rows.map(publicShared) }, 200);
   });

@@ -834,7 +834,9 @@ who **verified** that address (specs/api/accounts.md#address-verification): a ty
 or an address a CalDAV server lists grants nothing.
 - When the share is made, it is bound if exactly one other user proves the address; otherwise it waits.
 - A waiting share is bound when one other user, and only one, proves the address (checked when an address is
-  verified and when the user lists the shares made to them); it is `pending` for that user.
+  verified and when the user lists the shares made to them, best effort: a failure there never fails the list,
+  and the calendar reads never run it); it is `pending` for that user. A share stored before addresses were
+  normalized, with a non-ASCII domain as typed, is rewritten in the normalized form at that check.
 - A bound user sees the share (list, answer, leave, its events) only while they prove its address: a proof
   that expired or an account address changed since hides it. A binding to a user who does not prove the
   address (the `0019` backfill bound shares to holders of typed addresses) gives way to the one other user who

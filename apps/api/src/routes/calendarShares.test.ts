@@ -1,8 +1,9 @@
 // Calendar sharing (specs/api/calendar.md#sharing): shares by address, the public ICS link, and the calendars
 // shared with the user. Ann owns the calendar, Bob is an account of the instance, Carol is only an address.
 import { encrypt } from '@plimail/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { normalizeAddress, PROOF_VALID_MS } from '../accounts/addressVerification.ts';
+import * as shares from '../calendar/shares.ts';
 import { addUser } from '../calendar/testDb.ts';
 import { createKit, ics, type Kit, XRW } from '../calendar/testKit.ts';
 import { loginCookie, TEST_ENCRYPTION_KEY } from '../testing.ts';
@@ -343,6 +344,39 @@ describe('who receives a share', () => {
     await mailAccount(m.id, 'team@example.org');
     expect((await json(await asBob('GET', '/api/calendar/shared-with-me'))).calendars).toHaveLength(1);
     expect((await json(await m.as('GET', '/api/calendar/shared-with-me'))).calendars).toEqual([]);
+  });
+
+  it('a share stored with a non-ASCII domain as typed matches the proof of that address', async () => {
+    const { cal } = await setup();
+    const { rows } = await kit.pg.pool.query(
+      "INSERT INTO calendar_shares (calendar_id, email) VALUES ($1, 'dave@bücher.example') RETURNING id",
+      [cal.calendarId],
+    );
+    const m = await mallory();
+    await mailAccount(m.id, 'Dave@BÜCHER.example');
+    const listed = (await json(await m.as('GET', '/api/calendar/shared-with-me'))).calendars;
+    expect(listed).toMatchObject([{ id: rows[0].id, status: 'pending' }]);
+    const stored = await kit.pg.pool.query('SELECT email FROM calendar_shares WHERE id = $1', [rows[0].id]);
+    expect(stored.rows).toEqual([{ email: 'dave@xn--bcher-kva.example' }]);
+  });
+
+  it('a failing binding update never fails a calendar read, nor the shared list', async () => {
+    const { share, asBob, window } = await setup();
+    const { id } = await json(await share('bob@example.org'));
+    expect((await asBob('POST', `/api/calendar/shared-with-me/${id}`, { accept: true })).status).toBe(200);
+    const spy = vi.spyOn(shares, 'syncSharesFor').mockRejectedValue(new Error('database gone'));
+    try {
+      expect((await asBob('GET', '/api/calendar/calendars')).status).toBe(200);
+      const events = await json(await asBob('GET', window));
+      expect(events.events.map((e: { summary: string }) => e.summary)).toContain('Dinner');
+      const list = await asBob('GET', '/api/calendar/shared-with-me');
+      expect(list.status).toBe(200);
+      expect((await json(list)).calendars).toHaveLength(1);
+      // Only the shared list tries it; the calendar reads never do.
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('shows the owner by an address they proved only', async () => {

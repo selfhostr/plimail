@@ -135,34 +135,74 @@ describe('the detail of a task', () => {
     await waitFor(() => expect(stored('Payer la facture Swisscom').priority).toBe(1));
   });
 
-  it('repeats a task: every day, every week, and a custom rule', async () => {
+  it('repeats a task: every day, every week, and a custom rule with its end', async () => {
     const user = userEvent.setup();
     await openTasks();
     const panel = await openDetail(user, 'Payer la facture Swisscom');
     const repeat = within(panel).getByLabelText('Répétition');
-    await user.selectOptions(repeat, 'Chaque jour');
+    await user.selectOptions(repeat, 'Tous les jours');
     await waitFor(() => expect(stored('Payer la facture Swisscom').rrule).toBe('FREQ=DAILY'));
-    await user.selectOptions(repeat, 'Personnalisée…');
-    await waitFor(() => expect(stored('Payer la facture Swisscom').rrule).toBe('FREQ=WEEKLY;INTERVAL=2'));
-    await user.click(await within(panel).findByRole('button', { name: 'jeudi' }));
+    await user.selectOptions(repeat, 'Personnalisé…');
+    fireEvent.change(await within(panel).findByLabelText('Intervalle de répétition'), {
+      target: { value: '2' },
+    });
+    await waitFor(() => expect(stored('Payer la facture Swisscom').rrule).toMatch(/^FREQ=DAILY;INTERVAL=2$/));
+    await user.selectOptions(within(panel).getByLabelText('Unité de répétition'), 'semaines');
+    await user.click(await within(panel).findByRole('button', { name: 'lundi' }));
     await waitFor(() =>
-      expect(stored('Payer la facture Swisscom').rrule).toBe('FREQ=WEEKLY;INTERVAL=2;BYDAY=TH'),
+      expect(stored('Payer la facture Swisscom').rrule).toMatch(/^FREQ=WEEKLY;INTERVAL=2;BYDAY=.*MO/),
     );
-    fireEvent.change(within(panel).getByLabelText('Intervalle de la répétition'), { target: { value: '3' } });
-    await waitFor(() =>
-      expect(stored('Payer la facture Swisscom').rrule).toBe('FREQ=WEEKLY;INTERVAL=3;BYDAY=TH'),
+    await user.selectOptions(
+      within(panel).getByLabelText('Fin de la répétition'),
+      'Après un nombre d’occurrences',
+    );
+    await waitFor(() => expect(stored('Payer la facture Swisscom').rrule).toMatch(/;COUNT=10$/));
+    expect(within(panel).getByLabelText('Résumé de la répétition').textContent).toMatch(
+      /Toutes les 2 semaines.*10 fois/,
     );
     await user.selectOptions(repeat, 'Jamais');
     await waitFor(() => expect(stored('Payer la facture Swisscom').rrule).toBeNull());
   });
 
-  it('keeps a repeat it cannot express, and says so', async () => {
+  it('says in words why the server refused a repeat, and puts the old one back', async () => {
+    server.use(
+      http.put('*/api/tasks/items/:id', () =>
+        HttpResponse.json({ error: 'This repeat rule gives no date to repeat on' }, { status: 400 }),
+      ),
+    );
     const user = userEvent.setup();
-    stored('Payer la facture Swisscom').rrule = 'FREQ=MONTHLY;BYMONTHDAY=15';
     await openTasks();
     const panel = await openDetail(user, 'Payer la facture Swisscom');
-    expect((within(panel).getByLabelText('Répétition') as HTMLSelectElement).value).toBe('unsupported');
+    await user.selectOptions(within(panel).getByLabelText('Répétition'), 'Tous les jours');
+    expect((await screen.findAllByRole('alert')).map((a) => a.textContent).join()).toMatch(
+      /ne tombe jamais à une date/,
+    );
+    expect(stored('Payer la facture Swisscom').rrule).toBeNull();
+  });
+
+  it('refuses an end date before the task, and sends nothing', async () => {
+    const user = userEvent.setup();
+    stored('Payer la facture Swisscom').rrule = 'FREQ=DAILY';
+    await openTasks();
+    const panel = await openDetail(user, 'Payer la facture Swisscom');
+    await user.selectOptions(within(panel).getByLabelText('Fin de la répétition'), 'À une date');
+    fireEvent.change(within(panel).getByLabelText('Date de fin de la répétition'), {
+      target: { value: '2020-01-01' },
+    });
+    expect((await within(panel).findByRole('alert')).textContent).toMatch(/finir avant le début/);
+    expect(stored('Payer la facture Swisscom').rrule).not.toContain('2020');
+  });
+
+  it('keeps a repeat it cannot express (the last day of the month), and says so', async () => {
+    const user = userEvent.setup();
+    stored('Payer la facture Swisscom').rrule = 'FREQ=MONTHLY;BYMONTHDAY=-1';
+    await openTasks();
+    const panel = await openDetail(user, 'Payer la facture Swisscom');
     expect(within(panel).getByText(/conservée telle quelle/)).toBeTruthy();
+    expect(within(panel).getByLabelText('Répétition personnalisée').textContent).toBe(
+      'FREQ=MONTHLY;BYMONTHDAY=-1',
+    );
+    expect(stored('Payer la facture Swisscom').rrule).toBe('FREQ=MONTHLY;BYMONTHDAY=-1');
   });
 
   it('asks for a day before a task can repeat', async () => {
@@ -171,8 +211,9 @@ describe('the detail of a task', () => {
     const panel = await openDetail(user, 'Envoyer les photos à Sophie');
     fireEvent.change(within(panel).getByLabelText('Date d’échéance'), { target: { value: '' } });
     await waitFor(() =>
-      expect(within(panel).getByLabelText('Répétition').hasAttribute('disabled')).toBe(true),
+      expect(within(panel).getByText(/Choisis une date d’échéance pour répéter/)).toBeTruthy(),
     );
+    expect(within(panel).queryByLabelText('Répétition')).toBeNull();
   });
 
   it('saves the notes when the field is left', async () => {

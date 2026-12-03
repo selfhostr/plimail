@@ -961,6 +961,30 @@ export const t = {
     repeatMonthly: 'Chaque mois',
     repeatCustom: 'Personnalisée…',
     repeatUnsupported: 'Répétition personnalisée',
+    // The server's reasons for refusing a repeat or a reminder (tasks.updateTask, 400), in words.
+    ruleErrors: [
+      [
+        'This repeat rule gives no date to repeat on',
+        'Cette répétition ne tombe jamais à une date possible (par exemple le 31 février).',
+      ],
+      [
+        'This repeat rule takes too long to work out',
+        'Cette répétition est trop compliquée à calculer : simplifie-la.',
+      ],
+      ['A repeating task needs a start or due date', 'Choisis une date d’échéance pour répéter la tâche.'],
+      ['UNTIL must be', 'La date de fin de la répétition ne va pas avec la date de la tâche.'],
+      [
+        'A repeat rule takes COUNT or UNTIL',
+        'Une répétition finit après un nombre de fois ou à une date, pas les deux.',
+      ],
+      ['Invalid repeat rule', 'Cette répétition n’est pas valide.'],
+      ['A reminder needs', 'Choisis une heure d’échéance pour recevoir un rappel.'],
+    ] as const,
+    dayNote: {
+      shortMonth:
+        'Les mois qui n’ont pas ce jour (29, 30 ou 31) sont sautés : la tâche ne revient pas ce mois-là.',
+      leapDay: 'Le 29 février existe une année sur quatre : la tâche ne revient que les années bissextiles.',
+    },
     repeatUnsupportedHint: 'Cette répétition a été créée ailleurs : elle est conservée telle quelle.',
     repeatNeedsDue: 'Choisis une date d’échéance pour répéter la tâche.',
     repeatEvery: 'Tous les',

@@ -267,6 +267,29 @@ describe('send failure logs', () => {
   });
 });
 
+describe('INV-23: mute is read fresh', () => {
+  it('INV-23: a mute set between two alerts applies to the second, without a reconnect', async () => {
+    const state = { muted: false };
+    const sent: unknown[] = [];
+    const notifier = createNewMailNotifier({
+      store: {
+        list: async () => [{ id: 1, endpoint: 'https://push.test/1', p256dh: 'k', auth: 'a' }],
+        removeIds: async () => {},
+        accountState: async () => ({ userId: 'u1', muted: state.muted, enabled: true, folders: ['INBOX'] }),
+        unreadCount: async () => 1,
+      },
+      send: async (_t, body) => void sent.push(JSON.parse(body)),
+      log: { warn: () => {}, error: () => {} },
+      now: () => 1_000,
+    });
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    expect(sent).toHaveLength(1);
+    state.muted = true;
+    await notifier.notifyNewMail('u1', 'acc', [msg('m2')]);
+    expect(sent).toHaveLength(1);
+  });
+});
+
 describe('pushableOf', () => {
   const base = { messages: [msg('n1')], count: 4, alertMessages: [msg('a1')], alertCount: 3 };
   it('INBOX pushes the alerts, another folder its new unread mail', () => {

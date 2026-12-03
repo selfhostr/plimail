@@ -1043,6 +1043,108 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect(await recordCheckpoint(db, accountId, 'INBOX', next, null)).toBe(false);
   });
 
+  describe('INV-23: new-mail alerts only for new unread mail', () => {
+    const announced = () =>
+      events.flatMap((e) => (e.type === 'new_messages' ? e.messages.map((m) => m.subject) : []));
+
+    it('INV-23: a first sync backfill announces only the unread among the 20 newest INBOX rows', async () => {
+      for (let i = 0; i < 30; i++) box.add(`m${i}`);
+      // small batches: the walk is several fetches, and only the newest 20 rows are news
+      await syncFolder(
+        deps,
+        accountId,
+        'INBOX',
+        opts({ backfill: { batchSize: 4, batchDelayMs: 0, errorDelayMs: 0, batchesPerConn: 15 } }),
+      );
+      // one announcement, for 20 rows (its list shows the newest few), none for the 10 older rows
+      const news = events.filter((e) => e.type === 'new_messages');
+      expect(news).toHaveLength(1);
+      expect(news[0]).toMatchObject({ count: 20, alertCount: 20 });
+      expect(announced()).toEqual(['m25', 'm26', 'm27', 'm28', 'm29']);
+      expect((await rows()).length).toBe(30);
+    });
+
+    it('INV-23: the first sync of any other folder announces nothing, however much unread mail it holds', async () => {
+      await pool.query(`INSERT INTO folders (account_id, path, name) VALUES ($1, 'Archive', 'Archive')`, [
+        accountId,
+      ]);
+      for (let i = 0; i < 5; i++) box.add(`a${i}`);
+      await syncFolder(deps, accountId, 'Archive', opts({ reportBackfill: true }));
+      expect(announced()).toEqual([]);
+      expect(events.some((e) => e.type === 'new_messages')).toBe(false);
+    });
+
+    it('INV-23: read mail, flag-only changes and mail filed by a move do not alert', async () => {
+      const seen = box.add('already here');
+      box.add('second');
+      await syncFolder(deps, accountId, 'INBOX', opts());
+      events.length = 0;
+
+      // read elsewhere, and a flag changed on a cached row
+      box.add('read elsewhere', ['\\Seen']);
+      (box.msgs.get(seen) as { flags: string[] }).flags = ['\\Seen', '\\Flagged'];
+      // a move dropped the row of this message; the destination files it again
+      const carried = { category: null, unsubscribedAt: null, bccAddresses: null };
+      deps.categories = {
+        classifier: async () => null,
+        take: (_a, _f, messageId) => (messageId?.includes('.moved@') ? carried : null),
+      };
+      box.add('moved');
+      const res = await syncFolder(deps, accountId, 'INBOX', opts());
+      expect(res.inserted).toBe(1); // 'moved' is a re-filed row, not an insert
+      expect(res.flagsChanged).toBeGreaterThan(0);
+      expect(events.some((e) => e.type === 'new_messages')).toBe(false);
+
+      // control: an unread message that is new to the database does alert
+      box.add('really new');
+      await syncFolder(deps, accountId, 'INBOX', opts());
+      expect(announced()).toEqual(['really new']);
+    });
+
+    it('INV-23: a first sync that resumes over cached rows announces nothing', async () => {
+      box.add('cached');
+      await syncFolder(deps, accountId, 'INBOX', opts());
+      // the checkpoint is lost, as after a crash mid-sync: the next sync is a first sync again
+      await pool.query(
+        `UPDATE folders SET status_synced_uid_next = NULL WHERE account_id = $1 AND path = 'INBOX'`,
+        [accountId],
+      );
+      box.add('arrived meanwhile');
+      events.length = 0;
+      const res = await syncFolder(deps, accountId, 'INBOX', opts());
+      expect(res.mode).toBe('initial');
+      expect(events.some((e) => e.type === 'new_messages')).toBe(false);
+    });
+
+    it('INV-23: nothing alerts outside INBOX', async () => {
+      await pool.query(`INSERT INTO folders (account_id, path, name) VALUES ($1, 'Lists', 'Lists')`, [
+        accountId,
+      ]);
+      box.add('first', ['\\Seen']);
+      await syncFolder(deps, accountId, 'Lists', opts());
+      events.length = 0;
+      box.add('list mail');
+      await syncFolder(deps, accountId, 'Lists', opts());
+      const news = events.filter((e) => e.type === 'new_messages');
+      expect(news.length).toBeGreaterThan(0);
+      for (const e of news) expect(e).toMatchObject({ alertCount: 0, alertMessages: [] });
+    });
+
+    it('INV-23: a message a rule silenced is listed but does not alert', async () => {
+      box.add('old', ['\\Seen']);
+      await syncFolder(deps, accountId, 'INBOX', opts());
+      events.length = 0;
+      box.add('silenced');
+      await syncFolder(
+        deps,
+        accountId,
+        'INBOX',
+        opts({ screenNewMail: async (ids) => ({ remaining: ids, muted: ids, notify: [] }) }),
+      );
+      expect(events.find((e) => e.type === 'new_messages')).toMatchObject({ count: 1, alertCount: 0 });
+    });
+  });
+
   describe('mail another client moved into a folder (INV-23)', () => {
     const archive = new FakeImap();
     const newMessages = () => events.filter((e) => e.type === 'new_messages');

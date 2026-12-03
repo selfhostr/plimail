@@ -135,11 +135,29 @@ export const csrfGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
 export const EXPECTED_USER_HEADER = 'x-plimail-user';
 export const USER_SWITCHED = 'user_switched';
 
+export const USER_REQUIRED = 'user_required';
+
+/** Sign-in steps and the browser-session routes act for nobody yet (or for the browser): no header needed. */
+const NO_EXPECTED_USER =
+  /^\/api\/(?:auth\/(?:register|login|2fa\/[a-z-]+(?:\/[a-z-]+)?|forgot-password|reset-password|browser-sessions(?:\/.*)?)|passkeys\/login\/(?:options|verify))\/?$/;
+
 export const expectedUserGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
   const expected = c.req.header(EXPECTED_USER_HEADER);
-  const userId = c.get('session').userId;
+  const session = c.get('session');
+  const userId = session.userId;
   if (expected && userId && expected !== userId) {
     return c.json({ error: 'Another user is active in this browser', code: USER_SWITCHED }, 409);
+  }
+  // A browser with several users (bundle cookie): a change must say which user it is for. Legacy browsers never
+  // get the bundle, so they are not asked.
+  if (
+    !expected &&
+    userId &&
+    session.retained.size > 0 &&
+    !CSRF_SAFE.has(c.req.method) &&
+    !NO_EXPECTED_USER.test(c.req.path)
+  ) {
+    return c.json({ error: 'Missing required X-Plimail-User header', code: USER_REQUIRED }, 428);
   }
   return next();
 };

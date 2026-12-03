@@ -650,6 +650,23 @@ New (feedback on maildev, multi-session): several Plimail users signed in on one
   in this browser", "code": "user_switched" }` and the page reloads. The WebSocket URL carries `?uid=<user
   id>`; a session of another user is closed `1008 "Unauthorized"`. Both are optional: a client that sends
   neither keeps the old behaviour.
+- Screen lock (security review B1, B2): [auth.lock](#authlock) locks the whole browser. Every signed-in
+  session of the bundle gets `locked: true` too (and its sockets close `1008 "Locked"`), so a sign-out on the
+  lock screen followed by a switch lands on the other user's own lock screen. The fifth wrong PIN of
+  [auth.unlock](#authunlock) ends every session of the bundle, not only the active one, and clears the cookie.
+- Re-authentication (B3): a session that leaves the active place (parked by `add`, switched away from) and
+  the session switched to lose `reauthAt`, so the 10-minute grace of `requireReauth` never crosses a
+  switch: a sensitive change right after one asks for the password.
+- Cap: when the checked list holds more than 5 users (a plain sign-in over the others), the last ones of the
+  bundle are ended on the server (sockets closed), never just left out of the cookie while alive.
+- Header required: on a browser with a bundle cookie, a mutating `/api` call of a signed-in session without
+  `X-Plimail-User` answers `428 { "error": "Missing required X-Plimail-User header", "code":
+  "user_required" }`. Sign-in steps (`auth.register`, `auth.login`, `/api/auth/2fa/*`, forgot and reset
+  password, passkey sign-in) and the browser-session routes are exempt.
+- `auth_events`: `session_parked` (the user parked by `add`), `session_switch` (on the user switched to,
+  `actor_username` = the user active before, null from the sign-in page), `session_logout_other` (on the user
+  signed out by handle, `actor_username` = the active user). A switch signs in without a credential: these
+  rows are the trace of who entered which account on a shared browser.
 - Switching does not close sockets: those of the session left stay bound to it (a tab still showing that
   user). The push subscriptions of each user stay as they are (a browser subscribed by both users shows
   the notifications of both).

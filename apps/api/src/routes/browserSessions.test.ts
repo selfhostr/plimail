@@ -46,6 +46,8 @@ beforeEach(async () => {
 class Browser {
   readonly cookies = new Map<string, string>();
   readonly ip: string;
+  /** The user this "page" shows, sent as X-Plimail-User as the web app does. */
+  user: string | null = null;
   constructor(ip = '198.51.100.1') {
     this.ip = ip;
   }
@@ -54,6 +56,7 @@ class Browser {
       'X-Requested-With': 'Plimail',
       'Content-Type': 'application/json',
       'X-Forwarded-For': this.ip,
+      ...(this.user ? { 'X-Plimail-User': this.user } : {}),
       ...headers,
     };
     if (this.cookies.size) h.Cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
@@ -71,6 +74,9 @@ class Browser {
     }
     // biome-ignore lint/suspicious/noExplicitAny: read loosely
     const json: any = res.headers.get('content-type')?.includes('json') ? await jsonOf(res) : null;
+    if (res.status === 200 && typeof json?.user?.id === 'string' && method === 'POST')
+      this.user = json.user.id;
+    if (res.status === 200 && /\/(?:add|logout|logout-all)$/.test(path)) this.user = null;
     return { status: res.status, body: json, setCookies: res.headers.getSetCookie() };
   }
   get = (path: string, headers?: Record<string, string>) => this.req('GET', path, undefined, headers);
@@ -351,5 +357,123 @@ describe('legacy single session', () => {
     expect(await stored(publicSid)).toBe(true);
     expect(await stored(privateSid)).toBe(true);
     expect((await b.list()).map((s) => s.user.username)).toEqual(['third', 'public', 'private']);
+  });
+});
+
+describe('security review fixes', () => {
+  it('B1: locking locks every user of the browser; a sign-out on the lock screen does not open the others', async () => {
+    const { b } = await twoUsers();
+    expect((await b.post('/api/auth/lock')).status).toBe(200);
+    expect((await b.get('/api/accounts')).status).toBe(423);
+    expect((await b.post('/api/auth/logout')).status).toBe(200);
+    const list = await b.list();
+    expect(list.map((s) => [s.user.username, s.locked])).toEqual([['private', true]]);
+    const sw = await b.post(`/api/auth/browser-sessions/${list[0]?.id}/switch`);
+    expect(sw.body).toMatchObject({ locked: true });
+    // Landed on private's own lock screen: nothing but the lock routes.
+    expect((await b.get('/api/accounts')).status).toBe(423);
+    expect((await b.get('/api/auth/me')).body.user).toMatchObject({ username: 'private', locked: true });
+    expect((await b.req('PATCH', '/api/auth/profile/recovery-email', { email: null })).status).toBe(423);
+  });
+
+  it('B2: five wrong PINs end every session of the browser', async () => {
+    const { b, privateSid, publicSid } = await twoUsers();
+    await t.pool.query("UPDATE users SET lock_pin_hash = $1 WHERE username = 'public'", [
+      await hashPassword('1234', 4),
+    ]);
+    await b.post('/api/auth/lock');
+    let last: { status: number; body: { signedOut?: boolean } } = { status: 0, body: {} };
+    for (let i = 0; i < 5; i++) last = await b.post('/api/auth/unlock', { pin: '0000' });
+    expect(last.body.signedOut).toBe(true);
+    expect(await stored(publicSid)).toBe(false);
+    expect(await stored(privateSid)).toBe(false);
+    expect(b.cookies.has(BUNDLE_COOKIE)).toBe(false);
+    expect(await b.list()).toEqual([]);
+  });
+
+  it('B3: no re-authentication grace survives a switch (recovery email needs the password)', async () => {
+    const { b } = await twoUsers();
+    await t.pool.query("UPDATE users SET recovery_email = 'private@example.com' WHERE username = 'private'");
+    const target = (await b.list()).find((s) => !s.active);
+    await b.post(`/api/auth/browser-sessions/${target?.id}/switch`);
+    const r = await b.req('PATCH', '/api/auth/profile/recovery-email', { email: null });
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe('reauth_required');
+    // The user switched away from (signed in moments ago) lost it too, should a stale cookie bring it back.
+    const rows = await t.pool.query("SELECT data FROM sessions WHERE data->>'username' = 'public'");
+    expect(rows.rows).toHaveLength(1);
+    expect(rows.rows[0].data.reauthAt).toBeUndefined();
+  });
+
+  it('B3: parking a user (add) drops its grace, so a stale cookie putting it back asks for the password', async () => {
+    await user('private');
+    await t.pool.query("UPDATE users SET recovery_email = 'private@example.com' WHERE username = 'private'");
+    const b = new Browser();
+    await b.login('private');
+    const sid = b.activeId as string;
+    const cookie = b.cookies.get(SESSION_COOKIE) as string;
+    const me = b.user;
+    await b.post('/api/auth/browser-sessions/add');
+    b.cookies.set(SESSION_COOKIE, cookie);
+    b.user = me;
+    expect(await stored(sid)).toBe(true);
+    const r = await b.req('PATCH', '/api/auth/profile/recovery-email', { email: null });
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe('reauth_required');
+  });
+
+  it('5: logs the switch, the parking and the sign-out of another user in auth_events', async () => {
+    const { b } = await twoUsers();
+    const target = (await b.list()).find((s) => !s.active);
+    await b.post(`/api/auth/browser-sessions/${target?.id}/switch`);
+    const parked = (await b.list()).find((s) => !s.active);
+    await b.post(`/api/auth/browser-sessions/${parked?.id}/logout`);
+    await backgroundIdle();
+    const rows = await t.pool.query(
+      `SELECT event_type, username, actor_username FROM auth_events
+       WHERE event_type LIKE 'session_%' ORDER BY id`,
+    );
+    expect(rows.rows).toEqual([
+      { event_type: 'session_parked', username: 'private', actor_username: null },
+      { event_type: 'session_switch', username: 'private', actor_username: 'public' },
+      { event_type: 'session_logout_other', username: 'public', actor_username: 'private' },
+    ]);
+  });
+
+  it('7: a sixth user signed in on /login over the others evicts (and ends) the oldest one', async () => {
+    const b = new Browser();
+    const sids: string[] = [];
+    for (let i = 0; i < MAX_BROWSER_SESSIONS; i++) {
+      await user(`u${i}`);
+      await b.login(`u${i}`);
+      sids.push(b.activeId as string);
+      if (i < MAX_BROWSER_SESSIONS - 1) await b.post('/api/auth/browser-sessions/add');
+    }
+    await b.list();
+    await user('extra');
+    await b.login('extra');
+    const list = await b.list();
+    expect(list).toHaveLength(MAX_BROWSER_SESSIONS);
+    expect(list[0]?.user.username).toBe('extra');
+    const gone = sids.filter((_, i) => !list.some((s) => s.user.username === `u${i}`));
+    expect(gone).toHaveLength(1);
+    expect(await stored(gone[0] as string)).toBe(false);
+    expect(closed).toContain(gone[0]);
+  });
+
+  it('4: on a browser with several users, a change without X-Plimail-User is refused', async () => {
+    const { b } = await twoUsers();
+    const r = await b.req('PATCH', '/api/auth/preferences', { theme: 'dark' }, { 'X-Plimail-User': '' });
+    expect(r.status).toBe(428);
+    expect(r.body.code).toBe('user_required');
+    expect((await b.get('/api/auth/me', { 'X-Plimail-User': '' })).status).toBe(200);
+    expect((await b.req('PATCH', '/api/auth/preferences', { theme: 'dark' })).status).toBe(200);
+    // A single-user browser (no bundle cookie) is not asked.
+    await user('solo');
+    const one = new Browser('198.51.100.7');
+    await one.login('solo');
+    expect(
+      (await one.req('PATCH', '/api/auth/preferences', { theme: 'dark' }, { 'X-Plimail-User': '' })).status,
+    ).toBe(200);
   });
 });

@@ -4,13 +4,15 @@
 // Each bundle entry is a signed session id checked against the store and the user's session epoch on every
 // read; nothing here trusts the cookie beyond its HMAC. A session id never leaves the server, only its handle.
 import { authRoutes } from '@plimail/contract';
-import { authUser, clearDeviceCookie, forgetDevice, USER_COLUMNS } from '../auth/http.ts';
+import { logAuthEvent } from '../auth/events.ts';
+import { authUser, clearDeviceCookie, clientIp, forgetDevice, USER_COLUMNS } from '../auth/http.ts';
 import { sessionEpochOf } from '../auth/sessionEpoch.ts';
 import { requestIsSecure } from '../middleware.ts';
 import type { Api } from '../route.ts';
 import {
   bundleIdsFromCookieHeader,
   clearSessionCookie,
+  SESSION_IDLE_MS,
   type SessionData,
   serializeBundleCookie,
 } from '../session.ts';
@@ -52,7 +54,59 @@ export async function browserEntries(c: Ctx): Promise<BrowserEntry[]> {
     seen.add(userId);
     out.push({ id, data, userId, active: id === activeId });
   }
+  // The cap holds however the users got here (a plain sign-in over a bundled session adds one): the last ones
+  // of the bundle go, ended on the server, never just left out of the cookie while still alive.
+  while (out.length > MAX_BROWSER_SESSIONS) {
+    const last = out[out.length - 1];
+    if (!last || last.active) break;
+    out.pop();
+    await sessions.destroy(last.id);
+    c.get('deps').hub.closeSession(last.id, 'Unauthorized');
+  }
   return out;
+}
+
+/**
+ * A session leaving the active place (parked by `add`, or switched away from) loses its recent
+ * re-authentication: the 10-minute grace of `requireReauth` means "who is at this keyboard signed in as this
+ * user moments ago", which a switch makes untrue. The stored row is rewritten without `reauthAt`.
+ */
+export async function forgetReauth(c: Ctx, id: string, data: SessionData): Promise<void> {
+  if (data.reauthAt === undefined) return;
+  const { sessions } = c.get('deps');
+  const copy = { ...data };
+  delete copy.reauthAt;
+  await sessions.update(id, copy, new Date(Date.now() + SESSION_IDLE_MS));
+}
+
+/**
+ * `auth.lock` locks the whole browser: every signed-in session of the bundle is marked locked too (and its
+ * sockets closed), so neither a sign-out on the lock screen nor a switch gets past it. Each one then needs
+ * its own user's PIN (or a sign-in again).
+ */
+export async function lockBundle(c: Ctx): Promise<void> {
+  const { config, sessions, hub } = c.get('deps');
+  const current = c.get('session').id;
+  for (const id of bundleIdsFromCookieHeader(c.req.header('cookie'), config.sessionSecret)) {
+    if (id === current) continue;
+    const stored = await sessions.get(id);
+    if (!stored?.data.userId || stored.data.locked === true) continue;
+    await sessions.update(id, { ...stored.data, locked: true }, stored.expiresAt);
+    hub.closeSession(id, 'Locked');
+  }
+}
+
+/** Ends every session of the bundle but the request's own, and clears the bundle cookie (failed unlock). */
+export async function endBundle(c: Ctx): Promise<void> {
+  const { config, sessions, hub } = c.get('deps');
+  const current = c.get('session').id;
+  const ids = bundleIdsFromCookieHeader(c.req.header('cookie'), config.sessionSecret);
+  for (const id of ids) {
+    if (id === current) continue;
+    await sessions.destroy(id);
+    hub.closeSession(id, 'Unauthorized');
+  }
+  if (ids.length) writeBundle(c, [], null);
 }
 
 /**
@@ -99,6 +153,16 @@ export function registerBrowserSessionRoutes(api: Api): void {
       .execute();
     return new Map(rows.map((r) => [r.id, authUser(r)]));
   };
+
+  /** On the user of `subject`; `actor` is the user who was active in the browser, when one was. */
+  const logEvent = (c: Ctx, type: string, subject: SessionData, actor: SessionData | null) =>
+    logAuthEvent(deps.db, deps.log, type, {
+      userId: subject.userId ?? null,
+      username: subject.username ?? null,
+      actorUsername: typeof actor?.username === 'string' ? actor.username : null,
+      ip: clientIp(c),
+      success: true,
+    });
 
   const find = (entries: BrowserEntry[], handle: string) =>
     HANDLE_RE.test(handle) ? entries.find((e) => sessionHandle(e.id) === handle) : undefined;
@@ -157,6 +221,8 @@ export function registerBrowserSessionRoutes(api: Api): void {
     if (!id || !entries.some((e) => e.id === id)) return c.json({ error: 'Not authenticated' }, 401);
     // The current user stays signed in, in the bundle; the browser has no active session until the next
     // sign-in (or a switch back).
+    await forgetReauth(c, id, session.data);
+    void logEvent(c, 'session_parked', session.data, null);
     session.retain(id);
     session.detach();
     writeBundle(
@@ -179,8 +245,14 @@ export function registerBrowserSessionRoutes(api: Api): void {
       // The signed-in session it leaves stays signed in; a pending one (a sign-in stopped at the second
       // factor) is ended, as a new sign-in would.
       const current = entries.find((e) => e.active);
-      if (current) session.retain(current.id);
+      if (current) {
+        session.retain(current.id);
+        await forgetReauth(c, current.id, current.data);
+      }
       session.adopt(target.id, target.data);
+      // No re-authentication carried over: a sensitive change right after a switch asks for the password.
+      delete session.data.reauthAt;
+      void logEvent(c, 'session_switch', target.data, current?.data ?? null);
       writeBundle(
         c,
         entries.map((e) => e.id),
@@ -200,6 +272,7 @@ export function registerBrowserSessionRoutes(api: Api): void {
       clearDeviceCookie(c);
     } else {
       await endStored(target.id);
+      void logEvent(c, 'session_logout_other', target.data, c.get('session').data);
     }
     writeBundle(
       c,

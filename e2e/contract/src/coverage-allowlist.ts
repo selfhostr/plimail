@@ -100,7 +100,8 @@ const justified: readonly Exemption[] = [
   {
     route: 'auth.logoutBrowserSession',
     want: 'success',
-    reason: 'needs the handle of a session in the same cookie jar; apps/api browserSessions.test.ts covers it',
+    reason:
+      'needs the handle of a session in the same cookie jar; apps/api browserSessions.test.ts covers it',
   },
   {
     route: 'auth.register',

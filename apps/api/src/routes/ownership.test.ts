@@ -553,6 +553,10 @@ const CASES: Record<string, Case> = {
     error: MESSAGE,
     req: (v) => get(`/api/mail/messages/${v.messageId}/attachments/2`),
   },
+  'mail.getAttachmentThumbnail': {
+    error: MESSAGE,
+    req: (v) => get(`/api/mail/messages/${v.messageId}/attachments/2/thumbnail`),
+  },
   'mail.getAttachmentsZip': {
     error: MESSAGE,
     req: (v) => get(`/api/mail/messages/${v.messageId}/attachments.zip`),

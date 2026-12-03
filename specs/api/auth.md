@@ -279,7 +279,7 @@ New (native apps, Android and iOS): a long-lived, revocable credential per devic
 
 - **Token.** `plmd_` followed by 43 base64url characters (32 random bytes, 256 bits), returned once by
   [auth.deviceLogin](#authdevicelogin) and never again. Only its SHA-256 (hex) is stored.
-- **Table** (migration `0024_device_tokens`, `apps/api/src/migrations.ts`, a new table the old backend
+- **Table** (migration `0053_device_tokens`, `apps/api/src/migrations.ts`, a new table the old backend
   ignores): `device_tokens (id UUID PK, user_id UUID NOT NULL -> users ON DELETE CASCADE, token_hash TEXT
   NOT NULL UNIQUE, name TEXT NOT NULL, platform TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0, created_at
   TIMESTAMPTZ, last_used_at TIMESTAMPTZ, last_ip TEXT, revoked_at TIMESTAMPTZ)`.
@@ -307,6 +307,8 @@ New (native apps, Android and iOS): a long-lived, revocable credential per devic
   [auth.logout](#authlogout) sent with the token (it revokes that token); by any epoch bump: password change
   (except the device that made it), password reset, admin password set, `admin.revokeUserSessions`; by a
   guard that finds the device's user gone; by deleting the user (cascade). Each closes the device's sockets.
+- **Pruning.** Every hour, with the `auth_events` retention, rows revoked more than 90 days ago or idle for
+  more than 90 days (they can never sign in again) are deleted.
 - **Screen lock.** It holds browser sessions only: [auth.lock](#authlock) with a token answers 400, the app
   locks itself.
 - **Not done (open).** Token rotation: a device keeps its token until it is revoked or idle for 90 days. A
@@ -388,7 +390,7 @@ invites (id UUID PK, email VARCHAR(255) NOT NULL, token VARCHAR(64) UNIQUE NOT N
   used_at TIMESTAMPTZ, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())
 push_subscriptions (id SERIAL PK, user_id UUID NOT NULL -> users ON DELETE CASCADE, endpoint TEXT NOT NULL,
   p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW(), UNIQUE (user_id, endpoint))
--- new (apps/api 0024): native app tokens, see Device tokens
+-- new (apps/api 0053): native app tokens, see Device tokens
 device_tokens (id UUID PK, user_id UUID NOT NULL -> users ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL, platform TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL
   DEFAULT NOW(), last_used_at TIMESTAMPTZ, last_ip TEXT, revoked_at TIMESTAMPTZ)
@@ -752,8 +754,10 @@ again."`. `code` missing: `400 "Code required"`. Then the per-user second factor
   device), else a recovery code (single use, logs `recovery_code_used`, the answer adds
   `recoveryCodesRemaining`). Wrong: `totp_fail` or `recovery_code_fail`, `401 "Invalid code"`.
 - Email code: as `auth.verifyEmailOtp`; wrong or expired: `totp_fail`, `401 "Invalid or expired code"`.
-- Right: the challenge is deleted (single use), the budgets are reset, the device is signed in under the
-  epoch of the first step: a password changed in between leaves the new token revoked.
+- Right: the challenge is claimed by deleting it; only the request whose delete removed the row goes on
+  (two valid codes sent at once on one challenge sign in one device, the other answers
+  `400 "No pending authentication"`). The budgets are reset, and the device is signed in under the epoch of
+  the first step: a password changed in between leaves the new token revoked.
 
 **Resend.** Body `{ challenge, resend: true }` for an email challenge: same checks and limits as
 `auth.sendEmailOtp` (`503 smtp_disabled`, `429 "Too many code requests..."`, `500` when the mail fails),

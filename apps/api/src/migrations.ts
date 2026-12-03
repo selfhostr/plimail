@@ -378,7 +378,7 @@ const APP_MIGRATIONS: Migration[] = [
   {
     // specs/api/auth.md#device-tokens: the long-lived bearer tokens of the native apps, one row per device,
     // only the SHA-256 of the token stored. A new table; the old backend ignores it after a rollback.
-    name: '0024_device_tokens',
+    name: '0053_device_tokens',
     statements: [
       `CREATE TABLE IF NOT EXISTS device_tokens (
         id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),

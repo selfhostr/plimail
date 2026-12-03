@@ -1,6 +1,6 @@
 // Device tokens (specs/api/auth.md#device-tokens): the long-lived, revocable credential of a native app,
 // sent as `Authorization: Bearer <token>` instead of the session cookie. The token is 256 random bits shown
-// once at sign-in; only its SHA-256 is stored, in `device_tokens` (migration 0024). A token is valid while
+// once at sign-in; only its SHA-256 is stored, in `device_tokens` (migration 0053). A token is valid while
 // its row is not revoked, its `epoch` is the user's session epoch (auth/sessionEpoch.ts: a password change,
 // a reset or an admin revocation ends every device at once) and it was used in the last DEVICE_IDLE_MS.
 import { createHash, randomBytes } from 'node:crypto';
@@ -242,4 +242,21 @@ export function deviceVerifier(db: () => Database, now: () => number = Date.now)
     verify: (token: string) => verifyDeviceToken(db(), token, { now: now() }),
     check: (id: string) => checkDevice(db(), id, now()),
   };
+}
+
+/**
+ * Deletes the rows that can never sign in again and are older than the security log's retention: revoked
+ * more than 90 days ago, or idle for more than 90 days (which also covers a device left behind by an epoch
+ * bump once it is that old). main.ts runs it with the auth events pruning, every hour.
+ */
+export async function pruneDeviceTokens(db: Database, now: number = Date.now()): Promise<number> {
+  const cutoff = new Date(now - DEVICE_IDLE_MS);
+  const rows = await tables(db)
+    .deleteFrom('device_tokens')
+    .where((eb) =>
+      eb.or([eb('revoked_at', '<', cutoff), eb(sql<Date>`COALESCE(last_used_at, created_at)`, '<', cutoff)]),
+    )
+    .returning('id')
+    .execute();
+  return rows.length;
 }

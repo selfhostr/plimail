@@ -209,6 +209,11 @@ export const exemptions: readonly Exemption[] = [...justified, ...baseline];
 /** V1 events the contract run cannot provoke in the lab. */
 export const wsExemptions: readonly WsExemption[] = [
   {
+    event: 'notification',
+    reason:
+      'only a rule problem adds one (ruleProblemNotifier, the engine onRuleProblem hook), and the contract run makes no inbox rule fail',
+  },
+  {
     event: 'exists_hint',
     reason:
       'the engine emits it, but apps/api drops it on purpose (ws/mapEvent.ts): the frontend ignores it, so no client can ever see it',

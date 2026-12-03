@@ -130,6 +130,35 @@ describe('pending_flag_pushes', () => {
   });
 });
 
+describe('folder_sync_exclusions', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('exists beside folders, and an account deleted by a plain DELETE takes its rows along', async () => {
+    t = await createTestDb();
+    await applyMigrations(t.db);
+    const { rows: cols } = await t.pool.query(
+      "SELECT column_name FROM information_schema.columns WHERE table_name = 'folder_sync_exclusions' ORDER BY column_name",
+    );
+    expect(cols.map((r) => r.column_name)).toEqual(['account_id', 'created_at', 'path']);
+    const user = await t.pool.query(
+      "INSERT INTO users (username, password_hash) VALUES ('dora', 'x') RETURNING id",
+    );
+    const account = await t.pool.query(
+      "INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'd', 'd@example.test') RETURNING id",
+      [user.rows[0].id],
+    );
+    await t.pool.query("INSERT INTO folder_sync_exclusions (account_id, path) VALUES ($1, 'Archive')", [
+      account.rows[0].id,
+    ]);
+    // the old backend deletes accounts with a plain DELETE
+    await t.pool.query('DELETE FROM email_accounts WHERE id = $1', [account.rows[0].id]);
+    expect((await t.pool.query('SELECT count(*)::int AS n FROM folder_sync_exclusions')).rows).toEqual([
+      { n: 0 },
+    ]);
+  });
+});
+
 describe('user_session_epochs', () => {
   let t: TestDb;
   afterEach(() => t.close());
@@ -199,6 +228,7 @@ describe('applying to a database in each state', () => {
       'carddav_accounts',
       'carddav_books',
       'carddav_cards',
+      'folder_sync_exclusions',
       'pending_flag_pushes',
       'recovery_email_changes',
       'sessions',

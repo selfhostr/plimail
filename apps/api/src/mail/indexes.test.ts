@@ -27,6 +27,14 @@ beforeAll(async () => {
      FROM generate_series(1, 50) g`,
     [ACC],
   );
+  // Unread mail in another folder, as in a real mailbox: on PostgreSQL (not PGlite) the old
+  // idx_messages_read (is_read alone) is otherwise as cheap as the folder's partial index.
+  await t.pool.query(
+    `INSERT INTO messages (account_id, uid, folder, message_id, subject, date, is_read)
+     SELECT $1, g, 'Archive', '<a' || g || '@Example.TEST>', 'a' || g, now() - g * interval '1 hour', false
+     FROM generate_series(1, 2000) g`,
+    [ACC],
+  );
   await t.pool.query('VACUUM ANALYZE messages');
 });
 afterAll(() => t.close());

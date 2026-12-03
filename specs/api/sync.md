@@ -52,3 +52,19 @@ Errors: 401; any other failure is the generic 500.
 
 Source: none in the old backend (new route); `MailEngine.health` in `packages/contract/src/mailEngine.ts`,
 engine states in `packages/imap/src/conn/manager.ts` (`health`, `assess`).
+
+## sync.now
+
+`POST /api/sync/now`, body `{ "kind": "mail" | "calendar" | "contacts", "accountId"?: uuid }`. Session required.
+The button "Synchroniser maintenant" of the web. Always `202 { "ok": true }` once the account is the user's
+(404 `{ "error": "Account not found" }` for an id that is not theirs, 400 for a bad body): the web may call it as
+often as the user clicks, the server decides what happens.
+
+- At most one run per account and kind at a time: a call while one is under way joins it.
+- After a run, the account is left alone for a cooldown (mail 60 s, calendar and contacts 30 s): a call inside it
+  does nothing.
+- Mail never opens a connection of its own: it wakes the account's sync cycle (one INBOX tick on the connection
+  it holds, or the poll tick of a poll-only account, inside the host's budget). An account that is not connected
+  is left to its reconnect ladder.
+- Without `accountId`, every enabled account of the user of that kind.
+- Tasks have no local copy and no route: the web refetches them.

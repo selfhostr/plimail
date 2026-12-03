@@ -14,6 +14,7 @@ import { highlightTerms } from '../../search/query.ts';
 import { SearchBox } from '../../search/SearchBox.tsx';
 import { folderLabel, folderRole } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
+import { SyncButton } from '../../syncbutton/SyncButton.tsx';
 import { openCompose, useCompose } from '../compose/store.ts';
 import { CategoryFilter } from './actions/CategoryFilter.tsx';
 import { categoryOf } from './actions/categories.ts';
@@ -362,6 +363,7 @@ export function MailScreen({
                 <div className={s.searchRow}>
                   <SearchBox q={q} acc={acc} onSearch={search} />
                   {searching ? null : <CategoryFilter value={cat} onChange={filterCategory} />}
+                  <SyncButton kind="mail" />
                 </div>
               )}
             </div>

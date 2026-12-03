@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useCommand } from '../../palette/bus.ts';
 import { LoadError, SkeletonRows } from '../../status/StateViews.tsx';
 import { t } from '../../strings.ts';
+import { SyncButton } from '../../syncbutton/SyncButton.tsx';
 import { ContactForm } from './ContactForm.tsx';
 import { contactsHref } from './ContactsNav.tsx';
 import s from './ContactsPage.module.css';
@@ -224,6 +225,7 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
           <Button onPress={() => void runExport()} isDisabled={!books?.length}>
             {c.export}
           </Button>
+          <SyncButton kind="contacts" />
         </div>
         <div className={`${s.row} ${s.head}`} aria-hidden="true">
           <span />

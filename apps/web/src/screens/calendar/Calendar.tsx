@@ -29,6 +29,7 @@ import { tc, tr, trc } from './moreStrings.ts';
 import { useEventReminders, useReminderDefaults, useSetEventReminders } from './reminderQueries.ts';
 import { fitsLegacy, type Reminder, sameReminders } from './reminders.ts';
 import './print.css';
+import { SyncButton } from '../../syncbutton/SyncButton.tsx';
 import { MonthGrid } from './MonthGrid.tsx';
 import { useNow } from './now.ts';
 import {
@@ -509,6 +510,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
           >
             <Search />
           </AriaButton>
+          <SyncButton kind="calendar" />
         </header>
         {events.isError && <LoadError message={t.agenda.unavailable} onRetry={() => void events.refetch()} />}
         {notice && (

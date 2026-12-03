@@ -1129,7 +1129,7 @@ function registerActions(api: Api, ctx: MailContext) {
       // disabled, engine not bridged yet). For all accounts the null one is always ours.
       ctx.runtime.background(ctx.log, 'manual sync', async () => {
         const announced = await syncAnnounced(ctx, userId, () =>
-          Promise.allSettled(ids.map((id) => ctx.ops.syncFolder(id, 'INBOX'))).then((results) => {
+          Promise.allSettled(ids.map((id) => ctx.ops.syncNow(id))).then((results) => {
             for (const r of results) {
               if (r.status === 'rejected') ctx.log.warn({ err: r.reason }, 'manual sync failed');
             }

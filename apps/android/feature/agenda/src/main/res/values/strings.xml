@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <!-- Agenda (docs/design/mobile/Agenda.dc.html) -->
+    <string name="agenda_today">Aujourd\'hui</string>
+    <string name="agenda_sync">Synchroniser</string>
+    <string name="agenda_new_event">Nouvel événement</string>
+    <string name="agenda_calendars">Agendas</string>
+    <string name="agenda_view">Affichage</string>
+    <string name="agenda_view_week">Semaine</string>
+    <string name="agenda_view_month">Mois</string>
+    <string name="agenda_view_list">Liste</string>
+    <string name="agenda_previous">Précédent</string>
+    <string name="agenda_next">Suivant</string>
+    <string name="agenda_no_events">Aucun événement ce jour-là.</string>
+    <string name="agenda_no_upcoming">Aucun événement dans les 30 prochains jours.</string>
+    <string name="agenda_no_calendar">Aucun agenda. Ajoutez un compte d\'agenda depuis la version web.</string>
+    <string name="agenda_all_day">Toute la journée</string>
+    <string name="agenda_accept">Accepter</string>
+    <string name="agenda_maybe">Peut-être</string>
+    <string name="agenda_decline">Refuser</string>
+    <string name="agenda_error_load">Impossible de charger l\'agenda.</string>
+    <string name="agenda_error_network">Le serveur ne répond pas. Vérifiez votre connexion.</string>
+    <string name="agenda_error_save">L\'enregistrement a échoué.</string>
+    <string name="agenda_error_read_only">Cet agenda est en lecture seule.</string>
+    <string name="agenda_error_conflict">L\'événement a changé sur le serveur. Il a été rechargé, réessayez.</string>
+    <string name="agenda_error_writes_off">Les modifications d\'agenda sont désactivées sur ce serveur pour le moment.</string>
+    <string name="agenda_error_dates">La fin doit être après le début.</string>
+    <string name="agenda_error_attendee">Adresse e-mail invalide.</string>
+    <string name="agenda_retry">Réessayer</string>
+    <string name="agenda_calendars_hint">Les agendas masqués n\'apparaissent pas dans l\'agenda.</string>
+    <string name="agenda_read_only">Lecture seule</string>
+    <string name="agenda_show_calendar">Afficher %1$s</string>
+    <string name="agenda_close">Fermer</string>
+
+    <!-- Event detail -->
+    <string name="event_edit">Modifier</string>
+    <string name="event_delete">Supprimer</string>
+    <string name="event_back">Retour</string>
+    <string name="event_location">Lieu</string>
+    <string name="event_attendees">Participants</string>
+    <string name="event_organizer">Organisateur : %1$s</string>
+    <string name="event_reminder">Rappel</string>
+    <string name="event_repeat">Répétition</string>
+    <string name="event_calendar">Agenda</string>
+    <string name="event_notes">Notes</string>
+    <string name="event_your_answer">Votre réponse</string>
+    <string name="event_status_accepted">Accepté</string>
+    <string name="event_status_declined">Refusé</string>
+    <string name="event_status_tentative">Peut-être</string>
+    <string name="event_status_pending">En attente</string>
+    <string name="event_cancelled">Annulé</string>
+    <string name="event_delete_title">Supprimer l\'événement ?</string>
+    <string name="event_delete_body">Les participants recevront une annulation.</string>
+    <string name="event_scope_edit_title">Modifier un événement répété</string>
+    <string name="event_scope_delete_title">Supprimer un événement répété</string>
+    <string name="event_scope_this">Cet événement</string>
+    <string name="event_scope_all">Toute la série</string>
+    <string name="event_cancel">Annuler</string>
+    <string name="event_untitled">(Sans titre)</string>
+
+    <!-- Event editor -->
+    <string name="editor_new">Nouvel événement</string>
+    <string name="editor_edit">Modifier l\'événement</string>
+    <string name="editor_save">Enregistrer</string>
+    <string name="editor_title">Titre</string>
+    <string name="editor_title_placeholder">Ajouter un titre</string>
+    <string name="editor_all_day">Toute la journée</string>
+    <string name="editor_start">Début</string>
+    <string name="editor_end">Fin</string>
+    <string name="editor_location_placeholder">Ajouter un lieu</string>
+    <string name="editor_attendee_placeholder">nom@exemple.ch</string>
+    <string name="editor_add_attendee">Ajouter</string>
+    <string name="editor_remove_attendee">Retirer %1$s</string>
+    <string name="editor_notes_placeholder">Ajouter des notes</string>
+    <string name="editor_repeat_custom">Personnalisée (modifiable sur le web)</string>
+    <string name="editor_this_only">Seul cet événement sera modifié.</string>
+    <string name="editor_ok">OK</string>
+
+    <string name="repeat_none">Ne se répète pas</string>
+    <string name="repeat_daily">Chaque jour</string>
+    <string name="repeat_weekly">Chaque semaine</string>
+    <string name="repeat_monthly">Chaque mois</string>
+    <string name="repeat_yearly">Chaque année</string>
+
+    <string name="reminder_none">Aucun rappel</string>
+    <string name="reminder_at_start">Au début</string>
+    <string name="reminder_minutes">%1$d min avant</string>
+    <string name="reminder_hours">%1$d h avant</string>
+    <string name="reminder_days">%1$d jour(s) avant</string>
+</resources>

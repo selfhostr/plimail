@@ -17,7 +17,7 @@ import io.selfhostr.plimail.core.designsystem.Space
 
 /** Placeholder after sign-in, until the mail list screen lands. */
 @Composable
-fun HomeScreen(username: String, server: String, onSignOut: () -> Unit) {
+fun HomeScreen(username: String, server: String, onSignOut: () -> Unit, onOpenAgenda: () -> Unit = {}) {
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier.safeDrawingPadding().padding(Space.s12),
@@ -26,6 +26,7 @@ fun HomeScreen(username: String, server: String, onSignOut: () -> Unit) {
             Text(stringResource(R.string.home_title), style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(R.string.home_signed_in, username, server), style = MaterialTheme.typography.bodyMedium)
             Text(stringResource(R.string.home_next), style = MaterialTheme.typography.bodyMedium, color = PlimailTheme.colors.ink2)
+            SecondaryButton(stringResource(R.string.home_agenda), onClick = onOpenAgenda)
             SecondaryButton(stringResource(R.string.home_sign_out), onClick = onSignOut)
         }
     }

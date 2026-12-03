@@ -9,6 +9,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.feature.agenda.AgendaDestination
+import io.selfhostr.plimail.feature.agenda.agendaGraph
 import io.selfhostr.plimail.feature.login.LoginGraph
 import io.selfhostr.plimail.feature.login.loginGraph
 import kotlinx.serialization.Serializable
@@ -37,9 +39,15 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
 
     NavHost(navController = navController, startDestination = start) {
         loginGraph(navController)
+        agendaGraph()
         composable<HomeDestination> {
             val session = (auth as? AuthState.SignedIn)?.session
-            HomeScreen(username = session?.username.orEmpty(), server = session?.serverUrl.orEmpty(), onSignOut = app::signOut)
+            HomeScreen(
+                username = session?.username.orEmpty(),
+                server = session?.serverUrl.orEmpty(),
+                onSignOut = app::signOut,
+                onOpenAgenda = { navController.navigate(AgendaDestination) },
+            )
         }
     }
 }

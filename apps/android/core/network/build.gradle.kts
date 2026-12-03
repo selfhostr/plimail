@@ -90,12 +90,17 @@ val generateApiClient = tasks.register<GenerateTask>("generateApiClient") {
     )
     logToStderr.set(false)
     // The generator does not always import a type mapping (JsonElement); add the import where it is used.
+    // Retrofit refuses `@Body` on `@DELETE` ("Non-body HTTP method cannot contain @Body") and the generator
+    // writes it for a DELETE with a body (`calendar.deleteEvent`, `auth.removeLockPin`): use `@HTTP` there.
     doLast {
+        val deleteWithBody = Regex("""@DELETE\("([^"]+)"\)(\s+suspend fun [^\n]*@Body )""")
         generatedDir.get().asFile.walk().filter { it.extension == "kt" }.forEach { f ->
-            val text = f.readText()
+            var text = f.readText()
             if ("JsonElement" in text && "import kotlinx.serialization.json.JsonElement" !in text) {
-                f.writeText(text.replaceFirst(Regex("(?m)^package .*$"), "$0\n\nimport kotlinx.serialization.json.JsonElement"))
+                text = text.replaceFirst(Regex("(?m)^package .*$"), "$0\n\nimport kotlinx.serialization.json.JsonElement")
             }
+            text = deleteWithBody.replace(text) { m -> "@HTTP(method = \"DELETE\", path = \"${m.groupValues[1]}\", hasBody = true)${m.groupValues[2]}" }
+            f.writeText(text)
         }
     }
 }

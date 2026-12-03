@@ -19,7 +19,8 @@ export function poolOptions(config: PoolConfig): pg.PoolConfig {
     connectionString: config.databaseUrl,
     max: config.dbPoolMax ?? 10,
     connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
-    // Set on each connection at start. Migrations lift it for their transaction (`SET LOCAL`); a query
+    // Set on each connection at start. Migrations lift it for their transaction (`SET LOCAL`), the search
+    // index build for its connection (buildConcurrentIndexes puts it back); a query
     // that needs a shorter one (search) sets its own with `set_config(..., true)`.
     ...(config.dbStatementTimeoutMs ? { statement_timeout: config.dbStatementTimeoutMs } : {}),
   };

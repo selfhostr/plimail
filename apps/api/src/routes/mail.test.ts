@@ -104,7 +104,8 @@ describe('mail routes without data', () => {
       snoozed: 0,
       scheduled: { pending: 0, attention: 0 },
     });
-    expect(await get('/api/mail/category-counts')).toEqual({ counts: {}, totals: {} });
+    // As the old backend: no `totals` when no account is in scope.
+    expect(await get('/api/mail/category-counts')).toEqual({ counts: {} });
     expect(await get('/api/mail/thread?id=abc')).toEqual({ messages: [] });
     expect(await get('/api/search?q=')).toEqual({ messages: [] });
     expect(await get('/api/search?q=hello')).toEqual({ messages: [] });
@@ -176,7 +177,8 @@ describe('mail routes without data', () => {
     const resolved = await get(`/api/mail/resolve-message?ref=x&accountId=${loose}`);
     expect([resolved.status, await resolved.json()]).toEqual([404, { error: 'Message not found' }]);
     const counts = await get(`/api/mail/category-counts?accountId=${loose}`);
-    expect([counts.status, await counts.json()]).toEqual([200, { counts: {}, totals: {} }]);
+    // No account in scope (the id is nobody's): the old backend's `{ counts: {} }`, without `totals`.
+    expect([counts.status, await counts.json()]).toEqual([200, { counts: {} }]);
     // Still a 400 for what is not an id at all.
     expect((await get('/api/mail/messages/not-a-uuid')).status).toBe(400);
     expect((await get('/api/mail/resolve-message?ref=x&accountId=nope')).status).toBe(400);

@@ -19,9 +19,9 @@ import { api, useAccounts } from '../../app/api.ts';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { Marked } from '../../search/Highlight.tsx';
-import { SoonTag } from '../../soon/Soon.tsx';
 import { t } from '../../strings.ts';
 import { useReadAssistant } from '../ai/ReadAssistant.tsx';
+import { IcsAttachmentButton, isIcsAttachment } from '../calendar/IcsAttachment.tsx';
 import { InvitationCard } from '../calendar/InvitationCard.tsx';
 import { textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
@@ -574,6 +574,13 @@ function MessageView({
                   {a.filename}
                   {a.size > 0 ? <span className={s.size}>{fileSize(a.size)}</span> : null}
                 </a>
+                {isIcsAttachment(a) && (
+                  <IcsAttachmentButton
+                    messageId={m.id}
+                    filename={a.filename}
+                    href={attachmentUrl(m.id, a.part)}
+                  />
+                )}
               </li>
             );
           })}

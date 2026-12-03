@@ -1,6 +1,7 @@
-// The folders that notify, per account (PR #275, asked on #49): `PUT /api/accounts/:id/notification-folders`
-// and the `notificationFolders` the account list carries. The preference keys of the other rules need nothing
+// The folders that notify, per account: `accounts.updateNotificationFolders` (#275) and the
+// `notificationFolders` the account list carries. The preference keys of the other rules need nothing
 // here: the preferences mock keeps whatever a PATCH sends.
+import { route } from '@plimail/client';
 import { HttpResponse, http } from 'msw';
 import { listAccounts } from './onboardingMock.ts';
 
@@ -16,7 +17,7 @@ export function withNotificationFolders<A extends { id: string }>(accounts: A[])
 }
 
 export const notifyRulesHandlers = [
-  http.put('*/api/accounts/:id/notification-folders', async ({ params, request }) => {
+  http.put(`*${route('accounts.updateNotificationFolders').path}`, async ({ params, request }) => {
     const body = (await request.json()) as { folders?: unknown };
     const list = body.folders;
     if (!Array.isArray(list) || list.some((f) => typeof f !== 'string' || f === '' || f.length > 512)) {

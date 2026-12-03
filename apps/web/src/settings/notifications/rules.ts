@@ -2,7 +2,7 @@
 // The server applies them before it sends a push (asked on #49); this file only edits and reads them.
 import type { MutedThread, QuietHours } from './routes.ts';
 
-/** Before #275 every account notified for its inbox only, and that stays the default. */
+/** Every account notifies for its inbox only until told otherwise (#275). */
 export const DEFAULT_FOLDERS: readonly string[] = ['INBOX'];
 
 export function notifiedFolders(account: { notificationFolders?: string[] | undefined }): string[] {

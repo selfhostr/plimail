@@ -1,20 +1,14 @@
 // Reading and writing the notification rules: the preference keys through `auth.patchPreferences`, the folders
-// through the account route of #275. Each write changes the cache at once and goes back if the server refuses.
+// through `accounts.updateNotificationFolders` (#275). Each write changes the cache at once and goes back if the server refuses.
 import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '../../app/api.ts';
-import {
-  accountsListRoute,
-  getPreferencesRoute,
-  type NotifyAccount,
-  type NotifyPreferences,
-  notificationFoldersRoute,
-} from './routes.ts';
+import { type Account, api } from '../../app/api.ts';
+import { getPreferencesRoute, type NotifyPreferences } from './routes.ts';
 
 /** Under `auth.getPreferences`, so that every preference write refreshes it too. */
 export const RULES_KEY = ['auth.getPreferences', 'notify'] as const;
-/** Under `accounts.list`, for the same reason. */
-export const ACCOUNTS_KEY = ['accounts.list', 'notify'] as const;
+/** The account list the whole app reads (`useAccounts`): its folders change with it. */
+const ACCOUNTS_KEY = ['accounts.list'] as const;
 
 export type RulesPatch = Partial<Pick<NotifyPreferences, 'notifyVips' | 'mutedThreads' | 'quietHours'>>;
 
@@ -40,22 +34,18 @@ export function usePatchRules() {
   });
 }
 
-export function useNotifyAccounts() {
-  return useQuery({
-    queryKey: ACCOUNTS_KEY,
-    queryFn: ({ signal }) => api.call(accountsListRoute, {}, { signal }),
-  });
-}
-
 export function useSetFolders() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (v: { id: string; folders: string[] }) =>
-      api.call(notificationFoldersRoute, { params: { id: v.id }, body: { folders: v.folders } }),
+      api.call(route('accounts.updateNotificationFolders'), {
+        params: { id: v.id },
+        body: { folders: v.folders },
+      }),
     onMutate: async (v) => {
       await queryClient.cancelQueries({ queryKey: ACCOUNTS_KEY });
       const previous = queryClient.getQueryData(ACCOUNTS_KEY);
-      queryClient.setQueryData(ACCOUNTS_KEY, (old: NotifyAccount[] | undefined) =>
+      queryClient.setQueryData(ACCOUNTS_KEY, (old: Account[] | undefined) =>
         old?.map((a) => (a.id === v.id ? { ...a, notificationFolders: v.folders } : a)),
       );
       return { previous };

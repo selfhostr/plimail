@@ -2,7 +2,7 @@
 // that never do, and the quiet hours. Every rule is kept by the server, which applies it before a push.
 import { type FormEvent, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
-import { useFolders } from '../../app/api.ts';
+import { type Account, useAccounts, useFolders } from '../../app/api.ts';
 import { folderLabel, folderTree } from '../../shell/folders.ts';
 import { Select, Toggle } from '../Controls.tsx';
 import {
@@ -19,7 +19,6 @@ import {
 } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
 import s from './Rules.module.css';
-import type { NotifyAccount } from './routes.ts';
 import {
   ALL_DAYS,
   addVip,
@@ -33,7 +32,7 @@ import {
   unmuteThread,
 } from './rules.ts';
 import { n } from './strings.ts';
-import { useNotifyAccounts, usePatchRules, useRules, useSetFolders } from './useRules.ts';
+import { usePatchRules, useRules, useSetFolders } from './useRules.ts';
 
 /** Per account: notifications on or off (`notifications_muted`), and the folders that notify. */
 export function AccountRules({
@@ -43,7 +42,7 @@ export function AccountRules({
   onMute: (id: string, muted: boolean) => void;
   muteError: boolean;
 }) {
-  const accounts = useNotifyAccounts();
+  const accounts = useAccounts();
   const setFolders = useSetFolders();
   return (
     <Group title={n.accountsTitle} hint={n.accountsHint} wide>
@@ -73,7 +72,7 @@ function AccountRow({
   onMute,
   onFolders,
 }: {
-  account: NotifyAccount;
+  account: Account;
   onMute: (muted: boolean) => void;
   onFolders: (folders: string[]) => void;
 }) {

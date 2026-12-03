@@ -23,7 +23,7 @@ import {
 import { calendarRuntime } from './calendar/runtime.ts';
 import { createCalendarServices } from './calendar/wire.ts';
 import { envFlag } from './config.ts';
-import { installCrashHandlers } from './crash.ts';
+import { installCrashHandlers, installSignalHandlers } from './crash.ts';
 import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
 import { createEngineWithHooks, createWsHub, engineHostPolicy } from './engineWiring.ts';
 import type { AppDeps } from './env.ts';
@@ -282,10 +282,7 @@ shutdown = createShutdown({
   exit: (code) => process.exit(code),
   stepFailed: (step, err) => log.error({ err, step }, `shutdown: ${step} failed`),
 });
-// Wrapped: Node passes the signal name, which is not an exit code.
-const stopOnSignal = () => shutdown?.();
-process.once('SIGTERM', stopOnSignal);
-process.once('SIGINT', stopOnSignal);
+installSignalHandlers(process, () => shutdown?.());
 
 try {
   accountsBoot = startAccounts(engine, await enabledAccounts(db), log);

@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
-import { installCrashHandlers } from './crash.ts';
+import { installCrashHandlers, installSignalHandlers } from './crash.ts';
 import { createShutdown } from './shutdown.ts';
 
 function setup() {
@@ -73,5 +73,20 @@ describe('installCrashHandlers', () => {
     proc.emit('uncaughtException', new Error('b'), 'uncaughtException');
     await vi.waitFor(() => expect(calls.at(-1)).toBe('exit:1'));
     expect(calls).toEqual(['flushSends', 'flushHeld', 'exit:1']);
+  });
+});
+
+describe('installSignalHandlers', () => {
+  it('keeps listening after the first signal, so a second one does not kill the process', () => {
+    const proc = new EventEmitter();
+    const stop = vi.fn();
+    installSignalHandlers(proc, stop);
+    proc.emit('SIGTERM', 'SIGTERM');
+    expect(proc.listenerCount('SIGTERM')).toBe(1);
+    proc.emit('SIGTERM', 'SIGTERM');
+    proc.emit('SIGINT', 'SIGINT');
+    expect(stop).toHaveBeenCalledTimes(3);
+    // The signal name never reaches the stop as an exit code.
+    expect(stop.mock.calls.every((args) => args.length === 0)).toBe(true);
   });
 });

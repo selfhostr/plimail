@@ -10,7 +10,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Button, Dialog, DialogTrigger, Input, Popover } from 'react-aria-components';
 import { t } from '../../strings.ts';
 import s from './Compose.module.css';
-import { IconLink, IconList, IconQuote } from './icons.tsx';
+import { IconLink, IconList, IconPaperclip, IconQuote } from './icons.tsx';
 import { cleanPastedHtml } from './paste.ts';
 
 export type EditorChange = { html: string; text: string };
@@ -98,7 +98,7 @@ export function EditorBody({ editor }: { editor: TiptapEditor }) {
   return <EditorContent editor={editor} className={s.editor} />;
 }
 
-export function Toolbar({ editor }: { editor: TiptapEditor }) {
+export function Toolbar({ editor, onAttach }: { editor: TiptapEditor; onAttach: () => void }) {
   const active = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -145,6 +145,9 @@ export function Toolbar({ editor }: { editor: TiptapEditor }) {
         onPress={() => run((c) => c.toggleBlockquote())}
       >
         <IconQuote />
+      </Button>
+      <Button className={`${s.iconBtn} ${s.toolBtn}`} aria-label={t.composer.attach} onPress={onAttach}>
+        <IconPaperclip />
       </Button>
     </div>
   );

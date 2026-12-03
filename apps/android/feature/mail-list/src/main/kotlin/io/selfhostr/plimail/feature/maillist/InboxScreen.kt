@@ -369,24 +369,25 @@ private fun MessageRow(row: MessageItem, selected: Boolean, onClick: () -> Unit,
             Avatar(row, selected)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
-                    Text(
-                        row.sender.ifEmpty { stringResource(R.string.mail_unknown_sender) },
-                        style = TextStyle(fontSize = FontSize.lg, fontWeight = weight),
-                        color = colors.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (row.count > 1) {
-                        val countLabel = pluralStringResource(R.plurals.mail_thread_count, row.count, row.count)
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
                         Text(
-                            row.count.toString(),
-                            style = TextStyle(fontSize = FontSize.md),
-                            color = colors.ink2,
-                            modifier = Modifier.semantics { contentDescription = countLabel },
+                            row.sender.ifEmpty { stringResource(R.string.mail_unknown_sender) },
+                            style = TextStyle(fontSize = FontSize.lg, fontWeight = weight),
+                            color = colors.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
+                        if (row.count > 1) {
+                            val countLabel = pluralStringResource(R.plurals.mail_thread_count, row.count, row.count)
+                            Text(
+                                row.count.toString(),
+                                style = TextStyle(fontSize = FontSize.md),
+                                color = colors.ink2,
+                                modifier = Modifier.semantics { contentDescription = countLabel },
+                            )
+                        }
                     }
-                    Spacer(Modifier.weight(1f))
                     row.accountColor?.let {
                         Box(Modifier.size(6.dp).clip(CircleShape).background(Color(it)))
                     }
@@ -498,8 +499,10 @@ private fun Toast(notice: Notice, actions: InboxActions, modifier: Modifier) {
 
 @Composable
 private fun noticeText(notice: Notice): String = when (notice) {
-    is Notice.Trashed -> pluralStringResource(R.plurals.mail_done_trashed, notice.count, notice.count)
-    is Notice.Archived -> pluralStringResource(R.plurals.mail_done_archived, notice.count, notice.count)
+    is Notice.Trashed ->
+        if (notice.count == 1) stringResource(R.string.mail_done_trashed_one) else stringResource(R.string.mail_done_trashed_many, notice.count)
+    is Notice.Archived ->
+        if (notice.count == 1) stringResource(R.string.mail_done_archived_one) else stringResource(R.string.mail_done_archived_many, notice.count)
     Notice.SyncLimited -> stringResource(R.string.mail_sync_limited)
     Notice.Offline -> stringResource(R.string.mail_offline)
     is Notice.Failed -> stringResource(

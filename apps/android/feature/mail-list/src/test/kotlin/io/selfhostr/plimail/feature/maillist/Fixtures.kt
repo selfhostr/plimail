@@ -4,6 +4,7 @@ import io.selfhostr.plimail.core.testing.MockServer
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
+import kotlinx.coroutines.flow.first
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.concurrent.ConcurrentHashMap
@@ -88,3 +89,10 @@ fun folder(account: String, path: String, name: String, special: String? = null,
   "name":"$name","delimiter":"/","special_use":${special?.let { "\"\\\\$it\"" } ?: "null"},"no_select":false,
   "total_count":10,"unread_count":${unread ?: "null"},"cached_total_count":10,"cached_unread_count":${unread ?: "null"},
   "counts_known":true,"counts_stale":false,"synced":$synced}"""
+
+/**
+ * The first value matching [predicate], within 5 s of wall-clock time. The tests run in `runBlocking`, not
+ * `runTest`: the view model's toasts wait on `delay`, which virtual time would skip before they are seen.
+ */
+suspend fun <T> kotlinx.coroutines.flow.Flow<T>.await(predicate: (T) -> Boolean): T =
+    kotlinx.coroutines.withTimeout(5_000) { first(predicate) }

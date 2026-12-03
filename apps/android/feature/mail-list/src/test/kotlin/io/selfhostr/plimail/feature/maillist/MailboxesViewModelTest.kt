@@ -7,8 +7,7 @@ import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -29,7 +28,7 @@ class MailboxesViewModelTest {
     fun close() = mock.close()
 
     @Test
-    fun `accounts with their folders, special ones first, hidden ones apart, the error dot`() = runTest {
+    fun `accounts with their folders, special ones first, hidden ones apart, the error dot`() = runBlocking<Unit> {
         routes.on(
             "GET /api/accounts",
             200,
@@ -48,7 +47,7 @@ class MailboxesViewModelTest {
             """{"total":5,"byAccount":{},"snapshots":{},"complete":true,"snoozed":0,"scheduled":{"pending":0,"attention":0}}""",
         )
         val vm = MailboxesViewModel(repo)
-        val s = vm.state.first { st -> !st.loading && st.unreadTotal != null && st.sections.none { it.loading } }
+        val s = vm.state.await { st -> !st.loading && st.unreadTotal != null && st.sections.none { it.loading } }
         assertEquals(5, s.unreadTotal)
         val (a, b) = s.sections
         assertEquals(
@@ -62,15 +61,15 @@ class MailboxesViewModelTest {
         assertEquals("HE", b.chip.initials)
 
         vm.toggleHidden(ACCOUNT_A)
-        assertTrue(vm.state.first { it.sections[0].showHidden }.sections[0].showHidden)
+        assertTrue(vm.state.await { it.sections[0].showHidden }.sections[0].showHidden)
         vm.showFolder(ACCOUNT_A, "Sent")
         assertEquals(Mailbox.Folder(ACCOUNT_A, "Sent"), repo.current.value)
     }
 
     @Test
-    fun `no account list: the retry is offered`() = runTest {
+    fun `no account list, the retry is offered`() = runBlocking<Unit> {
         routes.on("GET /api/accounts", 503, """{"error":"down"}""")
-        val s = MailboxesViewModel(repo).state.first { it.failed }
+        val s = MailboxesViewModel(repo).state.await { it.failed }
         assertTrue(s.sections.isEmpty())
     }
 }

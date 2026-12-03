@@ -232,8 +232,8 @@ class InboxViewModel @Inject constructor(
     }
 
     fun starSelection() {
-        val starred = !state.value.selectionAllStarred
         val ids = takeSelection() ?: return
+        val starred = !state.value.rows.filter { it.id in ids }.all { it.starred }
         viewModelScope.launch { repo.setStarred(ids, starred) }
     }
 
@@ -269,8 +269,9 @@ class InboxViewModel @Inject constructor(
 
     /** The selected ids in list order, and the selection cleared; null when nothing was selected. */
     private fun takeSelection(): List<String>? {
-        val s = state.value
-        val ids = s.rows.map { it.id }.filter { it in s.selection }
+        // The selection as last set (not as last drawn), in list order.
+        val selected = local.value.selection
+        val ids = state.value.rows.map { it.id }.filter { it in selected }
         clearSelection()
         return ids.ifEmpty { null }
     }

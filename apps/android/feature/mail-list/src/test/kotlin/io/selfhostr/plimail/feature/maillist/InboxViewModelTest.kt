@@ -10,8 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -46,7 +45,7 @@ class InboxViewModelTest {
     }
 
     @Test
-    fun `the unified inbox reads threaded pages and draws them`() = runTest {
+    fun `the unified inbox reads threaded pages and draws them`() = runBlocking<Unit> {
         routes.on("GET /api/mail/messages", 200, list(today, yesterday, next = "c1"))
         routes.on("GET /api/mail/messages", 200, list(row("33333333-0000-4000-8000-000000000003", "2026-11-20T08:00:00.000Z")))
         val vm = vm()
@@ -55,7 +54,7 @@ class InboxViewModelTest {
         assertEquals("50", first.queryParameter("limit"))
         assertNull(first.queryParameter("accountId"))
 
-        val s = vm.state.first { it.rows.size == 2 }
+        val s = vm.state.await { it.rows.size == 2 }
         val top = s.rows[0]
         assertEquals("Camille Rochat", top.sender)
         assertEquals(ListTime.Clock("10:42"), top.time)
@@ -68,114 +67,118 @@ class InboxViewModelTest {
 
         vm.loadMore()
         assertEquals("c1", routes.take("GET /api/mail/messages").requestUrl!!.queryParameter("cursor"))
-        val more = vm.state.first { it.rows.size == 3 }
+        val more = vm.state.await { it.rows.size == 3 }
         assertTrue(more.endReached)
         assertEquals(ListTime.Day("20 nov."), more.rows[2].time)
     }
 
     @Test
-    fun `a folder of one account is asked by account and path, without the account colour`() = runTest {
+    fun `a folder of one account is asked by account and path, without the account colour`() = runBlocking<Unit> {
         routes.on("GET /api/mail/messages", 200, list(today))
         repo.select(Mailbox.Folder(ACCOUNT_A, "Projets/2026"))
         val vm = vm()
         val url = routes.take("GET /api/mail/messages").requestUrl!!
         assertEquals(ACCOUNT_A, url.queryParameter("accountId"))
         assertEquals("Projets/2026", url.queryParameter("folder"))
-        val s = vm.state.first { it.rows.isNotEmpty() }
+        val s = vm.state.await { it.rows.isNotEmpty() }
         assertNull(s.rows[0].accountColor)
         assertEquals(ACCOUNT_A, s.selectedAccount)
     }
 
     @Test
-    fun `swipe right marks read at once and puts it back when the server refuses`() = runTest {
+    fun `swipe right marks read at once and puts it back when the server refuses`() = runBlocking<Unit> {
         routes.on("GET /api/mail/messages", 200, list(yesterday, today))
         routes.on("POST /api/mail/messages/bulk-read", 500, """{"error":"boom"}""")
         val vm = vm()
-        val id = vm.state.first { it.rows.size == 2 }.rows[1].id
+        val id = vm.state.await { it.rows.size == 2 }.rows[1].id
         vm.toggleRead(id)
         assertEquals("""{"ids":["$id"],"read":true}""", routes.take("POST /api/mail/messages/bulk-read").body.readUtf8())
-        val back = vm.state.first { it.notice is Notice.Failed }
+        val back = vm.state.await { it.notice is Notice.Failed }
         assertTrue(back.rows[1].unread)
         assertEquals(MailAction.Read, (back.notice as Notice.Failed).failure.action)
     }
 
     @Test
-    fun `swipe left archives, and the row comes back without an archive folder`() = runTest {
+    fun `swipe left archives, and the row comes back without an archive folder`() = runBlocking<Unit> {
         routes.on("GET /api/mail/messages", 200, list(today, yesterday))
         routes.on("POST /api/mail/messages/bulk-archive", 200, """{"ok":true,"archived":[],"noArchiveFolder":["$ACCOUNT_A"]}""")
         val vm = vm()
-        val id = vm.state.first { it.rows.size == 2 }.rows[0].id
+        val id = vm.state.await { it.rows.size == 2 }.rows[0].id
         vm.archive(id)
         routes.take("POST /api/mail/messages/bulk-archive")
-        val s = vm.state.first { it.notice is Notice.Failed }
+        val s = vm.state.await { it.notice is Notice.Failed }
         assertEquals(FailReason.NoArchiveFolder, (s.notice as Notice.Failed).failure.reason)
-        assertEquals(2, vm.state.first { it.rows.size == 2 }.rows.size)
+        assertEquals(2, vm.state.await { it.rows.size == 2 }.rows.size)
     }
 
     @Test
-    fun `a full swipe left trashes after the undo window, and Annuler keeps the mail`() = runTest {
+    fun `a full swipe left trashes after the undo window, and Annuler keeps the mail`() = runBlocking<Unit> {
         routes.on("GET /api/mail/messages", 200, list(today, yesterday))
         routes.on("POST /api/mail/messages/bulk-delete", 200, """{"ok":true,"deleted":["${"22222222-0000-4000-8000-000000000002"}"],"failed":[]}""")
         val vm = vm()
-        val (a, b) = vm.state.first { it.rows.size == 2 }.rows.map { it.id }
+        val (a, b) = vm.state.await { it.rows.size == 2 }.rows.map { it.id }
 
         vm.trash(a)
-        val hidden = vm.state.first { it.rows.size == 1 }
+        val hidden = vm.state.await { it.rows.size == 1 }
         assertEquals(Notice.Trashed(1), hidden.notice)
         vm.undo()
-        assertEquals(listOf(a, b), vm.state.first { it.rows.size == 2 }.rows.map { it.id })
+        assertEquals(listOf(a, b), vm.state.await { it.rows.size == 2 }.rows.map { it.id })
         Thread.sleep(500)
         assertEquals(0, routes.count("POST /api/mail/messages/bulk-delete"))
 
         vm.trash(b)
         assertEquals("""{"ids":["$b"]}""", routes.take("POST /api/mail/messages/bulk-delete").body.readUtf8())
-        val after = vm.state.first { it.rows.size == 1 && repo.hidden.value.isEmpty() }
-        assertEquals(listOf(a), after.rows.map { it.id })
+        repo.hidden.await { it.isEmpty() }
+        assertEquals(listOf(a), vm.state.value.rows.map { it.id })
     }
 
     @Test
-    fun `long press selects, and the bar acts on every selected mail`() = runTest {
+    fun `long press selects, and the bar acts on every selected mail`() = runBlocking<Unit> {
         routes.on("GET /api/mail/messages", 200, list(today, yesterday))
-        routes.on("POST /api/mail/messages/bulk-read", 200, """{"ok":true,"updated":2}""")
-        routes.on("POST /api/mail/messages/bulk-star", 200, """{"ok":true,"updated":2}""")
+        routes.on("POST /api/mail/messages/bulk-read", 200, """{"ok":true,"updated":[]}""")
+        routes.on("POST /api/mail/messages/bulk-star", 200, """{"ok":true,"updated":[]}""")
         val vm = vm()
-        val (a, b) = vm.state.first { it.rows.size == 2 }.rows.map { it.id }
+        val (a, b) = vm.state.await { it.rows.size == 2 }.rows.map { it.id }
         vm.select(a)
         vm.select(b)
-        val s = vm.state.first { it.selection.size == 2 }
+        val s = vm.state.await { it.selection.size == 2 }
         assertTrue(s.selectionHasUnread)
         vm.readSelection()
         assertEquals("""{"ids":["$a","$b"],"read":true}""", routes.take("POST /api/mail/messages/bulk-read").body.readUtf8())
-        assertFalse(vm.state.value.selecting)
+        vm.state.await { !it.selecting }
 
         vm.select(b)
         vm.starSelection()
         assertEquals("""{"ids":["$b"],"starred":true}""", routes.take("POST /api/mail/messages/bulk-star").body.readUtf8())
-        assertTrue(vm.state.first { it.rows[1].starred }.rows[1].starred)
+        assertTrue(vm.state.await { it.rows[1].starred }.rows[1].starred)
+        // Still starred once the answer is in (a refused write would have put it back and said so).
+        Thread.sleep(200)
+        assertTrue(vm.state.value.rows[1].starred)
+        assertNull(vm.state.value.notice)
     }
 
     @Test
-    fun `pull to refresh syncs, and says so when the server limit is reached`() = runTest {
+    fun `pull to refresh syncs, and says so when the server limit is reached`() = runBlocking<Unit> {
         routes.on("GET /api/mail/messages", 200, list(today))
         routes.on("POST /api/mail/sync", 429, """{"error":"Too many sync requests, try again in a minute"}""")
         val vm = vm()
-        vm.state.first { it.rows.isNotEmpty() }
+        vm.state.await { it.rows.isNotEmpty() }
         routes.take("GET /api/mail/messages")
         vm.refresh()
         assertEquals("{}", routes.take("POST /api/mail/sync").body.readUtf8())
         routes.take("GET /api/mail/messages")
-        val s = vm.state.first { !it.refreshing && it.notice != null }
+        val s = vm.state.await { !it.refreshing && it.notice != null }
         assertEquals(Notice.SyncLimited, s.notice)
     }
 
     @Test
-    fun `an unreachable server keeps the cached list and says so`() = runTest {
+    fun `an unreachable server keeps the cached list and says so`() = runBlocking<Unit> {
         routes.on("GET /api/mail/messages", 200, list(today))
-        vm().state.first { it.rows.isNotEmpty() }
         routes.on("GET /api/mail/messages", 503, """{"error":"down"}""")
+        vm().state.await { it.rows.isNotEmpty() }
         // A new screen on the same cache: the rows are there at once, the failed read only adds a notice.
         val again = vm()
         assertEquals(1, again.state.value.rows.size)
-        assertEquals(Notice.Offline, again.state.first { it.notice != null }.notice)
+        assertEquals(Notice.Offline, again.state.await { it.notice != null }.notice)
     }
 }

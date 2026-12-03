@@ -41,16 +41,11 @@
 
     <!-- Toasts (the web's wording, apps/web/src/strings.ts) -->
     <string name="mail_undo">Annuler</string>
-    <plurals name="mail_done_trashed">
-        <item quantity="one">Mail mis à la corbeille.</item>
-        <item quantity="many">%d mails mis à la corbeille.</item>
-        <item quantity="other">%d mails mis à la corbeille.</item>
-    </plurals>
-    <plurals name="mail_done_archived">
-        <item quantity="one">Mail archivé.</item>
-        <item quantity="many">%d mails archivés.</item>
-        <item quantity="other">%d mails archivés.</item>
-    </plurals>
+    <!-- One and many apart (not plurals): the single case has no number, which lint refuses in a plural. -->
+    <string name="mail_done_trashed_one">Mail mis à la corbeille.</string>
+    <string name="mail_done_trashed_many">%1$d mails mis à la corbeille.</string>
+    <string name="mail_done_archived_one">Mail archivé.</string>
+    <string name="mail_done_archived_many">%1$d mails archivés.</string>
     <string name="mail_error_read">Le mail n\'a pas pu être marqué comme lu.</string>
     <string name="mail_error_unread">Le mail n\'a pas pu être marqué comme non lu.</string>
     <string name="mail_error_star">L\'étoile n\'a pas pu être changée.</string>

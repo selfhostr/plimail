@@ -15,12 +15,7 @@ type State = ReturnType<typeof useReactions>;
 export function ReactionPicker({ send }: { send: State['send'] }) {
   return (
     <DialogTrigger>
-      <IconButton
-        className={s.trigger}
-        aria-label={t.reactions.pick}
-        icon={<IconReact />}
-        isDisabled={send.isPending}
-      />
+      <IconButton aria-label={t.reactions.pick} icon={<IconReact />} isDisabled={send.isPending} />
       <Popover placement="bottom end" className={s.popover}>
         <Dialog aria-label={t.reactions.pick} className={s.dialog}>
           {({ close }) => (

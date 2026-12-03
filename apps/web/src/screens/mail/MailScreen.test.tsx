@@ -137,12 +137,18 @@ describe('message list', () => {
     expect(calls).not.toContain('GET /api/mail/thread');
   });
 
-  it('shows the sender address next to the display name, always', async () => {
+  it('shows the display name alone, and the address on hover and on keyboard focus', async () => {
     await renderApp(`/mail?m=${thread}`);
-    const header = await within(reading()).findByText(/^Mathieu/, { selector: '[class*="name"]' });
-    const address = header.querySelector('[data-sender-address]');
-    expect(address?.textContent).toMatch(/<\S+@\S+>/);
-    expect(header.textContent).toMatch(/^Mathieu\s+<\S+@\S+>/);
+    const name = await within(reading()).findByText('Mathieu', { selector: '[data-sender-name]' });
+    expect(name.closest('[class*="name"]')?.textContent).not.toMatch(/@/);
+    expect(document.querySelector('[data-sender-address]')).toBeNull();
+    await userEvent.hover(name);
+    expect((await screen.findByRole('tooltip')).textContent).toMatch(/^\S+@\S+$/);
+    await userEvent.unhover(name);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    await userEvent.tab();
+    name.focus();
+    expect((await screen.findByRole('tooltip')).textContent).toMatch(/^\S+@\S+$/);
   });
 
   it('says when the list cannot be loaded, and loads it again on demand', async () => {
@@ -241,6 +247,21 @@ describe('reading', () => {
     expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toBe(
       `/api/mail/messages/${thread}/render?theme=light`,
     );
+  });
+
+  it('keeps the light or dark choice for the next messages', async () => {
+    await renderApp(`/mail?m=${thread}`);
+    await within(reading()).findByTitle('Contenu du mail');
+    await userEvent.click(
+      within(reading()).getByRole('button', { name: 'Afficher ce mail en clair ou en sombre' }),
+    );
+    await userEvent.click(await link(bankRow));
+    await waitFor(() =>
+      expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toBe(
+        `/api/mail/messages/${bank}/render?theme=light`,
+      ),
+    );
+    expect(localStorage.getItem('plimail.mail.readingTheme')).toBe('light');
   });
 
   it('puts the message back to unread and says so when marking it read fails', async () => {

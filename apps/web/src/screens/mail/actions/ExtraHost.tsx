@@ -30,6 +30,7 @@ import { printConversation, printMail } from '../print/printMail.ts';
 import { useBody, useMailActions, useMessage, useThread } from '../queries.ts';
 import { CATEGORY_IDS, categoryColor, categoryOf } from './categories.ts';
 import x from './Extra.module.css';
+import { MenuIcon, type MenuIconName } from './MenuIcon.tsx';
 import { bareSubject, listHost, type RuleSeedCondition, setRuleSeed } from './ruleSeed.ts';
 import { xt } from './strings.ts';
 import type { Target } from './target.ts';
@@ -60,24 +61,49 @@ export function useIsJunk(accountId: string, folder: string, enabled = true): bo
   return f ? folderRole(f) === 'junk' : false;
 }
 
+/** The print entries of the "…" menu: they sit near the top, under the message's own actions. */
+export function printItems(target: Target): ReactElement[] {
+  return [
+    <MenuItem key="print" id="print" className={p.item}>
+      <MenuIcon name="print" />
+      {xt.print}
+    </MenuItem>,
+    ...(target.threadId
+      ? [
+          <MenuItem key="printThread" id="printThread" className={p.item}>
+            <MenuIcon name="printThread" />
+            {xt.printThread}
+          </MenuItem>,
+        ]
+      : []),
+  ];
+}
+
 /** The items both menus show, under the ones each already has. Keys are `ExtraKey`s. */
 export function extraItems(
   target: Target,
   isJunk: boolean,
   onAction: (key: ExtraKey) => void,
-  /** The right click leaves out what the "…" menu of the open message keeps: rule, download, source. */
+  /**
+   * The right click leaves out what the "…" menu of the open message keeps: rule, download, source. The "…" menu
+   * draws an icon on each entry and takes its print entries from `printItems`, higher up.
+   */
   scope: 'menu' | 'context' = 'menu',
 ): ReactElement[] {
   const current = categoryOf(target.category);
+  const menu = scope === 'menu';
+  const icon = (name: MenuIconName) => (menu ? <MenuIcon name={name} /> : null);
   const items: ReactElement[] = [
     <Separator key="sep-1" className={p.separator} />,
     <MenuItem key="pin" id="pin" className={p.item}>
+      {icon('pin')}
       {target.pinned ? xt.unpin : xt.pin}
     </MenuItem>,
   ];
   if (target.threadId) {
     items.push(
       <MenuItem key="mute" id="mute" className={p.item}>
+        {icon('mute')}
         {target.muted ? xt.unmute : xt.mute}
       </MenuItem>,
     );
@@ -85,6 +111,7 @@ export function extraItems(
   items.push(
     <SubmenuTrigger key="category">
       <MenuItem id="category" className={p.item}>
+        {icon('category')}
         {xt.category}
       </MenuItem>
       <Popover className={p.popover} placement="end top">
@@ -105,42 +132,40 @@ export function extraItems(
       </Popover>
     </SubmenuTrigger>,
     <Separator key="sep-2" className={p.separator} />,
-    ...(scope === 'menu'
+    ...(menu
       ? [
           <MenuItem key="rule" id="rule" className={p.item}>
+            {icon('rule')}
             {xt.rule}
           </MenuItem>,
         ]
       : []),
     <MenuItem key="block" id="block" className={p.item} isDisabled={!target.fromEmail}>
+      {icon('block')}
       {xt.block}
     </MenuItem>,
     <MenuItem key="junk" id="junk" className={p.item}>
+      {icon('junk')}
       {isJunk ? xt.notJunk : xt.junk}
     </MenuItem>,
     <Separator key="sep-3" className={p.separator} />,
-    <MenuItem key="print" id="print" className={p.item}>
-      {xt.print}
-    </MenuItem>,
-    ...(target.threadId
-      ? [
-          <MenuItem key="printThread" id="printThread" className={p.item}>
-            {xt.printThread}
-          </MenuItem>,
-        ]
-      : []),
+    ...(menu ? [] : printItems(target)),
     <MenuItem key="copyAddress" id="copyAddress" className={p.item} isDisabled={!target.fromEmail}>
+      {icon('copyAddress')}
       {xt.copyAddress}
     </MenuItem>,
     <MenuItem key="copySubject" id="copySubject" className={p.item}>
+      {icon('copySubject')}
       {xt.copySubject}
     </MenuItem>,
-    ...(scope === 'menu'
+    ...(menu
       ? [
           <MenuItem key="download" id="download" className={p.item}>
+            {icon('download')}
             {xt.download}
           </MenuItem>,
           <MenuItem key="source" id="source" className={p.item}>
+            {icon('source')}
             {xt.source}
           </MenuItem>,
         ]

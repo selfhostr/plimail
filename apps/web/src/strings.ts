@@ -686,6 +686,11 @@ export const t = {
   preview: {
     open: 'Aperçu',
     download: 'Télécharger',
+    zoomIn: 'Agrandir',
+    zoomOut: 'Réduire',
+    zoomReset: 'Taille réelle de la fenêtre',
+    zoomLevel: (percent: number) => `Zoom ${percent} %`,
+    zoomControls: "Zoom de l'image",
   },
   original: {
     action: "Afficher l'original",

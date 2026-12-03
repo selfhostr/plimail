@@ -16,11 +16,12 @@ async function open(page: Page) {
   return list;
 }
 
+type Axe = { run: (c: Document, o: object) => Promise<{ violations: unknown[] }> };
+
 async function axe(page: Page) {
   await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
   return page.evaluate(async () => {
-    const run = (window as unknown as { axe: { run: (c: Document, o: object) => Promise<{ violations: unknown[] }> } })
-      .axe.run;
+    const { run } = (window as unknown as { axe: Axe }).axe;
     return (await run(document, { iframes: false })).violations;
   });
 }

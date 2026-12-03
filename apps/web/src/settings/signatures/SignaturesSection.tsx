@@ -69,7 +69,6 @@ export function SignaturesSection() {
       <Grid>
         <Group
           title={sg.library}
-          hint={sg.libraryHint}
           action={<TextButton onPress={() => setDialog({ kind: 'new' })}>{sg.newSignature}</TextButton>}
         >
           {sigs.isPending ? (
@@ -232,7 +231,7 @@ function Assignments({ accounts, sigs }: { accounts: ReturnType<typeof useAccoun
   ];
 
   return (
-    <Group title={sg.assignments} hint={sg.assignmentsHint}>
+    <Group title={sg.assignments} info={sg.assignmentsHint}>
       {accounts.isPending ? (
         <Loading />
       ) : accounts.isError ? (
@@ -250,7 +249,7 @@ function Assignments({ accounts, sigs }: { accounts: ReturnType<typeof useAccoun
                 onChange={(v) => assign.mutate({ accountId: a.id, signatureId: v || null })}
               />
             </Row>
-            <Row label={sg.addSignature} hint={sg.addSignatureHint}>
+            <Row label={sg.addSignature} info={sg.addSignatureHint}>
               <Toggle
                 aria-label={sg.addSignatureLabel(a.name)}
                 checked={a.signature_enabled}

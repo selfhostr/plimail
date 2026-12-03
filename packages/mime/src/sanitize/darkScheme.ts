@@ -63,17 +63,19 @@ export interface DarkSchemeParts {
   lightOnly: boolean;
 }
 
-// A stored body read back as its three parts. Only the last dark-scheme style counts, and an
-// email's own CSS cannot fake one: sealing turned any `<style` in it into `<\style`.
+// A stored body read back as its three parts. Each part is recognized only where
+// setDarkSchemeAside writes it: the marker as the very start, the dark style as the very end. So
+// reading them back only cuts at the ends and never joins two pieces of the email, and an email's
+// own text cannot fake either: sealing turned any `<style` and `<!--` in its CSS into something else.
 export function splitDarkScheme(stored: string): DarkSchemeParts {
-  const lightOnly = stored.includes(LIGHT_ONLY_MARKER);
-  let html = lightOnly ? stored.split(LIGHT_ONLY_MARKER).join('') : stored;
+  const lightOnly = stored.startsWith(LIGHT_ONLY_MARKER);
+  let html = lightOnly ? stored.slice(LIGHT_ONLY_MARKER.length) : stored;
   let darkCss: string | null = null;
   const start = html.lastIndexOf(DARK_STYLE_OPEN);
   const end = start === -1 ? -1 : html.indexOf(STYLE_CLOSE, start);
-  if (end !== -1) {
+  if (end !== -1 && end + STYLE_CLOSE.length === html.length) {
     darkCss = html.slice(start + DARK_STYLE_OPEN.length, end) || null;
-    html = html.slice(0, start) + html.slice(end + STYLE_CLOSE.length);
+    html = html.slice(0, start);
   }
   return { html, darkCss: lightOnly ? null : darkCss, lightOnly };
 }

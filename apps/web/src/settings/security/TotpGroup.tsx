@@ -222,7 +222,7 @@ export function TotpGroup({ enabled }: { enabled: boolean }) {
   };
   return (
     <Group title={t.title}>
-      <Row label={t.label} hint={enabled ? t.hintOn : t.hintOff}>
+      <Row label={t.label} info={enabled ? undefined : t.hintOff}>
         <Status tone={enabled ? 'ok' : 'muted'}>{enabled ? t.on : t.off}</Status>
         {enabled ? (
           <TextButton danger onPress={() => setDialog('disable')}>
@@ -233,7 +233,7 @@ export function TotpGroup({ enabled }: { enabled: boolean }) {
         )}
       </Row>
       {enabled && (
-        <Row label={r.label} hint={r.hint}>
+        <Row label={r.label} info={r.hint}>
           <TextButton onPress={() => setDialog('recovery')}>{r.generate}</TextButton>
         </Row>
       )}

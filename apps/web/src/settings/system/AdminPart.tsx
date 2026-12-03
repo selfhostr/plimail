@@ -6,7 +6,7 @@ import { y } from './strings.ts';
 export function AdminPart() {
   return (
     <Group title={y.adminTitle}>
-      <Row label={y.adminTitle} hint={y.adminHint}>
+      <Row label={y.adminTitle}>
         <Link href="/admin" className={kit.textBtn} aria-label={y.adminOpenLabel}>
           {y.adminOpen}
         </Link>

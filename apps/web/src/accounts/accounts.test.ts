@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Account } from '../app/api.ts';
+import { defaultIdentity, type Identity, identitiesOf, identityLabel } from './identities.ts';
 import { JUMP_WINDOW_MS, type JumpKey, jumpStep } from './jump.ts';
 import { moveId, sortAccounts, withOrder } from './order.ts';
 import { ACCOUNT_COLORS, nextFreeColor, safeColor } from './palette.ts';
@@ -153,5 +154,36 @@ describe('the identity a reply goes out from', () => {
   });
   it('gives nothing for an unknown account, so the caller uses its default', () => {
     expect(replyIdentity(mail('zzz', ['noe@perso.test']), accounts)).toBeUndefined();
+  });
+});
+
+describe('identities', () => {
+  const accounts = [
+    { id: 'b', name: 'Pro', sender_name: null, email_address: 'b@x.test', sort_order: 1, aliases: [] },
+    {
+      id: 'a',
+      name: 'Perso',
+      sender_name: 'Noé',
+      email_address: 'a@x.test',
+      sort_order: 0,
+      aliases: [{ id: 'al', name: 'Factures', email: 'f@x.test', reply_to: 'r@x.test' }],
+    },
+  ] as unknown as Account[];
+
+  it('lists each account address then its aliases, in the order of the left column', () => {
+    expect(identitiesOf(accounts).map((i) => i.value)).toEqual(['account:a', 'alias:al:a', 'account:b']);
+  });
+  it('names an address with the sender name, else the account name', () => {
+    const ids = identitiesOf(accounts);
+    expect(ids.map((i) => i.name)).toEqual(['Noé', 'Factures', 'Pro']);
+    expect(ids[1]?.replyTo).toBe('r@x.test');
+    expect(identityLabel(ids[0] as Identity)).toBe('Noé <a@x.test>');
+  });
+  it('starts from the chosen default, or the first address when it is gone or unset', () => {
+    const ids = identitiesOf(accounts);
+    expect(defaultIdentity(ids, 'alias:al:a')?.email).toBe('f@x.test');
+    expect(defaultIdentity(ids, 'alias:deleted:a')?.email).toBe('a@x.test');
+    expect(defaultIdentity(ids, undefined)?.email).toBe('a@x.test');
+    expect(defaultIdentity([], 'account:a')).toBeUndefined();
   });
 });

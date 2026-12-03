@@ -24,17 +24,22 @@ beforeAll(async () => {
   await t.pool.query(
     `INSERT INTO messages (account_id, uid, folder, message_id, subject, date, is_read)
      SELECT $1, g, 'INBOX', '<' || g || '@Example.TEST>', 's' || g, now() - g * interval '1 hour', g % 10 <> 0
-     FROM generate_series(1, 50) g`,
+     FROM generate_series(1, 1000) g`,
     [ACC],
   );
   // Unread mail in another folder, as in a real mailbox: on PostgreSQL (not PGlite) the old
-  // idx_messages_read (is_read alone) is otherwise as cheap as the folder's partial index.
+  // idx_messages_read (is_read alone) is otherwise as cheap as the folder's partial index. The sizes keep
+  // every other path (idx_messages_read: 5100 unread rows; idx_messages_list: about 500 rows walked for 50
+  // unread ones) far dearer than the partial index (100 rows), so the plan does not hinge on a close cost.
   await t.pool.query(
     `INSERT INTO messages (account_id, uid, folder, message_id, subject, date, is_read)
      SELECT $1, g, 'Archive', '<a' || g || '@Example.TEST>', 'a' || g, now() - g * interval '1 hour', false
-     FROM generate_series(1, 2000) g`,
+     FROM generate_series(1, 5000) g`,
     [ACC],
   );
+  // Statistics and the visibility map are what the planner reads: build them now rather than leave them to
+  // autovacuum. Under 30000 rows, ANALYZE reads the whole table instead of a random sample, so the
+  // statistics, and with them the plans, are the same on every run.
   await t.pool.query('VACUUM ANALYZE messages');
 });
 afterAll(() => t.close());

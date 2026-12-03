@@ -1,15 +1,14 @@
 import { route } from '@plimail/client';
 import type { PrivateKey } from 'openpgp';
-import { type ReactNode, useCallback, useRef, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useCallback, useRef, useState } from 'react';
 import { api } from '../app/api.ts';
-import { Check, Field, FormDialog } from '../settings/kit/Kit.tsx';
 import { PgpError, unlockPrivateKey } from './openpgp.ts';
 import type { OwnKey } from './queries.ts';
 import { deriveKeySecret } from './secret.ts';
 import { rememberUnlockedKey, unlockedKey } from './session.ts';
-import { pgp } from './strings.ts';
 
-const t = pgp.unlock;
+// The prompt is only drawn when a key has to be opened: the form kit it uses stays out of the first load.
+const UnlockDialog = lazy(() => import('./UnlockDialog.tsx'));
 
 /** The key opened with what its protection asks for: its own passphrase, or the account password. */
 export async function openOwnKey(key: OwnKey, secret: string, remember: boolean): Promise<PrivateKey> {
@@ -20,61 +19,6 @@ export async function openOwnKey(key: OwnKey, secret: string, remember: boolean)
   const opened = await unlockPrivateKey(key.armoredPrivate, passphrase);
   if (remember) rememberUnlockedKey(key.fingerprint, opened);
   return opened;
-}
-
-function UnlockDialog({
-  keyRow,
-  onDone,
-  onCancel,
-}: {
-  keyRow: OwnKey;
-  onDone: (key: PrivateKey) => void;
-  onCancel: () => void;
-}) {
-  const [secret, setSecret] = useState('');
-  const [remember, setRemember] = useState(true);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const login = keyRow.protection === 'login';
-  const submit = async () => {
-    setPending(true);
-    setError(null);
-    try {
-      onDone(await openOwnKey(keyRow, secret, remember));
-    } catch (err) {
-      setError(
-        err instanceof PgpError && err.code === 'wrongPassphrase'
-          ? login
-            ? t.wrongLogin
-            : t.wrong
-          : t.error,
-      );
-      setPending(false);
-    }
-  };
-  return (
-    <FormDialog
-      open
-      title={t.title}
-      intro={t.forKey(keyRow.emails[0] ?? keyRow.fingerprint.slice(-16))}
-      submitLabel={t.submit}
-      pending={pending}
-      canSubmit={secret !== ''}
-      error={error}
-      onSubmit={() => void submit()}
-      onClose={onCancel}
-    >
-      <Field
-        label={login ? t.loginPassword : t.passphrase}
-        type="password"
-        autoComplete="off"
-        value={secret}
-        onChange={setSecret}
-        autoFocus
-      />
-      <Check label={t.remember} checked={remember} onChange={setRemember} />
-    </FormDialog>
-  );
 }
 
 /**
@@ -93,17 +37,19 @@ export function useUnlock(): { unlock: (key: OwnKey) => Promise<PrivateKey>; dia
     });
   }, []);
   const dialog = asking ? (
-    <UnlockDialog
-      keyRow={asking}
-      onDone={(k) => {
-        settle.current?.ok(k);
-        setAsking(null);
-      }}
-      onCancel={() => {
-        settle.current?.no(new PgpError('needsPassphrase'));
-        setAsking(null);
-      }}
-    />
+    <Suspense fallback={null}>
+      <UnlockDialog
+        keyRow={asking}
+        onDone={(k) => {
+          settle.current?.ok(k);
+          setAsking(null);
+        }}
+        onCancel={() => {
+          settle.current?.no(new PgpError('needsPassphrase'));
+          setAsking(null);
+        }}
+      />
+    </Suspense>
   ) : null;
   return { unlock, dialog };
 }

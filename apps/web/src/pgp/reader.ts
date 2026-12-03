@@ -5,7 +5,7 @@ import { buildPath, route } from '@plimail/client';
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { type Analyzed, analyzeRaw, deliveryAddresses, type Opened, openPlaintext } from './mime.ts';
+import type { Analyzed, Opened } from './mime.ts';
 import {
   decryptArmored,
   encryptionKeyIds,
@@ -84,6 +84,9 @@ export type PgpReading =
       dialog: ReactNode;
     };
 
+/** The parser is loaded when the first PGP message is read: the mail screen does not need it before. */
+const mime = () => import('./mime.ts');
+
 async function fetchRaw(id: string, signal: AbortSignal): Promise<Uint8Array> {
   const res = await fetch(buildPath(route('mail.getRawMessage').path, { id }), {
     credentials: 'same-origin',
@@ -115,7 +118,7 @@ export function usePgpReading(
   });
   const analyzed = useQuery({
     queryKey: ['pgp.analyze', id],
-    queryFn: () => analyzeRaw(raw.data as Uint8Array),
+    queryFn: async () => (await mime()).analyzeRaw(raw.data as Uint8Array),
     enabled: enabled && !!raw.data,
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 60_000,
@@ -149,11 +152,11 @@ export function usePgpReading(
     analyzed.data?.kind === 'encrypted' || analyzed.data?.kind === 'inlineEncrypted' ? analyzed.data : null;
   const candidates = useQuery({
     queryKey: ['pgp.candidates', id, (own.data ?? []).map((k) => k.fingerprint)],
-    queryFn: () =>
+    queryFn: async () =>
       findDecryptionKeys(
         encrypted?.armored ?? '',
         own.data ?? [],
-        raw.data ? deliveryAddresses(raw.data) : [],
+        raw.data ? (await mime()).deliveryAddresses(raw.data) : [],
       ),
     enabled: !!encrypted && own.isSuccess && !!raw.data,
     gcTime: 0,
@@ -191,7 +194,7 @@ export function usePgpReading(
               decryptionKey: key,
               verificationArmored: senderKeys.map((k) => k.armored),
             });
-            const opened = await openPlaintext(data);
+            const opened = await (await mime()).openPlaintext(data);
             let sig = verdictOf(signature, senderKeys);
             // Signed, then encrypted: the signature is inside, over the entity.
             if (sig === 'none' && opened.signed) {

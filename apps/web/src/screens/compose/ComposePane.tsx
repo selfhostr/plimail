@@ -354,6 +354,27 @@ export function ComposeForm(props: {
   // An encrypted draft is not saved: its text would sit in the clear in the Drafts folder.
   const pgpEncrypts = useRef(false);
   pgpEncrypts.current = pgpc.encrypt;
+  // Choosing Chiffrer after a copy was saved takes that copy off the server: it holds the text in the clear.
+  useEffect(() => {
+    if (!pgpc.encrypt) return;
+    clearTimeout(timer.current);
+    // After a save still in flight: its copy is what has to go.
+    chain.current = chain.current.then(async () => {
+      const current = draftRef.current.pointer;
+      if (!current) return true;
+      try {
+        await api.call(route('mailSend.deleteDraft'), {
+          params: { uid: String(current.uid) },
+          query: { accountId: current.accountId, folder: current.folder },
+        });
+        draftRef.current = { ...draftRef.current, pointer: null };
+        setDraft(draftRef.current);
+      } catch {
+        // kept: the send replaces it, and the clear copy is deleted with it
+      }
+      return true;
+    });
+  }, [pgpc.encrypt]);
   /** What leaves: no identity signature means none from the server either (turned off for the account). */
   const outgoing = (d: ComposeDraft): ComposeDraft =>
     d.signature === 'auto' && !signatureOf(accounts, d.from) ? { ...d, signature: 'off' } : d;

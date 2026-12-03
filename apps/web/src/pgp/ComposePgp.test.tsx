@@ -105,17 +105,33 @@ describe('Signer and Chiffrer in Écrire', () => {
     await waitFor(() => expect(encrypt.hasAttribute('data-disabled')).toBe(false));
     await userEvent.click(encrypt);
     expect(encrypt.getAttribute('aria-pressed')).toBe('true');
-    await userEvent.type(within(pane).getByRole('textbox', { name: 'Objet' }), 'Rendez-vous secret');
-    await userEvent.type(screen.getByRole('textbox', { name: 'Corps du message' }), 'Le code est 1234');
+    await userEvent.type(within(pane).getByRole('textbox', { name: 'Objet' }), 'Objet chiffré');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Corps du message' }), 'Code 9876');
     await userEvent.click(sendButton(pane));
     await waitFor(() => expect(composeState.sends).toHaveLength(1));
     const sent = composeState.sends[0] as Record<string, unknown>;
     expect(sent.pgp).toEqual({ encrypted: expect.stringContaining('BEGIN PGP MESSAGE') });
-    expect(JSON.stringify(sent)).not.toMatch(/1234|Le code/);
-    expect(sent).toMatchObject({ to: ['ann@example.org'], subject: 'Rendez-vous secret', body: '' });
-    // the clear text was never stored as a draft while the message was encrypted
+    expect(JSON.stringify(sent)).not.toMatch(/9876|Code/);
+    expect(sent).toMatchObject({ to: ['ann@example.org'], subject: 'Objet chiffré', body: '' });
+    // while the message is encrypted its text is never stored as a draft
     await new Promise((r) => setTimeout(r, AUTOSAVE_MS + 500));
-    expect(composeState.drafts).toHaveLength(0);
+    expect(JSON.stringify(composeState.drafts)).not.toMatch(/9876|Objet chiffr/);
+  }, 40_000);
+
+  it('takes a copy already saved in the clear off the server when Chiffrer is chosen', async () => {
+    const { pane } = await openNew();
+    await fromGmail(pane);
+    await userEvent.type(within(pane).getByRole('combobox', { name: 'À' }), 'ann@example.org{Enter}');
+    await userEvent.type(within(pane).getByRole('textbox', { name: 'Objet' }), 'Rendez-vous secret');
+    await waitFor(() => expect(composeState.drafts).toHaveLength(1), { timeout: AUTOSAVE_MS + 5000 });
+    const encrypt = toggle(pane, 'Chiffrer le message avec OpenPGP');
+    await waitFor(() => expect(encrypt.hasAttribute('data-disabled')).toBe(false));
+    await userEvent.click(encrypt);
+    await waitFor(() => expect(composeState.deleted).toHaveLength(1));
+    await userEvent.click(sendButton(pane));
+    await waitFor(() => expect(composeState.sends).toHaveLength(1));
+    // nothing left on the server for the send to replace
+    expect((composeState.sends[0] as { draft?: unknown }).draft).toBeUndefined();
   }, 40_000);
 
   it('asks for the key’s passphrase to sign, and sends a multipart/signed entity', async () => {

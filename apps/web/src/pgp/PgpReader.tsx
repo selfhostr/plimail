@@ -4,9 +4,9 @@ import { IconAlert, IconLock, IconSignature } from '../screens/mail/safety/icons
 import type { Sign } from '../screens/mail/safety/Safety.tsx';
 import s from './Pgp.module.css';
 import type { PgpReading, Plain, Verdict } from './reader.ts';
-import { pgp } from './strings.ts';
+import { readerStrings } from './readerStrings.ts';
 
-const r = pgp.reader;
+const r = readerStrings.reader;
 
 const VERDICT: Record<Verdict, { label: string; text: (who: string) => string; tone: Sign['tone'] } | null> =
   {

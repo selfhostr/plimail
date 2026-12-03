@@ -396,7 +396,7 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
     .filter((m) => m.id !== detail.id && !hidden.has(m.id) && (unified || m.account_id === detail.account_id))
     .reverse();
   return (
-    <article className={s.article}>
+    <article className={`${s.article} ${s.swapIn}`}>
       <h2 className={s.subject}>
         <Marked text={detail.subject?.trim() || t.messages.noSubject} />
       </h2>

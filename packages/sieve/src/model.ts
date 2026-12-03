@@ -165,7 +165,12 @@ export function validateRule(input: unknown): Checked<SieveRule> {
     if (typeof a === 'string') return { ok: false, error: a };
     actions.push(a);
   }
-  const rule: SieveRule = { name, logic, conditions, actions, stop: r.stop === true };
+  // A rule that files and flags writes its flags on the filed copies (`fileinto :flags`), so they come first.
+  const files = actions.some((a) => a.type === 'fileinto');
+  const flags = actions.filter((a) => a.type === 'addflag');
+  const ordered =
+    files && flags.length ? [...flags, ...actions.filter((a) => a.type !== 'addflag')] : actions;
+  const rule: SieveRule = { name, logic, conditions, actions: ordered, stop: r.stop === true };
   if (r.enabled === false) rule.enabled = false;
   return { ok: true, value: rule };
 }

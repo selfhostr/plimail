@@ -55,3 +55,4 @@ export {
 } from './model.ts';
 export { parseScript, readScript, type ScriptRead, type ScriptStatus } from './parse.ts';
 export type { Capabilities } from './protocol.ts';
+export { scriptForwardTargets } from './targets.ts';

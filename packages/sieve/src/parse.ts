@@ -224,6 +224,16 @@ function toAction(c: Command): SieveAction {
   throw new ParseError(`unsupported action ${c.word}`);
 }
 
+// `fileinto :flags [...] "folder"`: the folder action, and the flags it sets
+function scopedFileinto(c: Command): { folder: string; flags: string[] } | null {
+  if (c.kind !== 'action' || c.word !== 'fileinto' || c.tags.length !== 1 || c.tags[0] !== ':flags')
+    return null;
+  const [list, folder, more] = c.args;
+  if (more !== undefined || typeof folder !== 'string' || !Array.isArray(list))
+    throw new ParseError('bad fileinto');
+  return { folder, flags: list };
+}
+
 function toRule(c: Command & { kind: 'if' }): SieveRule {
   let test: Test = c.test;
   // a rule that is off: `allof (false, allof|anyof (...))`; no condition is ever `false`
@@ -235,11 +245,28 @@ function toRule(c: Command & { kind: 'if' }): SieveRule {
   const last = body.at(-1);
   const stop = last?.kind === 'action' && last.word === 'stop' && last.args.length === 0;
   if (stop) body.pop();
+  // every fileinto of a rule carries the same :flags, and then there is no addflag of its own
+  let flags: string[] | null = null;
+  const actions: SieveAction[] = [];
+  for (const b of body) {
+    const scoped = scopedFileinto(b);
+    if (!scoped) {
+      actions.push(toAction(b));
+      continue;
+    }
+    if (flags !== null && flags.join('\n') !== scoped.flags.join('\n')) throw new ParseError('mixed :flags');
+    flags = scoped.flags;
+    actions.push({ type: 'fileinto', folder: scoped.folder });
+  }
+  if (flags !== null) {
+    if (flags.length === 0 || actions.some((a) => a.type === 'addflag')) throw new ParseError('bad :flags');
+    actions.unshift(...flags.map((flag) => ({ type: 'addflag' as const, flag })));
+  }
   return {
     name: c.name ?? '',
     logic: test.kind === 'anyof' ? 'any' : 'all',
     conditions: test.tests.map(toCondition),
-    actions: body.map(toAction),
+    actions,
     stop,
     ...(off ? { enabled: false as const } : {}),
   };

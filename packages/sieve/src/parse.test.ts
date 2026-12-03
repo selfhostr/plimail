@@ -99,6 +99,8 @@ function randomFilters(seed: number): SieveFilters {
   return checked.value;
 }
 
+const checked = (c: ReturnType<typeof validateFilters>): c is Extract<typeof c, { ok: true }> => c.ok;
+
 describe('parseScript / readScript', () => {
   it('reads back exactly what was generated, for hostile text in every field', () => {
     for (let seed = 1; seed <= 300; seed++) {
@@ -179,6 +181,31 @@ describe('parseScript / readScript', () => {
     expect(rule({ field: 'size', operator: 'over', value: '5T' })).toMatchObject({ ok: false });
     expect(rule({ field: 'size', operator: 'over', value: '1234567890' })).toMatchObject({ ok: false });
     expect(rule({ field: 'subject', operator: 'over', value: '5K' })).toMatchObject({ ok: false });
+  });
+
+  it('writes the flags of a rule that files on the filed copies only, and reads them back', () => {
+    const filters = validateFilters({
+      rules: [
+        {
+          conditions: [{ field: 'subject', operator: 'contains', value: 'x' }],
+          actions: [
+            { type: 'fileinto', folder: 'A' },
+            { type: 'addflag', flag: '\\Seen' },
+            { type: 'fileinto', folder: 'B' },
+          ],
+        },
+      ],
+    });
+    if (!checked(filters)) throw new Error('invalid');
+    const script = generateScript(filters.value, { extensions: ALL });
+    expect(script).toContain('fileinto :flags ["\\\\Seen"] "A";\r\n  fileinto :flags ["\\\\Seen"] "B";');
+    expect(script).not.toContain('addflag');
+    expect(readScript(script)).toEqual({ status: 'managed', filters: filters.value });
+    expect(filters.value.rules[0]?.actions.map((a) => a.type)).toEqual(['addflag', 'fileinto', 'fileinto']);
+    // two fileinto with other flags, or :flags next to an addflag, are not Plimail's form
+    expect(
+      readScript(script.replace(':flags ["\\\\Seen"] "B"', ':flags ["\\\\Flagged"] "B"')).filters,
+    ).toBeNull();
   });
 
   it('says absent for no script', () => {

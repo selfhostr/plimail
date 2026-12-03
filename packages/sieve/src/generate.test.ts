@@ -83,9 +83,8 @@ describe('generateScript', () => {
         '# rule "Boss"',
         'if anyof (header :contains "from" "boss@example.org", not header :contains ["to", "cc"] "list", ' +
           'address :is "to" "me@example.org", header :matches "subject" "[a\\\\*]*", header :matches "x-spam" "*yes") {',
-        '  addflag "\\\\Seen";',
         '  redirect :copy "a@b.cd";',
-        '  fileinto "Work/Boss";',
+        '  fileinto :flags ["\\\\Seen"] "Work/Boss";',
         '  stop;',
         '}',
         '',

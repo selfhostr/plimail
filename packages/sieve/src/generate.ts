@@ -106,9 +106,21 @@ function actionLine(a: SieveAction): string {
 
 // A rule that is off keeps its conditions and actions behind `false`, so it still compiles and its
 // text is there when it is turned on again: `if allof (false, allof (...))`.
+// A rule that files and flags sets the flags on each filed copy only (`fileinto :flags`, RFC 5232 5): a global
+// `addflag` would also flag what later rules file and the message kept in INBOX.
 function ruleLines(rule: SieveRule): string[] {
   const tests = `${rule.logic === 'any' ? 'anyof' : 'allof'} (${rule.conditions.map(conditionTest).join(', ')})`;
-  const body = rule.actions.map(actionLine);
+  const flags = rule.actions.flatMap((a) => (a.type === 'addflag' ? [a.flag] : []));
+  const scoped = flags.length > 0 && rule.actions.some((a) => a.type === 'fileinto');
+  const body = scoped
+    ? rule.actions.flatMap((a) =>
+        a.type === 'addflag'
+          ? []
+          : a.type === 'fileinto'
+            ? [`fileinto :flags [${flags.map(sieveString).join(', ')}] ${sieveString(a.folder)};`]
+            : [actionLine(a)],
+      )
+    : rule.actions.map(actionLine);
   if (rule.stop) body.push('stop;');
   return [
     `${RULE_PREFIX}${JSON.stringify(rule.name)}`,

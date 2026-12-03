@@ -46,6 +46,36 @@ export default defineFixtures({
       expectStatus: 400,
     },
   ],
+  // New route: the old backend has no full filters.
+  'sieve.saveFilters': [
+    {
+      params: account,
+      body: (ctx) => ({
+        filters: [
+          {
+            name: 'Contract',
+            logic: 'any',
+            conditions: [
+              { field: 'subject', operator: 'starts_with', value: `no-match-${ctx.runId}` },
+              { field: 'size', operator: 'over', value: '2000M' },
+            ],
+            actions: [{ type: 'addflag', flag: '\\Flagged' }],
+            stop: false,
+            enabled: false,
+          },
+        ],
+        replaceActive: true,
+      }),
+      legacySkip: 'new route: the old backend has no full server filters',
+    },
+    {
+      name: 'invalid filter',
+      params: account,
+      body: { filters: [{ conditions: [], actions: [{ type: 'discard' }] }] },
+      expectStatus: 400,
+      legacySkip: 'new route: the old backend has no full server filters',
+    },
+  ],
   'sieve.saveVacation': {
     params: account,
     body: {

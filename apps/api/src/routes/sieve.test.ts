@@ -14,7 +14,12 @@ import {
   TEST_ENCRYPTION_KEY,
   type TestDeps,
 } from '../testing.ts';
-import { registerSieveRoutes, SIEVE_SESSIONS_PER_MINUTE } from './sieve.ts';
+import {
+  filtersRevision,
+  MAX_REDIRECTS_PER_FILTER,
+  registerSieveRoutes,
+  SIEVE_SESSIONS_PER_MINUTE,
+} from './sieve.ts';
 
 const ACCOUNT = '11111111-2222-4333-8444-555555555555';
 const OAUTH = '11111111-2222-4333-8444-666666666666';
@@ -157,7 +162,16 @@ describe('GET /api/sieve/:accountId', () => {
       otherActive: 'roundcube',
       placement: 'inactive',
       canInclude: false,
-      plimail: { exists: false, managed: false, rules: [], vacation: null, content: null },
+      writable: true,
+      plimail: {
+        exists: false,
+        managed: false,
+        rules: [],
+        vacation: null,
+        content: null,
+        filters: [],
+        revision: filtersRevision([]),
+      },
     });
     expect(s.logins).toEqual([{ user: 'ann@example.org', pass: 'secret' }]);
     expect(writes(s)).toEqual([]);
@@ -323,6 +337,201 @@ describe('PUT /api/sieve/:accountId/rules', () => {
   });
 });
 
+describe('PUT /api/sieve/:accountId/filters', () => {
+  const invoices = {
+    name: 'Invoices',
+    logic: 'all',
+    conditions: [
+      { field: 'subject', operator: 'contains', value: 'invoice' },
+      { field: 'size', operator: 'under', value: '5m' },
+    ],
+    actions: [
+      { type: 'fileinto', folder: 'Invoices' },
+      { type: 'addflag', flag: '\\Seen' },
+    ],
+    stop: true,
+  };
+  const lists = {
+    name: 'Lists',
+    logic: 'any',
+    conditions: [{ field: 'header', headerName: 'List-Id', operator: 'ends_with', value: '.example.org>' }],
+    actions: [
+      { type: 'addflag', flag: '\\Flagged' },
+      { type: 'redirect', address: 'me@elsewhere.example', copy: true },
+    ],
+    stop: false,
+    enabled: false,
+  };
+  const canonical = (r: Record<string, unknown>) => ({
+    ...r,
+    conditions: (r.conditions as Array<Record<string, unknown>>).map((c) =>
+      c.field === 'size'
+        ? { ...c, value: String(c.value).toUpperCase() }
+        : c.headerName
+          ? { ...c, headerName: String(c.headerName).toLowerCase() }
+          : c,
+    ),
+  });
+
+  it('writes every filter, in order, on or off, and reads them back with a revision', async () => {
+    const s = await boot({ extensions: ['fileinto', 'imap4flags', 'copy'] });
+    const res = await call('PUT', `/${ACCOUNT}/filters`, { filters: [invoices, lists] });
+    expect(res.status).toBe(200);
+    expect(await json(res)).toEqual({ ok: true, warnings: null, active: 'plimail', placement: 'active' });
+    const stored = s.scripts.get('plimail') ?? '';
+    expect(stored).toContain('size :under 5M');
+    expect(stored).toContain('if allof (false, anyof (header :matches "list-id" "*.example.org>")) {');
+    expect(stored).toContain('redirect :copy "me@elsewhere.example";');
+    expect(readScript(stored).status).toBe('managed');
+    const state = await json(await call('GET', `/${ACCOUNT}`));
+    // flags move before fileinto, so the filed copy is marked read
+    const filters = [
+      { ...canonical(invoices), actions: [invoices.actions[1], invoices.actions[0]] },
+      canonical(lists),
+    ];
+    expect(state.plimail).toMatchObject({
+      exists: true,
+      filters,
+      revision: expect.stringMatching(/^[0-9a-f]{16}$/),
+    });
+    // the old screen cannot show them: it gets the raw editor, and the full list here
+    expect(state.plimail.managed).toBe(false);
+
+    // reordered, one removed: the revision read just before is accepted
+    const again = await call('PUT', `/${ACCOUNT}/filters`, {
+      filters: [{ ...lists, enabled: true }],
+      revision: state.plimail.revision,
+    });
+    expect(again.status).toBe(200);
+    const { enabled: _, ...on } = canonical(lists);
+    expect(readScript(s.scripts.get('plimail') ?? '').filters?.rules).toEqual([on]);
+  });
+
+  it('keeps the out-of-office reply the Répondeur page wrote', async () => {
+    const s = await boot();
+    expect((await call('PUT', `/${ACCOUNT}/vacation`, { vacation })).status).toBe(200);
+    expect((await call('PUT', `/${ACCOUNT}/filters`, { filters: [invoices] })).status).toBe(200);
+    const read = readScript(s.scripts.get('plimail') ?? '');
+    expect(read.filters?.vacation).toMatchObject({ enabled: true, body: 'Back on the 4th.', days: 3 });
+    expect((await call('PUT', `/${ACCOUNT}/filters`, { filters: [] })).status).toBe(200);
+    expect(readScript(s.scripts.get('plimail') ?? '').filters).toMatchObject({
+      rules: [],
+      vacation: { enabled: true, body: 'Back on the 4th.' },
+    });
+  });
+
+  it('refuses a save over filters that changed since they were loaded', async () => {
+    const s = await boot();
+    const first = await json(await call('GET', `/${ACCOUNT}`));
+    expect((await call('PUT', `/${ACCOUNT}/filters`, { filters: [invoices] })).status).toBe(200);
+    const before = s.scripts.get('plimail');
+    const res = await call('PUT', `/${ACCOUNT}/filters`, { filters: [], revision: first.plimail.revision });
+    expect(res.status).toBe(409);
+    expect((await json(res)).code).toBe('stale');
+    expect(s.scripts.get('plimail')).toBe(before);
+  });
+
+  it('never rewrites a script edited by hand, even when asked to overwrite', async () => {
+    const s = await boot();
+    expect((await call('PUT', `/${ACCOUNT}/filters`, { filters: [invoices] })).status).toBe(200);
+    const edited = `${s.scripts.get('plimail') ?? ''}keep; # mine\r\n`;
+    s.scripts.set('plimail', edited);
+    const state = await json(await call('GET', `/${ACCOUNT}`));
+    expect(state.plimail).toMatchObject({ exists: true, managed: false, filters: null, content: edited });
+    expect(state.plimail.revision).toBeUndefined();
+    const res = await call('PUT', `/${ACCOUNT}/filters`, { filters: [], overwrite: true });
+    expect(res.status).toBe(409);
+    expect((await json(res)).code).toBe('plimail_edited');
+    expect(s.scripts.get('plimail')).toBe(edited);
+  });
+
+  it("leaves the user's own active script alone unless the user confirmed replacing it", async () => {
+    const s = await boot({ scripts: { roundcube: 'keep;' }, active: 'roundcube' });
+    const refused = await call('PUT', `/${ACCOUNT}/filters`, { filters: [invoices] });
+    expect(refused.status).toBe(409);
+    expect(await json(refused)).toMatchObject({ code: 'other_active', active: 'roundcube' });
+    expect(writes(s)).toEqual([]);
+    expect((await call('PUT', `/${ACCOUNT}/filters`, { filters: [invoices], activate: false })).status).toBe(
+      200,
+    );
+    expect(s.active).toBe('roundcube');
+    expect(s.scripts.get('roundcube')).toBe('keep;');
+  });
+
+  it('refuses invalid filters, a redirect back to the mailbox and unknown folders, without connecting', async () => {
+    const s = await boot();
+    const cases: Array<[unknown, string, number | undefined]> = [
+      [{ filters: 'x' }, 'invalid_rule', undefined],
+      [{ filters: [invoices, { ...invoices, conditions: [] }] }, 'invalid_rule', 1],
+      [
+        { filters: [{ ...invoices, conditions: [{ field: 'size', operator: 'contains', value: '1K' }] }] },
+        'invalid_rule',
+        0,
+      ],
+      [
+        {
+          filters: [{ ...lists, actions: [{ type: 'redirect', address: 'ANN@example.org', copy: false }] }],
+        },
+        'redirect_loop',
+        0,
+      ],
+      [
+        {
+          filters: [
+            invoices,
+            {
+              ...lists,
+              actions: Array.from({ length: MAX_REDIRECTS_PER_FILTER + 1 }, (_, i) => ({
+                type: 'redirect',
+                address: `r${i}@elsewhere.example`,
+                copy: true,
+              })),
+            },
+          ],
+        },
+        'too_many_redirects',
+        1,
+      ],
+      [{ filters: [{ ...invoices, actions: [{ type: 'fileinto', folder: 'Nope' }] }] }, 'unknown_folder', 0],
+    ];
+    for (const [body, code, index] of cases) {
+      const res = await call('PUT', `/${ACCOUNT}/filters`, body);
+      expect(res.status, code).toBe(400);
+      const out = await json(res);
+      expect(out.code).toBe(code);
+      expect(out.index).toBe(index);
+    }
+    expect(s.connections).toBe(0);
+  });
+
+  it("answers 404 for another user's account, without connecting", async () => {
+    const s = await boot();
+    const res = await call('PUT', `/${ACCOUNT}/filters`, { filters: [invoices] }, otherCookie);
+    expect(res.status).toBe(404);
+    expect((await call('PUT', `/${POP}/filters`, { filters: [] })).status).toBe(404);
+    expect(s.connections).toBe(0);
+  });
+
+  it('refuses an extension the server lacks and passes on a script it rejects, storing nothing', async () => {
+    const s = await boot({ extensions: ['fileinto'] });
+    const res = await call('PUT', `/${ACCOUNT}/filters`, { filters: [invoices] });
+    expect(res.status).toBe(400);
+    expect((await json(res)).code).toBe('extension_missing');
+    expect(writes(s)).toEqual([]);
+    const t = await boot({ invalid: () => 'line 9: size too large' });
+    const rejected = await call('PUT', `/${ACCOUNT}/filters`, { filters: [invoices] });
+    expect(rejected.status).toBe(422);
+    expect(writes(t)).toEqual([]);
+  });
+
+  it('answers 400 for an OAuth account, which has no password for ManageSieve', async () => {
+    await boot();
+    const res = await call('PUT', `/${OAUTH}/filters`, { filters: [] });
+    expect(res.status).toBe(400);
+    expect((await json(res)).code).toBe('sieve_oauth_unsupported');
+  });
+});
+
 describe('PUT /api/sieve/:accountId/vacation', () => {
   it('writes the reply next to the rules already stored, and turns it off without losing its text', async () => {
     const s = await boot();
@@ -457,6 +666,7 @@ describe('script writes switched off (shadow run)', () => {
       vi.stubEnv(name, value);
       const attempts: Array<[string, string, unknown]> = [
         ['PUT', `/${ACCOUNT}/rules`, { rules: [] }],
+        ['PUT', `/${ACCOUNT}/filters`, { filters: [] }],
         ['PUT', `/${ACCOUNT}/vacation`, { vacation }],
         ['PUT', `/${ACCOUNT}/scripts/plimail`, { content: 'discard;' }],
         ['POST', `/${ACCOUNT}/active`, { name: null }],
@@ -467,7 +677,10 @@ describe('script writes switched off (shadow run)', () => {
         expect((await json(res)).code).toBe('sieve_read_only');
       }
       expect(s.connections).toBe(0);
-      expect((await json(await call('GET', `/${ACCOUNT}`))).supported).toBe(true);
+      expect(await json(await call('GET', `/${ACCOUNT}`))).toMatchObject({
+        supported: true,
+        writable: false,
+      });
       expect((await call('POST', `/${ACCOUNT}/check`, { content: 'keep;' })).status).toBe(200);
       expect(writes(s)).toEqual([]);
       expect(s.scripts.get('plimail')).toBe('keep;');
@@ -510,6 +723,7 @@ describe('order of the first checks (as the old backend)', () => {
       ['POST', '/nope/check', {}],
       ['PUT', '/nope/rules', {}],
       ['PUT', '/nope/rules', { rules: [{ field: 'body' }] }],
+      ['PUT', '/nope/filters', { filters: [{ conditions: [] }] }],
       ['PUT', '/nope/vacation', { vacation: { ...vacation, days: 99 } }],
       ['PUT', '/nope/scripts/%01', {}],
       ['POST', '/nope/active', { name: '' }],
@@ -536,6 +750,7 @@ describe('order of the first checks (as the old backend)', () => {
     vi.stubEnv('SIEVE_READ_ONLY', '1');
     for (const [method, path] of [
       ['PUT', `/${ACCOUNT}/rules`],
+      ['PUT', `/${ACCOUNT}/filters`],
       ['PUT', `/${ACCOUNT}/vacation`],
       ['PUT', `/${ACCOUNT}/scripts/mine`],
       ['POST', `/${ACCOUNT}/active`],

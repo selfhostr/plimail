@@ -4,6 +4,7 @@
 // `plimail`; to make it run it activates it, or adds an include of it to the user's active script (never
 // anything else); another script is replaced, or made inactive, only when the request says the user confirmed
 // it. Every script is checked by the server (CHECKSCRIPT) before it is stored.
+import { createHash } from 'node:crypto';
 import { PLIMAIL_SIEVE_SCRIPT, sieveRoutes } from '@plimail/contract';
 import {
   type FilterRule,
@@ -14,11 +15,13 @@ import {
   type ScriptRead,
   SieveError,
   type SieveFilters,
+  type SieveRule,
   SieveScriptError,
   saveFilters,
   toFilterRules,
   UNAVAILABLE_CODES,
   validateFilterRules,
+  validateFilters,
   validateVacation,
 } from '@plimail/sieve';
 import type { Context } from 'hono';
@@ -37,7 +40,8 @@ import {
 } from '../sieve/readOnly.ts';
 import { UUID_RE } from './helpers.ts';
 
-const [status, getScript, check, saveRules, saveVacation, saveScript, setActive] = sieveRoutes;
+const [status, getScript, check, saveRules, saveVacation, saveScript, setActive, saveFiltersRoute] =
+  sieveRoutes;
 
 const MAX_SCRIPT_BYTES = 256 * 1024;
 const MAX_NAME = 128;
@@ -47,6 +51,45 @@ const MAX_SUBJECT = 200;
 export const SIEVE_SESSIONS_PER_MINUTE = 20;
 
 const NOT_FOUND = { error: 'Not found' } as const;
+
+/**
+ * Most `redirect` actions one filter may hold: Dovecot runs at most 4 per message by default
+ * (`sieve_max_redirects`), and a filter that sends one message to many addresses is how a hijacked
+ * mailbox leaks mail.
+ */
+export const MAX_REDIRECTS_PER_FILTER = 4;
+
+/** Names the rules of Plimail's script as they are now: what `sieve.saveFilters` compares `revision` with. */
+export function filtersRevision(rules: readonly SieveRule[]): string {
+  return createHash('sha256').update(JSON.stringify(rules)).digest('hex').slice(0, 16);
+}
+
+const lower = (s: string | null | undefined) => (s ?? '').trim().toLowerCase();
+
+/**
+ * What the model does not check on redirects: the account's own address (the server would send the message
+ * back to the same mailbox, again and again) and too many targets in one filter. Null when the filters are fine.
+ */
+function redirectProblem(
+  rules: readonly SieveRule[],
+  row: Pick<AccountRow, 'email_address' | 'auth_user'>,
+): { error: string; code: string; index: number } | null {
+  const own = new Set([lower(row.email_address), lower(row.auth_user)].filter((a) => a.includes('@')));
+  for (const [index, rule] of rules.entries()) {
+    const targets = rule.actions.flatMap((a) => (a.type === 'redirect' ? [a.address] : []));
+    if (targets.some((t) => own.has(lower(t)))) {
+      return { error: 'A filter cannot redirect to this same mailbox', code: 'redirect_loop', index };
+    }
+    if (targets.length > MAX_REDIRECTS_PER_FILTER) {
+      return {
+        error: `A filter may redirect to at most ${MAX_REDIRECTS_PER_FILTER} addresses`,
+        code: 'too_many_redirects',
+        index,
+      };
+    }
+  }
+  return null;
+}
 
 const validName = (name: string) =>
   name.length > 0 &&
@@ -67,6 +110,17 @@ function storedFilters(read: ScriptRead, trashFolder: string | null): SieveFilte
     };
   }
   return read.filters ?? { rules: [], vacation: null };
+}
+
+/** Every rule of Plimail's script for the filters editor; null when it was edited by hand or cannot be read. */
+function editableRules(read: ScriptRead, trashFolder: string | null): SieveRule[] | null {
+  if (read.status === 'edited') return null;
+  try {
+    return storedFilters(read, trashFolder).rules;
+  } catch {
+    // an old-format `delete` rule with no Trash folder to read it back into
+    return null;
+  }
 }
 
 /** The rules in the form of the Server filters screen, or null when one of them does not fit it. */
@@ -196,6 +250,8 @@ export function registerSieveRoutes(api: Api): void {
       activate: boolean;
       overwrite: boolean;
       replaceActive: boolean;
+      /** The `revision` the client edited: the save is refused (`409 stale`) when the rules changed since. */
+      revision?: string | undefined;
     },
   ): Promise<Answer> {
     const scripts = await session.listScripts();
@@ -210,7 +266,14 @@ export function registerSieveRoutes(api: Api): void {
         body: { error: 'The Plimail script was edited by hand', code: 'plimail_edited' },
       };
     }
-    const filters = opts.update(storedFilters(read, opts.trashFolder));
+    const current = storedFilters(read, opts.trashFolder);
+    if (opts.revision !== undefined && opts.revision !== filtersRevision(current.rules)) {
+      return {
+        status: 409,
+        body: { error: 'The server filters changed since they were loaded', code: 'stale' },
+      };
+    }
+    const filters = opts.update(current);
     if (opts.activate && !opts.replaceActive) {
       const placed = await saveFilters(session, filters, { force: opts.overwrite });
       return {
@@ -252,6 +315,7 @@ export function registerSieveRoutes(api: Api): void {
           plan.kind === 'active' ? 'active' : plan.kind === 'included' ? 'included' : 'inactive';
         const read = readScript(content);
         const rules = screenRules(read, trashFolder);
+        const stored = editableRules(read, trashFolder);
         return {
           supported: true as const,
           implementation: session.capabilities.implementation,
@@ -261,12 +325,15 @@ export function registerSieveRoutes(api: Api): void {
           otherActive: active && active !== PLIMAIL_SIEVE_SCRIPT && placement !== 'included' ? active : null,
           placement,
           canInclude: plan.kind !== 'conflict',
+          writable: !sieveReadOnly(),
           plimail: {
             exists: own,
             managed: (read.status === 'managed' || read.status === 'legacy') && rules !== null,
             rules: rules ?? [],
             vacation: read.filters?.vacation ?? null,
             content,
+            filters: stored,
+            ...(stored ? { revision: filtersRevision(stored) } : {}),
           },
         };
       });
@@ -481,6 +548,80 @@ export function registerSieveRoutes(api: Api): void {
     {
       onInvalid: (c, part) =>
         early(c, true) ?? c.json({ error: part === 'body' ? 'Invalid script name' : `Invalid ${part}` }, 400),
+    },
+  );
+
+  api.route(
+    saveFiltersRoute,
+    async (c, { params, body }) => {
+      const first = early(c, true);
+      if (first) return first;
+      const checked = validateFilters({ rules: body.filters, vacation: null });
+      if (!checked.ok) {
+        return c.json(
+          {
+            error: checked.error,
+            code: 'invalid_rule',
+            ...(checked.index === undefined ? {} : { index: checked.index }),
+          },
+          400,
+        );
+      }
+      // Flags first: Sieve files a copy with the flags set so far (RFC 5232 3), so "file and mark read" must
+      // add the flag before `fileinto` to mark the filed message. Stable otherwise.
+      const rules = checked.value.rules.map((r) => ({
+        ...r,
+        actions: [...r.actions].sort((a, b) => Number(b.type === 'addflag') - Number(a.type === 'addflag')),
+      }));
+      const row = await account(c, params.accountId);
+      if (row instanceof Response) return row;
+      const unsafe = redirectProblem(rules, row);
+      if (unsafe) return c.json(unsafe, 400);
+      const folders = [
+        ...new Set(rules.flatMap((r) => r.actions.flatMap((a) => (a.type === 'fileinto' ? [a.folder] : [])))),
+      ];
+      if (folders.length) {
+        const known = await deps.db
+          .selectFrom('folders')
+          .select('path')
+          .where('account_id', '=', row.id)
+          .where('path', 'in', folders)
+          .execute();
+        const have = new Set(known.map((f) => f.path));
+        const unknown = folders.find((f) => !have.has(f));
+        if (unknown) {
+          const index = rules.findIndex((r) =>
+            r.actions.some((a) => a.type === 'fileinto' && a.folder === unknown),
+          );
+          return c.json({ error: `No folder named "${unknown}"`, code: 'unknown_folder', index }, 400);
+        }
+      }
+      // Stored legacy `delete` rules read back through the Trash folder.
+      const trashFolder = await trashOf(row);
+      try {
+        const answer = await sieve.run(row, (session) =>
+          storeManaged(session, {
+            // the reply belongs to the Répondeur page: kept as it is on the server
+            update: (current) => ({ rules, vacation: current.vacation }),
+            trashFolder,
+            activate: body.activate !== false,
+            // a script edited by hand is never overwritten from here (409 plimail_edited)
+            overwrite: false,
+            replaceActive: body.replaceActive === true,
+            revision: body.revision,
+          }),
+        );
+        return c.json(answer.body as never, answer.status);
+      } catch (err) {
+        return failure(c, err, row.id);
+      }
+    },
+    {
+      onInvalid: (c, part) =>
+        early(c, true) ??
+        (part === 'body'
+          ? c.json({ error: 'Filters must be a list', code: 'invalid_rule' }, 400)
+          : c.json({ error: `Invalid ${part}` }, 400)),
     },
   );
 }

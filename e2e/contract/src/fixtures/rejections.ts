@@ -171,6 +171,7 @@ const more: Record<string, readonly Rejection[]> = {
     },
   ],
   'sieve.saveRules': [unknown({ accountId: NO }, { rules: [] })],
+  'sieve.saveFilters': [unknown({ accountId: NO }, { filters: [] })],
   'calendar.addAccount': [{ name: 'unknown mail account', status: 404, body: { mailAccountId: NO } }],
   'mail.categoryCounts': [{ name: 'malformed account', status: 400, query: { accountId: 'not-an-id' } }],
   'mail.syncNow': [{ name: 'malformed account', status: 400, body: { accountId: 'not-an-id' } }],

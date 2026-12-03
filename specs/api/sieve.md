@@ -119,7 +119,7 @@ Source: `backend/src/routes/sieve.js` l. 27-38, 151.
 ## Script writes switched off
 
 With `SIEVE_READ_ONLY` or `IMAP_READ_ONLY` set (the shadow run on real accounts sets `IMAP_READ_ONLY=1`,
-`deploy/shadow/compose.yml`), no command that changes a server is sent: `sieve.saveRules`, `sieve.saveVacation`,
+`deploy/shadow/compose.yml`), no command that changes a server is sent: `sieve.saveRules`, `sieve.saveFilters`, `sieve.saveVacation`,
 `sieve.saveScript` and `sieve.setActive` answer `503 { "error": "Server filters cannot be changed on this
 server (SIEVE_READ_ONLY).", "code": "sieve_read_only" }` before anything else (no account lookup, no
 connection), and the session the routes get refuses PUTSCRIPT and SETACTIVE as a second lock. `sieve.status`,
@@ -127,7 +127,8 @@ connection), and the session the routes get refuses PUTSCRIPT and SETACTIVE as a
 closed: any value but empty, `0` or `false` turns writes off (the mail engine reads
 `IMAP_READ_ONLY` the same way). Read at every request. While on, the API logs at boot
 `SIEVE_READ_ONLY: no Sieve script is written to any ManageSieve server` (`SIEVE_READ_ONLY_BOOT_LINE`,
-`apps/api/src/sieve/readOnly.ts`). The front shows its generic error for the 503.
+`apps/api/src/sieve/readOnly.ts`). `sieve.status` says so with `writable: false`, and the filters screen shows
+them read only.
 
 Source: new (the old backend had no shadow run); same pattern as `CALDAV_READ_ONLY` (`specs/api/calendar.md`).
 
@@ -145,7 +146,11 @@ Source: new (the old backend had no shadow run); same pattern as `CALDAV_READ_ON
   false when a save would answer `other_active`. `plimail.exists`: the server has a script named `plimail`;
   `content` is its text (null when there is none); `managed`: it is `managed` or `legacy` and its rules fit the
   screen's form (otherwise the screen opens the raw editor); `rules` are those rules (`[]` when they do not fit),
-  `vacation` the reply, also for a script edited by hand when it still reads as rules.
+  `vacation` the reply, also for a script edited by hand when it still reads as rules. New (additive):
+  `writable` (false while script writes are switched off); `plimail.filters`, every filter of the script in
+  order as `sieve.saveFilters` takes them (`[]` with no script, the old backend's rules converted, null for a
+  script edited by hand, which the screen shows read only); `plimail.revision`, a short hash of those filters
+  (absent when `filters` is null).
 - `{ "supported": false, "reason": string }`: the server cannot be used for Sieve. `reason` is `oauth`,
   `unreachable`, `timeout`, `no_starttls`, `tls_failed`, `no_plain`, `closed` or `protocol`. Logged at info.
 
@@ -220,6 +225,51 @@ Front: "Save rules" (`ServerFiltersSection.jsx` l. 266-283), then reloads the st
 confirmation offers `replaceActive: true` or `activate: false` ("save without activating").
 
 Source: `backend/src/routes/sieve.js` l. 118-189.
+
+## sieve.saveFilters
+
+`PUT /api/sieve/:accountId/filters`. Session. New (the old backend has no such route). Body `{ "filters":
+Filter[], "revision"?: string, "activate"?: boolean = true, "replaceActive"?: boolean = false }`. The whole list
+is sent each time: creating, editing, reordering, turning a filter on or off and removing one are all a save of
+the new list.
+
+A `Filter` is `{ "name": string, "logic": "all" | "any", "conditions": Condition[] (1 to 20), "actions":
+Action[] (1 to 10), "stop": boolean, "enabled"?: false }`, at most 100 of them:
+
+- Condition: `{ "field", "operator", "value", "headerName"? }`. `from`, `to`, `recipient` (To or Cc), `subject`
+  and `header` (with `headerName`) take `contains`, `not_contains`, `equals`, `starts_with`, `ends_with`;
+  `equals` and the two `:matches` forms compare the address alone on `from`, `to`, `recipient`. `size` takes
+  `over` or `under` and a value of 1 to 9 digits with an optional `K`, `M` or `G` (`500K`), written in upper
+  case. One-line values of at most 500 characters.
+- Action: `{ "type": "fileinto", "folder" }` (a folder of the account in the database), `{ "type": "addflag",
+  "flag" }` (`\Seen` marks read, `\Flagged` flags; a keyword atom is kept), `{ "type": "discard" }`, `{ "type":
+  "redirect", "address", "copy" }` (`copy: true` keeps the message in the mailbox too, Sieve `:copy`).
+- Within a filter the `addflag` actions are moved before the others (otherwise kept in order): Sieve files a
+  copy with the flags set so far, so "move and mark read" must set the flag first.
+- `stop`: no later filter runs on a message this one matched. `enabled: false` keeps the filter in the script
+  behind `if allof (false, ...)`, so it never matches and its text survives.
+
+Order: `503 sieve_read_only` when writes are off; `404` for an `:accountId` that is not a UUID; the filters are
+checked (`400 { error, code: "invalid_rule", index? }`; `filters` not a list: `Filters must be a list`); the
+account (`404` for another user's, a POP3 one or an unknown id; `429`); then the redirect safety, before any
+connection: a `redirect` to the account's own address or login (`400 redirect_loop`, with `index`), more than 4
+redirects in one filter (`400 too_many_redirects`; Dovecot runs at most 4 per message by default); every
+`fileinto` folder must be a folder of the account (`400 unknown_folder`, with `index`). Then in one session:
+LISTSCRIPTS, GETSCRIPT `plimail`; a script edited by hand answers `409 plimail_edited` and is never rewritten from
+here (there is no `overwrite`: the raw editor of `sieve.saveScript` is the only way to replace it); a `revision`
+that is not the one of the filters stored now answers `409 { code: "stale" }` (another tab or device saved in
+between; the out-of-office reply is not part of it, so saving the reply does not make the filters stale). The
+script is generated with these filters and the reply already stored, which stays as the Répondeur page wrote it
+(`400 extension_missing` when the server lacks `fileinto`, `imap4flags` or `copy` for them), then placed as in
+"Plimail's script" (`409 other_active` unless `replaceActive` or `activate: false`), with CHECKSCRIPT (`422`)
+before each PUTSCRIPT.
+
+`200` as `sieve.saveRules`.
+
+Front: Réglages > Règles et filtres > Filtres du serveur, "Enregistrer les filtres", with the revision of the
+status it shows, then reloads the status. On `stale` it reloads and says the filters changed elsewhere.
+
+Source: new; the rule model is `packages/sieve` (`validateFilters`, `generateScript`, `readScript`).
 
 ## sieve.saveVacation
 

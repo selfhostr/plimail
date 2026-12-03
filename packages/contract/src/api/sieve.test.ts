@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   SieveConflict,
+  SieveFilter,
   SieveReadOnly,
   SieveRejected,
   SieveSaved,
@@ -90,6 +91,38 @@ describe('sieve contract', () => {
     ).toBeTruthy();
     expect(SieveUpstreamFailure.parse({ error: 'refused', code: 'sieve_auth_failed' })).toBeTruthy();
     expect(SieveReadOnly.safeParse({ error: 'off', code: 'caldav_read_only' }).success).toBe(false);
+  });
+
+  it('accepts the full filters of the new backend, and a stale save', () => {
+    const filters = [
+      {
+        name: 'Big mail',
+        logic: 'any',
+        conditions: [
+          { field: 'size', operator: 'over', value: '10M' },
+          { field: 'header', headerName: 'x-spam', operator: 'equals', value: 'yes' },
+        ],
+        actions: [
+          { type: 'fileinto', folder: 'Archive' },
+          { type: 'addflag', flag: '\\Flagged' },
+          { type: 'redirect', address: 'me@elsewhere.example', copy: true },
+        ],
+        stop: true,
+        enabled: false,
+      },
+    ];
+    const withFilters = {
+      ...status,
+      writable: false,
+      plimail: { ...status.plimail, filters, revision: '0123456789abcdef' },
+    };
+    expect(SieveStatusResponse.parse(withFilters)).toBeTruthy();
+    expect(
+      SieveStatusResponse.parse({ ...withFilters, plimail: { ...status.plimail, filters: null } }),
+    ).toBeTruthy();
+    expect(SieveFilter.safeParse({ ...filters[0], enabled: true }).success).toBe(false);
+    expect(SieveFilter.safeParse({ ...filters[0], actions: [{ type: 'keep' }] }).success).toBe(false);
+    expect(SieveConflict.parse({ error: 'changed', code: 'stale' })).toBeTruthy();
   });
 
   it('documents 503 sieve_read_only on every route that writes, and on no read', () => {

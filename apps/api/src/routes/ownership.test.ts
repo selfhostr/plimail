@@ -981,6 +981,7 @@ const CASES: Record<string, Case> = {
     'sieve.getScript': (v) => get(`/api/sieve/${v.accountId}/scripts/plimail`),
     'sieve.check': (v) => post(`/api/sieve/${v.accountId}/check`, { content: 'keep;' }),
     'sieve.saveRules': (v) => put(`/api/sieve/${v.accountId}/rules`, { rules: [] }),
+    'sieve.saveFilters': (v) => put(`/api/sieve/${v.accountId}/filters`, { filters: [] }),
     'sieve.saveVacation': (v) => put(`/api/sieve/${v.accountId}/vacation`, { vacation: {} }),
     'sieve.saveScript': (v) => put(`/api/sieve/${v.accountId}/scripts/plimail`, { content: 'keep;' }),
     'sieve.setActive': (v) => post(`/api/sieve/${v.accountId}/active`, { name: 'plimail' }),

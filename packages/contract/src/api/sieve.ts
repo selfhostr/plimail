@@ -25,6 +25,39 @@ export const SieveRule = z.object({
   address: z.string().optional(),
 });
 
+/**
+ * One condition of a server filter. `from`, `to`, `recipient` (To or Cc), `subject` and `header` (named by
+ * `headerName`) take `contains`, `not_contains`, `equals`, `starts_with`, `ends_with`; `size` takes `over` or
+ * `under` and a value such as `500K` or `10M`.
+ */
+export const SieveFilterCondition = z.object({
+  field: z.enum(['from', 'to', 'recipient', 'subject', 'header', 'size']),
+  operator: z.enum(['contains', 'not_contains', 'equals', 'starts_with', 'ends_with', 'over', 'under']),
+  value: z.string(),
+  headerName: z.string().optional(),
+});
+
+/** One action: file into a folder, add a flag (`\Seen` marks read, `\Flagged` flags), discard, or redirect. */
+export const SieveFilterAction = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('fileinto'), folder: z.string() }),
+  z.object({ type: z.literal('addflag'), flag: z.string() }),
+  z.object({ type: z.literal('discard') }),
+  /** `copy`: the message is also kept in the mailbox (a forward), not only sent on (a redirect). */
+  z.object({ type: z.literal('redirect'), address: z.string(), copy: z.boolean() }),
+]);
+
+/** A server filter as Plimail writes it into its script, in the order the server runs them. */
+export const SieveFilter = z.object({
+  name: z.string(),
+  logic: z.enum(['all', 'any']),
+  conditions: z.array(SieveFilterCondition),
+  actions: z.array(SieveFilterAction),
+  /** No later filter runs on a message this one matched. */
+  stop: z.boolean(),
+  /** `false`: kept in the script but never matches. Absent means on. */
+  enabled: z.literal(false).optional(),
+});
+
 /** The out-of-office reply. One that is off keeps its text. Dates are `YYYY-MM-DD`, inclusive. */
 export const SieveVacation = z.object({
   enabled: z.boolean(),
@@ -55,6 +88,8 @@ export const SieveStatus = z.object({
   placement: z.enum(['active', 'included', 'inactive']).optional(),
   /** False when the user's script is active and the server cannot `include`: a save then answers `other_active`. */
   canInclude: z.boolean().optional(),
+  /** False while script writes are switched off (`SIEVE_READ_ONLY`, `IMAP_READ_ONLY`): every save answers 503. */
+  writable: z.boolean().optional(),
   plimail: z.object({
     exists: z.boolean(),
     /** Plimail's script is as Plimail wrote it (or in the old backend's format) and its rules fit the screen. */
@@ -63,6 +98,13 @@ export const SieveStatus = z.object({
     vacation: SieveVacation.nullable(),
     /** The text of the `plimail` script, null when there is none. */
     content: z.string().nullable(),
+    /**
+     * Every filter of Plimail's script, in order, for `sieve.saveFilters`; `[]` when there is no script, null when
+     * it was edited by hand (the screen shows it read only and never rewrites it).
+     */
+    filters: z.array(SieveFilter).nullable().optional(),
+    /** Names the filters as read; `sieve.saveFilters` takes it back to refuse a save over newer filters. */
+    revision: z.string().optional(),
   }),
 });
 
@@ -106,6 +148,13 @@ export const SieveSaveScriptBody = z.object({
   replaceActive: flag,
   overwrite: flag,
 });
+export const SieveFiltersBody = z.object({
+  filters: z.array(z.unknown()),
+  /** `plimail.revision` of the status the screen edited; another one answers `409 stale`. */
+  revision: z.string().optional(),
+  activate: flag,
+  replaceActive: flag,
+});
 export const SieveSetActiveBody = z.object({
   name: z.string().nullable().optional(),
   replaceActive: flag,
@@ -130,7 +179,7 @@ export const SieveBadRequest = ErrorBody.extend({
 
 /** Nothing was written; `active` names the active script, `name` the script Plimail did not write. */
 export const SieveConflict = ErrorBody.extend({
-  code: z.enum(['other_active', 'not_plimail', 'plimail_edited']),
+  code: z.enum(['other_active', 'not_plimail', 'plimail_edited', 'stale']),
   active: z.string().optional(),
   name: z.string().optional(),
 });
@@ -232,5 +281,15 @@ export const sieveRoutes = defineRoutes([
       503: SieveReadOnly,
     },
     spec: `${SPEC}#sievesetactive`,
+  },
+  {
+    id: 'sieve.saveFilters',
+    method: 'PUT',
+    path: '/api/sieve/:accountId/filters',
+    auth: 'session',
+    params: SieveAccountParams,
+    body: SieveFiltersBody,
+    responses: { 200: SieveSaved, ...failures, 409: SieveConflict, 422: SieveRejected, 503: SieveReadOnly },
+    spec: `${SPEC}#sievesavefilters`,
   },
 ]);

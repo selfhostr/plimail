@@ -205,6 +205,60 @@ describe('calendars shared with me', () => {
   });
 });
 
+describe('who receives a share', () => {
+  // A mail account's address is whatever its user typed: nothing proves it. The recipient is the user the
+  // share was bound to when it was made, never whoever claims the address afterwards.
+  async function mallory() {
+    const id = await addUser(kit.pg.db, 'mallory');
+    kit.deps.users.add(id);
+    const cookie = await loginCookie(kit.deps, { userId: id });
+    const as = (method: string, path: string, body?: unknown) =>
+      kit.app.request(path, {
+        method,
+        headers: {
+          cookie,
+          ...(method === 'GET' ? {} : XRW),
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    return { id, as };
+  }
+
+  it('another user who adds the recipient’s address as an account of theirs gets nothing', async () => {
+    const { share, asBob, window } = await setup();
+    const { id } = await json(await share('bob@example.org'));
+    const m = await mallory();
+    await mailAccount(m.id, 'bob@example.org');
+    expect((await json(await m.as('GET', '/api/calendar/shared-with-me'))).calendars).toEqual([]);
+    expect((await m.as('POST', `/api/calendar/shared-with-me/${id}`, { accept: true })).status).toBe(404);
+    expect((await m.as('DELETE', `/api/calendar/shared-with-me/${id}`)).status).toBe(404);
+    expect(await json(await m.as('GET', '/api/calendar/calendars'))).toEqual([]);
+    expect((await json(await m.as('GET', window))).events).toEqual([]);
+    // Bob still has it.
+    expect((await json(await asBob('GET', '/api/calendar/shared-with-me'))).calendars).toHaveLength(1);
+  });
+
+  it('a share to an address nobody had is not claimed by whoever adds it later', async () => {
+    const { share } = await setup();
+    const { id, kind } = await json(await share('dave@example.org'));
+    expect(kind).toBe('email');
+    const m = await mallory();
+    await mailAccount(m.id, 'dave@example.org');
+    expect((await json(await m.as('GET', '/api/calendar/shared-with-me'))).calendars).toEqual([]);
+    expect((await m.as('POST', `/api/calendar/shared-with-me/${id}`, { accept: true })).status).toBe(404);
+  });
+
+  it('an address two users claim goes to neither', async () => {
+    const { share, asBob } = await setup();
+    const m = await mallory();
+    await mailAccount(m.id, 'bob@example.org');
+    expect(await json(await share('bob@example.org'))).toMatchObject({ kind: 'email', name: null });
+    expect((await json(await asBob('GET', '/api/calendar/shared-with-me'))).calendars).toEqual([]);
+    expect((await json(await m.as('GET', '/api/calendar/shared-with-me'))).calendars).toEqual([]);
+  });
+});
+
 describe('public link', () => {
   it('serves a read-only ICS feed without a session, until it is revoked', async () => {
     const { cal } = await setup();

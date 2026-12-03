@@ -1,10 +1,11 @@
 // The assistant in the reading pane: the menu goes in the toolbar, the answer under the mail's header.
 // The pane holds one `useReadAssistant` per open message, so switching message drops the answer.
+
+import type { AiRunInput, ReadAction } from '@plimail/contract';
 import { Button } from '@plimail/ui';
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
 import s from './Ai.module.css';
 import { AiMenu, type AiMenuItem } from './AiMenu.tsx';
-import type { AiRunInput, ReadAction } from './contract.ts';
 import { EventProposal, TasksProposal } from './Proposals.tsx';
 import { useAiRun, useAiSettings } from './queries.ts';
 import { ResultPanel } from './ResultPanel.tsx';

@@ -1,10 +1,16 @@
 // The assistant's settings and the state of one run.
 import { NetworkError } from '@plimail/client';
+import {
+  type AiResult,
+  type AiRunInput,
+  type AiSettingsData,
+  type AiSettingsPatch,
+  ai,
+} from '@plimail/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { z } from 'zod';
 import { api } from '../../app/api.ts';
-import { type AiResult, type AiRunInput, type AiSettingsData, type AiSettingsPatch, ai } from './contract.ts';
 import { AiRunError, runAi } from './run.ts';
 import { ta } from './strings.ts';
 
@@ -31,11 +37,26 @@ export function providerOf(settings: AiSettingsData | undefined) {
   return p ? { label: p.label, local: p.local } : null;
 }
 
+/** `90` is `1:30`. */
+export function countdown(seconds: number): string {
+  const s = Math.max(0, Math.ceil(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** Whether a stored setup can run: an address, a key and a model where the provider needs them. */
+export function isConfigured(settings: AiSettingsData): boolean {
+  const p = settings.providers.find((x) => x.id === settings.provider);
+  if (!p) return false;
+  if (p.needsBaseUrl && !settings.baseUrl) return false;
+  if (p.needsKey && !settings.hasKey) return false;
+  return Boolean(settings.model ?? p.defaultModel);
+}
+
 /** The sentence the UI shows for a failed run. */
 export function errorMessage(err: unknown): string {
   if (err instanceof AiRunError) {
     if (err.code === 'ai_quota' && err.retryAfter)
-      return ta.errors.ai_quota_after(Math.ceil(err.retryAfter / 60));
+      return `${ta.errors.ai_quota} ${ta.errors.ai_quota_in(countdown(err.retryAfter))}`;
     if (err.code !== 'unknown') return ta.errors[err.code];
     return ta.errors.unknown;
   }
@@ -53,30 +74,41 @@ export type RunState =
 export function useAiRun() {
   const [state, setState] = useState<RunState>({ status: 'idle' });
   const current = useRef<AbortController | null>(null);
+  const qc = useQueryClient();
 
   useEffect(() => () => current.current?.abort(), []);
 
-  const run = useCallback(async (input: AiRunInput): Promise<AiResult | null> => {
-    current.current?.abort();
-    const ctrl = new AbortController();
-    current.current = ctrl;
-    setState({ status: 'running', input, text: '' });
-    try {
-      const result = await runAi(input, {
-        signal: ctrl.signal,
-        onText: (text) => {
-          if (current.current === ctrl) setState({ status: 'running', input, text });
-        },
-      });
-      if (current.current !== ctrl) return null;
-      setState({ status: 'done', input, text: result.text, result });
-      return result;
-    } catch (error) {
-      if (current.current !== ctrl || ctrl.signal.aborted) return null;
-      setState((prev) => ({ status: 'error', input, text: 'text' in prev ? prev.text : '', error }));
-      return null;
-    }
-  }, []);
+  const run = useCallback(
+    async (input: AiRunInput): Promise<AiResult | null> => {
+      current.current?.abort();
+      const ctrl = new AbortController();
+      current.current = ctrl;
+      setState({ status: 'running', input, text: '' });
+      try {
+        const result = await runAi(input, {
+          signal: ctrl.signal,
+          onText: (text) => {
+            if (current.current === ctrl) setState({ status: 'running', input, text });
+          },
+        });
+        if (current.current !== ctrl) return null;
+        setState({ status: 'done', input, text: result.text, result });
+        return result;
+      } catch (error) {
+        if (current.current !== ctrl || ctrl.signal.aborted) return null;
+        // The settings the menu showed are out of date: the server says the assistant is off or unset.
+        if (
+          error instanceof AiRunError &&
+          (error.code === 'ai_disabled' || error.code === 'ai_not_configured')
+        ) {
+          void qc.invalidateQueries({ queryKey: settingsKey });
+        }
+        setState((prev) => ({ status: 'error', input, text: 'text' in prev ? prev.text : '', error }));
+        return null;
+      }
+    },
+    [qc],
+  );
 
   const stop = useCallback(() => {
     const ctrl = current.current;

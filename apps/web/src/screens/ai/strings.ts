@@ -1,5 +1,5 @@
 // French copy of the assistant. It joins `src/strings.ts` when `packages/i18n` takes them all.
-import type { Tone } from './contract.ts';
+import type { Tone } from '@plimail/contract';
 
 export const ta = {
   assistant: 'Assistant IA',
@@ -32,7 +32,7 @@ export const ta = {
   disabled: "L'assistant IA est désactivé : rien n'est envoyé.",
   enableIn: 'Activer dans les réglages',
   openSettings: "Ouvrir les réglages de l'assistant",
-  unavailable: "L'assistant IA n'est pas proposé sur ce serveur.",
+  unavailable: "L'assistant IA est désactivé par l'administrateur.",
   settingsError: "Impossible de savoir si l'assistant est actif.",
   panel: {
     ask: 'Réponse',
@@ -83,15 +83,14 @@ export const ta = {
     failed: "L'événement n'a pas pu être ajouté.",
   },
   errors: {
-    ai_disabled: "L'assistant IA est désactivé.",
+    ai_disabled: "L'assistant IA est désactivé : rien n'a été envoyé.",
     ai_not_configured:
       "L'assistant IA n'est pas configuré : choisis un fournisseur et sa clé dans les réglages.",
-    ai_quota: 'Quota du fournisseur atteint. Réessaie plus tard.',
-    ai_quota_after: (minutes: number) =>
-      minutes <= 1
-        ? 'Quota du fournisseur atteint. Réessaie dans une minute.'
-        : `Quota du fournisseur atteint. Réessaie dans ${minutes} minutes.`,
-    ai_unreachable: 'Le fournisseur ne répond pas. Réessaie dans un moment.',
+    ai_quota: 'Quota atteint.',
+    /** `left` is the countdown, `1:30`. */
+    ai_quota_in: (left: string) => `Réessaie dans ${left}.`,
+    ai_quota_ready: 'Quota rétabli : tu peux réessayer.',
+    ai_unreachable: 'Le fournisseur est injoignable. Réessaie dans un moment.',
     ai_provider_error: 'Le fournisseur a refusé la demande. Vérifie la clé et le modèle dans les réglages.',
     network: 'Pas de connexion au serveur.',
     unknown: "L'assistant n'a pas pu répondre.",
@@ -104,9 +103,17 @@ export const ta = {
     provider: 'Fournisseur',
     providerLocal: 'sur ce serveur',
     model: 'Modèle',
-    modelHint: 'Laisse vide pour le modèle par défaut du fournisseur.',
+    modelHint: (defaultModel: string | null) =>
+      defaultModel
+        ? `Modèle par défaut : ${defaultModel}. Remplace-le pour en utiliser un autre.`
+        : "Obligatoire : ce fournisseur n'a pas de modèle par défaut.",
     baseUrl: 'Adresse du serveur',
-    baseUrlHint: 'Par exemple http://ollama:11434.',
+    baseUrlHint:
+      "En https, sur une adresse publique. Pour un service privé (un Ollama voisin), l'administrateur le déclare dans la configuration.",
+    providerKeyWarning:
+      "Changer de fournisseur ou d'adresse efface la clé enregistrée : il faudra en saisir une nouvelle.",
+    modelRequired: 'Nom du modèle',
+    keyCleared: 'La clé enregistrée a été effacée. Saisis celle de ce fournisseur.',
     key: 'Clé API',
     keyHint: "Enregistrée sur le serveur et chiffrée. Elle n'est jamais réaffichée.",
     keyStored: 'Une clé est enregistrée.',
@@ -121,8 +128,9 @@ export const ta = {
     saveError: "L'enregistrement a échoué.",
     loadError: 'Impossible de charger les réglages de l’assistant.',
     sections: { assistant: 'Assistant', provider: 'Fournisseur', translation: 'Traduction' },
-    noProvider:
-      "Aucun fournisseur n'est proposé sur ce serveur. L'administrateur l'active dans la configuration.",
+    adminOff: "Désactivé par l'administrateur",
+    adminOffHint:
+      "L'assistant IA n'est pas proposé à ce compte. Rien n'est envoyé à un fournisseur ; l'administrateur du serveur peut le réactiver.",
     chooseProvider: 'Choisir…',
   },
 } as const;

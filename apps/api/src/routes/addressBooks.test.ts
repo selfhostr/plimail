@@ -520,4 +520,214 @@ describe('/api/address-books', () => {
     const found = await jsonOf(await call('GET', `/api/address-books/${book.id}/contacts?q=NUNEZ`));
     expect(found.contacts.map((c: { formattedName: string }) => c.formattedName)).toEqual(['José Núñez']);
   });
+
+  // ── Contacts, writing (#49): detail fields, photo, export and import ──
+
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]).toString('base64');
+
+  it('the detail has addresses, birthday and note; a write sets them and keeps the rest', async () => {
+    const bookUrl = dav.addBook('Friends');
+    dav.addCard(
+      bookUrl,
+      'eve',
+      card('eve', 'Eve Moss', 'eve@example.org', [
+        'ADR;TYPE=home:;;Rue du Lac 1;Lausanne;VD;1007;CH',
+        'BDAY:--0203',
+        'NOTE:Line one\\nline two',
+        'X-OTHER-CLIENT:keep me',
+      ]),
+    );
+    await addAccount();
+    const [book] = await jsonOf(await call('GET', '/api/address-books'));
+    const { contacts } = await jsonOf(await call('GET', `/api/address-books/${book.id}/contacts`));
+    const detail = await jsonOf(await call('GET', `/api/address-books/contacts/${contacts[0].id}`));
+    expect(detail).toMatchObject({
+      addresses: [
+        {
+          street: 'Rue du Lac 1',
+          city: 'Lausanne',
+          region: 'VD',
+          postalCode: '1007',
+          country: 'CH',
+          types: ['home'],
+        },
+      ],
+      birthday: '--02-03',
+      note: 'Line one\nline two',
+    });
+
+    const res = await call('PUT', `/api/address-books/contacts/${detail.id}`, {
+      etag: detail.etag,
+      addresses: [{ street: 'Main St 2', city: 'Geneva', types: ['work'] }],
+      birthday: '1990-12-31',
+      note: null,
+      photo: `data:image/png;base64,${PNG}`,
+    });
+    expect(res.status).toBe(200);
+    const after = await jsonOf(res);
+    expect(after).toMatchObject({
+      addresses: [{ street: 'Main St 2', city: 'Geneva', region: '', types: ['work'] }],
+      birthday: '1990-12-31',
+      note: null,
+      photo: `data:image/png;base64,${PNG}`,
+      emails: [{ value: 'eve@example.org' }],
+    });
+    const onServer = dav.books.get(bookUrl)?.cards.get(`${bookUrl}eve.vcf`)?.vcard ?? '';
+    expect(onServer).toContain('X-OTHER-CLIENT:keep me');
+    expect(onServer).toContain('BDAY:1990-12-31');
+    expect(onServer).not.toContain('NOTE');
+    expect(onServer).not.toContain('Lausanne');
+
+    const created = await call('POST', `/api/address-books/${book.id}/contacts`, {
+      formattedName: 'Zoe',
+      birthday: '--07-14',
+      note: 'n',
+      addresses: [{ city: 'Basel' }],
+    });
+    expect(created.status).toBe(201);
+    expect(await jsonOf(created)).toMatchObject({
+      formattedName: 'Zoe',
+      birthday: '--07-14',
+      note: 'n',
+      addresses: [{ city: 'Basel', street: '' }],
+      photo: null,
+    });
+  });
+
+  it('refuses a photo that is not a raster image, or a bad birthday, before reaching the server', async () => {
+    const { book, contacts } = await seeded();
+    const before = dav.calls.length;
+    const svg = `data:image/svg+xml;base64,${Buffer.from('<svg onload="x"/>').toString('base64')}`;
+    const fakePng = `data:image/png;base64,${Buffer.from('<svg onload="x"/>').toString('base64')}`;
+    for (const photo of [svg, fakePng, 'https://example.org/a.png']) {
+      const res = await call('PUT', `/api/address-books/contacts/${contacts[0].id}`, {
+        etag: contacts[0].etag,
+        photo,
+      });
+      expect(res.status).toBe(400);
+      expect((await jsonOf(res)).error).toMatch(/^photo must be/);
+    }
+    const created = await call('POST', `/api/address-books/${book.id}/contacts`, {
+      formattedName: 'X',
+      photo: svg,
+    });
+    expect(created.status).toBe(400);
+    const badDate = await call('POST', `/api/address-books/${book.id}/contacts`, {
+      formattedName: 'X',
+      birthday: '1990-02-30x',
+    });
+    expect(badDate.status).toBe(400);
+    expect(dav.calls.length).toBe(before);
+  });
+
+  it('exports a book as one vCard 3.0 attachment', async () => {
+    const bookUrl = dav.addBook('Amis / Été');
+    dav.addCard(bookUrl, 'b', card('b', 'Bob', 'bob@example.org'));
+    dav.addCard(
+      bookUrl,
+      'v4',
+      'BEGIN:VCARD\r\nVERSION:4.0\r\nUID:v4\r\nFN:Ann\r\nEMAIL:ann@example.org\r\nBDAY:--0203\r\nEND:VCARD\r\n',
+    );
+    await addAccount();
+    const [book] = await jsonOf(await call('GET', '/api/address-books'));
+    const res = await call('GET', `/api/address-books/${book.id}/export`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('text/vcard; charset=utf-8');
+    expect(res.headers.get('content-disposition')).toBe(
+      `attachment; filename="Amis Ete.vcf"; filename*=UTF-8''${encodeURIComponent('Amis Été.vcf')}`,
+    );
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    const text = await res.text();
+    expect(text.match(/BEGIN:VCARD/g)).toHaveLength(2);
+    expect(text.match(/VERSION:3\.0/g)).toHaveLength(2);
+    expect(text.indexOf('FN:Ann')).toBeLessThan(text.indexOf('FN:Bob'));
+  });
+
+  it('imports a .vcf: new cards written, known UIDs and unreadable cards skipped', async () => {
+    const { book, bookUrl } = await seeded();
+    const vcf = [
+      card('ann-lee', 'Ann Lee again', 'ann@work.test'),
+      card('new-1', 'New One', 'new1@example.org', ['BDAY:20000101']),
+      card('new-1', 'Same UID twice', 'dup@example.org'),
+      'BEGIN:VCARD\r\nVERSION:3.0\r\nFN:No UID\r\nTEL:+41 79 000 00 00\r\nEND:VCARD\r\n',
+      'BEGIN:VCARD\r\nVERSION:3.0\r\nEND:VCARD\r\n',
+    ].join('');
+    const res = await call('POST', `/api/address-books/${book.id}/import`, { vcf });
+    expect(res.status).toBe(200);
+    expect(await jsonOf(res)).toEqual({ imported: 2, skipped: 3, failed: 0 });
+    const onServer = [...(dav.books.get(bookUrl)?.cards.values() ?? [])].map((c) => c.vcard);
+    expect(onServer.some((v) => v.includes('FN:New One') && v.includes('BDAY:20000101'))).toBe(true);
+    expect(onServer.some((v) => v.includes('FN:No UID') && /UID:/.test(v))).toBe(true);
+    const { contacts } = await jsonOf(await call('GET', `/api/address-books/${book.id}/contacts`));
+    expect(contacts).toHaveLength(4);
+
+    const notCard = await call('POST', `/api/address-books/${book.id}/import`, { vcf: 'hello' });
+    expect(notCard.status).toBe(400);
+    expect(await jsonOf(notCard)).toEqual({ error: 'This file has no vCard' });
+  });
+
+  it('importing the same file of cards without UID twice creates them once', async () => {
+    const { book } = await seeded();
+    const vcf = [
+      'BEGIN:VCARD\r\nVERSION:3.0\r\nFN:No UID A\r\nTEL:+41 79 000 00 01\r\nEND:VCARD\r\n',
+      'BEGIN:VCARD\r\nVERSION:3.0\r\nFN:No UID B\r\nTEL:+41 79 000 00 02\r\nEND:VCARD\r\n',
+    ].join('');
+    const first = await call('POST', `/api/address-books/${book.id}/import`, { vcf });
+    expect(await jsonOf(first)).toEqual({ imported: 2, skipped: 0, failed: 0 });
+    const again = await call('POST', `/api/address-books/${book.id}/import`, {
+      vcf: vcf.replaceAll('\r\n', '\n'),
+    });
+    expect(await jsonOf(again)).toEqual({ imported: 0, skipped: 2, failed: 0 });
+  });
+
+  it('an import the server refuses entirely answers 502; one it half takes says what failed', async () => {
+    const { book } = await seeded();
+    dav.state.failWith = 'CardDAV server did not respond (timed out)';
+    const vcf = [card('x1', 'X1', 'x1@example.org'), card('x2', 'X2', 'x2@example.org')].join('');
+    const res = await call('POST', `/api/address-books/${book.id}/import`, { vcf });
+    expect(res.status).toBe(502);
+    expect(await jsonOf(res)).toEqual({ error: 'CardDAV server did not respond (timed out)' });
+    dav.state.failWith = null;
+    expect((await jsonOf(await call('POST', `/api/address-books/${book.id}/import`, { vcf }))).imported).toBe(
+      2,
+    );
+  });
+
+  it('import: read-only book, CARDDAV_READ_ONLY, rate limit', async () => {
+    const { book } = await seeded();
+    const vcf = card('r1', 'R1', 'r1@example.org');
+    process.env.CARDDAV_READ_ONLY = '1';
+    const off = await call('POST', `/api/address-books/${book.id}/import`, { vcf });
+    expect(off.status).toBe(503);
+    expect((await jsonOf(off)).code).toBe(CARDDAV_READ_ONLY_CODE);
+    delete process.env.CARDDAV_READ_ONLY;
+    await pg.pool.query('UPDATE carddav_books SET read_only = true');
+    const ro = await call('POST', `/api/address-books/${book.id}/import`, { vcf });
+    expect(ro.status).toBe(400);
+    expect((await jsonOf(ro)).code).toBe('read_only_book');
+    await pg.pool.query('UPDATE carddav_books SET read_only = false');
+    const statuses: number[] = [];
+    // The two refusals above come before the limit: five tries pass it, the sixth does not.
+    for (let i = 0; i < 6; i++) {
+      statuses.push((await call('POST', `/api/address-books/${book.id}/import`, { vcf: 'x' })).status);
+    }
+    expect(statuses).toEqual([400, 400, 400, 400, 400, 429]);
+  });
+
+  it('INV-24: export and import of a book of another user answer 404 and reach no server', async () => {
+    const { book } = await seeded();
+    const before = dav.calls.length;
+    const exp = await call('GET', `/api/address-books/${book.id}/export`, undefined, 'bob');
+    expect(exp.status).toBe(404);
+    const imp = await call(
+      'POST',
+      `/api/address-books/${book.id}/import`,
+      { vcf: card('z', 'Z', 'z@example.org') },
+      'bob',
+    );
+    expect(imp.status).toBe(404);
+    expect(await jsonOf(imp)).toEqual({ error: 'Not found' });
+    expect(dav.calls.length).toBe(before);
+    expect((await pg.pool.query("SELECT 1 FROM carddav_cards WHERE summary->>'uid' = 'z'")).rows).toEqual([]);
+  });
 });

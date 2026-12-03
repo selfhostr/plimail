@@ -828,6 +828,33 @@ describe('ImapMailEngine guarantees', () => {
     await t.engine.shutdown();
   });
 
+  it('a read whose pooled session dropped under it is tried once more on a fresh login', async () => {
+    const { client } = fakeClient({
+      folders: { INBOX: [{ uid: 1, messageId: '<a@x>' }] },
+      uidValidity: { INBOX: 7 },
+    });
+    const raw = Buffer.from('Subject: x\r\n\r\nbody');
+    Object.assign(client, { fetchOne: async () => ({ uid: 1, source: raw }) });
+    let fail: Error | null = null;
+    const t = setup({
+      client,
+      lease: async (run) => {
+        if (fail) throw fail;
+        return run();
+      },
+    });
+    await t.engine.start('a');
+    fail = Object.assign(new Error('Connection not available'), { code: 'NoConnection' });
+    expect(Buffer.from(await t.engine.fetchRaw(ref(1, '<a@x>', 7)))).toEqual(raw);
+    expect(t.conn.calls).toContain('fresh a');
+    // anything else is not a dropped session: no second login
+    t.conn.calls.length = 0;
+    fail = new Error('Mailbox does not exist');
+    await expect(t.engine.fetchRaw(ref(1, '<a@x>', 7))).rejects.toThrow('Mailbox does not exist');
+    expect(t.conn.calls).not.toContain('fresh a');
+    await t.engine.shutdown();
+  });
+
   it('fetchBody checks the ref against the cached row before reading anything', async () => {
     const t = setup();
     t.rows.set('a/INBOX/1', { id: 'row1', messageId: '<a@x>', uidValidity: 7 });
@@ -1264,6 +1291,26 @@ describe('ImapMailEngine hardening', () => {
       expect(await t.engine.markAllRead('a', 'Archive')).toEqual({ marked: 0, skipped: 0, uidCeiling: 0 });
       expect(order).toEqual([]);
       expect(stored).toEqual([[3]]);
+      await t.engine.shutdown();
+    });
+
+    it('sends nothing without a UIDVALIDITY to check, and takes a ceiling only with its UIDVALIDITY', async () => {
+      const order: string[] = [];
+      const { client, stored } = inbox(order, [3]);
+      const t = setup({ client });
+      await t.engine.start('a');
+      // a cache that never stored the folder's UIDVALIDITY: the UIDs could not be checked on the server
+      t.ceilings.set('a/INBOX', { uidCeiling: 10, uidValidity: null });
+      await expect(t.engine.markAllRead('a', 'INBOX')).rejects.toMatchObject({
+        name: 'MessageMismatchError',
+        code: 'unprovable',
+      });
+      // a ceiling alone would be checked against whatever the cache holds now: refused before any read
+      await expect(t.engine.markAllRead('a', 'INBOX', { uidCeiling: 4 } as never)).rejects.toThrow(
+        'uidCeiling and uidValidity go together',
+      );
+      expect(order).toEqual([]);
+      expect(stored).toEqual([]);
       await t.engine.shutdown();
     });
 

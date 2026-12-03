@@ -44,6 +44,8 @@ const draft = (summary: string, extra: Partial<Task> = {}): Task => ({
   categories: [],
   parentUid: null,
   rrule: null,
+  reminderMinutes: null,
+  sortOrder: null,
   messageId: null,
   messageUrl: null,
   ...extra,
@@ -175,5 +177,49 @@ describe('tasks against Radicale', () => {
     expect(again.changed).toEqual([]);
     expect(again.removed).toEqual([]);
     expect(parseTask(viaEtag.changed[0]?.ical ?? '')).not.toBeNull();
+  });
+
+  it('writes a repeat, a reminder and an order Radicale keeps, without a start date', async () => {
+    const made = await client.createTask(
+      listUrl,
+      draft('Water the plants', {
+        due: { value: '2026-12-04T18:00:00Z', dateOnly: false, tzid: null },
+        rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=FR',
+        reminderMinutes: 30,
+        sortOrder: 1024,
+      }),
+      creds,
+    );
+    const stored = await client.getTask(made.url, creds);
+    if (!stored) throw new Error('task gone');
+    expect(stored.task).toMatchObject({
+      rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=FR',
+      reminderMinutes: 30,
+      sortOrder: 1024,
+    });
+    const edited = await client.updateTask(
+      stored,
+      { ...stored.task, reminderMinutes: 0, sortOrder: -5, rrule: null },
+      creds,
+    );
+    const back = await client.getTask(edited.url, creds);
+    expect(back?.task).toMatchObject({ rrule: null, reminderMinutes: 0, sortOrder: -5 });
+    expect(back?.ical).toContain('BEGIN:VALARM');
+  });
+
+  it('renames a list and deletes it with its tasks', async () => {
+    const url = new URL(`/${USER}/rename-${run}/`, SERVER).href;
+    await mkcalendar(url, 'VTODO');
+    await client.createTask(url, draft('Inside'), creds);
+    await client.updateTaskList(url, { name: `Renamed ${run}`, color: '#112233' }, creds);
+    let listed = (await client.discoverTaskLists(SERVER, creds)).lists.find((l) => l.url === url);
+    expect(listed).toMatchObject({ name: `Renamed ${run}`, color: '#112233' });
+    await client.updateTaskList(url, { name: `Bare ${run}`, color: null }, creds);
+    listed = (await client.discoverTaskLists(SERVER, creds)).lists.find((l) => l.url === url);
+    expect(listed).toMatchObject({ name: `Bare ${run}`, color: null });
+    await client.deleteTaskList(url, creds);
+    expect((await client.discoverTaskLists(SERVER, creds)).lists.map((l) => l.url)).not.toContain(url);
+    // Gone already: still deleted.
+    await client.deleteTaskList(url, creds);
   });
 });

@@ -30,6 +30,42 @@ the variables the code reads. The compose snippet below is the same thing writte
 are also read by Compose itself in `docker-compose.example.yml`: `PLIMAIL_TAG` (image tag, default `latest`)
 and `PORT` (published on `127.0.0.1`, default `3000`).
 
+## PostgreSQL rights and disk
+
+**Rights.** The database user should own the database and the `messages` table; it does not need to be a
+superuser. At start, Plimail runs `CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public` and the same
+for `pg_trgm` (mail search). Both are trusted extensions, so the owner of the database may create them. When
+the user may not (a managed PostgreSQL, a user that does not own the database), Plimail still starts: search
+works, slower, and without `unaccent` it does not ignore accents. The log then says `search extensions or
+indexes missing` with the SQL to run. Have an administrator run it once, in the Plimail database, then restart
+Plimail:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+```
+
+Only the extensions are for the administrator to create: leave the `public.plimail_*` functions to
+Plimail. Created by another role, they belong to it, and the start fails with `must be owner of function`
+when Plimail replaces them (drop them, or give them to the Plimail user with `ALTER FUNCTION ... OWNER TO`).
+
+Extensions already installed in another schema (`extensions`, on some providers) are fine: Plimail uses
+them where they are.
+
+**Disk.** The search index takes about 1.5 times the text it covers: about 3 KB per message with a 2 KB
+body, so about 300 MB per 100 000 messages, and up to about 1.5 GB per 100 000 with 10 KB bodies (only the
+first 50 000 characters of a body are indexed), plus two small ones on the subject and the sender (about
+20 MB per 100 000 messages). Check the free space before the update that brings
+search. The index is built in the background after the first start (about a minute per 100 000
+messages); search works meanwhile, only slower. If Plimail stops during that build, PostgreSQL cancels it
+within 2 seconds (`client_connection_check_interval`, PostgreSQL 14+ on Linux) and the next start builds it
+again, so a restart never waits for it.
+
+**Major upgrade of PostgreSQL.** The search index depends on the `unaccent` rules, which can change from
+one major version to the next. Plimail notices at the next start and rebuilds it in the background, with
+search slower until it is done. After changing the PostgreSQL image without a major upgrade (another
+base distribution, say), rebuild it by hand: `REINDEX INDEX CONCURRENTLY idx_messages_search_trgm;`.
+
 ## Minimal compose
 
 The image is built by `.github/workflows/image.yml` and published as `ghcr.io/selfhostr/plimail`
@@ -108,6 +144,8 @@ process at start with a message on stderr; values are never printed.
 | `DB_HOST`, `DB_PORT`                               | PostgreSQL address.                                                                                                               | `postgres`, `5432`                                                  |
 | `DB_USER`, `DB_NAME`                               | PostgreSQL user and database.                                                                                                     | `mailflow`, `mailflow`                                              |
 | `DB_PASSWORD`                                      | PostgreSQL password; required without `DATABASE_URL`.                                                                             | required                                                            |
+| `PG_POOL_MAX`                                      | Connections of the PostgreSQL pool (1 to 1000).                                                                                   | `10`                                                                |
+| `PG_STATEMENT_TIMEOUT_MS`                          | Longest a query may run, in ms; `0` for no limit. Migrations are exempt.                                                          | `30000`                                                             |
 | `APP_URL`                                          | Public URL, no trailing slash. The WebSocket only accepts browsers from this origin.                                              | required in production                                              |
 | `PORT`                                             | HTTP listen port.                                                                                                                 | `3000`                                                              |
 | `TRUST_PROXY_HOPS`                                 | Number of reverse proxies in front of the API. See below.                                                                         | `1`                                                                 |
@@ -129,6 +167,9 @@ process at start with a message on stderr; values are never printed.
 | `UPDATE_CHECK_DISABLED`                            | `1`, `true`, `yes` or `on` turns off the release check (no outbound request).                                                     | off                                                                 |
 | `UPDATE_CHECK_REPO`                                | `owner/name` queried for the latest release.                                                                                      | the project's repository                                            |
 | `APP_VERSION`, `BUILD_SHA`                         | Shown in the admin "about" data.                                                                                                  | `0.1.0`, none                                                       |
+
+Behind PgBouncer, set `PG_STATEMENT_TIMEOUT_MS=0` (or add `statement_timeout` to its
+`ignore_startup_parameters`): the timeout is sent as a startup parameter, which PgBouncer refuses otherwise.
 
 Safeguard switches for trial runs on a copy of real data (`SMTP_DISABLED`, `IMAP_READ_ONLY`,
 `CALDAV_READ_ONLY`, `CARDDAV_READ_ONLY`, `SIEVE_READ_ONLY`, `OAUTH_REFRESH_DISABLED`, `PUSH_DISABLED`) are not

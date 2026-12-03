@@ -40,29 +40,12 @@ describe('Sécurité > PGP', () => {
   it('explains the keys in an (i), on a click, and not in a line under the title', async () => {
     const user = await open();
     expect(screen.queryByText(/Plimail ne connaît jamais/)).toBeNull();
-    const [first] = screen.getAllByRole('button', { name: 'Information' });
-    await user.click(first as HTMLElement);
-    await user.unhover(first as HTMLElement);
+    const first = within(screen.getByRole('region', { name: 'Mes clés' })).getByRole('button', {
+      name: 'Plus d’informations',
+    });
+    await user.click(first);
+    await user.unhover(first);
     expect(await screen.findByText(/Plimail ne connaît jamais/)).toBeTruthy();
-  });
-
-  it('shows the same explanation on hover, and on keyboard focus', async () => {
-    const user = await open();
-    const [first] = screen.getAllByRole('button', { name: 'Information' });
-    await user.hover(first as HTMLElement);
-    expect(await screen.findByRole('tooltip')).toBeTruthy();
-    await user.unhover(first as HTMLElement);
-    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
-    (first as HTMLElement).focus();
-    expect(await screen.findByRole('tooltip')).toBeTruthy();
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
-    await user.keyboard('{Enter}');
-    expect(await screen.findByRole('tooltip')).toBeTruthy();
-    (first as HTMLElement).blur();
-    expect(screen.getByRole('tooltip')).toBeTruthy();
-    await user.click(document.body);
-    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
   });
 
   it('marks a correspondent’s key as verified, then removes it after asking', async () => {

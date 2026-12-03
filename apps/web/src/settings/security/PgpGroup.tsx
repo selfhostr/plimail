@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { type Account, useAccounts } from '../../app/api.ts';
-import { InfoTip } from '../../pgp/InfoTip.tsx';
 import { shortFingerprint } from '../../pgp/openpgp.ts';
 import pg from '../../pgp/Pgp.module.css';
 import { type OwnKey, type RingKey, useKeyMutations, useKeyring, useOwnKeys } from '../../pgp/queries.ts';
@@ -197,15 +196,13 @@ export function PgpGroup() {
     <>
       <Group
         title={t.ownTitle}
+        info={t.ownInfo}
         wide
         action={
-          <span className={pg.trail}>
-            <InfoTip>{t.ownInfo}</InfoTip>
-            <AddMenu
-              onImport={() => setDialog({ kind: 'import', mode: 'any' })}
-              onGenerate={() => setDialog({ kind: 'generate' })}
-            />
-          </span>
+          <AddMenu
+            onImport={() => setDialog({ kind: 'import', mode: 'any' })}
+            onGenerate={() => setDialog({ kind: 'generate' })}
+          />
         }
       >
         {own.isPending ? (
@@ -230,14 +227,10 @@ export function PgpGroup() {
       </Group>
       <Group
         title={t.ringTitle}
+        info={t.ringInfo}
         wide
         action={
-          <span className={pg.trail}>
-            <InfoTip>{t.ringInfo}</InfoTip>
-            <TextButton onPress={() => setDialog({ kind: 'import', mode: 'public' })}>
-              {t.importPublic}
-            </TextButton>
-          </span>
+          <TextButton onPress={() => setDialog({ kind: 'import', mode: 'public' })}>{t.importPublic}</TextButton>
         }
       >
         {ring.isPending ? (

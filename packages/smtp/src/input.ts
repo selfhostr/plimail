@@ -179,7 +179,6 @@ export const PGP_REFUSED = 'Encrypted messages are not supported yet';
 /** Below the 25 MB of an ordinary send: armoring adds a third, and the send route reads 35 MB. */
 export const MAX_PGP_ARMORED_CHARS = 35 * 1024 * 1024;
 const PGP_ARMOR_RE = /^-----BEGIN PGP MESSAGE-----\r?\n[\s\S]+\r?\n-----END PGP MESSAGE-----\s*$/;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: only printable ASCII and line ends are armor
 const PRINTABLE_LINES_RE = /^[\x20-\x7e\r\n]*$/;
 
 /** A `pgp` field (`{ encrypted }`) checked: the armored message with CRLF line ends. Throws SendError (400). */

@@ -1,7 +1,6 @@
 // The texts of OpenPGP: Réglages > Sécurité > PGP, the unlock prompt, the reader's badge and the composer's buttons.
 export const pgp = {
   title: 'PGP',
-  info: 'Information',
   settings: {
     ownTitle: 'Mes clés',
     ownInfo:

@@ -41,11 +41,10 @@ for (const theme of ['dark', 'light'] as const) {
         'ann@example.org',
       );
       await expect(page.locator('body')).not.toContainText('PRIVATE KEY BLOCK');
-      await own.scrollIntoViewIfNeeded();
-      await page.getByRole('heading', { name: 'Mes clés' }).scrollIntoViewIfNeeded();
+      await page.getByRole('heading', { name: 'Mes clés' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
       await shot(page, 'settings-keys', theme);
-      await page.getByRole('button', { name: 'Information' }).first().hover();
-      await expect(page.getByRole('tooltip')).toContainText('Plimail ne connaît jamais');
+      await page.getByRole('region', { name: 'Mes clés' }).getByRole('button', { name: 'Plus d’informations' }).hover();
+      await expect(page.getByRole('note')).toContainText('Plimail ne connaît jamais');
       await shot(page, 'settings-info', theme);
     });
 

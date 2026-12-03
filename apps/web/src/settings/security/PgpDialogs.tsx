@@ -30,8 +30,8 @@ function AccountSelect({
   onChange: (id: string) => void;
 }) {
   return (
-    <label className={pg.keyList}>
-      <span>{label}</span>
+    <div className={pg.keyList}>
+      <span aria-hidden="true">{label}</span>
       <Select
         aria-label={label}
         value={value}
@@ -41,7 +41,7 @@ function AccountSelect({
           ...(accounts ?? []).map((a) => ({ value: a.id, label: a.email_address })),
         ]}
       />
-    </label>
+    </div>
   );
 }
 

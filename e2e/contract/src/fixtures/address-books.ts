@@ -9,6 +9,7 @@ import { type Ctx, defineFixtures } from './types.ts';
 const NEW = 'new route: the old backend has no CardDAV client';
 const ETAG = { etag: '"x"' };
 const STALE = '"stale"';
+const VCF = 'BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Contract\r\nEND:VCARD\r\n';
 
 type Card = { id: string; etag: string | null };
 
@@ -206,6 +207,36 @@ export default defineFixtures({
       before: ensureCard,
       params: card,
       query: (ctx) => ({ etag: etag(ctx) }),
+      legacySkip: NEW,
+    },
+  ],
+  'addressBooks.exportContacts': [
+    { name: 'not found', params: { id: NO_ID }, expectStatus: 404, legacySkip: NEW },
+    { name: 'ok', phase: 'write', params: book, legacySkip: NEW },
+  ],
+  'addressBooks.importContacts': [
+    {
+      name: 'not found',
+      params: { id: NO_ID },
+      body: { vcf: VCF },
+      expectStatus: 404,
+      legacySkip: NEW,
+    },
+    {
+      name: 'no vCard',
+      phase: 'write',
+      params: book,
+      body: { vcf: 'not a vCard' },
+      expectStatus: 400,
+      legacySkip: NEW,
+    },
+    {
+      name: 'ok',
+      phase: 'write',
+      params: book,
+      body: (ctx) => ({
+        vcf: `BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Imported ${ctx.runId}\r\nEMAIL:imported.${ctx.runId}@contract.plimail.test\r\nEND:VCARD\r\n`,
+      }),
       legacySkip: NEW,
     },
   ],

@@ -278,28 +278,26 @@ test.describe('lecteur d’écran', () => {
   });
 });
 
-test('mouvement réduit : aucune animation ni transition ne dure', async ({ browser }) => {
-  for (const reducedMotion of ['reduce', 'no-preference'] as const) {
-    const context = await browser.newContext({ reducedMotion });
-    const page = await context.newPage();
-    await page.goto('/mail');
-    await settle(page);
-    await page.keyboard.press('Control+k');
-    await page.getByRole('dialog').waitFor();
-    const long = await page.evaluate(
-      () =>
-        [...document.querySelectorAll('*')].filter((el) => {
-          const st = getComputedStyle(el);
-          const ms = (v: string) =>
-            Math.max(...v.split(',').map((x) => Number.parseFloat(x) * (x.trim().endsWith('ms') ? 1 : 1000)));
-          return (
-            ms(st.transitionDuration) > 20 || (st.animationName !== 'none' && ms(st.animationDuration) > 20)
-          );
-        }).length,
-    );
-    if (reducedMotion === 'reduce') expect(long).toBe(0);
-    // Without the preference something does move: the check above is not vacuous.
-    else expect(long).toBeGreaterThan(0);
-    await context.close();
-  }
+test('mouvement réduit : aucune animation ni transition ne dure', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/mail');
+  await settle(page);
+  // The page's own rule applies (every element's transitions cut to 0.01 ms), not just an absence of motion.
+  expect(
+    await page.evaluate(() => Number.parseFloat(getComputedStyle(document.body).transitionDuration)),
+  ).toBe(0.00001);
+  await page.keyboard.press('Control+k');
+  await page.getByRole('dialog').waitFor();
+  const long = await page.evaluate(
+    () =>
+      [...document.querySelectorAll('*')].filter((el) => {
+        const st = getComputedStyle(el);
+        const ms = (v: string) =>
+          Math.max(...v.split(',').map((x) => Number.parseFloat(x) * (x.trim().endsWith('ms') ? 1 : 1000)));
+        return (
+          ms(st.transitionDuration) > 20 || (st.animationName !== 'none' && ms(st.animationDuration) > 20)
+        );
+      }).length,
+  );
+  expect(long).toBe(0);
 });

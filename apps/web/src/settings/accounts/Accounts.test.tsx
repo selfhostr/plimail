@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { preferencePatches } from '../../mocks/handlers.ts';
 import { server } from '../../mocks/server.ts';
 import { accountCalls, accountsHandlers, resetAccountsMocks } from '../../mocks/settings/accounts.ts';
 import { renderApp } from '../../test/renderApp.tsx';
@@ -292,6 +293,20 @@ describe('edit an account', () => {
       name: 'Maison',
       include_in_unified_inbox: false,
     });
+  });
+
+  it('marks the default identity and changes it', async () => {
+    const { user, dialog } = await edit('Perso');
+    const aliases = await within(dialog).findByRole('list', { name: 'Identités du compte' });
+    // Nothing chosen yet: the first account's own address is the default.
+    expect(await within(aliases).findByText('Par défaut')).toBeTruthy();
+    await user.click(within(aliases).getByRole('button', { name: /noe\+pro@perso.test par défaut/ }));
+    await waitFor(() =>
+      expect(preferencePatches.at(-1)?.defaultSender).toMatch(/^alias:[0-9a-f-]+:[0-9a-f-]+$/),
+    );
+    const row = (await within(aliases).findByText('noe+pro@perso.test')).closest('li') as HTMLElement;
+    expect(within(row).getByText('Par défaut')).toBeTruthy();
+    expect(within(aliases).getAllByText('Par défaut')).toHaveLength(1);
   });
 
   it('lists identities and adds one', async () => {

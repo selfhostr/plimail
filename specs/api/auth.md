@@ -743,7 +743,8 @@ Source: `backend/src/routes/auth.js:762-771`
 
 `200` with the user's `preferences` JSON object as stored (`{}` when empty), plus `customCss` (the
 `custom_css` system setting) when that setting is non-empty. The object is returned at the top level,
-not wrapped.
+not wrapped. It may hold `calendarReminderDefaults`, written only by `calendar.setReminderDefaults`
+(`calendar.md#calendarsetreminderdefaults`); `PATCH` cannot set it.
 
 Sharp edge: several values are stored as **strings** although the client sends numbers:
 `pageSize`, `syncInterval`, `fontSize`, `sidebarWidth`, `markReadDelay`, `autoLockMinutes`,

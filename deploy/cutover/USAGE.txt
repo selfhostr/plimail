@@ -13,10 +13,16 @@ service "postgres" (user/db mailflow), health at http://127.0.0.1:8097/api/healt
        HEALTH_TOKEN. It opens no database and prints variable names, never values (docs/CONFIG.md).
        The image must have the cutover mode (#226): an older one starts instead of checking, cannot
        reach the database without a network, and is refused (at the latest after 120 s).
-    3. pg_dump -Fc -> backups/pre-cutover-<stamp>.dump (mode 600)
-    4. copies the override -> backups/override-pre-cutover-<stamp>.yml
-    5. sets the image, docker compose up -d --no-deps plimail (postgres and redis are left alone)
-    6. waits HEALTH_TIMEOUT (120 s) for health, else rolls back by itself
+    3. schema check: runs `node dist/server.mjs --check-config=schema` in the new image, on the compose network
+       (to reach postgres) with PGOPTIONS='-c default_transaction_read_only=on': it reads the database in a
+       read-only session, applies nothing, and must exit 0 with `schema ok` last, else the script stops and
+       nothing is touched. It refuses what the start would refuse: tables without `users`, or an old backend
+       schema missing migrations (named). An unreachable database fails after 10 s. It runs only after step 2,
+       which proves the image has the check modes (an image without them would start on the network).
+    4. pg_dump -Fc -> backups/pre-cutover-<stamp>.dump (mode 600)
+    5. copies the override -> backups/override-pre-cutover-<stamp>.yml
+    6. sets the image, docker compose up -d --no-deps plimail (postgres and redis are left alone)
+    7. waits HEALTH_TIMEOUT (120 s) for health, else rolls back by itself
     Already on that image: only re-checks health (backups are not overwritten).
 
   rollback.sh [--dry-run] [saved-override.yml]
@@ -55,7 +61,8 @@ Runbook for the night (prod: ~/dev/plimail/prod on dockerdev1)
  5. Tell users: sessions are dropped (sign in again); https on :443 stops (no TLS listener):
     use https://mail.kxn.ch (cloudflared -> :8097 is unchanged).
  6. $C/cutover.sh <image>. Expect ~1.5 min (mostly the dump), then "healthy".
- 7. If it stops at the preflight: nothing changed; fix .env from the message, go back to 4.
+ 7. If it stops at the preflight: nothing changed; fix .env from the message, go back to 4. If it stops at
+    the schema check: nothing changed; upgrade the old backend to the level named and start it once, then 4.
  8. Sign in on https://mail.kxn.ch with TOTP; open each account; the folder counts look right.
  9. Send a test mail to yourself and receive it; open a scheduled send; open the calendar.
 10. docker compose logs -f plimail for 15 min: no fatal, no auth failures, no reconnect loop.

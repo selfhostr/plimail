@@ -95,6 +95,36 @@ describe('INV-11: an account in error is visible', () => {
     await t.m.shutdown();
   });
 
+  // The other reconnect path (runConnect): the health check or a manual sync reconnects before the
+  // interval tick does. A login is still not a success: the shown error stays until a tick succeeds.
+  for (const via of ['checkHealth', 'syncNow'] as const) {
+    it(`INV-11: a reconnect through ${via} after a failing tick keeps the error shown`, async () => {
+      let fail = false;
+      const t = setup({
+        tick: async () => {
+          if (fail) throw new Error('Authentication failed.');
+        },
+      });
+      await t.m.start('a1');
+      fail = true;
+      await vi.advanceTimersByTimeAsync(3 * MIN);
+      expect(t.shownThenCleared('a1')).toEqual(['account_connected', 'account_error']);
+      // the auth cooldown ends before the next interval tick
+      vi.setSystemTime(Date.now() + 7 * MIN);
+      if (via === 'checkHealth') t.m.checkHealth();
+      else await t.m.syncNow('a1');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.shownThenCleared('a1')).toEqual(['account_connected', 'account_error']);
+      expect(t.m.health('a1').lastError).toMatch(/Authentication failed/);
+      // once a tick succeeds, the error clears with one account_connected
+      fail = false;
+      await vi.advanceTimersByTimeAsync(20 * MIN);
+      expect(t.shownThenCleared('a1')).toEqual(['account_connected', 'account_error', 'account_connected']);
+      expect(t.m.health('a1').lastError).toBeNull();
+      await t.m.shutdown();
+    });
+  }
+
   it('INV-11: a poll-only tick that fails to authenticate shows too', async () => {
     let fail = false;
     const t = setup({

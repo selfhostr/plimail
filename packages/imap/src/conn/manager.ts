@@ -596,7 +596,6 @@ export class ConnectionManager {
     try {
       const client = await this.openPersistent(a);
       if (!client || gen !== a.generation) return false;
-      if (!a.reconnectFailing) this.errors.clear(a.id);
       await this.runTick(a, 'initial');
       if (gen !== a.generation) return false;
       if (a.profile.preferFreshBodyFetch !== true && a.profile.poolPrewarm !== false) {
@@ -610,7 +609,8 @@ export class ConnectionManager {
         });
       }
       this.schedule(a, () => this.runTick(a, 'interval'));
-      this.emit({ type: 'account_connected', accountId: a.id });
+      // A login is not a success (INV-11): a shown error stays until a tick succeeds (clearError).
+      if (!this.errors.shown(a.id)) this.emit({ type: 'account_connected', accountId: a.id });
       return true;
     } catch (err) {
       this.connectFailed(a, err);

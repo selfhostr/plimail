@@ -1,0 +1,37 @@
+// The texts of the complete composer, next to the base ones in `src/strings.ts` (`t.composer`).
+import { formatSize } from './draft.ts';
+
+export const tc = {
+  invalidAddress: 'Adresse non valide',
+  recent: 'Récent',
+  signature: 'Signature',
+  signatureOf: (from: string) => `Signature de ${from}`,
+  signatureImage: '+ image',
+  removeSignature: 'Retirer la signature',
+  addSignature: 'Ajouter la signature',
+  noSignature: 'Sans signature',
+  dropFiles: 'Dépose les fichiers pour les joindre',
+  limit: (used: number, max: number) => `${formatSize(used)} sur ${formatSize(max)}`,
+  limitHint: (max: number) => `Jusqu'à ${formatSize(max)} de pièces jointes par message.`,
+  tooLarge: (name: string, room: number) =>
+    room > 0
+      ? `${name} est trop lourd : il reste ${formatSize(room)} sur les 25 Mo du message.`
+      : `${name} ne passe plus : les 25 Mo du message sont atteints.`,
+  reading: (name: string, pct: number) => `${name}, ${pct} %`,
+  cancelUpload: (name: string) => `Annuler l'ajout de ${name}`,
+  forwarded: 'Pièce jointe du message transféré',
+  pastedAttached: (name: string) => `${name} est trop grande pour le texte : elle est jointe.`,
+  loadingFiles: 'Chargement des pièces jointes du brouillon…',
+  filesFailed:
+    'Les pièces jointes du brouillon n’ont pas pu être chargées : il reste fermé pour ne pas les perdre.',
+  showQuote: "Afficher le message d'origine",
+  hideQuote: "Masquer le message d'origine",
+  quoteLabel: "Message d'origine",
+  confirmTitle: 'Envoyer quand même ?',
+  confirmNoSubject: "Le message n'a pas d'objet.",
+  confirmMissingAttachment: 'Le texte parle d’une pièce jointe, mais aucun fichier n’est joint.',
+  sendAnyway: 'Envoyer',
+  scheduleAnyway: 'Programmer',
+  backToMessage: 'Revenir au message',
+  waitFiles: 'Attends la fin de l’ajout des pièces jointes.',
+};

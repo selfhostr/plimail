@@ -3,7 +3,7 @@
 // selection are local.
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { type DragEvent, useEffect, useMemo, useState } from 'react';
+import { type DragEvent, lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { accountMarks } from '../../accounts/AccountDot.tsx';
 import { AccountFilter } from '../../accounts/AccountFilter.tsx';
 import { sortAccounts } from '../../accounts/order.ts';
@@ -14,6 +14,7 @@ import { highlightTerms } from '../../search/query.ts';
 import { SearchBox } from '../../search/SearchBox.tsx';
 import { folderLabel, folderRole } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
+import { openCompose, useCompose } from '../compose/store.ts';
 import { BulkBar } from './BulkBar.tsx';
 import type { ListPage, Row, ThreadResult } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
@@ -38,6 +39,11 @@ import {
 import { entryOfDetail, ReadingPane } from './ReadingPane.tsx';
 import { emptySelection, extend, prune, type Selection, toggle } from './selection.ts';
 import { useHiddenIds, useUndoKeys } from './undo.ts';
+
+/** Écrire and its editor (Tiptap) load on first use: they are not part of the first screen's bundle. */
+const ComposePane = lazy(() =>
+  import('../compose/ComposePane.tsx').then((m) => ({ default: m.ComposePane })),
+);
 
 /** The current time, moved on every minute so that "Aujourd'hui" and "Hier" stay right. */
 function useNow(): Date {
@@ -164,7 +170,14 @@ export function MailScreen({
   // The open message and the search both live in the URL: opening or closing one keeps the other.
   const withQ = q ? { q, ...(acc ? { acc } : {}) } : {};
   const hrefFor = (id: string) => `${pathname}?${new URLSearchParams({ ...withQ, m: id })}`;
-  const openMessage = (id: string) => void navigate({ to: pathname, search: { ...withQ, m: id } } as never);
+  // A draft opens in Écrire, where it goes on being written, instead of the reading pane.
+  const inDrafts = folder ? folderRole(folder) === 'drafts' : false;
+  const openMessage = (id: string) => {
+    if (inDrafts) return openCompose({ mode: 'draft', messageId: id });
+    useCompose.getState().closeCompose();
+    void navigate({ to: pathname, search: { ...withQ, m: id } } as never);
+  };
+  const composing = useCompose((st) => st.session !== null);
   const closeMessage = () => void navigate({ to: pathname, search: withQ } as never);
   const search = (next: string, account: string) =>
     void navigate({
@@ -367,20 +380,26 @@ export function MailScreen({
           />
         </section>
         <ListResizer width={listWidth} onChange={setListWidth} />
-        <ReadingPane
-          id={openId}
-          threadId={openThreadId}
-          unified={unified}
-          snoozed={!!scope.snoozed}
-          threadCount={threadCount}
-          ownAddresses={ownAddresses}
-          now={now}
-          actions={actions}
-          onArchive={(entry) => archive([entry])}
-          onDelete={(entry) => void requestDelete([entry])}
-          onMove={(entry, path, label) => move([entry], path, label)}
-          onLeave={(entry) => leave([entry])}
-        />
+        {composing ? (
+          <Suspense fallback={null}>
+            <ComposePane />
+          </Suspense>
+        ) : (
+          <ReadingPane
+            id={openId}
+            threadId={openThreadId}
+            unified={unified}
+            snoozed={!!scope.snoozed}
+            threadCount={threadCount}
+            ownAddresses={ownAddresses}
+            now={now}
+            actions={actions}
+            onArchive={(entry) => archive([entry])}
+            onDelete={(entry) => void requestDelete([entry])}
+            onMove={(entry, path, label) => move([entry], path, label)}
+            onLeave={(entry) => leave([entry])}
+          />
+        )}
         <Notices />
         <ConfirmDialog
           open={pendingDelete !== null}

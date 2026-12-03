@@ -75,8 +75,13 @@ export function sessionOrBearer(
 
     try {
       if (session.destroyed) {
-        // Sign out (auth.logout) or a guard that found the session revoked: the token ends with it.
-        await revokeDevice(deps.db, device.userId, device.id);
+        // Sign out (auth.logout): the token ends with it. A guard that destroyed the session because the epoch
+        // moved meanwhile is not a sign out: the token is already dead by its epoch, and revoking it here would
+        // also end the device whose own concurrent request changed the password (and moves it to the new epoch).
+        const user = await deps.users.find(device.userId);
+        if (user && user.sessionEpoch === device.epoch) {
+          await revokeDevice(deps.db, device.userId, device.id);
+        }
         deps.hub.closeSession(sessionId, 'Unauthorized');
       } else if (session.data.userId === device.userId && sessionEpochOf(session.data) > device.epoch) {
         // This request changed the user's own password: the device stays signed in, as a cookie session does.

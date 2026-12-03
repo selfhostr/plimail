@@ -305,8 +305,9 @@ New (native apps, Android and iOS): a long-lived, revocable credential per devic
 - **Revocation.** By the user ([auth.revokeDevice](#authrevokedevice), or
   [auth.revokeOtherSessions](#authrevokeothersessions), which ends the other devices too); by
   [auth.logout](#authlogout) sent with the token (it revokes that token); by any epoch bump: password change
-  (except the device that made it), password reset, admin password set, `admin.revokeUserSessions`; by a
-  guard that finds the device's user gone; by deleting the user (cascade). Each closes the device's sockets.
+  (except the device that made it), password reset, admin password set, `admin.revokeUserSessions`; by deleting the user
+  (cascade). A request refused by a guard because the epoch moved while it ran does not revoke the token
+  (it is dead by its epoch already, unless its own concurrent password change moves it to the new one). Each closes the device's sockets.
 - **Pruning.** Every hour, with the `auth_events` retention, rows revoked more than 90 days ago or idle for
   more than 90 days (they can never sign in again) are deleted.
 - **Screen lock.** It holds browser sessions only: [auth.lock](#authlock) with a token answers 400, the app

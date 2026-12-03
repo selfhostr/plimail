@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +7,12 @@ import * as mail from '../../mocks/mailFixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { resetFaviconCache } from './Favicon.tsx';
+import { flushHeld } from './undo.ts';
+
+/** Archive, move and delete wait for the undo bar; this lets them go now. */
+function send() {
+  act(() => flushHeld());
+}
 
 const thread = id(7001);
 const bank = id(7101);
@@ -64,7 +70,7 @@ describe('message list', () => {
   it('lists every inbox by day, with sender, time and subject, and no snippet', async () => {
     await renderApp('/mail');
     expect((await link(threadRow)).getAttribute('aria-label')).toBe(
-      'Mathieu (3), Re: shadow run G3, 09:52, non lu',
+      'Mathieu (3), Re: shadow run G3, 09:52, non lu, selfhostr', // the unified list says the account
     );
     expect(within(list()).getByText("Aujourd'hui")).toBeTruthy();
     expect(within(list()).getByText('Hier')).toBeTruthy();
@@ -98,8 +104,8 @@ describe('message list', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     await userEvent.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    const me = await link(/^Moi, Re: shadow run G3, 08:15$/);
-    const first = await link(/^Mathieu, shadow run G3, Hier$/);
+    const me = await link(/^Moi, Re: shadow run G3, 08:15, \w+$/);
+    const first = await link(/^Mathieu, shadow run G3, Hier, \w+$/);
     expect(me.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(calls).toContain('GET /api/mail/thread');
   });
@@ -151,10 +157,34 @@ describe('reading', () => {
     expect(frame.getAttribute('src')).toBe(`/api/mail/messages/${thread}/render?theme=dark`);
 
     await waitFor(() => expect(calls).toContain(`PATCH /api/mail/messages/${thread}/read`));
-    const row = rowOf(await link(/^Mathieu \(3\), Re: shadow run G3, 09:52$/));
+    const row = rowOf(await link(/^Mathieu \(3\), Re: shadow run G3, 09:52(, \w+)?$/));
     expect(row.hasAttribute('data-unread')).toBe(false);
     expect(row.hasAttribute('data-selected')).toBe(true);
     expect(within(row).getByRole('link').getAttribute('aria-current')).toBe('true');
+  });
+
+  it('fetches the next message of the list while the open one is read', async () => {
+    const { queryClient } = await renderApp('/mail');
+    await userEvent.click(await link(threadRow));
+    const rows = [...list().querySelectorAll<HTMLElement>('[data-row]')].map((r) => r.dataset.row);
+    const next = rows[rows.indexOf(thread) + 1];
+    if (!next) throw new Error('no row after the thread');
+    await waitFor(() => {
+      expect(queryClient.getQueryData(['mail.getMessage', { id: next }])).toBeTruthy();
+      expect(queryClient.getQueryData(['mail.getBody', { id: next }])).toBeTruthy();
+    });
+    // From now on the server never answers for it: opening it shows it from what was fetched ahead.
+    const never = () => new Promise<Response>(() => {});
+    server.use(
+      http.get(`*/api/mail/messages/${next}`, never),
+      http.get(`*/api/mail/messages/${next}/body`, never),
+    );
+    const nextLink = list().querySelector<HTMLElement>(`[data-msg-link="${next}"]`);
+    if (!nextLink) throw new Error('no link to the next row');
+    await userEvent.click(nextLink);
+    const subject = mail.findMail(next)?.subject ?? '';
+    expect(await within(reading()).findByRole('heading', { level: 2, name: subject })).toBeTruthy();
+    expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toContain(next);
   });
 
   it('never renders the body outside the frame, and never lets it run scripts or forms', async () => {
@@ -182,7 +212,8 @@ describe('reading', () => {
       http.patch('*/api/mail/messages/:id/read', () => HttpResponse.json({ error: 'boom' }, { status: 500 })),
     );
     await renderApp(`/mail?m=${bank}`);
-    expect(await screen.findByRole('alert')).toHaveProperty(
+    // Open, load, mark read, fail: four round trips, slow when the whole suite runs at once.
+    expect(await screen.findByRole('alert', {}, { timeout: 5000 })).toHaveProperty(
       'textContent',
       "Le mail n'a pas pu être marqué comme lu.",
     );
@@ -234,12 +265,44 @@ describe('actions', () => {
     ).toBe('false');
   });
 
+  it('sends two quick stars of one message one after the other, in the order clicked', async () => {
+    const seen: string[] = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.patch('*/api/mail/messages/:id/star', async ({ request }) => {
+        const { starred } = (await request.json()) as { starred: boolean };
+        seen.push(`start ${starred}`);
+        if (starred) await held;
+        seen.push(`end ${starred}`);
+        return HttpResponse.json({ ok: true, is_starred: starred });
+      }),
+    );
+    await renderApp('/mail');
+    const star = async () =>
+      within(rowOf(await link(/^Recraft,/))).getByRole('button', { name: 'Suivre ce mail' });
+    await userEvent.click(await star());
+    await waitFor(() => expect(seen).toEqual(['start true']));
+    await userEvent.click(await star());
+    expect((await star()).getAttribute('aria-pressed')).toBe('false');
+    // The unstar waits for the star: sent alongside, it could reach the server first and be undone by it.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(seen).toEqual(['start true']);
+    release();
+    await waitFor(() => expect(seen).toEqual(['start true', 'end true', 'start false', 'end false']));
+  });
+
   it('archives the open message and closes it', async () => {
     const { router } = await renderApp(`/mail?m=${bank}`);
     await userEvent.click(await within(reading()).findByRole('button', { name: 'Archiver' }));
     await waitFor(() => expect(within(list()).queryByRole('link', { name: bankRow })).toBeNull());
     expect(router.state.location.search).toEqual({});
     expect(await within(reading()).findByText('Aucun mail ouvert')).toBeTruthy();
+    expect(await screen.findByText('Mail archivé.')).toBeTruthy();
+    expect(calls).not.toContain('POST /api/mail/messages/bulk-archive');
+    send();
     await waitFor(() => expect(calls).toContain('POST /api/mail/messages/bulk-archive'));
     expect(mail.findMail(bank)).toBeUndefined();
   });
@@ -252,6 +315,7 @@ describe('actions', () => {
     );
     await renderApp(`/mail?m=${bank}`);
     await userEvent.click(await within(reading()).findByRole('button', { name: 'Archiver' }));
+    send();
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
       "Ce compte n'a pas de dossier d'archives : le mail n'a pas été archivé.",
@@ -270,6 +334,7 @@ describe('actions', () => {
     );
     await renderApp(`/mail?m=${bank}`);
     await userEvent.click(await within(reading()).findByRole('button', { name: 'Supprimer' }));
+    send();
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
       "Ce mail a changé sur le serveur et n'a pas été supprimé. La liste a été rechargée.",
@@ -298,10 +363,12 @@ describe('keyboard', () => {
     await user.keyboard('j');
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(bankRow));
     await user.keyboard('e');
+    send();
     await waitFor(() => expect(calls).toContain('POST /api/mail/messages/bulk-archive'));
     // The cursor moves on to the next message, which # sends to the trash.
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^La Poste,/));
     await user.keyboard('#');
+    send();
     await waitFor(() => expect(calls).toContain(`DELETE /api/mail/messages/${id(7102)}`));
   });
 

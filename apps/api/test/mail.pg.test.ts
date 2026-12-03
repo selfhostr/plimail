@@ -1195,6 +1195,26 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect(deps.engine.calls.filter((c) => c.method === 'move')).toHaveLength(1);
     });
 
+    it('a second delete in flight is the 409 even when the row is already gone, as the old route', async () => {
+      const a = await msg('INBOX');
+      const move = deps.engine.move.bind(deps.engine);
+      let moving!: () => void;
+      const started = new Promise<void>((r) => {
+        moving = r;
+      });
+      deps.engine.move = async (refs, target) => {
+        moving();
+        await new Promise((r) => setTimeout(r, 50));
+        return move(refs, target);
+      };
+      const first = call('DELETE', `/api/mail/messages/${a.id}`);
+      await started;
+      await q('DELETE FROM messages WHERE id = $1', [a.id]);
+      const second = await call('DELETE', `/api/mail/messages/${a.id.toUpperCase()}`);
+      expect([second.status, second.data]).toEqual([409, { error: 'This message is already being deleted' }]);
+      await first;
+    });
+
     it('INV-01: a Trash delete whose UID now holds another message deletes nothing on the server', async () => {
       const a = await msg('Trash', { message_id: 'mine@x' });
       fakeAt('Trash', a.uid).messageId = 'someone-else@x';
@@ -1844,6 +1864,33 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
         { type: 'folder_emptied', accountId: acc, folder: 'Trash', ok: true },
         { type: 'sync_complete', accountId: acc },
       ]);
+    });
+
+    it('emptying a folder keeps the rows of mail that arrived meanwhile', async () => {
+      await msg('Trash');
+      await msg('Trash', { is_read: true });
+      let late: { id: unknown } | undefined;
+      deps.engine.emptyFolder = async () => {
+        // A new mail lands on the server and the sync records it while the folder is being emptied.
+        late = await msg('Trash');
+        return 2;
+      };
+      const res = await app.request('/api/mail/folders/empty', {
+        method: 'POST',
+        headers: { cookie, ...XRW, 'content-type': 'application/json' },
+        body: JSON.stringify({ accountId: acc, path: 'Trash' }),
+      });
+      expect(res.status).toBe(202);
+      await runtime.idle();
+      expect(
+        await q('SELECT id FROM messages WHERE account_id = $1 AND folder = $2', [acc, 'Trash']),
+      ).toEqual([{ id: late?.id }]);
+      expect(
+        await q('SELECT total_count, unread_count FROM folders WHERE account_id = $1 AND path = $2', [
+          acc,
+          'Trash',
+        ]),
+      ).toEqual([{ total_count: 1, unread_count: 1 }]);
     });
 
     it('records an unsubscribe and gives back the link', async () => {

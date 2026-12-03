@@ -1,4 +1,5 @@
-// Accounts (specs/api/accounts.md): CRUD, autodiscovery, sidebar order, aliases, reconnect and reindex.
+// Accounts (specs/api/accounts.md): CRUD, autodiscovery, sidebar order, aliases, reconnect, reindex and the
+// choice of synced folders.
 // The password is encrypted here (`enc:v1:` of @plimail/core) and never leaves the API; the mail connection
 // itself belongs to the MailEngine, which this module starts, stops and asks about.
 import { accountsRoutes } from '@plimail/contract';
@@ -11,6 +12,7 @@ import { IMAP_PORTS, SMTP_PORTS, validateHost, validatePort } from '../accounts/
 import type { ProbeResult } from '../accounts/probe.ts';
 import type { AccountPatch, AccountRow, AliasRow, NewAccount } from '../accounts/store.ts';
 import { createKeyedSerializer, ReconnectQueue } from '../accounts/support.ts';
+import { setSyncedFolders } from '../accounts/syncedFolders.ts';
 import {
   hasHeaderInjectionChars,
   normalizeAccountIcon,
@@ -19,6 +21,7 @@ import {
   ValidationError,
 } from '../accounts/validation.ts';
 import type { AppEnv } from '../env.ts';
+import type { EngineExtras } from '../mail/engine.ts';
 import type { InputPart, RouteModule } from '../route.ts';
 import { sanitizeSignatureHtml } from '../signatureHtml.ts';
 
@@ -36,6 +39,7 @@ const [
   deleteAlias,
   reindex,
   testConnection,
+  setSynced,
 ] = accountsRoutes;
 
 const AUTODISCOVER_PER_MINUTE = 20;
@@ -109,6 +113,20 @@ const publicAlias = (a: AliasRow) => ({
 function bodyMessage(fields: Record<string, string>, error: z.ZodError): string | null {
   const key = error.issues[0]?.path[0];
   return typeof key === 'string' ? (fields[key] ?? null) : null;
+}
+
+/**
+ * A port the contract cannot read as a number (`"abc"`, `""`, `993.5`) answers as the old port check did:
+ * `IMAP: Port abc is not a valid port number`, with the value as sent.
+ */
+async function portMessage(c: Context<AppEnv>, error: z.ZodError): Promise<string | null> {
+  const key = error.issues[0]?.path[0];
+  if (key !== 'imap_port' && key !== 'smtp_port') return null;
+  const sent = await c.req.json().then(
+    (b: Record<string, unknown>) => b[key],
+    () => undefined,
+  );
+  return `${key === 'imap_port' ? 'IMAP' : 'SMTP'}: Port ${sent} is not a valid port number`;
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -274,7 +292,9 @@ export const registerAccountRoutes: RouteModule = (api) => {
       return c.json(publicAccount(account), 200);
     },
     {
-      onInvalid: (c, _part, error) => {
+      onInvalid: async (c, _part, error) => {
+        const port = await portMessage(c, error);
+        if (port) return c.json({ error: port }, 400);
         const message = bodyMessage(
           {
             name: 'Name and email required',
@@ -830,7 +850,35 @@ export const registerAccountRoutes: RouteModule = (api) => {
     },
   );
 
-  function invalidUpdate(c: Context<AppEnv>, error: z.ZodError) {
+  api.route(
+    setSynced,
+    async (c, { params, body }) => {
+      const result = await setSyncedFolders(deps.db, ownerId(c), params.id, body.paths);
+      if (!result.ok) {
+        return 'notFound' in result
+          ? notFound(c)
+          : c.json({ error: `Unknown folder: ${result.unknown}` }, 400);
+      }
+      // Saved: the engine takes it now. If it cannot, the choice still holds from the account's next start.
+      const reload = (engine as typeof engine & EngineExtras).reloadSyncSelection;
+      if (typeof reload === 'function') {
+        await reload.call(engine, params.id).catch((err: unknown) => {
+          log.warn({ err, accountId: params.id }, 'engine did not take the new folder sync selection');
+        });
+      }
+      return c.json({ ok: true as const }, 200);
+    },
+    {
+      onInvalid: (c, part, error) =>
+        part === 'params'
+          ? badId(c, part, error)
+          : c.json({ error: 'paths must be a list of 1 to 2000 folder paths' }, 400),
+    },
+  );
+
+  async function invalidUpdate(c: Context<AppEnv>, error: z.ZodError) {
+    const port = await portMessage(c, error);
+    if (port) return c.json({ error: port }, 400);
     // The automatic Cc/Bcc lists keep their labelled messages (accounts.md, automatic Cc and Bcc).
     for (const issue of error.issues) {
       const [key, index] = issue.path;

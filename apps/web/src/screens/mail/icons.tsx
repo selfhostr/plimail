@@ -42,9 +42,9 @@ export function IconSparkle() {
   );
 }
 
-export function IconMore() {
+export function IconMore({ size = 'md' }: Props) {
   return (
-    <Svg>
+    <Svg size={size}>
       <circle cx="5" cy="12" r="1" />
       <circle cx="12" cy="12" r="1" />
       <circle cx="19" cy="12" r="1" />
@@ -128,5 +128,67 @@ export function ThreadConnector({ className }: { className?: string }) {
       <path d="M4 0v18h14" />
       <path d="m14 14 4 4-4 4" />
     </svg>
+  );
+}
+
+/** A check, for a selected row's square and the selection bar. */
+export function IconCheck({ size = 'md' }: Props) {
+  return (
+    <Svg size={size}>
+      <path d="m5 12.5 4.5 4.5L19 7.5" />
+    </Svg>
+  );
+}
+
+/** Move to a folder: a folder with an arrow in. */
+export function IconMoveTo() {
+  return (
+    <Svg>
+      <path d="M3 6h6l2 2h10v11H3z" />
+      <path d="M9 13.5h7M13 10.5l3 3-3 3" />
+    </Svg>
+  );
+}
+
+/** "Plus tard": a clock, as on the compose screen's button. */
+export function IconClock({ size = 'md' }: Props) {
+  return (
+    <Svg size={size}>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 8v4l3 2" />
+    </Svg>
+  );
+}
+
+/** An opened envelope: mark as read. */
+export function IconMailOpen() {
+  return (
+    <Svg>
+      <path d="M3 10 12 4l9 6v9H3z" />
+      <path d="m3 10 9 6 9-6" />
+    </Svg>
+  );
+}
+
+/** Scheduled sends: the paper plane with a clock. */
+export function IconScheduled() {
+  return (
+    <Svg>
+      <path d="M4 12 20 4l-4 9" />
+      <path d="M4 12l7 1 1 7" />
+      <circle cx="17.5" cy="17.5" r="3.5" />
+      <path d="M17.5 16v1.6l1 .8" />
+    </Svg>
+  );
+}
+
+/** The image of an attachment preview, and "show images". */
+export function IconImage({ size = 'md' }: Props) {
+  return (
+    <Svg size={size}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="9" cy="10" r="1.6" />
+      <path d="m4 18 5-5 4 4 3-3 4 4" />
+    </Svg>
   );
 }

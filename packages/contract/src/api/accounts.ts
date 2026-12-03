@@ -5,6 +5,9 @@ import { AccountErrorCode } from '../ws.ts';
 
 const SPEC = 'specs/api/accounts.md';
 
+/** Any 8-4-4-4-12 hex id, as the old backend's UUID_RE: zod's `uuid` also demands a version and variant. */
+const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+
 /** An error body that can also carry a machine-readable `code`. */
 export const AccountErrorBody = ErrorBody.extend({ code: z.string().optional() });
 
@@ -29,24 +32,24 @@ export const PortInput = z.union([
     .transform(Number),
 ]);
 
-export const AccountIdParams = z.object({ id: z.uuid() });
-export const AccountAliasParams = z.object({ id: z.uuid(), aliasId: z.uuid() });
+export const AccountIdParams = z.object({ id: uuid });
+export const AccountAliasParams = z.object({ id: uuid, aliasId: uuid });
 
 /** An alias row as listed, created and updated. */
 export const AccountAlias = z.object({
-  id: z.uuid(),
-  account_id: z.uuid(),
+  id: uuid,
+  account_id: uuid,
   name: z.string(),
   email: z.string(),
   reply_to: z.string().nullable(),
   signature: z.string().nullable(),
-  signature_id: z.uuid().nullable(),
+  signature_id: uuid.nullable(),
   created_at: z.string(),
 });
 
 /** What the API returns of an account: never a password nor an OAuth token. */
 export const Account = z.object({
-  id: z.uuid(),
+  id: uuid,
   name: z.string(),
   sender_name: z.string().nullable(),
   email_address: z.string(),
@@ -74,7 +77,7 @@ export const Account = z.object({
   sort_order: z.number().int().nullable(),
   folder_mappings: z.record(z.string(), z.unknown()),
   signature: z.string().nullable(),
-  signature_id: z.uuid().nullable(),
+  signature_id: uuid.nullable(),
   signature_enabled: z.boolean(),
   created_at: z.string().nullable(),
   categorization_enabled: z.boolean(),
@@ -140,7 +143,7 @@ export const UpdateAccountBody = z
   })
   .partial();
 
-export const ReorderBody = z.object({ ids: z.array(z.uuid()).min(1).max(500) });
+export const ReorderBody = z.object({ ids: z.array(uuid).min(1).max(500) });
 
 export const AutodiscoverBody = z.object({ email: z.string().min(1).max(254) });
 
@@ -193,7 +196,7 @@ export const ReindexResult = z.object({ ok: z.literal(true), alreadyRunning: z.b
  * to test an edit of a saved account (a field left out, the passwords included, is then the saved one).
  */
 export const TestAccountBody = z.object({
-  accountId: z.uuid().optional(),
+  accountId: uuid.optional(),
   email_address: z.string().max(320).optional(),
   imap_host: z.string().max(253).optional(),
   imap_port: PortInput.optional(),
@@ -218,6 +221,17 @@ export const TestAccountResult = z.object({
   ok: z.literal(true),
   imap: ConnectionProbe,
   smtp: ConnectionProbe.nullable(),
+});
+
+/** Most folders one `accounts.setSyncedFolders` takes. */
+export const SYNCED_FOLDERS_MAX = 2000;
+
+/**
+ * The folders of the account to sync, by IMAP path (`MailFolder.path`). Each must be a folder of the
+ * account; INBOX is synced whether it is listed or not. A list the route refuses answers 400.
+ */
+export const SyncedFoldersBody = z.object({
+  paths: z.array(z.string().min(1).max(500)).min(1).max(SYNCED_FOLDERS_MAX),
 });
 
 export const accountsRoutes = defineRoutes([
@@ -363,5 +377,15 @@ export const accountsRoutes = defineRoutes([
       429: ErrorBody,
     },
     spec: `${SPEC}#accountstest`,
+  },
+  {
+    id: 'accounts.setSyncedFolders',
+    method: 'PUT',
+    path: '/api/accounts/:id/synced-folders',
+    auth: 'session',
+    params: AccountIdParams,
+    body: SyncedFoldersBody,
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#accountssetsyncedfolders`,
   },
 ]);

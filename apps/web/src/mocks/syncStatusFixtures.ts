@@ -64,7 +64,10 @@ export function accountsAt(now: Date): In<typeof AccountWithAliases>[] {
   const trouble = scenario() === 'trouble';
   const last = freshSync(now);
   // On the onboarding mock's list, so that "no account yet" and "an account in error" still hold.
+  const fixtures = new Set(fx.accounts.map((a) => a.id));
   return (listAccounts() as typeof fx.accounts).map((a) => {
+    // An account added by the onboarding is left as it is: its first sync has not happened.
+    if (!fixtures.has(a.id)) return a;
     const fresh = { ...a, last_sync: last };
     if (!trouble) return fresh;
     if (a.id === GMAIL) {

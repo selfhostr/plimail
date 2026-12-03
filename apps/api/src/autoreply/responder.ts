@@ -231,6 +231,7 @@ export class AutoreplyResponder {
     const enabledAt = row.enabledAt ?? now;
     const cursor = row.scanCursor ?? enabledAt;
     const since = new Date(Math.max(cursor.getTime() - LOOKBACK_MS, enabledAt.getTime()));
+    const floor = new Date(Math.max(enabledAt.getTime() - ARRIVAL_SKEW_MS, now.getTime() - MAX_AGE_MS));
     const { rows: found } = await sql<Candidate>`
       SELECT m.id, m.folder, m.uid, m.message_id, m.from_email, m.subject, m.is_bulk, m.synced_at,
         f.uid_validity
@@ -239,10 +240,11 @@ export class AutoreplyResponder {
       WHERE m.account_id = ${row.accountId} AND m.folder = 'INBOX' AND m.is_deleted = false
         AND m.synced_at > ${since}
         AND m.date IS NOT NULL
-        AND m.date >= ${new Date(Math.max(enabledAt.getTime() - ARRIVAL_SKEW_MS, now.getTime() - MAX_AGE_MS))}
+        AND m.date >= ${floor}
         AND m.synced_at <= m.date + make_interval(secs => ${ARRIVAL_LAG_MS / 1000})
       ORDER BY m.synced_at, m.id
       LIMIT ${BATCH}`.execute(db);
+    await this.#countLate(row.accountId, since, floor);
     if (found.length === 0) return;
 
     const own = await ownAddresses(db, row.accountId);
@@ -291,7 +293,7 @@ export class AutoreplyResponder {
       const claim = await claimReply(
         db,
         row.accountId,
-        verdict.sender,
+        [verdict.sender, verdict.from],
         row.intervalDays,
         this.#deps.maxPerHour ?? MAX_REPLIES_PER_HOUR,
       );
@@ -334,8 +336,7 @@ export class AutoreplyResponder {
         log.info({ accountId: row.accountId }, 'autoreply: reply sent');
       } catch (err) {
         report.failed++;
-        if (!this.#dead)
-          await releaseReply(db, row.accountId, verdict.sender, claim.previous).catch(() => {});
+        if (!this.#dead) await releaseReply(db, row.accountId, claim.previous).catch(() => {});
         log.warn(
           { accountId: row.accountId, code: (err as { code?: unknown }).code },
           'autoreply: reply not sent',
@@ -344,6 +345,32 @@ export class AutoreplyResponder {
     }
     if (reached && !this.#dead) await setCursor(db, row.accountId, reached);
   }
+
+  /**
+   * Mail that arrived in the period but reached INBOX more than ARRIVAL_LAG_MS later gets no reply (moved in, or
+   * synced late): counted and logged once per message, so a sync that runs late shows up in the logs.
+   */
+  async #countLate(accountId: string, since: Date, floor: Date): Promise<void> {
+    const { rows } = await sql<{ id: string }>`
+      SELECT m.id FROM messages m
+      WHERE m.account_id = ${accountId} AND m.folder = 'INBOX' AND m.is_deleted = false
+        AND m.synced_at > ${since} AND m.date IS NOT NULL AND m.date >= ${floor}
+        AND m.synced_at > m.date + make_interval(secs => ${ARRIVAL_LAG_MS / 1000})
+      LIMIT ${BATCH}`.execute(this.#deps.db);
+    const fresh = rows.filter((r) => !this.#late.has(r.id));
+    if (fresh.length === 0) return;
+    if (this.#late.size >= SEEN_MAX) this.#late.clear();
+    for (const r of fresh) this.#late.add(r.id);
+    this.lateCount += fresh.length;
+    this.#deps.log.warn(
+      { accountId, count: fresh.length, total: this.lateCount },
+      'autoreply: mail reached INBOX more than 30 minutes after it arrived, not answered',
+    );
+  }
+
+  /** Messages skipped as too late since start (logged with each warning). */
+  lateCount = 0;
+  readonly #late = new Set<string>();
 
   #done(id: string): void {
     if (this.#seen.size >= SEEN_MAX) this.#seen.clear();

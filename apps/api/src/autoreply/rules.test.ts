@@ -29,7 +29,12 @@ const verdict = (raw: string) => decide(parseHeaderBlock(raw), { ownAddresses: O
 
 describe('decide', () => {
   it('replies to a personal message, to the sender, naming the address it was sent to', () => {
-    expect(verdict(head())).toEqual({ reply: true, sender: 'bob@example.net', recipient: 'ann@example.org' });
+    expect(verdict(head())).toEqual({
+      reply: true,
+      sender: 'bob@example.net',
+      from: 'bob@example.net',
+      recipient: 'ann@example.org',
+    });
   });
 
   it('counts an alias and Cc as a direct recipient, any case, folded lines too', () => {
@@ -87,6 +92,7 @@ describe('decide', () => {
     expect(verdict(head(['Return-Path: <envelope@mta.example>'], ['return-path']))).toEqual({
       reply: true,
       sender: 'envelope@mta.example',
+      from: 'bob@example.net',
       recipient: 'ann@example.org',
     });
   });

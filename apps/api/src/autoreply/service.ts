@@ -2,6 +2,7 @@
 // picks where the reply runs (the mail server's Sieve, or Plimail), and makes sure the two never answer the
 // same mail: a Sieve reply that is on is turned off on the server before Plimail takes over, and a failure to
 // do so stops the save.
+import { createHash } from 'node:crypto';
 import type { Database, Logger } from '@plimail/core';
 import { sanitizeComposeBody } from '@plimail/mime';
 import type { Vacation } from '@plimail/sieve';
@@ -184,11 +185,24 @@ export async function applyAutoreply(
     }
     engine = onSieve ? 'sieve' : 'plimail';
   }
-  return saveSettings(deps.db, { accountId: account.id, userId, engine, engineReason, sievePending }, next);
+  const sieveFailedPass = engineReason === 'auth_failed' ? passFingerprint(account) : null;
+  return saveSettings(
+    deps.db,
+    { accountId: account.id, userId, engine, engineReason, sievePending, sieveFailedPass },
+    next,
+  );
 }
 
 /** Sieve failures that may pass: auto mode tries Sieve again for them. */
-export const TRANSIENT_REASONS = ['unavailable', 'auth_failed', 'failed', 'rejected', 'read_only'] as const;
+export const TRANSIENT_REASONS = ['unavailable', 'failed', 'read_only'] as const;
+
+/**
+ * A fingerprint of the stored (encrypted) password, to tell whether it changed since the server refused it.
+ * Never the password itself, and not reversible.
+ */
+export function passFingerprint(account: Pick<AccountRow, 'auth_pass'>): string | null {
+  return account.auth_pass ? createHash('sha256').update(account.auth_pass).digest('hex').slice(0, 32) : null;
+}
 
 /** Whether the account could have a Sieve vacation at all (nothing is sent to find out). */
 const sieveCapable = (account: AccountRow) => account.protocol === 'imap' && !account.oauth_provider;
@@ -232,6 +246,8 @@ export async function maintainSieve(
   for (const row of await sieveWork(deps.db, TRANSIENT_REASONS)) {
     const account = await deps.account(row.userId, row.accountId);
     if (!account) continue;
+    // a refused login is never tried again with the same password (fail2ban); a new one is tried at once
+    if (row.sieveFailedPass && row.sieveFailedPass === passFingerprint(account)) continue;
     const addresses = await ownAddresses(deps.db, account.id);
     const pending = row.sievePending;
     const settings = pending ? { ...row, enabled: row.engine === 'sieve' && row.enabled } : row;
@@ -247,7 +263,13 @@ export async function maintainSieve(
         { accountId: row.accountId, reason: (err as SieveUnusable).reason },
         'autoreply: Sieve still not written',
       );
-      await sieveRetryLater(deps.db, row.accountId, retryMs);
+      const why = (err as SieveUnusable).reason;
+      await sieveRetryLater(
+        deps.db,
+        row.accountId,
+        retryMs,
+        why === 'auth_failed' ? passFingerprint(account) : null,
+      );
       continue;
     }
     if (!(await sieveWritten(deps.db, row, !pending))) await markSievePending(deps.db, row.accountId);

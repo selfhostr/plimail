@@ -22,6 +22,10 @@ const [get, update] = autoreplyRoutes;
 
 /** Saves a minute per user: each may log in to the mail server (ManageSieve). */
 export const AUTOREPLY_SAVES_PER_MINUTE = 10;
+/** Server reads a minute per user by autoreply.get, a budget apart from the saves. */
+export const AUTOREPLY_READS_PER_MINUTE = 10;
+/** How long an account found without a server vacation is not read again by autoreply.get. */
+export const CHECK_TTL_MS = 60 * 60_000;
 
 const NOT_FOUND = { error: 'Not found' } as const;
 
@@ -68,6 +72,12 @@ function view(accountId: string, row: AutoreplyRow | null) {
 
 export function registerAutoreplyRoutes(api: Api): void {
   const { deps } = api;
+  /** Accounts whose server was read and held no vacation, and when (per process). */
+  const checked = new Map<string, number>();
+  const remember = (accountId: string) => {
+    if (checked.size >= 10_000) checked.clear();
+    checked.set(accountId, Date.now());
+  };
 
   async function account(c: Context<AppEnv>, accountId: string): Promise<AccountRow | null> {
     if (!UUID_RE.test(accountId)) return null;
@@ -81,16 +91,22 @@ export function registerAutoreplyRoutes(api: Api): void {
     const stored = await getSettings(deps.db, row.id);
     if (stored) return c.json(view(row.id, stored), 200);
     // No settings yet: a vacation already on the server (old backend, server filters) is shown and kept in
-    // step. One ManageSieve read, within the same per-user budget as the saves; past it, the defaults.
+    // step. One ManageSieve read per account per CHECK_TTL_MS (an account found without one is remembered),
+    // within a per-user budget of its own; past it, the defaults.
     const userId = c.get('userId');
-    const limit = deps.mailAccounts.rateLimiter.consume(
-      `autoreply:${userId}`,
-      AUTOREPLY_SAVES_PER_MINUTE,
-      60_000,
-    );
-    const found = limit.limited
-      ? null
-      : await findServerVacation({ db: deps.db, sieve: appSieve(deps), log: deps.log }, row, userId);
+    let found: AutoreplyRow | null = null;
+    const checkedAt = checked.get(row.id);
+    if (checkedAt === undefined || Date.now() - checkedAt > CHECK_TTL_MS) {
+      const limit = deps.mailAccounts.rateLimiter.consume(
+        `autoreply-read:${userId}`,
+        AUTOREPLY_READS_PER_MINUTE,
+        60_000,
+      );
+      if (!limit.limited) {
+        found = await findServerVacation({ db: deps.db, sieve: appSieve(deps), log: deps.log }, row, userId);
+        if (!found) remember(row.id);
+      }
+    }
     return c.json(view(row.id, found), 200);
   });
 

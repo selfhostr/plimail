@@ -31,6 +31,11 @@ export type AutoreplyRow = AutoreplySettings & {
   updatedAt: Date | null;
   /** The mail server's vacation does not match these settings yet: Plimail writes it again later. */
   sievePending: boolean;
+  /**
+   * Fingerprint of the stored password the server refused (auth_failed): Sieve is not tried again with it (a
+   * login refused again and again gets the server's address banned by fail2ban), only once it changed.
+   */
+  sieveFailedPass: string | null;
 };
 
 export const DEFAULT_SETTINGS: AutoreplySettings = {
@@ -65,6 +70,7 @@ type Raw = {
   scan_cursor: Date | string | null;
   updated_at: Date | string | null;
   sieve_pending: boolean;
+  sieve_failed_pass: string | null;
 };
 
 /** A DATE column as `YYYY-MM-DD`, whatever the driver made of it (text cast in the query). */
@@ -92,12 +98,13 @@ function fromRaw(r: Raw): AutoreplyRow {
     scanCursor: time(r.scan_cursor),
     updatedAt: time(r.updated_at),
     sievePending: r.sieve_pending === true,
+    sieveFailedPass: r.sieve_failed_pass ?? null,
   };
 }
 
 const COLUMNS = sql`account_id, user_id, enabled, start_date::text AS start_date, end_date::text AS end_date,
   time_zone, subject_mode, subject, body_text, body_html, interval_days, mode, engine, engine_reason,
-  enabled_at, scan_cursor, updated_at, sieve_pending`;
+  enabled_at, scan_cursor, updated_at, sieve_pending, sieve_failed_pass`;
 
 export async function getSettings(db: Database, accountId: string): Promise<AutoreplyRow | null> {
   const { rows } = await sql<Raw>`
@@ -117,19 +124,21 @@ export async function saveSettings(
     engine: AutoreplyEngine | null;
     engineReason: string | null;
     sievePending?: boolean;
+    sieveFailedPass?: string | null;
   },
   s: AutoreplySettings,
 ): Promise<AutoreplyRow> {
   const restart = s.enabled && row.engine === 'plimail';
   const pending = row.sievePending === true;
+  const failedPass = row.sieveFailedPass ?? null;
   const { rows } = await sql<Raw>`
     INSERT INTO mail_autoreply_settings AS t (account_id, user_id, enabled, start_date, end_date, time_zone,
       subject_mode, subject, body_text, body_html, interval_days, mode, engine, engine_reason, enabled_at,
-      scan_cursor, updated_at, sieve_pending, sieve_retry_at)
+      scan_cursor, updated_at, sieve_pending, sieve_retry_at, sieve_failed_pass)
     VALUES (${row.accountId}, ${row.userId}, ${s.enabled}, ${s.startDate}::date, ${s.endDate}::date,
       ${s.timeZone}, ${s.subjectMode}, ${s.subject}, ${s.bodyText}, ${s.bodyHtml}, ${s.intervalDays},
       ${s.mode}, ${row.engine}, ${row.engineReason}, CASE WHEN ${restart} THEN NOW() END,
-      CASE WHEN ${restart} THEN NOW() END, NOW(), ${pending}, NULL)
+      CASE WHEN ${restart} THEN NOW() END, NOW(), ${pending}, NULL, ${failedPass})
     ON CONFLICT (account_id) DO UPDATE SET
       enabled = EXCLUDED.enabled, start_date = EXCLUDED.start_date, end_date = EXCLUDED.end_date,
       time_zone = EXCLUDED.time_zone, subject_mode = EXCLUDED.subject_mode, subject = EXCLUDED.subject,
@@ -143,7 +152,8 @@ export async function saveSettings(
         WHEN NOT ${restart} THEN t.scan_cursor
         WHEN t.enabled AND t.engine = 'plimail' AND t.scan_cursor IS NOT NULL THEN t.scan_cursor
         ELSE NOW() END,
-      updated_at = NOW(), sieve_pending = EXCLUDED.sieve_pending, sieve_retry_at = NULL
+      updated_at = NOW(), sieve_pending = EXCLUDED.sieve_pending, sieve_retry_at = NULL,
+      sieve_failed_pass = EXCLUDED.sieve_failed_pass
     RETURNING ${COLUMNS}`.execute(db);
   return fromRaw(rows[0] as Raw);
 }
@@ -154,7 +164,7 @@ export async function activePlimailRows(db: Database): Promise<AutoreplyRow[]> {
     SELECT s.account_id, s.user_id, s.enabled, s.start_date::text AS start_date,
       s.end_date::text AS end_date, s.time_zone, s.subject_mode, s.subject, s.body_text, s.body_html,
       s.interval_days, s.mode, s.engine, s.engine_reason, s.enabled_at, s.scan_cursor, s.updated_at,
-      s.sieve_pending
+      s.sieve_pending, s.sieve_failed_pass
     FROM mail_autoreply_settings s
     JOIN email_accounts a ON a.id = s.account_id
     WHERE s.enabled AND s.engine = 'plimail' AND a.enabled IS NOT FALSE`.execute(db);
@@ -193,65 +203,69 @@ export async function aliasNames(db: Database, accountId: string): Promise<Map<s
 }
 
 export type Claim =
-  | { claimed: true; previous: Date | null }
+  | { claimed: true; previous: Map<string, Date | null> }
   | { claimed: false; why: 'window' | 'capped' | 'stopped' };
 
 /**
- * Claims the reply to `sender`, in one transaction under a per-account lock (every claimer takes it): only
- * while the reply is still on and runs on Plimail (a save that turns it off or moves it to Sieve stops the
- * run at the next claim), only under the hourly cap, and only when `sender` got no reply within `days`. The
- * winner writes now as the last reply; `previous` is what to put back if the send fails.
+ * Claims the reply to a sender known by `keys` (its envelope and From addresses), in one transaction under a
+ * per-account lock (every claimer takes it): only while the reply is still on and runs on Plimail (a save that
+ * turns it off or moves it to Sieve stops the run at the next claim), only under the hourly cap, and only when
+ * none of the keys got a reply within `days`. The winner writes now as the last reply of every key; `previous`
+ * is what to put back if the send fails.
  */
 export async function claimReply(
   db: Database,
   accountId: string,
-  sender: string,
+  keys: readonly string[],
   days: number,
   maxPerHour: number,
 ): Promise<Claim> {
+  const senders = [...new Set(keys.map((k) => k.trim().toLowerCase()).filter(Boolean))];
   return db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(${CLAIM_LOCK}, hashtext(${accountId}))`.execute(trx);
     const live = await sql<{ n: number }>`
       SELECT 1 AS n FROM mail_autoreply_settings
       WHERE account_id = ${accountId} AND enabled AND engine = 'plimail'`.execute(trx);
     if (live.rows.length === 0) return { claimed: false, why: 'stopped' } as const;
+    // the cap counts replies, not keys: one reply writes one row per key
     const recent = await sql<{ n: string | number }>`
-      SELECT count(*) AS n FROM mail_autoreply_log
+      SELECT count(DISTINCT last_replied_at) AS n FROM mail_autoreply_log
       WHERE account_id = ${accountId} AND last_replied_at > NOW() - interval '1 hour'`.execute(trx);
     if (Number(recent.rows[0]?.n ?? 0) >= maxPerHour) return { claimed: false, why: 'capped' } as const;
-    const before = await sql<{ last_replied_at: Date | string }>`
-      SELECT last_replied_at FROM mail_autoreply_log
-      WHERE account_id = ${accountId} AND sender = ${sender}`.execute(trx);
-    const previous = before.rows[0] ? new Date(before.rows[0].last_replied_at) : null;
-    const { rows } = await sql<{ sender: string }>`
-      INSERT INTO mail_autoreply_log AS l (account_id, sender, last_replied_at)
-      VALUES (${accountId}, ${sender}, NOW())
-      ON CONFLICT (account_id, sender) DO UPDATE SET last_replied_at = NOW()
-        WHERE l.last_replied_at <= NOW() - make_interval(days => ${days})
-      RETURNING sender`.execute(trx);
-    return rows.length > 0
-      ? ({ claimed: true, previous } as const)
-      : ({ claimed: false, why: 'window' } as const);
+    const before = await sql<{ sender: string; last_replied_at: Date | string; recent: boolean }>`
+      SELECT sender, last_replied_at, last_replied_at > NOW() - make_interval(days => ${days}) AS recent
+      FROM mail_autoreply_log
+      WHERE account_id = ${accountId} AND sender = ANY(${sql.val(senders)}::text[])`.execute(trx);
+    if (before.rows.some((r) => r.recent)) return { claimed: false, why: 'window' } as const;
+    const previous = new Map<string, Date | null>(senders.map((k) => [k, null]));
+    for (const r of before.rows) previous.set(r.sender, new Date(r.last_replied_at));
+    for (const sender of senders) {
+      await sql`
+        INSERT INTO mail_autoreply_log (account_id, sender, last_replied_at) VALUES (${accountId}, ${sender}, NOW())
+        ON CONFLICT (account_id, sender) DO UPDATE SET last_replied_at = NOW()`.execute(trx);
+    }
+    return { claimed: true, previous } as const;
   });
 }
 
 /** Key space of the claim's advisory lock (the second key is the account). */
 const CLAIM_LOCK = 7_361_205;
 
-/** Undoes a claim whose reply was not sent. */
+/** Undoes a claim whose reply was not sent: every key gets its previous value back. */
 export async function releaseReply(
   db: Database,
   accountId: string,
-  sender: string,
-  previous: Date | null,
+  previous: ReadonlyMap<string, Date | null>,
 ): Promise<void> {
-  if (previous === null) {
-    await sql`DELETE FROM mail_autoreply_log WHERE account_id = ${accountId} AND sender = ${sender}`.execute(
-      db,
-    );
-  } else {
-    await sql`UPDATE mail_autoreply_log SET last_replied_at = ${previous}
-      WHERE account_id = ${accountId} AND sender = ${sender}`.execute(db);
+  for (const [sender, at] of previous) {
+    if (at === null) {
+      await sql`DELETE FROM mail_autoreply_log WHERE account_id = ${accountId} AND sender = ${sender}`.execute(
+        db,
+      );
+    } else {
+      await sql`UPDATE mail_autoreply_log SET last_replied_at = ${at}
+        WHERE account_id = ${accountId} AND sender = ${sender}`.execute(db);
+    }
   }
 }
 
@@ -334,13 +348,20 @@ export async function sieveWork(db: Database, transient: readonly string[]): Pro
     WHERE (sieve_retry_at IS NULL OR sieve_retry_at <= NOW())
       AND (sieve_pending
         OR (enabled AND mode = 'auto' AND engine = 'plimail' AND body_html IS NULL
-          AND engine_reason = ANY(${sql.val([...transient])}::text[])))
+          AND (engine_reason = ANY(${sql.val([...transient])}::text[]) OR engine_reason = 'auth_failed')))
     LIMIT 50`.execute(db);
   return rows.map(fromRaw);
 }
 
-export async function sieveRetryLater(db: Database, accountId: string, ms: number): Promise<void> {
-  await sql`UPDATE mail_autoreply_settings SET sieve_retry_at = NOW() + make_interval(secs => ${ms / 1000})
+/** A failed try: next one in `ms`; `failedPass` set when the server refused the login with that password. */
+export async function sieveRetryLater(
+  db: Database,
+  accountId: string,
+  ms: number,
+  failedPass: string | null = null,
+): Promise<void> {
+  await sql`UPDATE mail_autoreply_settings SET sieve_retry_at = NOW() + make_interval(secs => ${ms / 1000}),
+      sieve_failed_pass = coalesce(${failedPass}, sieve_failed_pass)
     WHERE account_id = ${accountId}`.execute(db);
 }
 
@@ -350,7 +371,7 @@ export async function sieveRetryLater(db: Database, accountId: string, ms: numbe
  */
 export async function sieveWritten(db: Database, seen: AutoreplyRow, toSieve: boolean): Promise<boolean> {
   const { rows } = await sql<{ account_id: string }>`
-    UPDATE mail_autoreply_settings SET sieve_pending = FALSE, sieve_retry_at = NULL,
+    UPDATE mail_autoreply_settings SET sieve_pending = FALSE, sieve_retry_at = NULL, sieve_failed_pass = NULL,
       engine = CASE WHEN ${toSieve} THEN 'sieve' ELSE engine END,
       engine_reason = CASE WHEN ${toSieve} THEN NULL ELSE engine_reason END
     WHERE account_id = ${seen.accountId} AND enabled = ${seen.enabled} AND mode = ${seen.mode}

@@ -18,7 +18,7 @@ export type SkipReason =
   | 'report';
 
 export type Decision =
-  | { reply: true; sender: string; recipient: string }
+  | { reply: true; sender: string; from: string; recipient: string }
   | { reply: false; reason: SkipReason };
 
 /** Header fields of a raw header block, names in lower case, folded lines joined, in order. */
@@ -165,7 +165,7 @@ export function decide(headers: HeaderFields, ctx: DecideContext): Decision {
   ];
   if (!direct.some((a) => own.has(a))) return { reply: false, reason: 'not_direct_recipient' };
   const recipient = direct.find((a) => own.has(a)) as string;
-  return { reply: true, sender: envelope, recipient };
+  return { reply: true, sender: envelope, from: sender, recipient };
 }
 
 /** `YYYY-MM-DD` of `at` in `timeZone` (IANA); the UTC date when the zone is unknown. */

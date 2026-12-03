@@ -51,7 +51,9 @@ off turns off a row that runs on Sieve. A raw script written with `sieve.saveScr
 
 **Sieve upkeep.** Every 15 minutes the responder writes again the Sieve side of rows marked `sievePending`, and,
 in `auto` mode, tries Sieve again for a reply that fell back to Plimail after a failure that may pass
-(`unavailable`, `auth_failed`, `failed`, `rejected`, `read_only`): once written, the row moves to Sieve. A row
+(`unavailable`, `failed`, `read_only`; a server that refused the login, `auth_failed`, is tried again only
+once the account's stored password changed, never with the refused one: repeated refused logins get the
+server's address banned by fail2ban; `rejected` is never retried): once written, the row moves to Sieve. A row
 saved meanwhile is never overwritten (the write is checked against it and marked pending again). A failed try
 waits 15 minutes.
 
@@ -84,7 +86,8 @@ Plimail (`engine: "plimail"`, account enabled):
    within 30 minutes of its arrival** (`synced_at <= date + 30 min`). So mail synced again after a UIDVALIDITY
    reset, re-upserted, or moved into INBOX later by the user or another client (out of Junk or Archive) is
    never answered; neither is mail that arrived while Plimail was down for more than 30 minutes (Sieve covers
-   that case when the server has it). The scan reads rows synced after the scan cursor minus 10 minutes, 200 per
+   that case when the server has it). Each message skipped as too late is counted and logged once (a warning with
+   the count), so a sync that runs late shows in the logs. The scan reads rows synced after the scan cursor minus 10 minutes, 200 per
    account per look, oldest first.
 3. **Cheap checks** on the row: no sender, the account's own address or alias, a no-reply sender (below), or a
    row marked bulk: no reply.
@@ -103,9 +106,10 @@ Plimail (`engine: "plimail"`, account enabled):
    - there is no `Return-Path` (a message copied in by a client, never delivered), or it is ours;
    - none of the addresses in `To` and `Cc` is the account's address or an alias (Bcc, a list address, a
      forward): only a direct recipient is answered.
+     The one-reply-per-sender window holds both the envelope sender and the `From` address: a sender whose
+     envelope address changes per message (VERP, BATV) is still answered once.
      The reply goes to the **envelope sender**, the `Return-Path` address the server recorded at delivery (RFC 3834
-     section 4, as Sieve vacation does), never to `From` when they differ: a forged `From` gets no backscatter. The
-     per-sender window is keyed on that address.
+     section 4, as Sieve vacation does), never to `From` when they differ: a forged `From` gets no backscatter.
 5. **One reply per sender.** The claim is one transaction under a per-account lock that every claimer takes: it
    checks that the reply is still on and runs on Plimail (a save that turns it off or moves it to Sieve stops a
    run in flight at its next message), that the account sent fewer than 30 replies in the last hour (a hard cap
@@ -138,7 +142,9 @@ Migration `0018_mail_autoreply`, two new tables (additive; the old backend ignor
 ## autoreply.get
 
 `GET /api/autoreply/:accountId`. Session. Reads the mail server only when the account has no settings row yet
-(see "A vacation already on the server"; one ManageSieve read, counted in the save rate limit, skipped past it).
+(see "A vacation already on the server"): one ManageSieve read, on a per-user budget of its own (10 a minute,
+apart from the saves; past it, the defaults). An account found without a vacation is not read again for an hour
+(per process).
 
 - `404 { "error": "Not found" }`: `:accountId` not a UUID, not the user's, or not an IMAP account.
 - `200 Autoreply`: `{ accountId, enabled, startDate, endDate, timeZone, subjectMode, subject, bodyText, bodyHtml,

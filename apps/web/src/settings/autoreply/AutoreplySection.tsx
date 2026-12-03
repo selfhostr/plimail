@@ -28,7 +28,7 @@ type Mode = Autoreply['mode'];
 type SubjectMode = Autoreply['subjectMode'];
 
 /** Failures after which the server is tried again by itself (autoreply/service.ts TRANSIENT_REASONS). */
-const RETRIED = new Set(['unavailable', 'auth_failed', 'failed', 'rejected', 'read_only']);
+const RETRIED = new Set(['unavailable', 'failed', 'read_only']);
 
 export const autoreplyKey = (accountId: string) => ['autoreply.get', { accountId }] as const;
 
@@ -184,6 +184,7 @@ function AutoreplyForm({ accountId, value }: { accountId: string; value: Autorep
         <Note>
           {at.why(value.engineReason)}
           {value.mode === 'auto' && RETRIED.has(value.engineReason) ? ` ${at.retried}` : ''}
+          {value.mode === 'auto' && value.engineReason === 'auth_failed' ? ` ${at.retriedOnPassword}` : ''}
         </Note>
       )}
       <div className={s.fields}>

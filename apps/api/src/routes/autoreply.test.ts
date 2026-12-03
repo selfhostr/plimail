@@ -182,6 +182,21 @@ describe('autoreply.get', () => {
     expect(s.commands).not.toContain('PUTSCRIPT');
   });
 
+  it('remembers a server without vacation, and reads on a budget apart from the saves', async () => {
+    const s = await boot();
+    await call('GET', `/${ACCOUNT}`);
+    await call('GET', `/${ACCOUNT}`);
+    expect(s.connections).toBe(1);
+    // the read budget spent: the defaults, no connection, and saves still go through
+    for (let i = 0; i < 10; i++)
+      deps.mailAccounts.rateLimiter.consume(`autoreply-read:${userId}`, 10, 60_000);
+    const fresh = createTestApp(deps, { routes: [registerAutoreplyRoutes] }).app;
+    const res = await fresh.request(`/api/autoreply/${ACCOUNT}`, { headers: { ...JSON_HEADERS, cookie } });
+    expect(await jsonOf(res)).toMatchObject({ enabled: false, engine: null });
+    expect(s.connections).toBe(1);
+    expect((await call('PUT', `/${ACCOUNT}`, reply())).status).toBe(200);
+  });
+
   it('shows a vacation already on the server (old backend) and keeps it as the Sieve reply', async () => {
     const s = await boot(legacy());
     const body = await jsonOf(await call('GET', `/${ACCOUNT}`));
@@ -376,6 +391,23 @@ describe('the Sieve upkeep', () => {
     await upkeep();
     expect(s.scripts.get('plimail')).toMatch(/^if allof \(false,/m);
     expect(await jsonOf(await call('GET', `/${ACCOUNT}`))).toMatchObject({ sievePending: false });
+  });
+
+  it('never tries a refused password again, only a new one', async () => {
+    const s = await boot({ pass: 'other' });
+    const saved = await jsonOf(await call('PUT', `/${ACCOUNT}`, reply()));
+    expect(saved).toMatchObject({ engine: 'plimail', engineReason: 'auth_failed' });
+    const logins = s.logins.length;
+    await pg.pool.query('UPDATE mail_autoreply_settings SET sieve_retry_at = NULL');
+    await upkeep();
+    expect(s.logins.length).toBe(logins);
+
+    // the user stores the right password: tried at once
+    const row = deps.mailAccounts.store.accounts.get(ACCOUNT);
+    if (row) row.auth_pass = encrypt('other', TEST_ENCRYPTION_KEY) as string;
+    await upkeep();
+    expect(s.logins.length).toBe(logins + 1);
+    expect(await jsonOf(await call('GET', `/${ACCOUNT}`))).toMatchObject({ engine: 'sieve' });
   });
 
   it('moves an auto reply to Sieve when the server came back, and backs off while it is down', async () => {

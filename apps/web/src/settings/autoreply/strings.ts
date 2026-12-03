@@ -39,6 +39,8 @@ export const at = {
   savedOff: 'Enregistré, désactivé.',
   pending: (reason: string) =>
     `Désactivé ici, mais le serveur de messagerie n'a pas pu être modifié (${reasonText(reason)}) : sa réponse automatique reste active jusqu'à ce que Plimail y parvienne. Nouvel essai toutes les 15 minutes.`,
+  retriedOnPassword:
+    'Plimail réessaiera le serveur dès que le mot de passe du compte aura été mis à jour, pas avant (pour ne pas faire bloquer ton adresse).',
   retried: 'Plimail réessaie le serveur toutes les 15 minutes et lui confie la réponse dès que possible.',
   why: (reason: string) => `Le serveur ne répond pas lui-même : ${reasonText(reason)}`,
 

@@ -17,7 +17,7 @@ import { engineMailbox } from '../src/send/engineMailbox.ts';
 import { PgSendStore } from '../src/send/pgStore.ts';
 import { smtpConnector } from '../src/send/sending.ts';
 import { accountsOf, sendStore } from '../src/send/store.ts';
-import { createAccountSieve } from '../src/sieve/accountSieve.ts';
+import { createAccountSieve, pgAccountLock } from '../src/sieve/accountSieve.ts';
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 import { TEST_ENCRYPTION_KEY } from '../src/testing.ts';
 
@@ -193,6 +193,19 @@ describe.skipIf(!url)('out-of-office reply (lab)', () => {
     }).catch(() => {});
     await box.dispose();
     await close?.();
+  });
+
+  it('the Sieve session lock keeps two holders of one account apart, across connections', async () => {
+    const lock = pgAccountLock(db);
+    const log: string[] = [];
+    const hold = (id: string, tag: string) =>
+      lock(id, async () => {
+        log.push(`${tag}+`);
+        await new Promise((r) => setTimeout(r, 150));
+        log.push(`${tag}-`);
+      });
+    await Promise.all([hold(accountId, 'a'), hold(accountId, 'b')]);
+    expect(log.join('')).toMatch(/^(a\+a-b\+b-|b\+b-a\+a-)$/);
   });
 
   it('Plimail answers a personal mail once per sender, never a list mail', async () => {

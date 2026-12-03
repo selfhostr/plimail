@@ -279,6 +279,34 @@ describe('autoreply responder', () => {
     expect(rows).toEqual([{ sender: 'slow@example.net' }]);
   });
 
+  it('answers a sender once even when its envelope address changes per message (VERP)', async () => {
+    await enable();
+    await arrive('Bob <bob@example.net>', ['Return-Path: <bob+1@example.net>']);
+    await arrive('Bob <bob@example.net>', ['Return-Path: <bob+2@example.net>']);
+    await responder().tick();
+    expect(sent.map((m) => m.to)).toEqual(['bob+1@example.net']);
+  });
+
+  it('gives both window keys back when the send fails', async () => {
+    await enable();
+    await arrive('Dee <dee@example.net>', ['Return-Path: <dee-env@example.net>']);
+    failNext = true;
+    await responder().tick();
+    expect((await pg.pool.query('SELECT sender FROM mail_autoreply_log')).rows).toEqual([]);
+  });
+
+  it('counts and logs mail skipped as too late, once per message', async () => {
+    await enable();
+    await pg.pool.query(`UPDATE mail_autoreply_settings SET enabled_at = NOW() - interval '1 day'`);
+    await arrive('late@example.net', [], 'ann@example.org', 2 * 3600_000);
+    const warns: Array<{ count?: number }> = [];
+    const r = responder({ log: { ...quiet, warn: (o: { count?: number }) => warns.push(o) } as never });
+    await r.tick();
+    await r.tick();
+    expect(warns.filter((w) => w.count !== undefined)).toEqual([expect.objectContaining({ count: 1 })]);
+    expect(r.lateCount).toBe(1);
+  });
+
   it('ignores accounts whose reply runs on Sieve, or is off', async () => {
     await saveSettings(
       pg.db,

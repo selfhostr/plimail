@@ -1,6 +1,6 @@
 // OAuth accounts (Gmail, Microsoft 365) log in with SASL XOAUTH2. The engine never talks to Google or
 // Microsoft: whoever wires it hands in a TokenProvider that owns the refresh token and the refresh.
-import type { Logger } from '@plimail/core';
+import { type Logger, scrubEmails } from '@plimail/core';
 import { classifyTokenRefreshError, extractImapError, isConnectionRefusal } from './errors.ts';
 import type { TokenGate } from './tokenGate.ts';
 import type { ImapCredentials } from './types.ts';
@@ -105,7 +105,7 @@ export async function oauthLogin<T>(
       if (terminal) throw new OAuthAuthError(terminal, `OAuth token refresh failed: ${text}`);
       // transient: the stored token may still be valid
       if (!creds.accessToken) throw err;
-      log?.warn({ accountId, err: text }, 'OAuth token refresh failed, trying the stored token');
+      log?.warn({ accountId, err: scrubEmails(text) }, 'OAuth token refresh failed, trying the stored token');
       token = creds.accessToken;
     }
   } else token = creds.accessToken;
@@ -123,7 +123,7 @@ export async function oauthLogin<T>(
     if (!isTokenRejection(err)) throw err;
     const text = extractImapError(err);
     if (!canRefresh) throw new OAuthAuthError('oauth_reauth', `OAuth token rejected: ${text}`);
-    log?.info({ accountId, err: text }, 'OAuth token rejected, refreshing once');
+    log?.info({ accountId, err: scrubEmails(text) }, 'OAuth token rejected, refreshing once');
   }
 
   let fresh: string;
@@ -140,7 +140,7 @@ export async function oauthLogin<T>(
   } catch (err) {
     if (!isTokenRejection(err)) throw err;
     const text = extractImapError(err);
-    log?.error({ accountId, err: text }, 'OAuth token rejected again right after a refresh');
+    log?.error({ accountId, err: scrubEmails(text) }, 'OAuth token rejected again right after a refresh');
     throw new OAuthAuthError('oauth_reauth', `OAuth token rejected after a refresh: ${text}`, false);
   }
 }

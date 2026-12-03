@@ -16,3 +16,4 @@ export {
   searchSetupGaps,
 } from './migrations.ts';
 export { isBlockedAddress } from './net/blockedRanges.ts';
+export { redactHref, scrubEmails, scrubLogText } from './redact.ts';

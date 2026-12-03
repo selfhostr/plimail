@@ -7,6 +7,7 @@
 // through a CalendarSyncStore (Kysely implementation in calendarStore.ts), and the module globals
 // (kept homes, accounts syncing, tombstones, the timer) belong to a CaldavSync instance.
 
+import { redactHref, scrubLogText } from '@plimail/core';
 import {
   bindCredentials,
   type CaldavClient,
@@ -249,7 +250,7 @@ export class CaldavSync {
       await pause();
       if (ev.error) {
         unreadable++;
-        log?.warn({ calendarId: calendar.id }, `calendar: skipped an event: ${ev.error}`);
+        log?.warn({ calendarId: calendar.id }, `calendar: skipped an event: ${scrubLogText(ev.error)}`);
         continue;
       }
       if (!ev.ical) continue;
@@ -258,7 +259,10 @@ export class CaldavSync {
       } catch (err) {
         if (err instanceof StoreError) throw err; // database error, not a bad event
         unreadable++;
-        log?.warn({ calendarId: calendar.id, err }, `calendar: skipped an unreadable event at ${ev.url}`);
+        log?.warn(
+          { calendarId: calendar.id, err: scrubLogText(messageOf(err)) },
+          `calendar: skipped an unreadable event at ${redactHref(ev.url)}`,
+        );
       }
     }
     if (unreadable) throw new Error(`${unreadable} event(s) in "${remote.name}" could not be read`);
@@ -359,7 +363,7 @@ export class CaldavSync {
     }
     const error = errors.join('; ') || null;
     await store.finishSync(account.id, error);
-    if (error) log?.warn({ accountId }, `calendar: sync failed: ${error}`);
+    if (error) log?.warn({ accountId }, `calendar: sync failed: ${scrubLogText(error)}`);
     return error ? { ok: false, error } : { ok: true };
   }
 

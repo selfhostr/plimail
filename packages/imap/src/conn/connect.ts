@@ -4,7 +4,7 @@ import { isIP } from 'node:net';
 import { isBlockedAddress, type Logger } from '@plimail/core';
 import type { ImapFlow, ImapFlowOptions } from 'imapflow';
 import type { Timings } from './constants.ts';
-import { extractImapError, isConnectionRefusal, TimeoutError } from './errors.ts';
+import { extractImapError, imapErrorForLog, isConnectionRefusal, TimeoutError } from './errors.ts';
 import { isOAuthAccount, oauthLogin, type TokenProvider } from './oauth.ts';
 import { withTimeout } from './pool.ts';
 import type { ProviderProfile } from './profiles.ts';
@@ -182,7 +182,7 @@ export class Connector {
     // Registered before connect() and kept for the client's life: an unhandled 'error' event
     // takes the whole process down.
     client.on('error', (err: unknown) => {
-      this.log?.warn({ host: creds.host, kind, err: extractImapError(err) }, 'IMAP client error');
+      this.log?.warn({ host: creds.host, kind, err: imapErrorForLog(err) }, 'IMAP client error');
     });
     const ms = opts.timeoutMs ?? this.t.connectTimeoutMs;
     let timer: ReturnType<typeof setTimeout> | undefined;

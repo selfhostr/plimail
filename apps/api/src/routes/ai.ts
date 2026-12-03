@@ -224,12 +224,15 @@ export function registerAiRoutes(api: Api): void {
       // Counted before the first await, so two requests at once cannot both pass the check.
       services.running.set(userId, inFlight + 1);
       let handedToStream = false;
+      // Aborted when the client goes, or by the shutdown (`AiRuns.abortAll`) before the server closes.
+      const abort = new AbortController();
+      const untrack = services.runs.track(abort);
       const done = () => {
+        untrack();
         const n = (services.running.get(userId) ?? 1) - 1;
         if (n <= 0) services.running.delete(userId);
         else services.running.set(userId, n);
       };
-      const abort = new AbortController();
       const clientGone = c.req.raw.signal;
       const signal = clientGone ? AbortSignal.any([abort.signal, clientGone]) : abort.signal;
       const started = Date.now();

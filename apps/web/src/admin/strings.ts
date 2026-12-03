@@ -1,15 +1,11 @@
 // Texts of the instance administration. They move to the app's i18n with the rest of `src/strings.ts`.
 
-export type AdminSectionId = 'users' | 'signup' | 'health' | 'audit';
+import { type AdminSectionId, adminTitle } from './sections.ts';
 
-export const adminSectionIds: readonly AdminSectionId[] = ['users', 'signup', 'health', 'audit'];
-
-export function isAdminSectionId(value: string): value is AdminSectionId {
-  return (adminSectionIds as readonly string[]).includes(value);
-}
+export { type AdminSectionId, adminSectionIds, isAdminSectionId } from './sections.ts';
 
 export const ad = {
-  title: 'Administration',
+  title: adminTitle,
   nav: "Sections de l'administration",
   back: 'Retour : Administration',
   sections: {

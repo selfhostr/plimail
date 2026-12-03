@@ -56,7 +56,7 @@ export const autoreplyRoutes = defineRoutes([
     path: '/api/autoreply/:accountId',
     auth: 'session',
     params: AutoreplyParams,
-    responses: { 200: Autoreply, ...errors },
+    responses: { 200: Autoreply, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
     spec: `${SPEC}#autoreplyget`,
   },
   {

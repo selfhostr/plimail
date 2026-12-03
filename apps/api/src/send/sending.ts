@@ -119,7 +119,7 @@ export async function inlineSignatureImages(
   html: string | null,
   log?: WarnLog,
 ): Promise<string | null> {
-  if (!html || !html.includes('/api/signature-images/')) return html;
+  if (!html?.includes('/api/signature-images/')) return html;
   const idOf = (tag: string) => SIGNATURE_IMAGE_RE.exec(SRC_RE.exec(tag)?.[2] ?? '')?.[1]?.toLowerCase();
   const ids = new Set<string>();
   for (const tag of html.match(IMG_TAG_RE) ?? []) {

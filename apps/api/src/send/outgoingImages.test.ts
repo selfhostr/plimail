@@ -100,6 +100,29 @@ describe('remoteOnly, after the compose sanitizer', () => {
     );
   });
 
+  it('drops only the declaration that loads, and keeps an Outlook font named with CSS escapes', () => {
+    expect(
+      sanitizeOutgoing(
+        `<span style="font-family:\\5B8B\\4F53;color:red;background:url(/api/mail/x);font-size:12px">x</span>`,
+      ),
+    ).toBe('<span style="font-family:\\5B8B\\4F53;color:red;font-size:12px">x</span>');
+    expect(sanitizeOutgoing(`<p style="color:#123;background:u\\72l(/api/x)">x</p>`)).toBe(
+      '<p style="color:#123">x</p>',
+    );
+    expect(sanitizeOutgoing(`<p style='background:url("/api/x;y");color:red'>x</p>`)).not.toContain('url(');
+  });
+
+  it('wants an absolute https URL without backslash for an image', () => {
+    for (const src of [
+      'https:\\\\e.org/a.png',
+      'https://e.org\\a.png',
+      'https:e.org/a.png',
+      '//e.org\\a.png',
+    ]) {
+      expect(sanitizeOutgoing(`<p>x</p><img src="${src}">`), src).toBe('<p>x</p>');
+    }
+  });
+
   it('keeps https and data: images, writes a protocol-relative one as https, drops srcset', () => {
     expect(sanitizeOutgoing('<img src="https://e.org/a.png" srcset="/api/x 2x">')).toBe(
       '<img src="https://e.org/a.png" />',

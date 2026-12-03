@@ -3,6 +3,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
+  useEffect,
   useRef,
   useState,
 } from 'react';
@@ -57,13 +58,20 @@ export function EventPopover({
   draggable = false,
   dayDrag,
 }: Props) {
-  const { zone, move, moveDays } = useActions();
+  const { zone, move, moveDays, claimOpen } = useActions();
   const o = segment.occurrence;
   const title = o.summary || t.agenda.untitled;
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const drag = useRef<Drag | null>(null);
   const justDragged = useRef(false);
+  // A search that led here asks for this occurrence's details: they come up, and the event is brought into view.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `claimOpen` changes with the screen, not with the id
+  useEffect(() => {
+    if (!claimOpen(o.id)) return;
+    button.current?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+    setOpen(true);
+  }, [o.id]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const dayState = useRef<DayDrag | null>(null);
   const [dayPreview, setDayPreview] = useState<{

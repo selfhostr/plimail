@@ -58,6 +58,11 @@ export type ConnectionManagerOptions = {
    * anything on the server (not even `\Recent`). Off by default: that session also writes INBOX flags.
    */
   readOnly?: boolean;
+  /**
+   * The wall clock of one tick, from the default one (`ms`, by reason). Shared mailboxes (shared.ts) run one
+   * tick per attached account inside it, each with a budget of its own, so the whole gets their sum.
+   */
+  tickBudget?: (accountId: string, ms: number, reason: TickReason) => number;
 };
 
 type Mode = 'persistent' | 'poll-only';
@@ -135,6 +140,9 @@ export function parseSyncIntervalSeconds(seconds: unknown): number {
   return Number.isFinite(n) && n >= 15 && n <= 120 ? n * 1000 : defaultTimings.defaultSyncIntervalMs;
 }
 
+/** How long the login check waits for its LOGOUT before cutting the socket. */
+const LOGOUT_CHECK_MS = 2_000;
+
 /** Rule 77: a token refreshed this recently that is still refused is not a re-login. */
 const FRESH_TOKEN_MS = 15 * 60_000;
 
@@ -157,6 +165,7 @@ export class ConnectionManager {
   private readonly syncIntervalFloorMs: number;
   private readonly log: Logger | undefined;
   private readonly readOnly: boolean;
+  private readonly tickBudget: NonNullable<ConnectionManagerOptions['tickBudget']>;
   private healthTimer: ReturnType<typeof setInterval> | null = null;
   private idleProbeTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -171,6 +180,7 @@ export class ConnectionManager {
     this.syncIntervalFloorMs = opts.syncIntervalFloorMs ?? 0;
     this.log = opts.logger;
     this.readOnly = opts.readOnly ?? false;
+    this.tickBudget = opts.tickBudget ?? ((_id, ms) => ms);
     this.cooldowns = new Cooldowns(this.t);
     this.errors = new AccountErrors(this.t.accountErrorMinStreak);
     this.background = new KeyedSemaphore(this.t.backgroundConnMaxPerHost);
@@ -311,6 +321,32 @@ export class ConnectionManager {
         this.dropPersistent(a, client, extractImapError(err));
       throw err;
     }
+  }
+
+  /**
+   * One short login with `creds`, logged out at once: proves a secret to the server without touching any
+   * session (a shared mailbox checks it before an account rides on its session). Inside the host's
+   * background budget; throws what the login threw.
+   */
+  async checkLogin(accountId: string, creds: ImapCredentials): Promise<void> {
+    const profile = providerProfile(creds.host, creds.oauthProvider);
+    await this.background.run(
+      creds.host.toLowerCase(),
+      async () => {
+        const client = await this.connector.open(creds, 'fresh', profile, { accountId });
+        // the login was the proof: say goodbye without waiting, and cut the socket if the server dawdles
+        const cut = unref(setTimeout(() => forceClose(client), LOGOUT_CHECK_MS));
+        client
+          .logout()
+          .catch(() => {})
+          .finally(() => {
+            clearTimeout(cut);
+            forceClose(client);
+          });
+      },
+      this.t.backgroundAdmissionTimeoutMs,
+      'Background connection admission timed out',
+    );
   }
 
   /** Triggers a tick now (manual sync). */
@@ -773,7 +809,11 @@ export class ConnectionManager {
       if (this.cooldowns.liveUntil(a.id)) return;
       try {
         if (this.tick) {
-          const ms = reason === 'initial' ? this.t.initialSyncTimeoutMs : this.t.tickTimeoutMs;
+          const ms = this.tickBudget(
+            a.id,
+            reason === 'initial' ? this.t.initialSyncTimeoutMs : this.t.tickTimeoutMs,
+            reason,
+          );
           await withTimeout(
             this.tick({ accountId: a.id, client, reason, mode: 'persistent' }),
             ms,
@@ -852,7 +892,7 @@ export class ConnectionManager {
             if (gen !== a.generation || !this.tick) return;
             await withTimeout(
               this.tick({ accountId: a.id, client, reason: 'poll', mode: 'poll-only' }),
-              this.t.pollTickTimeoutMs,
+              this.tickBudget(a.id, this.t.pollTickTimeoutMs, 'poll'),
               'Poll-only sync timed out',
             );
           } finally {

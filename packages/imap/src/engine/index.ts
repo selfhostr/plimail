@@ -119,7 +119,7 @@ export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine 
         credentials,
         tick,
         share: parseSharedConnections(env.IMAP_SHARED_CONNECTIONS),
-        initialSyncTimeoutMs: opts.timings?.initialSyncTimeoutMs ?? defaultTimings.initialSyncTimeoutMs,
+        ...(opts.timings ? { timings: opts.timings } : {}),
         logger: opts.log,
         connect: (mailbox) =>
           new ConnectionManager({

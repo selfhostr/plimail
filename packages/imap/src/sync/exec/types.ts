@@ -4,6 +4,7 @@ import type { Classifier } from '../../categories/store.ts';
 import type { WsEvent } from '../../events/index.ts';
 import type { WithClient } from '../../status/index.ts';
 import type { NewMessagesHook } from './calendarParts.ts';
+import type { RecentlyGone } from './gone.ts';
 
 /** Same shape as a provider profile's `backfill` entry (SPEC rule 84). */
 export type BackfillTuning = {
@@ -41,6 +42,8 @@ export type SyncDeps = {
   moveGuard?: MoveGuardView;
   /** The categorizer and the state of moved rows the destination files again. Without it, neither. */
   categories?: SyncCategories;
+  /** Message-IDs the sync dropped from a folder lately: mail another client moved is not new mail. */
+  gone?: RecentlyGone;
 };
 
 /** UIDs a move has in flight (I6): the sync neither deletes their row nor inserts one for them. */

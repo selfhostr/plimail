@@ -105,7 +105,9 @@ turned on the Gravatar preference.
 User-Agent `Plimail/1.0`), so the browser never contacts Gravatar. Cache in memory: hits 24 h, misses 6 h, max
 2000 entries (oldest evicted). Response 200: image bytes, same headers as `contacts.photo`, the upstream
 `Content-Type`. 404 (empty) when Gravatar has none; 502 (empty) on an upstream failure, a non-image type, an empty
-body or a body over 512 KiB. Source: `routes/contacts.js` 168-214.
+body or a body over 512 KiB. 429 (empty, `Retry-After` in seconds) once the user made 120 Gravatar fetches in
+the minute: only lookups that miss the cache count, cached answers are always served (new, the old route had no
+limit). Source: `routes/contacts.js` 168-214.
 
 ## contacts.get
 

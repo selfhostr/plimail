@@ -282,7 +282,10 @@ Responses:
   new account goes last), `imap_tls` derived from the port, `enabled` true.
 - `400` `Name and email required`, `icon must be a single emoji` / `icon must be a string`,
   `signature_enabled must be a boolean`, `Name and email address cannot contain control characters`,
-  `Sender name cannot contain control characters`, `IMAP: <host or port error>`, `SMTP: <...>`.
+  `Sender name cannot contain control characters`, `IMAP: <host or port error>`, `SMTP: <...>`,
+  `Too many accounts (max 50)` (the user already has 50 accounts; new, the old backend had no cap).
+- `429` `Too many accounts added, try again in a minute` with `Retry-After` (seconds): more than 10 creates
+  a minute per user, checked first (before the body checks). New.
 - `500` `Failed to add account` (database or encryption failure, e.g. missing `ENCRYPTION_KEY`).
 
 Side effects: when `protocol` is `imap` an immediate connection attempt starts in the background (its
@@ -457,6 +460,8 @@ answer `ok` while the engine silently skipped the attempt.
   - `{ "connection": "failed", "code": <error code>, "error": <raw text> }`: the error recorded on the
     account; `code` falls back to `connection`.
 - `404 Account not found`.
+- `429 Too many reconnect requests, try again in a minute` with `Retry-After`: more than 20 reconnects a
+  minute per user (all accounts together), checked before the account lookup. New.
 
 One reconnect attempt per account runs at a time, and lasts until its connect logs in or fails (at most
 the wait). A reconnect asked meanwhile (with or without `wait`) is queued and runs once that attempt is

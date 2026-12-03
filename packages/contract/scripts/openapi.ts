@@ -101,10 +101,15 @@ export function buildDocument() {
     // any JSON value there rather than failing the whole document.
     {
       allowEmptySchema: { pipe: { output: true } },
-      // Bytes inside a union (an .ics feed or JSON, for instance).
       override: ({ zodSchema, jsonSchema }) => {
+        const def = zodSchema._zod.def;
+        // Bytes inside a union (an .ics feed or JSON, for instance).
         if (isBinary(zodSchema as unknown as z.ZodType))
           Object.assign(jsonSchema, { type: 'string', format: 'binary' });
+        // A plain `z.object` strips unknown keys rather than refusing them, so the server may send more than
+        // the contract lists: a generated client must accept extra keys, or one new column breaks every app.
+        if (def.type === 'object' && !def.catchall && jsonSchema.additionalProperties === false)
+          delete jsonSchema.additionalProperties;
       },
     },
   );

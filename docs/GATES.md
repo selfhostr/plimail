@@ -214,9 +214,19 @@ our side (folder rename), fixed in the same PR; #155 made its subject selectors 
 backend: 436 passed, 4 skipped, 0 failed on the fake engine (#113); the mail domains on the real engine run in
 CI since #147.
 
+**Run 10 (2026-12-02)**, on origin/main 1c438bf1 alone (#149 and the ~25 API PRs since run 9 merged). First
+pass: HAR 41, contract 39, render 3 unexplained, none a bug. HAR: the INBOX count one lower on the new side right
+after the journey's read, move or delete (#273 counts again within a second, the old monitor at its next STATUS),
+one or two more badge calls, STATUS counters, Sent counted after the send. Contract: cases added by the coverage
+work (#295, #332) on new routes (`sync.status`, `accounts.test`, calendar create and delete, the invitation card
+and add) and on checks the new backend makes on purpose (new preference keys, the recovery address password,
+CardDAV non-vCard body, ManageSieve script refusal, SVG served as octet-stream), the reply to an invitation the
+new side has already added, and the first sync stamp of the empty u4 account (about a second later). Render: the
+subject cut to 500 characters (INV-14, #329). Explained by narrow rules (a new `pair` condition for "one lower" and
+"cut to 500"); second pass: HAR 0 (300 explained), contract 0 (546), render 0; a fresh third pass: HAR 0 after one more call of the login page after the logout (explained once per route, as in run 9), contract 0.
+
 **Left.**
 
-- Run 9 on `main` alone (#149, #272, #274 and #150 are merged) to confirm run 8's 0 unexplained.
 - Record `legacy.har.json` again if the old image changes.
 
 ## G3, shadow run (runbook)
@@ -529,13 +539,13 @@ a login, a send and a receive by hand, logs quiet for an hour.
 
 ## Status at a glance
 
-| Gate | Command (short)                                    | Last known result                                                                                      | Blocking                                          |
-| ---- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
-| G0   | `pnpm test:contract`, CI `contract`                | 2026-12-01: 222 pass, 0 fail on the old backend (#57); new backend in CI since 2026-12-02 (#113, #147) | none, done                                        |
-| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; 2026-12-01: load 0 lost, 0 errors (#128); 2026-12-02: read indexes (#254, #289)          | per PR                                            |
-| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | 2026-12-02, run 9 (main 0aa471a3 + #149): HAR 0, contract 0, render 0 (#302)                           | a run on main after the API merges since 0aa471a3 |
-| G3   | `deploy/shadow`, `e2e/api-soak`                    | 2026-12-02: soak 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap; lab rehearsal 2 h PASS (#315)                  | #351, prerequisites above, a night                |
-| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: fwd 37/0/1, rev 18/0, roll fwd 4/0/1                                                       | check-list above (0012 timing), G2, G3            |
+| Gate | Command (short)                                    | Last known result                                                                                      | Blocking                               |
+| ---- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| G0   | `pnpm test:contract`, CI `contract`                | 2026-12-01: 222 pass, 0 fail on the old backend (#57); new backend in CI since 2026-12-02 (#113, #147) | none, done                             |
+| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; 2026-12-01: load 0 lost, 0 errors (#128); 2026-12-02: read indexes (#254, #289)          | per PR                                 |
+| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | 2026-12-02, run 10 (main 1c438bf1): HAR 0, contract 0, render 0 (#367)                                 | a run after the next API merges        |
+| G3   | `deploy/shadow`, `e2e/api-soak`                    | 2026-12-02: soak 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap; lab rehearsal 2 h PASS (#315)                  | #351, prerequisites above, a night     |
+| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: fwd 37/0/1, rev 18/0, roll fwd 4/0/1                                                       | check-list above (0012 timing), G2, G3 |
 
 Updated on 2026-12-02 at 23:00 (open and merged states of every PR cited checked on GitHub that day, against
 `main` at 14376309). Update the date and the results when a gate moves.

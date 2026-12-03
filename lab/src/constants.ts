@@ -13,6 +13,11 @@ export const lab = {
   managesieve: { port: port('PLIMAIL_LAB_MANAGESIEVE_PORT', 4190) },
   /** LMTP delivery into Dovecot: runs the user's active Sieve script (u1..u3, u5 and test users). */
   lmtp: { port: port('PLIMAIL_LAB_LMTP_PORT', 2424) },
+  /** A second Dovecot that gets no inotify instance: IDLE hears of new mail only every 30 s (compose.yml). */
+  noInotify: {
+    imap: { port: port('PLIMAIL_LAB_NOINOTIFY_IMAP_PORT', 1145) },
+    lmtp: { port: port('PLIMAIL_LAB_NOINOTIFY_LMTP_PORT', 2425) },
+  },
   toxiproxyApi: `http://127.0.0.1:${port('PLIMAIL_LAB_TOXIPROXY_PORT', 8474)}`,
   /** Host ports Toxiproxy publishes for the proxies a test file creates for itself. */
   proxyPorts: { from: port('PLIMAIL_LAB_PROXY_FROM', 1150), to: port('PLIMAIL_LAB_PROXY_TO', 1199) },

@@ -10,7 +10,7 @@ import { bridgeEngineToBus } from '../src/engineBridge.ts';
 import { MessageMismatchError } from '../src/fakeEngine.ts';
 import { MailRuntime } from '../src/mail/context.ts';
 import { type FakeNet, fakeOutbound, PNG } from '../src/mail/fakeOutbound.ts';
-import { SEARCH_TIMEOUT_MS } from '../src/mail/search.ts';
+import { SEARCH_TIMEOUT_MS, searchMessages } from '../src/mail/search.ts';
 import { mailRoutes } from '../src/routes/mail.ts';
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../src/testing.ts';
@@ -1088,6 +1088,99 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((await s('in:inbox')).data).toEqual({ messages: [], query: 'in:inbox' });
       // Ten words at most, counted before the 1-character ones are skipped: the 11th is never searched.
       expect((await s('a b c d e f g h i j acme')).data.messages).toEqual([]);
+    });
+
+    it('searches through the engine: accents, Chinese in a body, recipients of any shape', async () => {
+      const accent = await msg('INBOX', { subject: 'Réunion des élèves' });
+      const cjk = await msg('INBOX', { subject: 'Weather', body_text: '今天天气很好，我们去公园吧。' });
+      const toObject = await msg('INBOX', {
+        subject: 'Odd recipients',
+        to_addresses: { email: 'carol@corp.example' }, // an object, not an array: no recipient, no error
+      });
+      const toText = await msg('INBOX', { subject: 'Text recipients', to_addresses: '"carol@corp.example"' });
+      const toCc = await msg('INBOX', {
+        subject: 'Cc recipient',
+        to_addresses: [{ name: 'Bob', email: 'bob@x.org' }],
+        cc_addresses: [{ name: 'Carol Été', email: 'carol@corp.example' }],
+      });
+      const ids = async (query: string) => {
+        const res = await get(`/api/search?q=${encodeURIComponent(query)}`);
+
+        expect([query, res.status]).toEqual([query, 200]);
+        return res.data.messages.map((m) => m.id);
+      };
+      expect(await ids('eleve')).toEqual([accent.id]);
+      expect(await ids('ÉLÈVES réunion')).toEqual([accent.id]);
+      expect(await ids('天气')).toEqual([cjk.id]);
+      expect(await ids('to:carol')).toEqual([toCc.id]);
+      expect(await ids('to:ete')).toEqual([toCc.id]);
+      // The odd rows break the contract (To is an array), so they are read without the route's response check.
+      const odd = await searchMessages(db, {
+        userId,
+        q: 'subject:recipients -to:carol',
+        limit: 50,
+        offset: 0,
+      });
+      expect(odd?.map((m) => m.id)).toEqual([toText.id, toObject.id]);
+      // The row shape the front reads is unchanged: the search columns plus the account and the thread.
+      const { data } = await get('/api/search?q=eleve');
+      expect(data).toEqual({ messages: [expect.any(Object)], query: 'eleve' });
+      expect(Object.keys(data.messages[0] as Row).sort()).toEqual(
+        [
+          'id',
+          'uid',
+          'folder',
+          'message_id',
+          'subject',
+          'from_name',
+          'from_email',
+          'to_addresses',
+          'cc_addresses',
+          'reply_to',
+          'in_reply_to',
+          'thread_references',
+          'date',
+          'snippet',
+          'is_read',
+          'is_starred',
+          'has_attachments',
+          'account_id',
+          'account_name',
+          'account_email',
+          'account_color',
+          'delivery_addresses',
+          'thread_id',
+        ].sort(),
+      );
+    });
+
+    it("never shows another user's messages, even with their account id", async () => {
+      const mine = await msg('INBOX', { subject: 'Shared secret word zebracorn' });
+      const ownerCookie = cookie;
+      const [other] = await q(`INSERT INTO users (username, password_hash) VALUES ($1, 'x') RETURNING id`, [
+        `mail-test-other-${Date.now()}-${++n}`,
+      ]);
+      const otherId = other?.id as string;
+      deps.users.add(otherId);
+      const otherCookie = await loginCookie(deps, { userId: otherId });
+      const search = async (who: string, accountId?: string) => {
+        const path = `/api/search?q=zebracorn${accountId ? `&accountId=${accountId}` : ''}`;
+        const res = await app.request(path, { headers: { cookie: who } });
+        expect(res.status).toBe(200);
+        return (await res.json()) as { messages: Row[]; query?: string };
+      };
+      // No account at all: the empty answer.
+      expect(await search(otherCookie)).toEqual({ messages: [] });
+      expect(await search(otherCookie, acc)).toEqual({ messages: [] });
+      // With an account of their own, and the owner's account id passed: their own scope only.
+      const [theirs] = await q(
+        `INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'B', $2) RETURNING id`,
+        [otherId, `b-${++n}@example.org`],
+      );
+      expect(await search(otherCookie, acc)).toEqual({ messages: [], query: 'zebracorn' });
+      await msg('INBOX', { subject: 'zebracorn too' }, theirs?.id as string);
+      expect((await search(otherCookie, acc)).messages.map((m) => m.account_id)).toEqual([theirs?.id]);
+      expect((await search(ownerCookie)).messages.map((m) => m.id)).toEqual([mine.id]);
     });
 
     it('answers 503 when Postgres cancels a search past its timeout', async () => {

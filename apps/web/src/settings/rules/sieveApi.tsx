@@ -1,13 +1,18 @@
 // What the Sieve groups share: the status query, the accounts that can use it, the error texts, and the
 // save flow with its confirmations (an active script that is not Plimail's, a script edited by hand).
-import { ApiError } from '@plimail/client';
+import { ApiError, route } from '@plimail/client';
+import type { SieveRule, SieveStatus, SieveVacation } from '@plimail/contract';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
+import type { z } from 'zod';
 import { api, useAccounts } from '../../app/api.ts';
 import { ConfirmDialog, TextButton } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
-import { type SieveSupported, sieveRoute } from './sieveRoutes.ts';
 import { rt } from './strings.ts';
+
+export type SieveRuleT = z.infer<typeof SieveRule>;
+export type SieveVacationT = z.infer<typeof SieveVacation>;
+export type SieveSupported = z.infer<typeof SieveStatus>;
 
 /** The mail accounts the server filters can reach: IMAP, enabled, not OAuth. */
 export function useSieveAccounts() {
@@ -25,7 +30,7 @@ export const sieveKey = (accountId: string) => ['sieve.status', { accountId }] a
 export function useSieveStatus(accountId: string) {
   return useQuery({
     queryKey: sieveKey(accountId),
-    queryFn: ({ signal }) => api.call(sieveRoute('sieve.status'), { params: { accountId } }, { signal }),
+    queryFn: ({ signal }) => api.call(route('sieve.status'), { params: { accountId } }, { signal }),
     enabled: accountId !== '',
   });
 }

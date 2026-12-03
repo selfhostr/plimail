@@ -336,6 +336,12 @@ describe('rules.run', () => {
     // a failed account is reported, never read as "nothing matched"
     expect(event).toEqual({ type: 'rules_run_complete', ok: false });
     await vi.waitFor(async () => expect((await send('POST', '/api/rules/run', {})).status).toBe(202));
+    // That last run goes on in the background: wait for its event, or it lands on the next test's spy
+    await vi.waitFor(() =>
+      expect(
+        spy.mock.calls.filter(([, e]) => (e as { type: string }).type === 'rules_run_complete'),
+      ).toHaveLength(2),
+    );
   });
 
   test('rows another run is handling count neither as looked at nor as matched', async () => {

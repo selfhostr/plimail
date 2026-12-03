@@ -8,6 +8,7 @@ import { Overlays } from '../palette/Overlays.tsx';
 import { UpdateBanner } from '../pwa/UpdateBanner.tsx';
 import { usePwa } from '../pwa/usePwa.ts';
 import { ComposeLayer } from '../screens/compose/ComposeLayer.tsx';
+import { OAuthResultNotice } from '../settings/accounts/oauth.tsx';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { usePreferencesQuery } from '../settings/prefs.ts';
 import { shortcutLabel } from '../shortcuts/platform.ts';
@@ -178,6 +179,7 @@ export function Shell() {
         <UpdateBanner />
         <OfflineBanner />
         <ConnectionBanner />
+        <OAuthResultNotice />
         <AccountIssues />
         <Outlet />
       </main>

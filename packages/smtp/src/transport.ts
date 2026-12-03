@@ -9,6 +9,11 @@ import { assertSmtpEnabled, createSmtpTransport } from './guard.ts';
 
 export const ATTEMPT_TIMEOUT_MS = 10_000;
 export const SEND_BUDGET_MS = 45_000;
+/**
+ * Longest silence on an open SMTP socket (no byte either way). Without it nodemailer waits 10 minutes on a
+ * server that stalls after the greeting, holding the send, the scheduled sender and the graceful stop.
+ */
+export const SOCKET_IDLE_TIMEOUT_MS = 60_000;
 export const BUSY_RETRY_DELAYS_MS = [3_000, 8_000] as const;
 export const BUSY_JITTER_MS = 1_000;
 
@@ -143,6 +148,7 @@ export async function sendWithRetry(
         transactionLog: true,
         connectionTimeout: timeout,
         greetingTimeout: timeout,
+        socketTimeout: SOCKET_IDLE_TIMEOUT_MS,
       });
       try {
         return await transport.sendMail(mail);

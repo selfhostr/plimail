@@ -3,7 +3,7 @@ import { RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createQueryClient } from './app/api.ts';
-import { makeRouter } from './app/router.tsx';
+import { makeRouter, preloadScreens } from './app/router.tsx';
 import { ErrorBoundary } from './pages/ErrorBoundary.tsx';
 import { registerAppWorker, workerWanted } from './pwa/register.ts';
 import './styles/global.css';
@@ -28,6 +28,9 @@ async function main() {
       </ErrorBoundary>
     </StrictMode>,
   );
+  // The other screens' code, once the first one is up and the page has nothing else to do.
+  const idle = window.requestIdleCallback ?? ((fn: () => void) => setTimeout(fn, 1));
+  setTimeout(() => idle(() => void preloadScreens()), 2_000);
 }
 
 void main();

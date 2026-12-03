@@ -202,6 +202,8 @@ describe('bottom bar', () => {
     const { router } = await renderApp('/mail');
     await user.click(screen.getByRole('link', { name: 'Agenda' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/calendar'));
+    // The agenda's code is its own chunk: the screen shows once it has loaded.
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/ \d{4}$/));
     expect(screen.getByRole('button', { name: 'Nouvel événement' })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: 'Boîtes aux lettres' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'À venir' })).toBeNull();

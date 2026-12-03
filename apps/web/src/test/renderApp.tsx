@@ -1,10 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
 import { render, screen } from '@testing-library/react';
-import { makeRouter } from '../app/router.tsx';
+import { makeRouter, preloadScreens } from '../app/router.tsx';
 
 /** Renders the app at `path` and waits for the first page to show. */
 export async function renderApp(path = '/mail') {
+  // The screens other than mail are chunks the route loads first: the first import of one in a test file
+  // transforms its whole module graph, which can outlast the wait below on a busy runner.
+  await preloadScreens();
   const router = makeRouter(createMemoryHistory({ initialEntries: [path] }));
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(

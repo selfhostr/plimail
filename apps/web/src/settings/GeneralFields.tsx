@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
+import type { Density, TextSize } from './appearance.ts';
 import { Row, Segmented, Select, Toggle } from './Controls.tsx';
 import s from './Fields.module.css';
-import type { Density, TextSize } from './appearance.ts';
 import { ImageWhitelist } from './ImageWhitelist.tsx';
 import { type ImagesMode, type MarkRead, type ReceiptMode, type Theme, useGeneral } from './prefs.ts';
 

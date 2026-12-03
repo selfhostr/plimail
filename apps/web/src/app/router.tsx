@@ -22,7 +22,6 @@ import { ForgotPage, ResetPage } from '../screens/auth/RecoveryPages.tsx';
 import { RegisterPage } from '../screens/auth/RegisterPage.tsx';
 import { validateLoginSearch } from '../screens/auth/session.ts';
 import { parseAgendaSearch } from '../screens/calendar/week.ts';
-import { AttachmentsScreen } from '../screens/mail/actions/AttachmentsScreen.tsx';
 import { CATEGORY_IDS } from '../screens/mail/actions/categories.ts';
 import { useOpenByMessageId } from '../screens/mail/byMessageId.ts';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
@@ -38,6 +37,10 @@ import { Gate } from './Gate.tsx';
 const CalendarScreen = lazyRouteComponent(() => import('../screens/calendar/Calendar.tsx'), 'CalendarScreen');
 const ContactsPage = lazyRouteComponent(() => import('../screens/contacts/ContactsPage.tsx'), 'ContactsPage');
 const TasksPage = lazyRouteComponent(() => import('../screens/tasks/TasksPage.tsx'), 'TasksPage');
+const AttachmentsScreen = lazyRouteComponent(
+  () => import('../screens/mail/actions/AttachmentsScreen.tsx'),
+  'AttachmentsScreen',
+);
 const SettingsPage = lazyRouteComponent(() => import('../settings/SettingsPage.tsx'), 'SettingsPage');
 const AdminPage = lazyRouteComponent(() => import('../admin/AdminPage.tsx'), 'AdminPage');
 const screens = [CalendarScreen, ContactsPage, TasksPage, SettingsPage, AdminPage];

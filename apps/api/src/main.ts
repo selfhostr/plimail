@@ -42,7 +42,7 @@ import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
 import { startBusPush } from './push/notifier.ts';
 import { scheduledPush } from './push/scheduledPush.ts';
-import { mailRuntime } from './routes/index.ts';
+import { categoryTasks, mailRuntime } from './routes/index.ts';
 import { notificationsOf } from './routes/notifications.ts';
 import { createEngineRulesRunner } from './rules/runner.ts';
 import { engineMailbox } from './send/engineMailbox.ts';
@@ -52,6 +52,7 @@ import { scheduledMailer } from './send/scheduled.ts';
 import { createSendServices, smtpConnector } from './send/sending.ts';
 import { startSignatureImageCleanup } from './send/signatureImageCleanup.ts';
 import { accountsOf, sendStore as composeSendStore } from './send/store.ts';
+import { startUploadPurge } from './send/uploads.ts';
 import { createShutdown } from './shutdown.ts';
 import { appSieve } from './sieve/accountSieve.ts';
 import { sanitizeSignatureHtml } from './signatureHtml.ts';
@@ -279,6 +280,7 @@ const autoreply = startAutoreplyResponder({
 });
 const snoozeWaker = startSnoozeWaker({ db, engine, log, notify: (userId, event) => hub.send(userId, event) });
 const signatureImageCleanup = startSignatureImageCleanup(db, log);
+const uploadPurge = startUploadPurge(db, log);
 
 // What the process asked of mail, DAV and web servers in the last window (a server that blocks an address for
 // too many connections is only understood with numbers).
@@ -314,6 +316,8 @@ hub.attach(server as Server);
 // closes every IMAP connection, and the process exits at 28 s at the latest. Installed before the
 // first top-level await below: a signal during the boot start must still flush the held sends.
 let accountsBoot: BootRun | undefined;
+/** The wait for aborted category tasks: below the background step's budget, which also awaits the calendar. */
+const CATEGORY_CLOSE_MS = 3_000;
 let cancelInviteCatchUp: (() => void) | undefined;
 shutdown = createShutdown({
   forceExitMs: FORCE_EXIT_MS,
@@ -322,6 +326,7 @@ shutdown = createShutdown({
     autoreply.halt();
     for (const t of housekeeping) clearInterval(t);
     signatureImageCleanup.stop();
+    uploadPurge.stop();
     calendar.sync.stop();
   },
   cancelBoot: () => {
@@ -330,15 +335,24 @@ shutdown = createShutdown({
   },
   stopIndexBuild: () => indexBuild.stop(),
   closeSockets: () => hub.closeAll(WsCloseCode.goingAway, WsCloseReason.shuttingDown),
+  // AI streams last up to the provider timeout: ended first, so closeServer does not wait for them.
+  abortStreams: () => deps.ai?.runs.abortAll(),
   flushSends: () => flushSends(send.outbox.held, send.scheduler, FLUSH_MS),
   closeServer: () => new Promise<void>((resolve) => server.close(() => resolve())),
   flushHeld: (budgetMs) => flushHeld(send.outbox.held, budgetMs),
   drainMail: async (budgetMs) => {
-    if (!(await mailRuntime.drain(budgetMs)))
+    // Category tasks (Recategorize, a list fetch) also use the engine: they get the same budget, in parallel.
+    const [mail, categories] = await Promise.all([
+      mailRuntime.drain(budgetMs),
+      categoryTasks.drain(budgetMs),
+    ]);
+    if (!mail)
       log.warn(
         { pending: mailRuntime.pendingCount },
         'mail background work still running, closing the engine',
       );
+    if (!categories)
+      log.warn({ pending: categoryTasks.pendingCount }, 'category tasks still running, closing the engine');
   },
   closeEngine: async () => {
     await snoozeWaker.stop().catch((err) => log.error({ err }, 'snooze waker did not stop cleanly'));
@@ -352,7 +366,12 @@ shutdown = createShutdown({
   },
   // Calendar work started by requests or the boot (first syncs, invitation catch-up) must not hit an
   // ended pool. After the engine: its IMAP connections are closed, so that work ends quickly.
-  drainBackground: () => calendar.idle(),
+  // Category tasks left are aborted (a list fetch then writes nothing) and get a bounded wait.
+  drainBackground: async () => {
+    const [, categories] = await Promise.all([calendar.idle(), categoryTasks.close(CATEGORY_CLOSE_MS)]);
+    if (!categories)
+      log.error({ pending: categoryTasks.pendingCount }, 'category tasks abandoned at shutdown');
+  },
   closePool: () => pool.end(),
   exit: (code) => process.exit(code),
   stepFailed: (step, err) => log.error({ err, step }, `shutdown: ${step} failed`),

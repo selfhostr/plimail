@@ -15,7 +15,7 @@ import { registerCalendarRoutes } from './calendar.ts';
 import { registerCalendarIcsRoutes } from './calendarIcs.ts';
 import { registerCalendarRecurrenceRoutes } from './calendarRecurrence.ts';
 import { registerCalendarShareRoutes } from './calendarShares.ts';
-import { categoryRoutes } from './categories.ts';
+import { CategoryTasks, categoryRoutes } from './categories.ts';
 import { registerContactsRoutes } from './contacts.ts';
 import { registerDavDiscoveryRoutes } from './davDiscovery.ts';
 import { mailRoutes } from './mail.ts';
@@ -39,6 +39,9 @@ import { registerV11EmptyRoutes } from './v11Empty.ts';
 /** The mail routes' guards and background work; main.ts drains it at shutdown before the pool closes. */
 export const mailRuntime = new MailRuntime();
 
+/** The category routes' background work (list fetches, Recategorize); main.ts drains it at shutdown. */
+export const categoryTasks = new CategoryTasks();
+
 export const routeModules: RouteModule[] = [
   registerAccountRoutes,
   registerAddressBookRoutes,
@@ -46,7 +49,7 @@ export const routeModules: RouteModule[] = [
   registerCalendarIcsRoutes,
   registerCalendarShareRoutes,
   registerCalendarRecurrenceRoutes,
-  categoryRoutes(),
+  categoryRoutes(categoryTasks),
   registerContactsRoutes,
   registerDavDiscoveryRoutes,
   mailRoutes(mailRuntime),

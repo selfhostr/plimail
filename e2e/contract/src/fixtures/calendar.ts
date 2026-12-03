@@ -25,6 +25,7 @@ const calendarAccount = (ctx: Ctx) => ({ id: stored<string>(ctx, 'calendarAccoun
 const event = (ctx: Ctx) => ({ eventId: stored<string>(ctx, 'event') });
 
 const NEW_SHARING = 'new route (#49, calendar sharing): the old backend has none';
+<<<<<<< ours
 const NEW_ICS = 'new route (#49, ICS import and export): the old backend has none';
 /** One event, its UID unique to the run. */
 const importFile = (ctx: Ctx) =>
@@ -42,7 +43,8 @@ const importFile = (ctx: Ctx) =>
     'END:VCALENDAR',
     '',
   ].join('\r\n');
-const shared = (ctx: Ctx) => ({ id: stored<string>(ctx, 'calendarShare') });
+=======
+>>>>>>> theirs
 const shareEmail = (ctx: Ctx) => `share-${ctx.runId}@example.test`;
 const tokenOf = (ctx: Ctx) => {
   const url = stored<string>(ctx, 'calendarPublicUrl');

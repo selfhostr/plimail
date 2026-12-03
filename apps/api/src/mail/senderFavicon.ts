@@ -29,7 +29,7 @@ export const HOMEPAGE_MAX_BYTES = 128 * 1024;
 export const FAVICON_FETCH_TIMEOUT_MS = 5000;
 export const FAVICON_HEADERS_TIMEOUT_MS = 4000;
 /** The whole resolution of one domain. */
-export const FAVICON_BUDGET_MS = 20_000;
+export const FAVICON_BUDGET_MS = 15_000;
 export const FAVICON_TTL_MS = {
   image: 7 * 24 * 3600_000,
   'not-found': 6 * 3600_000,
@@ -312,7 +312,11 @@ async function fetchHostFavicon(get: Fetcher, host: string): Promise<FaviconResu
  * there), then the optional icon service (`provider`, an https origin serving `/<domain>/64`), which is the
  * only step that tells a third party which domain was looked up.
  */
-export async function fetchDomainFavicon(get: Fetcher, domain: string, provider?: string): Promise<FaviconResult> {
+export async function fetchDomainFavicon(
+  get: Fetcher,
+  domain: string,
+  provider?: string,
+): Promise<FaviconResult> {
   let transient = false;
   for (const host of [domain, `www.${domain}`]) {
     const found = await fetchHostFavicon(get, host);

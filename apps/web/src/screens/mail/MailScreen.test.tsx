@@ -6,7 +6,7 @@ import { accounts, id, preferences } from '../../mocks/fixtures.ts';
 import * as mail from '../../mocks/mailFixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
-import { resetFaviconCache } from './Favicon.tsx';
+import { avatarHue, resetFaviconCache } from './Favicon.tsx';
 import { flushHeld } from './undo.ts';
 
 /** Archive, move and delete wait for the undo bar; this lets them go now. */
@@ -90,7 +90,9 @@ describe('message list', () => {
     expect(sophie.querySelector('img')).toBeNull();
     const initial = sophie.querySelector('[data-avatar-initial]') as HTMLElement;
     expect(initial.textContent).toBe('S');
-    expect(initial.style.background).toMatch(/^hsl\(/);
+    expect(initial.style.background).not.toBe('');
+    expect(avatarHue('a@b.ch')).toBe(avatarHue(' A@B.ch '));
+    expect(avatarHue('a@b.ch')).not.toBe(avatarHue('zz@other.org'));
     // A reserved domain (.test): the server would answer 400, so nothing is asked.
     expect(rowOf(await link(threadRow)).querySelector('img')).toBeNull();
     // A domain without favicon: the person once the image fails.

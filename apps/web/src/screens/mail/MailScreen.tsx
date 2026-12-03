@@ -449,6 +449,9 @@ export function MailScreen({
               hrefFor={hrefFor}
               onCursor={setCursorId}
               onStar={(entry) => actions.setStar([entry], !entry.isStarred)}
+              onArchive={(entry) => archive([entry])}
+              onDelete={(entry) => void requestDelete([entry])}
+              onToggleRead={(entry) => actions.setRead([entry], !entry.isRead, { undo: true })}
               checked={selection.ids}
               onPick={pick}
               onDragStart={onDragStart}

@@ -56,6 +56,17 @@ describe('settings saving', () => {
     expect(screen.getByRole('combobox', { name: 'Images distantes' })).toHaveProperty('value', 'never');
   });
 
+  it('writes the text size and the list density, and puts them on the page', async () => {
+    const bodies = preferencePatches;
+    const { user } = await openGeneral();
+    await user.click(screen.getByRole('radio', { name: 'Grande' }));
+    await user.click(screen.getByRole('radio', { name: 'Compacte' }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies).toEqual([{ fontSize: 'large' }, { layout: 'compact' }]);
+    await waitFor(() => expect(document.documentElement.dataset.textSize).toBe('large'));
+    expect(document.documentElement.dataset.density).toBe('compact');
+  });
+
   it('lists the trusted senders MailFlow saved, and removes one entry at a time', async () => {
     // The shape the old backend wrote: as typed, `@domain` included.
     await api.call(route('auth.patchPreferences'), {

@@ -81,6 +81,14 @@ export type RulesOptions = {
 export type NewMessage = { id: string; headers?: Readonly<Record<string, string>> };
 
 export type RulesOutcome = {
+  /**
+   * `not_run`: the rules did not act at all on the rows of this call (an error before any message was
+   * handled, the account gone, or read-only mode with mail the rules would have moved). `ran` otherwise,
+   * including a run where no rule matched.
+   */
+  status: 'ran' | 'not_run';
+  /** Rows another run in this process was handling: this call left them alone and says nothing of them. */
+  skipped: string[];
   /** Rows still in the folder after the rules ran. */
   remaining: string[];
   /** Part of `remaining` a mark_read rule silenced: no sound, toast or push. */
@@ -136,13 +144,23 @@ export async function applyRulesToNewMessages(
   rows: readonly NewMessage[],
   options: RulesOptions = {},
 ): Promise<RulesOutcome> {
-  const outcome: RulesOutcome = { remaining: rows.map((r) => r.id), muted: [], notify: [], plans: new Map() };
+  const outcome: RulesOutcome = {
+    status: 'ran',
+    skipped: [],
+    remaining: rows.map((r) => r.id),
+    muted: [],
+    notify: [],
+    plans: new Map(),
+  };
   if (folder !== 'INBOX' || rows.length === 0) return outcome;
   const mine = rows.filter((r) => !inFlight.has(r.id));
+  outcome.skipped = rows.filter((r) => inFlight.has(r.id)).map((r) => r.id);
   for (const r of mine) inFlight.add(r.id);
   try {
     await run(deps, accountId, folder, mine, outcome, options);
   } catch (err) {
+    // per-message failures are caught in `run`: this one came before any message was handled
+    outcome.status = 'not_run';
     deps.log.error({ err, accountId }, 'inbox rules: run failed, messages left in place');
   } finally {
     for (const r of mine) inFlight.delete(r.id);
@@ -160,7 +178,10 @@ async function run(
 ): Promise<void> {
   const store = createRulesStore(deps.db);
   const userId = await store.ownerOf(accountId);
-  if (!userId) return;
+  if (!userId) {
+    outcome.status = 'not_run';
+    return;
+  }
   const [loaded, blocked] = await Promise.all([
     store.rules(userId, accountId),
     options.skipBlockList ? new Set<string>() : store.blockList(userId),
@@ -244,6 +265,7 @@ async function run(
   });
   if (acting.length === 0) return;
   if (deps.readOnly) {
+    outcome.status = 'not_run';
     deps.log.info(
       {
         accountId,

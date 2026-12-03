@@ -39,6 +39,7 @@ import { startBusPush } from './push/notifier.ts';
 import { scheduledPush } from './push/scheduledPush.ts';
 import { mailRuntime } from './routes/index.ts';
 import { notificationsOf } from './routes/notifications.ts';
+import { createEngineRulesRunner } from './rules/runner.ts';
 import { engineMailbox } from './send/engineMailbox.ts';
 import { PgSendStore } from './send/pgStore.ts';
 import { createRuleForwarder, pgAccountOwner } from './send/ruleForwarder.ts';
@@ -222,6 +223,8 @@ const deps: AppDeps = {
   },
   system,
   db,
+  // The rules routes run through the engine (block list, rules, move guards); the dry runs use its planner.
+  rules: createEngineRulesRunner(engine),
 };
 const app = createApp(deps);
 const calendar = calendarRuntime(deps);
@@ -295,8 +298,12 @@ shutdown = createShutdown({
     if (!(await mailRuntime.close(BACKGROUND_CLOSE_MS)))
       log.error({ pending: mailRuntime.pendingCount }, 'mail background work abandoned at shutdown');
   },
-  closePool: () => pool.end().catch(() => {}),
+  // Calendar work started by requests or the boot (first syncs, invitation catch-up) must not hit an
+  // ended pool. After the engine: its IMAP connections are closed, so that work ends quickly.
+  drainBackground: () => calendar.idle(),
+  closePool: () => pool.end(),
   exit: (code) => process.exit(code),
+  stepFailed: (step, err) => log.error({ err, step }, `shutdown: ${step} failed`),
 });
 installSignalHandlers(process, () => shutdown?.());
 

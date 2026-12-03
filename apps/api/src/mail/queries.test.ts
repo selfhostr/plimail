@@ -167,7 +167,7 @@ async function legacyThreaded(o: ListOptions, accountId: string | null) {
   const conds: RawBuilder<unknown>[] = [sql`m.is_deleted = false`];
   if (accountId) conds.push(sql`m.account_id = ${accountId}`, sql`m.folder = ${o.folder}`);
   else conds.push(sql`m.account_id = ANY(${ids}::uuid[])`, sql`m.folder = 'INBOX'`);
-  if (o.unreadOnly) conds.push(sql`coalesce(m.is_read, false) = false`);
+  if (o.unreadOnly) conds.push(sql`m.is_read = false`);
   conds.push(NOT_PLACEHOLDER);
   const where = sql.join(conds, sql` AND `);
   const order = legacyOrder(o);

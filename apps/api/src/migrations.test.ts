@@ -98,6 +98,36 @@ describe('recovery_email_changes', () => {
   });
 });
 
+describe('totp_recovery_codes', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('is created beside users, runs again without error, and goes with its user', async () => {
+    t = await createTestDb();
+    await applyMigrations(t.db);
+    const { rows } = await t.pool.query(
+      "SELECT column_name FROM information_schema.columns WHERE table_name = 'totp_recovery_codes' ORDER BY column_name",
+    );
+    expect(rows.map((r) => r.column_name)).toEqual([
+      'code_hash',
+      'created_at',
+      'id',
+      'secret_hash',
+      'used_at',
+      'user_id',
+    ]);
+    const { rows: users } = await t.pool.query(
+      "INSERT INTO users (username, password_hash) VALUES ('dora', 'x') RETURNING id",
+    );
+    await t.pool.query(
+      "INSERT INTO totp_recovery_codes (user_id, code_hash, secret_hash) VALUES ($1, 'h', 's')",
+      [users[0].id],
+    );
+    await t.pool.query('DELETE FROM users WHERE id = $1', [users[0].id]);
+    expect((await t.pool.query('SELECT count(*)::int AS n FROM totp_recovery_codes')).rows[0].n).toBe(0);
+  });
+});
+
 describe('pending_flag_pushes', () => {
   let t: TestDb;
   afterEach(() => t.close());
@@ -265,9 +295,11 @@ describe('applying to a database in each state', () => {
       'carddav_books',
       'carddav_cards',
       'folder_sync_exclusions',
+      'instance_keys',
       'pending_flag_pushes',
       'recovery_email_changes',
       'sessions',
+      'totp_recovery_codes',
       'user_notifications',
       'user_session_epochs',
     ]);

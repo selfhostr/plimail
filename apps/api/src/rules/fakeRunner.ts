@@ -9,6 +9,8 @@ export class FakeRulesRunner implements RulesRunner {
   readonly moves = new Set<string>();
   /** Makes `applyToInbox` fail for this account. */
   failFor: string | null = null;
+  /** Rows `applyToInbox` reports as handled by another run. */
+  readonly busy = new Set<string>();
   /** Resolves each `applyToInbox` only when released (to hold a run open). */
   gate: Promise<void> | null = null;
 
@@ -16,7 +18,10 @@ export class FakeRulesRunner implements RulesRunner {
     if (this.gate) await this.gate;
     if (accountId === this.failFor) throw new Error('engine down');
     this.applied.push({ accountId, rowIds: [...rowIds], options: { ...options } });
-    return { remaining: rowIds.filter((id) => !this.moves.has(id)) };
+    return {
+      remaining: rowIds.filter((id) => !this.moves.has(id) && !this.busy.has(id)),
+      skipped: rowIds.filter((id) => this.busy.has(id)),
+    };
   }
 
   plan(message: RunnerMessage, rules: readonly RunnerRule[], blocked: ReadonlySet<string>): RunnerPlan {

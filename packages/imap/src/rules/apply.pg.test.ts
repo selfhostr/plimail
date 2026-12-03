@@ -165,11 +165,35 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
       },
     });
     const id = await message();
-    await Promise.all([
+    const outs = await Promise.all([
       applyRulesToNewMessages(deps(), accountId, 'INBOX', [{ id }]),
       applyRulesToNewMessages(deps(), accountId, 'INBOX', [{ id }]),
     ]);
     expect(moves()).toHaveLength(1);
+    // the second run says it left the row to the first, so a caller does not count it as moved by its run
+    expect(outs.map((o) => [o.status, o.skipped])).toEqual([
+      ['ran', []],
+      ['ran', [id]],
+    ]);
+  });
+
+  it('says the rules did not run when they failed before acting or in read-only mode', async () => {
+    await addRule([{ type: 'move', value: 'Receipts' }]);
+    const id = await message();
+    const failing = db.withPlugin({
+      transformQuery: () => {
+        throw new Error('statement timeout');
+      },
+      transformResult: async (args) => args.result,
+    });
+    const broken = await applyRulesToNewMessages(deps({ db: failing }), accountId, 'INBOX', [{ id }]);
+    expect([broken.status, broken.remaining]).toEqual(['not_run', [id]]);
+    const readOnly = await applyRulesToNewMessages(deps({ readOnly: true }), accountId, 'INBOX', [{ id }]);
+    expect([readOnly.status, readOnly.remaining]).toEqual(['not_run', [id]]);
+    expect(moves()).toHaveLength(0);
+    // nothing to do is not a failure
+    await pool.query('DELETE FROM inbox_rules WHERE user_id = $1', [userId]);
+    expect((await applyRulesToNewMessages(deps(), accountId, 'INBOX', [{ id }])).status).toBe('ran');
   });
 
   it('forwards once per (rule, message), even when the message stays in the inbox', async () => {

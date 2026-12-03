@@ -3,6 +3,7 @@ import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
 import { Row, Segmented, Select, Toggle } from './Controls.tsx';
 import s from './Fields.module.css';
+import type { Density, TextSize } from './appearance.ts';
 import { ImageWhitelist } from './ImageWhitelist.tsx';
 import { type ImagesMode, type MarkRead, type ReceiptMode, type Theme, useGeneral } from './prefs.ts';
 
@@ -26,6 +27,34 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
               { value: 'dark', label: g.themeDark },
               { value: 'light', label: g.themeLight },
               { value: 'system', label: g.themeSystem },
+            ]}
+          />
+        )}
+      </Row>
+      <Row label={g.textSize}>
+        {() => (
+          <Segmented<TextSize>
+            legend={g.textSize}
+            value={h.general.textSize}
+            onChange={h.setTextSize}
+            options={[
+              { value: 'small', label: g.sizeSmall },
+              { value: 'normal', label: g.sizeNormal },
+              { value: 'large', label: g.sizeLarge },
+            ]}
+          />
+        )}
+      </Row>
+      <Row label={g.density}>
+        {() => (
+          <Segmented<Density>
+            legend={g.density}
+            value={h.general.density}
+            onChange={h.setDensity}
+            options={[
+              { value: 'compact', label: g.densityCompact },
+              { value: 'normal', label: g.densityNormal },
+              { value: 'airy', label: g.densityAiry },
             ]}
           />
         )}

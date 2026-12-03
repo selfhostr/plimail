@@ -29,7 +29,8 @@ test('the demo, read only', async ({ page }) => {
   page.on('console', (m) => {
     // The browser logs every refused request as "Failed to load resource": the response handler below already
     // reports those (with the URL), or lets a known one through.
-    if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) note(`console: ${m.text().slice(0, 200)}`);
+    if (m.type() === 'error' && !m.text().startsWith('Failed to load resource'))
+      note(`console: ${m.text().slice(0, 200)}`);
   });
   page.on('pageerror', (e) => note(`page error: ${e.message.slice(0, 200)}`));
   page.on('response', (r) => {
@@ -43,7 +44,8 @@ test('the demo, read only', async ({ page }) => {
   await page.route('**/api/**', async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
-    if (req.method() === 'GET' || req.method() === 'HEAD' || path === '/api/auth/login') return route.continue();
+    if (req.method() === 'GET' || req.method() === 'HEAD' || path === '/api/auth/login')
+      return route.continue();
     note(`write attempted: ${req.method()} ${path}`);
     return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
   });
@@ -80,7 +82,9 @@ test('the demo, read only', async ({ page }) => {
 
   await run('mail open', async () => {
     // A message already read: opening an unread one asks the server to mark it read, which is a write.
-    const read = page.getByRole('region', { name: 'Liste des mails' }).locator('a[data-msg-link]:not([aria-label*="non lu"])');
+    const read = page
+      .getByRole('region', { name: 'Liste des mails' })
+      .locator('a[data-msg-link]:not([aria-label*="non lu"])');
     const link = (await read.count()) > 0 ? read.first() : page.locator('a[data-msg-link]').first();
     await link.click();
     const frame = page.locator('iframe[title="Contenu du mail"]');
@@ -105,7 +109,12 @@ test('the demo, read only', async ({ page }) => {
 
   await run('calendar month', async () => {
     await page.getByRole('button', { name: 'Mois', exact: true }).click();
-    await expect(page.getByRole('grid').or(page.getByRole('region', { name: 'Mois' })).first()).toBeVisible();
+    await expect(
+      page
+        .getByRole('grid')
+        .or(page.getByRole('region', { name: 'Mois' }))
+        .first(),
+    ).toBeVisible();
     await page.waitForLoadState('networkidle');
   });
 
@@ -135,7 +144,9 @@ test('the demo, read only', async ({ page }) => {
   });
 
   const summary = `DEMO-SMOKE ${problems.length === 0 ? 'OK' : 'FAIL'} ${steps.join(' ')}${
-    problems.length ? ` | ${problems.length} problem(s): ${problems.map((p) => `[${p.step}] ${p.what}`).join(' ; ')}` : ''
+    problems.length
+      ? ` | ${problems.length} problem(s): ${problems.map((p) => `[${p.step}] ${p.what}`).join(' ; ')}`
+      : ''
   }`;
   console.log(summary);
   expect(problems, summary).toEqual([]);

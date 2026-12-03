@@ -342,10 +342,27 @@ describe('/api/tasks', () => {
     const created = await call('POST', `/api/tasks/lists/${list.id}/tasks`, {
       summary: 'Never',
       due: { value: '2026-12-25', dateOnly: true },
-      rrule: never,
+      rrule: 'FREQ=YEARLY;BYMONTHDAY=31;BYMONTH=2',
     });
     expect(created.status).toBe(400);
     expect(await jsonOf(created)).toEqual({ error: 'This repeat rule gives no date to repeat on' });
+    // BYMONTH is YEARLY only: ical.js does not keep to it in other rules.
+    const daily = await call('POST', `/api/tasks/lists/${list.id}/tasks`, {
+      summary: 'Never',
+      due: { value: '2026-12-25', dateOnly: true },
+      rrule: never,
+    });
+    expect(daily.status).toBe(400);
+    expect(await jsonOf(daily)).toEqual({ error: 'A daily rule cannot use BYMONTH' });
+    // A rule whose walk is dear is refused within the time bound, not after seconds of a blocked loop.
+    const t1 = Date.now();
+    const dear = await call('POST', `/api/tasks/lists/${list.id}/tasks`, {
+      summary: 'Dear',
+      due: { value: '2026-01-06', dateOnly: true },
+      rrule: 'FREQ=YEARLY;BYSETPOS=-366;BYDAY=MO,TU,WE,TH,FR,SA,SU;BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12',
+    });
+    expect(Date.now() - t1).toBeLessThan(1000);
+    expect(dear.status).toBe(400);
     // Another client wrote it: completing answers 400 at once and leaves the task as it was.
     const url = dav.addTask(listUrl, vtodo('t9', 'Foreign', `DTSTART;VALUE=DATE:20261201\r\nRRULE:${never}`));
     const before = dav.lists.get(listUrl)?.tasks.get(url)?.ical;

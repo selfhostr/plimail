@@ -9,7 +9,15 @@
 // days late is due the day after its previous due date, as every instance has to be done.
 
 import ICAL from 'ical.js';
-import { guard, NEVER_TEXT, nextInstance, RecurrenceRuleError, RULE_BUDGET, withHorizon } from './rrule.ts';
+import {
+  guard,
+  keepsToRule,
+  NEVER_TEXT,
+  nextInstance,
+  RecurrenceRuleError,
+  ruleBudget,
+  withHorizon,
+} from './rrule.ts';
 import { masterTodo, parseRoot, parseTask, type Task, TaskFormatError } from './vtodo.ts';
 
 type Time = InstanceType<typeof ICAL.Time>;
@@ -18,8 +26,10 @@ type Time = InstanceType<typeof ICAL.Time>;
 const MAX_STEPS = 10_000;
 
 // The walk is bounded (src/rrule.ts): each RRULE must give an instance after the anchor within the budget
-// and the horizon, or the completion is refused with a RecurrenceRuleError and nothing is written. A rule
-// another client wrote is held to the same bounds as one Plimail writes.
+// (candidates and time, one budget for the whole completion) and the horizon, or the completion is refused
+// with a RecurrenceRuleError and nothing is written. A rule another client wrote is held to the same
+// bounds as one Plimail writes. An instance that breaks the months and days of every rule (ical.js moves
+// 29 February to 1 March) and is no RDATE is skipped: the task never moves to a date its rule does not give.
 
 export type CompletionResult = {
   ical: string;
@@ -44,13 +54,22 @@ export function completeTask(ics: string, now: Date = new Date()): CompletionRes
 
   let next: Time | null = null;
   if (anchorProp && anchor instanceof ICAL.Time && (rruleProp || todo.hasProperty('rdate'))) {
-    const budget = { left: RULE_BUDGET };
+    const budget = ruleBudget();
+    const rules: InstanceType<typeof ICAL.Recur>[] = [];
     // Each rule alone first: one that never comes round is refused before the expansion turns on it.
     for (const p of todo.getAllProperties('rrule')) {
       const rule = p.getFirstValue();
       if (!(rule instanceof ICAL.Recur)) throw new RecurrenceRuleError('Invalid repeat rule');
       nextInstance(rule, anchor, budget);
+      rules.push(rule);
     }
+    const rdates = new Set(
+      todo
+        .getAllProperties('rdate')
+        .flatMap((p) => p.getValues())
+        .map((v) => String(v instanceof ICAL.Period ? v.start : v)),
+    );
+    const allowed = (t: Time) => rdates.has(t.toString()) || rules.some((r) => keepsToRule(r, anchor, t));
     try {
       const expansion = new ICAL.RecurExpansion({ component: todo, dtstart: anchor });
       // The iterators the expansion made spend the same budget; the horizon also stops the walk.
@@ -64,7 +83,7 @@ export function completeTask(ics: string, now: Date = new Date()): CompletionRes
       for (let i = 0; i < MAX_STEPS; i++) {
         const occurrence = expansion.next();
         if (!occurrence || (horizon && occurrence.compare(horizon) > 0)) break;
-        if (occurrence.compare(anchor) > 0) {
+        if (occurrence.compare(anchor) > 0 && allowed(occurrence)) {
           next = occurrence;
           break;
         }

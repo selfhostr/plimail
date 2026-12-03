@@ -2,8 +2,12 @@ import { defineConfig } from 'tsdown';
 
 // One self-contained file: workspace packages and npm deps are all inlined.
 export default defineConfig({
-  // bcryptWorker is a second file next to server.mjs: worker threads load a file, not a function.
-  entry: { server: 'src/main.ts', bcryptWorker: 'src/auth/bcryptWorker.ts' },
+  // The workers are files next to server.mjs: worker threads load a file, not a function.
+  entry: {
+    server: 'src/main.ts',
+    bcryptWorker: 'src/auth/bcryptWorker.ts',
+    thumbnailWorker: 'src/mail/thumbnailWorker.ts',
+  },
   format: 'esm',
   platform: 'node',
   target: 'node22',

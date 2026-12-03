@@ -386,6 +386,16 @@ const examples: Record<string, Array<{ status: number; body: unknown }>> = {
     { status: 200, body: new Uint8Array([0x25, 0x50, 0x44, 0x46]) },
     { status: 413, body: { error: 'Attachment exceeds the 50 MB download limit.' } },
     { status: 415, body: { error: 'Not previewable' } },
+    { status: 206, body: new Uint8Array([0x44, 0x46]) },
+    { status: 304, body: undefined },
+    { status: 416, body: { error: 'Range not satisfiable' } },
+  ],
+  'mail.getAttachmentThumbnail': [
+    { status: 200, body: new Uint8Array([0xff, 0xd8, 0xff, 0xdb]) },
+    { status: 304, body: undefined },
+    { status: 413, body: { error: 'Image too large for a thumbnail' } },
+    { status: 415, body: { error: 'Not thumbnailable' } },
+    { status: 503, body: { error: 'Thumbnails are busy, try again shortly' } },
   ],
   'mail.getAttachmentsZip': [
     { status: 200, body: new Uint8Array([0x50, 0x4b, 0x03, 0x04]) },

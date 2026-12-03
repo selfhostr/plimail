@@ -21,6 +21,7 @@ import type {
 } from '@plimail/contract';
 import type { Logger } from '@plimail/core';
 import { parseMessage } from '@plimail/mime';
+import type { PartWindow, ReadWindow } from './partStream.ts';
 
 type Flag = Parameters<MailEngine['setFlags']>[1][number];
 
@@ -55,6 +56,15 @@ export type EngineExtras = {
   syncNow?(accountId: string): Promise<void>;
   /** Reads again which folders the account does not sync (`folder_sync_exclusions`). */
   reloadSyncSelection?(accountId: string): Promise<void>;
+  /**
+   * One window of a part (partial FETCH, BINARY when asked and supported), each on its own short lease:
+   * the attachment stream (mail/partStream.ts). Null when the message has no such part.
+   */
+  readPartWindow?(
+    ref: MessageRef,
+    partId: string,
+    window: { start: number; length: number; binary?: boolean; meta?: boolean },
+  ): Promise<PartWindow | null>;
 };
 
 export type FlagName = 'seen' | 'flagged';
@@ -102,6 +112,13 @@ export class MailOps {
 
   fetchRaw(ref: MessageRef): Promise<Uint8Array> {
     return this.engine.fetchRaw(ref);
+  }
+
+  /** The window reader of one part, or null when the engine cannot read windows (then use fetchPart). */
+  partWindows(ref: MessageRef, partId: string): ReadWindow | null {
+    const read = this.engine.readPartWindow?.bind(this.engine);
+    if (!read) return null;
+    return (start, length, opts) => read(ref, partId, { start, length, ...opts });
   }
 
   async fetchPart(ref: MessageRef, partId: string): Promise<FetchedPart | null> {

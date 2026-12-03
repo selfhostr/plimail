@@ -118,7 +118,9 @@ for (const theme of ['dark', 'light'] as const) {
     await shot(page, `${theme}-namesake`);
 
     await go(page, `/mail/${SELFHOSTR}/Exemples?m=${SIGNED}`);
-    await expect(reading(page).getByRole('button', { name: /Vérifié ?, Externe ?, Signé/ })).toBeVisible();
+    await expect(
+      reading(page).getByRole('button', { name: /Vérifié ?, Externe ?, Signature (valide|invalide)/ }),
+    ).toBeVisible(); // the verdict (valid or not) belongs to the OpenPGP tests; this one is about the plates
     await axe(page);
     await shot(page, `${theme}-signed`);
   });

@@ -264,6 +264,28 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // specs/api/notifications.md: server notifications per user (an inbox rule that failed during a sync, an
+    // AI quota). New table, new feature: the old backend ignores it after a rollback.
+    name: '0013_user_notifications',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS user_notifications (
+        id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind        TEXT NOT NULL,
+        at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        title       TEXT NOT NULL,
+        detail      TEXT,
+        account_id  UUID,
+        ref         TEXT,
+        read        BOOLEAN NOT NULL DEFAULT FALSE
+      )`,
+      'CREATE INDEX IF NOT EXISTS user_notifications_user_at_idx ON user_notifications (user_id, at DESC)',
+      // One unread line per (kind, ref, detail): a repeat folds into it, even from concurrent adds.
+      `CREATE UNIQUE INDEX IF NOT EXISTS user_notifications_unread_key ON user_notifications
+        (user_id, kind, coalesce(ref, ''), md5(coalesce(detail, ''))) WHERE NOT read`,
+    ],
+  },
+  {
     // Two read indexes on `messages`, measured on 250 000 rows (one account of 200 000 messages in 50 folders):
     // - `idx_messages_thread_page`: the threaded list (the default view) groups every listed message of the
     //   folder by thread before it pages. Its predicate is the list's WHERE (`is_deleted = false` and

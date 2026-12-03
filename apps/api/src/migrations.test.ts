@@ -13,7 +13,7 @@ import { createTestDb, PGLITE_EXTENSIONS, type TestDb } from './testing/db.ts';
  * extension lives): its dollar-quoted body must create or replace `public.plimail_*` functions and nothing else.
  */
 const PLAIN_OK =
-  /^(CREATE TABLE IF NOT EXISTS|CREATE INDEX IF NOT EXISTS|CREATE EXTENSION IF NOT EXISTS|CREATE OR REPLACE FUNCTION public\.plimail_|INSERT INTO)/;
+  /^(CREATE TABLE IF NOT EXISTS|CREATE (UNIQUE )?INDEX IF NOT EXISTS|CREATE EXTENSION IF NOT EXISTS|CREATE OR REPLACE FUNCTION public\.plimail_|INSERT INTO)/;
 const OUR_FUNCTION = /CREATE OR REPLACE FUNCTION public\.plimail_\w+/g;
 /** In a DO block, to catch the error of a role that may not create it (the search extensions). */
 const EXTENSION = /CREATE EXTENSION IF NOT EXISTS \w+ WITH SCHEMA public/g;
@@ -333,6 +333,7 @@ describe('applying to a database in each state', () => {
       'sessions',
       'totp_recovery_codes',
       'user_ai_settings',
+      'user_notifications',
       'user_session_epochs',
     ]);
     expect(await Promise.all(old.map((t) => columnsOf(client, t)))).toEqual(shapes);

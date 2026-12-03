@@ -90,7 +90,7 @@ describe('the command palette', () => {
     await waitFor(() => expect(seen).toEqual(['newEvent']));
   });
 
-  it('shows Écrire as coming, not offered, until the compose screen listens', async () => {
+  it('Écrire goes to the mail and opens the composer', async () => {
     const user = userEvent.setup();
     const { router } = await renderApp('/calendar');
     await user.keyboard('{Control>}k{/Control}');
@@ -99,10 +99,11 @@ describe('the command palette', () => {
       .getAllByRole('menuitem', { name: /Écrire/ })
       .find((el) => el.getAttribute('data-key') === 'compose');
     if (!item) throw new Error('no Écrire command');
-    expect(item.getAttribute('aria-disabled')).toBe('true');
-    expect(item.textContent).toContain('Bientôt');
+    expect(item.getAttribute('aria-disabled')).toBeNull();
+    expect(item.textContent).not.toContain('Bientôt');
     await user.click(item);
-    expect(router.state.location.pathname).toBe('/calendar');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
+    expect(await screen.findByRole('region', { name: 'Nouveau message' }, { timeout: 3000 })).toBeTruthy();
   });
 
   it('searches the mail: a choice to search for it, then the best results', async () => {

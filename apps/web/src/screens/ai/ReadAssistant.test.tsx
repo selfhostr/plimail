@@ -1,3 +1,4 @@
+import { ai } from '@plimail/contract';
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
@@ -8,7 +9,6 @@ import * as mail from '../../mocks/mailFixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { allTasks, resetTasks } from '../../mocks/tasksFixtures.ts';
 import { renderApp } from '../../test/renderApp.tsx';
-import { ai } from './contract.ts';
 
 const thread = id(7001);
 
@@ -21,6 +21,10 @@ const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'cli
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 900 });
   Element.prototype.scrollTo ??= () => {};
+  // "Rédiger une réponse" opens Écrire, whose editor asks for the caret's coordinates jsdom does not lay out.
+  Range.prototype.getClientRects = () => Object.assign([], { item: () => null }) as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+  document.elementFromPoint = () => null;
 });
 afterAll(() => {
   if (clientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight);
@@ -87,13 +91,15 @@ describe('the assistant in the reading pane', () => {
     expect(screen.queryByRole('region', { name: 'Résumé' })).toBeNull();
   });
 
-  it('drafts a reply as text to copy', async () => {
+  it('drafts a reply and opens it in Écrire', async () => {
     const { user, dialog } = await openMenu();
     await user.click(within(dialog).getByRole('menuitem', { name: /Rédiger une réponse/ }));
-    const panel = await screen.findByRole('region', { name: 'Brouillon de réponse' });
-    await within(panel).findByText(/Merci pour la relecture/);
+    await screen.findByRole('combobox', { name: 'De' }, { timeout: 3000 });
+    const reply = screen.getByRole('region', { name: 'Réponse' });
+    expect(within(reply).getByRole('textbox', { name: 'Corps du message' }).textContent).toMatch(
+      /Merci pour la relecture/,
+    );
     expect(runs).toEqual([{ action: 'reply', messageId: thread }]);
-    expect(within(panel).getByRole('button', { name: 'Copier' })).toBeTruthy();
   });
 
   it('asks a free question', async () => {
@@ -143,25 +149,89 @@ describe('the assistant in the reading pane', () => {
     expect(runs).toEqual([]);
   });
 
-  it('words the provider’s failures and offers to retry', async () => {
+  it('counts a quota down to the end, then offers to retry', async () => {
     const { user, dialog } = await openMenu();
     await user.type(within(dialog).getByRole('textbox', { name: "Demander à l'IA" }), 'quota{Enter}');
     const panel = await screen.findByRole('region', { name: 'Réponse' });
+    const alert = await within(panel).findByRole('alert');
+    expect(alert.textContent).toBe('Quota atteint. Réessaie dans 1:30.');
+    const retry = within(panel).getByRole('button', { name: 'Réessayer' }) as HTMLButtonElement;
+    expect(retry.disabled).toBe(true);
+    // Then the end of the wait enables it again.
+    server.use(
+      http.post(`*${ai.run.path}`, () =>
+        HttpResponse.json({ error: 'quota', code: 'ai_quota', retryAfter: 1 }, { status: 429 }),
+      ),
+    );
+    await user.click(screen.getByRole('button', { name: 'Fermer' }));
+    await user.click(within(reading()).getByRole('button', { name: 'Assistant IA' }));
+    const again = await screen.findByRole('dialog', { name: 'Assistant IA' });
+    await user.type(within(again).getByRole('textbox', { name: "Demander à l'IA" }), 'encore{Enter}');
+    const second = await screen.findByRole('region', { name: 'Réponse' });
+    await waitFor(
+      () => expect(within(second).getByRole('timer').textContent).toBe('Quota rétabli : tu peux réessayer.'),
+      { timeout: 4000 },
+    );
+    expect((within(second).getByRole('button', { name: 'Réessayer' }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+  });
+
+  it('words the provider’s failures by code and offers to retry', async () => {
+    const { user, dialog } = await openMenu();
+    const ask = within(dialog).getByRole('textbox', { name: "Demander à l'IA" });
+    await user.type(ask, 'panne{Enter}');
+    const panel = await screen.findByRole('region', { name: 'Réponse' });
     expect((await within(panel).findByRole('alert')).textContent).toBe(
-      'Quota du fournisseur atteint. Réessaie dans 10 minutes.',
+      'Le fournisseur est injoignable. Réessaie dans un moment.',
     );
     server.use(
       http.post(`*${ai.run.path}`, () =>
-        HttpResponse.json({ error: 'down', code: 'ai_unreachable' }, { status: 502 }),
+        HttpResponse.json({ error: 'refused', code: 'ai_provider_error' }, { status: 502 }),
       ),
     );
     await user.click(within(panel).getByRole('button', { name: 'Réessayer' }));
     await waitFor(() =>
       expect(within(panel).getByRole('alert').textContent).toBe(
-        'Le fournisseur ne répond pas. Réessaie dans un moment.',
+        'Le fournisseur a refusé la demande. Vérifie la clé et le modèle dans les réglages.',
       ),
     );
     expect(runs).toHaveLength(2);
+  });
+
+  it('turns the menu into the off state when the server answers 403 ai_disabled', async () => {
+    const { user, dialog } = await openMenu();
+    server.use(
+      http.post(`*${ai.run.path}`, () => {
+        resetAiMock({ enabled: false }, 0);
+        return HttpResponse.json({ error: 'off', code: 'ai_disabled' }, { status: 403 });
+      }),
+    );
+    await user.click(within(dialog).getByRole('menuitem', { name: /Résumer/ }));
+    const panel = await screen.findByRole('region', { name: 'Résumé' });
+    expect((await within(panel).findByRole('alert')).textContent).toBe(
+      "L'assistant IA est désactivé : rien n'a été envoyé.",
+    );
+  });
+
+  it('says the assistant is not set up on a 409 and when the model is missing', async () => {
+    resetAiMock({ provider: 'ollama', baseUrl: 'https://ollama.example.com', model: null }, 0);
+    const { dialog } = await openMenu();
+    expect(
+      await within(dialog).findByText(
+        "L'assistant IA n'est pas configuré : choisis un fournisseur et sa clé dans les réglages.",
+      ),
+    ).toBeTruthy();
+    expect(within(dialog).queryByRole('menuitem')).toBeNull();
+  });
+
+  it('says the administrator turned the assistant off when no provider is offered', async () => {
+    resetAiMock({ enabled: false, providers: [] }, 0);
+    const { dialog } = await openMenu();
+    expect(
+      await within(dialog).findByText("L'assistant IA est désactivé par l'administrateur."),
+    ).toBeTruthy();
+    expect(within(dialog).queryByRole('menuitem')).toBeNull();
   });
 
   it('proposes tasks and creates the ones kept, pointing back to the mail', async () => {

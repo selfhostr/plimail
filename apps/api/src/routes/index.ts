@@ -15,6 +15,7 @@ import { categoryRoutes } from './categories.ts';
 import { registerContactsRoutes } from './contacts.ts';
 import { mailRoutes } from './mail.ts';
 import { registerMailSendRoutes } from './mail-send.ts';
+import { registerMailAttachmentRoutes } from './mailAttachments.ts';
 import { registerNotificationRoutes } from './notifications.ts';
 import { registerOidcRoutes } from './oidc.ts';
 import { registerPasskeyRoutes } from './passkeys.ts';
@@ -40,6 +41,7 @@ export const routeModules: RouteModule[] = [
   categoryRoutes(),
   registerContactsRoutes,
   mailRoutes(mailRuntime),
+  registerMailAttachmentRoutes,
   registerMailSendRoutes,
   registerAdminSettingsRoutes,
   registerAdminUserRoutes,

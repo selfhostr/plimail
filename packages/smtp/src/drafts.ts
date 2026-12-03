@@ -1,6 +1,12 @@
-import { buildMessage, type HtmlTools, type Identity, renderRaw } from './compose.ts';
+import {
+  buildMessage,
+  type HtmlTools,
+  type Identity,
+  type OutgoingAttachment,
+  renderRaw,
+} from './compose.ts';
 import { SendError } from './errors.ts';
-import { checkComposeFont, headerSafe, PGP_REFUSED, type SendInput } from './input.ts';
+import { checkComposeFont, forwardedParts, headerSafe, PGP_REFUSED, type SendInput } from './input.ts';
 import type { Log, OutgoingMailbox } from './ports.ts';
 import { silentLog } from './ports.ts';
 
@@ -70,7 +76,11 @@ function addressList(value: unknown): string[] {
 }
 
 /** The draft body of the composer, checked. Recipients may be empty or partial: it is a draft. */
-export function validateDraftInput(raw: unknown): DraftInput {
+export function validateDraftInput(
+  raw: unknown,
+  /** The route widens the limits when the draft also names uploads: 100 files and 25 MB in all. */
+  limits: { files: number; bytes: number } | null = null,
+): DraftInput {
   const b = (raw ?? {}) as Record<string, unknown>;
   if (typeof b.accountId !== 'string' || !b.accountId) throw new SendError(400, 'accountId required');
   if (b.pgp !== undefined && b.pgp !== null) throw new SendError(400, PGP_REFUSED);
@@ -84,7 +94,9 @@ export function validateDraftInput(raw: unknown): DraftInput {
   }
   const files = b.attachments === undefined ? [] : b.attachments;
   if (!Array.isArray(files)) throw new SendError(400, 'Invalid attachment');
-  if (files.length > MAX_DRAFT_FILES) throw new SendError(400, 'attachments: 5 files max');
+  const maxFiles = limits?.files ?? MAX_DRAFT_FILES;
+  const maxBytes = limits?.bytes ?? MAX_DRAFT_BYTES;
+  if (files.length > maxFiles) throw new SendError(400, `attachments: ${maxFiles} files max`);
   let total = 0;
   const attachments = files.map((f: Record<string, unknown>) => {
     if (!f || typeof f !== 'object') throw new SendError(400, 'Invalid attachment');
@@ -97,7 +109,9 @@ export function validateDraftInput(raw: unknown): DraftInput {
       throw new SendError(400, 'Invalid attachment content');
     }
     total += Buffer.byteLength(f.contentBase64, 'base64');
-    if (total > MAX_DRAFT_BYTES) throw new SendError(400, 'Attachments are too large (15 MB max)');
+    if (total > maxBytes) {
+      throw new SendError(400, `Attachments are too large (${maxBytes / 1024 / 1024} MB max)`);
+    }
     return {
       filename: name,
       content: f.contentBase64,
@@ -123,7 +137,7 @@ export function validateDraftInput(raw: unknown): DraftInput {
     readReceipt: false,
     composeFont: checkComposeFont(b.composeFont),
     attachments,
-    forwardedAttachments: [],
+    forwardedAttachments: forwardedParts(b.forwardedAttachments),
     forwardedMessages: [],
     existing: { uid: b.existingUid, folder: b.existingFolder, accountId: b.existingAccountId ?? b.accountId },
     includeIdentity: b.includeIdentity === true,
@@ -174,13 +188,15 @@ export async function saveDraft(
   input: DraftInput,
   identity: Identity,
   deps: DraftDeps,
+  /** Parts of other messages the caller fetched for `input.forwardedAttachments`. */
+  extra: OutgoingAttachment[] = [],
 ): Promise<SaveDraftResult> {
   const log = deps.log ?? silentLog;
   const folder = await deps.drafts.draftsFolder(input.accountId);
   if (!folder) throw new SendError(422, 'No Drafts folder found for this account');
   const old = await pinOldCopy(userId, input, deps);
 
-  const built = buildMessage(input, identity, deps.html, [], {
+  const built = buildMessage(input, identity, deps.html, extra, {
     draft: true,
     ...(deps.mailer ? { mailer: deps.mailer } : {}),
   });
@@ -198,7 +214,7 @@ export async function saveDraft(
       .writeDraftRow(input.accountId, folder, uid, {
         messageId: built.messageId,
         raw,
-        keepBody: input.attachments.length === 0,
+        keepBody: input.attachments.length + extra.length === 0,
       })
       .catch((err) => log.warn({ err }, 'draft row not written'));
   }

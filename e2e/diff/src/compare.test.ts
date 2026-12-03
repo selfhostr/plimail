@@ -925,3 +925,50 @@ describe('shipped allowlist, G2 run 11: new routes, synced folders, engine searc
     expect(unexplained([d('search.messages [subject operator]', 'extra-item')])).toBe(1);
   });
 });
+
+describe('shipped allowlist, G2 run 12: AI, notifications, notification folders, minute budgets', () => {
+  const contract = (
+    c: string,
+    path: string,
+    kind: Difference['kind'],
+    legacy: Json | undefined,
+    neu: Json | undefined,
+  ): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId: c.replace(/ \[.*$/, ''),
+    case: c,
+    path,
+    kind,
+    legacy,
+    new: neu,
+  });
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+
+  it('new routes: the old 404 page, with or without a session', () => {
+    expect(unexplained([contract('notifications.list [ok]', 'status', 'status', 404, 200)])).toBe(0);
+    expect(unexplained([contract('ai.run [no session]', 'status', 'status', 404, 401)])).toBe(0);
+    expect(unexplained([contract('notifications.list [ok]', 'status', 'status', 200, 500)])).toBe(1);
+    expect(unexplained([contract('accounts.list', 'status', 'status', 404, 200)])).toBe(1);
+  });
+
+  it('notificationFolders, a list of paths only', () => {
+    expect(
+      unexplained([
+        contract('accounts.create', 'response.notificationFolders', 'extra-key', undefined, ['INBOX']),
+      ]),
+    ).toBe(0);
+    expect(
+      unexplained([
+        contract('accounts.create', 'response.notificationFolders', 'extra-key', undefined, 'INBOX'),
+      ]),
+    ).toBe(1);
+  });
+
+  it('a 429 only on the call past the budget, never on another case', () => {
+    const over = 'mail.unsubscribe [over the minute budget]';
+    expect(unexplained([contract(over, 'status', 'status', 404, 429)])).toBe(0);
+    expect(unexplained([contract('mail.unsubscribe [html]', 'status', 'status', 200, 429)])).toBe(1);
+    expect(unexplained([contract(over, 'status', 'status', 200, 429)])).toBe(1);
+  });
+});

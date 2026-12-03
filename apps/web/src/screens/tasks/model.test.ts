@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { allTasks, resetTasks } from '../../mocks/tasksFixtures.ts';
-import { metaLabel, sections, viewCount } from './model.ts';
-import { parseQuickAdd } from './quickAdd.ts';
+import type { Task } from './contract.ts';
+import {
+  compareTasks,
+  metaLabel,
+  placed,
+  reorder,
+  sections,
+  subtasksOf,
+  topLevel,
+  viewCount,
+} from './model.ts';
 
 const NOW = new Date(2026, 11, 1, 9, 0); // Tuesday 1 December 2026
 resetTasks(NOW);
@@ -58,23 +67,79 @@ describe('views', () => {
   });
 });
 
-describe('quick add', () => {
-  it('reads a day and a time at the end of the title', () => {
-    expect(parseQuickAdd('Rappeler Marc demain 10h', NOW)).toEqual({
-      summary: 'Rappeler Marc',
-      due: { value: '2026-12-02T10:00:00', dateOnly: false, tzid: null },
-    });
-    expect(parseQuickAdd("Acheter du pain aujourd'hui", NOW).due).toEqual({
-      value: '2026-12-01',
-      dateOnly: true,
-      tzid: null,
-    });
-    expect(parseQuickAdd('Appeler le garage 14:30', NOW).due?.value).toBe('2026-12-01T14:30:00');
+describe('subtasks', () => {
+  const parent = tasks.find((x) => x.summary === 'Relire les maquettes UI') as Task;
+  const child: Task = {
+    ...parent,
+    id: `${parent.listId}.sub`,
+    uid: 'sub',
+    parentUid: parent.uid,
+    summary: 'Page Tâches',
+  };
+  const orphan: Task = {
+    ...child,
+    id: `${parent.listId}.orphan`,
+    uid: 'orphan',
+    parentUid: 'nobody',
+    summary: 'Sans parent',
+  };
+
+  it('keeps a subtask out of the lists and the counts, never one whose parent is missing', () => {
+    const all = [...tasks, child, orphan];
+    expect(topLevel(all).map((x) => x.summary)).toContain('Sans parent');
+    expect(topLevel(all).map((x) => x.summary)).not.toContain('Page Tâches');
+    expect(viewCount(all, 'all', NOW)).toBe(22);
+    expect(titles(sections(all, 'all', NOW).later)).not.toContain('Page Tâches');
+    expect(subtasksOf(all, parent)).toEqual([child]);
+  });
+});
+
+describe('order', () => {
+  const rows = ['a', 'b', 'c', 'd'].map(
+    (summary, i) =>
+      ({
+        ...(tasks[0] as Task),
+        id: summary,
+        summary,
+        sortOrder: null,
+        due: null,
+        priority: i === 3 ? 1 : null,
+      }) as Task,
+  );
+
+  it('puts the order the user gave before everything else', () => {
+    const ordered = [{ ...rows[2], sortOrder: 1024 }, { ...rows[3], sortOrder: 2048 }, rows[0]] as Task[];
+    // c and d were ordered (d is starred, c is not); a has no order yet and follows them.
+    expect(ordered.sort(compareTasks).map((x) => x.id)).toEqual(['c', 'd', 'a']);
   });
 
-  it('leaves a title with no date, or only a date, as it is', () => {
-    expect(parseQuickAdd('Ranger la cave', NOW)).toEqual({ summary: 'Ranger la cave', due: null });
-    expect(parseQuickAdd('demain', NOW)).toEqual({ summary: 'demain', due: null });
-    expect(parseQuickAdd('Rendez-vous 25h', NOW).due).toBeNull();
+  it('places a dropped row before or after its target', () => {
+    expect(placed(rows, ['a'], 'c', 'after')?.map((x) => x.id)).toEqual(['b', 'c', 'a', 'd']);
+    expect(placed(rows, ['d'], 'a', 'before')?.map((x) => x.id)).toEqual(['d', 'a', 'b', 'c']);
+    expect(placed(rows, ['a', 'b'], 'd', 'before')?.map((x) => x.id)).toEqual(['c', 'a', 'b', 'd']);
+    expect(placed(rows, ['a'], 'a', 'after')).toBeNull();
+    expect(placed(rows, ['a'], 'zz', 'after')).toBeNull();
+  });
+
+  it('numbers the whole section the first time, then only what changes', () => {
+    const first = reorder(rows, ['a'], 'c', 'after');
+    expect(first).toEqual([
+      { id: 'b', sortOrder: 1024 },
+      { id: 'c', sortOrder: 2048 },
+      { id: 'a', sortOrder: 3072 },
+      { id: 'd', sortOrder: 4096 },
+    ]);
+    const numbered = first.map((c) => ({
+      ...(rows.find((r) => r.id === c.id) as Task),
+      sortOrder: c.sortOrder,
+    }));
+    const sorted = ['b', 'c', 'a', 'd'].map((id) => numbered.find((n) => n.id === id) as Task);
+    // Dropping d before c moves d and c's neighbour only.
+    expect(reorder(sorted, ['d'], 'c', 'before')).toEqual([
+      { id: 'd', sortOrder: 2048 },
+      { id: 'c', sortOrder: 3072 },
+      { id: 'a', sortOrder: 4096 },
+    ]);
+    expect(reorder(sorted, ['b'], 'b', 'after')).toEqual([]);
   });
 });

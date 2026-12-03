@@ -5,6 +5,8 @@ import { IconClose, IconTrash, Skeleton } from '@plimail/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type DragEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { defaultIdentity, type Identity, identitiesOf, identityOption } from '../../accounts/identities.ts';
+import { replyIdentity } from '../../accounts/reply.ts';
 import { type Account, api, useAccounts } from '../../app/api.ts';
 import { t } from '../../strings.ts';
 import { textToDoc, useComposeAssistant } from '../ai/ComposeAssistant.tsx';
@@ -55,27 +57,6 @@ import { tc } from './strings.ts';
 
 /** How long typing pauses before the draft is saved. */
 export const AUTOSAVE_MS = 2_000;
-
-type Identity = { value: string; label: string; accountId: string; email: string };
-
-export function identitiesOf(accounts: Account[]): Identity[] {
-  return accounts
-    .filter((a) => a.enabled)
-    .flatMap((a) => [
-      {
-        value: `account:${a.id}`,
-        label: `${a.name} · ${a.email_address}`,
-        accountId: a.id,
-        email: a.email_address,
-      },
-      ...a.aliases.map((al) => ({
-        value: `alias:${al.id}:${a.id}`,
-        label: `${al.name || a.name} · ${al.email}`,
-        accountId: a.id,
-        email: al.email,
-      })),
-    ]);
-}
 
 function titleOf(mode: ComposeMode, draft: ComposeDraft | undefined): string {
   const reply = draft ? draft.reply : null;
@@ -182,8 +163,7 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
   }
 
   const identities = identitiesOf(accounts.data);
-  const preferred = prefs.data?.defaultSender;
-  const fallback = identities.find((i) => i.value === preferred)?.value ?? identities[0]?.value ?? 'account:';
+  const fallback = defaultIdentity(identities, prefs.data?.defaultSender)?.value ?? 'account:';
   let initial = session.restore ?? { ...emptyDraft(fallback), ...session.prefill };
   if (needsMessage && message.data) {
     const m = message.data;
@@ -195,14 +175,9 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
       initial = savedDraftOf(m, body.data ?? undefined, from, files.data ?? []);
     } else {
       const own = new Set(identities.map((i) => i.email.trim().toLowerCase()));
-      const addressed = [...(m.to_addresses ?? []), ...(m.cc_addresses ?? [])].map((a) =>
-        a.email.trim().toLowerCase(),
-      );
-      const from =
-        inAccount.find((i) => i.value.startsWith('alias:') && addressed.includes(i.email.toLowerCase()))
-          ?.value ??
-        inAccount[0]?.value ??
-        fallback;
+      // The address the mail was sent to wins; a mail in an account that cannot send uses the default.
+      const received = replyIdentity(m, accounts.data);
+      const from = identities.some((i) => i.value === received) ? (received ?? fallback) : fallback;
       initial = {
         ...replyDraft(session.mode as Exclude<ComposeMode, 'new'>, m, body.data ?? undefined, own, from),
         // A reply written by the assistant starts with its text.
@@ -706,7 +681,7 @@ export function ComposeForm(props: {
           >
             {identities.map((i) => (
               <option key={i.value} value={i.value}>
-                {i.label}
+                {identityOption(i)}
               </option>
             ))}
           </select>

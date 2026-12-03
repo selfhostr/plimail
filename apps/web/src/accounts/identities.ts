@@ -8,6 +8,8 @@ export type Identity = {
   value: string;
   accountId: string;
   aliasId?: string;
+  /** The account's name, for a menu that says which mailbox an address belongs to. */
+  accountName: string;
   /** The name that goes out with the address. */
   name: string;
   email: string;
@@ -17,10 +19,12 @@ export type Identity = {
 };
 
 export function identitiesOf(accounts: readonly Account[]): Identity[] {
-  return sortAccounts(accounts).flatMap((a) => [
+  // A disabled account does not send.
+  return sortAccounts(accounts.filter((a) => a.enabled !== false)).flatMap((a) => [
     {
       value: accountIdentity(a.id),
       accountId: a.id,
+      accountName: a.name,
       name: a.sender_name?.trim() || a.name,
       email: a.email_address,
       replyTo: null,
@@ -30,6 +34,7 @@ export function identitiesOf(accounts: readonly Account[]): Identity[] {
       value: aliasIdentity(al.id, a.id),
       accountId: a.id,
       aliasId: al.id,
+      accountName: a.name,
       name: al.name,
       email: al.email,
       replyTo: al.reply_to,
@@ -49,4 +54,9 @@ export function defaultIdentity(
 /** `"Nom" <adresse>` as the From line reads. */
 export function identityLabel(i: Pick<Identity, 'name' | 'email'>): string {
   return i.name ? `${i.name} <${i.email}>` : i.email;
+}
+
+/** The line in the composer's « De » menu: who, and which address. */
+export function identityOption(i: Pick<Identity, 'aliasId' | 'name' | 'accountName' | 'email'>): string {
+  return `${i.aliasId ? i.name || i.accountName : i.accountName} · ${i.email}`;
 }

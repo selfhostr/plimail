@@ -266,3 +266,30 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+/* "Dossiers masqués (n)": folded under an account's folders, to find a hidden folder again. */
+.hiddenGroup {
+  margin-top: var(--space-2);
+}
+
+.hiddenToggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: var(--size-nav-item);
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink-3);
+  font: var(--fw-regular) var(--fs-sm) var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+
+.hiddenToggle[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}

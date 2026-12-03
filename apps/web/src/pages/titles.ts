@@ -21,7 +21,7 @@ export function pageOf(pathname: string): string | null {
     case 'about':
       return p.about.title;
     case 'settings': {
-      const sections = t.palette.sections as Record<string, string>;
+      const sections: Record<string, string> = { ...t.palette.sections, ...t.parts, ...t.sections };
       return second && sections[second] ? `${t.settings} › ${sections[second]}` : t.settings;
     }
     default:

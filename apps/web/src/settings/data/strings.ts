@@ -78,7 +78,7 @@ export const d = {
   removeTitle: 'Retirer un compte mail',
   removeHint:
     'Retire le compte de Plimail, pas du serveur : ta boîte et tes mails restent chez ton fournisseur.',
-  removeListLabel: 'Comptes mail',
+  removeListLabel: 'Comptes à retirer',
   removeEmpty: "Aucun compte mail pour l'instant.",
   remove: 'Retirer de Plimail',
   removeLabel: (name: string) => `Retirer de Plimail : ${name}`,

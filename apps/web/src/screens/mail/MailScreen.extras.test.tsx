@@ -265,10 +265,13 @@ describe('selection and bulk actions', () => {
   });
 });
 
+const images: Element[] = [];
+
 describe('drag and drop', () => {
   function dataTransfer() {
     const data = new Map<string, string>();
     return {
+      setDragImage: (el: Element) => images.push(el),
       setData: (k: string, v: string) => data.set(k, v),
       getData: (k: string) => data.get(k) ?? '',
       effectAllowed: 'all',
@@ -284,7 +287,12 @@ describe('drag and drop', () => {
     const dt = dataTransfer();
 
     // Perso's folders are open; the bank message is Perso's.
+    images.length = 0;
     fireEvent.dragStart(row, { dataTransfer: dt });
+    // The image is the whole row; a message that was not selected is selected first.
+    expect(images).toHaveLength(1);
+    expect(images[0]?.textContent).toBe(row.textContent);
+    await waitFor(() => expect(row.hasAttribute('data-checked')).toBe(true));
     const target = archive.parentElement as HTMLElement;
     const over = fireEvent.dragOver(target, { dataTransfer: dt });
     expect(over).toBe(false); // accepted: the default was prevented
@@ -331,6 +339,22 @@ describe('folders', () => {
       expect(router.state.location.pathname).toBe(`/mail/${perso}/${encodeURIComponent('Archive/2026')}`),
     );
     expect(await within(nav()).findByRole('link', { name: '2026' })).toBeTruthy();
+  });
+
+  it('hides a folder from its menu and finds it again under "Dossiers masqués"', async () => {
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    const menu = await folderMenu(user, 'Archives');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Masquer' }));
+    await waitFor(() => expect(within(nav()).queryByRole('link', { name: 'Archives' })).toBeNull());
+    await user.click(await within(nav()).findByRole('button', { name: 'Dossiers masqués (1)' }));
+    expect(await within(nav()).findByRole('link', { name: 'Archives' })).toBeTruthy();
+    const again = await folderMenu(user, 'Archives');
+    await user.click(within(again).getByRole('menuitem', { name: 'Réafficher' }));
+    await waitFor(() =>
+      expect(within(nav()).queryByRole('button', { name: /^Dossiers masqués/ })).toBeNull(),
+    );
+    expect(await within(nav()).findByRole('link', { name: 'Archives' })).toBeTruthy();
   });
 
   it('creates a folder at the top of an account from its menu', async () => {

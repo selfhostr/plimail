@@ -424,7 +424,12 @@ export function registerAuthRoutes(api: Api): void {
               deviceTrustAvailable,
             });
           } catch (err) {
-            deps.log.warn({ err }, 'sign-in code not sent, falling back to enrollment');
+            // Enrollment here would let a password alone register its own authenticator on the account.
+            deps.log.warn({ err }, 'sign-in code not sent, sign-in refused');
+            delete session.data.pendingUserId;
+            delete session.data.pendingTOTPExpiry;
+            delete session.data.pendingSessionEpoch;
+            return c.json({ error: 'The sign-in code could not be sent, try again in a few minutes' }, 503);
           }
         }
         session.data.pendingMFAEnrollment = true;

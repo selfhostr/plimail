@@ -207,6 +207,8 @@ export const authRoutes = defineRoutes([
       403: ErrorBody,
       429: ErrorBody,
       500: ErrorBody,
+      /** 2FA is required and the code to the recovery email could not be sent. */
+      503: ErrorBody,
     },
     spec: `${SPEC}#authlogin`,
   },

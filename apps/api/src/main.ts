@@ -52,6 +52,7 @@ import { accountsOf, sendStore as composeSendStore } from './send/store.ts';
 import { createShutdown } from './shutdown.ts';
 import { sanitizeSignatureHtml } from './signatureHtml.ts';
 import { PgSignatureStore } from './signatureStore.ts';
+import { pruneSyncChanges } from './sync/changes.ts';
 import { PgUserDirectory } from './users.ts';
 import { muteAwareMapper } from './ws/mapEvent.ts';
 
@@ -265,6 +266,11 @@ const housekeeping = [
   ),
   setInterval(
     () => pruneAuthEvents(db).catch((err) => log.error({ err }, 'auth events not pruned')),
+    60 * 60 * 1000,
+  ),
+  // specs/api/sync.md#syncchanges: rows of the change feed older than KEEP_DAYS.
+  setInterval(
+    () => pruneSyncChanges(db).catch((err) => log.error({ err }, 'sync changes not pruned')),
     60 * 60 * 1000,
   ),
 ];

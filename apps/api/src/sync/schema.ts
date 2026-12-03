@@ -1,0 +1,251 @@
+// Migration 0024_sync_changes (specs/api/sync.md#syncchanges): the change feed of the mobile clients.
+//
+// `sync_changes` keeps one row per entity the user can see (`kind` + `entity_id`), rewritten on every change:
+// a flag set twice is one row, so the table holds what changed in the kept window, not every write. Each row
+// carries its position: the top-level transaction that wrote it (`tx`, xid8) and a sequence number (`seq`).
+// Readers page on (tx, seq) and only return rows whose `tx` is below the xmin of their snapshot, so a
+// transaction that took an earlier number but commits later can never be skipped (specs/api/sync.md,
+// "Ordering").
+//
+// The rows are written by triggers on the tables themselves, so every writer is covered: the API, the mail
+// engine, and the old backend after a rollback. Statement triggers with transition tables keep a bulk write
+// (the engine inserting a batch, a folder rename moving its messages) to one extra INSERT ... SELECT per
+// statement. An UPDATE only counts when a column the client shows changed (not `synced_at`, the body cache,
+// the STATUS bookkeeping, `last_sync` or the OAuth tokens).
+//
+// Every object is ours (`plimail_sync_*`, `sync_changes`, `sync_change_horizons`); no existing table gains or
+// loses a column. To remove the feature by hand: DROP the triggers `plimail_sync_*`, then the functions
+// `public.plimail_sync_*`, the two tables and the sequence `plimail_sync_seq` (docs/GATES.md, Migrations).
+
+/** Message columns a change of which reaches the client (the list row of `mail.listMessages`). */
+const MESSAGE_COLUMNS = [
+  'account_id',
+  'folder',
+  'uid',
+  'message_id',
+  'subject',
+  'from_name',
+  'from_email',
+  'to_addresses',
+  'cc_addresses',
+  'reply_to',
+  'in_reply_to',
+  'thread_references',
+  'thread_id',
+  'date',
+  'snippet',
+  'is_read',
+  'is_starred',
+  'is_deleted',
+  'has_attachments',
+  'delivery_addresses',
+  'category',
+  'list_unsubscribe',
+  'list_unsubscribe_post',
+  'is_bulk',
+  'reaction_emoji',
+];
+
+/** Folder columns of `mail.listFolders` (the STATUS timestamps alone do not count, see the spec). */
+const FOLDER_COLUMNS = [
+  'account_id',
+  'path',
+  'name',
+  'delimiter',
+  'special_use',
+  'no_select',
+  'total_count',
+  'unread_count',
+  'server_total_count',
+  'server_unread_count',
+  '(server_counts_at IS NULL)',
+  '(status_error IS NULL)',
+];
+
+/** Account columns that change without the client seeing it (or too often to be a change). */
+const ACCOUNT_IGNORED = [
+  'last_sync',
+  'auth_pass',
+  'smtp_auth_pass',
+  'oauth_access_token',
+  'oauth_refresh_token',
+  'oauth_token_expiry',
+];
+
+const changed = (columns: string[]) => {
+  const of = (alias: string) =>
+    columns.map((c) => (c.startsWith('(') ? c.replace('(', `(${alias}.`) : `${alias}.${c}`)).join(', ');
+  return `ROW(${of('n')}) IS DISTINCT FROM ROW(${of('o')})`;
+};
+
+/** Upsert of the selected (user_id, kind, entity_id, op) rows: a new position each time. */
+const UPSERT = `ON CONFLICT (user_id, kind, entity_id) DO UPDATE
+      SET op = EXCLUDED.op, tx = EXCLUDED.tx, seq = EXCLUDED.seq, changed_at = EXCLUDED.changed_at`;
+
+const LIVE_MESSAGE = `CASE WHEN n.is_deleted THEN 'delete' ELSE 'upsert' END`;
+
+const messagesFunction = `CREATE OR REPLACE FUNCTION public.plimail_sync_messages() RETURNS trigger
+  LANGUAGE plpgsql AS $f$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    INSERT INTO sync_changes (user_id, kind, entity_id, op)
+    SELECT a.user_id, 'message', n.id::text, ${LIVE_MESSAGE}
+    FROM new_rows n JOIN email_accounts a ON a.id = n.account_id
+    ORDER BY n.id
+    ${UPSERT};
+  ELSIF TG_OP = 'UPDATE' THEN
+    INSERT INTO sync_changes (user_id, kind, entity_id, op)
+    SELECT a.user_id, 'message', n.id::text, ${LIVE_MESSAGE}
+    FROM new_rows n JOIN old_rows o ON o.id = n.id JOIN email_accounts a ON a.id = n.account_id
+    WHERE ${changed(MESSAGE_COLUMNS)}
+    ORDER BY n.id
+    ${UPSERT};
+  ELSE
+    -- An account being deleted is already gone here: its own tombstone covers its messages.
+    INSERT INTO sync_changes (user_id, kind, entity_id, op)
+    SELECT a.user_id, 'message', o.id::text, 'delete'
+    FROM old_rows o JOIN email_accounts a ON a.id = o.account_id
+    ORDER BY o.id
+    ${UPSERT};
+  END IF;
+  RETURN NULL;
+END $f$`;
+
+const foldersFunction = `CREATE OR REPLACE FUNCTION public.plimail_sync_folders() RETURNS trigger
+  LANGUAGE plpgsql AS $f$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    INSERT INTO sync_changes (user_id, kind, entity_id, op)
+    SELECT a.user_id, 'folder', n.id::text, 'upsert'
+    FROM new_rows n JOIN email_accounts a ON a.id = n.account_id
+    ORDER BY n.id
+    ${UPSERT};
+  ELSIF TG_OP = 'UPDATE' THEN
+    INSERT INTO sync_changes (user_id, kind, entity_id, op)
+    SELECT a.user_id, 'folder', n.id::text, 'upsert'
+    FROM new_rows n JOIN old_rows o ON o.id = n.id JOIN email_accounts a ON a.id = n.account_id
+    WHERE ${changed(FOLDER_COLUMNS)}
+    ORDER BY n.id
+    ${UPSERT};
+  ELSE
+    INSERT INTO sync_changes (user_id, kind, entity_id, op)
+    SELECT a.user_id, 'folder', o.id::text, 'delete'
+    FROM old_rows o JOIN email_accounts a ON a.id = o.account_id
+    ORDER BY o.id
+    ${UPSERT};
+  END IF;
+  RETURN NULL;
+END $f$`;
+
+const ignored = `ARRAY[${ACCOUNT_IGNORED.map((c) => `'${c}'`).join(', ')}]`;
+
+const accountsFunction = `CREATE OR REPLACE FUNCTION public.plimail_sync_accounts() RETURNS trigger
+  LANGUAGE plpgsql AS $f$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    INSERT INTO sync_changes (user_id, kind, entity_id, op)
+    SELECT n.user_id, 'account', n.id::text, 'upsert' FROM new_rows n
+    ORDER BY n.id
+    ${UPSERT};
+  ELSIF TG_OP = 'UPDATE' THEN
+    INSERT INTO sync_changes (user_id, kind, entity_id, op)
+    SELECT n.user_id, 'account', n.id::text, 'upsert'
+    FROM new_rows n JOIN old_rows o ON o.id = n.id
+    WHERE (to_jsonb(n) - ${ignored}) IS DISTINCT FROM (to_jsonb(o) - ${ignored})
+    ORDER BY n.id
+    ${UPSERT};
+  ELSE
+    -- Not for a user being deleted: plimail_sync_forget_user drops their rows.
+    INSERT INTO sync_changes (user_id, kind, entity_id, op)
+    SELECT o.user_id, 'account', o.id::text, 'delete'
+    FROM old_rows o WHERE EXISTS (SELECT 1 FROM users u WHERE u.id = o.user_id)
+    ORDER BY o.id
+    ${UPSERT};
+  END IF;
+  RETURN NULL;
+END $f$`;
+
+/** Aliases and push folders are part of the account's payload: a change of theirs is a change of the account. */
+const accountPartsFunction = `CREATE OR REPLACE FUNCTION public.plimail_sync_account_parts() RETURNS trigger
+  LANGUAGE plpgsql AS $f$
+DECLARE acc uuid := CASE WHEN TG_OP = 'DELETE' THEN OLD.account_id ELSE NEW.account_id END;
+BEGIN
+  INSERT INTO sync_changes (user_id, kind, entity_id, op)
+  SELECT a.user_id, 'account', a.id::text, 'upsert' FROM email_accounts a WHERE a.id = acc
+  ${UPSERT};
+  RETURN NULL;
+END $f$`;
+
+/** `synced` of a folder follows folder_sync_exclusions. */
+const folderExclusionsFunction = `CREATE OR REPLACE FUNCTION public.plimail_sync_folder_exclusions() RETURNS trigger
+  LANGUAGE plpgsql AS $f$
+DECLARE acc uuid := CASE WHEN TG_OP = 'DELETE' THEN OLD.account_id ELSE NEW.account_id END;
+  p text := CASE WHEN TG_OP = 'DELETE' THEN OLD.path ELSE NEW.path END;
+BEGIN
+  INSERT INTO sync_changes (user_id, kind, entity_id, op)
+  SELECT a.user_id, 'folder', f.id::text, 'upsert'
+  FROM folders f JOIN email_accounts a ON a.id = f.account_id
+  WHERE f.account_id = acc AND f.path = p
+  ${UPSERT};
+  RETURN NULL;
+END $f$`;
+
+/** A deleted user takes their feed along (no foreign key: it would cost a lookup per message written). */
+const forgetUserFunction = `CREATE OR REPLACE FUNCTION public.plimail_sync_forget_user() RETURNS trigger
+  LANGUAGE plpgsql AS $f$
+BEGIN
+  DELETE FROM sync_changes WHERE user_id = OLD.id;
+  DELETE FROM sync_change_horizons WHERE user_id = OLD.id;
+  RETURN NULL;
+END $f$`;
+
+/** Three statement triggers per table: a trigger with transition tables may only fire on one event. */
+const statementTriggers = (table: string, fn: string) => [
+  `CREATE OR REPLACE TRIGGER plimail_sync_${table}_ins AFTER INSERT ON ${table}
+    REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.${fn}()`,
+  `CREATE OR REPLACE TRIGGER plimail_sync_${table}_upd AFTER UPDATE ON ${table}
+    REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.${fn}()`,
+  `CREATE OR REPLACE TRIGGER plimail_sync_${table}_del AFTER DELETE ON ${table}
+    REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.${fn}()`,
+];
+
+export const SYNC_CHANGES_STATEMENTS: string[] = [
+  'CREATE SEQUENCE IF NOT EXISTS plimail_sync_seq',
+  `CREATE TABLE IF NOT EXISTS sync_changes (
+    user_id     UUID NOT NULL,
+    kind        TEXT NOT NULL,
+    entity_id   TEXT NOT NULL,
+    op          TEXT NOT NULL CHECK (op IN ('upsert', 'delete')),
+    tx          XID8 NOT NULL DEFAULT pg_current_xact_id(),
+    seq         BIGINT NOT NULL DEFAULT nextval('plimail_sync_seq'),
+    changed_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_id, kind, entity_id)
+  )`,
+  'CREATE INDEX IF NOT EXISTS sync_changes_position_idx ON sync_changes (user_id, tx, seq)',
+  'CREATE INDEX IF NOT EXISTS sync_changes_changed_at_idx ON sync_changes (changed_at)',
+  // The newest position pruned per user: a cursor before it may have missed a pruned row (reset).
+  `CREATE TABLE IF NOT EXISTS sync_change_horizons (
+    user_id    UUID PRIMARY KEY,
+    tx         XID8 NOT NULL,
+    seq        BIGINT NOT NULL,
+    pruned_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  messagesFunction,
+  foldersFunction,
+  accountsFunction,
+  accountPartsFunction,
+  folderExclusionsFunction,
+  forgetUserFunction,
+  ...statementTriggers('messages', 'plimail_sync_messages'),
+  ...statementTriggers('folders', 'plimail_sync_folders'),
+  ...statementTriggers('email_accounts', 'plimail_sync_accounts'),
+  `CREATE OR REPLACE TRIGGER plimail_sync_account_aliases AFTER INSERT OR UPDATE OR DELETE ON account_aliases
+    FOR EACH ROW EXECUTE FUNCTION public.plimail_sync_account_parts()`,
+  `CREATE OR REPLACE TRIGGER plimail_sync_account_notification_folders
+    AFTER INSERT OR UPDATE OR DELETE ON account_notification_folders
+    FOR EACH ROW EXECUTE FUNCTION public.plimail_sync_account_parts()`,
+  `CREATE OR REPLACE TRIGGER plimail_sync_folder_sync_exclusions AFTER INSERT OR DELETE ON folder_sync_exclusions
+    FOR EACH ROW EXECUTE FUNCTION public.plimail_sync_folder_exclusions()`,
+  `CREATE OR REPLACE TRIGGER plimail_sync_forget_user AFTER DELETE ON users
+    FOR EACH ROW EXECUTE FUNCTION public.plimail_sync_forget_user()`,
+];

@@ -13,6 +13,7 @@ import {
   searchSetupGaps,
 } from '@plimail/core';
 import { sql } from 'kysely';
+import { SYNC_CHANGES_STATEMENTS } from './sync/schema.ts';
 
 export type Migration = { name: string; statements: string[] };
 
@@ -374,6 +375,15 @@ const APP_MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS mail_attachment_uploads_user_idx ON mail_attachment_uploads (user_id)',
       'CREATE INDEX IF NOT EXISTS mail_attachment_uploads_expires_idx ON mail_attachment_uploads (expires_at)',
     ],
+  },
+  {
+    // specs/api/sync.md#syncchanges: the change feed of the offline (mobile) clients. New tables, our own
+    // functions, and AFTER triggers on messages, folders, email_accounts, account_aliases,
+    // account_notification_folders, folder_sync_exclusions and users: no column is added or changed, but every
+    // write to those tables (the old backend's too, after a rollback) also writes `sync_changes`. See
+    // apps/api/src/sync/schema.ts and docs/GATES.md (Migrations).
+    name: '0024_sync_changes',
+    statements: SYNC_CHANGES_STATEMENTS,
   },
 ];
 

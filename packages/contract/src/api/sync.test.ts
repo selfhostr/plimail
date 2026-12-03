@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SyncStatusBody, syncRoutes } from './sync.ts';
+import { SyncChangesBody, SyncChangesQuery, SyncCursor, SyncStatusBody, syncRoutes } from './sync.ts';
 
 describe('sync contract', () => {
   it('has unique ids and a session', () => {
@@ -49,5 +49,62 @@ describe('sync contract', () => {
     expect(SyncStatusBody.safeParse({ accounts: [{ ...body.accounts[0], state: 'odd' }] }).success).toBe(
       false,
     );
+  });
+
+  it('accepts a page of changes and a reset', () => {
+    const message = {
+      id: '9b2f6c1e-3d4a-4b5c-8d6e-7f8091a2b3c4',
+      uid: '412',
+      folder: 'INBOX',
+      message_id: '<abc@example.org>',
+      subject: 'Lunch',
+      from_name: 'Ann',
+      from_email: 'ann@example.org',
+      to_addresses: [{ name: '', email: 'me@example.org' }],
+      cc_addresses: [],
+      reply_to: [],
+      in_reply_to: null,
+      thread_references: null,
+      date: '2026-12-02T18:20:00.000Z',
+      snippet: 'Shall we?',
+      is_read: false,
+      is_starred: false,
+      has_attachments: false,
+      account_id: '6f1c1b1e-0f3a-4c55-9c41-3d1c4f4f2a10',
+      account_name: 'Work',
+      account_email: 'me@example.org',
+      account_color: '#6366f1',
+      delivery_addresses: null,
+      category: null,
+      list_unsubscribe: null,
+      list_unsubscribe_post: null,
+      is_bulk: null,
+      reaction_emoji: null,
+      has_contact_photo: false,
+      thread_id: '9b2f6c1e-3d4a-4b5c-8d6e-7f8091a2b3c4',
+    };
+    const page = {
+      reset: false,
+      cursor: 'v1.461051.18',
+      hasMore: true,
+      changes: [
+        { kind: 'message', op: 'upsert', id: message.id, seq: '17', payload: message },
+        { kind: 'message', op: 'delete', id: '0b2d6a8e-7e43-4f0b-a1f4-9a3b8d6c1e22', seq: '18' },
+      ],
+    };
+    expect(SyncChangesBody.safeParse(page).success).toBe(true);
+    expect(
+      SyncChangesBody.safeParse({ reset: true, cursor: 'v1.5.0', hasMore: false, changes: [] }).success,
+    ).toBe(true);
+    // an upsert carries the payload of its kind
+    const wrong = {
+      ...page,
+      changes: [{ kind: 'folder', op: 'upsert', id: message.id, seq: '1', payload: message }],
+    };
+    expect(SyncChangesBody.safeParse(wrong).success).toBe(false);
+    expect(SyncCursor.safeParse('v1.1.2').success).toBe(true);
+    expect(SyncCursor.safeParse('1.2').success).toBe(false);
+    expect(SyncChangesQuery.safeParse({ cursor: 'v1.1.2', limit: '50' }).success).toBe(true);
+    expect(SyncChangesQuery.safeParse({ limit: 'many' }).success).toBe(false);
   });
 });

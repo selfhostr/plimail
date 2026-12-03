@@ -488,7 +488,8 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       `0009_folder_sync_exclusions` (#260, core), `0010_account_notification_folders` (#275),
       `0011_totp_recovery_codes` (#283), `0012_messages_read_indexes` (#289), `0013_user_notifications` (#310),
       `0014_user_ai_settings` (#244), `0015_search_functions` (#358, core), `0016_calendar_shares` (#409) and
-      `0017_mail_attachment_uploads` (#410). There is no 0007 on `main` (the number was held for the search
+      `0017_mail_attachment_uploads` (#410), then `0024_sync_changes` (the change feed of the mobile clients, see
+      below). There is no 0007 on `main` (the number was held for the search
       functions, which landed as 0015). The old backend ignores the new tables after a rollback. All are idempotent
       (no migrations table) and run in one transaction at start, before the server listens, so their time
       counts against `HEALTH_TIMEOUT`.
@@ -510,6 +511,23 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       search indexes (`idx_messages_search_vector`, the three `*_trgm`) stay as long as a return to the old
       backend is possible. 0003 and 0004 (#208, which superseded #110; decision on #49) are the ones that change
       data, and 0012 the one that indexes `messages`:
+  - [ ] **0024 adds triggers to existing tables.** `0024_sync_changes` (specs/api/sync.md#syncchanges) creates
+        `sync_changes`, `sync_change_horizons`, the sequence `plimail_sync_seq`, the functions
+        `public.plimail_sync_*` and AFTER triggers `plimail_sync_*` on `messages`, `folders`, `email_accounts`
+        (statement level, with transition tables), `account_aliases`, `account_notification_folders`,
+        `folder_sync_exclusions` and `users` (row level). No column changes, no data is rewritten, nothing is
+        backfilled (a client starts with a reset), so it is quick. It needs PostgreSQL 14+ (`CREATE OR REPLACE
+        TRIGGER`, `xid8`) and a role that owns those tables (like 0012). From then on every write to them, the
+        old backend's too after a rollback, also writes `sync_changes`: one `INSERT ... ON CONFLICT` per
+        statement. After a rollback nobody prunes the table; to remove the feature by hand:
+        `DROP TRIGGER plimail_sync_messages_ins ON messages;` (and `_upd`, `_del`, the same for `folders` and
+        `email_accounts`, then `plimail_sync_account_aliases`, `plimail_sync_account_notification_folders`,
+        `plimail_sync_folder_sync_exclusions`, `plimail_sync_forget_user`), then
+        `DROP FUNCTION public.plimail_sync_messages, public.plimail_sync_folders, public.plimail_sync_accounts,
+        public.plimail_sync_account_parts, public.plimail_sync_folder_exclusions, public.plimail_sync_forget_user;
+        DROP TABLE sync_changes, sync_change_horizons; DROP SEQUENCE plimail_sync_seq;`. The next start of the
+        new backend creates them again. Time a bulk write (the first sync of a large account) on the shadow
+        copy with and without the triggers.
   - [ ] **0012 builds two indexes at boot.** `idx_messages_thread_page` and `idx_messages_account_message_id_lower`
         are plain `CREATE INDEX` (CONCURRENTLY is not allowed in the transaction): a SHARE lock on `messages`
         while they build (writes wait, reads go on). Measured on the lab: 0.35 s and 0.53 s for 251 594 rows

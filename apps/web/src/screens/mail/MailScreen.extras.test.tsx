@@ -455,21 +455,50 @@ describe('reading', () => {
   it('says remote images are blocked, shows them once, or always for the sender', async () => {
     await renderApp(`/mail?m=${recraft}`);
     const user = userEvent.setup();
-    expect(await within(reading()).findByText('Images distantes bloquées')).toBeTruthy();
+    expect(await within(reading()).findByText('Images masquées pour protéger votre vie privée')).toBeTruthy();
     await user.keyboard('i');
     await waitFor(() =>
       expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toBe(
         `/api/mail/messages/${recraft}/render?theme=dark&remoteImages=1`,
       ),
     );
-    expect(within(reading()).queryByText('Images distantes bloquées')).toBeNull();
+    expect(within(reading()).queryByText('Images masquées pour protéger votre vie privée')).toBeNull();
     expect(calls).not.toContain('POST /api/auth/preferences/whitelist-add');
   });
 
-  it('adds the sender to the trusted senders with "Toujours pour cet expéditeur"', async () => {
+  it('offers « Afficher les images », « Toujours pour <adresse> » and « Toujours pour <domaine> »', async () => {
+    await renderApp(`/mail?m=${recraft}`);
+    const band = await within(reading()).findByRole('region', {
+      name: 'Images masquées pour protéger votre vie privée',
+    });
+    expect(
+      within(band)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Afficher les images', 'Toujours pour hello@recraft.ai', 'Toujours pour recraft.ai']);
+  });
+
+  it('adds the whole domain to the trusted senders with « Toujours pour <domaine> »', async () => {
     await renderApp(`/mail?m=${recraft}`);
     const user = userEvent.setup();
-    await user.click(await within(reading()).findByRole('button', { name: 'Toujours pour cet expéditeur' }));
+    await user.click(await within(reading()).findByRole('button', { name: 'Toujours pour recraft.ai' }));
+    await waitFor(() =>
+      expect(bodyOf('POST /api/auth/preferences/whitelist-add')).toEqual({
+        type: 'domain',
+        value: 'recraft.ai',
+      }),
+    );
+    expect(await screen.findByText("Les images de recraft.ai s'afficheront toujours.")).toBeTruthy();
+    expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toContain('remoteImages=1');
+    expect(within(reading()).queryByRole('region', { name: /Images masquées/ })).toBeNull();
+  });
+
+  it('adds the sender to the trusted senders with « Toujours pour <adresse> »', async () => {
+    await renderApp(`/mail?m=${recraft}`);
+    const user = userEvent.setup();
+    await user.click(
+      await within(reading()).findByRole('button', { name: 'Toujours pour hello@recraft.ai' }),
+    );
     await waitFor(() =>
       expect(bodyOf('POST /api/auth/preferences/whitelist-add')).toEqual({
         type: 'address',

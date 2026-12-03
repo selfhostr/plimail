@@ -34,7 +34,7 @@ export function RulesSection() {
       <Grid>
         <PlimailRules />
         <BlockList />
-        <Group title={rt.server} hint={rt.serverHint}>
+        <Group title={rt.server} info={rt.serverHint}>
           {serverAccounts ?? (
             <>
               <Row label={rt.account2}>

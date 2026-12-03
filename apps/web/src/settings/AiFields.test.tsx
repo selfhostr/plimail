@@ -73,7 +73,10 @@ describe('Réglages › Assistant IA', () => {
     const { main, user } = await open();
     const model = within(main).getByRole('textbox', { name: 'Modèle' }) as HTMLInputElement;
     expect(model.value).toBe('mistral-small-latest');
-    expect(within(main).getByText(/Modèle par défaut : mistral-small-latest/)).toBeTruthy();
+    const tip = within(model.parentElement as HTMLElement).getByRole('button', { name: 'Plus d’informations' });
+    await user.hover(tip);
+    expect((await screen.findByRole('note')).textContent).toMatch(/Modèle par défaut : mistral-small-latest/);
+    await user.unhover(tip);
     await user.click(model);
     await user.tab();
     expect(puts).toEqual([]);
@@ -85,11 +88,14 @@ describe('Réglages › Assistant IA', () => {
 
   it('asks for a model where the provider has no default', async () => {
     resetAiMock({ provider: 'ollama', baseUrl: 'https://ollama.example.com', hasKey: false }, 0);
-    const { main } = await open();
+    const { main, user } = await open();
     const model = within(main).getByRole('textbox', { name: 'Modèle' }) as HTMLInputElement;
     expect(model.value).toBe('');
     expect(model.getAttribute('placeholder')).toBe('Nom du modèle');
-    expect(within(main).getByText(/Obligatoire/)).toBeTruthy();
+    await user.hover(
+      within(model.parentElement as HTMLElement).getByRole('button', { name: 'Plus d’informations' }),
+    );
+    expect((await screen.findByRole('note')).textContent).toMatch(/Obligatoire/);
   });
 
   it('warns that changing provider or address erases the key, then says it did', async () => {

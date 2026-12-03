@@ -27,12 +27,12 @@ export function AboutPart() {
   return (
     <Grid>
       <Group title={y.versions}>
-        <Row label={y.web} hint={y.webHint}>
+        <Row label={y.web}>
           <span className={s.mono} data-testid="web-version">
             {WEB_VERSION}
           </span>
         </Row>
-        <Row label={y.server} hint={y.serverHint}>
+        <Row label={y.server}>
           <span className={s.mono} data-testid="server-version">
             {serverText}
           </span>
@@ -44,13 +44,13 @@ export function AboutPart() {
         )}
       </Group>
       <Group title={y.links}>
-        <Row label={y.source} hint={y.sourceHint}>
+        <Row label={y.source}>
           <External href={SOURCE_URL}>{y.open}</External>
         </Row>
-        <Row label={y.docs} hint={y.docsHint}>
+        <Row label={y.docs}>
           <External href={DOCS_URL}>{y.open}</External>
         </Row>
-        <Row label={y.issues} hint={y.issuesHint}>
+        <Row label={y.issues}>
           <External href={`${SOURCE_URL}/issues`}>{y.open}</External>
         </Row>
       </Group>

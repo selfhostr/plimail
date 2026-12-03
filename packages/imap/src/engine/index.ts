@@ -26,6 +26,7 @@ export {
   type HeadersWithFlags,
   ImapMailEngine,
   type ImapMailEngineDeps,
+  type PartWindow,
   type SyncOps,
 } from './engine.ts';
 export { MessageMismatchError, NotFoundError } from './errors.ts';

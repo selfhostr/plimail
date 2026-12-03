@@ -17,6 +17,7 @@ import {
   moveSpam,
   setFlags,
 } from '../mail/actions.ts';
+import { attachmentKey, partReader, serveAttachment, serveThumbnail } from '../mail/attachmentServe.ts';
 import {
   attachmentSafetyHeaders,
   attachmentsOf,
@@ -25,7 +26,6 @@ import {
   bccFromHeaders,
   bodyRow,
   buildZip,
-  bytesMatchPreviewType,
   contentDisposition,
   FetchTimeoutError,
   fetchBodyInto,
@@ -64,6 +64,7 @@ import {
 } from '../mail/imageProxy.ts';
 import { categoryCounts, cursorPageable, decodeCursor, listMessages, pageOf } from '../mail/lists.ts';
 import { type Outbound, systemOutbound } from '../mail/outbound.ts';
+import { PartSizes } from '../mail/partStream.ts';
 import {
   getMessage,
   getReactions,
@@ -78,6 +79,12 @@ import { RENDER_HEADERS, renderDocument } from '../mail/render.ts';
 import { SearchTimeoutError, searchMessages, suggestContacts } from '../mail/search.ts';
 import { changeSnooze, parseSnoozeUntil, snooze, unsnooze } from '../mail/snooze.ts';
 import { enabledAccounts, ownedAccount, ownedMessage, ownedMessages, refOf } from '../mail/store.ts';
+import {
+  THUMBNAIL_MAX_INPUT_BYTES,
+  type ThumbnailSize,
+  Thumbnails,
+  thumbnailKind,
+} from '../mail/thumbnails.ts';
 import { unsubscribe } from '../mail/unsubscribe.ts';
 import type { Api, InputPart, RouteModule } from '../route.ts';
 
@@ -91,7 +98,7 @@ function actionRoute<I extends ActionRoute['id']>(id: I): Extract<ActionRoute, {
   return mailActionsRoutes.find((r) => r.id === id) as Extract<ActionRoute, { id: I }>;
 }
 
-type Status = 400 | 404 | 409 | 413 | 415 | 422 | 429 | 500 | 502 | 503 | 504;
+type Status = 400 | 404 | 409 | 413 | 415 | 416 | 422 | 429 | 500 | 502 | 503 | 504;
 
 const fail = (c: Context<AppEnv>, status: Status, error: string, extra: Record<string, unknown> = {}) =>
   c.json({ error, ...extra }, status);
@@ -154,20 +161,6 @@ const download = (bytes: Uint8Array, type: string, name: string) =>
   });
 
 const NOT_PREVIEWABLE = 'Not previewable';
-
-/** A PDF or raster image shown in the reading pane: its type from the allowlist, never the sender's. */
-const inlinePreview = (bytes: Uint8Array, type: string, name: string) =>
-  new Response(bytes, {
-    status: 200,
-    headers: {
-      'Content-Type': type,
-      'Content-Disposition': contentDisposition(name, 'inline'),
-      'Content-Length': String(bytes.byteLength),
-      ...attachmentSafetyHeaders,
-      'Content-Security-Policy': PREVIEW_CSP,
-      'Cache-Control': 'private, no-store',
-    },
-  });
 
 /** The mail routes on a runtime of their own; tests pass one to wait for the background work. */
 
@@ -272,7 +265,11 @@ async function syncAnnounced(ctx: MailContext, userId: string, sync: () => Promi
   return announced;
 }
 
-export function mailRoutes(runtime = new MailRuntime(), outbound: Outbound = systemOutbound()): RouteModule {
+export function mailRoutes(
+  runtime = new MailRuntime(),
+  outbound: Outbound = systemOutbound(),
+  thumbnails: Thumbnails = new Thumbnails(),
+): RouteModule {
   return (api: Api) => {
     const ctx: MailContext = {
       db: api.deps.db,
@@ -283,14 +280,16 @@ export function mailRoutes(runtime = new MailRuntime(), outbound: Outbound = sys
       runtime,
       outbound,
     };
-    registerReads(api, ctx);
+    registerReads(api, ctx, thumbnails);
     registerActions(api, ctx);
   };
 }
 
 const RAW_TOO_LARGE = 'Message source exceeds the 150 MB download limit.';
 
-function registerReads(api: Api, ctx: MailContext) {
+function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
+  /** Decoded attachment sizes learned from complete streams, for ranges and Content-Length. */
+  const partSizes = new PartSizes();
   /** Users with a ZIP being built (in memory, per process). */
   const zipsInProgress = new Set<string>();
   /** Users with a message source being fetched: it is buffered whole, so one at a time per user. */
@@ -647,13 +646,18 @@ function registerReads(api: Api, ctx: MailContext) {
       const preview = query.inline === '1' ? previewType(att.type) : null;
       if (query.inline === '1' && !preview) return fail(c, 415, NOT_PREVIEWABLE);
       try {
-        const part = await withTimeout(ctx.ops.fetchPart(refOf(row), att.part), BODY_FETCH_TIMEOUT_MS);
-        if (!part) return fail(c, 404, 'Could not fetch attachment');
-        if (preview) {
-          if (!bytesMatchPreviewType(preview, part.content)) return fail(c, 415, NOT_PREVIEWABLE);
-          return inlinePreview(part.content, preview, att.filename);
-        }
-        return download(part.content, att.type || 'application/octet-stream', att.filename);
+        const res = await serveAttachment({
+          read: partReader(ctx.ops, refOf(row), att.part),
+          sizes: partSizes,
+          key: attachmentKey(row, att.part),
+          filename: att.filename,
+          type: preview ?? (att.type || 'application/octet-stream'),
+          preview: preview !== null,
+          header: (name) => c.req.header(name),
+        });
+        if (res instanceof Response) return res;
+        for (const [k, v] of Object.entries(res.headers ?? {})) c.header(k, v);
+        return fail(c, res.status, res.error);
       } catch (err) {
         if ((err as Error).name === 'EngineUnsupportedError')
           return fail(c, 404, 'Could not fetch attachment');
@@ -667,6 +671,49 @@ function registerReads(api: Api, ctx: MailContext) {
           ? 'Invalid attachment part identifier'
           : field === 'inline'
             ? 'Invalid inline flag'
+            : 'Invalid message id',
+      ),
+    },
+  );
+
+  api.route(
+    readRoute('mail.getAttachmentThumbnail'),
+    async (c, { params, query }) => {
+      const row = await bodyRow(db, c.get('userId'), params.id);
+      if (!row) return fail(c, 404, 'Message not found');
+      const att = attachmentsOf(row.attachments).find((a) => a.part === params.part);
+      if (!att) return fail(c, 404, 'Attachment not found');
+      // Decided on the declared type and size, before any IMAP connection; the bytes are checked again.
+      const kind = thumbnailKind(att.type);
+      if (!kind) return fail(c, 415, 'Not thumbnailable');
+      // the stored size counts encoded bytes (base64: a third more)
+      if (att.size > Math.ceil((THUMBNAIL_MAX_INPUT_BYTES * 4) / 3) + 64 * 1024)
+        return fail(c, 413, 'Image too large for a thumbnail');
+      try {
+        const res = await serveThumbnail({
+          read: partReader(ctx.ops, refOf(row), att.part),
+          thumbnails,
+          key: attachmentKey(row, att.part),
+          kind,
+          size: Number(query.size ?? '256') as ThumbnailSize,
+          header: (name) => c.req.header(name),
+        });
+        if (res instanceof Response) return res;
+        for (const [k, v] of Object.entries(res.headers ?? {})) c.header(k, v);
+        return fail(c, res.status, res.error);
+      } catch (err) {
+        if ((err as Error).name === 'EngineUnsupportedError')
+          return fail(c, 404, 'Could not fetch attachment');
+        ctx.log.warn({ err }, 'attachment thumbnail failed');
+        return fail(c, 500, 'Failed to make the thumbnail');
+      }
+    },
+    {
+      onInvalid: invalidWith((_p, field) =>
+        field === 'part'
+          ? 'Invalid attachment part identifier'
+          : field === 'size'
+            ? 'Invalid thumbnail size'
             : 'Invalid message id',
       ),
     },

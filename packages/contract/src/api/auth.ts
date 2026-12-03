@@ -112,6 +112,16 @@ export const PasskeyStatus = z.union([
   z.object({ available: z.literal(false), reason: z.enum(['noAppUrl', 'ip', 'insecure']) }),
 ]);
 
+/** `totp.recoveryCodes`: the new codes, `abcde-fghjk`, shown this once. */
+export const RecoveryCodesBody = z.object({ codes: z.array(z.string()) });
+
+/** `totp.recoveryCodesStatus`: how many codes of the current TOTP secret are left. */
+export const RecoveryCodesStatusBody = z.object({
+  remaining: z.number().int(),
+  used: z.number().int(),
+  generatedAt: z.string().nullable(),
+});
+
 /** A refused password or code confirmation: says what to confirm with. */
 export const ReauthErrorBody = ErrorBody.extend({ reauth: z.string() });
 
@@ -187,7 +197,12 @@ export const authRoutes = defineRoutes([
     path: '/api/auth/2fa/challenge',
     auth: 'none',
     body: SecondFactorBody,
-    responses: { 200: SignedInBody, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody },
+    responses: {
+      200: SignedInBody.extend({ recoveryCodesRemaining: z.number().int().optional() }),
+      400: ErrorBody,
+      401: ErrorBody,
+      429: ErrorBody,
+    },
     spec: `${SPEC}#authtotpchallenge`,
   },
   {
@@ -540,6 +555,29 @@ export const authRoutes = defineRoutes([
     body: PasswordConfirm,
     responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 429: ErrorBody },
     spec: `${SPEC}#totpdisable`,
+  },
+  {
+    id: 'totp.recoveryCodesStatus',
+    method: 'GET',
+    path: '/api/totp/recovery-codes',
+    auth: 'session',
+    responses: { 200: RecoveryCodesStatusBody, 401: ErrorBody },
+    spec: `${SPEC}#totprecoverycodesstatus`,
+  },
+  {
+    id: 'totp.recoveryCodes',
+    method: 'POST',
+    path: '/api/totp/recovery-codes',
+    auth: 'session',
+    body: z.object({ password: z.string().optional() }),
+    responses: {
+      200: RecoveryCodesBody,
+      400: z.union([CodedErrorBody, ErrorBody]),
+      401: ErrorBody,
+      403: CodedErrorBody,
+      429: z.union([CodedErrorBody, ErrorBody]),
+    },
+    spec: `${SPEC}#totprecoverycodes`,
   },
   {
     id: 'passkeys.status',

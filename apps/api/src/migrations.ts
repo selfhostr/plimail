@@ -211,6 +211,32 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // specs/api/auth.md#totprecoverycodes: one row per TOTP recovery code (new: the old backend had none).
+    // Only a keyed hash of each code is kept, plus a keyed hash of the TOTP secret the codes were made for,
+    // so codes left behind by the old backend after a rollback (it ignores the table) never work with a
+    // secret enabled later. Used codes keep their row (`used_at`) until the next set replaces them.
+    name: '0011_totp_recovery_codes',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS totp_recovery_codes (
+        id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        code_hash    TEXT NOT NULL,
+        secret_hash  TEXT NOT NULL,
+        used_at      TIMESTAMPTZ,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (user_id, code_hash)
+      )`,
+      // Instance-wide random keys, each stored encrypted under ENCRYPTION_KEY (`enc:v1`). Row
+      // `totp_recovery_codes` is the HMAC key of the codes above, made on the first generation. A key
+      // rotation re-encrypts `value`, so the codes survive it (a key derived from ENCRYPTION_KEY would not).
+      `CREATE TABLE IF NOT EXISTS instance_keys (
+        name         TEXT PRIMARY KEY,
+        value        TEXT NOT NULL,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    ],
+  },
+  {
     // specs/api/auth.md#session-epoch: bumped by a password change, a reset or an admin password set; a
     // session signed in under an older value is revoked. A table beside `users` (no row = epoch 0), so
     // `users` is untouched and the old backend ignores it after a rollback.

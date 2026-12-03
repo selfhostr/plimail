@@ -1,8 +1,10 @@
 import { route } from '@plimail/client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { type Account, api, useAccounts } from '../../app/api.ts';
 import { type AccountSync, useSyncState } from '../../app/sync.ts';
+import { ts } from '../../syncstatus/strings.ts';
 import {
   ConfirmDialog,
   Empty,
@@ -39,6 +41,7 @@ export function MailAccounts() {
   const qc = useQueryClient();
   const accounts = useAccounts();
   const sync = useSyncState().accounts;
+  const navigate = useNavigate();
   const [dialog, setDialog] = useState<Account | 'new' | null>(null);
   const [removing, setRemoving] = useState<Account | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
@@ -121,6 +124,11 @@ export function MailAccounts() {
                     label={a.mail.more(acc.name)}
                     actions={[
                       { id: 'edit', label: a.mail.actions.edit, onAction: () => setDialog(acc) },
+                      {
+                        id: 'status',
+                        label: ts.nav,
+                        onAction: () => void navigate({ to: '/status', search: { account: acc.id } }),
+                      },
                       {
                         id: 'reconnect',
                         label: a.mail.actions.reconnect,

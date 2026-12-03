@@ -1,8 +1,12 @@
 // What the palette offers and how it narrows: pure, so that it is tested without a browser.
+import { sortAccounts } from '../accounts/order.ts';
+import { m as acct } from '../accounts/strings.ts';
 import type { Account, Folder } from '../app/api.ts';
+import { p as pg } from '../pages/strings.ts';
 import { folderLabel, sidebarFolders } from '../shell/folders.ts';
 import { folderHref } from '../shell/MailNav.tsx';
 import { t } from '../strings.ts';
+import { ts } from '../syncstatus/strings.ts';
 import type { CommandId } from './bus.ts';
 
 export type Group = 'actions' | 'go' | 'settings';
@@ -15,6 +19,8 @@ export type Command = {
   keywords?: string;
   /** A second line: the account of a folder. */
   hint?: string;
+  /** Shown as coming, not offered: no screen does it yet. */
+  soon?: boolean;
 } & ({ to: string } | { run: CommandId; to: string });
 
 /** Lowercase, accents and case folded away: "ecrire" finds "Écrire". */
@@ -55,8 +61,18 @@ export function buildCommands(
       keywords: 'nouveau mail message rédiger',
       run: 'compose',
       to: '/mail',
+      // Nothing listens to `compose` until the compose screen lands (#224), which drops this.
+      soon: true,
     },
     { id: 'newTask', group: 'actions', label: p.newTask, keywords: 'todo tâche ajouter', to: '/tasks' },
+    {
+      id: 'newList',
+      group: 'actions',
+      label: p.newList,
+      keywords: 'tâches liste todo ajouter',
+      run: 'newList',
+      to: '/tasks',
+    },
     {
       id: 'newEvent',
       group: 'actions',
@@ -67,6 +83,15 @@ export function buildCommands(
     },
     { id: 'go:unified', group: 'go', label: t.allInboxes, keywords: 'courrier réception', to: '/mail' },
   ];
+  for (const a of sortAccounts(accounts)) {
+    list.push({
+      id: `go:account:${a.id}`,
+      group: 'go',
+      label: acct.goTo(a.name),
+      keywords: `${acct.goToKeywords} ${a.email_address}`,
+      to: folderHref(a.id, 'INBOX'),
+    });
+  }
   for (const a of accounts) {
     for (const f of sidebarFolders(foldersOf(a.id) ?? [])) {
       list.push({
@@ -84,6 +109,21 @@ export function buildCommands(
     { id: 'go:calendar', group: 'go', label: t.calendar, keywords: 'écran calendrier', to: '/calendar' },
     { id: 'go:contacts', group: 'go', label: t.contacts, keywords: 'écran carnet adresses', to: '/contacts' },
     { id: 'go:tasks', group: 'go', label: t.tasks, keywords: 'écran todo', to: '/tasks' },
+    {
+      id: 'go:help',
+      group: 'go',
+      label: pg.menu.help,
+      keywords: 'raccourcis faq documentation aide',
+      to: '/help',
+    },
+    { id: 'go:about', group: 'go', label: pg.menu.about, keywords: 'version licence crédits', to: '/about' },
+    {
+      id: 'whatsnew',
+      group: 'go',
+      label: pg.menu.news,
+      keywords: 'nouveautés version mise à jour',
+      to: '/about',
+    },
   );
   for (const s of settingSections) {
     list.push({
@@ -95,5 +135,13 @@ export function buildCommands(
       to: `/settings/${s}`,
     });
   }
+  list.push({
+    id: 'settings:status',
+    group: 'settings',
+    label: ts.nav,
+    hint: t.settings,
+    keywords: ts.paletteKeywords,
+    to: '/status',
+  });
   return list;
 }

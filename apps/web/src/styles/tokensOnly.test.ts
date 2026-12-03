@@ -11,6 +11,8 @@ const root = join(import.meta.dirname, '..');
 const ALLOWED: Record<string, string[]> = {
   // The page behind a previewed PDF: the viewer draws white sheets, in either theme.
   'screens/mail/Preview.module.css': ['#ffffff'],
+  // The print sheet: ink on paper whatever the theme on screen.
+  'screens/mail/actions/Extra.module.css': ['#fff', '#000', '#999', '#555'],
 };
 
 function stylesheets(dir: string): string[] {

@@ -59,10 +59,17 @@ public final class PlimailClient: Sendable {
         switch try await client.authLogin(body: .json(.init(username: username, password: password))) {
         case .ok(let ok):
             let payload = try ok.body.json
-            if let signedIn = payload.value1 { return .signedIn(User(signedIn.user)) }
-            guard let challenge = payload.value2 else { throw PlimailError.rejected("ok", message: nil) }
-            if challenge.value1 != nil { return .totpRequired }
-            if challenge.value2 != nil { return .unsupportedChallenge("emailOTP") }
+            // The generated variants are positional (`value1`...): the types written out make a reordered
+            // union a compile error rather than a wrong answer.
+            let signedIn: Components.Schemas.SignedInBody? = payload.value1
+            if let signedIn { return .signedIn(User(signedIn.user)) }
+            guard let challenge: Components.Schemas.LoginChallenge = payload.value2 else {
+                throw PlimailError.rejected("ok", message: nil)
+            }
+            let totp: Components.Schemas.LoginTotpChallenge? = challenge.value2
+            let emailCode: Components.Schemas.LoginEmailOtpChallenge? = challenge.value1
+            if totp != nil { return .totpRequired }
+            if emailCode != nil { return .unsupportedChallenge("emailOTP") }
             return .unsupportedChallenge("mfaEnrollment")
         case .unauthorized(let response):
             throw PlimailError.unauthorized(try? response.body.json.error)

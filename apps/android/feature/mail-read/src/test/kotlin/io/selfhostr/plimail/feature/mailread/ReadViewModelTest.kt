@@ -1,0 +1,258 @@
+package io.selfhostr.plimail.feature.mailread
+
+import androidx.lifecycle.SavedStateHandle
+import app.cash.turbine.test
+import io.selfhostr.plimail.api.endpoints.MailApi
+import io.selfhostr.plimail.core.network.PlimailHttp
+import io.selfhostr.plimail.core.testing.MainDispatcherExtension
+import io.selfhostr.plimail.core.testing.MockServer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.RegisterExtension
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
+
+class ReadViewModelTest {
+    @JvmField
+    @RegisterExtension
+    val main = MainDispatcherExtension()
+
+    @TempDir
+    lateinit var tmp: File
+
+    private val mock = MockServer(token = "device-token")
+    private val routes = Routes().also { mock.server.dispatcher = it }
+
+    @AfterEach
+    fun close() = mock.close()
+
+    private fun vm(threadId: String? = null): ReadViewModel {
+        val client = PlimailHttp.client(mock.current)
+        return ReadViewModel(
+            SavedStateHandle(mapOf("messageId" to MESSAGE, "threadId" to threadId)),
+            mock.api<MailApi>(),
+            AttachmentDownloader(client, tmp),
+            ThumbnailDecoder { null },
+            BodyResources(client),
+        )
+    }
+
+    private fun basics(read: Boolean = false) {
+        routes["GET /api/mail/messages/$MESSAGE"] = json(200, messageJson(read = read))
+        routes["GET /api/mail/messages/$MESSAGE/body"] = json(200, bodyJson())
+        routes["PATCH /api/mail/messages/$MESSAGE/read"] = json(200, """{"ok":true,"is_read":true}""")
+    }
+
+    /** Waits in real time (runTest skips delays, MockWebServer answers on its own threads). */
+    private suspend fun until(condition: () -> Boolean) = withContext(Dispatchers.Default) {
+        withTimeout(5_000) { while (!condition()) delay(10) }
+    }
+
+    private suspend fun ReadViewModel.ready(): ReadUiState {
+        until { !state.value.loading && state.value.bodies[MESSAGE] is BodyState.Ready }
+        return state.value
+    }
+
+    @Test
+    fun `opens the message, its body and attachments, and marks it read`() = runTest {
+        basics()
+        val vm = vm()
+        val s = vm.ready()
+        assertNull(s.error)
+        val message = s.message!!
+        assertEquals("Réunion de jeudi", message.subject)
+        assertTrue(message.toMe)
+        assertTrue(message.isRead)
+        val body = (s.bodies[MESSAGE] as BodyState.Ready).body
+        assertTrue(body.imagesHidden)
+        assertEquals(listOf(Attachment("2", "Plan-salle-2.pdf", "application/pdf", 188416)), body.attachments)
+        assertEquals(1, routes.calls("PATCH /api/mail/messages/$MESSAGE/read").size)
+        val patch = routes.calls("PATCH /api/mail/messages/$MESSAGE/read").single()
+        assertEquals("""{"read":true}""", patch.body.readUtf8())
+        assertEquals("Bearer device-token", patch.getHeader("Authorization"))
+        // PDF: no thumbnail asked.
+        assertTrue(routes.requests.none { it.path!!.contains("thumbnail") })
+    }
+
+    @Test
+    fun `a read message is not marked again, and an image attachment gets a thumbnail`() = runTest {
+        basics(read = true)
+        routes["GET /api/mail/messages/$MESSAGE/body"] = json(
+            200,
+            bodyJson(attachments = """[{"part":"1.2","filename":"photo.jpg","type":"image/jpeg","size":1000}]"""),
+        )
+        val vm = vm()
+        vm.ready()
+        until { !(routes.requests.none { it.path!!.contains("thumbnail") }) }
+        assertTrue(routes.calls("PATCH /api/mail/messages/$MESSAGE/read").isEmpty())
+        assertEquals("/api/mail/messages/$MESSAGE/attachments/1.2/thumbnail?size=128", routes.requests.single { it.path!!.contains("thumbnail") }.path)
+    }
+
+    @Test
+    fun `show images asks the body again with remoteImages`() = runTest {
+        basics()
+        val vm = vm()
+        vm.ready()
+        routes["GET /api/mail/messages/$MESSAGE/body"] = json(200, bodyJson(blocked = false))
+        vm.showImages(MESSAGE)
+        until { !(((vm.state.value.bodies[MESSAGE] as BodyState.Ready).body.imagesHidden)) }
+        val body = (vm.state.value.bodies[MESSAGE] as BodyState.Ready).body
+        assertFalse(body.imagesHidden)
+        assertTrue(body.remoteImagesRequested)
+        assertTrue(routes.requests.any { it.path == "/api/mail/messages/$MESSAGE/body?remoteImages=1" })
+    }
+
+    @Test
+    fun `a thread lists the other messages folded, and opening one loads its body`() = runTest {
+        basics()
+        routes["GET /api/mail/thread"] = json(200, """{"messages":[${threadItemJson(EARLIER)},${threadItemJson(MESSAGE, read = false)}]}""")
+        routes["GET /api/mail/messages/$EARLIER/body"] = json(200, bodyJson(blocked = false, attachments = "[]"))
+        val vm = vm(threadId = "<t1@exemple.ch>")
+        val s = vm.ready()
+        assertEquals(listOf(EARLIER, MESSAGE), s.thread.map { it.id })
+        assertEquals(setOf(MESSAGE), s.expanded)
+        assertEquals("/api/mail/thread?id=%3Ct1%40exemple.ch%3E", routes.calls("GET /api/mail/thread").single().path)
+
+        vm.toggleExpanded(EARLIER)
+        until { !(vm.state.value.bodies[EARLIER] !is BodyState.Ready) }
+        assertEquals(setOf(MESSAGE, EARLIER), vm.state.value.expanded)
+        assertTrue(vm.state.value.bodies[EARLIER] is BodyState.Ready)
+        // The opened message never folds.
+        vm.toggleExpanded(MESSAGE)
+        assertTrue(MESSAGE in vm.state.value.expanded)
+    }
+
+    @Test
+    fun `a missing message is an error, without retry`() = runTest {
+        val vm = vm()
+        until { !(vm.state.value.loading) }
+        assertEquals(ReadError.NotFound, vm.state.value.error)
+    }
+
+    @Test
+    fun `archive closes the reader, an account without archive says so`() = runTest {
+        basics()
+        val vm = vm()
+        vm.ready()
+        vm.events.test {
+            routes["POST /api/mail/messages/bulk-archive"] = json(200, """{"ok":true,"archived":[],"noArchiveFolder":["$ACCOUNT"]}""")
+            vm.archive()
+            until { !(vm.state.value.notice == null) }
+            assertEquals(ReadNotice.NoArchiveFolder, vm.state.value.notice)
+            assertEquals("""{"ids":["$MESSAGE"]}""", routes.calls("POST /api/mail/messages/bulk-archive").single().body.readUtf8())
+
+            routes["POST /api/mail/messages/bulk-archive"] = json(200, """{"ok":true,"archived":["$MESSAGE"],"noArchiveFolder":[]}""")
+            vm.archive()
+            assertEquals(ReadEvent.Close, awaitItem())
+        }
+    }
+
+    @Test
+    fun `delete closes, and no trash is a notice`() = runTest {
+        basics()
+        val vm = vm()
+        vm.ready()
+        vm.events.test {
+            routes["DELETE /api/mail/messages/$MESSAGE"] = json(422, """{"error":"No Trash folder configured for this account"}""")
+            vm.delete()
+            until { !(vm.state.value.notice == null) }
+            assertEquals(ReadNotice.NoTrash, vm.state.value.notice)
+            routes["DELETE /api/mail/messages/$MESSAGE"] = json(200, """{"ok":true}""")
+            vm.delete()
+            assertEquals(ReadEvent.Close, awaitItem())
+        }
+    }
+
+    @Test
+    fun `move lists the other folders of the account and moves there`() = runTest {
+        basics()
+        routes["GET /api/accounts/$ACCOUNT/folders"] = json(
+            200,
+            "[${folderJson("INBOX")},${folderJson("Archives")},${folderJson("[Gmail]", noSelect = true)},${folderJson("Projets/Salle", "Salle")}]",
+        )
+        val vm = vm()
+        vm.ready()
+        vm.openMove()
+        until { !(vm.state.value.move?.folders == null) }
+        assertEquals(listOf(FolderChoice("Archives", "Archives"), FolderChoice("Projets/Salle", "Salle")), vm.state.value.move?.folders)
+        vm.events.test {
+            routes["POST /api/mail/messages/bulk-move"] = json(200, """{"ok":true,"moved":["$MESSAGE"]}""")
+            vm.moveTo("Projets/Salle")
+            assertEquals(ReadEvent.Close, awaitItem())
+            assertNull(vm.state.value.move)
+            assertEquals("""{"ids":["$MESSAGE"],"folder":"Projets/Salle"}""", routes.calls("POST /api/mail/messages/bulk-move").single().body.readUtf8())
+        }
+    }
+
+    @Test
+    fun `flag is optimistic and rolls back on failure, mark unread closes`() = runTest {
+        basics(read = true)
+        val vm = vm()
+        vm.ready()
+        routes["PATCH /api/mail/messages/$MESSAGE/star"] = json(500, """{"error":"boom"}""")
+        vm.toggleFlag()
+        until { !(vm.state.value.notice == null) }
+        assertFalse(vm.state.value.message!!.isStarred)
+        assertEquals(ReadNotice.ActionFailed, vm.state.value.notice)
+        routes["PATCH /api/mail/messages/$MESSAGE/star"] = json(200, """{"ok":true,"is_starred":true}""")
+        vm.toggleFlag()
+        assertTrue(vm.state.value.message!!.isStarred)
+
+        vm.events.test {
+            routes["PATCH /api/mail/messages/$MESSAGE/read"] = json(200, """{"ok":true,"is_read":false}""")
+            vm.markUnread()
+            assertEquals(ReadEvent.Close, awaitItem())
+            assertEquals("""{"read":false}""", routes.calls("PATCH /api/mail/messages/$MESSAGE/read").last().body.readUtf8())
+        }
+    }
+
+    @Test
+    fun `links open only after confirmation, and only web, mail and phone ones`() = runTest {
+        basics()
+        val vm = vm()
+        vm.ready()
+        vm.onLink("javascript:alert(1)")
+        vm.onLink("file:///data/data/x")
+        vm.onLink("intent://x#Intent;end")
+        assertNull(vm.state.value.pendingLink)
+        vm.events.test {
+            vm.onLink("https://exemple.ch/plan")
+            assertEquals("https://exemple.ch/plan", vm.state.value.pendingLink)
+            expectNoEvents()
+            vm.confirmLink()
+            assertEquals(ReadEvent.OpenLink("https://exemple.ch/plan"), awaitItem())
+            assertNull(vm.state.value.pendingLink)
+            vm.compose(ComposeMode.ReplyAll)
+            assertEquals(ReadEvent.Compose(ComposeMode.ReplyAll, MESSAGE), awaitItem())
+        }
+    }
+
+    @Test
+    fun `an attachment downloads then opens, and opens from disk the second time`() = runTest {
+        basics()
+        val bytes = ByteArray(300_000) { (it % 251).toByte() }
+        routes["GET /api/mail/messages/$MESSAGE/attachments/2"] = okhttp3.mockwebserver.MockResponse().setResponseCode(200)
+            .setHeader("Content-Type", "application/octet-stream").setHeader("ETag", "\"abc\"").setBody(okio.Buffer().write(bytes))
+        val vm = vm()
+        val attachment = (vm.ready().bodies[MESSAGE] as BodyState.Ready).body.attachments.single()
+        vm.events.test {
+            vm.openAttachment(MESSAGE, attachment)
+            val open = awaitItem() as ReadEvent.OpenFile
+            assertEquals("application/pdf", open.type)
+            assertTrue(open.file.readBytes().contentEquals(bytes))
+            assertTrue(vm.state.value.downloads[AttachmentKey(MESSAGE, "2")] is DownloadState.Done)
+            vm.openAttachment(MESSAGE, attachment)
+            assertEquals(open, awaitItem())
+        }
+        assertEquals(1, routes.calls("GET /api/mail/messages/$MESSAGE/attachments/2").size)
+    }
+}

@@ -1,0 +1,26 @@
+package io.selfhostr.plimail.feature.mailread
+
+import androidx.navigation.NavController
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.compose.composable
+import kotlinx.serialization.Serializable
+
+/**
+ * The reader of one message (docs/design/mobile/Read.dc.html). [threadId] is the thread key of the threaded
+ * list (`thread_id`): when set, the other messages of the conversation are listed with it, folded.
+ */
+@Serializable
+data class ReadDestination(val messageId: String, val threadId: String? = null)
+
+/** What the composer is opened for, from the reader's actions. */
+enum class ComposeMode { Reply, ReplyAll, Forward }
+
+fun NavController.navigateToRead(messageId: String, threadId: String? = null) = navigate(ReadDestination(messageId, threadId))
+
+/**
+ * [onBack] leaves the reader (back, or once the message was archived, deleted or moved); [onCompose] opens
+ * the composer on the message.
+ */
+fun NavGraphBuilder.mailReadGraph(onBack: () -> Unit, onCompose: (ComposeMode, String) -> Unit) {
+    composable<ReadDestination> { ReadRoute(onBack = onBack, onCompose = onCompose) }
+}

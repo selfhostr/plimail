@@ -565,11 +565,17 @@ function* expansion(
     maxIterations = MAX_ITERATIONS,
     onWarning,
   }: ExpandOptions = {},
+  // Told of each occurrence with the VEVENT it comes from (remindersBetween reads its VALARMs).
+  seen?: (vevent: Component, occ: Occurrence) => void,
 ): Generator<void, Occurrence[], void> {
   const root = parseRoot(ics);
   const zones = zonesOf(root, floatingTz);
   const { master, overrides } = masterAndOverrides(root);
   const out: Occurrence[] = [];
+  const keep = (vevent: Component, occ: Occurrence) => {
+    out.push(occ);
+    seen?.(vevent, occ);
+  };
   const overlaps = (startMs: number, endMs: number, allDay: boolean) => {
     const slack = allDay ? DAY_MS : 0;
     return (
@@ -599,7 +605,8 @@ function* expansion(
     const recurrenceId = sameZone
       ? rid.toString()
       : `${new Date(toUtcMs(rid, ridTz, zones)).toISOString().slice(0, 19)}Z`;
-    out.push(
+    keep(
+      override,
       describe(override, b, b.startMs, {
         recurrenceId,
         isRecurring: true,
@@ -614,7 +621,8 @@ function* expansion(
   const duration = b.endMs - b.startMs;
   if (!isSeries(master)) {
     if (overlaps(b.startMs, b.endMs, b.allDay)) {
-      out.push(
+      keep(
+        master,
         describe(master, b, b.startMs, {
           recurrenceId: null,
           isRecurring: false,
@@ -646,7 +654,8 @@ function* expansion(
     const key = next.isDate ? isoDate(next) : startMs;
     if (excluded.has(key) || overridden.has(key)) continue;
     if (!overlaps(startMs, startMs + duration, b.allDay)) continue;
-    out.push(
+    keep(
+      master,
       describe(master, b, startMs, {
         recurrenceId: next.toString(),
         isRecurring: true,
@@ -657,6 +666,164 @@ function* expansion(
     if (out.length >= limit) break;
   }
   return out;
+}
+
+// ── Reminders ─────────────────────────────────────────────────────────────────
+
+/** How far from its occurrence a relative reminder may fire (100000 minutes, the contract's limit). Farther ones are ignored. */
+export const REMINDER_REACH_MS = 100_000 * 60_000;
+
+type Alarm =
+  | { kind: 'relative'; offsetMs: number; related: 'start' | 'end'; ackMs: number | null }
+  | { kind: 'absolute'; atMs: number; ackMs: number | null };
+
+// ical.js does not know ACKNOWLEDGED and leaves its value as text: a UTC date-time, else ignored.
+function acknowledgedMs(alarm: Component): number | null {
+  const value = alarm.getFirstPropertyValue('acknowledged');
+  if (value instanceof ICAL.Time) return toUtcMs(value, null, null);
+  const m = typeof value === 'string' ? /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/.exec(value) : null;
+  if (!m) return null;
+  const [year, month, day, hour, minute, second] = m.slice(1).map(Number) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  return Date.UTC(year, month - 1, day, hour, minute, second);
+}
+
+// The VALARMs that show something to the user (DISPLAY, AUDIO, or no ACTION): EMAIL and PROCEDURE are
+// left to whoever sends them. ACKNOWLEDGED (RFC 9074) is when another client dismissed the alarm.
+function alarmsOf(vevent: Component): Alarm[] {
+  const out: Alarm[] = [];
+  for (const alarm of vevent.getAllSubcomponents('valarm')) {
+    const action = String(alarm.getFirstPropertyValue('action') ?? 'DISPLAY').toUpperCase();
+    if (action !== 'DISPLAY' && action !== 'AUDIO') continue;
+    const trigger = alarm.getFirstProperty('trigger');
+    const value = trigger?.getFirstValue();
+    const ackMs = acknowledgedMs(alarm);
+    if (value instanceof ICAL.Duration) {
+      const offsetMs = value.toSeconds() * 1000;
+      if (Math.abs(offsetMs) > REMINDER_REACH_MS) continue;
+      const related =
+        String(trigger?.getParameter('related') ?? '').toUpperCase() === 'END' ? 'end' : 'start';
+      out.push({ kind: 'relative', offsetMs, related, ackMs });
+    } else if (value instanceof ICAL.Time) {
+      out.push({ kind: 'absolute', atMs: toUtcMs(value, tzidOf(trigger), null), ackMs });
+    }
+  }
+  return out;
+}
+
+// The instant an occurrence's `start` or `end` stands for: an all-day date begins at midnight in `tz`.
+function instantOf(value: string, allDay: boolean, tz: string | null): number {
+  if (!allDay) return Date.parse(value);
+  if (!tz) return dateToMs(value);
+  const [year = 0, month = 1, day = 1] = value.split('-').map(Number);
+  return wallToUtc({ year, month, day, hour: 0, minute: 0, second: 0 }, tz);
+}
+
+const ridOf = (vevent: Component): string => String(vevent.getFirstPropertyValue('recurrence-id') ?? '');
+
+/** One reminder of one occurrence, as `GET /api/calendar/reminders/due` returns it before the route adds ids. */
+export type DueAlarm = Pick<
+  Occurrence,
+  'recurrenceId' | 'summary' | 'location' | 'allDay' | 'start' | 'end'
+> & {
+  /** UTC ISO instant the reminder is due. */
+  at: string;
+};
+
+export type ReminderOptions = {
+  /** IANA zone of the viewer: floating times are read in it and all-day events start at its midnight. */
+  floatingTz?: string | null;
+};
+
+/**
+ * The reminders of one resource due in [fromMs, toMs): relative VALARMs of every occurrence (series
+ * expanded, overrides with their own alarms), and absolute ones on the occurrence they belong to.
+ * Sorted by instant, one per occurrence and minute. Throws CostlyRecurrenceError past EXPANSION_STEPS.
+ */
+export async function remindersBetween(
+  ics: string,
+  fromMs: number,
+  toMs: number,
+  opts: ReminderOptions = {},
+  pause: () => Promise<void> = eventLoopYielder(),
+): Promise<DueAlarm[]> {
+  const tz = isIana(opts.floatingTz) ? opts.floatingTz : null;
+  const left = { left: EXPANSION_STEPS };
+  const run = async (from: number, to: number, seen: (vevent: Component, occ: Occurrence) => void) => {
+    const steps = expansion(ics, from, to, { floatingTz: tz }, seen);
+    for (;;) {
+      const r = withBudget(left, () => steps.next());
+      if (r.done) return;
+      await pause();
+    }
+  };
+  const due = (atMs: number, ackMs: number | null) =>
+    atMs >= fromMs && atMs < toMs && !(ackMs !== null && ackMs >= atMs);
+  const found = new Map<string, DueAlarm>();
+  const add = (occ: Occurrence, atMs: number) => {
+    const key = `${occ.recurrenceId ?? ''}|${Math.floor(atMs / 60_000)}`;
+    if (found.has(key)) return;
+    const { recurrenceId, summary, location, allDay, start, end } = occ;
+    found.set(key, { recurrenceId, summary, location, allDay, start, end, at: new Date(atMs).toISOString() });
+  };
+
+  const plan = withBudget(left, () => {
+    const root = parseRoot(ics);
+    const zones = zonesOf(root, tz);
+    return root.getAllSubcomponents('vevent').map((vevent) => ({
+      vevent,
+      alarms: alarmsOf(vevent),
+      bounds: bounds(vevent, zones),
+    }));
+  });
+  let before = 0;
+  let after = 0;
+  for (const { alarms } of plan) {
+    for (const a of alarms) {
+      if (a.kind !== 'relative') continue;
+      before = Math.max(before, -a.offsetMs);
+      after = Math.max(after, a.offsetMs);
+    }
+  }
+
+  // Relative: every occurrence whose start (or end) is within reach of the window. A margin of 1 ms keeps
+  // an occurrence that touches the edge.
+  if (plan.some((p) => p.alarms.some((a) => a.kind === 'relative'))) {
+    const cache = new Map<Component, Alarm[]>();
+    await run(fromMs - after - 1, toMs + before + 1, (vevent, occ) => {
+      let alarms = cache.get(vevent);
+      if (!alarms) {
+        alarms = alarmsOf(vevent);
+        cache.set(vevent, alarms);
+      }
+      for (const a of alarms) {
+        if (a.kind !== 'relative') continue;
+        const atMs = instantOf(a.related === 'end' ? occ.end : occ.start, occ.allDay, tz) + a.offsetMs;
+        if (due(atMs, a.ackMs)) add(occ, atMs);
+      }
+    });
+  }
+
+  // Absolute: on the VEVENT that holds it, so an override's own occurrence, or a series' first one.
+  for (const { vevent, alarms, bounds: b } of plan) {
+    if (!b) continue;
+    const rid = ridOf(vevent);
+    for (const a of alarms) {
+      if (a.kind !== 'absolute' || !due(a.atMs, a.ackMs)) continue;
+      await run(b.startMs, b.startMs + 1, (other, occ) => {
+        if (ridOf(other) !== rid) return;
+        if (!rid && instantOf(occ.start, occ.allDay, null) !== b.startMs) return;
+        add(occ, a.atMs);
+      });
+    }
+  }
+  return [...found.values()].sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
 }
 
 // ── Writing ───────────────────────────────────────────────────────────────────

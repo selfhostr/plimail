@@ -63,6 +63,7 @@ export class MemoryAccountStore implements AccountStore {
       enabled: true,
       include_in_unified_inbox: true,
       notifications_muted: false,
+      notification_folders: ['INBOX'],
       last_sync: null,
       sync_error: null,
       sync_error_code: null,

@@ -52,7 +52,17 @@ type DecryptLog = { error(obj: object, msg: string): void };
 /** The `instance_keys` row of the HMAC key. A key rotation re-encrypts its `value`. */
 export const RECOVERY_KEY_NAME = 'totp_recovery_codes';
 
-/** Thrown when the stored HMAC key cannot be decrypted (wrong ENCRYPTION_KEY, or a damaged row). */
+/**
+ * Prefix of the clear text inside the encrypted value: `totp-recovery-key:v1:<64 hex>`. `enc:v1` uses
+ * one key for every column, so without it a ciphertext of another column (an IMAP password chosen by
+ * whoever can write to the database) would be taken as the HMAC key. A value without it is refused.
+ */
+export const RECOVERY_KEY_PREFIX = 'totp-recovery-key:v1:';
+
+/**
+ * Thrown when the stored HMAC key cannot be decrypted (wrong ENCRYPTION_KEY, or a damaged row) or does not
+ * hold RECOVERY_KEY_PREFIX followed by 64 hexadecimal characters.
+ */
 export class RecoveryKeyUnreadableError extends Error {
   constructor() {
     super('The TOTP recovery code key cannot be decrypted with ENCRYPTION_KEY');
@@ -80,7 +90,7 @@ export async function recoveryKey(
       .executeTakeFirst();
   let row = await read();
   if (!row && opts.create) {
-    const value = encrypt(randomBytes(32).toString('hex'), encryptionKey);
+    const value = encrypt(`${RECOVERY_KEY_PREFIX}${randomBytes(32).toString('hex')}`, encryptionKey);
     await tables(db)
       .insertInto('instance_keys')
       .values({ name: RECOVERY_KEY_NAME, value })
@@ -89,8 +99,9 @@ export async function recoveryKey(
     row = await read();
   }
   if (!row) return null;
-  const hex = decrypt(row.value, encryptionKey, log);
-  // A value without the `enc:v1:` prefix comes back as is: only an encrypted 32-byte key is taken.
+  const clear = decrypt(row.value, encryptionKey, log);
+  // A value without the `enc:v1:` prefix comes back as is: only an encrypted, prefixed 32-byte key is taken.
+  const hex = clear?.startsWith(RECOVERY_KEY_PREFIX) ? clear.slice(RECOVERY_KEY_PREFIX.length) : null;
   if (!row.value.startsWith('enc:v1:') || !hex || !/^[0-9a-f]{64}$/.test(hex)) {
     log.error({ name: RECOVERY_KEY_NAME }, 'TOTP recovery code key unreadable');
     throw new RecoveryKeyUnreadableError();

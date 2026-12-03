@@ -7,6 +7,7 @@ import { sql } from 'kysely';
 import { generate } from 'otplib';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { hashPassword } from '../auth/password.ts';
+import { RecoveryKeyUnreadableError, recoveryKey } from '../auth/recoveryCodes.ts';
 import { encryptTotpSecret, newTotpSecret } from '../auth/totp.ts';
 import { backgroundIdle } from '../background.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
@@ -407,5 +408,37 @@ describe('recovery codes and a key rotation', () => {
     expect((await owner.post('/api/totp/recovery-codes', {})).status).toBe(500);
     const after = await sql<{ value: string }>`SELECT value FROM instance_keys`.execute(db);
     expect(decrypt(after.rows[0]?.value, KEY_B, silent)).toBe('a'.repeat(64));
+  });
+
+  it('stores the key with its purpose prefix and refuses an encrypted value without it', async () => {
+    const app = build();
+    const { b: owner } = await setup(app);
+    const codes = await generateCodes(owner);
+    const stored = await sql<{ value: string }>`SELECT value FROM instance_keys`.execute(db);
+    const clear = decrypt(stored.rows[0]?.value, TEST_ENCRYPTION_KEY, silent);
+    expect(clear).toMatch(/^totp-recovery-key:v1:[0-9a-f]{64}$/);
+
+    // A ciphertext of another column (say an IMAP password chosen by whoever can write to the database),
+    // a valid enc:v1 value under the right key, but holding a bare hex key: never taken as the HMAC key.
+    const forged = encrypt('b'.repeat(64), TEST_ENCRYPTION_KEY);
+    await sql`UPDATE instance_keys SET value = ${forged}`.execute(db);
+    const b = await pendingSignIn(app);
+    expect((await b.post('/api/auth/2fa/challenge', { code: codes[0] })).status).toBe(500);
+    expect((await owner.get('/api/totp/recovery-codes')).status).toBe(500);
+    expect((await owner.post('/api/totp/recovery-codes', {})).status).toBe(500);
+    const logged: string[] = [];
+    const spy = { error: (_obj: object, msg: string) => void logged.push(msg) };
+    await expect(recoveryKey(db, TEST_ENCRYPTION_KEY, spy, { create: true })).rejects.toBeInstanceOf(
+      RecoveryKeyUnreadableError,
+    );
+    expect(logged).toContain('TOTP recovery code key unreadable');
+    const after = await sql<{ value: string }>`SELECT value FROM instance_keys`.execute(db);
+    expect(after.rows[0]?.value).toBe(forged);
+
+    // The same prefix with another version, or a prefix with a short key, is refused as well.
+    for (const bad of [`totp-recovery-key:v2:${'c'.repeat(64)}`, `totp-recovery-key:v1:${'c'.repeat(63)}`]) {
+      await sql`UPDATE instance_keys SET value = ${encrypt(bad, TEST_ENCRYPTION_KEY)}`.execute(db);
+      expect((await owner.get('/api/totp/recovery-codes')).status).toBe(500);
+    }
   });
 });

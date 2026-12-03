@@ -1184,13 +1184,17 @@ ten bcrypt comparisons.
 
 Instance recovery key. 32 random bytes, made by the first generation on the instance (`INSERT ... ON
 CONFLICT DO NOTHING`, then read back, so two first generations at once share one key) and stored as
-`enc:v1` under `ENCRYPTION_KEY` in `instance_keys` (row `name = 'totp_recovery_codes'`). Before any
+`enc:v1` under `ENCRYPTION_KEY` in `instance_keys` (row `name = 'totp_recovery_codes'`). The clear text is
+`totp-recovery-key:v1:` followed by the key in 64 hexadecimal characters: `enc:v1` uses one key for every
+column, so the prefix binds the value to its purpose, and a ciphertext copied from another column (an IMAP
+password chosen by whoever can write to the database) is refused like an undecryptable row. Before any
 generation there is no row: status counts 0 and a sign-in with a recovery code is `401 Invalid code`.
 It is not derived from `ENCRYPTION_KEY` on purpose: a key rotation re-encrypts `users.totp_secret`, and
 it must re-encrypt this row the same way, so TOTP and its recovery codes both keep working after it. A
 derived key would change with the rotation and void every code without anyone being told. **The key
 rotation tool (#204) must list `instance_keys.value`.** When the row exists but does not decrypt (wrong
-`ENCRYPTION_KEY`, damaged row), it is logged at error level and never replaced (that would void every
+`ENCRYPTION_KEY`, damaged row) or its clear text is not exactly that prefix and 64 hexadecimal
+characters, it is logged at error level and never replaced (that would void every
 code): generation, status and a sign-in with a recovery code answer `500`; TOTP codes still work.
 
 Each row also keeps `secret_hash`, the same keyed hash of the decrypted TOTP secret the set was made for.

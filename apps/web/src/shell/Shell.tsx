@@ -16,6 +16,7 @@ import { SettingsNav } from '../settings/SettingsNav.tsx';
 import { AccountIssues } from '../status/AccountIssues.tsx';
 import { OfflineBanner } from '../status/OfflineBanner.tsx';
 import { t } from '../strings.ts';
+import { NotificationBell } from '../syncstatus/NotificationBell.tsx';
 import { applyTheme, toTheme } from '../theme.ts';
 import { type AppId, BottomBar } from './BottomBar.tsx';
 import { ConnectionBanner } from './ConnectionBanner.tsx';
@@ -25,6 +26,8 @@ import { Upcoming } from './Upcoming.tsx';
 
 export function appOf(pathname: string): AppId {
   const first = pathname.split('/')[1];
+  // État de la synchronisation sits with the settings: the left column lists their sections.
+  if (first === 'status') return 'settings';
   return first === 'calendar' ||
     first === 'contacts' ||
     first === 'tasks' ||
@@ -85,6 +88,7 @@ export function Shell() {
           {app === 'admin' && <AdminNav />}
         </div>
         {mailNav && <Upcoming />}
+        <NotificationBell />
         <BottomBar app={app} />
       </aside>
       <main id="main" className={s.main} tabIndex={-1}>

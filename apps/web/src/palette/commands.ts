@@ -6,6 +6,7 @@ import { p as pg } from '../pages/strings.ts';
 import { folderLabel, sidebarFolders } from '../shell/folders.ts';
 import { folderHref } from '../shell/MailNav.tsx';
 import { t } from '../strings.ts';
+import { ts } from '../syncstatus/strings.ts';
 import type { CommandId } from './bus.ts';
 
 export type Group = 'actions' | 'go' | 'settings';
@@ -134,5 +135,13 @@ export function buildCommands(
       to: `/settings/${s}`,
     });
   }
+  list.push({
+    id: 'settings:status',
+    group: 'settings',
+    label: ts.nav,
+    hint: t.settings,
+    keywords: ts.paletteKeywords,
+    to: '/status',
+  });
   return list;
 }

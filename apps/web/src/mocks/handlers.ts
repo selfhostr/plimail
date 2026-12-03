@@ -18,6 +18,7 @@ import { applyPreferencesPatch } from './preferences.ts';
 import * as reactions from './reactions.ts';
 import { searchContacts } from './safetyFixtures.ts';
 import { settingsHandlers } from './settings/index.ts';
+import { syncHandlers, syncSocket } from './syncStatusFixtures.ts';
 import * as tasksFx from './tasksFixtures.ts';
 
 type Resolver = (info: { params: Record<string, string | readonly string[] | undefined> }) => unknown;
@@ -246,6 +247,7 @@ export function resetPreferences() {
 }
 
 export const handlers = [
+  ...syncHandlers,
   ...calendarWriteHandlers(),
   ...calendarMoreHandlers,
   ...tasksHandlers(),
@@ -253,6 +255,7 @@ export const handlers = [
     if ((globalThis as { __mockWsDown?: boolean }).__mockWsDown) client.close(3000, 'down');
     else client.send(JSON.stringify({ type: 'connected' }));
   }),
+  syncSocket(live),
   mock('system.version', () => ({ version: '0.1.0', sha: '9a3f1c7d2e4b5a60' })),
   mock('auth.me', () => ({ user: fx.me })),
   mock('auth.getPreferences', () => preferences),

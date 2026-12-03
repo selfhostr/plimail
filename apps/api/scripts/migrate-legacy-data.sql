@@ -17,8 +17,13 @@
 --   transaction is undone) when a row count differs, a preference outside the converted keys changed, a
 --   converted value is not stable under a second conversion, or a sequence is still behind its rows.
 -- revert: puts the original values back from cutover_preferences_backup, for the keys the user has not changed
---   since (the value is still the converted one); a changed key is left and counted. Same volume check.
+--   since (the value is still the converted one); a changed key is left and counted. A hiddenFolders left as a
+--   list is put back in the { accountId: [path] } shape the old frontend reads. Same volume check.
 -- counts: the volumes only (the report the operator compares after the start of the new image).
+-- Dry run (plimail.dry_run = on): the same reads and checks, but no row is locked or written, so it cannot fail
+--   on (or hold) a concurrent write of the old backend.
+-- The volume check compares this transaction's own snapshot before and after: it proves the step moved no row,
+--   nothing more.
 -- Idempotent: a second apply converts nothing (every converted value is a fixed point) and keeps the backup.
 -- Only the preferences and the sequences change; no row is added or removed outside cutover_preferences_backup.
 
@@ -213,6 +218,27 @@ BEGIN
 END
 $f$;
 
+-- The reverse of the hiddenFolders conversion, for --revert: ["<accountId>:<path>"] back to
+-- { "<accountId>": ["<path>"] }, the only shape the old frontend reads. NULL when an entry is not such a string
+-- (a bare path, say): the list is then left as it is.
+CREATE OR REPLACE FUNCTION pg_temp.plimail_hidden_legacy(v jsonb) RETURNS jsonb
+LANGUAGE sql IMMUTABLE AS $f$
+  SELECT CASE WHEN jsonb_typeof(v) = 'array' AND NOT EXISTS (
+      SELECT 1 FROM jsonb_array_elements(v) e WHERE jsonb_typeof(e) <> 'string' OR (e #>> '{}') !~ '^[^:]+:.')
+    THEN (SELECT coalesce(jsonb_object_agg(acc, paths), '{}'::jsonb)
+          FROM (SELECT split_part(s, ':', 1) AS acc,
+                       jsonb_agg(to_jsonb(substr(s, position(':' in s) + 1)) ORDER BY i) AS paths
+                FROM jsonb_array_elements_text(v) WITH ORDINALITY AS x(s, i) GROUP BY 1) y)
+  END
+$f$;
+
+-- Preferences without the given keys; a value that is not an object (a scalar or a list left by an old bug)
+-- as it is, since `jsonb - text[]` refuses a scalar.
+CREATE OR REPLACE FUNCTION pg_temp.plimail_without(p jsonb, keys text[]) RETURNS jsonb
+LANGUAGE sql IMMUTABLE AS $f$
+  SELECT CASE WHEN jsonb_typeof(p) = 'object' THEN p - coalesce(keys, ARRAY[]::text[]) ELSE p END
+$f$;
+
 -- The volumes: rows of every table of public (the backup table aside), per owner column, messages per folder,
 -- and the next value of every sequence. `n` is a count, or for a sequence the value its next nextval returns.
 CREATE OR REPLACE FUNCTION pg_temp.plimail_volumes() RETURNS TABLE (metric text, key text, n numeric)
@@ -267,6 +293,11 @@ CREATE TEMP TABLE plimail_pref_changes (user_id text, key text, PRIMARY KEY (use
 DO $$
 DECLARE
   mode text := coalesce(current_setting('plimail.migrate_mode', true), '');
+  -- A dry run writes nothing and locks no row: with the old backend running, a FOR UPDATE or an UPDATE under
+  -- REPEATABLE READ would fail on any user row it changed meanwhile, and would hold its writes.
+  dry boolean := coalesce(current_setting('plimail.dry_run', true), '') = 'on';
+  lock text := CASE WHEN coalesce(current_setting('plimail.dry_run', true), '') = 'on' THEN '' ELSE ' FOR UPDATE' END;
+  relisted integer := 0;
   u record;
   kv record;
   b record;
@@ -292,7 +323,7 @@ BEGIN
   INSERT INTO plimail_prefs_before SELECT id::text, preferences FROM users;
 
   IF mode = 'apply' THEN
-    IF to_regclass('public.cutover_preferences_backup') IS NULL THEN
+    IF to_regclass('public.cutover_preferences_backup') IS NULL AND NOT dry THEN
       CREATE TABLE public.cutover_preferences_backup (
         user_id text NOT NULL,
         key text NOT NULL,
@@ -308,7 +339,7 @@ BEGIN
       COMMENT ON TABLE public.cutover_preferences_backup IS
         'G4 data step (deploy/cutover/migrate-data.sh): preference values before their conversion, for --revert';
     END IF;
-    FOR u IN SELECT id::text AS id, preferences FROM users ORDER BY id FOR UPDATE LOOP
+    FOR u IN EXECUTE 'SELECT id::text AS id, preferences FROM users ORDER BY id' || lock LOOP
       IF jsonb_typeof(u.preferences) IS DISTINCT FROM 'object' THEN
         odd := odd + 1;
         CONTINUE;
@@ -320,6 +351,7 @@ BEGIN
         next_prefs := CASE WHEN conv IS NULL THEN next_prefs - kv.key
                            ELSE jsonb_set(next_prefs, ARRAY[kv.key], conv) END;
         INSERT INTO plimail_pref_changes VALUES (u.id, kv.key);
+        CONTINUE WHEN dry;
         -- A later conversion of the same key (the old backend wrote the old shape again after a rollback)
         -- replaces the row: a revert puts back the value converted last.
         INSERT INTO public.cutover_preferences_backup AS bk (user_id, key, original, converted, migrated_at)
@@ -329,7 +361,7 @@ BEGIN
               migrated_at = EXCLUDED.migrated_at, reverted_at = NULL;
       END LOOP;
       IF next_prefs IS DISTINCT FROM u.preferences THEN
-        UPDATE users SET preferences = next_prefs WHERE id::text = u.id;
+        IF NOT dry THEN UPDATE users SET preferences = next_prefs WHERE id::text = u.id; END IF;
         users_changed := users_changed + 1;
       END IF;
     END LOOP;
@@ -342,8 +374,8 @@ BEGIN
       RETURN;
     END IF;
     FOR b IN SELECT * FROM public.cutover_preferences_backup WHERE reverted_at IS NULL ORDER BY user_id, key LOOP
-      SELECT preferences INTO cur FROM users WHERE id::text = b.user_id FOR UPDATE;
-      IF NOT FOUND THEN
+      EXECUTE 'SELECT preferences FROM users WHERE id::text = $1' || lock INTO cur USING b.user_id;
+      IF cur IS NULL THEN
         gone := gone + 1;
         CONTINUE;
       END IF;
@@ -352,11 +384,32 @@ BEGIN
         kept := kept + 1;
         CONTINUE;
       END IF;
-      UPDATE users SET preferences = jsonb_set(preferences, ARRAY[b.key], b.original) WHERE id::text = b.user_id;
-      UPDATE public.cutover_preferences_backup SET reverted_at = now()
-      WHERE user_id = b.user_id AND key = b.key;
+      IF NOT dry THEN
+        UPDATE users SET preferences = jsonb_set(preferences, ARRAY[b.key], b.original) WHERE id::text = b.user_id;
+        UPDATE public.cutover_preferences_backup SET reverted_at = now()
+        WHERE user_id = b.user_id AND key = b.key;
+      END IF;
       INSERT INTO plimail_pref_changes VALUES (b.user_id, b.key);
     END LOOP;
+    -- A hiddenFolders still a list (changed through the new backend since, or first set there) goes back to the
+    -- old frontend's shape too: it cannot read a list, and would show every folder.
+    FOR u IN EXECUTE
+      'SELECT id::text AS id, preferences -> ''hiddenFolders'' AS hf FROM users u
+       WHERE jsonb_typeof(preferences) = ''object'' AND jsonb_typeof(preferences -> ''hiddenFolders'') = ''array''
+         AND NOT EXISTS (SELECT 1 FROM plimail_pref_changes c WHERE c.user_id = u.id::text AND c.key = ''hiddenFolders'')
+       ORDER BY id' || lock
+    LOOP
+      conv := pg_temp.plimail_hidden_legacy(u.hf);
+      CONTINUE WHEN conv IS NULL;
+      IF NOT dry THEN
+        UPDATE users SET preferences = jsonb_set(preferences, ARRAY['hiddenFolders'], conv) WHERE id::text = u.id;
+      END IF;
+      INSERT INTO plimail_pref_changes VALUES (u.id, 'hiddenFolders');
+      relisted := relisted + 1;
+    END LOOP;
+    IF relisted > 0 THEN
+      RAISE NOTICE 'migrate-data: % hiddenFolders set through the new backend put back in the old shape', relisted;
+    END IF;
     SELECT count(DISTINCT user_id) INTO users_changed FROM plimail_pref_changes;
     IF kept > 0 THEN
       RAISE NOTICE 'migrate-data: % value(s) changed since the conversion, left as they are', kept;
@@ -368,8 +421,9 @@ BEGIN
 
   SELECT string_agg(key || ' ' || c, ', ' ORDER BY key) INTO summary
   FROM (SELECT key, count(*) AS c FROM plimail_pref_changes GROUP BY key) s;
-  RAISE NOTICE 'migrate-data: preferences %: % user(s), % value(s)%', CASE mode WHEN 'apply' THEN 'converted'
-    ELSE 'restored' END, users_changed, (SELECT count(*) FROM plimail_pref_changes),
+  RAISE NOTICE 'migrate-data: preferences %: % user(s), % value(s)%', CASE mode WHEN 'apply' THEN
+    CASE WHEN dry THEN 'to convert (dry run, nothing written)' ELSE 'converted' END
+    ELSE CASE WHEN dry THEN 'to restore (dry run, nothing written)' ELSE 'restored' END END, users_changed, (SELECT count(*) FROM plimail_pref_changes),
     CASE WHEN summary IS NULL THEN '' ELSE ' (' || summary || ')' END;
 END $$;
 
@@ -415,11 +469,11 @@ BEGIN
         FROM plimail_prefs_before b
         LEFT JOIN users u ON u.id::text = b.id
         WHERE u.id IS NULL
-           OR (u.preferences - coalesce((SELECT array_agg(c.key) FROM plimail_pref_changes c WHERE c.user_id = b.id),
-                                        ARRAY[]::text[]))
+           OR pg_temp.plimail_without(u.preferences,
+                (SELECT array_agg(c.key) FROM plimail_pref_changes c WHERE c.user_id = b.id))
               IS DISTINCT FROM
-              (b.preferences - coalesce((SELECT array_agg(c.key) FROM plimail_pref_changes c WHERE c.user_id = b.id),
-                                        ARRAY[]::text[]))) p;
+              pg_temp.plimail_without(b.preferences,
+                (SELECT array_agg(c.key) FROM plimail_pref_changes c WHERE c.user_id = b.id))) p;
   IF nbad > 0 THEN
     RAISE EXCEPTION 'migrate-data: preferences of % user(s) changed outside the converted keys, nothing was written: %',
       nbad, bad;
@@ -428,17 +482,16 @@ BEGIN
   IF mode = 'apply' AND to_regclass('public.users') IS NOT NULL AND EXISTS (
     SELECT 1 FROM information_schema.columns
     WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'preferences') THEN
-    -- A second run must find nothing to convert.
+    -- A second run must find nothing to convert: every converted value is a fixed point. Checked on the
+    -- conversion of what is stored, so a dry run (which writes nothing) checks it too.
     SELECT count(*), string_agg(DISTINCT e.key, ', ') INTO nbad, bad
-    FROM users u, jsonb_each(CASE WHEN jsonb_typeof(u.preferences) = 'object' THEN u.preferences ELSE '{}' END) e
-    WHERE pg_temp.plimail_pref(e.key, e.value) IS DISTINCT FROM e.value;
+    FROM users u,
+         jsonb_each(CASE WHEN jsonb_typeof(u.preferences) = 'object' THEN u.preferences ELSE '{}' END) e,
+         LATERAL (SELECT pg_temp.plimail_pref(e.key, e.value) AS c) x
+    WHERE x.c IS NOT NULL AND pg_temp.plimail_pref(e.key, x.c) IS DISTINCT FROM x.c;
     IF nbad > 0 THEN
-      IF dry THEN
-        RAISE NOTICE 'migrate-data: dry run, % value(s) would be converted again (%): a bug, do not apply', nbad, bad;
-      ELSE
-        RAISE EXCEPTION 'migrate-data: % converted value(s) would change on a second run (%), nothing was written',
-          nbad, bad;
-      END IF;
+      RAISE EXCEPTION 'migrate-data: % converted value(s) would change on a second run (%): a bug, nothing was written',
+        nbad, bad;
     END IF;
   END IF;
 

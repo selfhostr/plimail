@@ -20,6 +20,9 @@ const resyncSql = readFileSync(new URL('../scripts/resync-sequences.sql', import
 const U1 = '00000000-0000-0000-0000-000000000001';
 const U2 = '00000000-0000-0000-0000-000000000002';
 const U3 = '00000000-0000-0000-0000-000000000003';
+/** Preferences that are not an object (a JSON scalar, a list): left as they are, never a failure. */
+const U4 = '00000000-0000-0000-0000-000000000004';
+const U5 = '00000000-0000-0000-0000-000000000005';
 const ACC = '00000000-0000-0000-0000-0000000000aa';
 const ACC2 = '00000000-0000-0000-0000-0000000000bb';
 
@@ -121,17 +124,11 @@ describe('G4 data step on a MailFlow database', () => {
     await ensureBaseSchema(db);
     await applyMigrations(db);
     // A data-only load: rows with their ids and revisions, sequences still at their start.
-    await q('INSERT INTO users (id, username, preferences) VALUES ($1, $2, $3), ($4, $5, $6), ($7, $8, $9)', [
-      U1,
-      'u1',
-      JSON.stringify(LEGACY_U1),
-      U2,
-      'u2',
-      JSON.stringify(LEGACY_U2),
-      U3,
-      'u3',
-      '{}',
-    ]);
+    await q(
+      `INSERT INTO users (id, username, preferences)
+       VALUES ($1, $2, $3), ($4, $5, $6), ($7, $8, $9), ($10, 'u4', '"oops"'), ($11, 'u5', '[1, "x"]')`,
+      [U1, 'u1', JSON.stringify(LEGACY_U1), U2, 'u2', JSON.stringify(LEGACY_U2), U3, 'u3', '{}', U4, U5],
+    );
     await q(
       `INSERT INTO email_accounts (id, user_id, name, email_address)
        VALUES ($1, $2, 'A', 'a@x.org'), ($3, $2, 'B', 'b@x.org')`,
@@ -251,11 +248,25 @@ describe('G4 data step on a MailFlow database', () => {
     await q("UPDATE users SET preferences = '{}' WHERE id = $1", [U3]);
   });
 
+  it('leaves preferences that are not an object as they are', async () => {
+    expect(await prefsOf(U4)).toBe('oops');
+    expect(await prefsOf(U5)).toEqual([1, 'x']);
+  });
+
+  it('revert dry run: reports, writes nothing', async () => {
+    const all = async () => JSON.stringify(await q('SELECT id, preferences FROM users ORDER BY id'));
+    const before = await all();
+    await step('revert', true);
+    expect(await all()).toBe(before);
+  });
+
   it('revert: the originals back, except a value changed since; apply again converts again', async () => {
     await q(`UPDATE users SET preferences = preferences || '{"autoLockMinutes": "30"}' WHERE id = $1`, [U1]);
     await step('revert');
     expect(await prefsOf(U1)).toEqual({ ...LEGACY_U1, autoLockMinutes: '30' });
-    expect(await prefsOf(U2)).toEqual(LEGACY_U2);
+    // U2's list was never converted (it was already a list): the old frontend reads only the object shape.
+    expect(await prefsOf(U2)).toEqual({ ...LEGACY_U2, hiddenFolders: { [ACC]: ['Junk'] } });
+    expect(await prefsOf(U4)).toBe('oops');
     // A second revert has nothing left to do.
     await step('revert');
     expect(await prefsOf(U1)).toEqual({ ...LEGACY_U1, autoLockMinutes: '30' });

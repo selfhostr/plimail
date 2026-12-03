@@ -41,7 +41,8 @@ service "postgres" (user/db mailflow), health at http://127.0.0.1:8097/api/healt
     ones (hiddenFolders, autoLockMinutes as text, imageWhitelist, aiActions, ...; originals kept in the table
     cutover_preferences_backup), apps/api/scripts/resync-sequences.sql, volumes after. Any difference raises
     and rolls everything back ("FAILED", exit 1). Idempotent: a second run converts nothing. --dry-run does it
-    all, prints the counts and rolls back (no sequence moved), safe on production. --revert puts the originals
+    all, prints the counts and rolls back; it locks and writes nothing (no sequence moved), so it runs on
+    production beside the old backend. --revert puts the originals
     back. --counts only writes the volumes. Report: backups/migrate-data-*.tsv (mode 600). Needs the checkout:
     it reads apps/api/scripts. MIGRATE_PSQL='<psql command line>' runs it on another database (a copy).
     Run it on a restored copy of the production dump first, then --dry-run on production the day before:

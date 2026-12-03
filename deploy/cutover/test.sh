@@ -74,7 +74,10 @@ services:
 Y
 printf 'services:\n  plimail:\n    image: %s:good\n' "$F" > "$PLIMAIL_DIR/docker-compose.override.yml"
 cd "$PLIMAIL_DIR"; docker compose up -d >/dev/null
-for _ in $(seq 30); do docker compose exec -T postgres pg_isready -U mailflow >/dev/null 2>&1 && break; sleep 1; done
+# pg_isready also answers for the temporary server of initdb: wait for the database itself.
+for _ in $(seq 30); do
+  docker compose exec -T postgres psql -U mailflow -d mailflow -Atc 'SELECT 1' >/dev/null 2>&1 && break; sleep 1
+done
 curl -fsS "$HEALTH_URL" >/dev/null 2>&1 || sleep 2
 pin() { awk '/image:/{print $2}' docker-compose.override.yml; }
 sql() { docker compose exec -T postgres psql -U mailflow -d mailflow -XAtq -v ON_ERROR_STOP=1 -c "$1"; }
@@ -82,10 +85,11 @@ sql() { docker compose exec -T postgres psql -U mailflow -d mailflow -XAtq -v ON
 # sequence values (ids 1-41 while the sequence is still at 1).
 LEGACY='{"hiddenFolders": {"acc": ["Junk"]}, "autoLockMinutes": 5, "theme": "selfhostr"}'
 sql "CREATE TABLE users (id uuid PRIMARY KEY, preferences jsonb NOT NULL DEFAULT '{}');
-     INSERT INTO users VALUES ('00000000-0000-0000-0000-000000000001', '$LEGACY');
+     INSERT INTO users VALUES ('00000000-0000-0000-0000-000000000001', '$LEGACY'),
+       ('00000000-0000-0000-0000-000000000002', '\"a JSON scalar\"');
      CREATE TABLE auth_events (id serial PRIMARY KEY);
      INSERT INTO auth_events (id) SELECT generate_series(1, 41);" >/dev/null
-prefs() { sql "SELECT preferences FROM users"; }
+prefs() { sql "SELECT preferences FROM users ORDER BY id"; }
 ORIG=$(prefs)
 
 # dry run changes nothing
@@ -99,13 +103,23 @@ ok dry-run prints and changes nothing
 
 # the data step on its own, dry run: everything checked, nothing written, no sequence moved
 "$here/migrate-data.sh" --dry-run --report "$W/dry.tsv" >"$W/out" 2>&1 || fail "data step dry run: $(cat "$W/out")"
-grep -q 'preferences converted: 1 user(s), 2 value(s)' "$W/out" && grep -q 'would be set past 41' "$W/out" \
+grep -q 'preferences to convert (dry run, nothing written): 1 user(s), 2 value(s)' "$W/out" && grep -q 'would be set past 41' "$W/out" \
   || fail "data step dry run did not report: $(cat "$W/out")"
 [ "$(prefs)" = "$ORIG" ] && [ "$(sql "SELECT nextval('auth_events_id_seq')")" = 1 ] \
   && [ -z "$(sql "SELECT to_regclass('cutover_preferences_backup')")" ] || fail "data step dry run wrote"
 sql "SELECT setval('auth_events_id_seq', 1, false)" >/dev/null
-grep -q "^rows	users	1	1$" "$W/dry.tsv" || fail "volumes report: $(head "$W/dry.tsv")"
+grep -q "^rows	users	2	2$" "$W/dry.tsv" || fail "volumes report: $(head "$W/dry.tsv")"
 ok data step dry run reports and writes nothing
+
+# a dry run while the old backend writes a user row: it locks and writes nothing, so it neither waits for that
+# write nor fails on it (REPEATABLE READ would refuse a FOR UPDATE or UPDATE of a row changed meanwhile)
+docker compose exec -T postgres psql -U mailflow -d mailflow -XAtq -c \
+  "BEGIN; UPDATE users SET preferences = preferences; SELECT pg_sleep(4); COMMIT;" >/dev/null &
+writer=$!; sleep 1
+"$here/migrate-data.sh" --dry-run --report "$W/dry2.tsv" >"$W/out" 2>&1 || fail "dry run beside a writer: $(cat "$W/out")"
+wait $writer
+[ "$(prefs)" = "$ORIG" ] || fail "dry run beside a writer changed the preferences"
+ok data step dry run beside a concurrent write
 
 # an image that refuses the configuration is stopped by the preflight, before the dump and the switch
 app=$(docker compose ps -q plimail)
@@ -168,9 +182,9 @@ d=$(ls backups/pre-cutover-*.dump); [ -s "$d" ] || fail "empty dump"
 [ "$(stat -c %a "$d")" = 600 ] || fail "dump mode $(stat -c %a "$d")"
 grep -q $F:good$ backups/override-pre-cutover-*.yml || fail "override not saved"
 [ "$(docker compose ps -q postgres)" = "$pg" ] || fail "postgres was recreated by the cutover"
-[ "$(sql "SELECT preferences->'hiddenFolders' FROM users")" = '["acc:Junk"]' ] \
-  && [ "$(sql "SELECT preferences->>'autoLockMinutes' FROM users")" = 5 ] \
-  && [ "$(sql "SELECT jsonb_typeof(preferences->'autoLockMinutes') FROM users")" = string ] \
+[ "$(sql "SELECT preferences->'hiddenFolders' FROM users WHERE jsonb_typeof(preferences) = 'object'")" = '["acc:Junk"]' ] \
+  && [ "$(sql "SELECT preferences->>'autoLockMinutes' FROM users WHERE jsonb_typeof(preferences) = 'object'")" = 5 ] \
+  && [ "$(sql "SELECT jsonb_typeof(preferences->'autoLockMinutes') FROM users WHERE jsonb_typeof(preferences) = 'object'")" = string ] \
   || fail "preferences not converted: $(prefs)"
 [ "$(sql "SELECT count(*) FROM cutover_preferences_backup")" = 2 ] || fail "no backup of the original values"
 [ "$(sql "SELECT nextval('auth_events_id_seq')")" = 42 ] || fail "sequence not moved past its rows"

@@ -130,7 +130,9 @@ try {
   checks.add(
     'data',
     'data step --dry-run: reports the conversion, writes nothing',
-    dry.ok && /preferences converted: [1-9]/.test(dry.output) && (await prefsNow()) === untouched
+    dry.ok &&
+      /preferences to convert \(dry run, nothing written\): [1-9]/.test(dry.output) &&
+      (await prefsNow()) === untouched
       ? 'pass'
       : 'fail',
     dry.output.trim().split('\n').slice(-6).join(' | '),

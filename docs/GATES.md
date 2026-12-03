@@ -517,17 +517,34 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
      transaction is rolled back (nothing converted; a sequence the resync moved stays moved, which is harmless),
      `cutover.sh` starts the old backend again on its image and stops. The volumes before and after go to
      `backups/migrate-data-<stamp>.tsv` (mode 600; it names users and folders, keep it with the dump).
-     Idempotent: a second run converts nothing. `migrate-data.sh --dry-run` does all of it and rolls back (no
-     sequence moved): safe on production while the old backend runs (it locks the `users` rows for the moment it
-     takes). `migrate-data.sh --counts` writes the volumes only. Proven by `apps/api/src/legacyDataMigration.test.ts`
-     (PGlite, MailFlow schema), `deploy/cutover/test.sh` and `cutover-check` (step 2a, the real old image).
+     Idempotent: a second run converts nothing. `migrate-data.sh --dry-run` runs the same reads and checks, then
+     rolls back; it locks no row and writes nothing (no `FOR UPDATE`, no `UPDATE`, no backup table, no sequence
+     moved), so it can run on production while the old backend writes: it neither waits for those writes nor
+     fails on them. Preferences that are not a JSON object (a scalar or a list) are counted in a `WARNING` and
+     left as they are. `migrate-data.sh --counts` writes the volumes only. Proven by
+     `apps/api/src/legacyDataMigration.test.ts` (PGlite, MailFlow schema), `deploy/cutover/test.sh` (a dry run
+     beside a concurrent write included) and `cutover-check` (step 2a, the real old image).
+     What the volume check proves: before and after are read in the step's own transaction (one snapshot), so it
+     shows that the step itself added, removed or moved no row and lowered no sequence; it does not compare with
+     anything outside. `--counts` after the start of the new image (compare with the step's report) differs by
+     design: the new image's migrations add tables (`sessions`, `user_session_epochs`, `recovery_email_*`,
+     `pending_flag_pushes`, `carddav_*`, `user_notifications`, `calendar_shares` and the others listed under
+     Migrations, plus 0018 `mail_autoreply_*` and 0019 `calendar_share_recipients` with its backfill rows once
+     #437 is on `main`) and `system_settings` defaults (0002); messages and folders move with the sync, and
+     `auth_events` with each sign-in. A table of the old backend that lost rows right after the start is the
+     only thing to look at.
   - [ ] **On a copy of production first** (the night before, never on the production volume): restore the
         latest dump into a throwaway PostgreSQL (`pg_restore` of the full dump: the sequences come with it), then
         `MIGRATE_PSQL='docker exec -i <container> psql -U mailflow -d mailflow' deploy/cutover/migrate-data.sh --dry-run`,
         the same without `--dry-run`, and once more (it must say `0 user(s), 0 value(s)` and `0 sequence(s)
-        moved`). Read the `preferences converted:` line (the count per key) and keep the reports. Start the new
+        moved`). Read the `preferences to convert` and `preferences converted` lines (the count per key) and keep the reports. Start the new
         image on that copy, sign in as a test user restored there if one exists, and check Réglages and the
-        hidden folders. Any `FAILED` line: do not cut over, post it on #49.
+        hidden folders. Time that start: it runs the new migrations, among them the plain `CREATE INDEX` on
+        `messages` of 0012 (and 0020 once #437 is on `main`), in the start-up transaction before the server
+        listens, so on the production-sized copy it shows how much of `HEALTH_TIMEOUT` (120 s) they take; above
+        about 60 s, raise `HEALTH_TIMEOUT` or create the indexes beforehand with `CREATE INDEX CONCURRENTLY`
+        (see Migrations below), or the automatic rollback fires. Any `FAILED` line: do not cut over, post it
+        on #49.
   - [ ] On production, the day before: `deploy/cutover/migrate-data.sh --dry-run` (read the same counts).
 - [ ] **Graceful stop.** `stop_grace_period: 30s` on the `plimail` service. On SIGTERM the backend delivers held
       ("undo send") messages and forces the exit at `FORCE_EXIT_MS` (28 s, `packages/smtp/src/shutdown.ts`).
@@ -607,8 +624,13 @@ the dump loses everything written since the cutover and is a decision, not a scr
 - Data written by the new backend stays, and is read by the old one (`cutover-check` reverse proves it).
 - Preferences: `rollback.sh` stops the new backend and runs `migrate-data.sh --revert` before it starts the old
   image: every value the data step converted gets its original back from `cutover_preferences_backup`, unless the
-  user changed it since (that newer value stays; the count is printed). `--keep-preferences` skips it; a failure
-  only warns (run `migrate-data.sh --revert` by hand). The backup table stays; the next cutover converts again.
+  user changed it since (that newer value stays; the count is printed). A `hiddenFolders` still a list after
+  that (changed, or first set, through the new backend) is also put back in the `{ "<accountId>": ["<path>"] }`
+  shape, the only one the old frontend reads; a list with an entry that is not `<accountId>:<path>` stays as it
+  is (the old frontend then shows every folder). Other keys changed in the new backend keep their value, in shapes
+  the old backend wrote too. `--keep-preferences` skips it; a failure only warns (run `migrate-data.sh --revert`
+  by hand). The backup table stays; the next cutover converts again, and replaces the backup of a key the old
+  backend wrote again meanwhile.
 - Added tables: `sessions` (0001), `recovery_email_displaced` (0004), `recovery_email_changes` and
   `user_session_epochs` (0005), `pending_flag_pushes` (0006), `carddav_accounts`, `carddav_books` and
   `carddav_cards` (0008), `folder_sync_exclusions` (0009), with their indexes; the `mail_invites` markers the new backend writes in the old

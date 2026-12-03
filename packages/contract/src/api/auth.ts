@@ -28,9 +28,13 @@ export const MeUser = AuthUser.extend({
 
 /** The second step the login page must show after a right password. */
 export const LoginChallenge = z.union([
-  z.object({ requiresTOTP: z.literal(true), deviceTrustAvailable: z.boolean() }),
-  z.object({ requiresEmailOTP: z.literal(true), emailHint: z.string(), deviceTrustAvailable: z.boolean() }),
-  z.object({ requiresMFAEnrollment: z.literal(true) }),
+  z
+    .object({ requiresTOTP: z.literal(true), deviceTrustAvailable: z.boolean() })
+    .meta({ id: 'LoginTotpChallenge' }),
+  z
+    .object({ requiresEmailOTP: z.literal(true), emailHint: z.string(), deviceTrustAvailable: z.boolean() })
+    .meta({ id: 'LoginEmailOtpChallenge' }),
+  z.object({ requiresMFAEnrollment: z.literal(true) }).meta({ id: 'LoginMfaEnrollmentChallenge' }),
 ]);
 
 export const TotpSetupBody = z.object({ secret: z.string(), qrCode: z.string() });
@@ -108,8 +112,10 @@ export const Passkey = z.object({
 });
 
 export const PasskeyStatus = z.union([
-  z.object({ available: z.literal(true), rpId: z.string() }),
-  z.object({ available: z.literal(false), reason: z.enum(['noAppUrl', 'ip', 'insecure']) }),
+  z.object({ available: z.literal(true), rpId: z.string() }).meta({ id: 'PasskeyAvailable' }),
+  z
+    .object({ available: z.literal(false), reason: z.enum(['noAppUrl', 'ip', 'insecure']) })
+    .meta({ id: 'PasskeyUnavailable' }),
 ]);
 
 /** `totp.recoveryCodes`: the new codes, `abcde-fghjk`, shown this once. */
@@ -182,7 +188,8 @@ export const authRoutes = defineRoutes([
     auth: 'none',
     body: z.object({ username: z.string(), password: z.string() }),
     responses: {
-      200: z.union([SignedInBody, LoginChallenge]),
+      // Named so generated clients get `LoginResponse`; told apart by keys: `user`, or one `requires*`.
+      200: z.union([SignedInBody, LoginChallenge]).meta({ id: 'LoginResponse' }),
       400: ErrorBody,
       401: ErrorBody,
       403: ErrorBody,

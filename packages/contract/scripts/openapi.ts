@@ -1,11 +1,13 @@
 // Writes packages/contract/openapi.json from the routes of this package, for the generated mobile clients
-// (Swift, Kotlin). The contract stays the source of truth: nothing here changes a route. `--check` exits 1
-// when the committed file is not what the contract gives today (CI runs it).
+// (Swift, Kotlin), and packages/contract/ws.schema.json for the messages of the `/ws` WebSocket, which
+// OpenAPI cannot attach to an operation. The contract stays the source of truth: nothing here changes a
+// route. `--check` exits 1 when a committed file is not what the contract gives today (CI runs it).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { STATUS_CODES } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import {
+  type CreateDocumentOptions,
   createDocument,
   type ZodOpenApiOperationObject,
   type ZodOpenApiPathsObject,
@@ -15,6 +17,20 @@ import * as contract from '../src/index.ts';
 import type { RouteContract } from '../src/route.ts';
 
 const OUT = fileURLToPath(new URL('../openapi.json', import.meta.url));
+const WS_OUT = fileURLToPath(new URL('../ws.schema.json', import.meta.url));
+const PKG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+  version: string;
+};
+
+/** Locale-independent order, so `openapi:check` gives the same answer on every machine. */
+const byName = ([a]: [string, unknown], [b]: [string, unknown]) => a.localeCompare(b, 'en');
+
+/**
+ * Route groups left out of the spec. `davRoutes` is CardDAV for DAV clients (PROPFIND, REPORT...), which
+ * OpenAPI 3.1 cannot describe. `v11EmptyRoutes` only keeps the current web app working while V1.1 features
+ * are missing (an empty list or `not_available`): a native app has no use for them.
+ */
+const EXCLUDED_GROUPS = new Set(['davRoutes', 'v11EmptyRoutes']);
 
 const isRouteList = (v: unknown): v is readonly RouteContract[] =>
   Array.isArray(v) &&
@@ -25,12 +41,16 @@ const isEmpty = (s: z.ZodType) => s instanceof z.ZodUndefined || s instanceof z.
 // `BinaryBody` and the one inline `z.instanceof(Uint8Array)`: the only custom schemas of the contract.
 const isBinary = (s: z.ZodType) => s instanceof z.ZodCustom;
 
-/** Every exported schema with a type-like name becomes a component, so clients get named models. */
-function namedSchemas(): Record<string, z.ZodType> {
+/**
+ * Every exported schema with a type-like name becomes a component, so clients get named models; those no
+ * route reaches are pruned afterwards. `ws` picks the `/ws` messages (`Ws*`) instead of the HTTP ones.
+ */
+function namedSchemas(ws: boolean): Record<string, z.ZodType> {
   const seen = new Set<z.ZodType>();
   const out: Record<string, z.ZodType> = {};
-  for (const [name, value] of Object.entries(contract).sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [name, value] of Object.entries(contract).sort(byName)) {
     if (!(value instanceof z.ZodType) || !/^[A-Z]/.test(name)) continue;
+    if (name.startsWith('Ws') !== ws) continue;
     if (seen.has(value) || isEmpty(value) || value instanceof z.ZodCustom) continue;
     seen.add(value);
     out[name] = value;
@@ -38,19 +58,41 @@ function namedSchemas(): Record<string, z.ZodType> {
   return out;
 }
 
+/** Bytes, or text or bytes (the `.ics` feed): either way a client reads the body as a byte stream. */
+const isBinaryBody = (s: z.ZodType): boolean =>
+  isBinary(s) || (s instanceof z.ZodUnion && (s.options as z.ZodType[]).some(isBinary));
+
 function content(schema: z.ZodType) {
-  if (isBinary(schema))
+  if (isBinaryBody(schema))
     return { 'application/octet-stream': { schema: z.string().meta({ format: 'binary' }) } };
   return { 'application/json': { schema } };
 }
 
+/**
+ * A signed-in route takes the session cookie, and under `/api` a device token instead
+ * (`Authorization: Bearer plmd_...`, the native apps; specs/api/auth.md#device-tokens).
+ */
+function security(route: RouteContract): Record<string, string[]>[] {
+  if (route.auth !== 'session') return [];
+  return route.path.startsWith('/api/') ? [{ session: [] }, { bearer: [] }] : [{ session: [] }];
+}
+
+/** Fails on a `:name` of the path that `params` does not declare: generators refuse such a spec. */
+function checkPathParams(route: RouteContract) {
+  const declared = new Set(Object.keys((route.params as z.ZodObject | undefined)?.shape ?? {}));
+  for (const [, name] of route.path.matchAll(/:([A-Za-z0-9_]+)/g))
+    if (!declared.has(name as string))
+      throw new Error(`${route.id}: path parameter :${name} is not declared in \`params\``);
+}
+
 function operation(route: RouteContract): ZodOpenApiOperationObject {
+  checkPathParams(route);
   const responses: Record<string, ZodOpenApiResponseObject> = {};
   const op: ZodOpenApiOperationObject = {
     operationId: route.id.replace(/\./g, '_'),
     tags: [route.id.split('.')[0] ?? 'api'],
     description: route.spec,
-    security: route.auth === 'session' ? [{ session: [] }] : [],
+    security: security(route),
     responses,
   };
   const requestParams: NonNullable<ZodOpenApiOperationObject['requestParams']> = {};
@@ -95,12 +137,167 @@ function nullableAsTypeArray(node: unknown, schemas: Record<string, Json>): unkn
   return merged;
 }
 
+/**
+ * A boolean `const` (`ok: z.literal(true)`) as a plain boolean: Kotlin and Swift generators turn it into a
+ * one-value enum of strings that does not compile or does not decode. A `z.never()` property (`{not: {}}`,
+ * a key that is never sent) is dropped: generators read it as "any value".
+ */
+function simplify(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(simplify);
+  if (!node || typeof node !== 'object') return node;
+  const out: Json = {};
+  for (const [k, v] of Object.entries(node)) out[k] = simplify(v);
+  const isBoolean = out.type === 'boolean' || (Array.isArray(out.type) && out.type.includes('boolean'));
+  if (isBoolean && typeof out.const === 'boolean') {
+    out.description ??= `Always \`${out.const}\`.`;
+    delete out.const;
+  }
+  if (isBoolean && Array.isArray(out.enum)) delete out.enum;
+  // `z.union([z.literal(0), z.literal(5)])` as one integer enum: generators make a broken enum of strings
+  // from an `anyOf` of number `const`s.
+  const consts = Array.isArray(out.anyOf) ? (out.anyOf as Json[]) : [];
+  if (consts.length && consts.every((c) => c.type === 'number' && Number.isInteger(c.const))) {
+    delete out.anyOf;
+    Object.assign(out, { type: 'integer', enum: consts.map((c) => c.const) });
+  }
+  // `additionalProperties: {}` next to `properties` (a `z.looseObject`) says what an object without the key
+  // says already, and openapi-generator's Kotlin models cannot have both named fields and a map.
+  if (out.properties && JSON.stringify(out.additionalProperties) === '{}') delete out.additionalProperties;
+  const props = out.properties as Json | undefined;
+  if (props && typeof props === 'object') {
+    for (const [key, value] of Object.entries(props)) {
+      if (JSON.stringify(value) !== '{"not":{}}') continue;
+      delete props[key];
+      if (Array.isArray(out.required)) out.required = out.required.filter((r) => r !== key);
+    }
+  }
+  return out;
+}
+
+/**
+ * A one-value query flag (`inline=1`) as a string with a pattern: generators make an enum class of a
+ * parameter `const`, and openapi-generator's Kotlin one emits an invalid name for it (`inline` is a keyword).
+ */
+function flagParams(paths: Json) {
+  for (const ops of Object.values(paths) as Json[])
+    for (const op of Object.values(ops) as Json[])
+      for (const param of (op.parameters ?? []) as Json[]) {
+        const schema = param.schema as Json | undefined;
+        if (schema?.type !== 'string' || typeof schema.const !== 'string') continue;
+        const value = schema.const;
+        delete schema.const;
+        schema.pattern = `^${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
+        schema.description ??= `Only \`${value}\`.`;
+      }
+}
+
+function refsIn(node: unknown, found: Set<string>) {
+  if (Array.isArray(node)) for (const n of node) refsIn(n, found);
+  else if (node && typeof node === 'object')
+    for (const [k, v] of Object.entries(node)) {
+      if (k === '$ref' && typeof v === 'string') found.add(v.split('/').pop() ?? '');
+      else refsIn(v, found);
+    }
+}
+
+/** Drops the components no operation reaches (CardDAV ones, for instance), directly or through another. */
+function pruneComponents(doc: Json): Json {
+  const schemas = ((doc.components as Json).schemas ?? {}) as Json;
+  const kept = new Set<string>();
+  const queue = new Set<string>();
+  refsIn(doc.paths, queue);
+  while (queue.size) {
+    const [name] = queue;
+    queue.delete(name as string);
+    if (kept.has(name as string) || !((name as string) in schemas)) continue;
+    kept.add(name as string);
+    refsIn(schemas[name as string], queue);
+  }
+  const pruned = Object.fromEntries(
+    Object.entries(schemas)
+      .filter(([n]) => kept.has(n))
+      .sort(byName),
+  );
+  return { ...doc, components: { ...(doc.components as Json), schemas: pruned } };
+}
+
+const DOC_OPTIONS = {
+  // A value read through `.transform()` has no JSON Schema of its own on the response side: it renders as
+  // any JSON value there rather than failing the whole document.
+  allowEmptySchema: { pipe: { output: true } },
+  override: ({ zodSchema, jsonSchema }) => {
+    const def = zodSchema._zod.def;
+    // Bytes inside a union (an .ics feed or JSON, for instance).
+    if (isBinary(zodSchema as unknown as z.ZodType))
+      Object.assign(jsonSchema, { type: 'string', format: 'binary' });
+    // A plain `z.object` strips unknown keys rather than refusing them, so the server may send more than
+    // the contract lists: a generated client must accept extra keys, or one new column breaks every app.
+    if (def.type === 'object' && !def.catchall && jsonSchema.additionalProperties === false)
+      delete jsonSchema.additionalProperties;
+  },
+} satisfies CreateDocumentOptions;
+
+/**
+ * The variants of a union without discriminator, the one with the most required keys first. Same meaning
+ * (`anyOf` and `oneOf` have no order), but generated decoders try the variants in order: `{ok: true}` must
+ * not be tried before `{ok: false, code, error}`, which it would accept once the boolean `const` is gone.
+ */
+function mostSpecificFirst(node: unknown, schemas: Record<string, Json>): unknown {
+  if (Array.isArray(node)) return node.map((n) => mostSpecificFirst(n, schemas));
+  if (!node || typeof node !== 'object') return node;
+  const out: Json = {};
+  for (const [k, v] of Object.entries(node)) out[k] = mostSpecificFirst(v, schemas);
+  const required = (s: Json) => {
+    const target = typeof s.$ref === 'string' ? (schemas[s.$ref.split('/').pop() ?? ''] ?? s) : s;
+    return Array.isArray(target.required) ? target.required.length : 0;
+  };
+  for (const key of ['anyOf', 'oneOf'] as const) {
+    const variants = out[key];
+    if (Array.isArray(variants) && !out.discriminator)
+      out[key] = variants
+        .map((v: Json, i) => ({ v, i, n: required(v) }))
+        .sort((a, b) => b.n - a.n || a.i - b.i)
+        .map(({ v }) => v);
+  }
+  return out;
+}
+
+const schemasOf = (doc: Json) => ((doc.components as Json)?.schemas ?? {}) as Record<string, Json>;
+
+function postProcess(doc: Json): Json {
+  const simple = simplify(nullableAsTypeArray(doc, schemasOf(doc))) as Json;
+  return mostSpecificFirst(simple, schemasOf(simple)) as Json;
+}
+
+const DESCRIPTION = [
+  'Generated from @plimail/contract (packages/contract/scripts/openapi.ts); do not edit by hand.',
+  '',
+  'Authentication: the `connect.sid` session cookie (web), or under `/api` a device token sent as',
+  '`Authorization: Bearer plmd_...` (native apps). Never both on one request. A mutating request',
+  'authenticated by the cookie must send `X-Requested-With` (any value); a bearer request needs not.',
+  '',
+  'Objects are open: the server may send keys this document does not list, so a client must ignore unknown',
+  'keys. A free-form object (`additionalProperties: {}`, such as `Account.folder_mappings` or a scheduled',
+  "send's `compose`) holds any JSON value: map it to a JSON tree type.",
+  '',
+  'Unions with a tag (`Reminder.kind`, `RuleDestination.kind`, `ReconnectReport.connection`) carry a',
+  '`discriminator`. The others (`LoginResponse`, `LoginChallenge`, `PasskeyStatus`, `ConnectionProbe`,',
+  '`MessageListResponse`...) are told apart by which keys are present; their variants are listed with the',
+  'one with the most required keys first, so a decoder that tries them in order picks the right one. A',
+  'boolean that is always `true` (`ok`, `requiresTOTP`) is a plain boolean here, for the generators.',
+  '',
+  'Kotlin client: packages/contract/scripts/kotlin-client.sh (openapi-generator, jvm-retrofit2,',
+  'kotlinx.serialization, generateOneOfAnyOfWrappers, `AnyType=JsonElement`), compiled in CI.',
+  '',
+  'The `/ws` WebSocket (same authentication) is not described here: its messages are in',
+  'packages/contract/ws.schema.json (JSON Schema 2020-12), behaviour in specs/ws.md.',
+].join('\n');
+
 export function buildDocument() {
   const paths: ZodOpenApiPathsObject = {};
   const routes = Object.entries(contract)
-    // `davRoutes` is CardDAV for DAV clients (PROPFIND, REPORT...), which OpenAPI 3.1 cannot describe.
-    .filter(([name, value]) => name.endsWith('Routes') && name !== 'davRoutes' && isRouteList(value))
-    .sort(([a], [b]) => a.localeCompare(b))
+    .filter(([name, value]) => name.endsWith('Routes') && !EXCLUDED_GROUPS.has(name) && isRouteList(value))
+    .sort(byName)
     .flatMap(([, value]) => value as unknown as readonly RouteContract[]);
   for (const route of routes) {
     const path = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
@@ -114,48 +311,80 @@ export function buildDocument() {
       openapi: '3.1.0',
       info: {
         title: 'Plimail API',
-        version: '1',
-        description:
-          'Generated from @plimail/contract (packages/contract/scripts/openapi.ts); do not edit by hand. ' +
-          'A mutating request authenticated by the session cookie must send `X-Requested-With`.',
+        version: PKG.version,
+        description: DESCRIPTION,
+        license: { name: 'MIT', identifier: 'MIT' },
       },
+      servers: [
+        {
+          url: '{baseUrl}',
+          description: 'The Plimail server, e.g. https://mail.example.org (no trailing slash).',
+          variables: { baseUrl: { default: 'http://localhost:3000' } },
+        },
+      ],
       paths,
       components: {
-        schemas: namedSchemas(),
-        securitySchemes: { session: { type: 'apiKey', in: 'cookie', name: 'connect.sid' } },
+        schemas: namedSchemas(false),
+        securitySchemes: {
+          session: { type: 'apiKey', in: 'cookie', name: 'connect.sid' },
+          bearer: {
+            type: 'http',
+            scheme: 'bearer',
+            description: 'A device token (`plmd_...`) from the native app sign-in, `/api` only.',
+          },
+        },
       },
     },
-    // A value read through `.transform()` has no JSON Schema of its own on the response side: it renders as
-    // any JSON value there rather than failing the whole document.
-    {
-      allowEmptySchema: { pipe: { output: true } },
-      override: ({ zodSchema, jsonSchema }) => {
-        const def = zodSchema._zod.def;
-        // Bytes inside a union (an .ics feed or JSON, for instance).
-        if (isBinary(zodSchema as unknown as z.ZodType))
-          Object.assign(jsonSchema, { type: 'string', format: 'binary' });
-        // A plain `z.object` strips unknown keys rather than refusing them, so the server may send more than
-        // the contract lists: a generated client must accept extra keys, or one new column breaks every app.
-        if (def.type === 'object' && !def.catchall && jsonSchema.additionalProperties === false)
-          delete jsonSchema.additionalProperties;
-      },
-    },
+    DOC_OPTIONS,
   );
-  return nullableAsTypeArray(doc, (doc.components?.schemas ?? {}) as Record<string, Json>);
+  const out = postProcess(doc as unknown as Json);
+  flagParams(out.paths as Json);
+  return pruneComponents(out);
 }
 
-const text = `${JSON.stringify(buildDocument(), null, 2)}\n`;
-if (process.argv.includes('--check')) {
+/** The `/ws` messages as JSON Schema 2020-12 definitions: `WsServerEvent` (server to client) and `WsClientMessage`. */
+export function buildWsSchema() {
+  const doc = postProcess(
+    createDocument(
+      {
+        openapi: '3.1.0',
+        info: { title: 'Plimail WebSocket', version: PKG.version },
+        components: { schemas: namedSchemas(true) },
+      },
+      DOC_OPTIONS,
+    ) as unknown as Json,
+  );
+  const defs = JSON.parse(
+    JSON.stringify((doc.components as Json).schemas).replaceAll('"#/components/schemas/', '"#/$defs/'),
+  ) as Json;
+  return {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    title: 'Plimail WebSocket messages',
+    description:
+      'Generated from @plimail/contract (packages/contract/scripts/openapi.ts); do not edit by hand. ' +
+      'Messages on `GET /ws` (same authentication as the HTTP API), one JSON object per text frame: ' +
+      '`WsServerEvent` from the server, `WsClientMessage` from the client. Behaviour: specs/ws.md.',
+    'x-version': PKG.version,
+    $defs: Object.fromEntries(Object.entries(defs).sort(byName)),
+  };
+}
+
+const outputs: [string, unknown][] = [
+  [OUT, buildDocument()],
+  [WS_OUT, buildWsSchema()],
+];
+for (const [file, value] of outputs) {
+  const text = `${JSON.stringify(value, null, 2)}\n`;
+  if (!process.argv.includes('--check')) {
+    writeFileSync(file, text);
+    continue;
+  }
   let current = '';
   try {
-    current = readFileSync(OUT, 'utf8');
+    current = readFileSync(file, 'utf8');
   } catch {}
   if (current !== text) {
-    console.error(
-      'packages/contract/openapi.json is out of date: run `pnpm --filter @plimail/contract openapi`.',
-    );
-    process.exit(1);
+    console.error(`${file} is out of date: run \`pnpm --filter @plimail/contract openapi\`.`);
+    process.exitCode = 1;
   }
-} else {
-  writeFileSync(OUT, text);
 }

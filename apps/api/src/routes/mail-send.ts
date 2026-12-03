@@ -30,6 +30,7 @@ import {
   draftDeps,
   freeLock,
   googleImap,
+  inlineComposeImages,
   type Push,
   prepareDelivery,
   refOf,
@@ -570,7 +571,7 @@ export function registerMailSendRoutes(api: Api): void {
           : { parts: [] };
         const saved = await saveDraft(
           userId,
-          input,
+          await inlineComposeImages(svc.store, userId, input, log),
           identity,
           draftDeps(svc, pushOf(c), log),
           forwarded.parts,

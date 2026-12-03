@@ -70,6 +70,17 @@ alias has one (`NULL` inherits the account's). An account the user does not own 
 Signature images (`/api/signature-images/<id>` in an `<img>`) are replaced by the image bytes as a
 `data:` URI, which then becomes an inline `cid:` part, so recipients never load anything from this
 server; an image the user no longer has is dropped from the HTML with a warning in the log.
+New backend (not in the old one): the signature (stored or edited) goes through the signature
+sanitizer, and the HTML body and `quotedBodyHtml` (send, scheduled send, draft) through the compose
+sanitizer; signature images are then inlined the same way in all three (a signature kept in the text,
+as a reopened draft has it). Limits per piece of HTML: at most 50 distinct images are looked up, and
+the `data:` text added may not pass 8 MB, every occurrence counted; an occurrence past it is dropped
+with a warning. After that, on the sanitizer's normalized output, an `<img>` keeps only an `https:`,
+`data:image/` or `cid:` source (`//host` becomes `https://host`, anything else drops the image), and a
+`style` attribute is removed when it holds a `url()` to anything else, `image-set()`, `image()`,
+`cross-fade()`, `element()` or a CSS escape. The same image named several times (body, signature,
+quote) is one `Content-ID` part. The parts go out as `multipart/related` with
+`Content-Disposition: inline`.
 Source: `outgoingMail.js` l. 287-329; `backend/src/services/signatureImages.js` l. 100-131.
 
 ### Building the message

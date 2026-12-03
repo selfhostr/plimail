@@ -15,8 +15,15 @@ export function plainPreview(html: string, max = 110): string {
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
 
-/** What the editor cannot keep: images, tables and the other tags the library accepts but the bar lacks. */
+/**
+ * What the editor cannot keep: data: images (only uploaded and https ones stay), tables and the other tags
+ * the library accepts but the bar lacks.
+ */
 export function hasUneditableContent(html: string): boolean {
   if (!html.trim()) return false;
-  return parse(html).body.querySelector('img,table,font,center,hr,h1,h2,h3,u,s,del,[style]') !== null;
+  return (
+    parse(html).body.querySelector(
+      'img[src^="data:" i],img:not([src]),table,font,center,hr,h1,h2,h3,u,s,del,[style]',
+    ) !== null
+  );
 }

@@ -281,6 +281,31 @@ describe('mailSend.send', () => {
     ).toBe(1);
   });
 
+  it('inlines signature images kept in the body and drops other images of this server', async () => {
+    const { url } = await json(
+      app.request('/api/signature-images', {
+        method: 'POST',
+        headers: { cookie, ...XRW, 'content-type': 'image/png' },
+        body: PNG_1x1,
+      }),
+    );
+    const body = `<p>Hi</p><div data-mailflow-signature="1"><img src="${url}" width="120"></div><img src="/api/mail/messages/x/attachments/1"><img src="https://example.org/a.png">`;
+    await call('POST', '/api/mail/send', { accountId, to: ['a@b.c'], body, bodyIsHtml: true });
+    const mail = (deps.smtp.sent[0] as (typeof deps.smtp.sent)[number]).mail;
+    const html = String(mail.html);
+    expect(html).toMatch(/<img src="cid:[0-9a-f]+@example\.test" width="120"/);
+    expect(html).not.toMatch(/\/api\//);
+    expect(html).toContain('https://example.org/a.png');
+    const parts = mail.attachments as Array<{
+      cid?: string;
+      contentDisposition?: string;
+      contentType?: string;
+    }>;
+    expect(parts).toHaveLength(1);
+    expect(parts[0]).toMatchObject({ contentDisposition: 'inline', contentType: 'image/png' });
+    expect(html).toContain(`cid:${parts[0]?.cid}`);
+  });
+
   it('forwards a whole message from the mail server, or 502 when the server cannot be read', async () => {
     const raw = Buffer.from('Message-ID: <fw@x>\r\nSubject: Old news\r\n\r\nbody\r\n');
     const uid = deps.engine.seed(accountId, 'INBOX', { messageId: '<fw@x>', raw });
@@ -332,6 +357,34 @@ describe('drafts', () => {
     const uids = deps.engine.messages(accountId, 'Drafts').map((m) => m.uid);
     expect(uids).toContain(second.uid);
     expect(uids).not.toContain(first.uid);
+  });
+
+  it('saves a draft with its signature image as one inline part, never as a Plimail URL', async () => {
+    const { url } = await json(
+      app.request('/api/signature-images', {
+        method: 'POST',
+        headers: { cookie, ...XRW, 'content-type': 'image/png' },
+        body: PNG_1x1,
+      }),
+    );
+    const saved = await json(
+      call('POST', '/api/mail/draft', {
+        accountId,
+        subject: 'With logo',
+        body: `<p>Draft</p><img src="${url}">`,
+        bodyIsHtml: true,
+        editedSignature: `<p>Ana</p><img src="${url}">`,
+      }),
+    );
+    const m = deps.engine.messages(accountId, 'Drafts').find((x) => x.uid === saved.uid);
+    const raw = Buffer.from(m?.raw ?? []).toString('latin1');
+    expect(raw).toMatch(/Content-Type: multipart\/related/i);
+    // One image named in the body and in the signature: one part, referenced twice.
+    expect(raw.match(/^Content-ID: </gim)).toHaveLength(1);
+    // The HTML part is quoted-printable: soft line breaks joined, `=3D` is `=`.
+    const html = raw.replace(/=\r?\n/g, '').replaceAll('=3D', '=');
+    expect(html.match(/<img src="cid:/g)).toHaveLength(2);
+    expect(html).not.toContain('/api/signature-images');
   });
 
   it('deletes a draft, refuses a range, and keeps a copy that changed on the server', async () => {

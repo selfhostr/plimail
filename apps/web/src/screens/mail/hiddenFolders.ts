@@ -13,7 +13,9 @@ export function hiddenKeys(value: unknown): string[] {
   if (Array.isArray(value)) return value.filter((k): k is string => typeof k === 'string');
   if (value === null || typeof value !== 'object') return [];
   return Object.entries(value).flatMap(([accountId, paths]) =>
-    Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string').map((p) => hiddenKey(accountId, p)) : [],
+    Array.isArray(paths)
+      ? paths.filter((p): p is string => typeof p === 'string').map((p) => hiddenKey(accountId, p))
+      : [],
   );
 }
 

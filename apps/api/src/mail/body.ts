@@ -22,6 +22,7 @@ import {
 import { sql } from 'kysely';
 import type { MailOps } from './engine.ts';
 import { sniffImageType } from './imageProxy.ts';
+import { paintsItsOwnColors } from './render.ts';
 import { FOLDER_UID_VALIDITY, IS_DRAFT, refOf } from './store.ts';
 
 export const BODY_FETCH_TIMEOUT_MS = 40_000;
@@ -453,7 +454,7 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
     const parts = splitDarkScheme(shown);
     html = parts.html;
     darkCss = parts.darkCss;
-    lightOnly = parts.lightOnly;
+    lightOnly = parts.lightOnly || (!darkCss && html !== null && paintsItsOwnColors(html));
     // What drives the "load images" button: a change to the HTML itself, as before.
     hasBlocked = blocked && html !== splitDarkScheme(local).html;
   }

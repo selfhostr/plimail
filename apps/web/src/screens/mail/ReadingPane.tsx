@@ -534,6 +534,12 @@ function MessageView({
     );
   }
 
+  const replyTo = (() => {
+    const list = (m as { reply_to?: { email: string }[] | null }).reply_to;
+    const address = list?.find((a) => a.email)?.email;
+    return address && address.toLowerCase() !== (m.from_email ?? '').toLowerCase() ? address : null;
+  })();
+
   const senderRow = (
     <>
       <div aria-hidden="true" className={s.avatar}>
@@ -542,6 +548,18 @@ function MessageView({
       <div className={s.who}>
         <span className={s.name}>
           {from}
+          {m.from_email && from !== m.from_email ? (
+            <span className={s.address} data-sender-address>
+              {' '}
+              &lt;{m.from_email}&gt;
+            </span>
+          ) : null}
+          {replyTo ? (
+            <span className={s.address} data-reply-to>
+              {' '}
+              {t.messages.replyTo(replyTo)}
+            </span>
+          ) : null}
           {onFold ? null : <SenderSigns signs={safe.signs} authentication={safe.authentication} />}
         </span>
         {mark ? (

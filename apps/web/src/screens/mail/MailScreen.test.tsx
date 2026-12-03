@@ -138,6 +138,14 @@ describe('message list', () => {
     expect(calls).not.toContain('GET /api/mail/thread');
   });
 
+  it('shows the sender address next to the display name, always', async () => {
+    await renderApp(`/mail?m=${thread}`);
+    const header = await within(reading()).findByText(/^Mathieu/, { selector: '[class*="name"]' });
+    const address = header.querySelector('[data-sender-address]');
+    expect(address?.textContent).toMatch(/<\S+@\S+>/);
+    expect(header.textContent).toMatch(/^Mathieu\s+<\S+@\S+>/);
+  });
+
   it('says when the list cannot be loaded, and loads it again on demand', async () => {
     let fail = true;
     server.use(
@@ -399,6 +407,19 @@ describe('keyboard', () => {
     await user.keyboard('#');
     send();
     await waitFor(() => expect(calls).toContain(`DELETE /api/mail/messages/${id(7102)}`));
+  });
+
+  it('sends the message under the cursor to the trash with Delete, and marks it read with Shift+I', async () => {
+    await renderApp('/mail');
+    await link(threadRow);
+    const user = userEvent.setup();
+    await user.keyboard('j');
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(threadRow));
+    await user.keyboard('{Shift>}I{/Shift}');
+    await waitFor(() => expect(calls).toContain(`PATCH /api/mail/messages/${thread}/read`));
+    await user.keyboard('{Delete}');
+    send();
+    await waitFor(() => expect(calls).toContain(`DELETE /api/mail/messages/${thread}`));
   });
 
   it('ignores the shortcuts while typing in the search field', async () => {

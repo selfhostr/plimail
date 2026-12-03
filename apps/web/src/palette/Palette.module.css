@@ -153,3 +153,9 @@
 .error {
   color: var(--c-warning-ink);
 }
+
+.item[data-disabled] {
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  color: var(--c-ink-3);
+  cursor: default;
+}

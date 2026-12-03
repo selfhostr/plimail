@@ -18,6 +18,8 @@ export type Command = {
   keywords?: string;
   /** A second line: the account of a folder. */
   hint?: string;
+  /** Shown as coming, not offered: no screen does it yet. */
+  soon?: boolean;
 } & ({ to: string } | { run: CommandId; to: string });
 
 /** Lowercase, accents and case folded away: "ecrire" finds "Écrire". */
@@ -58,6 +60,8 @@ export function buildCommands(
       keywords: 'nouveau mail message rédiger',
       run: 'compose',
       to: '/mail',
+      // Nothing listens to `compose` until the compose screen lands (#224), which drops this.
+      soon: true,
     },
     { id: 'newTask', group: 'actions', label: p.newTask, keywords: 'todo tâche ajouter', to: '/tasks' },
     {

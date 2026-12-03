@@ -452,7 +452,7 @@ describe('order', () => {
   it('moves a task up or down with Alt and the arrows, and keeps it where it was dropped', async () => {
     const user = userEvent.setup();
     await openTasks();
-    const section = screen.getByRole('grid', { name: "Aujourd'hui" });
+    const section = screen.getByRole('grid', { name: 'À faire' });
     const order = () =>
       within(section)
         .getAllByRole('row')
@@ -475,7 +475,7 @@ describe('order', () => {
   it('keeps the first and last rows where they are', async () => {
     const user = userEvent.setup();
     await openTasks();
-    const section = screen.getByRole('grid', { name: "Aujourd'hui" });
+    const section = screen.getByRole('grid', { name: 'À faire' });
     (within(section).getAllByRole('row')[0] as HTMLElement).focus();
     await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
     expect(allTasks().every((x) => x.sortOrder === null)).toBe(true);

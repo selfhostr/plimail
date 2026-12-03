@@ -951,6 +951,8 @@ export const t = {
     addLabel: 'Ajouter une tâche',
     addPlaceholder: 'Ajouter une tâche, par ex. « Rappeler Marc demain 10h »',
     overdue: 'En retard',
+    // The Today view's own section: its page title already says « Aujourd'hui ».
+    dueToday: 'À faire',
     later: 'Plus tard',
     done: (n: number) => `Terminées (${n})`,
     complete: (title: string) => `Terminer : ${title}`,

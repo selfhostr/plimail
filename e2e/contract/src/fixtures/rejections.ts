@@ -179,7 +179,12 @@ const more: Record<string, readonly Rejection[]> = {
   'admin.updateSettings': [{ name: 'out of range', status: 400, body: { auth_max_attempts: -5 } }],
   'passkeys.registrationOptions': [{ name: 'no password', status: 400, body: { password: '' } }],
   'totp.disable': [
-    { name: 'wrong password', status: 403, body: { password: 'not-the-password' }, as: 'totp-refusals' },
+    {
+      name: 'wrong password',
+      status: 403,
+      body: { password: 'not-the-password', code: '000000' },
+      as: 'totp-refusals',
+    },
   ],
   'auth.updateRecoveryEmail': [
     {

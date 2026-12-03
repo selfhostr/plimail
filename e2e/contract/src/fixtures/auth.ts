@@ -229,8 +229,8 @@ export default defineFixtures({
   ],
   'totp.enable': { name: 'wrong code', client: totpUser, body: { code: '000000' }, expectStatus: 400 },
   'totp.cancel': { client: totpUser },
-  // Answers ok even when two-factor is off.
-  'totp.disable': { client: totpUser, body: { password: INVITED_PASSWORD } },
+  // Answers ok even when two-factor is off (the code is asked for only once it is on).
+  'totp.disable': { client: totpUser, body: { password: INVITED_PASSWORD, code: '000000' } },
   'totp.recoveryCodesStatus': {
     name: 'two-factor off',
     client: totpUser,

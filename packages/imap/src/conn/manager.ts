@@ -782,8 +782,8 @@ export class ConnectionManager {
   }
 
   private startPollOnly(a: Account): void {
-    this.clearError(a);
-    this.emit({ type: 'account_connected', accountId: a.id });
+    // Entering poll-only is not a success (INV-11): a shown error stays until a poll succeeds (clearError).
+    if (!this.errors.shown(a.id)) this.emit({ type: 'account_connected', accountId: a.id });
     void this.pollTick(a);
     this.schedule(a, () => this.pollTick(a));
   }

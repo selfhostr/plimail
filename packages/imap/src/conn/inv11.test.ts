@@ -125,6 +125,34 @@ describe('INV-11: an account in error is visible', () => {
     });
   }
 
+  // The third path that (re)enters an account: a persistent account in error moved to poll-only by the
+  // host budget (an older account on the same host starts). Entering poll-only is not a success either.
+  it('INV-11: a persistent account in error moved to poll-only keeps the error shown', async () => {
+    let fail = false;
+    const t = setup({
+      maxPersistentPerHost: 1,
+      tick: async ({ accountId }) => {
+        if (fail && accountId === 'b') throw new Error('Authentication failed.');
+      },
+    });
+    await t.m.start('b');
+    fail = true;
+    await vi.advanceTimersByTimeAsync(3 * MIN);
+    expect(t.shownThenCleared('b')).toEqual(['account_connected', 'account_error']);
+    // 'a' sorts first on the host: it takes the one persistent slot and 'b' polls
+    await t.m.start('a');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.m.health('b').mode).toBe('poll-only');
+    expect(t.shownThenCleared('b')).toEqual(['account_connected', 'account_error']);
+    expect(t.m.health('b').lastError).toMatch(/Authentication failed/);
+    // a poll that succeeds clears it, with one account_connected
+    fail = false;
+    await vi.advanceTimersByTimeAsync(20 * MIN);
+    expect(t.shownThenCleared('b')).toEqual(['account_connected', 'account_error', 'account_connected']);
+    expect(t.m.health('b').lastError).toBeNull();
+    await t.m.shutdown();
+  });
+
   it('INV-11: a poll-only tick that fails to authenticate shows too', async () => {
     let fail = false;
     const t = setup({

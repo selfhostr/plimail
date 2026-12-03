@@ -110,3 +110,13 @@ describe('shadow guards are wired everywhere', () => {
     for (const g of guards) expect(soak, g).toMatch(new RegExp(`\\b${g}: '1'`));
   });
 });
+
+it('deploy/shadow/lib.sh checks the exact boot line of each guard', () => {
+  const lib = readFileSync(new URL('../../../deploy/shadow/lib.sh', import.meta.url), 'utf8');
+  expect(lib).toContain(`GUARD_LOG_SMTP='${SMTP_DISABLED_BOOT_LINE}'`);
+  expect(lib).toContain(`GUARD_LOG_CALDAV='${CALDAV_READ_ONLY_BOOT_LINE}'`);
+  expect(lib).toContain(`GUARD_LOG_PUSH='${PUSH_DISABLED_BOOT_LINE}'`);
+  expect(lib).toContain(`GUARD_LOG_OAUTH='${OAUTH_REFRESH_DISABLED_BOOT_LINE}'`);
+  expect(lib).toContain(`GUARD_LOG_SIEVE='${SIEVE_READ_ONLY_BOOT_LINE}'`);
+  expect(lib).toContain(`GUARD_LOG_CARDDAV='${CARDDAV_READ_ONLY_BOOT_LINE}'`);
+});

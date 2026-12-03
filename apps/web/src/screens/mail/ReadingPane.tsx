@@ -19,6 +19,7 @@ import { api, useAccounts } from '../../app/api.ts';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { Marked } from '../../search/Highlight.tsx';
+import { type NotifyMenuKey, useNotifyMenu } from '../../settings/notifications/useNotifyMenu.ts';
 import { t } from '../../strings.ts';
 import { useReadAssistant } from '../ai/ReadAssistant.tsx';
 import { IcsAttachmentButton, isIcsAttachment } from '../calendar/IcsAttachment.tsx';
@@ -170,7 +171,7 @@ export function ReadingPane(props: Props) {
   );
 }
 
-type MenuKey = 'toggleRead' | 'snooze' | 'unsnooze' | 'move' | 'original' | 'unsubscribe';
+type MenuKey = 'toggleRead' | 'snooze' | 'unsnooze' | 'move' | 'original' | 'unsubscribe' | NotifyMenuKey;
 
 function Toolbar({
   detail,
@@ -182,8 +183,17 @@ function Toolbar({
   onLeave,
   snoozed,
   now,
+  threadId,
+  ownAddresses,
 }: Props & { detail: Detail; ai: ReactNode }) {
   const entry = entryOfDetail(detail);
+  const notifyMenu = useNotifyMenu({
+    // A message alone in its thread has no thread id on its row: its thread key is its own Message-ID.
+    threadId: threadId ?? detail.message_id,
+    subject: detail.subject,
+    fromEmail: detail.from_email,
+    own: !!detail.from_email && ownAddresses.has(detail.from_email.toLowerCase()),
+  });
   const anchor = useRef<HTMLSpanElement>(null);
   const [popover, setPopover] = useState<'snooze' | 'move' | null>(null);
   const [showOriginal, setShowOriginal] = useState(false);
@@ -209,6 +219,10 @@ function Toolbar({
         return;
       case 'unsubscribe':
         setConfirmUnsubscribe(true);
+        return;
+      case 'notifyThread':
+      case 'notifyVip':
+        notifyMenu.run(key);
         return;
     }
   };
@@ -269,6 +283,12 @@ function Toolbar({
                   {detail.unsubscribed_at ? t.unsubscribe.done : t.unsubscribe.action}
                 </MenuItem>
               ) : null}
+              {notifyMenu.items.length > 0 ? <Separator className={p.separator} /> : null}
+              {notifyMenu.items.map((item) => (
+                <MenuItem key={item.id} id={item.id} className={p.item}>
+                  {item.text}
+                </MenuItem>
+              ))}
             </Menu>
           </Popover>
         </MenuTrigger>

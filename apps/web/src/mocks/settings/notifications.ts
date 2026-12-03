@@ -1,6 +1,7 @@
 import { route } from '@plimail/client';
 import type { RequestHandler } from 'msw';
 import * as fx from '../fixtures.ts';
+import { notifyRulesHandlers, withNotificationFolders } from '../notifyRules.ts';
 import { body, fail, mockRoute } from './route.ts';
 
 type Sub = { endpoint: string; keys: { p256dh: string; auth: string } };
@@ -15,8 +16,11 @@ export const notificationsMock = {
 };
 
 export const notificationsHandlers: RequestHandler[] = [
+  ...notifyRulesHandlers,
   mockRoute(route('accounts.list'), () =>
-    fx.accounts.map((a) => ({ ...a, notifications_muted: notificationsMock.muted.get(a.id) ?? false })),
+    withNotificationFolders(
+      fx.accounts.map((a) => ({ ...a, notifications_muted: notificationsMock.muted.get(a.id) ?? false })),
+    ),
   ),
   mockRoute(route('accounts.update'), async ({ params, request }) => {
     const id = String(params.id);

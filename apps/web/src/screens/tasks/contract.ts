@@ -3,7 +3,12 @@
 // When #196 lands, delete this file and take `TaskItem`, `TaskListInfo` and the route objects from
 // `@plimail/contract` / `route()`: only the imports of `api.ts` and the mocks change.
 //
-// `mail.messageByMessageId` is NOT in #196: it is the lookup the task's mail chip needs (a task only
+// Added here until they are in the contract (requested on issue #49): `tasks.createList` (#235), `tasks.deleteTask`
+// (#196), `tasks.renameList` and `tasks.deleteList`, and three fields a task needs for the detail panel:
+// `rrule` (writable), `reminderMinutes` and `sortOrder`. A server that does not know them leaves them out of
+// its answers (they read as `null`) and ignores them in a body.
+//
+// `mail.messageByMessageId` is in #232, not in this branch: it is the lookup the task's mail chip needs (a task only
 // carries a Message-ID) and is requested from Theroxat on issue #49.
 import { defineRoutes } from '@plimail/contract';
 import { z } from 'zod';
@@ -45,6 +50,10 @@ export const TaskItem = z.object({
   parentUid: z.string().nullable(),
   rrule: z.string().nullable(),
   messageId: z.string().nullable(),
+  /** A reminder this many minutes before `due` (a VALARM). */
+  reminderMinutes: z.number().int().nonnegative().nullable().default(null),
+  /** Where the task sits among its neighbours (X-APPLE-SORT-ORDER). */
+  sortOrder: z.number().int().nullable().default(null),
 });
 
 const DateInput = z.object({
@@ -63,6 +72,19 @@ export const TaskInputBody = z.object({
   categories: z.array(z.string()).optional(),
   parentUid: z.string().nullable().optional(),
   messageId: z.string().nullable().optional(),
+  rrule: z.string().nullable().optional(),
+  reminderMinutes: z.number().int().nonnegative().nullable().optional(),
+  sortOrder: z.number().int().nullable().optional(),
+});
+
+export const TaskListCreateBody = z.object({
+  accountId: z.string().optional(),
+  name: z.string().min(1).max(100),
+  color: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .nullable()
+    .optional(),
 });
 
 const writeErrors = {
@@ -137,7 +159,64 @@ export const tasksRoutes = defineRoutes([
 ] as const);
 
 const [listLists, listTasks, createTask, updateTask, completeTask] = tasksRoutes;
-export const taskRoutes = { listLists, listTasks, createTask, updateTask, completeTask } as const;
+
+/** `POST /api/tasks/lists` of #235. */
+const createList = {
+  id: 'tasks.createList',
+  method: 'POST',
+  path: '/api/tasks/lists',
+  auth: 'session',
+  body: TaskListCreateBody,
+  responses: { 201: TaskListInfo, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 502: ErrorBody },
+  spec: 'specs/api/tasks.md#taskscreatelist',
+} as const;
+
+/** `DELETE /api/tasks/items/:id?etag=` of #196. */
+const deleteTask = {
+  id: 'tasks.deleteTask',
+  method: 'DELETE',
+  path: '/api/tasks/items/:id',
+  auth: 'session',
+  params: IdParams,
+  query: z.object({ etag: z.string() }),
+  responses: { 200: z.object({ ok: z.literal(true) }), ...writeErrors },
+  spec: 'specs/api/tasks.md#tasksdeletetask',
+} as const;
+
+/** Requested on #49: `PUT /api/tasks/lists/:id { name }` renames a list (MKCALENDAR's PROPPATCH). */
+const renameList = {
+  id: 'tasks.renameList',
+  method: 'PUT',
+  path: '/api/tasks/lists/:id',
+  auth: 'session',
+  params: IdParams,
+  body: z.object({ name: z.string().min(1).max(100) }),
+  responses: { 200: TaskListInfo, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 502: ErrorBody },
+  spec: 'specs/api/tasks.md#tasksrenamelist',
+} as const;
+
+/** Requested on #49: `DELETE /api/tasks/lists/:id` removes the list and every task in it. */
+const deleteList = {
+  id: 'tasks.deleteList',
+  method: 'DELETE',
+  path: '/api/tasks/lists/:id',
+  auth: 'session',
+  params: IdParams,
+  responses: { 200: z.object({ ok: z.literal(true) }), 401: ErrorBody, 404: ErrorBody, 502: ErrorBody },
+  spec: 'specs/api/tasks.md#tasksdeletelist',
+} as const;
+
+export const taskRoutes = {
+  listLists,
+  listTasks,
+  createTask,
+  updateTask,
+  completeTask,
+  createList,
+  deleteTask,
+  renameList,
+  deleteList,
+} as const;
 
 /** Requested on #49: the mail a task points at, found by its Message-ID (404 when it is not synced). */
 export const messageByMessageId = {

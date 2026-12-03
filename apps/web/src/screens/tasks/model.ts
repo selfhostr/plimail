@@ -35,9 +35,21 @@ function dueKey(task: Task): number {
   return task.due?.dateOnly ? d.getTime() + 86_399_000 : d.getTime();
 }
 
-/** Starred first, then by due date, then by title. */
+/** A subtask is shown under its parent in the detail panel, never as a row of its own. */
+export function topLevel(tasks: readonly Task[]): Task[] {
+  const parents = new Set(tasks.map((x) => `${x.listId}\u0000${x.uid}`));
+  return tasks.filter((x) => !x.parentUid || !parents.has(`${x.listId}\u0000${x.parentUid}`));
+}
+
+export const subtasksOf = (tasks: readonly Task[], parent: Task): Task[] =>
+  tasks.filter((x) => x.listId === parent.listId && x.parentUid === parent.uid);
+
+/** The order the user gave first, then starred first, then by due date, then by title. */
 export function compareTasks(a: Task, b: Task): number {
+  const ao = a.sortOrder ?? Number.POSITIVE_INFINITY;
+  const bo = b.sortOrder ?? Number.POSITIVE_INFINITY;
   return (
+    (ao === bo ? 0 : ao < bo ? -1 : 1) ||
     Number(isStarred(b)) - Number(isStarred(a)) ||
     (dueKey(a) === dueKey(b) ? 0 : dueKey(a) < dueKey(b) ? -1 : 1) ||
     a.summary.localeCompare(b.summary, 'fr')
@@ -68,7 +80,7 @@ export function inView(task: Task, view: ViewKey, now: Date): boolean {
 
 /** The number beside a view in the left column: what is due today for Today, every open task otherwise. */
 export function viewCount(tasks: readonly Task[], view: ViewKey, now: Date): number {
-  const open = tasks.filter(isOpen);
+  const open = topLevel(tasks).filter(isOpen);
   if (view === 'today') return open.filter((x) => daysFromToday(x, now) === 0).length;
   return open.filter((x) => inView(x, view, now)).length;
 }
@@ -83,7 +95,7 @@ export type Sections = { overdue: Task[]; today: Task[]; later: Task[]; done: Ta
 
 export function sections(tasks: readonly Task[], view: ViewKey, now: Date): Sections {
   const out: Sections = { overdue: [], today: [], later: [], done: [] };
-  for (const task of tasks) {
+  for (const task of topLevel(tasks)) {
     if (isDone(task)) {
       // A finished task has no date to place it by: it follows the view's other conditions only.
       if (doneInView(task, view)) out.done.push(task);
@@ -137,4 +149,43 @@ export function dueInput(date: Date, withTime: boolean) {
   return withTime
     ? { value: `${day}T${p(date.getHours())}:${p(date.getMinutes())}:00`, dateOnly: false, tzid: null }
     : { value: day, dateOnly: true, tzid: null };
+}
+
+const GAP = 1024;
+
+/** `rows` with `moved` taken out and put `before` or `after` `target`; `null` when that moves nothing. */
+export function placed(
+  rows: readonly Task[],
+  moved: readonly string[],
+  target: string,
+  position: 'before' | 'after',
+): Task[] | null {
+  if (moved.includes(target)) return null;
+  const rest = rows.filter((x) => !moved.includes(x.id));
+  const dragged = rows.filter((x) => moved.includes(x.id));
+  const at = rest.findIndex((x) => x.id === target);
+  if (at < 0 || dragged.length === 0) return null;
+  const cut = position === 'before' ? at : at + 1;
+  return [...rest.slice(0, cut), ...dragged, ...rest.slice(cut)];
+}
+
+/**
+ * The `sortOrder` to write after `moved` was dropped `before` or `after` `target` in `rows` (the section as
+ * shown, in order). Every row of the section is numbered, spaced by 1024, and only the rows whose number
+ * changes are returned: the rows that had no order yet get one, so the order holds after a reload.
+ */
+export function reorder(
+  rows: readonly Task[],
+  moved: readonly string[],
+  target: string,
+  position: 'before' | 'after',
+): { id: string; sortOrder: number }[] {
+  const next = placed(rows, moved, target, position);
+  if (!next) return [];
+  const changes: { id: string; sortOrder: number }[] = [];
+  for (const [i, task] of next.entries()) {
+    const sortOrder = (i + 1) * GAP;
+    if (task.sortOrder !== sortOrder) changes.push({ id: task.id, sortOrder });
+  }
+  return changes;
 }

@@ -44,11 +44,7 @@ describe('Tasks screen', () => {
     ] as const) {
       expect(within(nav).getByRole('link', { name: open(label, n) })).toBeTruthy();
     }
-    expect(
-      within(nav)
-        .getByRole('button', { name: /Nouvelle liste/ })
-        .hasAttribute('disabled'),
-    ).toBe(true);
+    expect(within(nav).getByRole('button', { name: 'Nouvelle liste' }).hasAttribute('disabled')).toBe(false);
   });
 
   it('shows the sections of the day and the date', async () => {
@@ -75,6 +71,18 @@ describe('Tasks screen', () => {
     const chip = await screen.findByRole('link', { name: 'Ouvrir le mail : Re: shadow run G3' });
     // `?m=` is the open message of the mail routes: anything else in the query is dropped.
     expect(chip.getAttribute('href')).toMatch(/^\/mail\/[^/]+\/INBOX\?m=[0-9a-f-]+$/);
+  });
+
+  it('opens the mail of the fallback link of the chip, found by its Message-ID', async () => {
+    const { router } = await renderApp('/mail?messageId=shadow-run-g3%40selfhostr.test');
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/mail\/[^/]+\/INBOX$/));
+    expect(router.state.location.search).toEqual({ m: expect.stringMatching(/^[0-9a-f-]+$/) });
+  });
+
+  it('stays on every inbox when the fallback link names a mail that is not synced', async () => {
+    const { router } = await renderApp('/mail?messageId=unknown%40example.org');
+    await waitFor(() => expect(router.state.location.search).toEqual({}));
+    expect(router.state.location.pathname).toBe('/mail');
   });
 
   it('says "Mail d\'origine" when the mail is not found', async () => {

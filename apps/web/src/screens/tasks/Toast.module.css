@@ -1,0 +1,35 @@
+.host {
+  position: fixed;
+  right: 0;
+  bottom: var(--space-10);
+  left: 0;
+  z-index: 15;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  max-width: min(520px, calc(100vw - 32px));
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-8);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-raised);
+  box-shadow: var(--shadow-float);
+  font-size: var(--fs-md);
+  pointer-events: auto;
+}
+
+.message {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.undo {
+  flex-shrink: 0;
+}

@@ -3,7 +3,7 @@
 // compose layer and the calendar, which own their own state.
 import { useEffect, useEffectEvent } from 'react';
 
-export type CommandId = 'compose' | 'newEvent';
+export type CommandId = 'compose' | 'newEvent' | 'newList';
 
 const EVENT = 'plimail:command';
 

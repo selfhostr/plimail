@@ -7,7 +7,7 @@ import type { messageByMessageId, Task, TaskList } from '../screens/tasks/contra
 import { id } from './fixtures.ts';
 import { findBySubject } from './mailFixtures.ts';
 
-export const lists: TaskList[] = [
+const initialLists: TaskList[] = [
   { id: id(7001), accountId: id(4000), accountName: 'Radicale', name: 'Perso', color: null, readOnly: false },
   {
     id: id(7002),
@@ -26,7 +26,9 @@ export const lists: TaskList[] = [
     readOnly: false,
   },
 ];
-const [perso, selfhostr, courses] = lists as [TaskList, TaskList, TaskList];
+/** The lists the mock server holds: creating, renaming and deleting change this array in place. */
+export const lists: TaskList[] = [...initialLists];
+const [perso, selfhostr, courses] = initialLists as [TaskList, TaskList, TaskList];
 
 export const mailSubjects: Record<string, string> = {
   'shadow-run-g3@selfhostr.test': 'Re: shadow run G3',
@@ -127,6 +129,8 @@ function build(now: Date): Task[] {
     parentUid: null,
     rrule: null,
     messageId: null,
+    reminderMinutes: null,
+    sortOrder: null,
   });
   for (const [i, d] of open.entries()) {
     const task = base(i + 1, d.title, d.list);
@@ -152,6 +156,7 @@ function build(now: Date): Task[] {
 let store: Task[] = build(new Date());
 export function resetTasks(now = new Date()) {
   store = build(now);
+  lists.splice(0, lists.length, ...initialLists);
 }
 export const allTasks = () => store;
 export const tasksOfList = (listId: string) => store.filter((x) => x.listId === listId);
@@ -163,8 +168,8 @@ export function updateTask(taskId: string, patch: Partial<Task>): Task | null {
   store[i] = next;
   return next;
 }
-export function addTask(listId: string, summary: string, due: Task['due']): Task {
-  const n = store.length + 1000;
+export function addTask(listId: string, summary: string, due: Task['due'], extra: Partial<Task> = {}): Task {
+  const n = store.length + 1000 + Math.floor(Math.random() * 1000);
   const task: Task = {
     id: `${listId}.task-${n}`,
     listId,
@@ -181,9 +186,50 @@ export function addTask(listId: string, summary: string, due: Task['due']): Task
     parentUid: null,
     rrule: null,
     messageId: null,
+    reminderMinutes: null,
+    sortOrder: null,
+    ...extra,
   };
   store.push(task);
   return task;
+}
+
+export function removeTask(taskId: string): boolean {
+  const i = store.findIndex((x) => x.id === taskId);
+  if (i < 0) return false;
+  store.splice(i, 1);
+  return true;
+}
+
+export function addList(name: string, accountId?: string): TaskList {
+  const account = lists.find((l) => l.accountId === accountId) ?? lists[0];
+  const list: TaskList = {
+    id: id(7100 + lists.length + Math.floor(Math.random() * 1000)),
+    accountId: account?.accountId ?? id(4000),
+    accountName: account?.accountName ?? 'Radicale',
+    name,
+    color: null,
+    readOnly: false,
+  };
+  lists.push(list);
+  return list;
+}
+
+export function renameList(listId: string, name: string): TaskList | null {
+  const i = lists.findIndex((l) => l.id === listId);
+  const current = lists[i];
+  if (!current) return null;
+  const next = { ...current, name };
+  lists[i] = next;
+  return next;
+}
+
+export function deleteList(listId: string): boolean {
+  const i = lists.findIndex((l) => l.id === listId);
+  if (i < 0) return false;
+  lists.splice(i, 1);
+  store = store.filter((x) => x.listId !== listId);
+  return true;
 }
 
 export function mailLookup(messageId: string): z.output<(typeof messageByMessageId.responses)[200]> | null {

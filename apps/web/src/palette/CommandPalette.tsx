@@ -78,6 +78,7 @@ function useDebounced<T>(value: T, ms: number): T {
 const groupIcon: Record<string, ReactNode> = {
   compose: <IconCompose />,
   newTask: <IconPlus />,
+  newList: <IconPlus />,
   newEvent: <IconPlus />,
   'go:unified': <IconInbox />,
   'go:mail': <IconMail />,

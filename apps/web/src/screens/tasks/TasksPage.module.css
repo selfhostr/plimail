@@ -2,8 +2,30 @@
   display: flex;
   flex: 1;
   min-width: 0;
+  min-height: 0;
+}
+
+.scroller {
+  flex: 1;
+  min-width: 0;
   padding: 28px 40px 0;
   overflow-y: auto;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .column {
@@ -19,6 +41,10 @@
   font-weight: var(--fw-semibold);
 }
 
+.titleRow .title {
+  margin-bottom: var(--space-1);
+}
+
 .subtitle {
   margin: 0 0 var(--space-7) var(--space-7);
   color: var(--c-ink-2);
@@ -27,6 +53,45 @@
 
 .add {
   margin-bottom: var(--space-5);
+}
+
+.preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-7);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.preview:not(:empty) {
+  margin-top: var(--space-4);
+}
+
+.previewLabel {
+  color: var(--c-ink-3);
+}
+
+.previewChip {
+  padding: 2px var(--space-4);
+  border-radius: var(--radius-chip);
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+}
+
+.previewOff {
+  border: 0;
+  background: transparent;
+  color: var(--c-ink-2);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.previewOff:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
 }
 
 .addLabel {
@@ -53,6 +118,10 @@
   background: transparent;
   color: var(--c-ink);
   font: var(--fs-base) var(--font-ui);
+  outline: none;
+}
+
+.addInput:focus-visible {
   outline: none;
 }
 
@@ -92,20 +161,73 @@
 }
 
 .task {
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
+  position: relative;
+  display: flex;
   align-items: center;
-  gap: var(--space-6);
   min-height: 48px;
   padding: var(--space-3) var(--space-7);
   border-radius: var(--radius-block);
   color: var(--c-ink);
   font-size: var(--fs-base);
+  cursor: pointer;
+  outline: none;
+}
+
+/* The row's one cell holds the check, the title and the star. */
+.task > [role="gridcell"] {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
 }
 
 .task:hover,
 .task:focus-within {
   background: var(--c-surface-2);
+}
+
+.task[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+.taskOpen {
+  background: var(--c-selected);
+}
+
+.task[data-dragging] {
+  opacity: 0.5;
+}
+
+.task[data-drop-target] {
+  box-shadow: 0 -2px 0 var(--c-ink);
+}
+
+/* The handle for the keyboard and screen readers: seen only when it has the focus. */
+.handle {
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink-2);
+  opacity: 0;
+  transform: translateY(-50%);
+  outline: none;
+}
+
+.handle[data-focus-visible] {
+  opacity: 1;
+  outline: 2px solid var(--c-ink);
 }
 
 .check {

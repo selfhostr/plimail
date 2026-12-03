@@ -390,6 +390,10 @@ const CASES: Record<string, Case> = {
   'accounts.reconnect': { error: ACCOUNT, req: (v) => post(`/api/accounts/${v.accountId}/reconnect`) },
   'accounts.reindex': { error: ACCOUNT, req: (v) => post(`/api/accounts/${v.accountId}/reindex`) },
   'accounts.test': { error: ACCOUNT, req: (v) => post('/api/accounts/test', { accountId: v.accountId }) },
+  'accounts.setSyncedFolders': {
+    error: ACCOUNT,
+    req: (v) => put(`/api/accounts/${v.accountId}/synced-folders`, { paths: ['INBOX'] }),
+  },
   'accounts.listAliases': { error: ACCOUNT, req: (v) => get(`/api/accounts/${v.accountId}/aliases`) },
   'accounts.createAlias': {
     error: ACCOUNT,
@@ -728,6 +732,18 @@ const CASES: Record<string, Case> = {
     req: (v) => patch(`/api/calendar/events/${v.eventId}`, { title: 'u' }),
   },
   'calendar.deleteEvent': { error: EVENT, req: (v) => del(`/api/calendar/events/${v.eventId}`) },
+  'calendar.getEventReminders': {
+    error: EVENT,
+    req: (v) => get(`/api/calendar/events/${v.eventId}/reminders`),
+  },
+  'calendar.setEventReminders': {
+    error: EVENT,
+    req: (v) => put(`/api/calendar/events/${v.eventId}/reminders`, { reminders: [] }),
+  },
+  'calendar.setReminderDefaults': {
+    error: 'Calendar not found',
+    req: (v) => put(`/api/calendar/calendars/${v.calendarId}/reminder-defaults`, { reminders: [] }),
+  },
   'calendar.replyEvent': {
     error: EVENT,
     req: (v) => post(`/api/calendar/events/${v.eventId}/reply`, { status: 'ACCEPTED' }),
@@ -824,6 +840,8 @@ const EXEMPT: Record<string, string> = {
   'mailSend.sendHeldNow':
     'held send ids are kept per user in memory; another user reads `unknown` (held.test.ts)',
   'calendar.listEvents': 'no id: the calendars are the user’s',
+  'calendar.dueReminders':
+    'no id: reads only the session user’s events, read only, no CalDAV (calendar.test.ts, due reminders)',
   'auth.validateInvite': 'an invitation token, not a resource of a user',
   'senderFavicons.get': 'a public domain name, not a resource of a user; no engine, SMTP or CalDAV',
   'oidc.unlinkIdentity': 'the session user’s own identities (oidc tests); no engine, SMTP or CalDAV',

@@ -11,8 +11,9 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Database, Logger } from '@plimail/core';
-import { sql } from 'kysely';
+import type { Database, DB, Logger } from '@plimail/core';
+import { Kysely, PostgresDialect, sql } from 'kysely';
+import pg from 'pg';
 import { OLD_BACKEND_MIGRATIONS } from './oldMigrations.ts';
 
 export type BaselineSchema = {
@@ -291,24 +292,71 @@ export async function runSchemaCheck(
   db: Database,
   out: { stdout(line: string): void; stderr(line: string): void },
 ): Promise<0 | 1> {
-  const tables = await publicTables(db);
-  if (tables.length === 0) {
-    out.stdout('the database is empty: the base schema will be applied at the first start');
-  } else if (!tables.includes('users')) {
-    try {
-      refuse(tables);
-    } catch (err) {
-      out.stderr((err as Error).message);
-      return 1;
+  // Read only by construction, and enforced by Postgres: a write here fails with "read-only transaction".
+  const code = await readOnly(db, async (trx): Promise<0 | 1> => {
+    const tables = await publicTables(trx);
+    if (tables.length === 0) {
+      out.stdout('the database is empty: the base schema will be applied at the first start');
+      return 0;
     }
-  } else {
-    const verdict = legacySchemaVerdict(await readLegacySchema(db));
+    if (!tables.includes('users')) {
+      try {
+        refuse(tables);
+      } catch (err) {
+        out.stderr((err as Error).message);
+        return 1;
+      }
+    }
+    const verdict = legacySchemaVerdict(await readLegacySchema(trx));
     for (const line of verdict.warnings) out.stderr(`warning: ${line}`);
     if (verdict.error) {
       out.stderr(verdict.error);
       return 1;
     }
-  }
-  out.stdout('schema ok');
-  return 0;
+    return 0;
+  });
+  if (code === 0) out.stdout('schema ok');
+  return code;
+}
+
+/**
+ * Runs `fn` in a `READ ONLY` transaction: Postgres refuses any write inside it. `setAccessMode` makes the pg
+ * driver open it with `START TRANSACTION READ ONLY`; `SET TRANSACTION READ ONLY` repeats it for a driver that
+ * drops the access mode (the PGlite dialect of the tests opens a plain `BEGIN`).
+ */
+export function readOnly<T>(db: Database, fn: (trx: Database) => Promise<T>): Promise<T> {
+  return db
+    .transaction()
+    .setAccessMode('read only')
+    .execute(async (trx) => {
+      await sql`SET TRANSACTION READ ONLY`.execute(trx);
+      return fn(trx);
+    });
+}
+
+/** How long `--check-config=schema` waits for the database before it gives up. */
+export const SCHEMA_CHECK_CONNECT_TIMEOUT_MS = 10_000;
+
+/**
+ * The pool of `--check-config=schema`, apart from `createDb`: one connection, every transaction of the session
+ * read only (`default_transaction_read_only`, on top of `readOnly`), and a database that does not answer (a
+ * blackholed host or port) fails after `connectTimeoutMs` instead of the OS TCP timeout.
+ */
+export function openSchemaCheckDb(
+  databaseUrl: string,
+  connectTimeoutMs = SCHEMA_CHECK_CONNECT_TIMEOUT_MS,
+): { db: Database; pool: pg.Pool } {
+  const pool = new pg.Pool(schemaCheckPoolConfig(databaseUrl, connectTimeoutMs));
+  // An idle client dying after the check is not worth a crash: the result is already printed.
+  pool.on('error', () => {});
+  return { db: new Kysely<DB>({ dialect: new PostgresDialect({ pool }) }), pool };
+}
+
+export function schemaCheckPoolConfig(databaseUrl: string, connectTimeoutMs: number): pg.PoolConfig {
+  return {
+    connectionString: databaseUrl,
+    max: 1,
+    connectionTimeoutMillis: connectTimeoutMs,
+    options: '-c default_transaction_read_only=on',
+  };
 }

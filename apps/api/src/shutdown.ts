@@ -13,6 +13,11 @@ export type ShutdownParts = {
   closeServer(): Promise<void>;
   /** Sends held by requests made while the server closed; gets the budget left in ms. */
   flushHeld(budgetMs: number): Promise<void>;
+  /**
+   * Background work of the mail routes (empty folder, flag pushes, syncs) still running: it gets to end
+   * while the engine runs. Gets the budget in ms (at most MAIL_DRAIN_MS, never the time the next steps need).
+   */
+  drainMail(budgetMs: number): Promise<void>;
   closeEngine(): Promise<void>;
   /** Background work still running (calendar first syncs, invitation catch-up), awaited before the pool closes. */
   drainBackground(): Promise<void>;
@@ -23,21 +28,30 @@ export type ShutdownParts = {
   now?: () => number;
 };
 
-/**
- * Builds the shutdown function. main.ts installs it on SIGTERM/SIGINT before its first top-level await
- * after the senders exist, so a signal during the boot start still flushes held and scheduled sends.
- * The returned function takes the exit code (0 for a signal, 1 for a crash); the highest one received wins.
- */
+/** The longest the mail routes' background work holds the stop before the engine closes. */
+export const MAIL_DRAIN_MS = 5_000;
+
 /**
  * The longest each closing step after the server may take (also bounded by the time left before the forced
  * exit). The server, which waits for requests in flight (a send without undo window, a bulk move), gets
- * the time left minus what these steps keep for themselves: never less than a request had before.
+ * the time left minus what the engine, the background drain and the pool keep for themselves: never less
+ * than a request had before. The mail drain is optional: it only gets what is left over, up to its budget.
  */
 export const STEP_BUDGET_MS = {
+  drainMail: MAIL_DRAIN_MS,
   closeEngine: 10_000,
   drainBackground: 5_000,
   closePool: 2_000,
 } as const;
+
+/** Kept for the steps after the server and the mail drain. */
+const RESERVED_MS = STEP_BUDGET_MS.closeEngine + STEP_BUDGET_MS.drainBackground + STEP_BUDGET_MS.closePool;
+
+/**
+ * A step given a budget ends by itself at that budget; its timer fires this much later, so a step that
+ * respects its budget is never reported as hung. Below the 1 s kept before the forced exit.
+ */
+const GRACE_MS = 500;
 
 export class StepTimeout extends Error {
   override name = 'StepTimeout';
@@ -76,6 +90,11 @@ async function runStep(
   return timedOut;
 }
 
+/**
+ * Builds the shutdown function. main.ts installs it on SIGTERM/SIGINT before its first top-level await
+ * after the senders exist, so a signal during the boot start still flushes held and scheduled sends.
+ * The returned function takes the exit code (0 for a signal, 1 for a crash); the highest one received wins.
+ */
 export function createShutdown(parts: ShutdownParts): (code?: number) => void {
   const now = parts.now ?? Date.now;
   let stopping = false;
@@ -89,7 +108,7 @@ export function createShutdown(parts: ShutdownParts): (code?: number) => void {
     const left = () => parts.forceExitMs - 1_000 - (now() - started);
     const step = async (name: string, work: () => Promise<void>, capMs = Number.POSITIVE_INFINITY) => {
       // A step that hangs makes the stop unclean: exit 1. A step that throws is only logged.
-      if (await runStep(name, work, Math.min(capMs, left()), parts.stepFailed)) exitCode = 1;
+      if (await runStep(name, work, Math.min(capMs, left() + GRACE_MS), parts.stepFailed)) exitCode = 1;
     };
     // The forced exit means a step hung: never a clean exit.
     setTimeout(() => parts.exit(1), parts.forceExitMs).unref();
@@ -106,9 +125,11 @@ export function createShutdown(parts: ShutdownParts): (code?: number) => void {
     }
     void (async () => {
       await step('flushSends', () => parts.flushSends());
-      const reserved = STEP_BUDGET_MS.closeEngine + STEP_BUDGET_MS.drainBackground + STEP_BUDGET_MS.closePool;
-      await step('closeServer', () => parts.closeServer(), Math.max(0, left() - reserved));
-      await step('flushHeld', () => parts.flushHeld(left()));
+      await step('closeServer', () => parts.closeServer(), Math.max(0, left() - RESERVED_MS));
+      const held = Math.max(0, left());
+      await step('flushHeld', () => parts.flushHeld(held), held + GRACE_MS);
+      const mail = Math.max(0, Math.min(STEP_BUDGET_MS.drainMail, left() - RESERVED_MS));
+      await step('drainMail', () => parts.drainMail(mail), mail + GRACE_MS);
       await step('closeEngine', () => parts.closeEngine(), STEP_BUDGET_MS.closeEngine);
       await step('drainBackground', () => parts.drainBackground(), STEP_BUDGET_MS.drainBackground);
       await step('closePool', () => parts.closePool(), STEP_BUDGET_MS.closePool);

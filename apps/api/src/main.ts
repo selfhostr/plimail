@@ -12,7 +12,7 @@ import { pruneAuthEvents } from './auth/events.ts';
 import { SettingsMailer } from './auth/mailer.ts';
 import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
 import { createAuthServices, EngineMailConnections } from './auth/services.ts';
-import { ensureBaseSchema, runSchemaCheck } from './baseline.ts';
+import { ensureBaseSchema, openSchemaCheckDb, runSchemaCheck, SchemaRefusedError } from './baseline.ts';
 import {
   type BootConfig,
   BootConfigError,
@@ -23,18 +23,20 @@ import {
 import { calendarRuntime } from './calendar/runtime.ts';
 import { createCalendarServices } from './calendar/wire.ts';
 import { envFlag } from './config.ts';
-import { installCrashHandlers } from './crash.ts';
+import { installCrashHandlers, installSignalHandlers } from './crash.ts';
 import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
 import { createEngineWithHooks, createWsHub, engineHostPolicy } from './engineWiring.ts';
 import type { AppDeps } from './env.ts';
 import { createApiLogger } from './logging.ts';
+import { BACKGROUND_CLOSE_MS } from './mail/context.ts';
 import { startSnoozeWaker } from './mail/snoozeWaker.ts';
-import { applyMigrations, logDisplacedRecoveryEmails } from './migrations.ts';
+import { applyMigrations, buildIndexesInBackground, logDisplacedRecoveryEmails } from './migrations.ts';
 import { createOAuthTokens } from './oauth/tokens.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
 import { startBusPush } from './push/notifier.ts';
 import { scheduledPush } from './push/scheduledPush.ts';
+import { mailRuntime } from './routes/index.ts';
 import { engineMailbox } from './send/engineMailbox.ts';
 import { PgSendStore } from './send/pgStore.ts';
 import { createRuleForwarder, pgAccountOwner } from './send/ruleForwarder.ts';
@@ -48,8 +50,9 @@ import { PgSignatureStore } from './signatureStore.ts';
 import { PgUserDirectory } from './users.ts';
 import { muteAwareMapper } from './ws/mapEvent.ts';
 
-// `--check-config[=cutover|shadow]` (or PLIMAIL_CHECK_CONFIG=1/cutover/shadow): the same checks as a boot, then exit before
-// the database. `--check-config=schema` then reads the database (nothing written) and checks its schema level.
+// `--check-config[=cutover|shadow|schema]` (or PLIMAIL_CHECK_CONFIG=1/cutover/shadow/schema): the same checks as a boot,
+// then exit before the database. `--check-config=schema` then reads the database in a read-only session (its own
+// pool, `openSchemaCheckDb`, 10 s connect timeout) and checks its schema level.
 const checkMode = configCheckRequested(process.argv, process.env);
 if (checkMode) {
   const out = {
@@ -59,7 +62,7 @@ if (checkMode) {
   const code = runConfigCheck(process.env, out, checkMode);
   if (checkMode !== 'schema' || code !== 0) process.exit(code);
   const checked = readBootConfig(process.env).config;
-  const { db: checkDb, pool: checkPool } = createDb(checked, createApiLogger(checked));
+  const { db: checkDb, pool: checkPool } = openSchemaCheckDb(checked.databaseUrl);
   let schemaCode: 0 | 1 = 1;
   try {
     schemaCode = await runSchemaCheck(checkDb, out);
@@ -87,7 +90,9 @@ const { db, pool } = createDb(config, log);
 try {
   await ensureBaseSchema(db, log);
 } catch (err) {
-  log.fatal({ err }, `base schema not applied: ${(err as Error).message}`);
+  // A refusal (tables without `users`, or an old backend schema too old) is not a failed apply: say which.
+  const prefix = err instanceof SchemaRefusedError ? 'database schema refused' : 'base schema not applied';
+  log.fatal({ err }, `${prefix}: ${(err as Error).message}`);
   process.exit(1);
 }
 try {
@@ -99,6 +104,8 @@ try {
 await logDisplacedRecoveryEmails(db, log).catch((err) =>
   log.error({ err }, 'could not read recovery_email_displaced'),
 );
+// Not awaited: the server answers while the search indexes are built.
+void buildIndexesInBackground(db, log);
 const bus = new EventBus((err, userId, event) =>
   log.error({ err, userId, type: event.type }, 'bus listener failed'),
 );
@@ -271,9 +278,19 @@ shutdown = createShutdown({
   flushSends: () => flushSends(send.outbox.held, send.scheduler, FLUSH_MS),
   closeServer: () => new Promise<void>((resolve) => server.close(() => resolve())),
   flushHeld: (budgetMs) => flushHeld(send.outbox.held, budgetMs),
+  drainMail: async (budgetMs) => {
+    if (!(await mailRuntime.drain(budgetMs)))
+      log.warn(
+        { pending: mailRuntime.pendingCount },
+        'mail background work still running, closing the engine',
+      );
+  },
   closeEngine: async () => {
     await snoozeWaker.stop().catch((err) => log.error({ err }, 'snooze waker did not stop cleanly'));
     await engine.shutdown().catch((err) => log.error({ err }, 'mail engine did not shut down cleanly'));
+    // the engine is down: what still runs fails now, and must settle before the pool closes under it
+    if (!(await mailRuntime.close(BACKGROUND_CLOSE_MS)))
+      log.error({ pending: mailRuntime.pendingCount }, 'mail background work abandoned at shutdown');
   },
   // Calendar work started by requests or the boot (first syncs, invitation catch-up) must not hit an
   // ended pool. After the engine: its IMAP connections are closed, so that work ends quickly.
@@ -282,10 +299,7 @@ shutdown = createShutdown({
   exit: (code) => process.exit(code),
   stepFailed: (step, err) => log.error({ err, step }, `shutdown: ${step} failed`),
 });
-// Wrapped: Node passes the signal name, which is not an exit code.
-const stopOnSignal = () => shutdown?.();
-process.once('SIGTERM', stopOnSignal);
-process.once('SIGINT', stopOnSignal);
+installSignalHandlers(process, () => shutdown?.());
 
 try {
   accountsBoot = startAccounts(engine, await enabledAccounts(db), log);

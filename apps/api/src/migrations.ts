@@ -4,12 +4,18 @@
 // migration agreed on #49 (option A, https://github.com/selfhostr/plimail/issues/49#issuecomment-7321830393):
 // NULL `messages.is_deleted` become false, and duplicate recovery addresses are resolved. See docs/GATES.md
 // (G4, Migrations) for what to count and backfill before the cutover.
-import { CORE_MIGRATIONS, type Database } from '@plimail/core';
+import {
+  buildConcurrentIndexes,
+  CORE_MIGRATIONS,
+  type Database,
+  type Logger,
+  searchSetupGaps,
+} from '@plimail/core';
 import { sql } from 'kysely';
 
 export type Migration = { name: string; statements: string[] };
 
-// apps/api and @plimail/core share one numbering (0006 and 0007 are core's): the name gives the order.
+// apps/api and @plimail/core share one numbering (0006 and 0015 are core's): the name gives the order.
 const APP_MIGRATIONS: Migration[] = [
   {
     // specs/api/auth.md#storage-in-postgres: sessions move from Redis to Postgres.
@@ -313,4 +319,43 @@ export async function logDisplacedRecoveryEmails(
       '. Drop table recovery_email_displaced once they have been told.',
   );
   return rows.length;
+}
+
+type SetupGaps = Awaited<ReturnType<typeof searchSetupGaps>>;
+
+/**
+ * Builds the indexes that are too slow for the startup transaction (the search indexes of
+ * @plimail/core, about a minute per 100 000 messages with bodies) without blocking writes, then
+ * analyzes the table. Called after applyMigrations and not awaited: search works meanwhile, only slower.
+ * First, one warning when the database role could not create the search extensions or does not own
+ * `messages`, with the SQL an administrator runs (search works without, accents are not ignored without
+ * unaccent and it scans the messages without pg_trgm or the indexes). Never rejects, it logs.
+ */
+export async function buildIndexesInBackground(
+  db: Database,
+  log: Pick<Logger, 'info' | 'warn' | 'error'>,
+  build: (db: Database) => Promise<string[] | null> = buildConcurrentIndexes,
+  gaps: (db: Database) => Promise<SetupGaps> = searchSetupGaps,
+): Promise<void> {
+  try {
+    const found = await gaps(db);
+    if (found.statements.length > 0) {
+      log.warn(
+        { extensions: found.extensions, notOwned: found.notOwned, sql: found.statements.join(' ') },
+        'search extensions or indexes missing: run `sql` in the Plimail database as a superuser or the owner ' +
+          'of messages, then restart; search works meanwhile, slower, and without unaccent it minds accents',
+      );
+    }
+  } catch (err) {
+    log.error({ err }, 'could not check the search extensions');
+  }
+  const started = Date.now();
+  try {
+    const built = await build(db);
+    if (built === null) log.info('search indexes: another process is building them');
+    else if (built.length > 0) log.info({ built, ms: Date.now() - started }, 'search indexes built');
+  } catch (err) {
+    // The next start tries again (an index left INVALID is dropped and built anew).
+    log.error({ err }, 'search indexes not built: search works, but scans the messages');
+  }
 }

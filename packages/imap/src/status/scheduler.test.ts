@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WsEvent } from '../events/index.ts';
 import { folderAllowanceMs, folderStaleMs, type StatusCadence } from '../sync/counts.ts';
 import type { FolderState } from './rules.ts';
-import { rotationShare, StatusScheduler } from './scheduler.ts';
+import { MAX_TICK_CYCLE_STATUS, rotationShare, StatusScheduler } from './scheduler.ts';
 import type { StatusStore } from './store.ts';
 
 const silent = { debug() {}, info() {}, warn() {}, error() {}, fatal() {}, trace() {} };
@@ -604,7 +604,10 @@ describe('StatusScheduler cadence (poll-only, #49)', () => {
     expect(rotationShare(60_000)).toBe(5);
     expect(rotationShare(150_000)).toBe(13);
     expect(rotationShare(240_000)).toBe(20);
-    expect(rotationShare(3_600_000)).toBe(20);
+    expect(rotationShare(480_000)).toBe(20);
+    // past 8 min (an outage, a sleep): no catch-up
+    expect(rotationShare(480_001)).toBe(5);
+    expect(rotationShare(3_600_000)).toBe(5);
   });
 
   it('measures the cycle and rotation of a tick-driven account', async () => {
@@ -714,5 +717,74 @@ describe('StatusScheduler load on the server (review of #49 cadence)', () => {
     t.asked.length = 0;
     await t.sched.runOn('acc', t.client);
     expect(t.asked.length).toBe(21);
+  });
+});
+
+describe('StatusScheduler tick-mode cap (review of #437)', () => {
+  const many = (n: number) => [
+    'INBOX',
+    ...Array.from({ length: n - 1 }, (_, i) => `K${String(i).padStart(2, '0')}`),
+  ];
+
+  it('never sends more than 21 STATUS in one tick-driven cycle, touched folders included', async () => {
+    expect(MAX_TICK_CYCLE_STATUS).toBe(21);
+    const paths = many(80);
+    const t = setup(
+      paths.map((p) => mkFolder(p)),
+      undefined,
+      { tickDriven: true },
+    );
+    await t.sched.runOn('acc', t.client); // first cycle: the widest share, still capped
+    expect(t.asked.length).toBeLessThanOrEqual(21);
+    // late cycles (4 min, the widest share) with 30 folders touched before each one
+    let worst = 0;
+    for (let i = 0; i < 10; i++) {
+      await vi.advanceTimersByTimeAsync(240_000);
+      t.sched.scheduleCountRefresh('acc', paths.slice(1 + i, 31 + i));
+      t.asked.length = 0;
+      await t.sched.runOn('acc', t.client);
+      worst = Math.max(worst, t.asked.length);
+      // the rotation keeps its regular share: activity cannot starve it
+      const touched = new Set(paths.slice(1 + i, 31 + i));
+      expect(t.asked.filter((p) => p !== 'INBOX' && !touched.has(p)).length).toBeGreaterThanOrEqual(5);
+    }
+    expect(worst).toBeLessThanOrEqual(21);
+  });
+
+  it('does not catch up after a long gap: INBOX and the regular 5', async () => {
+    const t = setup(
+      many(60).map((p) => mkFolder(p)),
+      undefined,
+      { tickDriven: true },
+    );
+    await t.sched.runOn('acc', t.client);
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    t.asked.length = 0;
+    await t.sched.runOn('acc', t.client);
+    expect(t.asked).toHaveLength(6);
+  });
+
+  it('a touched folder cut by the cap is kept for the next cycles, not dropped', async () => {
+    const paths = many(60);
+    const t = setup(
+      paths.map((p) => mkFolder(p)),
+      undefined,
+      { tickDriven: true },
+    );
+    await t.sched.runOn('acc', t.client);
+    await vi.advanceTimersByTimeAsync(240_000);
+    const touched = paths.slice(1, 31);
+    t.sched.scheduleCountRefresh('acc', touched);
+    t.asked.length = 0;
+    await t.sched.runOn('acc', t.client);
+    expect(t.asked).toHaveLength(21);
+    const cut = touched.filter((p) => !t.asked.includes(p));
+    expect(cut.length).toBeGreaterThan(0);
+    t.asked.length = 0;
+    for (let i = 0; i < 5; i++) {
+      await vi.advanceTimersByTimeAsync(60_000);
+      await t.sched.runOn('acc', t.client);
+    }
+    for (const p of cut) expect(t.asked).toContain(p);
   });
 });

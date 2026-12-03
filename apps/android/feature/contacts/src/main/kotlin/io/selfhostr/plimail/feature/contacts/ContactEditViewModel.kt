@@ -1,0 +1,109 @@
+package io.selfhostr.plimail.feature.contacts
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class ContactEditUiState(
+    val isNew: Boolean = true,
+    val draft: ContactDraft = ContactDraft(),
+    /** Where a new contact goes: the server's contacts or a writable address book. */
+    val target: ContactSource = ContactSource.Local,
+    val books: List<AddressBookInfo> = emptyList(),
+    val loading: Boolean = false,
+    val saving: Boolean = false,
+    val error: ContactError? = null,
+    /** Set once saved: the screen closes. */
+    val saved: ContactCard? = null,
+)
+
+@HiltViewModel
+class ContactEditViewModel @Inject constructor(
+    handle: SavedStateHandle,
+    private val repository: ContactsRepository,
+) : ViewModel() {
+    // The fields of [ContactEditDestination], read by name (see ContactDetailViewModel).
+    private val id: String? = handle["id"]
+    private var original: ContactCard? = null
+
+    private val _state = MutableStateFlow(
+        ContactEditUiState(isNew = id == null, target = ContactSource.of(handle.get<String>("source") ?: ContactSource.LOCAL_KEY)),
+    )
+    val state: StateFlow<ContactEditUiState> = _state.asStateFlow()
+
+    init {
+        if (id == null) loadBooks() else loadContact(id)
+    }
+
+    private fun loadBooks() {
+        viewModelScope.launch {
+            try {
+                val writable = repository.addressBooks().filter { !it.readOnly }
+                _state.update { it.copy(books = writable) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The server's contacts stay available as a target.
+            }
+        }
+    }
+
+    private fun loadContact(id: String) {
+        _state.update { it.copy(loading = true) }
+        viewModelScope.launch {
+            try {
+                val card = repository.get(_state.value.target, id)
+                original = card
+                _state.update { it.copy(draft = ContactDraft.from(card), loading = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(loading = false, error = e.toContactError(ContactError.Load)) }
+            }
+        }
+    }
+
+    fun edit(change: (ContactDraft) -> ContactDraft) = _state.update { it.copy(draft = change(it.draft), error = null) }
+
+    fun onTarget(target: ContactSource) = _state.update { it.copy(target = target) }
+
+    fun addEmail() = edit { it.copy(emails = it.emails + "") }
+    fun addPhone() = edit { it.copy(phones = it.phones + "") }
+    fun removeEmail(index: Int) = edit { d -> d.copy(emails = d.emails.filterIndexed { i, _ -> i != index }.ifEmpty { listOf("") }) }
+    fun removePhone(index: Int) = edit { d -> d.copy(phones = d.phones.filterIndexed { i, _ -> i != index }.ifEmpty { listOf("") }) }
+
+    fun save() {
+        val s = _state.value
+        if (s.saving || s.loading) return
+        val d = s.draft
+        // Both routes refuse a contact with nothing to show: a name, an organization, an address or a number.
+        if (d.fullName.isEmpty() && d.organization.isBlank() && d.cleanEmails.isEmpty() && d.cleanPhones.isEmpty()) {
+            _state.update { it.copy(error = ContactError.Required) }
+            return
+        }
+        if (s.target == ContactSource.Local && d.fullName.isEmpty() && d.cleanEmails.isEmpty()) {
+            _state.update { it.copy(error = ContactError.Required) }
+            return
+        }
+        _state.update { it.copy(saving = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val prior = original
+                val card = if (prior == null) repository.create(s.target, d) else repository.update(prior, d)
+                _state.update { it.copy(saving = false, saved = card) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(saving = false, error = e.toContactError(ContactError.Save)) }
+            }
+        }
+    }
+}

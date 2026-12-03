@@ -11,6 +11,10 @@ android {
         versionCode = 1
         versionName = "0.1.0"
     }
+    buildFeatures {
+        // BuildConfig.VERSION_NAME for Réglages > À propos.
+        buildConfig = true
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -24,6 +28,8 @@ dependencies {
     implementation(project(":core:network"))
     implementation(project(":core:auth"))
     implementation(project(":feature:login"))
+    implementation(project(":feature:contacts"))
+    implementation(project(":feature:settings"))
     implementation(project(":feature:mail-read"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

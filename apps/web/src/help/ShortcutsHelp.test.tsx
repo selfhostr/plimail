@@ -17,7 +17,7 @@ afterEach(() => {
 describe('the shortcuts help', () => {
   it('opens on ? and lists every shortcut of the app', async () => {
     const user = userEvent.setup();
-    await renderApp('/calendar');
+    await renderApp('/mail');
     await user.keyboard('?');
     const dialog = await screen.findByRole('dialog', { name: 'Raccourcis clavier' });
     const text = dialog.textContent ?? '';
@@ -63,7 +63,7 @@ describe('the shortcuts help', () => {
   });
 
   it('lists the keys the mail list answers to', () => {
-    const keys = shortcutRows().flatMap((g) => g.rows.flatMap((r) => r.keys.flat()));
+    const keys = shortcutRows('mail').flatMap((g) => g.rows.flatMap((r) => r.keys.flat()));
     for (const key of ['j', 'k', 'Entrée', 'o', 'e', '#', 's', '?']) expect(keys).toContain(key);
   });
 });

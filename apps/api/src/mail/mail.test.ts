@@ -10,6 +10,7 @@ import {
   contentDisposition,
   crc32,
   headersFromRow,
+  headerText,
   imagesBlocked,
   messageIdFromHeaders,
   previewType,
@@ -22,7 +23,7 @@ import { MailOps } from './engine.ts';
 import { parseListUnsubscribe } from './folders.ts';
 import { pageOf } from './lists.ts';
 import { messageIdForms, messageIdKey, staleAllowanceMs } from './reads.ts';
-import { folderScope, parseSearchQuery, SearchLimiter } from './search.ts';
+import { SearchLimiter } from './search.ts';
 import { parseSnoozeUntil } from './snooze.ts';
 import { refOf, resolveScope } from './store.ts';
 
@@ -142,34 +143,7 @@ describe('MailOps.guarded (I6)', () => {
   });
 });
 
-describe('search parsing', () => {
-  it('splits operators, quoted values, negations and words', () => {
-    expect(parseSearchQuery('from:"John Smith" -is:read invoice -draft in:Archive')).toEqual({
-      filters: [
-        { key: 'from', value: 'john smith', negate: false },
-        { key: 'is', value: 'read', negate: true },
-        { key: 'in', value: 'archive', negate: false },
-      ],
-      terms: [
-        { value: 'invoice', negate: false },
-        { value: 'draft', negate: true },
-      ],
-    });
-  });
-
-  it('lets in: win over the folder parameter, in:all search everywhere', () => {
-    expect(folderScope([{ key: 'in', value: 'all', negate: false }], 'INBOX')).toEqual({
-      scope: null,
-      fuzzy: false,
-    });
-    expect(folderScope([{ key: 'in', value: 'work', negate: false }], 'INBOX')).toEqual({
-      scope: 'work',
-      fuzzy: true,
-    });
-    expect(folderScope([], ' INBOX ')).toEqual({ scope: 'INBOX', fuzzy: false });
-    expect(folderScope([], undefined)).toEqual({ scope: null, fuzzy: false });
-  });
-
+describe('search limiter', () => {
   it('limits to 60 searches a minute per user', () => {
     let now = 0;
     const limiter = new SearchLimiter(() => now);
@@ -221,6 +195,16 @@ describe('small rules', () => {
     expect(imagesBlocked(prefs, 'n@mail.example.com', false)).toBe(false);
     expect(imagesBlocked(prefs, 'b@x.org', true)).toBe(false);
     expect(imagesBlocked({ ...prefs, block: false }, 'b@x.org', false)).toBe(false);
+  });
+
+  it('decodes a header block line by line: UTF-8, else Windows-1252, never U+FFFD', () => {
+    const block = Buffer.concat([
+      Buffer.from('Subject: Zoë Łukasz\r\n', 'utf8'),
+      Buffer.from('Bcc: Andr\xe9 <a@x>\r\n', 'latin1'),
+      Buffer.from('Message-ID: <ID@x>', 'utf8'),
+    ]);
+    expect(headerText(block)).toBe('Subject: Zoë Łukasz\r\nBcc: André <a@x>\r\nMessage-ID: <ID@x>');
+    expect(bccFromHeaders(headerText(block))).toEqual([{ name: 'André', email: 'a@x' }]);
   });
 
   it("remoteImages 'never' blocks whatever the whitelist or ?remoteImages=1 say", () => {

@@ -173,12 +173,16 @@ export function registerRulesRoutes(api: Api): void {
     { onInvalid: (c) => c.json({ error: 'ids must be an array' }, 400) },
   );
 
-  /** Every INBOX row of each account through the engine; totals for `rules_run_complete`. */
+  /**
+   * Every INBOX row of each account through the engine; totals for `rules_run_complete`. `failed`: an account
+   * whose run threw or did not run at all, so the user is told instead of reading "0 matched".
+   */
   async function sweep(userId: string, accountIds: readonly string[]) {
     const runner = api.deps.rules;
     let processed = 0;
     let matched = 0;
-    if (!runner) return { processed, matched };
+    let failed = false;
+    if (!runner) return { processed, matched, failed };
     for (const accountId of accountIds) {
       try {
         if ((await store.enabledRulesFor(userId, accountId)).length === 0) continue;
@@ -188,16 +192,23 @@ export function registerRulesRoutes(api: Api): void {
           if (ids.length === 0) break;
           after = ids[ids.length - 1] as string;
           // The rules only, as the old "run now": the block list is for new mail (rules.md, rules.run).
-          const { remaining } = await runner.applyToInbox(accountId, ids, { skipBlockList: true });
-          processed += ids.length;
-          matched += ids.length - remaining.length;
+          const out = await runner.applyToInbox(accountId, ids, { skipBlockList: true });
+          // rows another run was handling are that run's: neither looked at nor matched by this one
+          const skipped = new Set(out.skipped);
+          const left = new Set(out.remaining);
+          for (const id of ids) {
+            if (skipped.has(id)) continue;
+            processed++;
+            if (!left.has(id)) matched++;
+          }
           if (ids.length < RUN_BATCH) break;
         }
       } catch (err) {
+        failed = true;
         log.error({ err, accountId }, 'rules: run failed for one account, the others go on');
       }
     }
-    return { processed, matched };
+    return { processed, matched, failed };
   }
 
   api.route(run, async (c, { body }) => {
@@ -219,8 +230,13 @@ export function registerRulesRoutes(api: Api): void {
     running.add(userId);
     void sweep(userId, accountIds)
       .then(
-        ({ processed, matched }) =>
-          hub.send(userId, { type: 'rules_run_complete', ok: true, processed, matched }),
+        ({ processed, matched, failed }) =>
+          hub.send(
+            userId,
+            failed
+              ? { type: 'rules_run_complete', ok: false }
+              : { type: 'rules_run_complete', ok: true, processed, matched },
+          ),
         (err: unknown) => {
           log.error({ err }, 'rules: run failed');
           hub.send(userId, { type: 'rules_run_complete', ok: false });

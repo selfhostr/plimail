@@ -37,14 +37,13 @@ function withPlannedCalls(deps: TestDeps) {
       if (!m) throw new Error('gone');
       return m.raw;
     },
-    fetchHeaders: async (ref: MessageRef) => {
+    fetchHeaders: async (ref: MessageRef, opts?: { withFlags?: boolean }) => {
       const m = find(ref);
       if (!m) throw new Error('gone');
-      const text =
-        Buffer.from(m.raw)
-          .toString('latin1')
-          .split(/\r?\n\r?\n/)[0] ?? '';
-      return new Uint8Array(Buffer.from(text, 'latin1'));
+      const raw = Buffer.from(m.raw);
+      const end = raw.toString('latin1').search(/\r?\n\r?\n/);
+      const headers = end === -1 ? raw : raw.subarray(0, end);
+      return opts?.withFlags ? { headers, flags: [...m.flags].sort() } : headers;
     },
     fetchParts: async (_ref: MessageRef, ids: string[]) =>
       ids.map((partId) => ({
@@ -144,6 +143,37 @@ describe('mailSend.send', () => {
     expect(pgp.status).toBe(400);
     expect(await pgp.json()).toEqual({ error: 'Encrypted messages are not supported yet' });
     expect(deps.smtp.sent).toHaveLength(0);
+  });
+
+  it('refuses more than 100 recipients in to, cc and bcc together, before any SMTP', async () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => `r${i}@example.org`);
+    const res = await call('POST', '/api/mail/send', { accountId, to: many(60), bcc: many(41) });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Too many recipients (max 100)' });
+    expect(deps.smtp.sent).toHaveLength(0);
+  });
+
+  it('limits a user to 30 sends a minute, with Retry-After, and not the others', async () => {
+    const send = () => call('POST', '/api/mail/send', { accountId, to: ['a@b.c'] });
+    for (let i = 0; i < 30; i++) expect((await send()).status).toBe(200);
+    // A body without account or recipient still answers its 400 and is not counted.
+    expect((await call('POST', '/api/mail/send', { to: ['a@b.c'] })).status).toBe(400);
+    const over = await send();
+    expect(over.status).toBe(429);
+    expect(Number(over.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect(await over.json()).toEqual({
+      error: 'Too many messages sent in a short time. Try again in a minute.',
+      code: 'rate_limited',
+    });
+    expect(deps.smtp.sent).toHaveLength(30);
+    deps.users.add('user-2');
+    const other = await loginCookie(deps, { userId: 'user-2' });
+    const res = await app.request('/api/mail/send', {
+      method: 'POST',
+      headers: { cookie: other, ...XRW, 'content-type': 'application/json' },
+      body: JSON.stringify({ accountId, to: ['a@b.c'] }),
+    });
+    expect(res.status).toBe(404); // counted apart: user-2 reaches the account lookup
   });
 
   it('answers 404 for an account that is not the user’s, even a non-UUID one', async () => {
@@ -506,19 +536,25 @@ describe('read receipts', () => {
     expect(await again.json()).toEqual({ status: 'sent' });
   });
 
-  it('says done, and sends nothing, for a message the row already has flagged $MDNSent', async () => {
+  it('says done, and sends nothing, for a message another client already answered (server flag only)', async () => {
     withPlannedCalls(deps);
     const row = seed(asking());
-    row.flags = ['$MDNSent'];
+    deps.engine
+      .messages(accountId, 'INBOX')
+      .find((m) => m.uid === row.uid)
+      ?.flags.add('$MDNSent');
+    expect(row.flags).not.toContain('$MDNSent');
+    expect(await (await call('GET', `/api/mail/messages/${row.id}/receipt`)).json()).toMatchObject({
+      status: 'done',
+    });
     const res = await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'send' });
     expect(await res.json()).toEqual({ status: 'done' });
     expect(deps.smtp.sent).toHaveLength(0);
   });
 
-  // Known gap: the spec reads the flags from the mail server ("answered here or in another client"),
-  // the code reads them from the synced row, so a second answer before the next sync goes out again.
-  // `it.fails` turns this into a failure the day the engine can read flags and the route uses it.
-  it.fails('never answers twice, even before the synced row shows $MDNSent', async () => {
+  // The spec reads the flags from the mail server ("answered here or in another client"), never from the
+  // synced row: a second answer before the next sync must not go out again.
+  it('never answers twice, even before the synced row shows $MDNSent', async () => {
     withPlannedCalls(deps);
     const row = seed(asking());
     await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'send' });

@@ -3,26 +3,42 @@
 // login proves nothing about it (the user picks the server), so anything that grants access by address must
 // ask here instead of reading `email_accounts.email_address`:
 // - isVerifiedAddressOf(db, userId, address): does this user hold a verified account with this address?
-// - verifiedAddressesOf(db, userId): the user's verified addresses, lower case;
+// - verifiedAddressesOf(db, userId): the user's verified addresses, normalized;
 // - verifiedAddressHolders(db, addresses): for each address, the users who verified it.
 // The code goes out through the system email, never through the account's own SMTP server.
+// Addresses compare in one form only, `normalizeAddress` (here, in JS): the SQL compares stored values.
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
+import { domainToASCII } from 'node:url';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
-import type { AddressVerificationRow } from './store.ts';
+import type { AddressVerificationRow, VerificationSendCounts } from './store.ts';
 
 export const CODE_TTL_MS = 30 * 60_000;
 export const MAX_ATTEMPTS = 5;
-export const RESEND_AFTER_MS = 60_000;
-export const SENDS_PER_HOUR = 5;
-const HOUR_MS = 60 * 60_000;
+/** A proof counts for a year; then the user verifies the address again. */
+export const PROOF_VALID_MS = 365 * 24 * 60 * 60_000;
+/** Send limits: per user and address, per user, and per address whoever sends. */
+export const SEND_LIMITS = { pairMinute: 1, userHour: 10, userDay: 20, addressHour: 5 } as const;
 
-/** How addresses compare: trimmed, lower case. */
-export const normalizeAddress = (address: string): string => address.trim().toLowerCase();
+/** The local part as typed in an address: printable ASCII, none of the characters that make a list. */
+const LOCAL = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]{1,64}$/;
 
-/** A plausible single address: something@domain, no spaces, no list. */
-export function isPlainAddress(address: string): boolean {
-  return /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(address.trim()) && address.trim().length <= 254;
+/**
+ * The one comparable form of an address: an ASCII local part (lower case) and an IDNA (ASCII) domain, lower
+ * case, with at least one dot. Null for anything else, which can never be verified: a non-ASCII local part,
+ * spaces, a list, quotes, a bad domain.
+ */
+export function normalizeAddress(address: string): string | null {
+  const a = address.trim();
+  const at = a.lastIndexOf('@');
+  if (at < 1 || at === a.length - 1 || a.length > 254) return null;
+  const local = a.slice(0, at);
+  const domainRaw = a.slice(at + 1);
+  if (!LOCAL.test(local) || local.startsWith('.') || local.endsWith('.') || local.includes('..')) return null;
+  if (/[\s@,;<>"\\]/.test(domainRaw)) return null;
+  const domain = domainToASCII(domainRaw.toLowerCase()).replace(/\.$/, '');
+  if (!domain || !/^[a-z0-9.-]+$/.test(domain) || !domain.includes('.') || domain.includes('..')) return null;
+  return `${local.toLowerCase()}@${domain}`;
 }
 
 /** 8 random digits. */
@@ -33,11 +49,14 @@ export function newCode(): string {
 /** The code as typed: spaces and dashes dropped. */
 export const cleanCode = (typed: string): string => typed.replace(/[\s-]/g, '');
 
-/** HMAC of a code, bound to the account and the address it was sent to. */
-export function codeHash(key: string, accountId: string, address: string, code: string): string {
-  return createHmac('sha256', key)
-    .update(`${accountId}\n${normalizeAddress(address)}\n${code}`)
-    .digest('hex');
+/** The key the codes are hashed with, derived from ENCRYPTION_KEY for this use only. */
+export function verificationKey(encryptionKey: string): Buffer {
+  return createHmac('sha256', encryptionKey).update('plimail address verification v1').digest();
+}
+
+/** HMAC of a code, bound to the account and the (normalized) address it was sent to. */
+export function codeHash(key: Buffer, accountId: string, address: string, code: string): string {
+  return createHmac('sha256', key).update(`${accountId}\n${address}\n${code}`).digest('hex');
 }
 
 export function sameHash(a: string, b: string): boolean {
@@ -46,86 +65,71 @@ export function sameHash(a: string, b: string): boolean {
   return x.length === y.length && x.length > 0 && timingSafeEqual(x, y);
 }
 
-/** True when the row proves the account's current address. */
-export function provesAddress(row: AddressVerificationRow | undefined, emailAddress: string): boolean {
-  return !!row?.verified_at && row.address === normalizeAddress(emailAddress);
+/** True when the row proves the account's current address (unchanged since, and proven less than a year ago). */
+export function provesAddress(
+  row: AddressVerificationRow | undefined,
+  emailAddress: string,
+  now: number = Date.now(),
+): boolean {
+  return (
+    !!row?.verified_at &&
+    row.account_email === emailAddress &&
+    row.address === normalizeAddress(emailAddress) &&
+    now - row.verified_at.getTime() < PROOF_VALID_MS
+  );
 }
 
-/** Milliseconds to wait before another send, or 0. */
-export function sendWait(row: AddressVerificationRow | undefined, now: number): number {
-  if (!row) return 0;
-  const sinceLast = row.sent_at ? now - row.sent_at.getTime() : Number.POSITIVE_INFINITY;
-  if (sinceLast < RESEND_AFTER_MS) return RESEND_AFTER_MS - sinceLast;
-  const windowStart = row.sends_since?.getTime();
-  if (windowStart !== undefined && now - windowStart < HOUR_MS && row.sends >= SENDS_PER_HOUR) {
-    return windowStart + HOUR_MS - now;
+/** Which send limit the counts break, or null. */
+export function sendLimitHit(counts: VerificationSendCounts): { windowMs: number } | null {
+  if (counts.pairMinute > SEND_LIMITS.pairMinute) return { windowMs: 60_000 };
+  if (counts.addressHour > SEND_LIMITS.addressHour || counts.userHour > SEND_LIMITS.userHour) {
+    return { windowMs: 3_600_000 };
   }
-  return 0;
-}
-
-/** The row after a code was sent at `now`. */
-export function afterSend(
-  previous: AddressVerificationRow | undefined,
-  base: { accountId: string; userId: string; address: string; hash: string },
-  now: number,
-): AddressVerificationRow {
-  const windowStart = previous?.sends_since?.getTime();
-  const sameWindow = windowStart !== undefined && now - windowStart < HOUR_MS;
-  const address = normalizeAddress(base.address);
-  return {
-    account_id: base.accountId,
-    user_id: base.userId,
-    address,
-    // A proof for another address is not kept once a code goes to a new one.
-    verified_at: previous?.address === address ? previous.verified_at : null,
-    code_hash: base.hash,
-    code_expires_at: new Date(now + CODE_TTL_MS),
-    attempts: 0,
-    sent_at: new Date(now),
-    sends: sameWindow ? (previous?.sends ?? 0) + 1 : 1,
-    sends_since: sameWindow ? (previous?.sends_since ?? new Date(now)) : new Date(now),
-  };
+  if (counts.userDay > SEND_LIMITS.userDay) return { windowMs: 86_400_000 };
+  return null;
 }
 
 // ── For the features that grant access by address ────────────────────────────────────────────────────
 
-/** Accounts whose address is proven, as SQL: join it on `email_accounts` aliased `e`. */
-const VERIFIED = sql`EXISTS (
-  SELECT 1 FROM email_account_verifications v
-  WHERE v.account_id = e.id AND v.verified_at IS NOT NULL AND v.address = lower(trim(e.email_address))
-)`;
+/** Accounts whose address is proven, as SQL: join it on `email_accounts` aliased `e`, proof aliased `v`. */
+const PROVEN = sql`v.account_id = e.id AND v.verified_at IS NOT NULL AND v.account_email = e.email_address
+  AND v.verified_at > now() - ${PROOF_VALID_MS / 1000}::int * interval '1 second'`;
 
-/** True when the user has a mail account whose address is `address` and was verified (any case). */
+/** True when the user has a mail account whose address is `address` and was verified. */
 export async function isVerifiedAddressOf(db: Database, userId: string, address: string): Promise<boolean> {
   const wanted = normalizeAddress(address);
   if (!wanted) return false;
   const { rows } = await sql<{ ok: number }>`
-    SELECT 1 AS ok FROM email_accounts e
-    WHERE e.user_id = ${userId} AND lower(trim(e.email_address)) = ${wanted} AND ${VERIFIED}
+    SELECT 1 AS ok FROM email_accounts e JOIN email_account_verifications v ON ${PROVEN}
+    WHERE e.user_id = ${userId} AND v.user_id = ${userId} AND v.address = ${wanted}
     LIMIT 1`.execute(db);
   return rows.length > 0;
 }
 
-/** The verified addresses of the user's mail accounts, lower case, each once. */
+/** The verified addresses of the user's mail accounts, normalized, each once. */
 export async function verifiedAddressesOf(db: Database, userId: string): Promise<string[]> {
-  const { rows } = await sql<{ email: string }>`
-    SELECT DISTINCT lower(trim(e.email_address)) AS email FROM email_accounts e
-    WHERE e.user_id = ${userId} AND ${VERIFIED}`.execute(db);
-  return rows.map((r) => r.email);
+  const { rows } = await sql<{ address: string }>`
+    SELECT DISTINCT v.address FROM email_accounts e JOIN email_account_verifications v ON ${PROVEN}
+    WHERE e.user_id = ${userId} AND v.user_id = ${userId}
+    ORDER BY 1`.execute(db);
+  return rows.map((r) => r.address);
 }
 
-/** For each of these addresses (lower case), the users who verified it; an address nobody verified is absent. */
+/**
+ * For each of these addresses, the users who verified it, keyed by the normalized address; an address
+ * nobody verified, or that cannot be normalized, is absent.
+ */
 export async function verifiedAddressHolders(
   db: Database,
   addresses: string[],
 ): Promise<Map<string, string[]>> {
-  const wanted = [...new Set(addresses.map(normalizeAddress).filter(Boolean))];
+  const wanted = [...new Set(addresses.map(normalizeAddress).filter((a): a is string => !!a))];
   const out = new Map<string, string[]>();
   if (!wanted.length) return out;
-  const { rows } = await sql<{ email: string; user_id: string }>`
-    SELECT DISTINCT lower(trim(e.email_address)) AS email, e.user_id FROM email_accounts e
-    WHERE lower(trim(e.email_address)) = ANY(${wanted}::text[]) AND ${VERIFIED}
+  const { rows } = await sql<{ address: string; user_id: string }>`
+    SELECT DISTINCT v.address, e.user_id FROM email_accounts e JOIN email_account_verifications v ON ${PROVEN}
+    WHERE v.address = ANY(${wanted}::text[]) AND v.user_id = e.user_id
     ORDER BY 1, 2`.execute(db);
-  for (const r of rows) out.set(r.email, [...(out.get(r.email) ?? []), r.user_id]);
+  for (const r of rows) out.set(r.address, [...(out.get(r.address) ?? []), r.user_id]);
   return out;
 }

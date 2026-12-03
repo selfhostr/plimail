@@ -125,22 +125,76 @@ describe('address verification', () => {
     expect([r.status, r.json.code]).toEqual([409, 'verification_not_pending']);
   });
 
-  it('limits sends to one a minute and five an hour', async () => {
-    const { add, call } = await setup();
-    const acc = await add();
+  it('limits sends per user and address, per user and per address, across removed and re-added accounts', async () => {
+    const { add, call, other, mailer } = await setup();
     vi.useFakeTimers({ toFake: ['Date'] });
-    expect((await call('POST', `/api/accounts/${acc.id}/verification`)).status).toBe(200);
-    const soon = await call('POST', `/api/accounts/${acc.id}/verification`);
+    const send = (id: string, as?: string) => call('POST', `/api/accounts/${id}/verification`, undefined, as);
+    const first = await add();
+    expect((await send(first.id)).status).toBe(200);
+    const soon = await send(first.id);
     expect([soon.status, soon.json.code]).toEqual([429, 'verification_rate_limited']);
     expect(Number(soon.res.headers.get('retry-after'))).toBeGreaterThan(0);
+    // Removing the account and adding it again starts no new budget.
+    expect((await call('DELETE', `/api/accounts/${first.id}`)).status).toBe(200);
+    const again = await add();
+    expect((await send(again.id)).status).toBe(429);
+    // Five an hour to one address, whoever asks.
     for (let i = 0; i < 4; i++) {
       vi.setSystemTime(Date.now() + 61_000);
-      expect((await call('POST', `/api/accounts/${acc.id}/verification`)).status).toBe(200);
+      expect((await send(again.id)).status).toBe(200);
     }
     vi.setSystemTime(Date.now() + 61_000);
-    expect((await call('POST', `/api/accounts/${acc.id}/verification`)).status).toBe(429);
+    const theirs = await add('bob@example.org', other);
+    expect((await send(theirs.id, other)).status).toBe(429);
+    expect(mailer.sent).toHaveLength(5);
+    // Ten an hour per user, whatever the addresses.
+    for (let i = 0; i < 5; i++) {
+      const acc = await add(`n${i}@example.org`);
+      expect((await send(acc.id)).status).toBe(200);
+    }
+    const eleventh = await add('n9@example.org');
+    expect((await send(eleventh.id)).status).toBe(429);
     vi.setSystemTime(Date.now() + 60 * 60_000);
+    expect((await send(eleventh.id)).status).toBe(200);
+  });
+
+  it('a refused send is not counted, a 503 neither', async () => {
+    const { add, call, mailer } = await setup();
+    const acc = await add();
+    mailer.fail = true;
+    expect((await call('POST', `/api/accounts/${acc.id}/verification`)).status).toBe(503);
+    mailer.fail = false;
     expect((await call('POST', `/api/accounts/${acc.id}/verification`)).status).toBe(200);
+  });
+
+  it('holds the try limit under parallel requests: 40 wrong codes and the right one', async () => {
+    const { add, call, lastCode, store } = await setup();
+    for (let round = 0; round < 3; round++) {
+      const acc = await add(`p${round}@example.org`);
+      await call('POST', `/api/accounts/${acc.id}/verification`);
+      const right = lastCode();
+      const wrong = right === '00000000' ? '11111111' : '00000000';
+      const bodies = [...Array.from({ length: 40 }, () => wrong), right];
+      // The right code at a different place each round.
+      bodies.splice(40, 1);
+      bodies.splice(round * 15, 0, right);
+      const answers = await Promise.all(
+        bodies.map((code) => call('POST', `/api/accounts/${acc.id}/verification/confirm`, { code })),
+      );
+      const statuses = answers.map((r) => r.status);
+      // At most MAX_ATTEMPTS codes were compared: at most MAX_ATTEMPTS - 1 wrong ones answered 400, the
+      // others 429 or 409 (no try left), or 200 once the right one had verified the address.
+      expect(statuses.filter((x) => x === 400).length).toBeLessThanOrEqual(MAX_ATTEMPTS - 1);
+      const rightAnswer = answers[bodies.indexOf(right)];
+      if (rightAnswer?.status !== 200) expect(statuses).not.toContain(200);
+      const verified = (await call('GET', '/api/accounts')).json.find(
+        (a: { id: string }) => a.id === acc.id,
+      ).verified;
+      // What the API said is what is stored.
+      expect(verified).toBe(rightAnswer?.status === 200);
+      const row = store.verifications.get(acc.id);
+      expect(row?.attempts ?? 0).toBeLessThanOrEqual(MAX_ATTEMPTS);
+    }
   });
 
   it('answers 503 without the system email and 502 when its server refuses', async () => {

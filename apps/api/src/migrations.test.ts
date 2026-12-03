@@ -401,6 +401,7 @@ describe('applying to a database in each state', () => {
     await applyMigrations(db);
     expect((await tableNames(client)).filter((t) => !old.includes(t))).toEqual([
       'account_notification_folders',
+      'address_verification_sends',
       'calendar_public_links',
       'calendar_share_recipients',
       'calendar_share_recipients_backfill',

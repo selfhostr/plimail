@@ -8,17 +8,16 @@ import { SmtpDisabledError } from '@plimail/smtp';
 import type { Context } from 'hono';
 import type { z } from 'zod';
 import {
-  afterSend,
   CODE_TTL_MS,
   cleanCode,
   codeHash,
-  isPlainAddress,
   MAX_ATTEMPTS,
   newCode,
   normalizeAddress,
   provesAddress,
   sameHash,
-  sendWait,
+  sendLimitHit,
+  verificationKey,
 } from '../accounts/addressVerification.ts';
 import { discoverAccountSettings } from '../accounts/autodiscover.ts';
 import { classifyAccountError } from '../accounts/errorCodes.ts';
@@ -937,7 +936,10 @@ export const registerAccountRoutes: RouteModule = (api) => {
 
   // ── Address verification (specs/api/accounts.md#address-verification) ──
   // The code goes through the system email only: the account's own SMTP server is the user's choice and
-  // would see the code, which would prove nothing.
+  // would see the code, which would prove nothing. Every write to a pending code is conditional on the code
+  // read (a try is taken before the comparison), so parallel requests cannot get past MAX_ATTEMPTS.
+
+  const verifyKey = verificationKey(acc.encryptionKey);
 
   api.route(
     sendVerification,
@@ -945,33 +947,35 @@ export const registerAccountRoutes: RouteModule = (api) => {
       const userId = ownerId(c);
       const account = await store.find(userId, params.id);
       if (!account) return notFound(c);
-      if (!isPlainAddress(account.email_address)) {
+      const address = normalizeAddress(account.email_address);
+      if (!address) {
         return c.json({ error: 'This account has no valid address', code: 'invalid_address' }, 400);
       }
       const [previous] = await store.addressVerifications([account.id]);
       if (provesAddress(previous, account.email_address)) {
         return c.json({ error: 'This address is already verified', code: 'already_verified' }, 409);
       }
-      const now = Date.now();
-      const wait = sendWait(previous, now);
-      if (wait > 0) {
-        c.header('Retry-After', String(Math.max(1, Math.ceil(wait / 1000))));
+      // The send is counted first, then the limits read with it: parallel sends see each other. The log is
+      // per user and per address, so removing and adding the account again starts no new budget.
+      const now = new Date();
+      const reserved = await store.reserveVerificationSend(userId, address, now);
+      const hit = sendLimitHit(await store.verificationSendCounts(userId, address, now));
+      if (hit) {
+        await store.releaseVerificationSend(reserved);
+        c.header('Retry-After', String(Math.ceil(hit.windowMs / 1000)));
         return c.json(
-          {
-            error: 'A code was sent recently; wait before asking for another',
-            code: 'verification_rate_limited',
-          },
+          { error: 'Too many codes sent; wait before asking for another', code: 'verification_rate_limited' },
           429,
         );
       }
       const code = newCode();
-      const address = account.email_address.trim();
+      const to = account.email_address.trim();
       try {
         await deps.auth.mailer.send({
-          to: address,
+          to,
           subject: `Your Plimail verification code: ${code}`,
           text: [
-            `Someone asked to use ${address} in Plimail.`,
+            `Someone asked to use ${to} in Plimail.`,
             '',
             `Code: ${code}`,
             '',
@@ -980,6 +984,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
         });
       } catch (err) {
         if (err instanceof SystemEmailNotConfigured || err instanceof SmtpDisabledError) {
+          await store.releaseVerificationSend(reserved);
           return c.json(
             {
               error: 'Address verification needs the system email, which is not set up',
@@ -991,18 +996,18 @@ export const registerAccountRoutes: RouteModule = (api) => {
         log.warn({ err, accountId: account.id }, 'address verification code not sent');
         return c.json({ error: 'The code could not be sent', code: 'verification_send_failed' }, 502);
       }
-      const row = afterSend(
-        previous,
-        {
-          accountId: account.id,
-          userId,
-          address,
-          hash: codeHash(acc.encryptionKey, account.id, address, code),
-        },
-        now,
-      );
-      await store.putAddressVerification(row);
-      return c.json({ sent: true as const, expires_at: (row.code_expires_at as Date).toISOString() }, 200);
+      const expires = new Date(now.getTime() + CODE_TTL_MS);
+      await store.saveSentCode({
+        account_id: account.id,
+        user_id: userId,
+        address,
+        account_email: account.email_address,
+        verified_at: null,
+        code_hash: codeHash(verifyKey, account.id, address, code),
+        code_expires_at: expires,
+        attempts: 0,
+      });
+      return c.json({ sent: true as const, expires_at: expires.toISOString() }, 200);
     },
     { onInvalid: badId },
   );
@@ -1012,6 +1017,8 @@ export const registerAccountRoutes: RouteModule = (api) => {
     async (c, { params, body }) => {
       const account = await store.find(ownerId(c), params.id);
       if (!account) return notFound(c);
+      const proven = async () =>
+        provesAddress((await store.addressVerifications([account.id]))[0], account.email_address);
       const [row] = await store.addressVerifications([account.id]);
       if (provesAddress(row, account.email_address)) return c.json({ verified: true as const }, 200);
       const notPending = () =>
@@ -1019,45 +1026,47 @@ export const registerAccountRoutes: RouteModule = (api) => {
           { error: 'No code is pending for this address; send a new one', code: 'verification_not_pending' },
           409,
         );
+      const tooMany = () =>
+        c.json({ error: 'Too many wrong codes; send a new one', code: 'verification_attempts' }, 429);
+      const pending = row?.code_hash;
       if (
-        !row?.code_hash ||
-        row.address !== normalizeAddress(account.email_address) ||
-        !row.code_expires_at ||
-        row.code_expires_at.getTime() <= Date.now()
+        !row ||
+        !pending ||
+        row.account_email !== account.email_address ||
+        row.address !== normalizeAddress(account.email_address)
       ) {
         return notPending();
       }
-      const burn = () => store.putAddressVerification({ ...row, code_hash: null, code_expires_at: null });
-      const tooMany = () =>
-        c.json({ error: 'Too many wrong codes; send a new one', code: 'verification_attempts' }, 429);
-      if (row.attempts >= MAX_ATTEMPTS) {
-        await burn();
-        return tooMany();
-      }
-      const typed = cleanCode(body.code);
-      if (!sameHash(codeHash(acc.encryptionKey, account.id, row.address, typed), row.code_hash)) {
-        const attempts = await store.countVerificationAttempt(account.id);
-        if (attempts >= MAX_ATTEMPTS) {
-          await burn();
+      // One try taken atomically before comparing: no try left (or the code changed or expired) ends here.
+      const now = new Date();
+      const attempts = await store.consumeVerificationAttempt(account.id, pending, MAX_ATTEMPTS, now);
+      if (attempts === null) {
+        if (await proven()) return c.json({ verified: true as const }, 200);
+        const [after] = await store.addressVerifications([account.id]);
+        if (after?.code_hash === pending && after.attempts >= MAX_ATTEMPTS) {
+          await store.dropVerificationCode(account.id, pending);
           return tooMany();
         }
-        return c.json(
-          {
-            error: 'This code is not the right one',
-            code: 'verification_code_invalid',
-            attempts_left: MAX_ATTEMPTS - attempts,
-          },
-          400,
-        );
+        return notPending();
       }
-      await store.putAddressVerification({
-        ...row,
-        verified_at: new Date(),
-        code_hash: null,
-        code_expires_at: null,
-        attempts: 0,
-      });
-      return c.json({ verified: true as const }, 200);
+      if (sameHash(codeHash(verifyKey, account.id, row.address, cleanCode(body.code)), pending)) {
+        if (await store.markAddressVerified(account.id, pending, now)) {
+          return c.json({ verified: true as const }, 200);
+        }
+        return (await proven()) ? c.json({ verified: true as const }, 200) : notPending();
+      }
+      if (attempts >= MAX_ATTEMPTS) {
+        await store.dropVerificationCode(account.id, pending);
+        return tooMany();
+      }
+      return c.json(
+        {
+          error: 'This code is not the right one',
+          code: 'verification_code_invalid',
+          attempts_left: MAX_ATTEMPTS - attempts,
+        },
+        400,
+      );
     },
     {
       onInvalid: (c, part, error) =>

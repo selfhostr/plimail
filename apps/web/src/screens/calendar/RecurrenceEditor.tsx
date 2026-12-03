@@ -3,7 +3,6 @@ import { trc } from './moreStrings.ts';
 import s from './RecurrenceEditor.module.css';
 import {
   dayName,
-  describe,
   effectiveDays,
   type Freq,
   isLastOf,
@@ -15,6 +14,7 @@ import {
   nthOf,
   ordinals,
   type Rule,
+  describe as sayRule,
   WEEKDAYS,
   type Weekday,
   weekdayOf,
@@ -243,12 +243,12 @@ export function RecurrenceEditor({
       )}
 
       {value && (
-        <p className={s.summary} aria-label={trc.summary}>
-          {describe(value, start)}
+        <output className={s.summary} aria-label={trc.summary}>
+          {sayRule(value, start)}
           {lacksDays || (value.freq === 'MONTHLY' && value.monthly === 'last' && !isLastOf(start))
             ? ` ${trc.monthsMissing}`
             : ''}
-        </p>
+        </output>
       )}
     </div>
   );

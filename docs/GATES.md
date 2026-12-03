@@ -260,7 +260,7 @@ docker build -t plimail-ts:shadow .
       is measured.
 - [x] #171 (engine applies the admin TLS and private-host policy). Without it STARTTLS stays opportunistic and
       `imap_skip_tls_verify` skips certificate checks whatever the admin decided: not acceptable on real accounts.
-- [x] #172 (bounded regex rules), #173 (core migrations). [ ] #187 (search indexes, see G4; carried by the search takeover #358).
+- [x] #172 (bounded regex rules), #173 (core migrations), #187 (search indexes, see G4; landed by the search takeover #358).
 - [ ] #351 (guarded launcher, supersedes #107) merged. There is no manual path: start the run with `./start.sh` only.
 - [ ] `.env` from `env.example`: `ENCRYPTION_KEY` is the production one (or `KEYS_FROM_CONTAINER` names the old
       backend's container), `COMPARE_DB_PASSWORD` is the one of the read-only `shadow_ro` role created as
@@ -405,9 +405,7 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       `SMTP_DISABLED` absent. In the admin settings, "Email système" is filled and its test button succeeds. Since
       #151 reset mails go through it only and without it nothing is sent (the route still answers 200): nobody
       could reset a password. Send one reset by hand.
-- [ ] **Disk for search (only once #358 is merged).** Main still searches with the old backend's indexes
-      (`idx_messages_search_vector`, `idx_messages_body`, the three `*_trgm`) and builds no new search index. When
-      the search takeover (#358) lands, the GIN search index `idx_messages_search_trgm` (built in the background
+- [ ] **Disk for search.** Since the search takeover (#358, merged 2026-12-03) the GIN search index `idx_messages_search_trgm` (built in the background
       after the start, see Migrations below) takes about 1.5 times the text of the mails: about 300 MB per 100 000
       messages of 2 KB, up to about 1.5 GB with 10 KB bodies. Check free space on the PostgreSQL volume first.
       Postgres then needs the `unaccent` and `pg_trgm` extensions, created `WITH SCHEMA public` by `0015` (trusted:
@@ -453,12 +451,13 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       run in name order: `0001_sessions` (#64), `0002_default_system_settings` (#96, inserts missing defaults),
       `0003_messages_is_deleted_not_null` and `0004_users_recovery_email_unique` (#208, the only two that change
       data, see below), `0005_recovery_email_changes` (#153), `0005_user_session_epochs` (#227),
-      `0006_pending_flag_pushes` (#173, core), `0008_carddav_address_books` (#196) and
-      `0012_messages_read_indexes` (#289). There is no 0007, 0009, 0010 or 0011 on `main`. All are idempotent
+      `0006_pending_flag_pushes` (#173, core), `0008_carddav_address_books` (#196),
+      `0009_folder_sync_exclusions` (#260, core), `0012_messages_read_indexes` (#289) and `0015_search_functions`
+      (#358, core). There is no 0007, 0010, 0011, 0013 or 0014 on `main`. All are idempotent
       (no migrations table) and run in one transaction at start, before the server listens, so their time
       counts against `HEALTH_TIMEOUT`.
-      `0015_search_functions` is **not on `main`** until the search takeover #358 (laupernoe's search batch
-      from #204 with the API part of #187) is merged. It creates `unaccent` and `pg_trgm` `WITH SCHEMA public`
+      `0015_search_functions` (the search takeover #358: laupernoe's search batch from #204 with the API part
+      of #187) creates `unaccent` and `pg_trgm` `WITH SCHEMA public`
       when the role may (else it warns, see Disk for search) and the `IMMUTABLE` functions `public.plimail_fold`,
       `public.plimail_search_text` and `public.plimail_search_recipients`; it builds no index, so it is quick.
       The search indexes (`idx_messages_search_trgm`, GIN about 1.5 times the text, `idx_messages_search_order`,
@@ -521,8 +520,8 @@ the dump loses everything written since the cutover and is a decision, not a scr
 - Data written by the new backend stays, and is read by the old one (`cutover-check` reverse proves it).
 - Added tables: `sessions` (0001), `recovery_email_displaced` (0004), `recovery_email_changes` and
   `user_session_epochs` (0005), `pending_flag_pushes` (0006), `carddav_accounts`, `carddav_books` and
-  `carddav_cards` (0008), with their indexes; the `mail_invites` markers the new backend writes in the old
-  table; the read indexes of 0012 and, once #358 is merged, the new search functions and indexes stay and are harmless to
+  `carddav_cards` (0008), `folder_sync_exclusions` (0009), with their indexes; the `mail_invites` markers the new backend writes in the old
+  table; the read indexes of 0012 and the search functions (0015) and indexes stay and are harmless to
   the old backend (the old search indexes were kept). To get the disk back after a rollback that is meant to last:
   `DROP INDEX CONCURRENTLY IF EXISTS idx_messages_search_trgm;` then the same for `idx_messages_search_order`,
   `idx_messages_search_subject` and `idx_messages_search_from` (CONCURRENTLY takes one index per statement and runs outside a transaction). Leave the `plimail_*` functions and the extensions:

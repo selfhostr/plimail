@@ -76,6 +76,7 @@ import { savedDraftOf } from './savedDraft.ts';
 import { signatureOf } from './signature.ts';
 import { type ComposeSession, useCompose } from './store.ts';
 import { tc } from './strings.ts';
+import { TemplatesButton } from './Templates.tsx';
 
 /** How long typing pauses before the draft is saved. */
 export const AUTOSAVE_MS = 2_000;
@@ -861,6 +862,7 @@ export function ComposeForm(props: {
           <Button className={s.iconBtn} aria-label={t.composer.deleteDraft} onPress={askDelete}>
             <IconTrash />
           </Button>
+          <TemplatesButton onInsert={(html) => editor?.chain().focus().insertContent(html).run()} />
           <OptionsButton priority={draft.priority} readReceipt={draft.readReceipt} onChange={update} />
           <ScheduleButton onSchedule={(at) => request(at)} isDisabled={busy} />
           <button type="submit" className={s.send} disabled={busy}>

@@ -2,7 +2,7 @@
 // specs/api/auth.md#totprecoverycodes. Shown once and stored hashed, single use, a new set voids the old
 // one, the second factor budget covers them, generating needs a recent re-authentication, and codes of a
 // secret replaced behind our back (the old backend after a rollback) never work.
-import { createLogger, type Database } from '@plimail/core';
+import { createLogger, type Database, decrypt, encrypt } from '@plimail/core';
 import { sql } from 'kysely';
 import { generate } from 'otplib';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -38,7 +38,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await sql`TRUNCATE users, system_settings, auth_events, sessions CASCADE`.execute(db);
+  await sql`TRUNCATE users, system_settings, auth_events, sessions, instance_keys CASCADE`.execute(db);
 });
 
 afterEach(async () => {
@@ -47,9 +47,9 @@ afterEach(async () => {
 
 let clock = Date.now();
 
-function build() {
+function build(encryptionKey = TEST_ENCRYPTION_KEY) {
   clock = Date.now();
-  const deps = createTestDeps({}, db);
+  const deps = createTestDeps({ encryptionKey }, db);
   (deps as { users: unknown }).users = new PgUserDirectory(db, createLogger({ logLevel: 'silent' }));
   deps.auth = createTestAuthServices(() => clock);
   return createTestApp(deps).app;
@@ -348,5 +348,64 @@ describe('recovery codes and the TOTP secret', () => {
     await sql`DELETE FROM users WHERE id = ${id}`.execute(db);
     const n = await sql<{ n: string }>`SELECT count(*) AS n FROM totp_recovery_codes`.execute(db);
     expect(n.rows[0]?.n).toBe('0');
+  });
+});
+
+describe('recovery codes and a key rotation', () => {
+  const KEY_B = 'ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100';
+  const silent = { error: () => {} };
+
+  /** What a rotation of ENCRYPTION_KEY does: every encrypted value decrypted with A, stored under B. */
+  async function rotate(table: 'users' | 'instance_keys', column: string) {
+    const rows = await sql<{ k: string; v: string | null }>`
+      SELECT ${sql.ref(table === 'users' ? 'id' : 'name')}::text AS k, ${sql.ref(column)} AS v
+      FROM ${sql.table(table)}`.execute(db);
+    for (const { k, v } of rows.rows) {
+      if (!v) continue;
+      const clear = decrypt(v, TEST_ENCRYPTION_KEY, silent);
+      expect(clear).toBeTruthy();
+      await sql`UPDATE ${sql.table(table)} SET ${sql.ref(column)} = ${encrypt(clear, KEY_B)}
+        WHERE ${sql.ref(table === 'users' ? 'id' : 'name')}::text = ${k}`.execute(db);
+    }
+  }
+
+  it('keep working once the instance key and the TOTP secret are re-encrypted under a new key', async () => {
+    const { b: owner } = await setup(build());
+    const codes = await generateCodes(owner);
+    const stored = await sql<{ value: string }>`SELECT value FROM instance_keys`.execute(db);
+    expect(stored.rows).toHaveLength(1);
+    expect(stored.rows[0]?.value.startsWith('enc:v1:')).toBe(true);
+    await rotate('users', 'totp_secret');
+    await rotate('instance_keys', 'value');
+
+    const app = build(KEY_B);
+    const b = await pendingSignIn(app);
+    const r = await b.post('/api/auth/2fa/challenge', { code: codes[0] });
+    expect(r.status).toBe(200);
+    expect(r.body.recoveryCodesRemaining).toBe(9);
+  });
+
+  it('keeps one key for the instance: a second user and a second set reuse it', async () => {
+    const app = build();
+    const { b: alice } = await setup(app, 'alice');
+    const { b: bob } = await setup(app, 'bob');
+    await Promise.all([generateCodes(alice), generateCodes(bob)]);
+    await generateCodes(alice);
+    const n = await sql<{ n: string }>`SELECT count(*) AS n FROM instance_keys`.execute(db);
+    expect(n.rows[0]?.n).toBe('1');
+    expect((await alice.get('/api/totp/recovery-codes')).body.remaining).toBe(10);
+    expect((await bob.get('/api/totp/recovery-codes')).body.remaining).toBe(10);
+  });
+
+  it('never replaces a key it cannot decrypt, and refuses the codes instead', async () => {
+    const app = build();
+    const { b: owner } = await setup(app);
+    const codes = await generateCodes(owner);
+    await sql`UPDATE instance_keys SET value = ${encrypt('a'.repeat(64), KEY_B)}`.execute(db);
+    const b = await pendingSignIn(app);
+    expect((await b.post('/api/auth/2fa/challenge', { code: codes[0] })).status).toBe(500);
+    expect((await owner.post('/api/totp/recovery-codes', {})).status).toBe(500);
+    const after = await sql<{ value: string }>`SELECT value FROM instance_keys`.execute(db);
+    expect(decrypt(after.rows[0]?.value, KEY_B, silent)).toBe('a'.repeat(64));
   });
 });

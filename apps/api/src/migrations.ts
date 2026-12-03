@@ -220,6 +220,14 @@ const APP_MIGRATIONS: Migration[] = [
         created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         UNIQUE (user_id, code_hash)
       )`,
+      // Instance-wide random keys, each stored encrypted under ENCRYPTION_KEY (`enc:v1`). Row
+      // `totp_recovery_codes` is the HMAC key of the codes above, made on the first generation. A key
+      // rotation re-encrypts `value`, so the codes survive it (a key derived from ENCRYPTION_KEY would not).
+      `CREATE TABLE IF NOT EXISTS instance_keys (
+        name         TEXT PRIMARY KEY,
+        value        TEXT NOT NULL,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
     ],
   },
   {

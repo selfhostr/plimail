@@ -465,7 +465,7 @@ export function registerAuthRoutes(api: Api): void {
     const recovery = /^\d{6}$/.test(code) ? null : normalizeRecoveryCode(body.code);
     if (recovery) {
       const key = deps.config.encryptionKey;
-      if (!(await useRecoveryCode(deps.db, key, user.id, secret, recovery))) {
+      if (!(await useRecoveryCode(deps.db, key, deps.log, user.id, secret, recovery))) {
         void logAuthEvent(deps.db, deps.log, 'recovery_code_fail', {
           username: user.username,
           userId: user.id,
@@ -481,7 +481,7 @@ export function registerAuthRoutes(api: Api): void {
         ip,
         success: true,
       });
-      const { remaining } = await recoveryCodesStatus(deps.db, key, user.id, secret);
+      const { remaining } = await recoveryCodesStatus(deps.db, key, deps.log, user.id, secret);
       budget.release();
       deps.auth.limiter.reset(`totp:${pending.userId}`);
       return c.json({ ...answer, recoveryCodesRemaining: remaining });

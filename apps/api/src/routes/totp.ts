@@ -4,7 +4,12 @@ import { logAuthEvent } from '../auth/events.ts';
 import { clientIp, tooMany } from '../auth/http.ts';
 import { TOTP_SETTINGS_LIMIT, TOTP_SETUP_LIMIT } from '../auth/limits.ts';
 import { verifyPassword } from '../auth/password.ts';
-import { deleteRecoveryCodes, recoveryCodesStatus, replaceRecoveryCodes } from '../auth/recoveryCodes.ts';
+import {
+  deleteRecoveryCodes,
+  recoveryCodesStatus,
+  recoveryKey,
+  replaceRecoveryCodes,
+} from '../auth/recoveryCodes.ts';
 import { decryptTotpSecret, encryptTotpSecret, normalizeCode, totpSetup, verifyTotp } from '../auth/totp.ts';
 import type { Api } from '../route.ts';
 import { requireReauth } from './auth.ts';
@@ -127,7 +132,13 @@ export function registerTotpRoutes(api: Api): void {
     const secret = user?.totp_enabled
       ? decryptTotpSecret(user.totp_secret, deps.config.encryptionKey, deps.log)
       : null;
-    const status = await recoveryCodesStatus(deps.db, deps.config.encryptionKey, c.get('userId'), secret);
+    const status = await recoveryCodesStatus(
+      deps.db,
+      deps.config.encryptionKey,
+      deps.log,
+      c.get('userId'),
+      secret,
+    );
     return c.json({ ...status, generatedAt: status.generatedAt?.toISOString() ?? null });
   });
 
@@ -149,6 +160,9 @@ export function registerTotpRoutes(api: Api): void {
     );
     if (refused) return refused;
     const key = deps.config.encryptionKey;
+    // Made on the first generation of the instance, outside the user's transaction.
+    const hmacKey = await recoveryKey(deps.db, key, deps.log, { create: true });
+    if (!hmacKey) throw new Error('TOTP recovery code key missing after creation');
     const codes = await deps.db.transaction().execute(async (trx) => {
       // Locks the user row: two requests at once leave one set, not a mix of both.
       const row = await trx
@@ -158,7 +172,7 @@ export function registerTotpRoutes(api: Api): void {
         .forUpdate()
         .executeTakeFirst();
       const secret = row?.totp_enabled ? decryptTotpSecret(row.totp_secret, key, deps.log) : null;
-      return secret ? replaceRecoveryCodes(trx, key, userId, secret) : null;
+      return secret ? replaceRecoveryCodes(trx, hmacKey, userId, secret) : null;
     });
     if (!codes) {
       return c.json({ error: 'Turn on two-factor authentication first.', code: 'totp_disabled' }, 400);

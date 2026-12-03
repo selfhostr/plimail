@@ -8,7 +8,7 @@ import {
   totpSecretHash,
 } from './recoveryCodes.ts';
 
-const KEY = '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff';
+const KEY = Buffer.from('00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff', 'hex');
 
 describe('recovery codes', () => {
   it('uses 31 symbols that do not read alike', () => {
@@ -49,7 +49,7 @@ describe('recovery codes', () => {
     expect(h).toMatch(/^[0-9a-f]{64}$/);
     expect(recoveryCodeHash(KEY, 'u1', 'abcdefghjk')).toBe(h);
     expect(recoveryCodeHash(KEY, 'u2', 'abcdefghjk')).not.toBe(h);
-    expect(recoveryCodeHash(`${KEY.slice(1)}0`, 'u1', 'abcdefghjk')).not.toBe(h);
+    expect(recoveryCodeHash(Buffer.alloc(32, 7), 'u1', 'abcdefghjk')).not.toBe(h);
     expect(totpSecretHash(KEY, 'JBSWY3DPEHPK3PXP')).not.toBe(totpSecretHash(KEY, 'JBSWY3DPEHPK3PXQ'));
   });
 });

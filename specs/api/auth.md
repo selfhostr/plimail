@@ -1175,12 +1175,22 @@ Body: `{ password?: string }`. Rate limit: TOTP settings (5 per 15 min per user,
 Codes. 10 characters drawn uniformly (`crypto.randomInt`) from 31 symbols that do not read alike,
 `23456789abcdefghjkmnpqrstuvwxyz` (no `0`, `1`, `i`, `l`, `o`): about 49.5 bits each. Shown with a
 hyphen after the fifth character; at sign-in, spaces and hyphens are dropped and case is ignored. They
-are returned **once**: only `code_hash` is stored, an HMAC-SHA256 of `code:<user id>:<code>` under a key
-derived from `ENCRYPTION_KEY` (`HMAC(ENCRYPTION_KEY, "plimail/totp-recovery-codes/v1")`). Not bcrypt: the
-key never sits in the database, so a dump alone gives nothing to guess against; whoever also holds
-`ENCRYPTION_KEY` can decrypt `users.totp_secret`, which is worth more than the codes; and a keyed hash
-lets a sign-in find the code with one indexed lookup instead of up to ten bcrypt comparisons. Changing
-`ENCRYPTION_KEY` voids every code (fail-safe).
+are returned **once**: only `code_hash` is stored, an HMAC-SHA256 of `code:<user id>:<code>` under the
+instance recovery key. Not bcrypt: the key is stored only encrypted, so a dump alone gives nothing to
+guess against; whoever also holds `ENCRYPTION_KEY` can decrypt `users.totp_secret`, which is worth more
+than the codes; and a keyed hash lets a sign-in find the code with one indexed lookup instead of up to
+ten bcrypt comparisons.
+
+Instance recovery key. 32 random bytes, made by the first generation on the instance (`INSERT ... ON
+CONFLICT DO NOTHING`, then read back, so two first generations at once share one key) and stored as
+`enc:v1` under `ENCRYPTION_KEY` in `instance_keys` (row `name = 'totp_recovery_codes'`). Before any
+generation there is no row: status counts 0 and a sign-in with a recovery code is `401 Invalid code`.
+It is not derived from `ENCRYPTION_KEY` on purpose: a key rotation re-encrypts `users.totp_secret`, and
+it must re-encrypt this row the same way, so TOTP and its recovery codes both keep working after it. A
+derived key would change with the rotation and void every code without anyone being told. **The key
+rotation tool (#204) must list `instance_keys.value`.** When the row exists but does not decrypt (wrong
+`ENCRYPTION_KEY`, damaged row), it is logged at error level and never replaced (that would void every
+code): generation, status and a sign-in with a recovery code answer `500`; TOTP codes still work.
 
 Each row also keeps `secret_hash`, the same keyed hash of the decrypted TOTP secret the set was made for.
 A code only counts (sign-in and status) while it matches the user's current secret. This is what makes a
@@ -1196,7 +1206,8 @@ as they are (they stand in for the authenticator, not for the password).
 Table (migration `0011_totp_recovery_codes`, `apps/api/src/migrations.ts`, additive and idempotent):
 `totp_recovery_codes (id UUID PK, user_id UUID NOT NULL -> users ON DELETE CASCADE, code_hash TEXT NOT
 NULL, secret_hash TEXT NOT NULL, used_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-UNIQUE (user_id, code_hash))`. `users` is untouched.
+UNIQUE (user_id, code_hash))` and `instance_keys (name TEXT PK, value TEXT NOT NULL, created_at
+TIMESTAMPTZ NOT NULL DEFAULT NOW())`. `users` is untouched; the old backend ignores both tables.
 
 Deviations from the shape the new frontend proposed (`{ password }` to `{ codes }`, #49): `password` is
 optional when the session signed in or checked its password less than 10 minutes ago; refusals carry a

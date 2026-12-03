@@ -37,6 +37,7 @@ import { PgSessionStore } from './pgSessionStore.ts';
 import { startBusPush } from './push/notifier.ts';
 import { scheduledPush } from './push/scheduledPush.ts';
 import { mailRuntime } from './routes/index.ts';
+import { createEngineRulesRunner } from './rules/runner.ts';
 import { engineMailbox } from './send/engineMailbox.ts';
 import { PgSendStore } from './send/pgStore.ts';
 import { createRuleForwarder, pgAccountOwner } from './send/ruleForwarder.ts';
@@ -220,6 +221,8 @@ const deps: AppDeps = {
   },
   system,
   db,
+  // The rules routes run through the engine (block list, rules, move guards); the dry runs use its planner.
+  rules: createEngineRulesRunner(engine),
 };
 const app = createApp(deps);
 const calendar = calendarRuntime(deps);

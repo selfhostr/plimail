@@ -447,6 +447,8 @@ parentPort.postMessage('ready');
 type FallbackWorker = { worker: Worker; state: Int32Array; readyBy: number; ready: Promise<void> };
 
 let workerSource = WORKER_SOURCE;
+/** How long a match waits for a starting worker to listen; WORKER_START_MS except in tests. */
+let workerStartMs = WORKER_START_MS;
 let fallback: FallbackWorker | null = null;
 let lastId = 0;
 
@@ -462,7 +464,7 @@ function startWorker(): FallbackWorker | null {
       settle = resolve;
     });
     worker.once('message', () => settle());
-    const self = { worker, state, readyBy: performance.now() + WORKER_START_MS, ready };
+    const self = { worker, state, readyBy: performance.now() + workerStartMs, ready };
     const drop = () => {
       settle();
       if (fallback === self) fallback = null;
@@ -506,6 +508,15 @@ export async function regexSetReady(set: RegexSet): Promise<void> {
 export function setFallbackWorkerSourceForTests(source: string | null | ((real: string) => string)): void {
   stopFallbackWorker();
   workerSource = typeof source === 'function' ? source(WORKER_SOURCE) : (source ?? WORKER_SOURCE);
+}
+
+/**
+ * Tests only: how long a match waits for a starting worker to listen (null restores WORKER_START_MS). Applies to
+ * the next worker started. Lets a test that needs a working fallback not depend on how fast a loaded host
+ * starts a thread.
+ */
+export function setWorkerStartMsForTests(ms: number | null): void {
+  workerStartMs = ms ?? WORKER_START_MS;
 }
 
 /** Waits until `state[index]` leaves `from` or `deadline` (performance.now()) passes. */

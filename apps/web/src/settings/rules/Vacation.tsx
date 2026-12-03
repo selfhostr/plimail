@@ -105,11 +105,7 @@ export function VacationForm({ accountId, status }: { accountId: string; status:
         </PrimaryButton>
       </div>
       {(invalid ?? saver.error) && <ErrorText>{invalid ?? saver.error}</ErrorText>}
-      {saver.notice && !invalid && (
-        <p className={s.status} role="status">
-          {saver.notice}
-        </p>
-      )}
+      {saver.notice && !invalid && <p className={s.status}>{saver.notice}</p>}
       {saver.dialog}
     </>
   );

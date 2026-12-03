@@ -533,6 +533,26 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((await get(`/api/mail/thread/${t}?unified=true`)).data.messages).toHaveLength(4);
     });
 
+    it('caps a thread at its newest 500 messages, oldest first, and says it is truncated', async () => {
+      const t = 'thread-huge';
+      await q(
+        `INSERT INTO messages (account_id, folder, uid, message_id, thread_id, subject, date)
+         SELECT $1, 'INBOX', 900000 + g, 'huge-' || g || '@x', $2, 'list', $3::timestamptz + g * interval '1 minute'
+         FROM generate_series(1, 502) g`,
+        [acc, t, '2026-11-01T00:00:00Z'],
+      );
+      const { data } = await get(`/api/mail/thread?id=${t}`);
+      expect(data.truncated).toBe(true);
+      expect(data.messages).toHaveLength(500);
+      expect(data.messages[0]?.message_id).toBe('huge-3@x');
+      expect(data.messages[499]?.message_id).toBe('huge-502@x');
+      // A thread that fits has no `truncated` key at all.
+      await q(`DELETE FROM messages WHERE thread_id = $1 AND message_id IN ('huge-1@x', 'huge-2@x')`, [t]);
+      const whole = await get(`/api/mail/thread/${t}`);
+      expect(whole.data.messages).toHaveLength(500);
+      expect('truncated' in whole.data).toBe(false);
+    });
+
     it('serves one message and resolves a Message-ID, INBOX copy first', async () => {
       const archived = await msg('Archive', { message_id: 'deep@x' });
       const inbox = await msg('INBOX', { message_id: 'deep@x' });
@@ -1056,6 +1076,50 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((await first).status).toBe(200);
       spy.mockRestore();
       expect((await get(`/api/mail/messages/${small.id}/attachments.zip`)).status).toBe(200);
+    });
+
+    it('caps the message source download at 150 MiB and serves one per user at a time', async () => {
+      const tooBig = { error: 'Message source exceeds the 150 MB download limit.' };
+      const declared = await msg('INBOX', {
+        attachments: [
+          { part: '2', filename: 'a', type: 'x/y', size: 100 * 1024 * 1024 },
+          { part: '3', filename: 'b', type: 'x/y', size: 60 * 1024 * 1024 },
+        ],
+      });
+      const fetchRaw = vi.spyOn(deps.engine, 'fetchRaw');
+      const refused = await get(`/api/mail/messages/${declared.id}/raw.eml`);
+      expect([refused.status, refused.data]).toEqual([413, tooBig]);
+      expect(fetchRaw).not.toHaveBeenCalled();
+      fetchRaw.mockRestore();
+
+      // Declared small, the source is not: refused once read.
+      const lying = await msg('INBOX');
+      fakeAt('INBOX', lying.uid, acc).raw = new Uint8Array(150 * 1024 * 1024 + 1);
+      const read = await get(`/api/mail/messages/${lying.id}/raw.eml`);
+      expect([read.status, read.data]).toEqual([413, tooBig]);
+
+      const small = await msg('INBOX');
+      let release = () => {};
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      const real = deps.engine.fetchRaw.bind(deps.engine);
+      const spy = vi.spyOn(deps.engine, 'fetchRaw').mockImplementation(async (ref) => {
+        await gate;
+        return real(ref);
+      });
+      const first = get(`/api/mail/messages/${small.id}/raw.eml`);
+      await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+      const busy = await get(`/api/mail/messages/${small.id}/raw.eml`);
+      expect([busy.status, busy.data]).toEqual([
+        429,
+        { error: 'A message source is already being downloaded, try again shortly' },
+      ]);
+      release();
+      expect((await first).status).toBe(200);
+      spy.mockRestore();
+      // The slot is given back, also after a refusal.
+      expect((await get(`/api/mail/messages/${small.id}/raw.eml`)).status).toBe(200);
     });
 
     it('lists the reactions to a message', async () => {

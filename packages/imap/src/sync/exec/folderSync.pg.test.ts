@@ -5,6 +5,7 @@ import type { WsEvent } from '../../events/index.ts';
 import { parseUidSet, rangesHas } from '../uidSet.ts';
 import type { NewMessagesEvent } from './calendarParts.ts';
 import { syncFolder } from './folderSync.ts';
+import { RecentlyGone } from './gone.ts';
 import { recordCheckpoint } from './store.ts';
 import type { FolderSyncOptions, SyncDeps } from './types.ts';
 
@@ -25,6 +26,7 @@ type Msg = {
   refuse?: boolean;
   headerless?: boolean;
   from?: string;
+  messageId?: string;
   structure?: object;
   text?: string;
 };
@@ -116,7 +118,7 @@ class FakeImap {
             flags: new Set(m.flags),
             headers: query.headers
               ? Buffer.from(
-                  `${m.from ? `From: ${m.from}\r\n` : ''}Subject: ${m.subject}\r\nMessage-ID: <${uid}.${m.subject}@t>\r\n\r\n`,
+                  `${m.from ? `From: ${m.from}\r\n` : ''}Subject: ${m.subject}\r\nMessage-ID: ${m.messageId ?? `<${uid}.${m.subject}@t>`}\r\n\r\n`,
                 )
               : undefined,
             envelope: query.envelope ? { subject: m.subject, messageId: `<${uid}@t>` } : undefined,
@@ -1140,6 +1142,86 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
         opts({ screenNewMail: async (ids) => ({ remaining: ids, muted: ids, notify: [] }) }),
       );
       expect(events.find((e) => e.type === 'new_messages')).toMatchObject({ count: 1, alertCount: 0 });
+    });
+  });
+
+  describe('mail another client moved into a folder (INV-23)', () => {
+    const archive = new FakeImap();
+    const newMessages = () => events.filter((e) => e.type === 'new_messages');
+    const inFolder = (path: string, imap: FakeImap) => {
+      imap.path = path;
+      return imap;
+    };
+    const sync = async (path: string, imap: FakeImap) => {
+      deps.withClient = async (_a, fn) => fn(inFolder(path, imap).client());
+      await syncFolder(deps, accountId, path, opts());
+    };
+    beforeEach(async () => {
+      archive.msgs.clear();
+      archive.uidNext = 1;
+      deps.gone = new RecentlyGone();
+      await pool.query(`INSERT INTO folders (account_id, path, name) VALUES ($1, 'Archive', 'Archive')`, [
+        accountId,
+      ]);
+      archive.add('seed');
+      await sync('Archive', archive); // its first sync: later syncs are incremental
+      events.length = 0;
+    });
+
+    it('lists genuinely new unread mail of the folder', async () => {
+      archive.add('fresh', [], { messageId: '<fresh@t>' });
+      await sync('Archive', archive);
+      const [e] = newMessages();
+      expect(e && 'messages' in e ? e.messages.map((m) => m.subject) : []).toEqual(['fresh']);
+    });
+
+    it('does not list a copy of a message cached in another folder', async () => {
+      box.add('moved', [], { messageId: '<moved@t>' });
+      await sync('INBOX', box);
+      // the INBOX row was written before the window: an older message, now filed in Archive
+      await pool.query(
+        `UPDATE messages SET synced_at = now() - interval '11 minutes' WHERE account_id = $1 AND folder = 'INBOX'`,
+        [accountId],
+      );
+      events.length = 0;
+      archive.add('moved', [], { messageId: '<moved@t>' });
+      await sync('Archive', archive);
+      expect(newMessages()).toEqual([]);
+    });
+
+    it('lists new mail the server filed in two folders at once (a label, a Sieve fileinto :copy)', async () => {
+      box.add('labelled', [], { messageId: '<copy@t>' });
+      await sync('INBOX', box); // INBOX idles, so it syncs first
+      events.length = 0;
+      archive.add('labelled', [], { messageId: '<copy@t>' });
+      await sync('Archive', archive);
+      const [e] = newMessages();
+      expect(e && 'messages' in e ? e.messages.map((m) => m.subject) : []).toEqual(['labelled']);
+    });
+
+    it('does not list mail whose source row the sync just dropped', async () => {
+      const uid = box.add('moved', [], { messageId: '<gone@t>' });
+      await sync('INBOX', box);
+      box.msgs.delete(uid); // the other client moved it: expunged here, filed in Archive
+      await sync('INBOX', box);
+      events.length = 0;
+      archive.add('moved', [], { messageId: '<gone@t>' });
+      await sync('Archive', archive);
+      expect(newMessages()).toEqual([]);
+    });
+
+    it('lists the mail again once the window has passed', async () => {
+      let t = 1_000;
+      deps.gone = new RecentlyGone({ now: () => t });
+      const uid = box.add('old', [], { messageId: '<late@t>' });
+      await sync('INBOX', box);
+      box.msgs.delete(uid);
+      await sync('INBOX', box);
+      t += 11 * 60_000;
+      events.length = 0;
+      archive.add('old', [], { messageId: '<late@t>' });
+      await sync('Archive', archive);
+      expect(newMessages()).toHaveLength(1);
     });
   });
 });

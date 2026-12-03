@@ -179,13 +179,15 @@ function setup() {
   const remote = server();
   const { transport, seen } = fakeTransport(remote.handler);
   const mem = memoryStore();
+  const logged: string[] = [];
   const sync = new CaldavSync({
     store: mem.store,
     client: new CaldavClient(transport),
     decrypt: (s) => s.replace(/^enc:/, ''),
     allowPrivateHosts: () => false,
+    log: { warn: (obj, msg) => logged.push(`${JSON.stringify(obj)} ${msg}`) },
   });
-  return { remote, seen, mem, sync };
+  return { remote, seen, mem, sync, logged };
 }
 
 describe('CaldavSync', () => {
@@ -267,6 +269,28 @@ describe('CaldavSync', () => {
     expect(mem.account.last_error).toBe('Work: 1 event(s) in "Work" could not be read');
     expect(mem.calendars[0]?.ctag).toBeNull();
     expect([...mem.events.values()].map((e) => e.uid)).toEqual(['ok']);
+  });
+
+  it('logs no address or calendar path: host and a hash of the href only', async () => {
+    const { remote, mem, sync, logged } = setup();
+    remote.calendars.set('/cal/ann@example.org/work/', {
+      name: 'Work',
+      ctag: 'c1',
+      events: new Map([
+        [
+          'bad.ics',
+          { etag: '"2"', ical: 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:garbage\r\nEND:VCALENDAR' },
+        ],
+      ]),
+    });
+    expect((await sync.syncAccount('acc1')).ok).toBe(false);
+    expect(logged.length).toBeGreaterThan(0);
+    const text = logged.join('\n');
+    expect(text).not.toContain('ann@example.org');
+    expect(text).not.toContain('/cal/ann');
+    expect(text).toMatch(/skipped an unreadable event at https?:\/\/[^/\s]+\/~[0-9a-f]{12}/);
+    // The stored error, shown to the user, is not touched.
+    expect(mem.account.last_error).toBe('Work: 1 event(s) in "Work" could not be read');
   });
 
   it('deletes a calendar the server stopped listing only when its URL answers that it is gone', async () => {

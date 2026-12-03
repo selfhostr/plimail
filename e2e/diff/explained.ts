@@ -79,6 +79,20 @@ const newRoutesRun10Reason =
   'new routes (specs/api/sync.md#syncstatus, specs/api/accounts.md#accountstest, specs/api/calendar.md#calendarcreatecalendar, #calendardeletecalendar, #calendargetmessageinvitation, #calendaraddinvitation): the old backend has none and answers its HTML 404 page; a case that needs an id the old side never made (the calendar it did not create) does not run there (status 0)';
 
 /** The calls of the login page, which the journey leaves at once after logging out. */
+/** New routes the contract run reaches on both backends since G2 run 11: the old one answers its 404. */
+const newRoutesRun11 = [
+  'totp.recoveryCodesStatus*',
+  'totp.recoveryCodes*',
+  'calendar.dueReminders*',
+  'calendar.getEventReminders*',
+  'calendar.setEventReminders*',
+  'calendar.listReminderDefaults*',
+  'calendar.setReminderDefaults*',
+  'accounts.setSyncedFolders*',
+];
+const newRoutesRun11Reason =
+  'new routes (#283 TOTP recovery codes, specs/api/auth.md#totprecoverycodes; #374 and #375 event reminders and default reminders, specs/api/calendar.md; #260 synced folders, specs/api/accounts.md#accountssetsyncedfolders): the old backend has none and answers its HTML 404 page';
+
 const loginPageCalls = [
   'passkeys.status',
   'auth.registrationStatus',
@@ -788,6 +802,39 @@ export const explained: readonly Rule[] = [
     new: 'connected',
     reason:
       'the case runs right after a background reconnect: the old backend answers "connecting" while that attempt is in flight, the new engine joins it and waits for its login (#132, specs/api/accounts.md#accountsreconnect allows both)',
+  },
+
+  // ---- G2 run 11 ------------------------------------------------------------------------------
+  {
+    route: newRoutesRun11,
+    source: 'contract',
+    kind: 'status',
+    legacy: (v) => v === 404 || v === 0,
+    reason: newRoutesRun11Reason,
+  },
+  {
+    route: newRoutesRun11,
+    source: 'contract',
+    path: ['content-type', 'response'],
+    kind: ['content-type', 'type'],
+    legacy: oldHtml404,
+    reason: `${newRoutesRun11Reason}. The new one answers \`{ error }\``,
+  },
+  {
+    route: ['mail.listFolders*', 'GET /api/accounts/:id/folders'],
+    path: 'response[].synced',
+    kind: 'extra-key',
+    new: (v) => typeof v === 'boolean',
+    reason:
+      'a new folder field (#260, specs/api/accounts.md#accountssetsyncedfolders): whether the engine syncs the folder; the old backend synced every folder and has no such key, the old frontend does not read it',
+  },
+  {
+    route: 'search.messages [two-letter word]',
+    source: 'contract',
+    path: 'response.messages[]',
+    kind: 'extra-item',
+    reason:
+      'specs/api/mail-read.md, Known differences, Search (#358): a free word is a substring of the folded text, where the old backend matched the body by full-text words, so `re` finds the invitation\'s "You are invited" on the new side only. Only an extra message is explained: one the new search misses is still reported',
   },
 
   // ---- Errors ---------------------------------------------------------------------------------

@@ -10,12 +10,10 @@ import s from './Onboarding.module.css';
 /** The first sync as the server reports it: the backfill events of `/ws`, then the account's last sync. */
 export function SyncStep({
   accountId,
-  unsupportedFolders,
   onOpen,
   onRestart,
 }: {
   accountId: string;
-  unsupportedFolders: boolean;
   onOpen: () => void;
   onRestart: () => void;
 }) {
@@ -40,7 +38,6 @@ export function SyncStep({
         : t.onboarding.syncWaiting;
   return (
     <div className={s.form}>
-      {unsupportedFolders && <p className={s.notice}>{t.onboarding.foldersUnsupported}</p>}
       {error ? (
         <FailureNotice
           view={describeFailure({

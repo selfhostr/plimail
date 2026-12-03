@@ -28,7 +28,9 @@ export function createWsHub(opts: Omit<WsHubOptions, 'onConnect'> & { mail: Mail
   return new WsHub({ ...hub, onConnect: async (userId) => mail.connectUser(userId) });
 }
 
-export type EngineHooks = Required<Pick<CreateMailEngineOptions, 'ruleForwarder' | 'onNewMessages'>>;
+export type EngineHooks = Required<
+  Pick<CreateMailEngineOptions, 'ruleForwarder' | 'onNewMessages' | 'onRuleProblem'>
+>;
 
 /**
  * Builds the engine with the inbox-rule forwarder (#88) and the invitation recorder (#105). Both need
@@ -51,6 +53,8 @@ export function createEngineWithHooks<E>(
     onNewMessages: async (event) => {
       await bound?.onNewMessages(event);
     },
+    // A rule problem before the hooks are bound is only in the engine's log.
+    onRuleProblem: (problem) => bound?.onRuleProblem(problem),
   });
   return {
     engine,

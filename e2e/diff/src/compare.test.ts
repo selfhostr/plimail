@@ -864,3 +864,65 @@ describe('shipped allowlist, G2 run 10: counts of #273, new routes and checks si
     expect(unexplained([stamp(null, '<date>')])).toBe(1);
   });
 });
+
+describe('shipped allowlist, G2 run 11: new routes, synced folders, engine search', () => {
+  const contract = (
+    c: string,
+    path: string,
+    kind: Difference['kind'],
+    legacy: Json | undefined,
+    neu: Json | undefined,
+  ): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId: c.replace(/ \[.*$/, ''),
+    case: c,
+    path,
+    kind,
+    legacy,
+    new: neu,
+  });
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+
+  it('new routes: the old 404 page only', () => {
+    expect(unexplained([contract('totp.recoveryCodes [wrong password]', 'status', 'status', 404, 403)])).toBe(
+      0,
+    );
+    expect(unexplained([contract('calendar.dueReminders [ok]', 'status', 'status', 404, 200)])).toBe(0);
+    expect(unexplained([contract('accounts.setSyncedFolders [ok]', 'status', 'status', 200, 500)])).toBe(1);
+    const html = '<!DOCTYPE html>\n<html lang="en">';
+    expect(
+      unexplained([
+        contract('calendar.getEventReminders [not found]', 'response', 'type', html, { error: 'x' }),
+      ]),
+    ).toBe(0);
+    expect(
+      unexplained([
+        contract(
+          'calendar.getEventReminders [not found]',
+          'response',
+          'type',
+          { error: 'y' },
+          { error: 'x' },
+        ),
+      ]),
+    ).toBe(1);
+  });
+
+  it('the synced flag of a folder, a boolean only', () => {
+    const folders = (synced?: Json) =>
+      get('/api/accounts/<uuid:1>/folders', [{ path: 'INBOX', ...(synced === undefined ? {} : { synced }) }]);
+    expect(diffRecordings([folders()], [folders(true)], { rules: explained }).unexplained).toBe(0);
+    expect(diffRecordings([folders()], [folders('yes')], { rules: explained }).unexplained).toBe(1);
+  });
+
+  it('a short word finds more on the new side, never less', () => {
+    const msg = '<invitation.<run>@contract.plimail.test>';
+    const d = (c: string, kind: Difference['kind']) =>
+      contract(c, 'response.messages[]', kind, undefined, msg);
+    expect(unexplained([d('search.messages [two-letter word]', 'extra-item')])).toBe(0);
+    expect(unexplained([d('search.messages [stop word]', 'extra-item')])).toBe(1);
+    expect(unexplained([d('search.messages [two-letter word]', 'missing-item')])).toBe(1);
+    expect(unexplained([d('search.messages [subject operator]', 'extra-item')])).toBe(1);
+  });
+});

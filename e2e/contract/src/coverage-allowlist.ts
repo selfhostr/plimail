@@ -65,6 +65,12 @@ const justified: readonly Exemption[] = [
     reason: 'a domain with no icon needs the internet to be known icon-less',
   },
   { route: 'contacts.gravatar', want: 'success', reason: 'calls gravatar.com' },
+  ...(['success', 404, 409] as const).map((want) => ({
+    route: 'ai.run',
+    want,
+    reason:
+      'needs the assistant on (AI_PROVIDERS and a provider): the run never sends mail to a provider; routes/ai.test.ts covers it with a fake provider',
+  })),
   {
     route: 'categories.refreshSource',
     want: 'success',
@@ -258,6 +264,11 @@ export const exemptions: readonly Exemption[] = [...justified, ...baseline];
 
 /** V1 events the contract run cannot provoke in the lab. */
 export const wsExemptions: readonly WsExemption[] = [
+  {
+    event: 'notification',
+    reason:
+      'only a rule problem adds one (ruleProblemNotifier, the engine onRuleProblem hook), and the contract run makes no inbox rule fail',
+  },
   {
     event: 'exists_hint',
     reason:

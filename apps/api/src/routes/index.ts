@@ -6,6 +6,7 @@ import { registerAccountRoutes } from './accounts.ts';
 import { registerAddressBookRoutes } from './addressBooks.ts';
 import { registerAdminSettingsRoutes } from './adminSettings.ts';
 import { registerAdminUserRoutes } from './adminUsers.ts';
+import { registerAiRoutes } from './ai.ts';
 import { registerAuthRoutes } from './auth.ts';
 import { registerAuthSessionRoutes } from './authSessions.ts';
 import { registerCalendarRoutes } from './calendar.ts';
@@ -13,6 +14,7 @@ import { categoryRoutes } from './categories.ts';
 import { registerContactsRoutes } from './contacts.ts';
 import { mailRoutes } from './mail.ts';
 import { registerMailSendRoutes } from './mail-send.ts';
+import { registerNotificationRoutes } from './notifications.ts';
 import { registerOidcRoutes } from './oidc.ts';
 import { registerPasskeyRoutes } from './passkeys.ts';
 import { registerPgpRoutes } from './pgp.ts';
@@ -39,8 +41,10 @@ export const routeModules: RouteModule[] = [
   registerMailSendRoutes,
   registerAdminSettingsRoutes,
   registerAdminUserRoutes,
+  registerAiRoutes,
   registerAuthRoutes,
   registerAuthSessionRoutes,
+  registerNotificationRoutes,
   registerOidcRoutes,
   registerPasskeyRoutes,
   registerPgpRoutes,

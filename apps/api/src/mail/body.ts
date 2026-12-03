@@ -28,6 +28,8 @@ export const BODY_FETCH_TIMEOUT_MS = 40_000;
 export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
 export const MAX_ZIP_BYTES = 150 * 1024 * 1024;
 export const MAX_ZIP_FILES = 100;
+/** Largest message source `.eml` download: the ZIP budget (Exchange Online's own ceiling is 150 MB). */
+export const MAX_RAW_BYTES = MAX_ZIP_BYTES;
 
 export class FetchTimeoutError extends Error {
   override name = 'FetchTimeoutError';

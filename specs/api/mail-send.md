@@ -35,7 +35,7 @@ order.
 | ------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `accountId`                    | string                                             | required (with `to`): `accountId and to required`                                                                                                                                                                                                                   |
 | `to`                           | string[]                                           | required, non-empty. Each entry trimmed, non-empty, no CR, LF or NUL, has an `@` that is neither first nor last: `to[i] is empty or not a string`, `to[i] contains invalid characters`, `to[i] is not a valid email address`. `to must be an array` if not an array |
-| `cc`, `bcc`                    | string[]                                           | optional, default `[]`, same checks with their own name                                                                                                                                                                                                             |
+| `cc`, `bcc`                    | string[]                                           | optional, default `[]`, same checks with their own name. Once all three lists pass, at most 100 addresses in `to`, `cc` and `bcc` together: `Too many recipients (max 100)` (new: the old backend had no cap)                                                       |
 | `aliasId`                      | string                                             | optional. An alias that does not belong to the account is silently ignored by send (the account identity is used); scheduled refuses it (404 `Alias not found`)                                                                                                     |
 | `subject`                      | string                                             | optional; CR, LF and NUL removed, trimmed                                                                                                                                                                                                                           |
 | `body`                         | string                                             | the text or HTML the user wrote                                                                                                                                                                                                                                     |
@@ -349,6 +349,10 @@ answers this same body with **200** and the current `remainingMs`.
   OAuth sign-in to renew (`oauth_reauth`, `oauth_app_config`).
 - `404 Account not found`, `404 Forwarded message not found`, `404 Attachment not found in message`.
 - `409 This message is already being sent.` (same key in flight).
+- `429 { error: "Too many messages sent in a short time. Try again in a minute.", code: "rate_limited" }`
+  with `Retry-After` (seconds): more than **30 sends a minute** per user, held sends and idempotent retries
+  included, counted after `accountId and to required` and before the other input checks. In memory, per process. New: the old
+  backend had no limit on this route.
 - `500 { error, code? }` SMTP failure, with the user-facing wording of the SMTP transport section;
   `code: "smtp_auth_disabled"` for Microsoft's SMTP AUTH refusal. Also any unexpected error.
 - `502` a forwarded part or message that could not be fetched.

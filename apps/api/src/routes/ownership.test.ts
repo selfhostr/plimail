@@ -16,6 +16,9 @@ import { createLogger, encrypt } from '@plimail/core';
 import { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PgAccountStore } from '../accounts/pgStore.ts';
+import { aiConfigFromEnv } from '../ai/config.ts';
+import { type FakeProvider, sendJson, startFakeProvider } from '../ai/fakeProvider.ts';
+import { createAiServices } from '../ai/services.ts';
 import { fakeCaldav } from '../calendar/fakeCaldav.ts';
 import { upsertEvent } from '../calendar/store.ts';
 import { ics } from '../calendar/testKit.ts';
@@ -44,11 +47,16 @@ const enc = (s: string) => new TextEncoder().encode(s);
 
 let t: TestDb;
 let n = 0;
+/** The AI provider (an operator Ollama on a local server): a request reaching it counts as reached. */
+let aiProvider: FakeProvider;
 
 beforeAll(async () => {
   t = await createTestDb();
+  aiProvider = await startFakeProvider();
+  aiProvider.handler = (_req, res) => sendJson(res, 200, { message: { content: 'summary' }, done: true });
 });
 afterAll(async () => {
+  await aiProvider?.close();
   await t?.close();
 });
 
@@ -137,6 +145,9 @@ async function world(): Promise<World> {
   const dav = fakeCaldav({ home: `/cal/${++n}/` });
   deps.calendar.dav.handler = dav.handler;
   deps.hub.send = () => {};
+  deps.ai = createAiServices(
+    aiConfigFromEnv({ AI_PROVIDERS: 'ollama', AI_OLLAMA_URL: aiProvider.origin, AI_OLLAMA_MODEL: 'm' }),
+  );
   const { app } = createTestApp(deps);
   const ann = await owner(deps, app as never, dav, 'ann');
   const bob = await owner(deps, app as never, dav, 'bob');
@@ -147,6 +158,7 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
   const tag = `${name}-${++n}-${randomUUID().slice(0, 8)}`;
   const userId = await insert('users', { username: tag, password_hash: 'x' });
   deps.users.add(userId);
+  await q("INSERT INTO user_ai_settings (user_id, enabled, provider) VALUES ($1, true, 'ollama')", [userId]);
   const sessionId = `sess-${tag}`;
   const cookie = await loginCookie(deps, { userId }, sessionId);
   const as = (method: string, path: string, body?: unknown) => call(app, cookie, method, path, body);
@@ -394,6 +406,10 @@ const CASES: Record<string, Case> = {
     req: (v) => patch('/api/accounts/order', { ids: [v.accountId] }),
   },
   'accounts.update': { error: ACCOUNT, req: (v) => put(`/api/accounts/${v.accountId}`, { name: 'x' }) },
+  'accounts.updateNotificationFolders': {
+    error: ACCOUNT,
+    req: (v) => put(`/api/accounts/${v.accountId}/notification-folders`, { folders: ['INBOX'] }),
+  },
   'accounts.delete': { error: ACCOUNT, req: (v) => del(`/api/accounts/${v.accountId}`) },
   'accounts.reconnect': { error: ACCOUNT, req: (v) => post(`/api/accounts/${v.accountId}/reconnect`) },
   'accounts.reindex': { error: ACCOUNT, req: (v) => post(`/api/accounts/${v.accountId}/reindex`) },
@@ -836,6 +852,12 @@ const CASES: Record<string, Case> = {
     req: (v) => post(`/api/categories/recategorize/${v.accountId}`),
   },
 
+  // AI assistant: the text of the message and its thread is read only through the user's accounts
+  'ai.run': {
+    error: MESSAGE,
+    req: (v) => post('/api/ai/run', { action: 'summarize', messageId: v.messageId }),
+  },
+
   // Server filters (Sieve): the owner's own request would open a ManageSieve connection to the fixture's
   // host, so there is no control; the bodies are valid, so the 404 is the account check (specs/api/sieve.md).
   ...sieveCases({
@@ -871,6 +893,8 @@ const EXEMPT: Record<string, string> = {
     'no id: reads only the session user’s events, read only, no CalDAV (calendar.test.ts, due reminders)',
   'auth.validateInvite': 'an invitation token, not a resource of a user',
   'senderFavicons.get': 'a public domain name, not a resource of a user; no engine, SMTP or CalDAV',
+  'notifications.markRead':
+    'scoped by user_id in SQL; another user’s id is not marked (notifications.test.ts); no engine, SMTP or CalDAV',
   'oidc.unlinkIdentity': 'the session user’s own identities (oidc tests); no engine, SMTP or CalDAV',
   'passkeys.rename': 'the session user’s own passkeys (passkeys tests); no engine, SMTP or CalDAV',
   'passkeys.remove': 'the session user’s own passkeys (passkeys tests); no engine, SMTP or CalDAV',
@@ -1142,6 +1166,7 @@ function snapshot(w: World) {
     dav: w.deps.calendar.seen.length,
     itip: w.deps.calendar.sent.length,
     rules: w.runner.calls.length,
+    ai: aiProvider.requests.length,
   };
 }
 

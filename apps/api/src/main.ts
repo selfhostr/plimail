@@ -7,6 +7,7 @@ import { createNewMailNotifier, loadVapid, PushStore, webPushSender } from '@pli
 import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
 import { createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
+import { createAiServices } from './ai/services.ts';
 import { createApp } from './app.ts';
 import { pruneAuthEvents } from './auth/events.ts';
 import { SettingsMailer } from './auth/mailer.ts';
@@ -32,12 +33,14 @@ import { createApiLogger } from './logging.ts';
 import { BACKGROUND_CLOSE_MS } from './mail/context.ts';
 import { startSnoozeWaker } from './mail/snoozeWaker.ts';
 import { applyMigrations, buildIndexesInBackground, logDisplacedRecoveryEmails } from './migrations.ts';
+import { ruleProblemNotifier } from './notifications/store.ts';
 import { createOAuthTokens } from './oauth/tokens.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
 import { startBusPush } from './push/notifier.ts';
 import { scheduledPush } from './push/scheduledPush.ts';
 import { mailRuntime } from './routes/index.ts';
+import { notificationsOf } from './routes/notifications.ts';
 import { createEngineRulesRunner } from './rules/runner.ts';
 import { engineMailbox } from './send/engineMailbox.ts';
 import { PgSendStore } from './send/pgStore.ts';
@@ -223,9 +226,13 @@ const deps: AppDeps = {
   },
   system,
   db,
+  ai: createAiServices(boot.ai),
   // The rules routes run through the engine (block list, rules, move guards); the dry runs use its planner.
   rules: createEngineRulesRunner(engine),
 };
+if (boot.ai.providers.length > 0) {
+  log.info({ providers: boot.ai.providers.map((p) => p.id) }, 'AI assistant offered (each user turns it on)');
+}
 const app = createApp(deps);
 const calendar = calendarRuntime(deps);
 bindHooks({
@@ -238,13 +245,20 @@ bindHooks({
     log,
   }),
   onNewMessages: calendar.newMessagesHook(),
+  onRuleProblem: ruleProblemNotifier(db, notificationsOf(deps), log),
 });
 calendar.sync.start();
 const snoozeWaker = startSnoozeWaker({ db, engine, log, notify: (userId, event) => hub.send(userId, event) });
 const signatureImageCleanup = startSignatureImageCleanup(db, log);
 
 const housekeeping = [
-  setInterval(() => auth.prune(), 5 * 60 * 1000),
+  setInterval(
+    () => {
+      auth.prune();
+      deps.ai?.limiter.prune?.();
+    },
+    5 * 60 * 1000,
+  ),
   setInterval(
     () => sessions.prune().catch((err) => log.error({ err }, 'expired sessions not pruned')),
     15 * 60 * 1000,

@@ -568,6 +568,8 @@ stopped on shutdown before the pool closes). The old backend ran it in the IMAP 
 - 200 `{ "ok": true, "type": "one-click" }`, or `{ "ok": true, "type": "url" | "mailto", "url": string | null, "mailto": string | null }`.
 - 400 `Invalid message id`, `No unsubscribe header`, `Invalid unsubscribe URL`,
   `Unsubscribe URL not allowed`. 404 `Message not found` (also a deleted row).
+- 429 `Too many unsubscribe requests, try again in a minute` with `Retry-After` (seconds): more than 20 a
+  minute per user, checked before the message lookup. New (the old backend had no limit).
 - Effects: reads `List-Unsubscribe` (MIME words decoded) and `List-Unsubscribe-Post`. With
   `List-Unsubscribe=One-Click` and an `https` link: the server POSTs `List-Unsubscribe=One-Click` to it
   (10 s timeout, every hop's resolved IP checked against private ranges, SSRF guard). 2xx: sets
@@ -587,6 +589,8 @@ stopped on shutdown before the pool closes). The old backend ran it in the IMAP 
 - Body: `{ "accountId"?: UUID }` (all the user's accounts when absent).
 - 200 `{ "ok": true }` at once; the sync runs in the background and reports over WebSocket.
 - 400 `Invalid account id`. 404 `Account not found`.
+- 429 `Too many sync requests, try again in a minute` with `Retry-After`: more than 20 a minute per user,
+  checked after the body and before the account lookup. New (the old backend queued every call).
 - Source: `mail.js` l. 1139-1152.
 
 ## mail.syncFolders
@@ -596,6 +600,8 @@ stopped on shutdown before the pool closes). The old backend ran it in the IMAP 
 - Body: `{ "accountId"?: UUID }`.
 - 200 `{ "ok": true }` at once; `folders_synced` follows.
 - 400 `Invalid account id`. 404 `Account not found`.
+- 429 `Too many sync requests, try again in a minute` with `Retry-After`: more than 10 a minute per user.
+  New.
 - Source: `mail.js` l. 1154-1168.
 
 ## mail.syncFolder
@@ -605,6 +611,8 @@ stopped on shutdown before the pool closes). The old backend ran it in the IMAP 
 - Body: `{ "accountId": UUID, "folder": string }`.
 - 200 `{ "ok": true }` at once; `sync_complete` follows.
 - 400 `accountId and folder required`, `Invalid account id`, `Invalid folder name`. 404 `Account not found`.
+- 429 `Too many sync requests, try again in a minute` with `Retry-After`: more than 60 a minute per user
+  (the front also calls it by itself when a folder opens empty, so the budget is wider). New.
 - Source: `mail.js` l. 1170-1185.
 
 ## Not in this file

@@ -3,6 +3,7 @@ import { collectRoutes } from '../routes.ts';
 import accounts from './accounts.ts';
 import addressBooks from './address-books.ts';
 import admin from './admin.ts';
+import ai from './ai.ts';
 import auth from './auth.ts';
 import calendar from './calendar.ts';
 import categories from './categories.ts';
@@ -11,6 +12,7 @@ import dav from './dav.ts';
 import mailActions from './mail-actions.ts';
 import mailRead from './mail-read.ts';
 import mailSend from './mail-send.ts';
+import notifications from './notifications.ts';
 import rules from './rules.ts';
 import senderFavicons from './sender-favicons.ts';
 import { withIdErrors } from './shared-errors.ts';
@@ -26,6 +28,7 @@ const domainFiles: readonly DomainFixtures[] = [
   accounts,
   addressBooks,
   admin,
+  ai,
   auth,
   calendar,
   categories,
@@ -34,6 +37,7 @@ const domainFiles: readonly DomainFixtures[] = [
   mailActions,
   mailRead,
   mailSend,
+  notifications,
   rules,
   sieve,
   senderFavicons,

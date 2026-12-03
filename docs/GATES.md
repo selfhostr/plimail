@@ -225,6 +225,17 @@ new side has already added, and the first sync stamp of the empty u4 account (ab
 subject cut to 500 characters (INV-14, #329). Explained by narrow rules (a new `pair` condition for "one lower" and
 "cut to 500"); second pass: HAR 0 (300 explained), contract 0 (546), render 0; a fresh third pass: HAR 0 after one more call of the login page after the logout (explained once per route, as in run 9), contract 0.
 
+**Run 11 (2026-12-03)**, on origin/main 9da189fa alone (the engine search #358, #260, #164, #374 to #377 and the
+others since run 10). The contract run now also searches with a two-letter word, a stop word, a negated word,
+`subject:`, `-subject:`, `from:`, a quoted `from:` and a query with no condition, each scoped to the run's
+messages. First pass: HAR 6, contract 29, render 0 unexplained, none a bug. HAR and contract: the new `synced`
+key of a folder (#260). Contract: new routes the coverage work reaches (TOTP recovery codes #283, event and
+default reminders #374 #375, synced folders #260), answered by the old 404 page, and one more search hit for
+`re` (the invitation's "You are invited": a free word is a substring of the folded text, the old route matched
+body words by full text; specs/api/mail-read.md, Known differences). Every other search case gives the same
+messages on both backends. Second pass with the narrow rules: HAR 0 (306 explained), contract 0 (725), render 0
+(374).
+
 **Left.**
 
 - Record `legacy.har.json` again if the old image changes.
@@ -260,7 +271,7 @@ docker build -t plimail-ts:shadow .
       is measured.
 - [x] #171 (engine applies the admin TLS and private-host policy). Without it STARTTLS stays opportunistic and
       `imap_skip_tls_verify` skips certificate checks whatever the admin decided: not acceptable on real accounts.
-- [x] #172 (bounded regex rules), #173 (core migrations). [ ] #187 (search indexes, see G4; carried by the search takeover #358).
+- [x] #172 (bounded regex rules), #173 (core migrations), #187 (search indexes, see G4; landed by the search takeover #358).
 - [ ] #351 (guarded launcher, supersedes #107) merged. There is no manual path: start the run with `./start.sh` only.
 - [ ] `.env` from `env.example`: `ENCRYPTION_KEY` is the production one (or `KEYS_FROM_CONTAINER` names the old
       backend's container), `COMPARE_DB_PASSWORD` is the one of the read-only `shadow_ro` role created as
@@ -408,9 +419,7 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       `SMTP_DISABLED` absent. In the admin settings, "Email système" is filled and its test button succeeds. Since
       #151 reset mails go through it only and without it nothing is sent (the route still answers 200): nobody
       could reset a password. Send one reset by hand.
-- [ ] **Disk for search (only once #358 is merged).** Main still searches with the old backend's indexes
-      (`idx_messages_search_vector`, `idx_messages_body`, the three `*_trgm`) and builds no new search index. When
-      the search takeover (#358) lands, the GIN search index `idx_messages_search_trgm` (built in the background
+- [ ] **Disk for search.** Since the search takeover (#358, merged 2026-12-03) the GIN search index `idx_messages_search_trgm` (built in the background
       after the start, see Migrations below) takes about 1.5 times the text of the mails: about 300 MB per 100 000
       messages of 2 KB, up to about 1.5 GB with 10 KB bodies. Check free space on the PostgreSQL volume first.
       Postgres then needs the `unaccent` and `pg_trgm` extensions, created `WITH SCHEMA public` by `0015` (trusted:
@@ -456,12 +465,13 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       run in name order: `0001_sessions` (#64), `0002_default_system_settings` (#96, inserts missing defaults),
       `0003_messages_is_deleted_not_null` and `0004_users_recovery_email_unique` (#208, the only two that change
       data, see below), `0005_recovery_email_changes` (#153), `0005_user_session_epochs` (#227),
-      `0006_pending_flag_pushes` (#173, core), `0008_carddav_address_books` (#196) and
-      `0012_messages_read_indexes` (#289). There is no 0007, 0009, 0010 or 0011 on `main`. All are idempotent
+      `0006_pending_flag_pushes` (#173, core), `0008_carddav_address_books` (#196),
+      `0009_folder_sync_exclusions` (#260, core), `0012_messages_read_indexes` (#289) and `0015_search_functions`
+      (#358, core). There is no 0007, 0010, 0011, 0013 or 0014 on `main`. All are idempotent
       (no migrations table) and run in one transaction at start, before the server listens, so their time
       counts against `HEALTH_TIMEOUT`.
-      `0015_search_functions` is **not on `main`** until the search takeover #358 (laupernoe's search batch
-      from #204 with the API part of #187) is merged. It creates `unaccent` and `pg_trgm` `WITH SCHEMA public`
+      `0015_search_functions` (the search takeover #358: laupernoe's search batch from #204 with the API part
+      of #187) creates `unaccent` and `pg_trgm` `WITH SCHEMA public`
       when the role may (else it warns, see Disk for search) and the `IMMUTABLE` functions `public.plimail_fold`,
       `public.plimail_search_text` and `public.plimail_search_recipients`; it builds no index, so it is quick.
       The search indexes (`idx_messages_search_trgm`, GIN about 1.5 times the text, `idx_messages_search_order`,
@@ -524,8 +534,8 @@ the dump loses everything written since the cutover and is a decision, not a scr
 - Data written by the new backend stays, and is read by the old one (`cutover-check` reverse proves it).
 - Added tables: `sessions` (0001), `recovery_email_displaced` (0004), `recovery_email_changes` and
   `user_session_epochs` (0005), `pending_flag_pushes` (0006), `carddav_accounts`, `carddav_books` and
-  `carddav_cards` (0008), with their indexes; the `mail_invites` markers the new backend writes in the old
-  table; the read indexes of 0012 and, once #358 is merged, the new search functions and indexes stay and are harmless to
+  `carddav_cards` (0008), `folder_sync_exclusions` (0009), with their indexes; the `mail_invites` markers the new backend writes in the old
+  table; the read indexes of 0012 and the search functions (0015) and indexes stay and are harmless to
   the old backend (the old search indexes were kept). To get the disk back after a rollback that is meant to last:
   `DROP INDEX CONCURRENTLY IF EXISTS idx_messages_search_trgm;` then the same for `idx_messages_search_order`,
   `idx_messages_search_subject` and `idx_messages_search_from` (CONCURRENTLY takes one index per statement and runs outside a transaction). Leave the `plimail_*` functions and the extensions:
@@ -559,7 +569,7 @@ a login, a send and a receive by hand, logs quiet for an hour.
 | ---- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------- |
 | G0   | `pnpm test:contract`, CI `contract`                | 2026-12-01: 222 pass, 0 fail on the old backend (#57); new backend in CI since 2026-12-02 (#113, #147) | none, done                             |
 | G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; 2026-12-01: load 0 lost, 0 errors (#128); 2026-12-02: read indexes (#254, #289)          | per PR                                 |
-| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | 2026-12-02, run 10 (main 1c438bf1): HAR 0, contract 0, render 0 (#367)                                 | a run after the next API merges        |
+| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | 2026-12-03, run 11 (main 9da189fa): HAR 0, contract 0, render 0 (#384)                                 | a run after the next API merges        |
 | G3   | `deploy/shadow`, `e2e/api-soak`                    | 2026-12-02: soak 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap; lab rehearsal 2 h PASS (#315)                  | #351, prerequisites above, a night     |
 | G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: fwd 37/0/1, rev 18/0, roll fwd 4/0/1                                                       | check-list above (0012 timing), G2, G3 |
 

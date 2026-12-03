@@ -211,6 +211,19 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // specs/api/accounts.md#accountsupdatenotificationfolders: the IMAP paths whose new mail sends a Web Push.
+    // New in this backend (the old one pushed for INBOX only, with no setting). A table beside
+    // `email_accounts` (no row = ['INBOX'], the old behaviour), so `email_accounts` is untouched and the old
+    // backend ignores it after a rollback.
+    name: '0010_account_notification_folders',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS account_notification_folders (
+        account_id  UUID PRIMARY KEY REFERENCES email_accounts(id) ON DELETE CASCADE,
+        folders     TEXT[] NOT NULL
+      )`,
+    ],
+  },
+  {
     // specs/api/auth.md#totprecoverycodes: one row per TOTP recovery code (new: the old backend had none).
     // Only a keyed hash of each code is kept, plus a keyed hash of the TOTP secret the codes were made for,
     // so codes left behind by the old backend after a rollback (it ignores the table) never work with a
@@ -250,6 +263,28 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // specs/api/notifications.md: server notifications per user (an inbox rule that failed during a sync, an
+    // AI quota). New table, new feature: the old backend ignores it after a rollback.
+    name: '0013_user_notifications',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS user_notifications (
+        id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind        TEXT NOT NULL,
+        at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        title       TEXT NOT NULL,
+        detail      TEXT,
+        account_id  UUID,
+        ref         TEXT,
+        read        BOOLEAN NOT NULL DEFAULT FALSE
+      )`,
+      'CREATE INDEX IF NOT EXISTS user_notifications_user_at_idx ON user_notifications (user_id, at DESC)',
+      // One unread line per (kind, ref, detail): a repeat folds into it, even from concurrent adds.
+      `CREATE UNIQUE INDEX IF NOT EXISTS user_notifications_unread_key ON user_notifications
+        (user_id, kind, coalesce(ref, ''), md5(coalesce(detail, ''))) WHERE NOT read`,
+    ],
+  },
+  {
     // Two read indexes on `messages`, measured on 250 000 rows (one account of 200 000 messages in 50 folders):
     // - `idx_messages_thread_page`: the threaded list (the default view) groups every listed message of the
     //   folder by thread before it pages. Its predicate is the list's WHERE (`is_deleted = false` and
@@ -274,6 +309,24 @@ const APP_MIGRATIONS: Migration[] = [
           AND NOT (message_id IS NULL AND (subject IS NULL OR subject = '(no subject)') AND coalesce(snippet, '') = '')`,
       `CREATE INDEX IF NOT EXISTS idx_messages_account_message_id_lower ON messages (account_id, lower(message_id))
         WHERE message_id IS NOT NULL`,
+    ],
+  },
+  {
+    // specs/api/ai.md#storage: per-user settings of the AI assistant (new: the old backend had one
+    // instance-wide configuration in system_settings). Off by default; `api_key` is encrypted like the IMAP
+    // passwords. The old backend ignores the table after a rollback.
+    name: '0014_user_ai_settings',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS user_ai_settings (
+        user_id       UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        enabled       BOOLEAN NOT NULL DEFAULT FALSE,
+        provider      TEXT,
+        model         TEXT,
+        base_url      TEXT,
+        api_key       TEXT,
+        translate_to  TEXT,
+        updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
     ],
   },
 ];

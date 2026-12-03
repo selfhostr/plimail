@@ -13,7 +13,7 @@ import { createTestDb, PGLITE_EXTENSIONS, type TestDb } from './testing/db.ts';
  * extension lives): its dollar-quoted body must create or replace `public.plimail_*` functions and nothing else.
  */
 const PLAIN_OK =
-  /^(CREATE TABLE IF NOT EXISTS|CREATE INDEX IF NOT EXISTS|CREATE EXTENSION IF NOT EXISTS|CREATE OR REPLACE FUNCTION public\.plimail_|INSERT INTO)/;
+  /^(CREATE TABLE IF NOT EXISTS|CREATE (UNIQUE )?INDEX IF NOT EXISTS|CREATE EXTENSION IF NOT EXISTS|CREATE OR REPLACE FUNCTION public\.plimail_|INSERT INTO)/;
 const OUR_FUNCTION = /CREATE OR REPLACE FUNCTION public\.plimail_\w+/g;
 /** In a DO block, to catch the error of a role that may not create it (the search extensions). */
 const EXTENSION = /CREATE EXTENSION IF NOT EXISTS \w+ WITH SCHEMA public/g;
@@ -95,6 +95,37 @@ describe('recovery_email_changes', () => {
       'token_hash',
       'user_id',
     ]);
+  });
+});
+
+describe('user_ai_settings', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('is created off by default, and goes with its user', async () => {
+    t = await createTestDb();
+    await applyMigrations(t.db);
+    const { rows } = await t.pool.query(
+      "SELECT column_name FROM information_schema.columns WHERE table_name = 'user_ai_settings' ORDER BY column_name",
+    );
+    expect(rows.map((r) => r.column_name)).toEqual([
+      'api_key',
+      'base_url',
+      'enabled',
+      'model',
+      'provider',
+      'translate_to',
+      'updated_at',
+      'user_id',
+    ]);
+    const user = await t.pool.query(
+      "INSERT INTO users (username, password_hash) VALUES ('ai', 'x') RETURNING id",
+    );
+    const id = user.rows[0]?.id;
+    await t.pool.query('INSERT INTO user_ai_settings (user_id) VALUES ($1)', [id]);
+    expect((await t.pool.query('SELECT enabled FROM user_ai_settings')).rows).toEqual([{ enabled: false }]);
+    await t.pool.query('DELETE FROM users WHERE id = $1', [id]);
+    expect((await t.pool.query('SELECT count(*)::int AS n FROM user_ai_settings')).rows).toEqual([{ n: 0 }]);
   });
 });
 
@@ -291,6 +322,7 @@ describe('applying to a database in each state', () => {
     await client.query("INSERT INTO users (username, password_hash) VALUES ('alice', 'x')");
     await applyMigrations(db);
     expect((await tableNames(client)).filter((t) => !old.includes(t))).toEqual([
+      'account_notification_folders',
       'carddav_accounts',
       'carddav_books',
       'carddav_cards',
@@ -300,6 +332,8 @@ describe('applying to a database in each state', () => {
       'recovery_email_changes',
       'sessions',
       'totp_recovery_codes',
+      'user_ai_settings',
+      'user_notifications',
       'user_session_epochs',
     ]);
     expect(await Promise.all(old.map((t) => columnsOf(client, t)))).toEqual(shapes);

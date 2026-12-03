@@ -39,7 +39,7 @@ import {
 import { ScopeDialog } from './ScopeDialog.tsx';
 import { SearchResults } from './SearchPanel.tsx';
 import { shiftBody } from './shift.ts';
-import { TimeGrid } from './TimeGrid.tsx';
+import { NOW_LINE, TimeGrid } from './TimeGrid.tsx';
 import { anchorOf, searchFor, stepAnchor, useAgendaSearch, type View, viewDays } from './week.ts';
 import {
   addDays,
@@ -132,6 +132,18 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
       today.getTime() >= first.getTime() && today.getTime() <= addDays(first, count - 1).getTime();
     const middle = view === 'week' && next === 'month' ? addDays(first, 3) : anchor;
     go(next, next === view ? anchor : holdsToday ? today : middle);
+  };
+
+  // On the period that holds today, going to it would change nothing: today is brought into view instead,
+  // the current-time line in the day and week views, today's cell (focused) in the month.
+  const goToday = () => {
+    const today = wall(now, zone).day;
+    if (today.getTime() < first.getTime() || today.getTime() > addDays(first, count - 1).getTime()) {
+      go(view, null);
+      return;
+    }
+    if (view === 'month') document.querySelector<HTMLElement>('main [aria-current="date"]')?.focus();
+    else document.getElementById(NOW_LINE)?.scrollIntoView({ block: 'center' });
   };
 
   // A calendar the user hid shows no events; before the list loads, everything shows.
@@ -392,7 +404,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
           <AriaButton className={s.icon} aria-label={LABELS[view].next} onPress={() => step(1)}>
             <Next />
           </AriaButton>
-          <AriaButton className={s.today} onPress={() => go(view, null)}>
+          <AriaButton className={s.today} onPress={goToday}>
             {t.agenda.today}
           </AriaButton>
           <div className={s.spacer} />

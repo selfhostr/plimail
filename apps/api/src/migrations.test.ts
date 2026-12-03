@@ -440,6 +440,7 @@ describe('applying to a database in each state', () => {
       'mail_autoreply_settings',
       'oauth_account_identities',
       'pending_flag_pushes',
+      'push_devices',
       'recovery_email_changes',
       'sessions',
       'totp_recovery_codes',

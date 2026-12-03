@@ -236,22 +236,36 @@ const PRIVATE_CLASS = /^CLASS(?:;[^:\r\n]*)?:(PRIVATE|CONFIDENTIAL)\s*$/im;
 /** An event its owner marked private: shared and published calendars leave it out. */
 export const isPrivateEvent = (ical: string): boolean => PRIVATE_CLASS.test(unfold(ical));
 
+/** Resources merged between two yields to the event loop, so a large feed does not stall other requests. */
+const MERGE_BATCH = 200;
+
 /**
- * One VCALENDAR with the events of many resources. Each VTIMEZONE appears once, and an event the owner
- * marked `CLASS:PRIVATE` or `CONFIDENTIAL` is left out: a link anyone can open must not publish it. The owner's
- * own export (`calendar.exportIcs`) keeps those and has no METHOD (`{ owner: true }`).
+/**
+ * One VCALENDAR with the events of many resources. Each VTIMEZONE appears once. A resource whose events
+ * the owner marked `CLASS:PRIVATE` or `CONFIDENTIAL` is left out whole, its exceptions (`RECURRENCE-ID`
+ * overrides) included even when they carry no class of their own: a link anyone can open must not publish
+ * them. The owner's own export (`calendar.exportIcs`) keeps those and has no METHOD (`{ owner: true }`).
+ * Every `MERGE_BATCH` resources it yields to the event loop.
  */
-export function mergeIcs(name: string, icals: string[], opts: { owner?: boolean } = {}): string {
+export async function mergeIcs(
+  name: string,
+  icals: readonly string[],
+  opts: { owner?: boolean } = {},
+): Promise<string> {
   const zones = new Map<string, string>();
   const events: string[] = [];
-  for (const ical of icals) {
+  for (let i = 0; i < icals.length; i++) {
+    if (i > 0 && i % MERGE_BATCH === 0) await new Promise<void>((r) => setImmediate(r));
+    const ical = icals[i] as string;
+    const hidden = !opts.owner && isPrivateEvent(ical);
     for (const block of components(ical)) {
       const text = block.join('\r\n');
       if (block[0]?.toUpperCase() === 'BEGIN:VTIMEZONE') {
+        if (hidden) continue;
         const tzid = /^TZID:(.+)$/m.exec(unfold(text))?.[1]?.trim() ?? text;
         if (!zones.has(tzid)) zones.set(tzid, text);
       } else if (block[0]?.toUpperCase() === 'BEGIN:VEVENT') {
-        if (opts.owner || !PRIVATE_CLASS.test(unfold(text))) events.push(text);
+        if (!hidden) events.push(text);
       }
     }
   }

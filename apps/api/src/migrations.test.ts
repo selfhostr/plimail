@@ -237,6 +237,31 @@ describe('totp_recovery_codes', () => {
   });
 });
 
+describe('idx_messages_inbox_category_counts (0020)', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+  const def = async () =>
+    (
+      await t.pool.query(
+        "SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_messages_inbox_category_counts'",
+      )
+    ).rows[0]?.indexdef as string | undefined;
+
+  it('exists on a fresh database, is built on a database that lacks it, and a restart changes nothing', async () => {
+    t = await createTestDb();
+    const fresh = await def();
+    expect(fresh).toMatch(/\(account_id, category\) INCLUDE \(is_read\)/);
+    expect(fresh).toMatch(/WHERE .*is_deleted = false.*folder/s);
+    // The database of an install from before this migration: everything else there, the index not yet.
+    await t.pool.query('DROP INDEX idx_messages_inbox_category_counts');
+    expect(await def()).toBeUndefined();
+    await applyMigrations(t.db);
+    expect(await def()).toBe(fresh);
+    await applyMigrations(t.db);
+    expect(await def()).toBe(fresh);
+  });
+});
+
 describe('pending_flag_pushes', () => {
   let t: TestDb;
   afterEach(() => t.close());

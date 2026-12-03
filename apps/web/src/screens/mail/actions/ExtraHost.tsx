@@ -44,6 +44,8 @@ export type ExtraKey =
   | 'print'
   | 'download'
   | 'source'
+  | 'copyAddress'
+  | 'copySubject'
   | 'reply'
   | 'replyAll'
   | 'forward'
@@ -119,6 +121,12 @@ export function extraItems(
     <MenuItem key="print" id="print" className={p.item}>
       {xt.print}
     </MenuItem>,
+    <MenuItem key="copyAddress" id="copyAddress" className={p.item} isDisabled={!target.fromEmail}>
+      {xt.copyAddress}
+    </MenuItem>,
+    <MenuItem key="copySubject" id="copySubject" className={p.item}>
+      {xt.copySubject}
+    </MenuItem>,
     ...(scope === 'menu'
       ? [
           <MenuItem key="download" id="download" className={p.item}>
@@ -131,6 +139,15 @@ export function extraItems(
       : []),
   );
   return items;
+}
+
+/** Puts `text` on the clipboard and says so; a browser that refuses is told too, never left silent. */
+function copyText(text: string, done: string) {
+  if (!text) return;
+  navigator.clipboard.writeText(text).then(
+    () => notify(done, 'info'),
+    () => notify(xt.errors.copy),
+  );
 }
 
 type Ctx = {
@@ -196,6 +213,10 @@ export function ExtraProvider({
             return mail.setRead([target.entry], !target.entry.isRead, { undo: true });
           case 'forward':
             return openCompose({ mode: key, messageId: target.entry.id });
+          case 'copyAddress':
+            return copyText(target.fromEmail ?? '', xt.done.addressCopied);
+          case 'copySubject':
+            return copyText(target.subject ?? '', xt.done.subjectCopied);
           case 'source':
             return setDialog({ kind: 'source', id: target.entry.id });
         }

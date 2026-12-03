@@ -281,6 +281,36 @@ describe('context menu', () => {
   });
 });
 
+describe('hover actions of a row', () => {
+  it('archives and marks read from the row itself', async () => {
+    const user = userEvent.setup();
+    await renderApp('/mail');
+    const row = (await link(bankRow)).closest('[data-row]') as HTMLElement;
+    const wasUnread = row.hasAttribute('data-unread');
+    await user.click(
+      within(row).getByRole('button', { name: wasUnread ? 'Marquer comme lu' : 'Marquer comme non lu' }),
+    );
+    await waitFor(() => expect(row.hasAttribute('data-unread')).toBe(!wasUnread));
+    await user.click(within(row).getByRole('button', { name: 'Archiver' }));
+    await waitFor(() => expect(within(list()).queryByRole('link', { name: bankRow })).toBeNull());
+    expect(await screen.findByText('Mail archivé.')).toBeTruthy();
+  });
+});
+
+describe('copy actions', () => {
+  it('copies the sender address and the subject from the right click menu', async () => {
+    const user = userEvent.setup();
+    await renderApp('/mail');
+    const menu = await contextMenuOn(bankRow);
+    await user.click(within(menu).getByRole('menuitem', { name: /Copier l.objet/ }));
+    expect(await navigator.clipboard.readText()).toMatch(/\S/);
+    expect(await screen.findByText('Objet copié.')).toBeTruthy();
+    const again = await contextMenuOn(bankRow);
+    await user.click(within(again).getByRole('menuitem', { name: /Copier l.adresse/ }));
+    expect(await navigator.clipboard.readText()).toMatch(/@/);
+  });
+});
+
 describe('reading pane menu', () => {
   it('has the same actions in the "…" menu', async () => {
     await renderApp('/mail');

@@ -11,6 +11,7 @@
     "test:db": "vitest run --config vitest.db.config.ts",
     "coverage": "vitest run --coverage && pnpm --filter @plimail/smtp --filter @plimail/calendar coverage",
     "perf": "node test/perf/perf.ts",
+    "perf:dbcalls": "node test/perf/dbcalls.ts",
     "load": "node test/load/run.ts"
   },
   "dependencies": {

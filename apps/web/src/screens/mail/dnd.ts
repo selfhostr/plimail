@@ -79,6 +79,9 @@ export function setRowDragImage(e: DragEvent, count: number) {
     position: 'fixed',
     top: '-1000px',
     left: '-1000px',
+    // The app has no global border-box: without it the row's padding is added to the size set here.
+    boxSizing: 'border-box',
+    margin: '0',
     width: `${box.width}px`,
     height: `${box.height}px`,
     opacity: '0.5',

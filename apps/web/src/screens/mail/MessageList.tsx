@@ -366,6 +366,16 @@ function MessageRow(
         <button
           type="button"
           className={s.hoverBtn}
+          aria-label={entry.isStarred ? t.messages.unfavorite : t.messages.favorite}
+          aria-pressed={entry.isStarred}
+          title={entry.isStarred ? t.messages.unfavorite : t.messages.favorite}
+          onClick={() => props.onStar(entry)}
+        >
+          <IconStar size="sm" />
+        </button>
+        <button
+          type="button"
+          className={s.hoverBtn}
           aria-label={unread ? t.messages.markRead : t.messages.markUnread}
           title={unread ? t.messages.markRead : t.messages.markUnread}
           onClick={() => props.onToggleRead(entry)}

@@ -56,6 +56,7 @@ import { type ActionLogger, fetchIdentities, groupBy, KeyedMutex } from '../acti
 import {
   type BodyService,
   BodyUidValidityError,
+  backfillBodies,
   createBodyService,
   isTransientImapError,
   type ParseWarningCounts,
@@ -199,6 +200,8 @@ export type ImapMailEngineDeps = {
   backfill?: BackfillTuning;
   /** Warm the body cache of new unread INBOX mail after a sync that inserted rows. Default true. */
   prefetchBodies?: boolean;
+  /** Slowly store the bodies that are missing (PLIMAIL_BODY_BACKFILL=1). Default false. */
+  bodyBackfill?: boolean;
   /** Test seams of the snippet indexer's scheduling. */
   snippets?: Partial<Pick<SnippetSchedulerDeps, 'index' | 'backlog' | 'now' | 'sweepMs'>>;
   /** Sends the forwards of inbox rules. Without it a forward rule fails, and its message stays in INBOX. */
@@ -284,6 +287,8 @@ export class ImapMailEngine implements MailEngine {
   private readonly readOnly: boolean;
   private readonly backfill: BackfillTuning | undefined;
   private readonly prefetchBodies: boolean;
+  private readonly bodyBackfill: boolean;
+  private readonly backfilling = new Map<string, AbortController>();
   private readonly ruleForwarder: RuleForwarder | undefined;
   private readonly onRuleProblem: ((problem: RuleProblem) => void) | undefined;
   private readonly onNewMessages: NewMessagesHook | undefined;
@@ -349,6 +354,7 @@ export class ImapMailEngine implements MailEngine {
     this.readOnly = deps.readOnly ?? false;
     this.backfill = deps.backfill;
     this.prefetchBodies = deps.prefetchBodies ?? true;
+    this.bodyBackfill = deps.bodyBackfill ?? false;
     this.ruleForwarder = deps.ruleForwarder;
     this.onRuleProblem = deps.onRuleProblem;
     this.onNewMessages = deps.onNewMessages;
@@ -478,6 +484,7 @@ export class ImapMailEngine implements MailEngine {
     // false: the connect failed or is backing off; the error is already shown and the health check retries
     await this.conn.start(accountId);
     this.snippets.start(accountId);
+    this.kickBodyBackfill(accountId);
   }
 
   async stop(accountId: string): Promise<void> {
@@ -490,6 +497,8 @@ export class ImapMailEngine implements MailEngine {
     this.started.delete(accountId);
     this.pending.delete(accountId);
     this.excluded.delete(accountId);
+    this.backfilling.get(accountId)?.abort();
+    this.backfilling.delete(accountId);
     this.markQueue.forget(accountId);
     this.staleness.forget(accountId);
     this.scheduler.forget(accountId);
@@ -499,6 +508,7 @@ export class ImapMailEngine implements MailEngine {
   /** Stops every account and background job; the engine can be dropped afterwards. */
   async shutdown(): Promise<void> {
     this.closing = true;
+    for (const c of this.backfilling.values()) c.abort();
     this.flagQueue.stop();
     this.markQueue.stop();
     await this.journal?.settled();
@@ -1418,6 +1428,37 @@ export class ImapMailEngine implements MailEngine {
       prefetchRecentBodies({ db: this.db, bodies: this.bodies, log: this.log }, accountId)
         .catch((err) => this.log.warn({ err, accountId }, 'body prefetch failed'))
         .finally(() => this.prefetching.delete(accountId)),
+    );
+  }
+
+  /**
+   * Opt-in catch-up of the bodies the read model lacks, oldest accounts' newest mail first, one body every
+   * couple of seconds. A poll-only account is left out: each fetch there would be a login of its own.
+   */
+  private kickBodyBackfill(accountId: string): void {
+    if (this.closing || !this.bodyBackfill || this.backfilling.has(accountId)) return;
+    if (this.pollOnly(accountId)) {
+      this.log.warn({ accountId }, 'body backfill skipped: the account is poll-only');
+      return;
+    }
+    const abort = new AbortController();
+    this.backfilling.set(accountId, abort);
+    this.log.info({ accountId }, 'body backfill started');
+    this.track(
+      backfillBodies(
+        {
+          db: this.db,
+          bodies: this.bodies,
+          log: this.log,
+          cooldownUntil: (id) => this.conn.health(id).cooldownUntil,
+        },
+        accountId,
+        { signal: abort.signal },
+      )
+        .catch((err) => this.log.warn({ err, accountId }, 'body backfill failed'))
+        .finally(() => {
+          if (this.backfilling.get(accountId) === abort) this.backfilling.delete(accountId);
+        }),
     );
   }
 

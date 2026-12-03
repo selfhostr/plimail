@@ -5,6 +5,8 @@ export const SIDEBAR_MIN = 200;
 export const SIDEBAR_MAX = 420;
 export const SIDEBAR_DEFAULT = 260;
 export const SIDEBAR_COMPACT = 60;
+/** Dragging the edge under this width folds the column; dragging it back past it unfolds. */
+export const SIDEBAR_SNAP = 150;
 const WIDTH_KEY = 'plimail.sidebar.width';
 const COMPACT_KEY = 'plimail.sidebar.compact';
 
@@ -61,5 +63,5 @@ export function useSidebar() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [toggle]);
-  return { width, compact, setWidth, toggle };
+  return { width, compact, setWidth, setCompact, toggle };
 }

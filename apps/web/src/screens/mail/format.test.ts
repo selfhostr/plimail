@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cleanName,
   extLabel,
   faviconDomain,
   fileSize,
@@ -70,6 +71,14 @@ describe('people', () => {
         own,
       ),
     ).toBe('Yeti@x.test, Sophie Martin');
+  });
+
+  it('drops the address that old imported names carry', () => {
+    expect(cleanName('no-reply@infomaniak.com (Infomaniak)')).toBe('Infomaniak');
+    expect(cleanName('Dorsaz Rébecca (rebecca.dorsaz@kmy.ch)')).toBe('Dorsaz Rébecca');
+    expect(cleanName('Sophie Martin <s@x.test>')).toBe('Sophie Martin');
+    expect(cleanName('I, TSRL')).toBe('I, TSRL');
+    expect(senderLabel({ name: 'a@x.test (TSRL)', email: 'a@x.test' }, new Set())).toBe('TSRL');
   });
 
   it('takes the first letter for the avatar', () => {

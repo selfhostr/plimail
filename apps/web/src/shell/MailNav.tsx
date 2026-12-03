@@ -4,6 +4,7 @@ import {
   cx,
   EmptyState,
   IconArchive,
+  IconChevronDown,
   IconCompose,
   IconDrafts,
   IconFolder,
@@ -34,6 +35,7 @@ import { useReorderAccounts } from '../accounts/useOrder.ts';
 import { type Account, type Folder, useAccounts, useFolders, useUnreadCounts } from '../app/api.ts';
 import { openCompose } from '../screens/compose/store.ts';
 import { AccountRow, FolderNavItem, MailViewsNav } from '../screens/mail/FolderNav.tsx';
+import { splitKey, useFavoriteFolders } from '../screens/mail/favoriteFolders.ts';
 import { useHiddenFolders } from '../screens/mail/hiddenFolders.ts';
 import { SmartFolders } from '../search/SmartFolders.tsx';
 import { LoadError } from '../status/StateViews.tsx';
@@ -138,6 +140,9 @@ export function MailNav({ compact = false }: { compact?: boolean }) {
           </NavItem>
         )}
         <MailViewsNav />
+        {!compact && (
+          <FavoriteFolders accounts={ordered} activeAccount={params.account} activeFolder={params.folder} />
+        )}
         <div className={s.spacer} />
         {compact ? (
           <CompactAccounts
@@ -176,6 +181,91 @@ export function MailNav({ compact = false }: { compact?: boolean }) {
         <SmartFolders />
       </nav>
     </>
+  );
+}
+
+const FAVORITE_DRAG = 'application/x-plimail-favorite';
+
+/** "Favoris": the starred folders under "Toutes les boîtes", with their account, in the order the user set. */
+function FavoriteFolders(props: {
+  accounts: Account[];
+  activeAccount: string | undefined;
+  activeFolder: string | undefined;
+}) {
+  const favorites = useFavoriteFolders();
+  const [over, setOver] = useState<{ key: string; after: boolean } | null>(null);
+  const keys = favorites.list.filter((k) => {
+    const sp = splitKey(k);
+    return sp && props.accounts.some((a) => a.id === sp.accountId);
+  });
+  if (keys.length === 0) return null;
+  return (
+    <section aria-label={t.folderActions.favorites} className={s.favorites}>
+      <h3 className={s.favoritesTitle}>{t.folderActions.favorites}</h3>
+      {keys.map((key, i) => {
+        const sp = splitKey(key);
+        const account = props.accounts.find((a) => a.id === sp?.accountId);
+        if (!sp || !account) return null;
+        return (
+          // biome-ignore lint/a11y/noStaticElementInteractions: dragging is a mouse shortcut, Alt + arrows reorders from the keyboard
+          <div
+            key={key}
+            draggable
+            className={cx(over?.key === key && (over.after ? s.favAfter : s.favBefore))}
+            onKeyDown={(e) => {
+              if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+              e.preventDefault();
+              favorites.move(key, e.key === 'ArrowUp' ? i - 1 : i + 1);
+            }}
+            onDragStart={(e) => {
+              e.dataTransfer.setData(FAVORITE_DRAG, key);
+              e.dataTransfer.effectAllowed = 'move';
+            }}
+            onDragOver={(e) => {
+              if (!e.dataTransfer.types.includes(FAVORITE_DRAG)) return;
+              e.preventDefault();
+              const r = e.currentTarget.getBoundingClientRect();
+              setOver({ key, after: e.clientY > r.top + r.height / 2 });
+            }}
+            onDragLeave={() => setOver(null)}
+            onDrop={(e) => {
+              const from = e.dataTransfer.getData(FAVORITE_DRAG);
+              const after = over?.after ?? false;
+              setOver(null);
+              if (!from) return;
+              e.preventDefault();
+              const target = keys.indexOf(from);
+              const slot = after ? i + 1 : i;
+              favorites.move(from, target < slot ? slot - 1 : slot);
+            }}
+          >
+            <FavoriteRow
+              account={account}
+              path={sp.path}
+              active={props.activeAccount === account.id && props.activeFolder === sp.path}
+            />
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function FavoriteRow(props: { account: Account; path: string; active: boolean }) {
+  const folders = useFolders(props.account.id, true);
+  const folder = folders.data?.find((f) => f.path === props.path);
+  if (!folder || folder.no_select) return null;
+  return (
+    <FolderNavItem
+      folder={folder}
+      accountName={props.account.name}
+      href={folderHref(props.account.id, folder.path)}
+      icon={roleIcon[folderRole(folder)]}
+      count={folderCount(folder)}
+      countLabel={t.unread}
+      countUnconfirmed={folderCountUnconfirmed(folder)}
+      isActive={props.active}
+    />
   );
 }
 
@@ -280,10 +370,7 @@ function AccountFolders(props: {
       onPress={onToggle}
       onKeyDown={onKey}
     >
-      <span aria-hidden="true" className={s.chevron}>
-        {isOpen ? '▾' : '▸'}
-      </span>
-      <AccountDot color={account.color} />
+      <IconChevronDown aria-hidden="true" className={cx(s.chevron, !isOpen && s.chevronClosed)} />
       <span className={s.accountName}>{account.name}</span>
       {health?.level === 'error' && <SyncDot level="error" title={health.label} />}
       {badge ? (
@@ -295,6 +382,8 @@ function AccountFolders(props: {
           {badge}
         </Badge>
       ) : null}
+      {/* Every row's dot sits in the same column, just left of the "…" that shows on hover. */}
+      {isOpen ? null : <AccountDot color={account.color} className={s.accountDot} />}
     </AriaButton>
   );
   return (

@@ -1,7 +1,7 @@
 {
   "name": "Plimail",
   "short_name": "Plimail",
-  "description": "Ton courrier, tes agendas et tes contacts, auto-hébergés.",
+  "description": "Votre courrier, vos agendas et vos contacts, auto-hébergés.",
   "lang": "fr",
   "id": "/",
   "start_url": "/mail",

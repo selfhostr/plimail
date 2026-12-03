@@ -51,7 +51,7 @@ test('a user with no account goes from the address to a synced mailbox', async (
   await expect(page.getByText(/\d+ sur 600 mails/)).toBeVisible({ timeout: 10_000 });
   await shot(page, '4-synchro');
   await axe(page);
-  await expect(page.getByText('Ta boîte est prête.')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Votre boîte est prête.')).toBeVisible({ timeout: 15_000 });
   await page.getByRole('button', { name: 'Ouvrir ma boîte' }).click();
   await expect(page).toHaveURL(/\/mail/);
 });

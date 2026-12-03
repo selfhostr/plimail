@@ -57,7 +57,7 @@ describe('first run', () => {
   it('lets the user type the servers when the lookup finds nothing', async () => {
     const user = userEvent.setup();
     await toServerStep(user, 'noe@panne.test');
-    expect(screen.getByText(/Saisis les réglages du serveur à la main/)).toBeTruthy();
+    expect(screen.getByText(/Saisissez les réglages du serveur à la main/)).toBeTruthy();
     expect((screen.getByLabelText('Serveur IMAP') as HTMLInputElement).value).toBe('');
   });
 

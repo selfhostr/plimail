@@ -29,10 +29,10 @@ export const xt = {
   muted: 'Fil muet',
   blockTitle: (who: string) => `Bloquer ${who} ?`,
   blockBody:
-    'Ses prochains mails seront écartés par le serveur. Tu peux le débloquer dans Réglages › Règles et filtres.',
+    'Ses prochains mails seront écartés par le serveur. Vous pouvez le débloquer dans Réglages › Règles et filtres.',
   blockConfirm: 'Bloquer',
   ruleTitle: 'Créer une règle à partir de ce mail',
-  ruleBody: 'Choisis ce que la règle doit reconnaître. Tu choisis ensuite ce qu’elle fait dans Réglages.',
+  ruleBody: 'Choisissez ce que la règle doit reconnaître. Vous choisissez ensuite ce qu’elle fait dans Réglages.',
   ruleFrom: 'Expéditeur',
   ruleSubject: 'Objet',
   ruleList: 'Liste de diffusion',
@@ -41,7 +41,7 @@ export const xt = {
   done: {
     pinned: 'Mail épinglé en haut de la liste.',
     unpinned: 'Mail détaché.',
-    muted: 'Fil coupé : ses nouveaux mails ne te dérangeront plus.',
+    muted: 'Fil coupé : ses nouveaux mails ne vous dérangeront plus.',
     unmuted: 'Fil réactivé.',
     category: (label: string) => `Catégorie « ${label} » appliquée.`,
     blocked: (who: string) => `${who} est bloqué.`,
@@ -65,7 +65,7 @@ export const xt = {
     title: 'Source du message',
     loading: 'Chargement de la source…',
     error: "La source n'a pas pu être chargée.",
-    truncated: (kb: number) => `Affichage limité aux ${kb} premiers Ko. Télécharge le .eml pour tout avoir.`,
+    truncated: (kb: number) => `Affichage limité aux ${kb} premiers Ko. Téléchargez le .eml pour tout avoir.`,
     close: 'Fermer',
   },
   attachments: {

@@ -222,7 +222,7 @@ describe('security: recovery codes', () => {
     const d = await dialog('Générer de nouveaux codes de secours');
     await user.type(within(d).getByLabelText('Mot de passe'), PASSWORD);
     await user.click(within(d).getByRole('button', { name: 'Générer' }));
-    const shown = await dialog('Tes codes de secours');
+    const shown = await dialog('Vos codes de secours');
     const codes = within(within(shown).getByRole('list', { name: 'Codes de secours' }))
       .getAllByRole('listitem')
       .map((li) => li.textContent);

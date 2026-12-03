@@ -15,7 +15,7 @@ import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.SecondaryButton
 import io.selfhostr.plimail.core.designsystem.Space
 
-/** Placeholder after sign-in, until the mail list screen lands. */
+/** Placeholder of the Réglages tab, until the settings screen lands: who is signed in, and the sign-out. */
 @Composable
 fun HomeScreen(username: String, server: String, onSignOut: () -> Unit) {
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

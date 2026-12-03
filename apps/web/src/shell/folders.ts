@@ -32,6 +32,11 @@ export function folderCount(folder: Pick<Folder, 'path' | 'special_use' | 'unrea
   return folder.unread_count && folder.unread_count > 0 ? folder.unread_count : null;
 }
 
+/** Set when the folder's count is the server's last one but no longer fresh: it is drawn as unconfirmed. */
+export function folderCountUnconfirmed(folder: Pick<Folder, 'counts_stale'>): string | undefined {
+  return folder.counts_stale ? t.countUnconfirmed : undefined;
+}
+
 /** Selectable folders, special ones first in a fixed order (one per role), then the others by path. */
 export function sidebarFolders<F extends Pick<Folder, 'path' | 'special_use' | 'no_select'>>(list: F[]): F[] {
   const seen = new Set<FolderRole>();

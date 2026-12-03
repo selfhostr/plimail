@@ -1,0 +1,479 @@
+// Device tokens on the real schema (PGlite, or the lab Postgres with PLIMAIL_TEST_DATABASE_URL): auth.deviceLogin
+// with and without a second factor, `Authorization: Bearer` on /api and /ws, revocation (user, password change,
+// epoch, logout, "sign out the others"), the bearer-or-cookie precedence, and ownership (INV-24).
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { createLogger } from '@plimail/core';
+import { sql } from 'kysely';
+import { generate } from 'otplib';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { WebSocket } from 'ws';
+import { hashPassword } from '../auth/password.ts';
+import { bumpSessionEpoch } from '../auth/sessionEpoch.ts';
+import { encryptTotpSecret, newTotpSecret } from '../auth/totp.ts';
+import { backgroundIdle } from '../background.ts';
+import { PgSessionStore } from '../pgSessionStore.ts';
+import { createTestDb, type TestDb } from '../testing/db.ts';
+import {
+  createTestApp,
+  createTestDeps,
+  jsonOf,
+  loginCookie,
+  TEST_ENCRYPTION_KEY,
+  type TestDeps,
+} from '../testing.ts';
+import { PgUserDirectory } from '../users.ts';
+
+const JSON_TYPE = { 'Content-Type': 'application/json' };
+const XRW = { 'X-Requested-With': 'Plimail', ...JSON_TYPE };
+const PASSWORD = 'password-123';
+const DEVICE = { deviceName: 'Pixel 9', platform: 'android' };
+
+let t: TestDb;
+let deps: TestDeps;
+let app: ReturnType<typeof createTestApp>['app'];
+
+beforeAll(async () => {
+  t = await createTestDb();
+});
+afterAll(async () => {
+  await t.close();
+});
+afterEach(async () => {
+  await backgroundIdle();
+});
+beforeEach(async () => {
+  await sql`TRUNCATE users, system_settings, auth_events, sessions, device_tokens CASCADE`.execute(t.db);
+  deps = createTestDeps({}, t.db);
+  (deps as { sessions: unknown }).sessions = new PgSessionStore(t.db);
+  (deps as { users: unknown }).users = new PgUserDirectory(t.db, createLogger({ logLevel: 'silent' }));
+  ({ app } = createTestApp(deps));
+});
+
+async function user(name: string, extra: Record<string, unknown> = {}): Promise<string> {
+  const row = await t.db
+    .insertInto('users')
+    .values({ username: name, password_hash: await hashPassword(PASSWORD), ...extra })
+    .returning('id')
+    .executeTakeFirstOrThrow();
+  return row.id;
+}
+
+// biome-ignore lint/suspicious/noExplicitAny: answers read loosely
+type Answer = { status: number; body: any; res: Response };
+
+async function call(
+  method: string,
+  path: string,
+  opts: { body?: unknown; token?: string; cookie?: string; headers?: Record<string, string> } = {},
+): Promise<Answer> {
+  const headers: Record<string, string> = { ...JSON_TYPE, ...opts.headers };
+  if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
+  if (opts.cookie) headers.Cookie = opts.cookie;
+  const res = await app.request(path, {
+    method,
+    headers,
+    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+  });
+  const body = res.headers.get('content-type')?.includes('json') ? await jsonOf(res) : null;
+  return { status: res.status, body, res };
+}
+
+const deviceLogin = (body: Record<string, unknown>) => call('POST', '/api/auth/device-login', { body });
+
+async function signIn(username = 'ann', device = DEVICE): Promise<string> {
+  const r = await deviceLogin({ username, password: PASSWORD, ...device });
+  expect(r.status).toBe(200);
+  return r.body.token as string;
+}
+
+const events = async () =>
+  (await t.pool.query('SELECT event_type, success FROM auth_events ORDER BY id')).rows.map(
+    (r) => `${r.event_type}:${r.success}`,
+  );
+
+describe('auth.deviceLogin without a second factor', () => {
+  it('answers a token once, stores only its hash, and the token signs requests in without a cookie', async () => {
+    const id = await user('ann');
+    const r = await deviceLogin({ username: 'Ann ', password: PASSWORD, ...DEVICE });
+    expect(r.status).toBe(200);
+    expect(r.res.headers.getSetCookie()).toEqual([]);
+    expect(r.body.token).toMatch(/^plmd_[A-Za-z0-9_-]{43}$/);
+    expect(r.body.user).toMatchObject({ id, username: 'ann' });
+    expect(r.body.device).toMatchObject({ name: 'Pixel 9', platform: 'android', current: false });
+    const stored = (await t.pool.query('SELECT token_hash, user_id, epoch FROM device_tokens')).rows;
+    expect(stored).toHaveLength(1);
+    expect(stored[0].token_hash).not.toContain(r.body.token);
+    expect(stored[0]).toMatchObject({ user_id: id, epoch: 0 });
+
+    const me = await call('GET', '/api/auth/me', { token: r.body.token });
+    expect(me.status).toBe(200);
+    expect(me.body.user.id).toBe(id);
+    expect(me.res.headers.getSetCookie()).toEqual([]);
+    // No session row was written for it either.
+    expect((await t.pool.query('SELECT count(*)::int AS n FROM sessions')).rows[0].n).toBe(0);
+    await backgroundIdle();
+    expect(await events()).toEqual(['device_login:true']);
+  });
+
+  it('refuses a wrong password, an unknown name, and checks the body in the order of the spec', async () => {
+    await user('ann');
+    expect((await deviceLogin({ username: 'ann', ...DEVICE })).status).toBe(400);
+    const noName = await deviceLogin({ username: 'ann', password: PASSWORD, platform: 'ios' });
+    expect(noName.status).toBe(400);
+    const badPlatform = await deviceLogin({
+      username: 'ann',
+      password: PASSWORD,
+      deviceName: 'x',
+      platform: 'tv',
+    });
+    expect(badPlatform.status).toBe(400);
+    const wrong = await deviceLogin({ username: 'ann', password: 'nope', ...DEVICE });
+    expect(wrong).toMatchObject({ status: 401, body: { error: 'Invalid credentials' } });
+    const unknown = await deviceLogin({ username: 'bob', password: PASSWORD, ...DEVICE });
+    expect(unknown).toMatchObject({ status: 401, body: { error: 'Invalid credentials' } });
+    expect((await t.pool.query('SELECT count(*)::int AS n FROM device_tokens')).rows[0].n).toBe(0);
+    await backgroundIdle();
+    expect(await events()).toEqual(['login_fail:false', 'login_fail:false']);
+  });
+
+  it('counts failures against the same per-account budget as the web sign-in', async () => {
+    await user('ann');
+    let last: Answer | null = null;
+    for (let i = 0; i < 12; i++) last = await deviceLogin({ username: 'ann', password: 'nope', ...DEVICE });
+    expect(last?.status).toBe(429);
+    // The web sign-in of that account from that address is throttled as well, right password or not.
+    const web = await call('POST', '/api/auth/login', {
+      body: { username: 'ann', password: PASSWORD },
+      headers: { 'X-Requested-With': 'Plimail' },
+    });
+    expect(web.status).toBe(429);
+  });
+
+  it('needs no X-Requested-With header (no cookie is set)', async () => {
+    await user('ann');
+    const r = await app.request('/api/auth/device-login', {
+      method: 'POST',
+      headers: JSON_TYPE,
+      body: JSON.stringify({ username: 'ann', password: PASSWORD, ...DEVICE }),
+    });
+    expect(r.status).toBe(200);
+  });
+});
+
+describe('auth.deviceLogin with a second factor', () => {
+  it('TOTP: a challenge, a wrong code refused, the right one gives the token, the challenge is single use', async () => {
+    const secret = newTotpSecret();
+    await user('ann', { totp_enabled: true, totp_secret: encryptTotpSecret(secret, TEST_ENCRYPTION_KEY) });
+    const step1 = await deviceLogin({ username: 'ann', password: PASSWORD, ...DEVICE });
+    expect(step1.status).toBe(200);
+    expect(step1.body).toMatchObject({ requiresTOTP: true, expiresIn: 300 });
+    expect(step1.body.token).toBeUndefined();
+    const { challenge } = step1.body;
+
+    expect((await deviceLogin({ challenge, code: '000000' })).status).toBe(401);
+    const code = await generate({ secret, epoch: Math.floor(Date.now() / 1000) });
+    const step2 = await deviceLogin({ challenge, code });
+    expect(step2.status).toBe(200);
+    expect(step2.body.token).toMatch(/^plmd_/);
+    expect(step2.body.device.name).toBe('Pixel 9');
+
+    // Replayed: the challenge is gone.
+    expect(await deviceLogin({ challenge, code })).toMatchObject({
+      status: 400,
+      body: { error: 'No pending authentication' },
+    });
+    // The challenge is not a session: as a cookie it signs nothing in.
+    expect((await t.pool.query('SELECT count(*)::int AS n FROM sessions')).rows[0].n).toBe(0);
+    await backgroundIdle();
+    expect(await events()).toEqual(['totp_fail:false', 'device_login:true']);
+  });
+
+  it('an unknown or malformed challenge answers 400', async () => {
+    expect((await deviceLogin({ challenge: 'x', code: '123456' })).status).toBe(400);
+    expect((await deviceLogin({ challenge: 'a'.repeat(43), code: '123456' })).status).toBe(400);
+  });
+
+  it('email code when the second factor is required, with a resend', async () => {
+    await t.pool.query("INSERT INTO system_settings (key, value) VALUES ('mfa_enforcement', 'required')");
+    await user('ann', { recovery_email: 'ann@example.org' });
+    const step1 = await deviceLogin({ username: 'ann', password: PASSWORD, ...DEVICE });
+    expect(step1.body).toMatchObject({
+      requiresEmailOTP: true,
+      emailHint: 'a*n@example.org',
+      expiresIn: 600,
+    });
+    const { challenge } = step1.body;
+    const resend = await deviceLogin({ challenge, resend: true });
+    expect(resend.body).toEqual({ ok: true, emailHint: 'a*n@example.org' });
+    const mails = deps.auth.mailer.sent;
+    expect(mails).toHaveLength(2);
+    const code = /code is: (\d{6})/.exec(mails[1]?.text ?? '')?.[1] as string;
+    expect((await deviceLogin({ challenge, code: '111111' })).status).toBe(401);
+    const step2 = await deviceLogin({ challenge, code });
+    expect(step2.status).toBe(200);
+    expect(step2.body.token).toMatch(/^plmd_/);
+  });
+
+  it('required second factor without any: enrollment happens on the web first', async () => {
+    await t.pool.query("INSERT INTO system_settings (key, value) VALUES ('mfa_enforcement', 'required')");
+    await user('ann');
+    const r = await deviceLogin({ username: 'ann', password: PASSWORD, ...DEVICE });
+    expect(r.body).toEqual({ requiresMFAEnrollment: true });
+    expect((await t.pool.query('SELECT count(*)::int AS n FROM device_tokens')).rows[0].n).toBe(0);
+  });
+
+  it('a password changed between the two steps leaves the new device revoked', async () => {
+    const secret = newTotpSecret();
+    const id = await user('ann', {
+      totp_enabled: true,
+      totp_secret: encryptTotpSecret(secret, TEST_ENCRYPTION_KEY),
+    });
+    const { challenge } = (await deviceLogin({ username: 'ann', password: PASSWORD, ...DEVICE })).body;
+    await bumpSessionEpoch(t.db, id);
+    const code = await generate({ secret, epoch: Math.floor(Date.now() / 1000) });
+    const r = await deviceLogin({ challenge, code });
+    expect(r.status).toBe(200);
+    expect((await call('GET', '/api/auth/me', { token: r.body.token })).status).toBe(401);
+  });
+});
+
+describe('Authorization: Bearer', () => {
+  it('an unknown, malformed or revoked token answers 401 invalid_token on every path', async () => {
+    await user('ann');
+    const token = await signIn();
+    for (const bad of [`plmd_${'A'.repeat(43)}`, 'garbage', '']) {
+      const r = await call('GET', '/api/auth/me', { headers: { Authorization: `Bearer ${bad}` } });
+      expect(r).toMatchObject({ status: 401, body: { code: 'invalid_token' } });
+      expect(r.res.headers.get('www-authenticate')).toContain('invalid_token');
+    }
+    const health = await call('GET', '/api/health', { token: `plmd_${'A'.repeat(43)}` });
+    expect(health.status).toBe(401);
+    await t.pool.query('UPDATE device_tokens SET revoked_at = NOW()');
+    expect((await call('GET', '/api/auth/me', { token })).body.code).toBe('invalid_token');
+  });
+
+  it('a token idle for more than 90 days no longer signs in', async () => {
+    await user('ann');
+    const token = await signIn();
+    await t.pool.query("UPDATE device_tokens SET last_used_at = NOW() - interval '91 days'");
+    expect((await call('GET', '/api/auth/me', { token })).status).toBe(401);
+  });
+
+  it('a bumped epoch (password reset, admin revocation) revokes every device', async () => {
+    const id = await user('ann');
+    const token = await signIn();
+    await bumpSessionEpoch(t.db, id);
+    expect((await call('GET', '/api/auth/me', { token })).status).toBe(401);
+    expect(
+      (
+        await call('GET', '/api/auth/devices', {
+          cookie: await loginCookie(deps, { userId: id, sessionEpoch: 1 }),
+        })
+      ).body,
+    ).toEqual({
+      devices: [],
+    });
+  });
+
+  it('admin.revokeUserSessions ends the devices of the user', async () => {
+    const admin = await user('root', { is_admin: true });
+    const ann = await user('ann');
+    const token = await signIn();
+    const cookie = await loginCookie(deps, { userId: admin, isAdmin: true });
+    const r = await call('POST', `/api/admin/users/${ann}/sessions/revoke`, { cookie, headers: XRW });
+    expect(r.status).toBe(200);
+    expect((await call('GET', '/api/auth/me', { token })).status).toBe(401);
+  });
+
+  it('a session cookie and a bearer token together are refused, whatever the token', async () => {
+    const id = await user('ann');
+    const token = await signIn();
+    const cookie = await loginCookie(deps, { userId: id });
+    const r = await call('GET', '/api/auth/me', { token, cookie });
+    expect(r).toMatchObject({ status: 400, body: { code: 'ambiguous_credentials' } });
+    // Other cookies (the trusted-device one) are no ambiguity.
+    expect((await call('GET', '/api/auth/me', { token, cookie: 'mf_td=abc' })).status).toBe(200);
+  });
+
+  it('needs no X-Requested-With header, and cannot reach the cookie sign-in routes', async () => {
+    await user('ann');
+    const token = await signIn();
+    const patch = await call('PATCH', '/api/auth/preferences', { token, body: { theme: 'dark' } });
+    expect(patch.status).not.toBe(403);
+    const login = await call('POST', '/api/auth/login', {
+      token,
+      body: { username: 'ann', password: PASSWORD },
+    });
+    expect(login).toMatchObject({ status: 400, body: { code: 'bearer_not_allowed' } });
+  });
+
+  it('auth.logout with the token revokes it', async () => {
+    await user('ann');
+    const token = await signIn();
+    const out = await call('POST', '/api/auth/logout', { token });
+    expect(out.status).toBe(200);
+    expect(out.res.headers.getSetCookie()).toEqual([]);
+    expect((await call('GET', '/api/auth/me', { token })).status).toBe(401);
+    const row = (await t.pool.query('SELECT revoked_at FROM device_tokens')).rows[0];
+    expect(row.revoked_at).not.toBeNull();
+  });
+
+  it('a password change made with the token keeps this device and ends the others', async () => {
+    const id = await user('ann');
+    const mine = await signIn('ann', { deviceName: 'Phone', platform: 'ios' });
+    const other = await signIn('ann', { deviceName: 'Tablet', platform: 'android' });
+    const cookie = await loginCookie(deps, { userId: id });
+    const r = await call('POST', '/api/auth/password', {
+      token: mine,
+      body: { currentPassword: PASSWORD, newPassword: 'another-password-456' },
+    });
+    expect(r.status).toBe(200);
+    expect((await call('GET', '/api/auth/me', { token: mine })).status).toBe(200);
+    expect((await call('GET', '/api/auth/me', { token: other })).status).toBe(401);
+    expect((await call('GET', '/api/auth/me', { cookie })).status).toBe(401);
+  });
+
+  it('the screen lock is refused to a device', async () => {
+    await user('ann');
+    const token = await signIn();
+    expect(await call('POST', '/api/auth/lock', { token })).toMatchObject({
+      status: 400,
+      body: { code: 'device_session' },
+    });
+  });
+});
+
+describe('auth.listDevices and auth.revokeDevice', () => {
+  it('lists the active devices, the current one first and marked', async () => {
+    const id = await user('ann');
+    const a = await signIn('ann', { deviceName: 'Phone', platform: 'ios' });
+    await signIn('ann', { deviceName: 'Tablet', platform: 'android' });
+    const viaToken = await call('GET', '/api/auth/devices', { token: a });
+    expect(viaToken.body.devices.map((d: { name: string; current: boolean }) => [d.name, d.current])).toEqual(
+      [
+        ['Phone', true],
+        ['Tablet', false],
+      ],
+    );
+    const cookie = await loginCookie(deps, { userId: id });
+    const viaCookie = await call('GET', '/api/auth/devices', { cookie });
+    expect(viaCookie.body.devices.every((d: { current: boolean }) => !d.current)).toBe(true);
+    expect(viaCookie.body.devices).toHaveLength(2);
+  });
+
+  it("revokes one's own device; another user's id or a malformed one is not found (INV-24)", async () => {
+    const ann = await user('ann');
+    const bob = await user('bob');
+    const annToken = await signIn('ann');
+    await signIn('bob');
+    const bobDevice = (await t.pool.query('SELECT id FROM device_tokens WHERE user_id = $1', [bob])).rows[0]
+      .id;
+    const annDevice = (await t.pool.query('SELECT id FROM device_tokens WHERE user_id = $1', [ann])).rows[0]
+      .id;
+    const cookie = await loginCookie(deps, { userId: ann });
+    const foreign = await call('DELETE', `/api/auth/devices/${bobDevice}`, { cookie, headers: XRW });
+    expect(foreign).toMatchObject({ status: 404, body: { error: 'Device not found' } });
+    expect((await call('DELETE', '/api/auth/devices/nope', { cookie, headers: XRW })).status).toBe(404);
+    const own = await call('DELETE', `/api/auth/devices/${annDevice}`, { cookie, headers: XRW });
+    expect(own).toMatchObject({ status: 200, body: { ok: true } });
+    expect((await call('GET', '/api/auth/me', { token: annToken })).status).toBe(401);
+    expect((await call('DELETE', `/api/auth/devices/${annDevice}`, { cookie, headers: XRW })).status).toBe(
+      404,
+    );
+    await backgroundIdle();
+    expect(await events()).toContain('device_revoked:true');
+  });
+
+  it('auth.revokeOtherSessions also ends the other devices, not the one asking', async () => {
+    await user('ann');
+    const mine = await signIn('ann', { deviceName: 'Phone', platform: 'ios' });
+    const other = await signIn('ann', { deviceName: 'Tablet', platform: 'android' });
+    const r = await call('POST', '/api/auth/sessions/revoke-others', { token: mine });
+    expect(r.body).toEqual({ ok: true, revoked: 1 });
+    expect((await call('GET', '/api/auth/me', { token: mine })).status).toBe(200);
+    expect((await call('GET', '/api/auth/me', { token: other })).status).toBe(401);
+  });
+});
+
+describe('/ws with a device token', () => {
+  const servers: Server[] = [];
+  afterEach(async () => {
+    for (const ws of deps.hub.wss.clients) ws.terminate();
+    for (const s of servers.splice(0)) {
+      s.closeAllConnections();
+      await new Promise((r) => s.close(r));
+    }
+  });
+
+  async function start(): Promise<string> {
+    const server = createServer((_req, res) => res.end());
+    servers.push(server);
+    deps.hub.attach(server);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    return `ws://127.0.0.1:${(server.address() as AddressInfo).port}/ws`;
+  }
+
+  function open(url: string, opts: { headers?: Record<string, string>; protocols?: string[] } = {}) {
+    const ws = new WebSocket(url, opts.protocols ?? [], { headers: opts.headers });
+    const frames: unknown[] = [];
+    ws.on('message', (d) => frames.push(JSON.parse(d.toString())));
+    ws.on('error', () => {});
+    const closed = new Promise<{ code: number; reason: string }>((r) =>
+      ws.on('close', (code, reason) => r({ code, reason: reason.toString() })),
+    );
+    const opened = new Promise<string>((r) => ws.on('open', () => r(ws.protocol)));
+    return { ws, frames, closed, opened };
+  }
+
+  async function until(check: () => boolean, ms = 2000): Promise<void> {
+    const end = Date.now() + ms;
+    while (!check()) {
+      if (Date.now() > end) throw new Error('timed out');
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  }
+
+  it('connects with Authorization: Bearer, or with the subprotocol (which never echoes the token)', async () => {
+    await user('ann');
+    const token = await signIn();
+    const url = await start();
+    const viaHeader = open(url, { headers: { Authorization: `Bearer ${token}` } });
+    await until(() => viaHeader.frames.length > 0);
+    expect(viaHeader.frames[0]).toEqual({ type: 'connected' });
+    const viaProtocol = open(url, { protocols: ['plimail.bearer', `plimail.token.${token}`] });
+    expect(await viaProtocol.opened).toBe('plimail.bearer');
+    await until(() => viaProtocol.frames.length > 0);
+    expect(viaProtocol.frames[0]).toEqual({ type: 'connected' });
+  });
+
+  it('refuses a bad token, and a token sent with a session cookie', async () => {
+    const id = await user('ann');
+    const token = await signIn();
+    const url = await start();
+    const bad = open(url, { headers: { Authorization: `Bearer plmd_${'A'.repeat(43)}` } });
+    expect(await bad.closed).toEqual({ code: 1008, reason: 'Unauthorized' });
+    const cookie = await loginCookie(deps, { userId: id });
+    const both = open(url, { headers: { Authorization: `Bearer ${token}`, Cookie: cookie } });
+    expect(await both.closed).toEqual({ code: 1008, reason: 'Unauthorized' });
+  });
+
+  it('revoking the device closes its socket, and the re-check closes it after an epoch bump', async () => {
+    const id = await user('ann');
+    const token = await signIn();
+    const url = await start();
+    const o = open(url, { headers: { Authorization: `Bearer ${token}` } });
+    await until(() => o.frames.length > 0);
+    const deviceId = (await t.pool.query('SELECT id FROM device_tokens')).rows[0].id;
+    const cookie = await loginCookie(deps, { userId: id });
+    await call('DELETE', `/api/auth/devices/${deviceId}`, { cookie, headers: XRW });
+    expect(await o.closed).toEqual({ code: 1008, reason: 'Unauthorized' });
+
+    const token2 = await signIn();
+    const o2 = open(url, { headers: { Authorization: `Bearer ${token2}` } });
+    await until(() => o2.frames.length > 0);
+    await bumpSessionEpoch(t.db, id);
+    await deps.hub.recheck();
+    expect(await o2.closed).toEqual({ code: 1008, reason: 'Unauthorized' });
+  });
+});

@@ -199,6 +199,11 @@ export class Session {
   unlocking = false;
   /** Run once the session is saved (or deleted) in the store, e.g. closing sockets after a lock. */
   readonly afterSave: Array<() => void> = [];
+  /**
+   * Set when a device token (`Authorization: Bearer`, auth/bearer.ts) authenticated the request: the device's
+   * id. Such a session is never stored and sends no cookie; `id` is then `device:<deviceId>`.
+   */
+  deviceId: string | null = null;
   private readonly loaded: string;
   private readonly existed: boolean;
 

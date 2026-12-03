@@ -375,6 +375,26 @@ const APP_MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS mail_attachment_uploads_expires_idx ON mail_attachment_uploads (expires_at)',
     ],
   },
+  {
+    // specs/api/auth.md#device-tokens: the long-lived bearer tokens of the native apps, one row per device,
+    // only the SHA-256 of the token stored. A new table; the old backend ignores it after a rollback.
+    name: '0023_device_tokens',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS device_tokens (
+        id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        token_hash    TEXT NOT NULL UNIQUE,
+        name          TEXT NOT NULL,
+        platform      TEXT NOT NULL,
+        epoch         INTEGER NOT NULL DEFAULT 0,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_used_at  TIMESTAMPTZ,
+        last_ip       TEXT,
+        revoked_at    TIMESTAMPTZ
+      )`,
+      'CREATE INDEX IF NOT EXISTS device_tokens_user_idx ON device_tokens (user_id)',
+    ],
+  },
 ];
 
 /**

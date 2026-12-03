@@ -9,6 +9,7 @@ import { createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
 import { createAiServices } from './ai/services.ts';
 import { createApp } from './app.ts';
+import { deviceVerifier } from './auth/deviceTokens.ts';
 import { pruneAuthEvents } from './auth/events.ts';
 import { SettingsMailer } from './auth/mailer.ts';
 import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
@@ -163,6 +164,7 @@ const users = new PgUserDirectory(db, log);
 const hub = createWsHub({
   sessions,
   users,
+  devices: deviceVerifier(() => db),
   sessionSecret: api.sessionSecret,
   appUrl: api.appUrl,
   production: api.production,

@@ -914,6 +914,33 @@ export const t = {
     saveError: "Impossible d'enregistrer ce réglage.",
     prefsError: 'Impossible de charger les réglages.',
   },
+  /** Réglages > Courrier > Raccourcis clavier. */
+  keyChoice: {
+    actions: {
+      nextMessage: 'Mail suivant',
+      prevMessage: 'Mail précédent',
+      openMessage: 'Ouvrir le mail',
+      archive: 'Archiver',
+      delete: 'Supprimer',
+      toggleStar: 'Suivre ou ne plus suivre',
+      reply: 'Répondre',
+      replyAll: 'Répondre à tous',
+      forward: 'Transférer',
+      back: 'Revenir à la liste',
+      junk: 'Signaler comme indésirable',
+      move: 'Déplacer vers un dossier',
+    } as Record<string, string>,
+    press: 'Appuyez sur une touche',
+    change: (action: string, key: string) => `${action} : touche ${key}, modifier`,
+    reset: (action: string) => `Rétablir la touche de ${action}`,
+    resetAll: 'Tout rétablir',
+    refused: {
+      invalid: 'Une seule touche : une lettre, un chiffre ou un symbole.',
+      reserved: 'Cette touche sert déjà ailleurs dans Plimail.',
+      taken: 'Cette touche est déjà prise par une autre action.',
+    },
+    info: 'Delete, Retour arrière et Entrée gardent leur rôle en plus de la touche choisie.',
+  },
   /** The list's sort menu. */
   sort: {
     button: 'Trier la liste',
@@ -942,6 +969,7 @@ export const t = {
   /** The pages a tab stacks, under their own titles. */
   parts: {
     behaviour: 'Comportement',
+    shortcuts: 'Raccourcis clavier',
     accounts: 'Comptes',
     data: 'Données et confidentialité',
     signatures: 'Signatures',

@@ -27,6 +27,9 @@ export type MailContext = {
 /** Failed body repairs remembered at most (each holds a message id and a time). */
 export const REPAIR_FAILED_MAX = 10_000;
 
+/** After the engine closed (which fails the IMAP work still running), how long those tasks get to settle. */
+export const BACKGROUND_CLOSE_MS = 2_000;
+
 /** State that lives as long as the app: guards, the search limiter, background tasks. */
 export class MailRuntime {
   /** `user:message` of deletes in flight (INV-03). */
@@ -42,6 +45,7 @@ export class MailRuntime {
   private readonly repairFailed = new Map<string, number>();
   readonly now: () => number;
   private readonly pending = new Set<Promise<unknown>>();
+  private closed = false;
 
   constructor(now: () => number = Date.now) {
     this.now = now;
@@ -80,8 +84,12 @@ export class MailRuntime {
     return this.repairFailed.size;
   }
 
-  /** Runs `task` after the answer; a failure is logged, never thrown. */
+  /** Runs `task` after the answer; a failure is logged, never thrown. Refused (and logged) once closed. */
   background(log: Logger, what: string, task: () => Promise<unknown>): void {
+    if (this.closed) {
+      log.warn({ task: what }, `${what} not started: the server is shutting down`);
+      return;
+    }
     const p = Promise.resolve()
       .then(task)
       .catch((err: unknown) => log.warn({ err }, `${what} failed`))
@@ -89,8 +97,43 @@ export class MailRuntime {
     this.pending.add(p);
   }
 
+  /** Background tasks running now. */
+  get pendingCount(): number {
+    return this.pending.size;
+  }
+
   /** Resolves once every background task, including those they start, has ended (tests). */
   async idle(): Promise<void> {
     while (this.pending.size > 0) await Promise.allSettled([...this.pending]);
+  }
+
+  /**
+   * Shutdown, first step (the HTTP server is closed, the engine still runs): waits up to `timeoutMs` for the
+   * running tasks and those they start. True when none is left.
+   */
+  drain(timeoutMs: number): Promise<boolean> {
+    return this.settle(timeoutMs);
+  }
+
+  /**
+   * Shutdown, last step before the database pool closes (the engine is down, so IMAP work still running
+   * fails): refuses new tasks, then waits up to `timeoutMs` for the running ones to settle. True when none is left.
+   */
+  close(timeoutMs: number): Promise<boolean> {
+    this.closed = true;
+    return this.settle(timeoutMs);
+  }
+
+  private async settle(timeoutMs: number): Promise<boolean> {
+    if (this.pending.size === 0) return true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), Math.max(0, timeoutMs));
+    });
+    try {
+      return await Promise.race([this.idle().then(() => true), timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }

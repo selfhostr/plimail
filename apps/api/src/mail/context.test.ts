@@ -33,3 +33,50 @@ describe('MailRuntime failed body repairs', () => {
     expect(rt.repairFailedRecently(`m${REPAIR_FAILED_MAX}`)).toBe(true);
   });
 });
+
+describe('MailRuntime background work at shutdown', () => {
+  const warned: string[] = [];
+  const log = { warn: (_o: unknown, msg: string) => void warned.push(msg) } as never;
+
+  it('drain waits for the running tasks and those they start, up to its budget', async () => {
+    const rt = new MailRuntime();
+    const done: string[] = [];
+    rt.background(log, 'empty', async () => {
+      await new Promise((r) => setTimeout(r, 5));
+      rt.background(log, 'sync', async () => void done.push('sync'));
+      done.push('empty');
+    });
+    await expect(rt.drain(1_000)).resolves.toBe(true);
+    expect(done).toEqual(['empty', 'sync']);
+    expect(rt.pendingCount).toBe(0);
+    await expect(rt.drain(0)).resolves.toBe(true);
+  });
+
+  it('drain gives up after its budget and leaves the task running', async () => {
+    const rt = new MailRuntime();
+    let finish = () => {};
+    rt.background(log, 'slow', () => new Promise<void>((r) => (finish = r)));
+    await expect(rt.drain(10)).resolves.toBe(false);
+    expect(rt.pendingCount).toBe(1);
+    finish();
+    await rt.idle();
+    expect(rt.pendingCount).toBe(0);
+  });
+
+  it('close refuses new tasks, logged, and waits for the running ones', async () => {
+    warned.length = 0;
+    const rt = new MailRuntime();
+    let fail = (_e: Error) => {};
+    rt.background(log, 'push', () => new Promise<void>((_r, reject) => (fail = reject)));
+    const closing = rt.close(1_000);
+    let ran = false;
+    rt.background(log, 'late', async () => {
+      ran = true;
+    });
+    await Promise.resolve();
+    fail(new Error('connection closed'));
+    await expect(closing).resolves.toBe(true);
+    expect(ran).toBe(false);
+    expect(warned).toEqual(['late not started: the server is shutting down', 'push failed']);
+  });
+});

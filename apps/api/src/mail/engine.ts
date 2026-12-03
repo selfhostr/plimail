@@ -44,6 +44,8 @@ export type EngineExtras = {
   createFolder?(accountId: string, path: string): Promise<string>;
   renameFolder?(accountId: string, oldPath: string, newPath: string): Promise<void>;
   deleteFolder?(accountId: string, path: string): Promise<void>;
+  /** Reads again which folders the account does not sync (`folder_sync_exclusions`). */
+  reloadSyncSelection?(accountId: string): Promise<void>;
 };
 
 export type FlagName = 'seen' | 'flagged';
@@ -239,6 +241,11 @@ export class MailOps {
   async deleteFolder(accountId: string, path: string): Promise<void> {
     if (!this.engine.deleteFolder) throw new EngineUnsupportedError('deleteFolder');
     await this.engine.deleteFolder(accountId, path);
+  }
+
+  /** Tells the engine the account's folder sync choice changed; nothing when the engine has no such choice. */
+  async reloadSyncSelection(accountId: string): Promise<void> {
+    await this.engine.reloadSyncSelection?.(accountId);
   }
 
   async emptyFolder(accountId: string, path: string): Promise<void> {

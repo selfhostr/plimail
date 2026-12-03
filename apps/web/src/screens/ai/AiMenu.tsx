@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Dialog, DialogTrigger, Link, Menu, MenuItem, Popover } from 'react-aria-components';
 import s from './Ai.module.css';
 import { IconSparkle } from './icons.tsx';
-import { providerOf, useAiSettings } from './queries.ts';
+import { isConfigured, providerOf, useAiSettings } from './queries.ts';
 import { ta } from './strings.ts';
 
 export type AiMenuItem = {
@@ -73,7 +73,7 @@ function Content({
   const [text, setText] = useState('');
   const [parent, setParent] = useState<AiMenuItem | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const ready = settings.data?.enabled === true && settings.data.provider !== null;
+  const ready = settings.data?.enabled === true && isConfigured(settings.data);
   // The caret waits in the field, as in the mockup: typing a question is the first thing offered.
   useEffect(() => {
     if (ready && !parent) input.current?.focus();
@@ -114,7 +114,7 @@ function Content({
   }
 
   const provider = providerOf(data);
-  if (!provider) {
+  if (!provider || !isConfigured(data)) {
     return (
       <div className={s.off}>
         <p>{ta.errors.ai_not_configured}</p>

@@ -212,6 +212,31 @@ const EventParams = z.object({ eventId: Uuid });
 const Ok = z.object({ ok: z.literal(true) });
 const NotFound = ErrorBody;
 
+export const SharePermission = z.enum(['read', 'write']);
+export const Share = z.object({
+  id: Uuid,
+  /** An account of this instance, or just an address (an invitation by mail). */
+  kind: z.enum(['user', 'email']),
+  email: z.string(),
+  name: z.string().nullable(),
+  permission: SharePermission,
+  /** `pending`: the person has not accepted yet. */
+  status: z.enum(['active', 'pending']),
+});
+export const PublicLink = z.object({ url: z.string(), createdAt: IsoInstant });
+export const SharedWithMe = z.object({
+  /** The id of the share. */
+  id: Uuid,
+  calendarId: Uuid,
+  name: z.string(),
+  color: z.string(),
+  ownerName: z.string().nullable(),
+  ownerEmail: z.string(),
+  permission: SharePermission,
+  status: z.enum(['active', 'pending']),
+});
+export const ShareTarget = z.object({ name: z.string().nullable(), email: z.string() });
+
 export const calendarRoutes = defineRoutes([
   {
     id: 'calendar.listAccounts',
@@ -589,5 +614,129 @@ export const calendarRoutes = defineRoutes([
       503: z.union([SmtpDisabledBody, CaldavReadOnlyBody]),
     },
     spec: `${SPEC}#calendarreplyinvitation`,
+  },
+  // Sharing (specs/api/calendar.md#sharing): stored in Postgres, not on the CalDAV server, which has no
+  // sharing standard. A person sees a calendar shared with them from the addresses of their own mail accounts.
+  {
+    id: 'calendar.listShares',
+    method: 'GET',
+    path: '/api/calendar/calendars/:id/shares',
+    auth: 'session',
+    params: IdParams,
+    responses: {
+      200: z.object({ shares: z.array(Share), publicLink: PublicLink.nullable() }),
+      401: ErrorBody,
+      403: CodedError,
+      404: NotFound,
+    },
+    spec: `${SPEC}#calendarlistshares`,
+  },
+  {
+    id: 'calendar.addShare',
+    method: 'POST',
+    path: '/api/calendar/calendars/:id/shares',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({ email: z.string(), permission: SharePermission }),
+    responses: {
+      200: Share,
+      400: CodedError,
+      401: ErrorBody,
+      403: CodedError,
+      404: NotFound,
+      409: CodedError,
+      502: ErrorBody,
+    },
+    spec: `${SPEC}#calendaraddshare`,
+  },
+  {
+    id: 'calendar.updateShare',
+    method: 'PATCH',
+    path: '/api/calendar/calendars/:id/shares/:shareId',
+    auth: 'session',
+    params: z.object({ id: Uuid, shareId: Uuid }),
+    body: z.object({ permission: SharePermission }),
+    responses: {
+      200: Share,
+      400: CodedError,
+      401: ErrorBody,
+      403: CodedError,
+      404: NotFound,
+      502: ErrorBody,
+    },
+    spec: `${SPEC}#calendarupdateshare`,
+  },
+  {
+    id: 'calendar.removeShare',
+    method: 'DELETE',
+    path: '/api/calendar/calendars/:id/shares/:shareId',
+    auth: 'session',
+    params: z.object({ id: Uuid, shareId: Uuid }),
+    responses: { 200: Ok, 401: ErrorBody, 403: CodedError, 404: NotFound, 502: ErrorBody },
+    spec: `${SPEC}#calendarremoveshare`,
+  },
+  {
+    id: 'calendar.createPublicLink',
+    method: 'PUT',
+    path: '/api/calendar/calendars/:id/public-link',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: PublicLink, 401: ErrorBody, 403: CodedError, 404: NotFound },
+    spec: `${SPEC}#calendarcreatepubliclink`,
+  },
+  {
+    id: 'calendar.revokePublicLink',
+    method: 'DELETE',
+    path: '/api/calendar/calendars/:id/public-link',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: Ok, 401: ErrorBody, 403: CodedError, 404: NotFound },
+    spec: `${SPEC}#calendarrevokepubliclink`,
+  },
+  {
+    // No session: the long random token in the path is the credential. Read-only ICS feed of one calendar.
+    id: 'calendar.publicFeed',
+    method: 'GET',
+    path: '/api/calendar/public/:token',
+    auth: 'none',
+    params: z.object({ token: z.string() }),
+    responses: { 200: z.string(), 404: NotFound },
+    spec: `${SPEC}#calendarpublicfeed`,
+  },
+  {
+    id: 'calendar.listSharedWithMe',
+    method: 'GET',
+    path: '/api/calendar/shared-with-me',
+    auth: 'session',
+    responses: { 200: z.object({ calendars: z.array(SharedWithMe) }), 401: ErrorBody },
+    spec: `${SPEC}#calendarlistsharedwithme`,
+  },
+  {
+    id: 'calendar.answerShare',
+    method: 'POST',
+    path: '/api/calendar/shared-with-me/:id',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({ accept: z.boolean() }),
+    responses: { 200: Ok, 401: ErrorBody, 404: NotFound },
+    spec: `${SPEC}#calendaranswershare`,
+  },
+  {
+    id: 'calendar.leaveShare',
+    method: 'DELETE',
+    path: '/api/calendar/shared-with-me/:id',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: Ok, 401: ErrorBody, 404: NotFound },
+    spec: `${SPEC}#calendarleaveshare`,
+  },
+  {
+    id: 'calendar.shareTargets',
+    method: 'GET',
+    path: '/api/calendar/share-targets',
+    auth: 'session',
+    query: z.object({ q: z.string() }),
+    responses: { 200: z.object({ users: z.array(ShareTarget) }), 400: ErrorBody, 401: ErrorBody },
+    spec: `${SPEC}#calendarsharetargets`,
   },
 ]);

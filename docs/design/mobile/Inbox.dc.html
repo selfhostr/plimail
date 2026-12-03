@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Courrier</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #07080a; color: #eceef1; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; position: relative; overflow: hidden">
+  <div style="padding: 56px 16px 8px; display: flex; flex-direction: column; gap: 12px">
+    <div style="display: flex; align-items: center; justify-content: space-between">
+      <button aria-label="Boîtes et dossiers" style="width: 44px; height: 44px; margin-left: -10px; border: 0; background: transparent; color: #eceef1; display: flex; align-items: center; justify-content: center">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>
+      </button>
+      <button aria-label="Synchroniser" style="width: 44px; height: 44px; margin-right: -10px; border: 0; background: transparent; color: #8a919c; display: flex; align-items: center; justify-content: center">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3M18 3v4h-4M6 21v-4h4"></path></svg>
+      </button>
+    </div>
+    <h1 style="margin: 0; font-size: 30px; font-weight: 600; letter-spacing: -0.01em">Toutes les boîtes</h1>
+    <div style="display: flex; gap: 8px">
+      <span style="height: 32px; padding: 0 12px; border-radius: 16px; background: #eceef1; color: #07080a; font-size: 13px; font-weight: 600; display: flex; align-items: center">Toutes</span>
+      <sc-for list="{{accounts}}" as="a" hint-placeholder-count="4">
+        <span style="width: 32px; height: 32px; border-radius: 16px; background: {{a.color}}; color: #07080a; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center">{{a.ab}}</span>
+      </sc-for>
+    </div>
+    <label style="height: 40px; padding: 0 12px; border-radius: 12px; background: #111419; color: #8a919c; font-size: 15px; display: flex; align-items: center; gap: 8px">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+      <input placeholder="Rechercher" aria-label="Rechercher" style="flex: 1; min-width: 0; border: 0; background: transparent; color: #eceef1; font: 15px Inter, sans-serif; outline: none">
+    </label>
+  </div>
+
+  <div style="flex: 1; overflow: hidden; display: flex; flex-direction: column">
+    <div style="padding: 10px 16px 4px; font-size: 13px; font-weight: 500; color: #8a919c">Aujourd'hui</div>
+    <sc-for list="{{today}}" as="m" hint-placeholder-count="4">
+      <div style="display: flex; gap: 12px; padding: 12px 16px; border-bottom: 1px solid #16191e">
+        <div style="position: relative; flex-shrink: 0">
+          <div style="width: 40px; height: 40px; border-radius: 20px; background: {{m.bg}}; color: #eceef1; font-size: 15px; font-weight: 600; display: flex; align-items: center; justify-content: center">{{m.ini}}</div>
+          <sc-if value="{{m.unread}}" hint-placeholder-val="{{ true }}"><span style="position: absolute; left: -6px; top: 15px; width: 8px; height: 8px; border-radius: 4px; background: #7da9ff"></span></sc-if>
+        </div>
+        <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+          <div style="display: flex; align-items: baseline; gap: 8px">
+            <span style="flex: 1; min-width: 0; font-size: 15px; font-weight: {{m.w}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.from}}</span>
+            <span style="font-size: 13px; color: #8a919c">{{m.time}}</span>
+          </div>
+          <span style="font-size: 14px; font-weight: {{m.w}}; color: #d4d7dc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.subject}}</span>
+          <span style="font-size: 13px; color: #8a919c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.preview}}</span>
+        </div>
+      </div>
+    </sc-for>
+    <div style="padding: 14px 16px 4px; font-size: 13px; font-weight: 500; color: #8a919c">Plus anciens</div>
+    <sc-for list="{{older}}" as="m" hint-placeholder-count="2">
+      <div style="display: flex; gap: 12px; padding: 12px 16px; border-bottom: 1px solid #16191e">
+        <div style="width: 40px; height: 40px; flex-shrink: 0; border-radius: 20px; background: {{m.bg}}; color: #eceef1; font-size: 15px; font-weight: 600; display: flex; align-items: center; justify-content: center">{{m.ini}}</div>
+        <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+          <div style="display: flex; align-items: baseline; gap: 8px">
+            <span style="flex: 1; min-width: 0; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.from}}</span>
+            <span style="font-size: 13px; color: #8a919c">{{m.time}}</span>
+          </div>
+          <span style="font-size: 14px; color: #d4d7dc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.subject}}</span>
+        </div>
+      </div>
+    </sc-for>
+  </div>
+
+  <a href="Compose.dc.html" aria-label="Écrire" style="position: absolute; right: 16px; bottom: 100px; height: 52px; padding: 0 20px; border-radius: 26px; background: #eceef1; color: #07080a; font-size: 15px; font-weight: 600; text-decoration: none; display: flex; align-items: center; gap: 8px">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"></path></svg>
+    Écrire
+  </a>
+
+  <nav aria-label="Navigation" style="height: 84px; box-sizing: border-box; padding: 8px 8px 28px; border-top: 1px solid #16191e; background: #0b0d10; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr))">
+    <a href="#" aria-current="page" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #eceef1; text-decoration: none; font-size: 11px; font-weight: 500">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18v14H3z"></path><path d="m3 7 9 6 9-6"></path></svg>Courrier</a>
+    <a href="Agenda.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #8a919c; text-decoration: none; font-size: 11px">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18v16H3zM3 10h18M8 3v4M16 3v4"></path></svg>Agenda</a>
+    <a href="Contacts.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #8a919c; text-decoration: none; font-size: 11px">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="9" r="4"></circle><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"></path></svg>Contacts</a>
+    <a href="Settings.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #8a919c; text-decoration: none; font-size: 11px">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"></path></svg>Réglages</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+  return {
+    accounts: [
+      { ab: 'NO', color: '#7da9ff' },
+      { ab: 'HE', color: '#2fd17c' },
+      { ab: 'AD', color: '#f2b033' },
+      { ab: 'LA', color: '#c9a8ff' }
+    ],
+    today: [
+      { ini: 'C', bg: '#1d2128', from: 'Camille Rochat', time: '10:42', subject: 'Réunion de jeudi', preview: 'Bonjour, je vous propose de décaler à 14 h…', unread: true, w: 600 },
+      { ini: 'B', bg: '#23272e', from: 'Banque Raiffeisen', time: '09:15', subject: 'Votre relevé de novembre', preview: 'Votre relevé est disponible dans l’e-banking.', unread: true, w: 600 },
+      { ini: 'L', bg: '#1d2128', from: 'Léa Martin', time: '08:03', subject: 'Re: Photos du week-end', preview: 'Merci ! Je vous envoie le reste ce soir.', unread: false, w: 400 },
+      { ini: 'S', bg: '#23272e', from: 'Swiss Post', time: '07:30', subject: 'Votre colis arrive demain', preview: 'Suivi de l’envoi 99.00.1234…', unread: false, w: 400 }
+    ],
+    older: [
+      { ini: 'G', bg: '#1d2128', from: 'GitHub', time: 'Hier', subject: '[selfhostr/plimail] PR #430 prête' },
+      { ini: 'M', bg: '#23272e', from: 'Mathieu', time: 'Lun.', subject: 'Contrat QR code poussé' }
+    ]
+  };
+}
+}
+</script>
+</body>
+</html>

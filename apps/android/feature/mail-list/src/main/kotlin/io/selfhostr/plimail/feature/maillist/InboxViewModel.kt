@@ -177,6 +177,24 @@ class InboxViewModel @Inject constructor(
 
     fun showAll() = repo.select(Mailbox.Unified)
 
+    /** Opening a mail: the reader marks it read on the server, the row shows it at once. */
+    fun opened(id: String) = repo.markReadLocally(id)
+
+    /**
+     * Back on the list (from the reader, which may have archived, deleted or moved the mail): the first page
+     * is read again, quietly. The first showing is the initial load's job.
+     */
+    fun resumed() {
+        if (!shownOnce) {
+            shownOnce = true
+            return
+        }
+        val mailbox = repo.current.value
+        viewModelScope.launch { load { repo.loadFirst(mailbox) } }
+    }
+
+    private var shownOnce = false
+
     fun showAccount(id: String) = repo.select(Mailbox.inbox(id))
 
     /** Pull to refresh and the sync button: ask the server to sync, then read the first page again. */

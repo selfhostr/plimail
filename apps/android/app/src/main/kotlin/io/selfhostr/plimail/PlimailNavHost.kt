@@ -16,6 +16,8 @@ import io.selfhostr.plimail.feature.login.LoginGraph
 import io.selfhostr.plimail.feature.login.loginGraph
 import io.selfhostr.plimail.feature.maillist.MailGraph
 import io.selfhostr.plimail.feature.maillist.mailListGraph
+import io.selfhostr.plimail.feature.mailread.mailReadGraph
+import io.selfhostr.plimail.feature.mailread.navigateToRead
 import kotlinx.serialization.Serializable
 
 /** Réglages until `feature/settings` lands: who is signed in, and the sign-out. */
@@ -44,12 +46,17 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
         loginGraph(navController)
         mailListGraph(
             navController,
-            // The reader, compose, search, Agenda and Contacts land with their own modules.
-            onOpenMessage = {},
+            onOpenMessage = { navController.navigateToRead(it.id, it.threadId) },
+            // Compose (a new mail), search, Agenda and Contacts land with their own modules.
             onCompose = {},
             onSearch = {},
             onTab = { tab -> if (tab == MainTab.Settings) navController.navigate(HomeDestination) { launchSingleTop = true } },
         )
+        mailReadGraph(
+            onBack = { navController.popBackStack() },
+            onCompose = { mode, messageId -> navController.navigate(ComposePlaceholderDestination(mode.name, messageId)) },
+        )
+        composable<ComposePlaceholderDestination> { ComposePlaceholderScreen(onBack = { navController.popBackStack() }) }
         composable<HomeDestination> {
             val session = (auth as? AuthState.SignedIn)?.session
             HomeScreen(username = session?.username.orEmpty(), server = session?.serverUrl.orEmpty(), onSignOut = app::signOut)

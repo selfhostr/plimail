@@ -185,6 +185,9 @@ class MailRepository internal constructor(
         }
     }
 
+    /** The reader marks a message read on the server when it opens it: the list shows it read meanwhile. */
+    fun markReadLocally(id: String) = editRows(listOf(id)) { it.withRead(true) }
+
     /** Archives at once (no undo, as the web): the rows leave the list, and come back if the server refused. */
     suspend fun archive(ids: List<String>) {
         _hidden.update { it + ids }

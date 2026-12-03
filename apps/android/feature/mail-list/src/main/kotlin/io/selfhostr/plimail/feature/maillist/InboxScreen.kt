@@ -85,13 +85,18 @@ fun InboxRoute(
     viewModel: InboxViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.resumed() }
     val actions = object : InboxActions {
         override fun openMailboxes() = onOpenMailboxes()
         override fun showAll() = viewModel.showAll()
         override fun showAccount(id: String) = viewModel.showAccount(id)
         override fun refresh() = viewModel.refresh()
         override fun loadMore() = viewModel.loadMore()
-        override fun open(item: MessageItem) = onOpenMessage(OpenMessage(item.id, item.threadId))
+        override fun open(item: MessageItem) {
+            viewModel.opened(item.id)
+            // The reader lists the conversation only when there is one, as the web does.
+            onOpenMessage(OpenMessage(item.id, item.threadId.takeIf { item.count > 1 }))
+        }
         override fun toggleRead(id: String) = viewModel.toggleRead(id)
         override fun archive(id: String) = viewModel.archive(id)
         override fun trash(id: String) = viewModel.trash(id)

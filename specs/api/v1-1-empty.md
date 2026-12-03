@@ -1,11 +1,11 @@
 # V1.1 and removed routes the frontend still calls
 
 The frontend ships unchanged, so it keeps calling routes of features that are not in V1 (`docs/PLAN.md`):
-V1.1 features (categories, pgp, contact-groups, api-tokens, integrations, oauth,
+V1.1 features (pgp, contact-groups, api-tokens, integrations, oauth,
 mail-transfer, backup) and removed features (ai, secure-messages, diagnostics). This file
 lists every such call found in `frontend/src/utils/api.js`, the raw `fetch` calls in `frontend/src`, and the
 components that read the answers, and fixes the smallest answer the frontend accepts without an error screen
-or a broken page. Inbox rules and the block list are implemented: see `specs/api/rules.md`; server filters and the out-of-office reply (Sieve): `specs/api/sieve.md`; sender favicons: `specs/api/sender-favicons.md`. It feeds issue #19. Contract: `packages/contract/src/api/v1-1-empty.ts`.
+or a broken page. Inbox rules and the block list are implemented: see `specs/api/rules.md`; server filters and the out-of-office reply (Sieve): `specs/api/sieve.md`; sender favicons: `specs/api/sender-favicons.md`; categories: `specs/api/categories.md`, except their AI classification (`categories.aiClassify`, below). It feeds issue #19. Contract: `packages/contract/src/api/v1-1-empty.ts`.
 
 Old paths below are in the old backend (`backend/src/...`); "front" paths are in `frontend/src/...`.
 
@@ -47,17 +47,8 @@ its entry. This depends on the default preference `pgpAutoKeys: true` and on `kd
 
 ## Gating already done by the frontend
 
-Several features are off until the user turns them on, so their routes are called rarely: categories
-(`categorizationEnabled` preference or the account flag `categorization_enabled`), PGP encryption (needs own keys), the AI controls (need `ai.status.enabled`). Settings tabs for categories, API tokens, PGP, email providers, AI, secure messages and backup are still listed by the frontend, since the
+Several features are off until the user turns them on, so their routes are called rarely: PGP encryption (needs own keys), the AI controls (need `ai.status.enabled`). Settings tabs for API tokens, PGP, email providers, AI, secure messages and backup are still listed by the frontend, since the
 server cannot hide them; they open on their empty or error state as described below.
-
-## Category routes owned elsewhere
-
-`GET /api/mail/category-counts` is `mail.categoryCounts` in `specs/api/mail-read.md` and `PATCH
-/api/mail/messages/:id/category` is in `specs/api/mail-actions.md`. They are called only when categorization
-is on (preference `categorizationEnabled` or account flag `categorization_enabled`). The empty form the
-front needs from the first is `{ "counts": {}, "totals": {} }` (`setCategoryCounts(d.counts || {}, d.totals
-|| {})`); the second may be refused with `404 not_available` (the optimistic change is rolled back and logged).
 
 ## Backup routes owned elsewhere
 
@@ -70,66 +61,6 @@ each button calls `reauth` first and shows its error as a notification.
 `/api/health`, `/api/update` and `/api/version` (`BackupSettings.jsx` l. 59, `Sidebar.jsx` l. 563,
 `AdminPanel.jsx` l. 5566) and `/api/contacts/photo`, `/api/contacts/gravatar` (`utils/senderAvatar.js`) belong to
 other specs. `/api/mail/messages/:id/raw.eml` (used by the PGP reader) belongs to the mail-read spec.
-
-## categories.listSources
-
-`GET /api/categories/sources`. Session.
-
-**V1.1-empty.** `200` `{ "sources": [], "builtinSets": [] }`.
-
-Front: Settings > Categories (`AdminPanel.jsx` l. 4040) destructures `{ sources, builtinSets }` and maps both: both keys must be arrays.
-
-Source: `backend/src/routes/categories.js` l. 71-84.
-
-## categories.addSource
-
-`POST /api/categories/sources`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Body `{ sourceType, value }`; the add form (l. 4054-4077) shows the error text (`addError`).
-
-Source: `backend/src/routes/categories.js` l. 86.
-
-## categories.toggleSource
-
-`PATCH /api/categories/sources/:id`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: The error text is shown in the message box of the tab (`setMsg`); only for a listed source, so never called.
-
-Source: `backend/src/routes/categories.js` l. 151.
-
-## categories.deleteSource
-
-`DELETE /api/categories/sources/:id`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Error text in the message box; only for a listed source, so never called.
-
-Source: `backend/src/routes/categories.js` l. 169.
-
-## categories.refreshSource
-
-`POST /api/categories/sources/:id/refresh`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Only for a listed source: never called.
-
-Source: `backend/src/routes/categories.js` l. 182.
-
-## categories.recategorize
-
-`POST /api/categories/recategorize/:accountId`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: The Recategorize button (`AdminPanel.jsx` l. 4114) shows the error text in the message box.
-
-Source: `backend/src/routes/categories.js` l. 206.
 
 ## categories.aiClassify
 

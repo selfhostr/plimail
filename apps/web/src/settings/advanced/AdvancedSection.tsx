@@ -58,7 +58,11 @@ function Version() {
             {a.release}
           </a>
         )}
-        {checkedAt && !update.isFetching && <Status tone="muted">{a.checkedAt(checkedAt)}</Status>}
+        {checkedAt && !update.isFetching && (
+          <Status tone="muted" live>
+            {a.checkedAt(checkedAt)}
+          </Status>
+        )}
         <TextButton
           // The answer is often the same "À jour" as before: the time says the check did happen.
           onPress={() => void update.refetch().then(() => setCheckedAt(new Date()))}
@@ -78,13 +82,21 @@ function SyncNow() {
   return (
     <Group title={a.syncTitle}>
       <Row label={a.syncAll} hint={a.syncAllHint}>
-        {all.isSuccess && <Status tone="ok">{a.started}</Status>}
+        {all.isSuccess && (
+          <Status tone="ok" live>
+            {a.started}
+          </Status>
+        )}
         <TextButton onPress={() => all.mutate()} isDisabled={all.isPending}>
           {all.isPending ? k.pending : a.syncAllAction}
         </TextButton>
       </Row>
       <Row label={a.syncFolders} hint={a.syncFoldersHint}>
-        {folders.isSuccess && <Status tone="ok">{a.started}</Status>}
+        {folders.isSuccess && (
+          <Status tone="ok" live>
+            {a.started}
+          </Status>
+        )}
         <TextButton onPress={() => folders.mutate()} isDisabled={folders.isPending}>
           {folders.isPending ? k.pending : a.syncFoldersAction}
         </TextButton>

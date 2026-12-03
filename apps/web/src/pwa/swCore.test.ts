@@ -82,7 +82,21 @@ describe('the notification', () => {
     const many = { title: 'Bob', body: '3 new messages', url: '/' };
     expect(cardFor(many, { hideContent: false }).options.body).toBe('3 nouveaux messages');
     expect(cardFor(many, { hideContent: true }).title).toBe('Plimail');
-    expect(cardFor(many, { hideContent: false }).options.tag).toBeUndefined();
+    expect(cardFor(many, { hideContent: false }).options.tag).toBe('new-mail');
+  });
+
+  it('reads the count the server sends, and keeps one card for a batch', () => {
+    const batch = { title: 'Plimail', body: 'Alice: Facture', url: '/', count: 4, messageId: 'm-9' };
+    const card = cardFor(batch, { hideContent: false });
+    expect(card.options.body).toBe('4 nouveaux messages');
+    expect(card.options.tag).toBe('new-mail');
+    expect(cardFor({ ...batch, count: 1 }, { hideContent: false }).options).toMatchObject({
+      body: 'Alice: Facture',
+      tag: 'msg:m-9',
+    });
+    // A count that is not a positive integer is not one.
+    expect(cardFor({ ...batch, count: '4' }, { hideContent: false }).options.body).toBe('Alice: Facture');
+    expect(cardFor({ ...batch, count: 0 }, { hideContent: false }).options.body).toBe('Alice: Facture');
   });
 
   it('only follows a path on this site', () => {

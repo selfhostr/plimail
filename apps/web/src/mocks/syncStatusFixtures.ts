@@ -21,6 +21,7 @@ import {
   syncStatusRoute,
 } from '../syncstatus/routes.ts';
 import * as fx from './fixtures.ts';
+import { withNotificationFolders } from './notifyRules.ts';
 import { listAccounts } from './onboardingMock.ts';
 
 type In<S extends z.ZodType> = z.input<S>;
@@ -241,7 +242,9 @@ const at = (r: { path: string }) => `*${r.path}`;
 
 /** Put before the generic handlers: `accounts.list`, `mail.listFolders` and `unreadCounts` defer to them. */
 export const syncHandlers = [
-  http.get(at(contractRoute('accounts.list')), () => HttpResponse.json(accountsAt(new Date()))),
+  http.get(at(contractRoute('accounts.list')), () =>
+    HttpResponse.json(withNotificationFolders(accountsAt(new Date()))),
+  ),
   http.get(at(contractRoute('mail.listFolders')), ({ params }) => {
     const list = foldersOf(String(params.id), new Date());
     return list ? HttpResponse.json(list) : undefined;

@@ -6,6 +6,7 @@ import admin from './admin.ts';
 import ai from './ai.ts';
 import auth from './auth.ts';
 import calendar from './calendar.ts';
+import categories from './categories.ts';
 import contacts from './contacts.ts';
 import dav from './dav.ts';
 import mailActions from './mail-actions.ts';
@@ -30,6 +31,7 @@ const domainFiles: readonly DomainFixtures[] = [
   ai,
   auth,
   calendar,
+  categories,
   contacts,
   dav,
   mailActions,

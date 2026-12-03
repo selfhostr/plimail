@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { type Occurrence, useCalendars } from '../../app/api.ts';
 import { useCommand } from '../../palette/bus.ts';
@@ -215,7 +215,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
 
   // The other reminders of an event being edited are read when its form opens.
   const loading = form?.initial && !form.draft.remindersLoaded ? form.draft.eventId : null;
-  const extras = useEventReminders(loading ?? undefined);
+  const extras = useEventReminders(loading ?? undefined, form?.draft.recurrenceId ?? null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per answer of the read
   useEffect(() => {
     if (!form || !loading || form.draft.eventId !== loading) return;
@@ -354,9 +354,20 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
     }
   }
 
+  // The details an occurrence is asked to show (from a search or the palette) come up once, on the first of its drawings.
+  const claimed = useRef<string | null>(null);
+  const claimOpen = (id: string): boolean => {
+    if (params.open !== id || claimed.current === id) return false;
+    claimed.current = id;
+    // The address keeps no trace of it: a reload does not open it again.
+    void navigate({ to: '/calendar', search: { ...params, open: undefined }, replace: true });
+    return true;
+  };
+
   const actions: Actions = {
     zone,
     replying,
+    claimOpen,
     create: openNew,
     edit: (o) => {
       setFormError(null);
@@ -516,7 +527,10 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
             onOpen={(e) => {
               const day = e.allDay ? parseIsoDay(e.start) : wall(new Date(e.start), zone).day;
               setSearching(false);
-              go(view === 'month' ? 'month' : view, day);
+              // The week, not the month, where an event cannot be crowded out of its cell; then its details open.
+              const next = view === 'month' ? 'week' : view;
+              claimed.current = null;
+              void navigate({ to: '/calendar', search: { ...searchFor(next, day), open: e.id } });
             }}
           />
         ) : view === 'list' ? (

@@ -86,102 +86,6 @@ export const localCalendarRoutes = defineRoutes([
   },
 ]);
 
-/** Reminders, asked of Theroxat on issue #49 ([noe] DEMANDE, rappels). */
-export const ReminderT = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('relative'), minutes: z.number().int().min(0).max(100000) }),
-  z.object({ kind: z.literal('absolute'), at: z.string() }),
-]);
-export const DueReminder = z.object({
-  /** Stable for one reminder of one occurrence: what dismissing and snoozing are keyed on. */
-  key: z.string(),
-  eventId: z.string(),
-  calendarId: z.string(),
-  recurrenceId: z.string().nullable(),
-  summary: z.string(),
-  location: z.string().nullable(),
-  allDay: z.boolean(),
-  start: z.string(),
-  end: z.string(),
-  /** The instant the reminder is due. */
-  at: z.string(),
-});
-
-export const reminderRoutes = defineRoutes([
-  {
-    id: 'calendar.getEventReminders',
-    method: 'GET',
-    path: '/api/calendar/events/:eventId/reminders',
-    auth: 'session',
-    params: z.object({ eventId: z.string() }),
-    responses: { 200: z.object({ reminders: z.array(ReminderT) }), 401: ErrorBody, 404: ErrorBody },
-    spec: `${SPEC}#calendargeteventreminders`,
-  },
-  {
-    id: 'calendar.setEventReminders',
-    method: 'PUT',
-    path: '/api/calendar/events/:eventId/reminders',
-    auth: 'session',
-    params: z.object({ eventId: z.string() }),
-    body: z.object({
-      reminders: z.array(ReminderT).max(5),
-      recurrenceId: z.string().nullish(),
-      scope: z.string().optional(),
-    }),
-    responses: {
-      200: Ok,
-      400: Coded,
-      401: ErrorBody,
-      403: Coded,
-      404: ErrorBody,
-      409: Coded,
-      502: ErrorBody,
-      503: Coded,
-    },
-    spec: `${SPEC}#calendarseteventreminders`,
-  },
-  {
-    id: 'calendar.listReminderDefaults',
-    method: 'GET',
-    path: '/api/calendar/reminder-defaults',
-    auth: 'session',
-    responses: {
-      200: z.object({
-        defaults: z.array(z.object({ calendarId: z.string(), reminders: z.array(ReminderT) })),
-      }),
-      401: ErrorBody,
-    },
-    spec: `${SPEC}#calendarlistreminderdefaults`,
-  },
-  {
-    id: 'calendar.setReminderDefaults',
-    method: 'PUT',
-    path: '/api/calendar/calendars/:id/reminder-defaults',
-    auth: 'session',
-    params: IdParams,
-    body: z.object({ reminders: z.array(ReminderT).max(5) }),
-    responses: { 200: Ok, 400: Coded, 401: ErrorBody, 404: ErrorBody },
-    spec: `${SPEC}#calendarsetreminderdefaults`,
-  },
-  {
-    id: 'calendar.dueReminders',
-    method: 'GET',
-    path: '/api/calendar/reminders/due',
-    auth: 'session',
-    query: z.object({ from: z.string(), to: z.string() }),
-    responses: { 200: z.object({ reminders: z.array(DueReminder) }), 400: ErrorBody, 401: ErrorBody },
-    spec: `${SPEC}#calendarduereminders`,
-  },
-]);
-
-export const remRoutes = {
-  get: reminderRoutes[0],
-  set: reminderRoutes[1],
-  defaults: reminderRoutes[2],
-  setDefaults: reminderRoutes[3],
-  due: reminderRoutes[4],
-};
-export type DueReminderT = z.output<typeof DueReminder>;
-
 /** Calendar sharing, asked of Theroxat on issue #49 ([noe] DEMANDE, partage d'agenda). */
 export const Permission = z.enum(['read', 'write']);
 export const Share = z.object({
@@ -424,3 +328,61 @@ export const recRoutes = {
 };
 export type SeriesExceptionT = z.output<typeof SeriesException>;
 export type SupportT = z.output<(typeof recurrenceRoutes)[0]['responses'][200]>;
+
+/** Importing and exporting an agenda as .ics, asked of Theroxat on issue #49 ([noe] DEMANDE, import et export ICS). */
+export const ImportItem = z.object({
+  uid: z.string(),
+  summary: z.string(),
+  /** An instant, or `YYYY-MM-DD` for an all-day event. */
+  start: z.string(),
+  allDay: z.boolean(),
+  recurring: z.boolean(),
+  /** An event with this UID is already in the calendar. */
+  duplicate: z.boolean(),
+});
+export const ImportReport = z.object({
+  /** True for the preview: nothing was written, `created` is what the import would create. */
+  dryRun: z.boolean(),
+  /** The events of the file (a series counts once). */
+  total: z.number().int(),
+  created: z.number().int(),
+  /** Skipped because an event with the same UID is already there. */
+  skipped: z.number().int(),
+  failed: z.array(z.object({ summary: z.string(), reason: z.string() })),
+  /** At most the first 50 events of the file. */
+  items: z.array(ImportItem),
+});
+
+export const icsRoutes = defineRoutes([
+  {
+    id: 'calendar.importIcs',
+    method: 'POST',
+    path: '/api/calendar/calendars/:id/import',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({ ics: z.string().max(5_000_000), dryRun: z.boolean() }),
+    responses: {
+      200: ImportReport,
+      400: Coded,
+      401: ErrorBody,
+      403: Coded,
+      404: ErrorBody,
+      413: ErrorBody,
+      502: ErrorBody,
+      503: Coded,
+    },
+    spec: `${SPEC}#calendarimportics`,
+  },
+  {
+    id: 'calendar.exportIcs',
+    method: 'GET',
+    path: '/api/calendar/calendars/:id/export',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: z.string(), 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#calendarexportics`,
+  },
+]);
+
+export const icsRoute = { import: icsRoutes[0], export: icsRoutes[1] };
+export type ImportReportT = z.output<typeof ImportReport>;

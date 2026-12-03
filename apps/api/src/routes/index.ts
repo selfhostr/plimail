@@ -10,6 +10,7 @@ import { registerAiRoutes } from './ai.ts';
 import { registerAuthRoutes } from './auth.ts';
 import { registerAuthSessionRoutes } from './authSessions.ts';
 import { registerCalendarRoutes } from './calendar.ts';
+import { categoryRoutes } from './categories.ts';
 import { registerContactsRoutes } from './contacts.ts';
 import { mailRoutes } from './mail.ts';
 import { registerMailSendRoutes } from './mail-send.ts';
@@ -34,6 +35,7 @@ export const routeModules: RouteModule[] = [
   registerAccountRoutes,
   registerAddressBookRoutes,
   registerCalendarRoutes,
+  categoryRoutes(),
   registerContactsRoutes,
   mailRoutes(mailRuntime),
   registerMailSendRoutes,

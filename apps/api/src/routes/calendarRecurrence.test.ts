@@ -147,6 +147,31 @@ describe('calendar.setEventRecurrence', () => {
     expect(kit.deps.calendar.seen.filter((r) => r.method === 'PUT').length).toBe(before);
   });
 
+  it('answers 409 rule_not_editable for a rule richer than the editor, writes nothing, and other edits still work', async () => {
+    // The last weekday of the month: BYSETPOS would be dropped by a rewrite.
+    const { ev } = await seed(['RRULE:FREQ=MONTHLY;COUNT=3;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1']);
+    const puts = () => kit.deps.calendar.seen.filter((r) => r.method === 'PUT');
+    const before = puts().length;
+    const dates = await starts('2099-03-01T00:00:00Z', '2099-06-01T00:00:00Z');
+    expect(dates).toContain('2099-04-30');
+    for (const rule of [{ freq: 'MONTHLY', interval: 1 }, null]) {
+      const res = await kit.call('PUT', `/api/calendar/events/${ev.eventId}/recurrence`, { rule });
+      expect({ rule, status: res.status, body: await json(res) }).toEqual({
+        rule,
+        status: 409,
+        body: { error: 'rule_not_editable', code: 'rule_not_editable' },
+      });
+    }
+    expect(puts().length).toBe(before);
+    expect(await starts('2099-03-01T00:00:00Z', '2099-06-01T00:00:00Z')).toEqual(dates);
+
+    const renamed = await kit.call('PATCH', `/api/calendar/events/${ev.eventId}`, { summary: 'Month end' });
+    expect(renamed.status).toBe(200);
+    const put = puts().slice(before).at(-1);
+    expect(put?.body).toContain('BYSETPOS=-1');
+    expect(put?.body).toContain('SUMMARY:Month end');
+  });
+
   it('is 404 for an event that is not the user’s, 503 when CalDAV writes are off', async () => {
     const { ev } = await seed();
     expect(

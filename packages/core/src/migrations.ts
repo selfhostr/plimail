@@ -341,8 +341,13 @@ export async function buildConcurrentIndexes(
     // CREATE or DROP) is dropped and built again; a table without statistics on the expression is analyzed
     // again; a rebuild whose swap was cancelled (old index INVALID or still stale, `_new` valid and stamped)
     // finishes its swap. A swap DROP marks the old index INVALID before it waits, so `_new` serves the
-    // searches meanwhile. Short statements (RENAME, COMMENT, the cleanup) are never cancelled: they end, and
-    // the next `throwIfAborted` stops the build. The pid is this connection's: nothing another process
+    // searches meanwhile. A COMMENT ON INDEX (a stamp) takes ShareUpdateExclusiveLock on the index and, with
+    // lock_timeout lifted, waits without end behind DDL on it (an admin's REINDEX CONCURRENTLY): it is
+    // cancelled too. It is transactional, so a cancelled stamp is simply missing: an old-format stamp stays
+    // and the next start rewrites it; a fresh index or `_new` left without its stamp is rebuilt (a `_new` is
+    // never installed unstamped); after a swap the index already carries the stamp of `_new`. Other short
+    // statements (RENAME, the cleanup) are never cancelled: they end, and the next `throwIfAborted` stops the
+    // build. The pid is this connection's: nothing another process
     // runs is cancelled. The cancel is sent again every second until the build lets go (30 times at most):
     // a long statement that became active just after a cancel looked is caught by the next one.
     let cancelling: Promise<unknown> = Promise.resolve();
@@ -355,7 +360,8 @@ export async function buildConcurrentIndexes(
     const cancelOnce = () =>
       sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity
         WHERE pid = ${pid} AND state = 'active'
-          AND (query LIKE 'CREATE INDEX%' OR query LIKE 'ANALYZE%' OR query LIKE 'DROP INDEX%')`
+          AND (query LIKE 'CREATE INDEX%' OR query LIKE 'ANALYZE%' OR query LIKE 'DROP INDEX%'
+            OR query LIKE 'COMMENT ON INDEX%')`
         .execute(db)
         .catch(() => {});
     const cancel = () => {

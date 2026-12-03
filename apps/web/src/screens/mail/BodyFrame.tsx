@@ -5,6 +5,7 @@ import { buildPath, buildQuery, route } from '@plimail/client';
 import { useEffect, useRef, useState } from 'react';
 import { t } from '../../strings.ts';
 import s from './ReadingPane.module.css';
+import { analyzeLink, type LinkInfo } from './safety/links.ts';
 
 export const SANDBOX = 'allow-same-origin allow-popups allow-popups-to-escape-sandbox';
 
@@ -18,7 +19,17 @@ export function renderUrl(id: string, theme: BodyTheme, remoteImages = false): s
   );
 }
 
-const OPENABLE = /^(https?:|mailto:)/i;
+export function openLink(link: LinkInfo) {
+  window.open(link.href, '_blank', 'noopener,noreferrer');
+}
+
+/** The link under an event, read from its href and its text (or its image's alt) only. */
+function linkAt(target: EventTarget | null): { a: HTMLAnchorElement; info: LinkInfo | null } | null {
+  const a = (target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+  if (!a) return null;
+  const text = a.textContent?.trim() || a.querySelector('img[alt]')?.getAttribute('alt') || '';
+  return { a, info: analyzeLink(a.href, text) };
+}
 
 /** Keyed by message, theme and images by its parent, so that a new body starts from a fresh frame. */
 export function BodyFrame({
@@ -26,16 +37,25 @@ export function BodyFrame({
   theme,
   remoteImages = false,
   onReady,
+  onLinkHover,
+  onLinkOpen = openLink,
 }: {
   id: string;
   theme: BodyTheme;
   remoteImages?: boolean;
   /** The body has loaded and been measured (the print sheet waits for it). */
   onReady?: () => void;
+  /** The link under the pointer or the focus, null when it leaves: its real domain is shown. */
+  onLinkHover?: (link: LinkInfo | null) => void;
+  /** A web or mail link was clicked; the default opens it in a new tab, cut from this page. */
+  onLinkOpen?: (link: LinkInfo) => void;
 }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(0);
   const cleanup = useRef<(() => void) | null>(null);
+  // The frame's listeners outlive a render: they call the latest callbacks.
+  const callbacks = useRef({ onLinkHover, onLinkOpen });
+  callbacks.current = { onLinkHover, onLinkOpen };
 
   useEffect(() => () => cleanup.current?.(), []);
 
@@ -56,11 +76,20 @@ export function BodyFrame({
     if (doc.body) observer?.observe(doc.body);
 
     const onClick = (e: MouseEvent) => {
-      const link = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      const link = linkAt(e.target);
       if (!link) return;
       e.preventDefault();
-      if (link.getAttribute('href')?.startsWith('#')) return;
-      if (OPENABLE.test(link.href)) window.open(link.href, '_blank', 'noopener,noreferrer');
+      if (link.a.getAttribute('href')?.startsWith('#')) return;
+      if (link.info) callbacks.current.onLinkOpen(link.info);
+    };
+    const onOver = (e: Event) => {
+      const link = linkAt(e.target);
+      if (link && !link.a.getAttribute('href')?.startsWith('#')) callbacks.current.onLinkHover?.(link.info);
+    };
+    const onOut = (e: Event) => {
+      const from = linkAt(e.target)?.a;
+      const to = linkAt((e as MouseEvent | FocusEvent).relatedTarget)?.a;
+      if (from && from !== to) callbacks.current.onLinkHover?.(null);
     };
     const onKey = (e: KeyboardEvent) => {
       const forwarded = new KeyboardEvent('keydown', {
@@ -78,12 +107,21 @@ export function BodyFrame({
       document.dispatchEvent(forwarded);
       if (forwarded.defaultPrevented) e.preventDefault();
     };
-    doc.addEventListener('click', onClick);
-    doc.addEventListener('keydown', onKey);
+    const listeners: [string, EventListener][] = [
+      ['click', onClick as EventListener],
+      // A middle click would open the link in a tab of its own, past the check.
+      ['auxclick', ((e: MouseEvent) => e.button === 1 && onClick(e)) as EventListener],
+      ['keydown', onKey as EventListener],
+      ['mouseover', onOver],
+      ['focusin', onOver],
+      ['mouseout', onOut],
+      ['focusout', onOut],
+    ];
+    for (const [type, fn] of listeners) doc.addEventListener(type, fn);
     cleanup.current = () => {
       observer?.disconnect();
-      doc.removeEventListener('click', onClick);
-      doc.removeEventListener('keydown', onKey);
+      for (const [type, fn] of listeners) doc.removeEventListener(type, fn);
+      callbacks.current.onLinkHover?.(null);
     };
   };
 

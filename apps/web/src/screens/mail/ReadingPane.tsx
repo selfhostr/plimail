@@ -12,7 +12,7 @@ import {
   Skeleton,
 } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type MouseEvent, type ReactNode, useRef, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover, Separator } from 'react-aria-components';
 import { AccountTag, accountMarks } from '../../accounts/AccountDot.tsx';
 import { api, useAccounts } from '../../app/api.ts';
@@ -27,7 +27,7 @@ import { type Attachment, AttachmentPreview, attachmentUrl, previewKind } from '
 import { type ExtraKey, extraItems, useExtra, useIsJunk } from './actions/ExtraHost.tsx';
 import { targetOf } from './actions/target.ts';
 import { useAutoRead } from './autoRead.ts';
-import { BodyFrame, type BodyTheme } from './BodyFrame.tsx';
+import { BodyFrame, type BodyTheme, openLink } from './BodyFrame.tsx';
 import type { Detail, ThreadMsg } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
 import {
@@ -57,6 +57,19 @@ import {
   useThread,
 } from './queries.ts';
 import s from './ReadingPane.module.css';
+import { attachmentRisk, plainName, saveFile } from './safety/attachments.ts';
+import { IconAlert } from './safety/icons.tsx';
+import type { LinkInfo } from './safety/links.ts';
+import safety from './safety/Safety.module.css';
+import {
+  type DownloadAsk,
+  DownloadDialog,
+  LinkDialog,
+  LinkStatus,
+  SenderNotice,
+  SenderSigns,
+  useSenderSafety,
+} from './safety/Safety.tsx';
 import { SnoozePopover } from './snooze.tsx';
 import { useHiddenIds } from './undo.ts';
 
@@ -93,6 +106,7 @@ type Shown = Pick<
   | 'is_read'
   | 'is_starred'
   | 'account_id'
+  | 'account_email'
   | 'folder'
 >;
 
@@ -106,8 +120,9 @@ export function ReadingPane(props: Props) {
   const detail = message.data?.id === id ? message.data : undefined;
 
   // Opening a message marks it read as the user's setting says (Réglages > Général).
+  const { actions } = props;
   useAutoRead(detail, (_id, read) => {
-    if (detail) props.actions.setRead([entryOfDetail(detail)], read);
+    if (detail) actions.setRead([entryOfDetail(detail)], read);
   });
 
   // "Rédiger une réponse" opens Écrire once compose (#224) is on main; until then the draft stays in the panel.
@@ -384,13 +399,16 @@ function MessageView({
   now,
 }: Props & { m: Shown; primary: boolean; count: number; onFold?: () => void; ai?: ReactNode }) {
   const body = useBody(m.id);
-  const mark = accountMarks(useAccounts().data)?.get(m.account_id);
   const reactions = useReactions(m.id);
   const prefs = usePreferences();
   const qc = useQueryClient();
+  const mark = accountMarks(useAccounts().data)?.get(m.account_id);
   const [chosenTheme, setTheme] = useState<BodyTheme | null>(null);
   const [images, setImages] = useState(false);
   const [preview, setPreview] = useState<Attachment | null>(null);
+  const [hovered, setHovered] = useState<LinkInfo | null>(null);
+  const [askLink, setAskLink] = useState<LinkInfo | null>(null);
+  const [askDownload, setAskDownload] = useState<DownloadAsk | null>(null);
   const loaded = body.data ?? null;
   const theme: BodyTheme = chosenTheme ?? (loaded?.lightOnly ? 'light' : 'dark');
   const from = senderLabel({ name: m.from_name, email: m.from_email }, ownAddresses);
@@ -403,6 +421,18 @@ function MessageView({
   // Only `ask` offers to show them: with `never` the bar would offer what the setting refuses.
   const askImages = !!loaded?.hasBlockedRemoteImages && mode === 'ask' && !images;
   const sender = loaded?.senderEmail ?? m.from_email;
+  const safe = useSenderSafety({
+    fromName: m.from_name,
+    fromEmail: m.from_email,
+    accountEmail: m.account_email,
+    body: loaded,
+    ownAddresses,
+  });
+  const risky = attachments
+    .map((a) => ({ a, risk: attachmentRisk(a) }))
+    .filter((x) => x.risk !== null)
+    .map((x) => plainName(x.a.filename));
+  const zipHref = buildPath(route('mail.getAttachmentsZip').path, { id: m.id });
 
   useShortcuts((shortcut) => {
     if (!(primary && shortcut === 'images' && askImages)) return false;
@@ -441,7 +471,16 @@ function MessageView({
       </div>
     );
   } else {
-    content = <BodyFrame key={`${m.id}:${theme}:${images}`} id={m.id} theme={theme} remoteImages={images} />;
+    content = (
+      <BodyFrame
+        key={`${m.id}:${theme}:${images}`}
+        id={m.id}
+        theme={theme}
+        remoteImages={images}
+        onLinkHover={setHovered}
+        onLinkOpen={(link) => (link.reasons.length > 0 ? setAskLink(link) : openLink(link))}
+      />
+    );
   }
 
   const senderRow = (
@@ -450,7 +489,10 @@ function MessageView({
         {initial(from)}
       </div>
       <div className={s.who}>
-        <span className={s.name}>{from}</span>
+        <span className={s.name}>
+          {from}
+          {onFold ? null : <SenderSigns signs={safe.signs} authentication={safe.authentication} />}
+        </span>
         {mark ? (
           <span className={s.metaLine}>
             {meta ? <span className={s.meta}>{meta}</span> : null}
@@ -470,9 +512,12 @@ function MessageView({
     <>
       <div className={s.sender}>
         {onFold ? (
-          <button type="button" className={s.foldButton} aria-expanded onClick={onFold}>
-            {senderRow}
-          </button>
+          <>
+            <button type="button" className={s.foldButton} aria-expanded onClick={onFold}>
+              {senderRow}
+            </button>
+            <SenderSigns signs={safe.signs} authentication={safe.authentication} />
+          </>
         ) : (
           senderRow
         )}
@@ -486,9 +531,35 @@ function MessageView({
         />
         <ReactionPicker send={reactions.send} />
       </div>
+      <SenderNotice notice={safe.notice} />
       {attachments.length > 0 ? (
         <ul className={s.attachments} aria-label={t.messages.attachments}>
           {attachments.map((a) => {
+            const risk = attachmentRisk(a);
+            if (risk) {
+              // A button, not a link: no middle click or "save link as" around the question.
+              const name = plainName(a.filename);
+              const href = attachmentUrl(m.id, a.part);
+              return (
+                <li key={a.part} className={s.attachment}>
+                  <button
+                    type="button"
+                    className={`${s.chip} ${safety.riskyChip}`}
+                    data-risk={risk.level}
+                    aria-haspopup="dialog"
+                    onClick={() => setAskDownload({ kind: 'file', filename: a.filename, name, risk, href })}
+                  >
+                    <span aria-hidden="true" className={s.ext} data-ext>
+                      {extLabel(name, a.type)}
+                    </span>
+                    {name}
+                    {a.size > 0 ? <span className={s.size}>{fileSize(a.size)}</span> : null}
+                    <IconAlert />
+                    <span className={safety.srOnly}>{t.safety.risky}</span>
+                  </button>
+                </li>
+              );
+            }
             const kind = previewKind(a);
             return (
               <li key={a.part} className={s.attachment}>
@@ -514,14 +585,22 @@ function MessageView({
             );
           })}
           <li className={s.attachment}>
-            <a
-              className={s.downloadAll}
-              href={buildPath(route('mail.getAttachmentsZip').path, { id: m.id })}
-              download
-              aria-label={t.messages.downloadAll}
-            >
-              <IconDownload size="sm" />
-            </a>
+            {risky.length > 0 ? (
+              <button
+                type="button"
+                className={`${s.downloadAll} ${safety.riskyChip}`}
+                style={{ background: 'transparent' }}
+                aria-haspopup="dialog"
+                aria-label={t.messages.downloadAll}
+                onClick={() => setAskDownload({ kind: 'zip', names: risky, href: zipHref })}
+              >
+                <IconDownload size="sm" />
+              </button>
+            ) : (
+              <a className={s.downloadAll} href={zipHref} download aria-label={t.messages.downloadAll}>
+                <IconDownload size="sm" />
+              </a>
+            )}
           </li>
         </ul>
       ) : null}
@@ -552,6 +631,23 @@ function MessageView({
       {content}
       <ReactionList state={reactions} own={ownAddresses} />
       <AttachmentPreview messageId={m.id} attachment={preview} onClose={() => setPreview(null)} />
+      <LinkStatus link={hovered} />
+      <LinkDialog
+        link={askLink}
+        onCancel={() => setAskLink(null)}
+        onOpen={(link) => {
+          setAskLink(null);
+          openLink(link);
+        }}
+      />
+      <DownloadDialog
+        ask={askDownload}
+        onCancel={() => setAskDownload(null)}
+        onConfirm={(ask) => {
+          setAskDownload(null);
+          saveFile(ask.href, ask.kind === 'file' ? ask.name : '');
+        }}
+      />
     </>
   );
 }

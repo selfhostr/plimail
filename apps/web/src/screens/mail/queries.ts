@@ -8,6 +8,7 @@ import { getMessageRoute, getThreadRoute, listMessagesRoute } from './actions/ex
 import { type Flags, keys, patchFlags, removeMessage } from './cache.ts';
 import type { Entry } from './items.ts';
 import { notify } from './Notices.tsx';
+import { getBodyRoute } from './safety/routes.ts';
 import { holdAction, offerUndo } from './undo.ts';
 
 export const PAGE_SIZE = 50;
@@ -70,7 +71,8 @@ export function useMessage(id: string | undefined) {
 export function useBody(id: string | undefined, enabled = true) {
   return useQuery({
     queryKey: keys.body(id ?? ''),
-    queryFn: ({ signal }) => api.call(route('mail.getBody'), { params: { id: id ?? '' } }, { signal }),
+    // The contract's route with the safety fields asked on #49 (`safety/routes.ts`), which zod would drop.
+    queryFn: ({ signal }) => api.call(getBodyRoute, { params: { id: id ?? '' } }, { signal }),
     enabled: !!id && enabled,
     staleTime: Number.POSITIVE_INFINITY,
     retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,

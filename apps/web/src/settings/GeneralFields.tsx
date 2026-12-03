@@ -3,6 +3,7 @@ import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
 import { Row, Segmented, Select, Toggle } from './Controls.tsx';
 import s from './Fields.module.css';
+import { ImageWhitelist } from './ImageWhitelist.tsx';
 import { type ImagesMode, type MarkRead, type Theme, useGeneral } from './prefs.ts';
 
 type Group = 'display' | 'reading' | 'sending';
@@ -15,7 +16,7 @@ const undoValues = [10, 5, 30, 0] as const;
 const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
   display: (h) => (
     <>
-      <Row label={g.theme} hint={g.themeHint}>
+      <Row label={g.theme}>
         {() => (
           <Segmented<Theme>
             legend={g.theme}
@@ -29,7 +30,7 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
           />
         )}
       </Row>
-      <Row label={g.threads} hint={g.threadsHint}>
+      <Row label={g.threads}>
         {(aria) => (
           <Toggle
             {...aria}
@@ -56,7 +57,7 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
           />
         )}
       </Row>
-      <Row label={g.images} hint={g.imagesHint}>
+      <Row label={g.images} info={g.imagesHint}>
         {(aria) => (
           <Select<ImagesMode>
             {...aria}
@@ -70,11 +71,12 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
           />
         )}
       </Row>
+      <ImageWhitelist />
     </>
   ),
   sending: (h) => (
     <>
-      <Row label={g.undo} hint={g.undoHint}>
+      <Row label={g.undo}>
         {(aria) => (
           <Select
             {...aria}
@@ -84,7 +86,7 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
           />
         )}
       </Row>
-      <Row label={g.shortcuts} hint={g.shortcutsHint}>
+      <Row label={g.shortcuts}>
         {(aria) => (
           <Toggle
             {...aria}

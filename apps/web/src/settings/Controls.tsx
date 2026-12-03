@@ -1,21 +1,25 @@
 import { type ReactNode, useId } from 'react';
 import s from './Fields.module.css';
+import { InfoLabel } from './kit/InfoTip.tsx';
 
 /** A label (with an optional hint) on the left, its control on the right. */
 export function Row({
   label,
   hint,
+  info,
   children,
 }: {
   label: string;
   hint?: string;
+  /** An explanation worth keeping: an (i) next to the label. */
+  info?: string;
   children: (props: { 'aria-label': string; 'aria-describedby': string | undefined }) => ReactNode;
 }) {
   const hintId = useId();
   return (
     <div className={s.row}>
       <span className={s.lbl}>
-        {label}
+        <InfoLabel label={label} info={info} />
         {hint && (
           <span id={hintId} className={s.hint}>
             {hint}

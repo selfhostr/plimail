@@ -490,12 +490,12 @@ function MessageView({
     setImages(true);
   });
 
-  const alwaysForSender = async () => {
-    if (!sender) return;
+  const domain = sender?.includes('@') ? (sender.split('@')[1] ?? '').toLowerCase() : '';
+  const always = async (type: 'address' | 'domain', value: string) => {
     try {
-      await api.call(route('auth.whitelistAdd'), { body: { type: 'address', value: sender } });
+      await api.call(route('auth.whitelistAdd'), { body: { type, value } });
       setImages(true);
-      notify(t.images.allowed(sender), 'info');
+      notify(t.images.allowed(value), 'info');
       void qc.invalidateQueries({ queryKey: ['auth.getPreferences'] });
       void qc.invalidateQueries({ queryKey: ['mail.getBody'] });
     } catch {
@@ -602,6 +602,27 @@ function MessageView({
         {toolbar ? <div className={s.actions}>{toolbar}</div> : null}
       </div>
       <SenderNotice notice={safe.notice} />
+      {askImages ? (
+        <section className={s.images} aria-label={t.images.blocked}>
+          <IconImage size="sm" />
+          <span className={s.imagesText}>{t.images.blocked}</span>
+          <span className={s.imagesActions}>
+            <button type="button" className={s.imagesAction} onClick={() => setImages(true)}>
+              {t.images.show}
+            </button>
+            {sender ? (
+              <button type="button" className={s.imagesAction} onClick={() => void always('address', sender)}>
+                {t.images.always(sender)}
+              </button>
+            ) : null}
+            {domain.includes('.') ? (
+              <button type="button" className={s.imagesAction} onClick={() => void always('domain', domain)}>
+                {t.images.alwaysDomain(domain)}
+              </button>
+            ) : null}
+          </span>
+        </section>
+      ) : null}
       {attachments.length > 0 ? (
         <ul className={s.attachments} aria-label={t.messages.attachments}>
           {attachments.map((a) => {
@@ -680,28 +701,6 @@ function MessageView({
             )}
           </li>
         </ul>
-      ) : null}
-      {askImages ? (
-        <div className={s.images}>
-          <IconImage size="sm" />
-          <span className={s.imagesText}>{t.images.blocked}</span>
-          <span aria-hidden="true" className={s.imagesDot}>
-            ·
-          </span>
-          <button type="button" className={s.imagesAction} onClick={() => setImages(true)}>
-            {t.images.show}
-          </button>
-          {sender ? (
-            <>
-              <span aria-hidden="true" className={s.imagesDot}>
-                ·
-              </span>
-              <button type="button" className={s.imagesAction} onClick={() => void alwaysForSender()}>
-                {t.images.always}
-              </button>
-            </>
-          ) : null}
-        </div>
       ) : null}
       {ai}
       <Suspense fallback={null}>

@@ -11,8 +11,10 @@ import { Dialog, Popover } from 'react-aria-components';
 import type { Calendar } from '../../app/api.ts';
 import { t } from '../../strings.ts';
 import { useActions } from './actions.ts';
+import { usePointMenu } from './ContextMenu.tsx';
 import { DRAG_THRESHOLD, moveSpan, resizeSpan, snap } from './drag.ts';
 import { EventDetails } from './EventDetails.tsx';
+import { EventMenu } from './EventMenu.tsx';
 import s from './EventPopover.module.css';
 import type { Segment } from './layout.ts';
 import { daysOfDrag } from './shift.ts';
@@ -63,6 +65,7 @@ export function EventPopover({
   const title = o.summary || t.agenda.untitled;
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
+  const menu = usePointMenu();
   const dialog = useRef<HTMLElement>(null);
   // React Aria focuses the dialog before the popover is placed, misses, and tries again half a second later:
   // until then Échap and Tab go nowhere. Once placed (the next frame), the focus goes in.
@@ -216,6 +219,7 @@ export function EventPopover({
         onClick={() => {
           if (!justDragged.current) setOpen(true);
         }}
+        onContextMenu={menu.onContextMenu}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={(e) => finish(true, e)}
@@ -228,6 +232,7 @@ export function EventPopover({
           <span aria-hidden="true" data-resize="true" className={g.resizeRight} />
         )}
       </button>
+      {menu.point && <EventMenu occurrence={o} point={menu.point} onClose={menu.close} />}
       <Popover
         triggerRef={button}
         isOpen={open}

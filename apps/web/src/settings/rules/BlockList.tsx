@@ -30,7 +30,6 @@ export function BlockList() {
   return (
     <Group
       title={rt.blocked}
-      hint={rt.blockedHint}
       action={<TextButton onPress={() => setAdding(true)}>{rt.block}</TextButton>}
     >
       {entries.isPending ? (

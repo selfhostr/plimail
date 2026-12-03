@@ -78,6 +78,8 @@ const LOCAL_URLS_DROPPED =
   'relative image URLs (`src="x"`, `x.png`) are removed when the body is stored: the page showing the body is Plimail itself, so `image?u=…` would reach the image proxy with images blocked (./localUrls.ts); the old sanitizer kept them';
 const PROTOCOL_RELATIVE_HTTPS =
   'protocol-relative image and CSS URLs are written as https when the body is stored (./localUrls.ts); the old sanitizer kept `//` for serve time';
+const CDO_IN_STYLE =
+  '`<!--` in <style> text (a CDO token, which CSS skips like white space) becomes a space when the body is stored, so a stored body holds no comment that could pass for a storage marker';
 const all = (reason: string) => ({ sanitized: reason, blocked: reason, proxied: reason, split: reason });
 
 const DIFFERENCES: Record<string, Partial<Record<keyof Outputs, string>>> = {
@@ -103,6 +105,7 @@ const DIFFERENCES: Record<string, Partial<Record<keyof Outputs, string>>> = {
     refs: PROTOCOL_RELATIVE_HTTPS,
   },
   'ebay-imageser': { blocked: PLACEHOLDER_SIZE },
+  'outlook-html': all(CDO_IN_STYLE),
 };
 
 // --- Security properties ----------------------------------------------------------------------------

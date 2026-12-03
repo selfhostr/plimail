@@ -7,6 +7,7 @@
 // (`shortcuts/enabled.ts`), except the palette key which is not a single-key shortcut.
 import { m as acct } from '../accounts/strings.ts';
 import { t } from '../strings.ts';
+import { tasksEnabled } from './enabled.ts';
 
 export type Scope = 'global' | 'mail' | 'calendar' | 'contacts' | 'tasks';
 
@@ -70,6 +71,11 @@ export const defs: readonly Def[] = [
   { id: 'tasks.previous', scope: 'tasks', keys: [['k']], label: k.previousTask, by: 'app' },
 ];
 
+/** The shortcuts in force: the ones of the Tâches screen go while it is off. */
+function active(): readonly Def[] {
+  return tasksEnabled() ? defs : defs.filter((d) => d.scope !== 'tasks' && d.id !== 'go.tasks');
+}
+
 export function scopeOf(pathname: string): Scope {
   const first = pathname.split('/')[1];
   return first === 'calendar' || first === 'contacts' || first === 'tasks'
@@ -81,8 +87,8 @@ export function scopeOf(pathname: string): Scope {
 
 /** What the help window shows for a screen: its own shortcuts, then the ones that hold everywhere. */
 export function defsFor(scope: Scope): { scope: Scope; defs: Def[] }[] {
-  const own = defs.filter((d) => d.scope === scope && scope !== 'global');
-  const global = defs.filter((d) => d.scope === 'global');
+  const own = active().filter((d) => d.scope === scope && scope !== 'global');
+  const global = active().filter((d) => d.scope === 'global');
   return [...(own.length ? [{ scope, defs: own }] : []), { scope: 'global', defs: global }];
 }
 
@@ -90,7 +96,7 @@ export function defsFor(scope: Scope): { scope: Scope; defs: Def[] }[] {
 export function lookup(scope: Scope, typed: readonly string[]): { exact: Def | null; prefix: boolean } {
   let exact: Def | null = null;
   let prefix = false;
-  for (const d of defs) {
+  for (const d of active()) {
     if (d.scope !== 'global' && d.scope !== scope) continue;
     for (const seq of d.keys) {
       if (
@@ -112,6 +118,6 @@ export function lookup(scope: Scope, typed: readonly string[]): { exact: Def | n
 export function allDefs(): { scope: Scope; defs: Def[] }[] {
   return (['mail', 'calendar', 'contacts', 'tasks', 'global'] as const).map((scope) => ({
     scope,
-    defs: defs.filter((d) => d.scope === scope),
+    defs: active().filter((d) => d.scope === scope),
   }));
 }

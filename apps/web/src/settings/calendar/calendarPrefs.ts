@@ -3,7 +3,12 @@
 import { usePatchPreferences, usePreferencesQuery } from '../prefs.ts';
 
 export type WeekStart = 'monday' | 'sunday' | 'saturday';
-export type CalendarPrefs = { timezone: string; weekStart: WeekStart; defaultCalendarId: string };
+export type CalendarPrefs = {
+  timezone: string;
+  weekStart: WeekStart;
+  defaultCalendarId: string;
+  tasksEnabled: boolean;
+};
 
 export function browserTimezone(): string {
   try {
@@ -20,6 +25,7 @@ export function useCalendarPrefs(): CalendarPrefs {
     timezone: p?.calendarTimezone || browserTimezone(),
     weekStart: p?.weekStart ?? 'monday',
     defaultCalendarId: p?.defaultCalendarId ?? '',
+    tasksEnabled: p?.tasksEnabled === true,
   };
 }
 
@@ -29,6 +35,7 @@ export function useSetCalendarPref() {
   return {
     error: patch.isError,
     setTimezone: (calendarTimezone: string) => patch.mutate({ calendarTimezone }),
+    setTasks: (tasksEnabled: boolean) => patch.mutate({ tasksEnabled }),
     setWeekStart: (weekStart: WeekStart) => patch.mutate({ weekStart }),
     /** An empty id goes back to « the last calendar used ». */
     setDefaultCalendar: (defaultCalendarId: string) => patch.mutate({ defaultCalendarId }),

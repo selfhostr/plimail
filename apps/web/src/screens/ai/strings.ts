@@ -123,7 +123,6 @@ export const ta = {
     keyReplace: 'Remplacer',
     keyDelete: 'Supprimer la clé',
     translateTo: 'Traduire vers',
-    translateToHint: 'La langue par défaut de « Traduire ».',
     saved: 'Enregistré.',
     saveError: "L'enregistrement a échoué.",
     loadError: 'Impossible de charger les réglages de l’assistant.',

@@ -7,7 +7,7 @@ import { useEffect } from 'react';
 import type { z } from 'zod';
 import { api } from '../app/api.ts';
 import { setUndoNotices } from '../screens/mail/undo.ts';
-import { setShortcutsEnabled } from '../shortcuts/enabled.ts';
+import { setShortcutsEnabled, setTasksEnabled } from '../shortcuts/enabled.ts';
 import { type Theme, toTheme } from '../theme.ts';
 
 export type { Theme };
@@ -35,11 +35,18 @@ export function usePreferencesQuery() {
   useEffect(() => {
     if (shortcuts !== undefined) setShortcutsEnabled(shortcuts);
   }, [shortcuts]);
+  const tasks = query.data?.tasksEnabled === true;
+  useEffect(() => setTasksEnabled(tasks), [tasks]);
   const undoNotices = query.data?.undoNotices;
   useEffect(() => {
     if (undoNotices !== undefined) setUndoNotices(undoNotices);
   }, [undoNotices]);
   return query;
+}
+
+/** Whether the Tâches screen is on; off by default. */
+export function useTasksEnabled(): boolean {
+  return usePreferencesQuery().data?.tasksEnabled === true;
 }
 
 /** The `theme` value the server keeps for each theme: it stores `system`, `selfhostr` and `selfhostr-light` only. */

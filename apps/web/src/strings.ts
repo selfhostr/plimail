@@ -373,7 +373,6 @@ export const t = {
     count: (n: number) => (n === 1 ? '1 message' : `${n} messages`),
     attachments: 'Pièces jointes',
     downloadAll: 'Tout télécharger',
-    replyMenu: 'Répondre, répondre à tous ou transférer',
     reply: 'Répondre',
     replyAll: 'Répondre à tous',
     forward: 'Transférer',

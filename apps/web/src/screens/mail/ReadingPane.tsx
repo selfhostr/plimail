@@ -43,7 +43,7 @@ import {
   senderLabel,
   threadTime,
 } from './format.ts';
-import { IconContrast, IconImage, IconMore, IconReply } from './icons.tsx';
+import { IconContrast, IconForward, IconImage, IconMore, IconReply, IconReplyAll } from './icons.tsx';
 import type { Entry } from './items.ts';
 import { useShortcuts } from './keyboard.ts';
 import { MovePopover } from './MoveMenu.tsx';
@@ -139,10 +139,6 @@ export function ReadingPane(props: Props) {
 
   return (
     <section className={s.pane} aria-label={t.messages.reading}>
-      <header className={s.toolbar}>
-        <div className={s.spacer} />
-        {detail ? <Toolbar key={detail.id} detail={detail} ai={assistant.menu} {...props} /> : null}
-      </header>
       {!id ? (
         <div className={s.empty}>
           <EmptyState
@@ -168,7 +164,7 @@ export function ReadingPane(props: Props) {
           <Skeleton width="90%" />
         </div>
       ) : (
-        <Conversation key={detail.id} detail={detail} ai={assistant.panel} {...props} />
+        <Conversation key={detail.id} detail={detail} ai={assistant.panel} aiMenu={assistant.menu} {...props} />
       )}
     </section>
   );
@@ -248,28 +244,21 @@ function Toolbar({
 
   return (
     <>
-      <MenuTrigger>
-        <IconButton aria-label={m.replyMenu} icon={<IconReply />} />
-        <Popover placement="bottom end" className={p.popover}>
-          <Menu
-            className={p.menu}
-            onAction={(key) => {
-              if (key === 'reply' || key === 'replyAll' || key === 'forward')
-                openCompose({ mode: key, messageId: detail.id });
-            }}
-          >
-            <MenuItem id="reply" className={p.item} textValue={m.reply}>
-              {m.reply}
-            </MenuItem>
-            <MenuItem id="replyAll" className={p.item} textValue={m.replyAll}>
-              {m.replyAll}
-            </MenuItem>
-            <MenuItem id="forward" className={p.item} textValue={m.forward}>
-              {m.forward}
-            </MenuItem>
-          </Menu>
-        </Popover>
-      </MenuTrigger>
+      <IconButton
+        aria-label={m.reply}
+        icon={<IconReply />}
+        onPress={() => openCompose({ mode: 'reply', messageId: detail.id })}
+      />
+      <IconButton
+        aria-label={m.replyAll}
+        icon={<IconReplyAll />}
+        onPress={() => openCompose({ mode: 'replyAll', messageId: detail.id })}
+      />
+      <IconButton
+        aria-label={m.forward}
+        icon={<IconForward />}
+        onPress={() => openCompose({ mode: 'forward', messageId: detail.id })}
+      />
       {ai}
       <IconButton aria-label={m.archive} icon={<IconArchive />} onPress={() => onArchive(entry)} />
       <IconButton aria-label={m.delete} icon={<IconTrash />} onPress={() => onDelete(entry)} />
@@ -371,8 +360,8 @@ async function unsubscribe(id: string) {
 }
 
 /** The open message, then the other messages of its thread, newest first, folded until opened. */
-function Conversation(props: Props & { detail: Detail; ai: ReactNode }) {
-  const { detail, ai, threadId, unified } = props;
+function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: ReactNode }) {
+  const { detail, ai, aiMenu, threadId, unified } = props;
   const thread = useThread(threadId, unified);
   const hidden = useHiddenIds();
   const others = (thread.data?.messages ?? [])
@@ -383,7 +372,14 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode }) {
       <h2 className={s.subject}>
         <Marked text={detail.subject?.trim() || t.messages.noSubject} />
       </h2>
-      <MessageView {...props} m={detail} primary count={props.threadCount} ai={ai} />
+      <MessageView
+        {...props}
+        m={detail}
+        primary
+        count={props.threadCount}
+        ai={ai}
+        toolbar={<Toolbar key={detail.id} {...props} detail={detail} ai={aiMenu} />}
+      />
       {others.length > 0 ? (
         <section aria-label={t.thread.others} className={s.others}>
           {others.map((m) => (
@@ -435,9 +431,18 @@ function MessageView({
   count,
   onFold,
   ai,
+  toolbar,
   ownAddresses,
   now,
-}: Props & { m: Shown; primary: boolean; count: number; onFold?: () => void; ai?: ReactNode }) {
+}: Props & {
+  m: Shown;
+  primary: boolean;
+  count: number;
+  onFold?: () => void;
+  ai?: ReactNode;
+  /** The open message's actions, in its own header. */
+  toolbar?: ReactNode;
+}) {
   const body = useBody(m.id);
   const reactions = useReactions(m.id);
   const prefs = usePreferences();
@@ -570,6 +575,7 @@ function MessageView({
           onPress={() => setTheme(theme === 'light' ? 'dark' : 'light')}
         />
         <ReactionPicker send={reactions.send} />
+        {toolbar ? <div className={s.actions}>{toolbar}</div> : null}
       </div>
       <SenderNotice notice={safe.notice} />
       {attachments.length > 0 ? (

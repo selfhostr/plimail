@@ -202,8 +202,10 @@ export const addressBooksRoutes = defineRoutes([
       username: lineText(500).optional(),
       password: z.string().max(1000).optional(),
       name: lineText(1000).optional(),
+      /** Use this mail account's stored password (and its username when none is given) instead of a typed one. */
+      mailAccountId: z.string().max(100).optional(),
     }),
-    responses: { 200: CarddavAccount, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody },
+    responses: { 200: CarddavAccount, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 429: ErrorBody },
     spec: anchor('addressBooks.addAccount'),
   },
   {

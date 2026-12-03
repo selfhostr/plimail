@@ -717,6 +717,22 @@ const CASES: Record<string, Case> = {
     req: (v) => get(`/api/signature-images/${v.signatureImageId}`),
   },
 
+  // DAV discovery and the address book created from a mail account
+  'dav.discover': {
+    error: 'Not found',
+    noControl: 'the owner would reach the DAV servers of their address',
+    req: (v) => post('/api/dav-discovery', { accountId: v.accountId }),
+  },
+  'addressBooks.addAccount': {
+    error: 'Not found',
+    noControl: 'the owner would reach a CardDAV server',
+    req: (v) =>
+      post('/api/address-books/accounts', {
+        serverUrl: 'https://imap.example.org/dav/',
+        mailAccountId: v.accountId,
+      }),
+  },
+
   // Calendar
   'calendar.addAccountFromMail': {
     error: 'Not found',

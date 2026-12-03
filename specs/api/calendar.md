@@ -237,7 +237,8 @@ both"); the mail account's stored password and, if `username` is missing or empt
 The mail account must be the user's, with a password and without OAuth: unknown or not owned 404 `Not found`;
 OAuth or no password 400 "This mail account has no password to connect with". The password is only used when the
 server URL is the mail account's own IMAP or SMTP host, or the CalDAV host that the address's autodiscovery
-names (looked up server-side); else 400 with `code: "mail_password_host"`.
+names (looked up server-side), or an origin `dav.discover` confirmed for this account in the last 15 minutes
+(specs/api/dav-discovery.md#davdiscover); else 400 with `code: "mail_password_host"`.
 
 The lookup is the accounts autodiscovery (`accounts.autodiscover`): the address's autoconfig documents
 (`autoconfig.<domain>`, `/.well-known/autoconfig`, Thunderbird ISPDB) and the `_caldavs._tcp` SRV record with its
@@ -282,7 +283,8 @@ Body: `accountId` (uuid, required, the mail account), `serverUrl` (string, optio
 found by autoconfig or DNS, tried first).
 
 Behaviour: the mail account's own password is used; `serverUrl` is honoured only if a server-side lookup finds
-the same host for the address or it is the account's own mail host, otherwise it is silently dropped (warning
+the same host for the address, it is the account's own mail host, or `dav.discover` confirmed its origin for
+this account in the last 15 minutes (specs/api/dav-discovery.md#davdiscover), otherwise it is silently dropped (warning
 logged) and the mail hosts are tried (`findCalDavServer([imap_host, smtp_host])`). The saved account's name is
 the mail address.
 

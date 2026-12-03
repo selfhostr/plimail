@@ -222,6 +222,27 @@ export const accountsHandlers: RequestHandler[] = [
       caldavUrl: null,
     };
   }),
+  // CalDAV/CardDAV discovery after Add account: `cloud.test` has both, `agenda.test` only a calendar,
+  // `refuse.test` refuses the password, anything else has none.
+  mockRoute(route('dav.discover'), async ({ request }) => {
+    const b = await body<{ accountId?: string }>(request);
+    accountCalls.push({ route: 'dav.discover', body: b });
+    const m = find(b.accountId);
+    if (!m) return fail(404, 'Not found');
+    const domain = m.email_address.split('@')[1]?.toLowerCase() ?? '';
+    const found = (url: string) => ({ serverUrl: url, source: 'well-known' as const, provider: null });
+    if (domain === 'cloud.test') {
+      return {
+        caldav: found('https://cloud.test/remote.php/dav/'),
+        carddav: found('https://cloud.test/remote.php/dav/'),
+        authFailed: false,
+      };
+    }
+    if (domain === 'agenda.test') {
+      return { caldav: found('https://agenda.test/dav/'), carddav: null, authFailed: false };
+    }
+    return { caldav: null, carddav: null, authFailed: domain === 'refuse.test' };
+  }),
   mockRoute(
     route('accounts.listAliases'),
     ({ params }) => find(params.id)?.aliases ?? fail(404, 'Account not found'),
@@ -310,14 +331,14 @@ export const accountsHandlers: RequestHandler[] = [
     return acc;
   }),
   mockRoute(route('calendar.addAccountFromMail'), async ({ request }) => {
-    const b = await body<{ accountId: string }>(request);
+    const b = await body<{ accountId: string; serverUrl?: string }>(request);
     accountCalls.push({ route: 'calendar.addAccountFromMail', body: b });
     const m = find(b.accountId);
     if (!m) return fail(404, 'Account not found');
     const acc: Cal = {
       id: uid(320 + next++),
       name: m.email_address,
-      serverUrl: `https://dav.${m.email_address.split('@')[1]}/`,
+      serverUrl: b.serverUrl ?? `https://dav.${m.email_address.split('@')[1]}/`,
       username: m.auth_user ?? m.email_address,
       intervalMin: 15,
       lastSyncAt: null,
@@ -354,10 +375,21 @@ export const accountsHandlers: RequestHandler[] = [
   // CardDAV
   mockRoute(route('addressBooks.listAccounts'), () => carddav),
   mockRoute(route('addressBooks.addAccount'), async ({ request }) => {
-    const b = await body<{ serverUrl?: string; username?: string; password?: string; name?: string }>(
-      request,
-    );
-    accountCalls.push({ route: 'addressBooks.addAccount', body: b });
+    const b = await body<{
+      serverUrl?: string;
+      username?: string;
+      password?: string;
+      name?: string;
+      mailAccountId?: string;
+    }>(request);
+    accountCalls.push({ route: 'addressBooks.addAccount', body: { ...b } });
+    if (b.mailAccountId) {
+      // The server uses the mail account's stored password; the screen never sends it.
+      const m = find(b.mailAccountId);
+      if (!m) return fail(404, 'Not found');
+      b.username ||= m.auth_user ?? m.email_address;
+      b.password = passwords[m.id] ?? 'stored';
+    }
     if (!b.serverUrl || !b.username || !b.password)
       return fail(400, 'Server URL, username, and password are required');
     const acc: CarddavAccount = {

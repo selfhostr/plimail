@@ -58,6 +58,7 @@ import {
   zoneName,
 } from '../calendar/validation.ts';
 import { EventWrites, type Failure, mailOptions, readOnly, writeFailure } from '../calendar/writes.ts';
+import { mailPasswordMayGoTo } from '../davDiscovery/mailPassword.ts';
 import type { AppEnv } from '../env.ts';
 import { unreachableAnswer } from '../remoteDavErrors.ts';
 import type { Api, RouteModule } from '../route.ts';
@@ -137,31 +138,6 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     return services.transport.validateHost(parsed.hostname, { allowPrivate });
   }
 
-  // A mail account's password may go only to its own IMAP or SMTP host, or to the CalDAV host its address
-  // publishes (looked up here, not taken from the client): else a session alone could send it anywhere.
-  async function mailPasswordMayGoTo(
-    mail: OwnedMailAccount,
-    serverUrl: string,
-    allowPrivate: boolean,
-  ): Promise<boolean> {
-    let target: URL;
-    try {
-      target = new URL(serverUrl);
-    } catch {
-      return false;
-    }
-    const norm = (h: string) => h.trim().toLowerCase().replace(/\.+$/, '');
-    const host = norm(target.hostname);
-    if ([mail.imap_host, mail.smtp_host].some((h) => h && norm(h) === host)) return true;
-    const found = await services.caldavUrlFor?.(mail.email_address, { allowPrivate }).catch(() => null);
-    if (!found) return false;
-    try {
-      return new URL(found).host === target.host;
-    } catch {
-      return false;
-    }
-  }
-
   /** The mail account's stored password stands in for a typed one; it never leaves the server. */
   async function mailPassword(userId: string, mailAccountId: string) {
     const mail = await findOwnedMailAccount(db, userId, mailAccountId);
@@ -220,7 +196,11 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       const allowPrivate = await services.allowPrivateHosts();
       const urlErr = await serverUrlError(serverUrl, allowPrivate);
       if (urlErr) return bad(c, urlErr);
-      if (fromMail && !(await mailPasswordMayGoTo(fromMail, serverUrl, allowPrivate))) {
+      if (
+        fromMail &&
+        mailAccountId != null &&
+        !(await mailPasswordMayGoTo(deps, { userId, mailAccountId }, fromMail, serverUrl, allowPrivate))
+      ) {
         return c.json(
           {
             error:
@@ -292,7 +272,16 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       }
       // The URL comes from the client, which says it is what Add account found: the password goes there only
       // if a lookup here finds the same host. Otherwise the mail hosts are still tried.
-      if (serverUrl !== undefined && !(await mailPasswordMayGoTo(mail, serverUrl, allowPrivate))) {
+      if (
+        serverUrl !== undefined &&
+        !(await mailPasswordMayGoTo(
+          deps,
+          { userId, mailAccountId: body.accountId },
+          mail,
+          serverUrl,
+          allowPrivate,
+        ))
+      ) {
         deps.log.warn({}, 'calendar from mail: the offered CalDAV server is not one the address names');
         serverUrl = undefined;
       }

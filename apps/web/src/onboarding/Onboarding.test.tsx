@@ -152,6 +152,29 @@ describe('first run', () => {
     expect(screen.getByRole('button', { name: 'Continuer en arrière-plan' })).toBeTruthy();
   });
 
+  it('offers the calendar and the contacts of the new account above the folders, unticked', async () => {
+    const user = userEvent.setup();
+    await toServerStep(user, 'noe@cloud.test');
+    await connect(user, 'secret');
+    const section = await screen.findByRole('region', { name: 'Agenda et contacts' });
+    const cards = await within(section).findByRole('checkbox', { name: /Activer les contacts/ });
+    expect(cards).toHaveProperty('checked', false);
+    expect(within(section).getByRole('checkbox', { name: /Activer l'agenda/ })).toHaveProperty(
+      'checked',
+      false,
+    );
+    expect(within(section).queryByRole('button', { name: 'Activer' })).toBeNull();
+    await user.click(cards);
+    await user.click(within(section).getByRole('button', { name: 'Activer' }));
+    expect(await within(section).findByText(/Activé/)).toBeTruthy();
+    expect(calls('addressBooks.addAccount')[0]?.body).toMatchObject({
+      serverUrl: 'https://cloud.test/remote.php/dav/',
+      mailAccountId: expect.any(String),
+    });
+    expect(calls('addressBooks.addAccount')[0]?.body).not.toHaveProperty('password');
+    expect(calls('calendar.addAccountFromMail')).toHaveLength(0);
+  });
+
   it('says the choice could not be saved and lets the user go on without it', async () => {
     server.use(
       http.put('*/api/accounts/:id/synced-folders', () =>

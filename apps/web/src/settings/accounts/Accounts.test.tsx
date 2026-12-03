@@ -152,6 +152,55 @@ describe('add an account', () => {
     expect(await within(list).findByText('exemple.ch')).toBeTruthy();
   });
 
+  it('offers the calendar and the contacts found for the new account, both unticked', async () => {
+    const { user } = await open();
+    const dialog = await fillAndDetect(user, 'iris@cloud.test');
+    await within(dialog).findByText(/Réglages de cloud\.test trouvés/);
+    await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    const offer = await screen.findByRole('dialog', { name: 'Agenda et contacts' });
+    const cal = await within(offer).findByRole('checkbox', { name: /Activer l'agenda/ });
+    const card = within(offer).getByRole('checkbox', { name: /Activer les contacts/ });
+    expect(cal).toHaveProperty('checked', false);
+    expect(card).toHaveProperty('checked', false);
+    const created = calls('accounts.create')[0];
+    expect(calls('dav.discover')).toHaveLength(1);
+    await user.click(cal);
+    await user.click(within(offer).getByRole('button', { name: 'Activer et terminer' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(created).toBeTruthy();
+    expect(calls('calendar.addAccountFromMail')[0]?.body).toEqual({
+      accountId: (calls('dav.discover')[0]?.body as { accountId: string } | undefined)?.accountId,
+      serverUrl: 'https://cloud.test/remote.php/dav/',
+    });
+    expect(calls('addressBooks.addAccount')).toHaveLength(0);
+  });
+
+  it('creates nothing when the offer is left unticked', async () => {
+    const { user } = await open();
+    const dialog = await fillAndDetect(user, 'iris@cloud.test');
+    await within(dialog).findByText(/Réglages de cloud\.test trouvés/);
+    await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    const offer = await screen.findByRole('dialog', { name: 'Agenda et contacts' });
+    await within(offer).findByRole('checkbox', { name: /Activer les contacts/ });
+    await user.click(within(offer).getByRole('button', { name: 'Terminer' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls('calendar.addAccountFromMail')).toHaveLength(0);
+    expect(calls('addressBooks.addAccount')).toHaveLength(0);
+  });
+
+  it('says when the DAV server refused the mail password', async () => {
+    const { user } = await open();
+    const dialog = await fillAndDetect(user, 'iris@refuse.test');
+    await within(dialog).findByText(/Réglages de refuse\.test trouvés/);
+    await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    const offer = await screen.findByRole('dialog', { name: 'Agenda et contacts' });
+    expect(await within(offer).findByText(/a refusé le mot de passe/)).toBeTruthy();
+    expect(within(offer).queryByRole('checkbox')).toBeNull();
+  });
+
   it('shows the failure and creates nothing, until the person adds anyway', async () => {
     const { user, list } = await open();
     const dialog = await fillAndDetect(user, 'luc@exemple.ch');

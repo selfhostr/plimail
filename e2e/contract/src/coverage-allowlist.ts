@@ -55,6 +55,11 @@ const justified: readonly Exemption[] = [
     reason: 'looks the domain up on the internet (DNS, ISPDB)',
   },
   {
+    route: 'dav.discover',
+    want: 'success',
+    reason: 'probes the DAV servers of the address domain on the internet (HTTPS, DNS SRV)',
+  },
+  {
     route: 'senderFavicons.get',
     want: 'success',
     reason: 'fetches the icon from the sender domain on the internet',

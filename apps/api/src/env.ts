@@ -7,6 +7,7 @@ import type { AiServices } from './ai/services.ts';
 import type { AuthServices } from './auth/services.ts';
 import type { CalendarServices } from './calendar/services.ts';
 import type { CategoryListDeps } from './categories/sources.ts';
+import type { DavDiscoveryServices } from './davDiscovery/services.ts';
 import type { PasswordVerifier, PgpDirectory } from './pgpDirectory.ts';
 import type { RulesRunner } from './rules/runner.ts';
 import type { SendServices } from './send/sending.ts';
@@ -91,6 +92,11 @@ export type AppDeps = {
    * built from `calendar.transport` and `mailAccounts.resolveHost` (addressBooks/clients.ts). Tests set doubles.
    */
   remoteDav?: RemoteDavClients;
+  /**
+   * The CalDAV/CardDAV discovery of a mail account (routes/davDiscovery.ts). Absent in production: built
+   * on the guarded outbound fetch and `mailAccounts.discoveryDns` (davDiscovery/services.ts). Tests set doubles.
+   */
+  davDiscovery?: DavDiscoveryServices;
 };
 
 export type AppEnv = {

@@ -1,11 +1,13 @@
 // Add and edit a mail account in Réglages. The logic is `useAccountForm`, shared with the first-run page.
 import { route } from '@plimail/client';
+import { useEffect, useState } from 'react';
 import { ColorPicker } from '../../accounts/ColorPicker.tsx';
 import { ProviderHelp } from '../../onboarding/ProviderHelp.tsx';
 import { Select } from '../Controls.tsx';
 import { Check, Field, FormDialog, kit, Status, TextButton } from '../kit/Kit.tsx';
 import s from './Accounts.module.css';
 import { AliasList } from './aliases.tsx';
+import { DavOfferFields, useDavOffer } from './DavOffer.tsx';
 import { codeText } from './errors.ts';
 import { a } from './strings.ts';
 import {
@@ -23,7 +25,55 @@ const securityOptions = [
 ];
 
 export function AccountDialog({ account, onClose }: { account: Account | null; onClose: () => void }) {
-  const f = useAccountForm(account, () => onClose());
+  // A new account with a password: its calendar and contacts are offered next, in a dialog of their own.
+  const [created, setCreated] = useState<string | null>(null);
+  if (created) return <DavOfferDialog accountId={created} onClose={onClose} />;
+  return <MailAccountDialog account={account} onClose={onClose} onCreated={setCreated} />;
+}
+
+function DavOfferDialog({ accountId, onClose }: { accountId: string; onClose: () => void }) {
+  const offer = useDavOffer(accountId);
+  const refused = offer.found?.authFailed ?? false;
+  // Nothing found: nothing to ask. A refused password is said, so the person knows why.
+  useEffect(() => {
+    if (offer.nothing && !refused) onClose();
+  }, [offer.nothing, refused, onClose]);
+  const submit = () => {
+    if (!offer.ticked || offer.enable.isSuccess) return onClose();
+    offer.enable.mutate(undefined, {
+      onSuccess: (failed) => {
+        if (failed.length === 0) onClose();
+      },
+    });
+  };
+  return (
+    <FormDialog
+      open
+      title={a.davOffer.title}
+      submitLabel={offer.ticked && !offer.enable.isSuccess ? a.davOffer.enableFinish : a.davOffer.finish}
+      pending={offer.enable.isPending}
+      canSubmit={!offer.discovery.isPending}
+      onSubmit={submit}
+      onClose={onClose}
+    >
+      <DavOfferFields offer={offer} />
+    </FormDialog>
+  );
+}
+
+function MailAccountDialog({
+  account,
+  onClose,
+  onCreated,
+}: {
+  account: Account | null;
+  onClose: () => void;
+  onCreated: (id: string) => void;
+}) {
+  const f = useAccountForm(account, (saved) => {
+    if (account === null && !saved.oauth_provider) onCreated(saved.id);
+    else onClose();
+  });
   const { adding, oauth, draft, set, test, showServer, setShowServer, discovered, detect, detectError } = f;
   const { error, passwordError, setPasswordError, save, base, testRunning, failedTest, submit, runTest } = f;
   const { integrations } = f;

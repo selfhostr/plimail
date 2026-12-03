@@ -43,6 +43,7 @@ export function useSetFolders() {
         body: { folders: v.folders },
       }),
     onMutate: async (v) => {
+      // Cancel first: cancelling a fetch puts back the data from before it, which would undo the change.
       await queryClient.cancelQueries({ queryKey: ACCOUNTS_KEY });
       const previous = queryClient.getQueryData(ACCOUNTS_KEY);
       queryClient.setQueryData(ACCOUNTS_KEY, (old: Account[] | undefined) =>

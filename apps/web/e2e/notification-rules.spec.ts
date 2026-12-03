@@ -49,7 +49,8 @@ for (const theme of ['dark', 'light'] as const) {
     await page
       .getByRole('group', { name: 'Dossiers de Perso' })
       .getByRole('checkbox', { name: 'Archives' })
-      .check();
+      .click();
+    await expect(page.getByRole('checkbox', { name: 'Archives' })).toBeChecked();
     await expect(
       page.getByRole('button', { name: /Dossiers qui notifient pour Perso : Réception, Archives/ }),
     ).toBeVisible();
@@ -60,7 +61,7 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(vips.getByText('boss@corp.test')).toBeVisible();
 
     const quiet = page.getByRole('region', { name: 'Heures calmes' });
-    await quiet.getByRole('switch', { name: 'Heures calmes' }).check();
+    await quiet.getByRole('switch', { name: 'Heures calmes' }).click();
     await expect(quiet.getByRole('combobox', { name: 'De' })).toBeVisible();
     await axe(page);
     await shot(page, `${theme}-settings`);

@@ -1,12 +1,14 @@
 import { spawn } from 'node:child_process';
-import { sql } from 'kysely';
+import { type KyselyPlugin, type RawNode, type RootOperationNode, sql } from 'kysely';
 import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
-import { createDb } from './db.ts';
+import { createDb, type Database } from './db.ts';
 import {
   buildConcurrentIndexes,
   CORE_MIGRATIONS,
+  type ConcurrentIndex,
   cleanup,
+  definitionHash,
   IndexBuildStopped,
   searchSetupGaps,
 } from './migrations.ts';
@@ -23,6 +25,29 @@ const silent = {
   trace() {},
   child: () => silent,
 } as never;
+
+/**
+ * `db` with a hook on each raw statement, by its fixed text (the fragments around the parameters):
+ * `before` may replace the statement, `after` runs once it returned, before the caller sees the result.
+ */
+function hook(
+  db: Database,
+  o: { before?: (text: string) => RootOperationNode | undefined; after?: (text: string) => void },
+): Database {
+  const texts = new WeakMap<object, string>();
+  const plugin: KyselyPlugin = {
+    transformQuery({ node, queryId }) {
+      const text = node.kind === 'RawNode' ? (node as RawNode).sqlFragments.join('?').trim() : '';
+      texts.set(queryId, text);
+      return o.before?.(text) ?? node;
+    },
+    async transformResult({ result, queryId }) {
+      o.after?.(texts.get(queryId) ?? '');
+      return result;
+    },
+  };
+  return db.withPlugin(plugin);
+}
 
 const search = CORE_MIGRATIONS.find((m) => m.name.endsWith('_search_functions'));
 // Only what the search indexes read: the full schema dump is not needed to build them. No autovacuum: an
@@ -133,7 +158,7 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     const { rows } =
       await pool.query(`SELECT obj_description('idx_messages_search_trgm'::regclass, 'pg_class') AS c,
       current_setting('server_version_num')::int / 10000 AS major`);
-    expect(rows[0].c).toBe(`plimail: PostgreSQL ${rows[0].major}`);
+    expect(rows[0].c).toMatch(new RegExp(`^plimail: PostgreSQL ${rows[0].major}, def [0-9a-f]{8}$`));
     expect(await buildConcurrentIndexes(db)).toEqual([]);
   });
 
@@ -197,7 +222,7 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     const stamp = async () =>
       (await pool.query(`SELECT obj_description('idx_messages_search_trgm'::regclass, 'pg_class') AS c`))
         .rows[0].c as string;
-    expect(await stamp()).toMatch(/^plimail: PostgreSQL \d+, no unaccent$/);
+    expect(await stamp()).toMatch(/^plimail: PostgreSQL \d+, no unaccent, def [0-9a-f]{8}$/);
 
     // The administrator runs the statement, Plimail restarts: the fold ignores accents, the indexes built on
     // the old fold are rebuilt (and only those).
@@ -210,7 +235,7 @@ describe.skipIf(!url)('search migration (postgres)', () => {
       'idx_messages_search_subject',
       'idx_messages_search_from',
     ]);
-    expect(await stamp()).toMatch(/^plimail: PostgreSQL \d+$/);
+    expect(await stamp()).toMatch(/^plimail: PostgreSQL \d+, def [0-9a-f]{8}$/);
   });
 
   it('skips the trigram index without pg_trgm, and every index on a table the role does not own', async () => {
@@ -529,11 +554,11 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     const { rows } = await pool.query(
       `SELECT 'plimail: PostgreSQL ' || current_setting('server_version_num')::int / 10000 AS s`,
     );
-    expect(left[1]?.stamp).toBe(rows[0].s);
+    expect(left[1]?.stamp).toBe(`${rows[0].s}, def ${definitionHash(ix[0] as ConcurrentIndex)}`);
     // The next start does not build again: `_new` takes the name.
     expect(await buildConcurrentIndexes(db, ix)).toEqual(['idx_messages_plain']);
     expect(await state()).toEqual([
-      { name: 'idx_messages_plain', valid: true, oid: left[1]?.oid, stamp: rows[0].s },
+      { name: 'idx_messages_plain', valid: true, oid: left[1]?.oid, stamp: left[1]?.stamp },
     ]);
   }, 60_000);
 
@@ -646,6 +671,189 @@ describe.skipIf(!url)('search migration (postgres)', () => {
       'idx_messages_search_trgm true',
     ]);
   });
+
+  /** The current stamp of `ix`, as the build writes it. */
+  async function stampOf(pool: pg.Pool, ix: ConcurrentIndex) {
+    const { rows } = await pool.query(
+      `SELECT 'plimail: PostgreSQL ' || current_setting('server_version_num')::int / 10000 AS s`,
+    );
+    return { legacy: rows[0].s as string, want: `${rows[0].s}, def ${definitionHash(ix)}` };
+  }
+
+  /** Each index named like `prefix%`: its table, whether it is valid, its definition. */
+  async function indexesLike(pool: pg.Pool, prefix: string) {
+    const { rows } = await pool.query(
+      `SELECT c.relname AS name, i.indrelid::regclass::text AS table, i.indisvalid AS valid,
+        pg_get_indexdef(c.oid) AS def
+       FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid WHERE c.relname LIKE $1 ORDER BY 1`,
+      [`${prefix}%`],
+    );
+    return rows as { name: string; table: string; valid: boolean; def: string }[];
+  }
+
+  it('never takes up a `_new` that is on another table, even stamped as current', async () => {
+    const { db, pool } = await database('othertable');
+    await pool.query(MESSAGES);
+    await pool.query('CREATE TABLE other_mail (subject text)');
+    const ix: ConcurrentIndex = {
+      name: 'idx_messages_plain',
+      table: 'messages',
+      definition: '(lower(subject))',
+    };
+    const { want } = await stampOf(pool, ix);
+    // Stale: the build looks for a pending swap. The `_new` it finds is complete and stamped, on other_mail.
+    await pool.query('CREATE INDEX idx_messages_plain ON messages (lower(subject))');
+    await pool.query(`COMMENT ON INDEX idx_messages_plain IS 'plimail: PostgreSQL 15'`);
+    await pool.query('CREATE INDEX idx_messages_plain_new ON other_mail (lower(subject))');
+    await pool.query(`COMMENT ON INDEX idx_messages_plain_new IS '${want}'`);
+    expect(await buildConcurrentIndexes(db, [ix])).toEqual(['idx_messages_plain']);
+    expect((await indexesLike(pool, 'idx_messages_plain')).map((r) => [r.name, r.table, r.valid])).toEqual([
+      ['idx_messages_plain', 'messages', true],
+    ]);
+    expect(await buildConcurrentIndexes(db, [ix])).toEqual([]);
+  });
+
+  it('rebuilds an index whose definition changed, and never installs a `_new` built from the old one', async () => {
+    const { db, pool } = await database('definition');
+    await pool.query(MESSAGES);
+    const before: ConcurrentIndex = {
+      name: 'idx_messages_plain',
+      table: 'messages',
+      definition: 'USING btree (subject)',
+    };
+    const after: ConcurrentIndex = { ...before, definition: '(lower(subject))' };
+    expect(await buildConcurrentIndexes(db, [before])).toEqual(['idx_messages_plain']);
+    // The line breaks and the indentation do not count.
+    const reflowed = { ...before, definition: 'USING  btree\n      (subject) ' };
+    expect(definitionHash(reflowed)).toBe(definitionHash(before));
+    expect(await buildConcurrentIndexes(db, [reflowed])).toEqual([]);
+    // A release that changes the definition: built again, beside the old one.
+    expect(await buildConcurrentIndexes(db, [after])).toEqual(['idx_messages_plain']);
+    let found = await indexesLike(pool, 'idx_messages_plain');
+    expect(found.map((r) => r.name)).toEqual(['idx_messages_plain']);
+    expect(found[0]?.def).toContain('lower(subject)');
+
+    // What an older release leaves when stopped during its swap: `_new` complete, stamped without the hash,
+    // built from its definition. The next release does not take it up: it builds its own.
+    const { legacy } = await stampOf(pool, after);
+    await pool.query(`COMMENT ON INDEX idx_messages_plain IS 'plimail: PostgreSQL 15'`);
+    await pool.query('CREATE INDEX idx_messages_plain_new ON messages (subject)');
+    await pool.query(`COMMENT ON INDEX idx_messages_plain_new IS '${legacy}'`);
+    expect(await buildConcurrentIndexes(db, [after])).toEqual(['idx_messages_plain']);
+    found = await indexesLike(pool, 'idx_messages_plain');
+    expect(found.map((r) => r.name)).toEqual(['idx_messages_plain']);
+    expect(found[0]?.def).toContain('lower(subject)');
+
+    // The index itself stamped by an older release (no hash) is still current: an upgrade does not rebuild
+    // every search index at once.
+    await pool.query(`COMMENT ON INDEX idx_messages_plain IS '${legacy}'`);
+    expect(await buildConcurrentIndexes(db, [after])).toEqual([]);
+  });
+
+  it('a stop during the lookup drops no leftover `_new`: no DROP waits for another transaction', async () => {
+    const first = await database('lookupstop');
+    await first.pool.query(MESSAGES);
+    // Left by a rebuild stopped before its stamp: dropped first, and that DROP would wait for the blocker.
+    await first.pool.query('CREATE INDEX idx_messages_slow_new ON messages (subject)');
+    const { db } = await database('lookupstop', { pool: { dbPoolMax: 2, dbStatementTimeoutMs: 500 } });
+    const blocker = await first.pool.connect();
+    await blocker.query('BEGIN');
+    await blocker.query('SELECT count(*) FROM messages');
+    const stop = new AbortController();
+    // The stop comes while the lookup of `<name>` and `_new` runs: its cancel finds nothing to cancel.
+    const hooked = hook(db, {
+      after: (text) => {
+        if (text.includes("obj_description(c.oid, 'pg_class')")) stop.abort();
+      },
+    });
+    const ix = [{ name: 'idx_messages_slow', table: 'messages', definition: '(subject)' }];
+    const started = Date.now();
+    const err = await buildConcurrentIndexes(hooked, ix, stop.signal).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(IndexBuildStopped);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    // The DROP never began: it would have marked `_new` INVALID before it waited.
+    expect((await indexesLike(first.pool, 'idx_messages_slow')).map((r) => [r.name, r.valid])).toEqual([
+      ['idx_messages_slow_new', true],
+    ]);
+    await blocker.query('COMMIT');
+    blocker.release();
+  }, 60_000);
+
+  it('cancels again a long statement that the first cancel missed', async () => {
+    const { db, pool } = await database('recancel');
+    await pool.query(MESSAGES);
+    await pool.query(
+      `INSERT INTO messages (subject, date) SELECT 'm' || n, now() FROM generate_series(1, 3000) n`,
+    );
+    // 10 ms a row: a build of 30 s at least
+    await pool.query(`CREATE FUNCTION public.slow_fold(t text) RETURNS text LANGUAGE plpgsql IMMUTABLE
+      AS $$ BEGIN PERFORM pg_sleep(0.01); RETURN t; END $$`);
+    const slow = [
+      { name: 'idx_messages_slow', table: 'messages', definition: '(public.slow_fold(subject))' },
+    ];
+    // The first cancel looks before the CREATE INDEX is active (simulated: it looks at nothing).
+    let cancels = 0;
+    const hooked = hook(db, {
+      before: (text) =>
+        text.includes('pg_cancel_backend') && cancels++ === 0 ? sql`SELECT 1`.toOperationNode() : undefined,
+    });
+    const building = async () =>
+      (
+        await pool.query(
+          `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database()
+           AND state = 'active' AND query LIKE 'CREATE INDEX CONCURRENTLY%'`,
+        )
+      ).rows[0].n as number;
+    const stop = new AbortController();
+    const run = buildConcurrentIndexes(hooked, slow, stop.signal).catch((err: unknown) => err);
+    for (let i = 0; i < 100 && (await building()) === 0; i++) await new Promise((r) => setTimeout(r, 100));
+    expect(await building()).toBe(1);
+    const started = Date.now();
+    stop.abort();
+    expect(await run).toBeInstanceOf(IndexBuildStopped);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(cancels).toBeGreaterThanOrEqual(2);
+    expect(await building()).toBe(0);
+  }, 60_000);
+
+  it('a stop during a short statement cancels nothing and starts no CREATE INDEX after it', async () => {
+    const { db, pool } = await database('short');
+    await pool.query(MESSAGES);
+    await pool.query(`CREATE FUNCTION public.slow_fold(t text) RETURNS text LANGUAGE plpgsql IMMUTABLE
+      AS $$ BEGIN PERFORM pg_sleep(0.01); RETURN t; END $$`);
+    await pool.query(
+      `INSERT INTO messages (subject, date) SELECT 'm' || n, now() FROM generate_series(1, 3000) n`,
+    );
+    const ix = [
+      { name: 'idx_messages_fast', table: 'messages', definition: '(subject)' },
+      { name: 'idx_messages_slow', table: 'messages', definition: '(public.slow_fold(subject))' },
+    ];
+    const stop = new AbortController();
+    let cancels = 0;
+    const hooked = hook(db, {
+      // The stop comes just as the stamp of the first index is sent.
+      before: (text) => {
+        if (text.startsWith('COMMENT ON INDEX')) stop.abort();
+        if (text.includes('pg_cancel_backend')) cancels++;
+        return undefined;
+      },
+    });
+    const started = Date.now();
+    const err = await buildConcurrentIndexes(hooked, ix, stop.signal).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(IndexBuildStopped);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    // The stamp was not cancelled: the first index is built and counts as built.
+    expect((err as IndexBuildStopped).built).toEqual(['idx_messages_fast']);
+    expect(String((err as Error).cause)).not.toContain('canceling statement');
+    expect(cancels).toBeGreaterThanOrEqual(1);
+    const { want } = await stampOf(pool, ix[0] as ConcurrentIndex);
+    const { rows } = await pool.query(
+      `SELECT obj_description('idx_messages_fast'::regclass, 'pg_class') AS stamp`,
+    );
+    expect(rows[0].stamp).toBe(want);
+    // No build of the slow index began, not even one cancelled at once (it would be left INVALID).
+    expect((await indexesLike(pool, 'idx_messages_')).map((r) => r.name)).toEqual(['idx_messages_fast']);
+  }, 60_000);
 
   it('keeps the COST of the search text, so the planner knows a row is expensive to check', async () => {
     const { pool } = await database('cost');

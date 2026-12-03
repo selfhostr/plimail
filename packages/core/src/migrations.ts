@@ -1,6 +1,7 @@
 // Additive tables of the mail engine. Same rules as the migrations of apps/api: every statement is
 // idempotent and runs at each start (apps/api wraps them in one transaction under a lock), so a crash
 // halfway is redone by the next start, and the old backend still runs on the database (it ignores the extra table).
+import { createHash } from 'node:crypto';
 import { type ColumnType, type Generated, type RawBuilder, sql } from 'kysely';
 import type { Database } from './db.ts';
 
@@ -255,6 +256,20 @@ const INDEX_LOCK_KEY = 7_361_204_920;
 /** The timeouts that would kill a long build, lifted on the builder's connection (those missing are skipped). */
 const LIFTED_TIMEOUTS = ['statement_timeout', 'lock_timeout', 'transaction_timeout'] as const;
 
+/** How often a stop cancels the builder's long statement again, and how many times at most. */
+const CANCEL_EVERY_MS = 1000;
+const CANCEL_TRIES = 30;
+
+/**
+ * What an index of the list is built from, in its stamp: a release that changes its table or its
+ * definition rebuilds it, and never installs a `_new` built from the old one. A run of white space
+ * counts as one space, so reflowing a definition rebuilds nothing.
+ */
+export function definitionHash(ix: ConcurrentIndex): string {
+  const text = `${ix.table} ${ix.definition.replace(/\s+/g, ' ').trim()}`;
+  return createHash('sha256').update(text).digest('hex').slice(0, 8);
+}
+
 /** Runs each statement even when one before failed; returns the first error, or undefined. */
 export async function cleanup(conn: Database, steps: RawBuilder<unknown>[]): Promise<unknown> {
   let first: unknown;
@@ -285,7 +300,11 @@ export class IndexBuildStopped extends Error {
  * holds would no longer match what a search folds, and words would go missing without an error. Same for
  * a `folded` index built before unaccent was installed. Such a valid index is rebuilt under a temporary
  * name and then renamed, so search is never left without it. Each index carries what it was built on as its
- * comment. An index whose extension is missing, or on a table the role does not own, is skipped
+ * comment, its definition's hash included (`definitionHash`): a release that changes the definition rebuilds
+ * it. A stamp from before the hash (`plimail: PostgreSQL 16`) still counts for the index itself, so an
+ * upgrade does not rebuild every index at once, but never for a `_new`, which is dropped and built again.
+ * An index of the list found on another table than its own is stale too. An index whose extension is
+ * missing, or on a table the role does not own, is skipped
  * (`searchSetupGaps` says what to run). Then `ANALYZE` of each table that got an index: without it the
  * planner has no statistics on a new expression until autoanalyze, days later on a mailbox at rest.
  * Idempotent; returns the names it built, or null when another process holds the lock (it is building them).
@@ -311,15 +330,28 @@ export async function buildConcurrentIndexes(
     // finishes its swap. A swap DROP marks the old index INVALID before it waits, so `_new` serves the
     // searches meanwhile. Short statements (RENAME, COMMENT, the cleanup) are never cancelled: they end, and
     // the next `throwIfAborted` stops the build. The pid is this connection's: nothing another process
-    // runs is cancelled.
+    // runs is cancelled. The cancel is sent again every second until the build lets go (30 times at most):
+    // a long statement that became active just after a cancel looked is caught by the next one.
     let cancelling: Promise<unknown> = Promise.resolve();
+    let letGo = () => {};
+    const released = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    let done = false;
     const pid = rows[0]?.pid ?? 0;
-    const cancel = () => {
-      cancelling = sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity
+    const cancelOnce = () =>
+      sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity
         WHERE pid = ${pid} AND state = 'active'
           AND (query LIKE 'CREATE INDEX%' OR query LIKE 'ANALYZE%' OR query LIKE 'DROP INDEX%')`
         .execute(db)
         .catch(() => {});
+    const cancel = () => {
+      cancelling = (async () => {
+        for (let i = 0; i < CANCEL_TRIES && !done; i++) {
+          await cancelOnce();
+          await Promise.race([released, new Promise((r) => setTimeout(r, CANCEL_EVERY_MS).unref())]);
+        }
+      })();
     };
     signal?.addEventListener('abort', cancel, { once: true });
     let failure: { error: unknown } | undefined;
@@ -358,18 +390,29 @@ export async function buildConcurrentIndexes(
         signal?.throwIfAborted();
         if (ix.extension && !extensions.has(ix.extension)) continue;
         if (notOwned.includes(ix.table)) continue;
-        const want = ix.folded && !state[0]?.unaccent ? `${stamp}, no unaccent` : stamp;
+        // Without the hash: what releases before it stamped, still current for the index itself.
+        const legacy = ix.folded && !state[0]?.unaccent ? `${stamp}, no unaccent` : stamp;
+        const want = `${legacy}, def ${definitionHash(ix)}`;
         // A rebuild is built beside the old index, under this name, then takes its name: search keeps an
         // index all along.
         const temp = `${ix.name}_new`;
-        const { rows: indexRows } = await sql<{ name: string; valid: boolean; stamp: string | null }>`
-          SELECT c.relname AS name, i.indisvalid AS valid, obj_description(c.oid, 'pg_class') AS stamp
+        // `onTable`: one of these names on another table is not this index (a release moved it, or someone
+        // made it by hand): it is never current and never takes the name; it is dropped, then built anew.
+        const { rows: indexRows } = await sql<{
+          name: string;
+          valid: boolean;
+          onTable: boolean;
+          stamp: string | null;
+        }>`
+          SELECT c.relname AS name, i.indisvalid AS valid, obj_description(c.oid, 'pg_class') AS stamp,
+            coalesce(i.indrelid = to_regclass(${`public.${ix.table}`}), false) AS "onTable"
           FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
           WHERE c.relname IN (${ix.name}, ${temp}) AND c.relnamespace = 'public'::regnamespace`.execute(conn);
         const found = indexRows.filter((r) => r.name === ix.name);
         const fresh = indexRows.find((r) => r.name === temp);
-        const current = found[0]?.valid && found[0].stamp === want;
-        if (!current && fresh?.valid && fresh.stamp === want) {
+        const current =
+          found[0]?.valid && found[0].onTable && (found[0].stamp === want || found[0].stamp === legacy);
+        if (!current && fresh?.valid && fresh.onTable && fresh.stamp === want) {
           // A rebuild stopped during its swap: `_new` is built and stamped, only the swap is left.
           signal?.throwIfAborted();
           if (found[0]) await sql.raw(`DROP INDEX CONCURRENTLY IF EXISTS public.${ix.name}`).execute(conn);
@@ -377,7 +420,9 @@ export async function buildConcurrentIndexes(
           built.push(ix.name);
           continue;
         }
-        // One left by a stopped rebuild before it was stamped is dropped.
+        // One left by a stopped rebuild before it was stamped is dropped. A stop that came during the
+        // SELECT above found nothing to cancel: it stops the build here, before a DROP that can wait.
+        signal?.throwIfAborted();
         if (fresh) await sql.raw(`DROP INDEX CONCURRENTLY IF EXISTS public.${temp}`).execute(conn);
         if (current) continue;
         // Checked before each long statement: an abort that came while a short one ran (no cancel is sent
@@ -425,6 +470,8 @@ export async function buildConcurrentIndexes(
       failure = { error: signal?.aborted ? new IndexBuildStopped(built, { cause: err }) : err };
     }
     signal?.removeEventListener('abort', cancel);
+    done = true;
+    letGo();
     // A cancel sent just before must have landed (or found nothing) before the cleanup runs.
     await cancelling;
     // The connection goes back to the pool: each step runs even when one before failed, the unlock first (a

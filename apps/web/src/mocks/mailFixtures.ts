@@ -396,6 +396,42 @@ export function threadedList(
   };
 }
 
+/** `mail.listMessages` without `threaded`: one row per message, in the threaded list's order, newest first. */
+export function flatList(
+  now: Date,
+  query: {
+    accountId?: string | null;
+    folder?: string | null;
+    category?: string | null;
+    offset?: number;
+    limit?: number;
+  },
+): { messages: In<typeof MessageListItem>[]; total: number } {
+  const own = accounts.find((a) => a.id === query.accountId);
+  const folder = own ? (query.folder ?? 'INBOX') : 'INBOX';
+  const rows = live()
+    .filter((m) => folderOf(m) === folder && (!own || m.account.id === own.id))
+    .filter((m) => !query.category || (state.category.get(m.id) ?? 'primary') === query.category)
+    .sort(
+      (a, b) =>
+        Number(state.pinned.has(b.id)) - Number(state.pinned.has(a.id)) ||
+        a.rank - b.rank ||
+        dateOf(b, now).localeCompare(dateOf(a, now)),
+    )
+    .map(
+      (m): In<typeof MessageListItem> => ({
+        ...base(m, now),
+        category: state.category.get(m.id) ?? null,
+        ...unsubscribe(m),
+        is_bulk: null,
+        reaction_emoji: null,
+        has_contact_photo: false,
+      }),
+    );
+  const offset = query.offset ?? 0;
+  return { messages: rows.slice(offset, offset + (query.limit ?? 50)), total: rows.length };
+}
+
 /** `mail.getThread`: every message of the thread, oldest first. */
 export function thread(now: Date, threadId: string): { messages: In<typeof ThreadMessage>[] } {
   const messages = live()

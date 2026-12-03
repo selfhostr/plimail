@@ -33,17 +33,20 @@ export type Scope = { accountId?: string; folder: string; snoozed?: boolean; cat
 /** The folder name the server gives the Snoozed view. */
 export const SNOOZED = 'Snoozed';
 
-export function listQuery(scope: Scope) {
+/** The list's query: one row per thread when `threaded` (« Regrouper en fils de discussion »), else per message. */
+export function listQuery(scope: Scope, threaded = true) {
   if (scope.snoozed) return { folder: SNOOZED };
   return {
     ...(scope.accountId ? { accountId: scope.accountId, folder: scope.folder } : { folder: 'INBOX' }),
     ...(scope.category ? { category: scope.category } : {}),
-    threaded: 'true',
+    ...(threaded ? { threaded: 'true' } : {}),
   };
 }
 
 export function useMessageList(scope: Scope, enabled = true) {
-  const query = listQuery(scope);
+  // The list waits for the preferences, so that it is not asked threaded and then again flat.
+  const prefs = usePreferences();
+  const query = listQuery(scope, prefs.data?.threadedView ?? true);
   return useInfiniteQuery({
     queryKey: [...keys.lists, query],
     queryFn: ({ pageParam, signal }) =>
@@ -53,7 +56,7 @@ export function useMessageList(scope: Scope, enabled = true) {
         { signal },
       ),
     initialPageParam: 0,
-    enabled,
+    enabled: enabled && !prefs.isPending,
     getNextPageParam: (last, pages) => {
       const loaded = pages.reduce((n, p) => n + p.messages.length, 0);
       return last.messages.length > 0 && loaded < last.total ? loaded : undefined;

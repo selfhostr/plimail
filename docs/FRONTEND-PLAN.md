@@ -254,6 +254,9 @@ UI (fake buttons, hidden text); an iframe isolates by construction.
   img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'self';
   object-src 'none'; base-uri 'self'; form-action 'self'`, tighter than today's (no `https:` images:
   remote images always go through the proxy; no inline styles, thanks to the render route).
+  As served today: `style-src 'self' 'unsafe-inline'`, `img-src` still with `https:` (the images people write
+  or keep in Écrire and in signatures are shown as written), `connect-src 'self'` plus the WebSocket origin of
+  `APP_URL` (any `wss:` only without `APP_URL`), `font-src 'self' data:`.
 - No `dangerouslySetInnerHTML` anywhere (Biome rule + grep test). Only HTML that came sanitized from the
   backend is ever rendered, and only inside the iframe.
 - No tokens in `localStorage`; session cookie only on web. Logout clears IndexedDB and caches.

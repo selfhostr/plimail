@@ -323,3 +323,7 @@
   align-items: center;
   gap: var(--space-4);
 }
+
+.countdown {
+  font-variant-numeric: tabular-nums;
+}

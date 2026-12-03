@@ -149,3 +149,53 @@ test('Réglages › Assistant IA, captured and checked by axe in both themes', a
     expect(await axe(page)).toEqual([]);
   }
 });
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`Réglages: the key warning, a refused address and the administrator's switch (${theme})`, async ({
+    page,
+  }) => {
+    await page.addInitScript((t) => localStorage.setItem('plimail.theme', t), theme);
+    await page.goto('/settings/ai');
+    await expect(page.getByRole('textbox', { name: 'Modèle' })).toHaveValue('mistral-small-latest');
+    await expect(page.getByText(/efface la clé enregistrée/)).toBeVisible();
+    await page.getByRole('combobox', { name: 'Fournisseur' }).selectOption('openai-compatible');
+    await expect(page.getByText(/La clé enregistrée a été effacée/)).toBeVisible();
+    const url = page.getByRole('textbox', { name: 'Adresse du serveur' });
+    await url.fill('http://192.168.1.10:11434');
+    await url.blur();
+    await expect(page.getByRole('alert')).toHaveText('The address must be https and on a public host');
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: join(outDir, `ai-settings-address-${theme}.png`) });
+    expect(await axe(page)).toEqual([]);
+
+    await page.evaluate(() => localStorage.setItem('plimail.mock.aiAdminOff', '1'));
+    await page.reload();
+    await expect(page.getByText("Désactivé par l'administrateur")).toBeVisible();
+    await page.screenshot({ path: join(outDir, `ai-settings-admin-off-${theme}.png`) });
+    expect(await axe(page)).toEqual([]);
+  });
+
+  test(`a quota counts down in the panel, a dead provider is named (${theme})`, async ({ page }) => {
+    await page.addInitScript((t) => localStorage.setItem('plimail.theme', t), theme);
+    await openThread(page);
+    const dialog = await openMenu(page);
+    await dialog.getByRole('textbox', { name: "Demander à l'IA" }).fill('quota');
+    await page.keyboard.press('Enter');
+    const panel = page.getByRole('region', { name: 'Réponse' });
+    await expect(panel.getByRole('alert')).toContainText('Quota atteint. Réessaie dans 1:');
+    await expect(panel.getByRole('button', { name: 'Réessayer' })).toBeDisabled();
+    await page.mouse.move(1400, 880);
+    await page.screenshot({ path: join(outDir, `ai-quota-${theme}.png`) });
+    expect(await axe(page)).toEqual([]);
+
+    await panel.getByRole('button', { name: 'Fermer' }).click();
+    const again = await openMenu(page);
+    await again.getByRole('textbox', { name: "Demander à l'IA" }).fill('panne');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('region', { name: 'Réponse' }).getByRole('alert')).toHaveText(
+      'Le fournisseur est injoignable. Réessaie dans un moment.',
+    );
+    await page.screenshot({ path: join(outDir, `ai-unreachable-${theme}.png`) });
+    expect(await axe(page)).toEqual([]);
+  });
+}

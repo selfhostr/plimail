@@ -9,7 +9,7 @@ import {
   AiErrorCode as Codes,
   AiResult as Result,
   SseDelta,
-} from './contract.ts';
+} from '@plimail/contract';
 
 export type SseEvent = { event: string; data: string };
 

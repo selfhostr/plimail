@@ -1,9 +1,11 @@
 // Réglages › Assistant IA: on or off, the provider, its key, the default translation language. The key goes
 // to the server and never comes back: the page only knows whether one is stored.
+
+import { ApiError } from '@plimail/client';
+import type { AiSettingsData } from '@plimail/contract';
 import { Button } from '@plimail/ui';
 import { Fragment, useState } from 'react';
 import a from '../screens/ai/Ai.module.css';
-import type { AiSettingsData } from '../screens/ai/contract.ts';
 import { useAiSettings, useUpdateAiSettings } from '../screens/ai/queries.ts';
 import { languages, ta } from '../screens/ai/strings.ts';
 import { Row, Select, Toggle } from './Controls.tsx';
@@ -14,6 +16,7 @@ const st = ta.settings;
 export function AiFields() {
   const query = useAiSettings();
   const update = useUpdateAiSettings();
+  const [cleared, setCleared] = useState(false);
 
   if (query.isPending) return null;
   if (query.isError) {
@@ -24,9 +27,21 @@ export function AiFields() {
     );
   }
   const data = query.data;
-  if (data.providers.length === 0) return <p className={a.ok}>{st.noProvider}</p>;
+  if (data.providers.length === 0) {
+    return (
+      <div className={s.page}>
+        <section className={s.section}>
+          <h2 className={s.group}>{st.adminOff}</h2>
+          <p className={a.ok}>{st.adminOffHint}</p>
+        </section>
+      </div>
+    );
+  }
 
   const provider = data.providers.find((p) => p.id === data.provider) ?? null;
+  /** A change of provider or address that wipes the stored key says so once the server answers. */
+  const moveAway = (patch: { provider?: string | null; baseUrl?: string | null }) =>
+    update.mutate(patch, { onSuccess: (next) => setCleared(data.hasKey && !next.hasKey) });
   return (
     <div className={s.page}>
       <div className={s.grid}>
@@ -43,19 +58,18 @@ export function AiFields() {
           <h2 className={s.group}>{st.sections.provider}</h2>
           <Row
             label={st.provider}
-            hint={
-              provider
-                ? provider.local
-                  ? ta.sendsToLocal(provider.label)
-                  : ta.sendsTo(provider.label)
-                : undefined
-            }
+            hint={[
+              provider ? (provider.local ? ta.sendsToLocal(provider.label) : ta.sendsTo(provider.label)) : '',
+              data.hasKey ? st.providerKeyWarning : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
           >
             {(aria) => (
               <Select<string>
                 {...aria}
                 value={data.provider ?? ''}
-                onChange={(id) => update.mutate({ provider: id || null })}
+                onChange={(id) => moveAway({ provider: id || null })}
                 options={[
                   ...(data.provider ? [] : [{ value: '', label: st.chooseProvider }]),
                   ...data.providers.map((p) => ({
@@ -73,17 +87,25 @@ export function AiFields() {
                   label={st.baseUrl}
                   hint={st.baseUrlHint}
                   value={data.baseUrl ?? ''}
-                  onSave={(v) => update.mutate({ baseUrl: v || null })}
+                  onSave={(v) => moveAway({ baseUrl: v || null })}
                 />
               ) : null}
               <TextRow
                 label={st.model}
-                hint={st.modelHint}
+                hint={st.modelHint(provider.defaultModel)}
                 value={data.model ?? ''}
+                prefill={provider.defaultModel ?? ''}
+                placeholder={provider.defaultModel ? undefined : st.modelRequired}
                 onSave={(v) => update.mutate({ model: v || null })}
               />
               {provider.needsKey ? (
-                <KeyRow data={data} onSave={(apiKey) => update.mutate({ apiKey })} />
+                <KeyRow
+                  data={data}
+                  onSave={(apiKey) => {
+                    setCleared(false);
+                    update.mutate({ apiKey });
+                  }}
+                />
               ) : null}
             </Fragment>
           ) : null}
@@ -106,9 +128,17 @@ export function AiFields() {
           </Row>
         </section>
       </div>
+      {cleared && !data.hasKey ? (
+        <p role="status" className={a.ok}>
+          {st.keyCleared}
+        </p>
+      ) : null}
       {update.isError ? (
         <p role="alert" className={s.error}>
-          {st.saveError}
+          {/* A refusal of the server (an address that is not https or is private) is its own sentence. */}
+          {update.error instanceof ApiError && update.error.status === 400
+            ? update.error.message
+            : st.saveError}
         </p>
       ) : null}
     </div>
@@ -120,14 +150,20 @@ function TextRow({
   label,
   hint,
   value,
+  prefill = '',
+  placeholder,
   onSave,
 }: {
   label: string;
   hint: string;
   value: string;
+  /** Shown when `value` is empty, and not saved while it is left as is. */
+  prefill?: string;
+  placeholder?: string;
   onSave: (v: string) => void;
 }) {
-  const [draft, setDraft] = useState(value);
+  const shown = value || prefill;
+  const [draft, setDraft] = useState(shown);
   return (
     <Row label={label} hint={hint}>
       {(aria) => (
@@ -135,9 +171,10 @@ function TextRow({
           {...aria}
           className={a.settingInput}
           value={draft}
+          placeholder={placeholder}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={() => {
-            if (draft.trim() !== value) onSave(draft.trim());
+            if (draft.trim() !== shown) onSave(draft.trim());
           }}
         />
       )}

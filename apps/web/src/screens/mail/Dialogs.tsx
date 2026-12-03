@@ -5,7 +5,7 @@ import { Dialog, Heading, Input, Label, Modal, ModalOverlay, TextField } from 'r
 import { t } from '../../strings.ts';
 import s from './MailScreen.module.css';
 
-function Frame({
+export function Frame({
   open,
   onCancel,
   role,

@@ -12,6 +12,7 @@ import {
   sieveSaves,
   sieveState,
 } from '../../mocks/settings/rules.ts';
+import { setRuleSeed } from '../../screens/mail/actions/ruleSeed.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 // This section's mock server answers before the app-wide one (which other screens share).
@@ -128,6 +129,25 @@ describe('Règles de Plimail', () => {
       actions: [{ type: 'delete' }, { type: 'star' }],
     });
     expect(await within(rules).findByText('Promos')).toBeTruthy();
+  });
+
+  it('opens the form with the conditions of « Créer une règle à partir de ce mail »', async () => {
+    setRuleSeed({
+      accountId: fx.accounts[0]?.id ?? '',
+      conditions: [
+        { field: 'from', operator: 'contains', value: 'info@raiffeisen.ch', headerName: '' },
+        { field: 'subject', operator: 'contains', value: "Calendrier de l'Avent", headerName: '' },
+      ],
+    });
+    await renderApp('/settings/rules');
+    const dialog = await screen.findByRole('dialog', { name: 'Nouvelle règle' });
+    const value = (n: number) =>
+      (within(dialog).getByRole('textbox', { name: `Valeur de la condition ${n}` }) as HTMLInputElement)
+        .value;
+    expect([value(1), value(2)]).toEqual(['info@raiffeisen.ch', "Calendrier de l'Avent"]);
+    expect(
+      (within(dialog).getByRole('combobox', { name: 'Champ de la condition 2' }) as HTMLSelectElement).value,
+    ).toBe('subject');
   });
 
   it('refuses a rule without a value, without sending it', async () => {

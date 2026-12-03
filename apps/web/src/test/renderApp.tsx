@@ -15,6 +15,6 @@ export async function renderApp(path = '/mail') {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  await screen.findByRole('main');
+  await screen.findByRole('main', { hidden: true });
   return { ...view, router, queryClient };
 }

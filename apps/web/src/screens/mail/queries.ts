@@ -4,6 +4,7 @@ import { ApiError, NetworkError, route } from '@plimail/client';
 import { type QueryClient, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../app/api.ts';
 import { t } from '../../strings.ts';
+import { getMessageRoute, getThreadRoute, listMessagesRoute } from './actions/extended.ts';
 import { type Flags, keys, patchFlags, removeMessage } from './cache.ts';
 import type { Entry } from './items.ts';
 import { notify } from './Notices.tsx';
@@ -27,7 +28,7 @@ export function pageSize(offset: number): number {
  * One account's folder, the unified INBOX when `accountId` is absent, or the Snoozed view of every account
  * (`snoozed`), which the server always answers flat.
  */
-export type Scope = { accountId?: string; folder: string; snoozed?: boolean };
+export type Scope = { accountId?: string; folder: string; snoozed?: boolean; category?: string };
 
 /** The folder name the server gives the Snoozed view. */
 export const SNOOZED = 'Snoozed';
@@ -36,6 +37,7 @@ export function listQuery(scope: Scope) {
   if (scope.snoozed) return { folder: SNOOZED };
   return {
     ...(scope.accountId ? { accountId: scope.accountId, folder: scope.folder } : { folder: 'INBOX' }),
+    ...(scope.category ? { category: scope.category } : {}),
     threaded: 'true',
   };
 }
@@ -46,7 +48,7 @@ export function useMessageList(scope: Scope, enabled = true) {
     queryKey: [...keys.lists, query],
     queryFn: ({ pageParam, signal }) =>
       api.call(
-        route('mail.listMessages'),
+        listMessagesRoute,
         { query: { ...query, limit: String(pageSize(pageParam)), offset: String(pageParam) } },
         { signal },
       ),
@@ -63,8 +65,7 @@ export function threadQuery(threadId: string, unified: boolean) {
   const query = { id: threadId, ...(unified ? { unified: 'true' } : {}) };
   return {
     queryKey: [...keys.threads, query],
-    queryFn: ({ signal }: { signal: AbortSignal }) =>
-      api.call(route('mail.getThread'), { query }, { signal }),
+    queryFn: ({ signal }: { signal: AbortSignal }) => api.call(getThreadRoute, { query }, { signal }),
   };
 }
 
@@ -76,7 +77,7 @@ export function messageQuery(id: string) {
   return {
     queryKey: keys.message(id),
     queryFn: ({ signal }: { signal: AbortSignal }) =>
-      api.call(route('mail.getMessage'), { params: { id } }, { signal }),
+      api.call(getMessageRoute, { params: { id } }, { signal }),
     retry: retryUnlessGone,
   };
 }

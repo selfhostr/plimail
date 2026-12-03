@@ -1,0 +1,114 @@
+.anchor {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentcolor;
+}
+
+.checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-5);
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+}
+
+.checkValue {
+  display: block;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.source {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-8) var(--space-10);
+  overflow: auto;
+}
+
+.sourcePre {
+  margin: 0;
+  color: var(--c-ink);
+  font: var(--fs-sm) / 1.5 var(--font-code, ui-monospace, monospace);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sourceNote {
+  margin: 0;
+  padding: var(--space-4) var(--space-10);
+  border-top: 1px solid var(--c-line);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+/* The print sheet exists only for the printer. On screen it is laid out far off to the left, so that its frame
+   loads and measures itself; when printing, the page is hidden and the sheet takes its place. */
+.sheet {
+  position: absolute;
+  top: 0;
+  left: -10000px;
+  width: 720px;
+  background: #fff;
+  color: #000;
+  font: 12pt / 1.4 var(--font-ui, system-ui, sans-serif);
+}
+
+@media print {
+  :global(body) > :global(*:not([data-print-root])) {
+    display: none !important;
+  }
+
+  .sheet {
+    position: static;
+    width: auto;
+  }
+
+  .sheetFrame {
+    width: 100%;
+    border: 0;
+  }
+}
+
+.sheetTitle {
+  margin: 0 0 12pt;
+  font-size: 16pt;
+}
+
+.sheetMeta {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2pt 12pt;
+  margin: 0 0 12pt;
+  padding-bottom: 8pt;
+  border-bottom: 1pt solid #999;
+  font-size: 10pt;
+}
+
+.sheetMeta dt {
+  color: #555;
+}
+
+.sheetMeta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

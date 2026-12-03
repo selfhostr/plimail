@@ -2002,6 +2002,25 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       ).toBe(500);
     });
 
+    it('rename: the folders the account notifies about follow the folder and its subtree', async () => {
+      await call('POST', '/api/mail/folders', { accountId: acc, name: 'Clients', parentPath: 'Projects' });
+      await q(
+        `INSERT INTO account_notification_folders (account_id, folders) VALUES ($1, $2)
+         ON CONFLICT (account_id) DO UPDATE SET folders = EXCLUDED.folders`,
+        [acc, ['INBOX', 'Projects/Clients', 'Other', 'Projects']],
+      );
+      const renamed = await call('POST', '/api/mail/folders/rename', {
+        accountId: acc,
+        oldPath: 'Projects',
+        newName: 'Work',
+      });
+      expect(renamed.data).toEqual({ ok: true, newPath: 'Work' });
+      expect(
+        (await q('SELECT folders FROM account_notification_folders WHERE account_id = $1', [acc]))[0]
+          ?.folders,
+      ).toEqual(['INBOX', 'Work/Clients', 'Other', 'Work']);
+    });
+
     it('create: hands the engine parentPath and name joined with "/", whatever delimiter the rows hold', async () => {
       const dotted = await account('Dotted');
       await q(

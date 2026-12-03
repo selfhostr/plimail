@@ -57,6 +57,7 @@ const account = {
   enabled: true,
   include_in_unified_inbox: true,
   notifications_muted: false,
+  notificationFolders: ['INBOX'],
   last_sync: '2026-11-30T09:12:44.000Z',
   sync_error: null,
   sync_error_code: null,

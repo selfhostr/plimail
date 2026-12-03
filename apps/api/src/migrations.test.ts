@@ -322,6 +322,7 @@ describe('applying to a database in each state', () => {
     await client.query("INSERT INTO users (username, password_hash) VALUES ('alice', 'x')");
     await applyMigrations(db);
     expect((await tableNames(client)).filter((t) => !old.includes(t))).toEqual([
+      'account_notification_folders',
       'carddav_accounts',
       'carddav_books',
       'carddav_cards',

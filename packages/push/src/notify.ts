@@ -23,8 +23,33 @@ export type NewMailNotifier = {
     accountId: string,
     messages: AlertMessage[],
     alertCount?: number,
+    /** IMAP path the mail arrived in. Default INBOX. The push goes out only when the account notifies for it. */
+    folder?: string,
   ): Promise<void>;
+  /** Whether the account is set to push for `folder` (and is not muted or disabled); false on any error. */
+  wants(accountId: string, folder: string): Promise<boolean>;
 };
+
+type NewMessagesLike = {
+  folder: string;
+  messages: AlertMessage[];
+  count: number;
+  alertMessages: AlertMessage[];
+  alertCount: number;
+};
+
+/**
+ * What a `new_messages` event pushes. INBOX: the alerts, which the engine already filtered (rules, mute,
+ * INV-23). Any other folder: the engine alerts for none (toasts and sounds are INBOX only), so a folder the
+ * user chose to be notified about pushes its new unread mail, `messages`, which is new to the database
+ * and unread only (a first sync or backfill lists none). Null when there is nothing to push.
+ */
+export function pushableOf(e: NewMessagesLike): { messages: AlertMessage[]; count: number } | null {
+  const inbox = e.folder === 'INBOX';
+  const messages = inbox ? e.alertMessages : e.messages;
+  if (messages.length === 0) return null;
+  return { messages, count: inbox ? e.alertCount : e.count };
+}
 
 const DEDUP_CAP = 5000;
 
@@ -62,12 +87,14 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
     accountId: string,
     messages: AlertMessage[],
     alertCount?: number,
+    folder = 'INBOX',
   ) {
     try {
       if (messages.length === 0) return;
       // The account decides, read fresh: a muted or disabled account never pushes, and a mismatched owner never leaks.
       const state = await store.accountState(accountId);
       if (!state || state.userId !== userId || state.muted || !state.enabled) return;
+      if (!state.folders.includes(folder)) return;
 
       const subs = await store.list(userId);
       if (subs.length === 0) return;
@@ -108,5 +135,14 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
     }
   }
 
-  return { notifyNewMail };
+  async function wants(accountId: string, folder: string) {
+    try {
+      const state = await store.accountState(accountId);
+      return !!state && !state.muted && state.enabled && state.folders.includes(folder);
+    } catch {
+      return false;
+    }
+  }
+
+  return { notifyNewMail, wants };
 }

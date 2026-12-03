@@ -4,12 +4,11 @@ import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { preferencePatches, resetPreferences } from '../mocks/handlers.ts';
 import { server } from '../mocks/server.ts';
+import { shortcutsEnabled } from '../shortcuts/enabled.ts';
 import { renderApp } from '../test/renderApp.tsx';
-import { resetLocalPrefs } from './prefs.ts';
 
 beforeEach(() => {
   resetPreferences();
-  resetLocalPrefs();
 });
 
 async function openGeneral() {
@@ -27,19 +26,43 @@ describe('settings saving', () => {
     await user.click(screen.getByRole('switch', { name: 'Regrouper en fils de discussion' }));
     await user.selectOptions(screen.getByRole('combobox', { name: 'Images distantes' }), 'always');
     await waitFor(() => expect(bodies).toHaveLength(3));
-    expect(bodies).toEqual([{ theme: 'light' }, { threadedView: false }, { blockRemoteImages: false }]);
+    expect(bodies).toEqual([
+      { theme: 'selfhostr-light' },
+      { threadedView: false },
+      { remoteImages: 'always' },
+    ]);
     expect(screen.getByRole('radio', { name: 'Clair' })).toHaveProperty('checked', true);
     expect(document.documentElement.dataset.theme).toBe('light');
     // Cached for theme-init.js, so the next load starts light before the preferences arrive.
     expect(localStorage.getItem('plimail.theme')).toBe('light');
   });
 
-  it('keeps the undo delay in this browser, off the server', async () => {
+  it('writes the undo delay, the images and the mark-as-read choice with the contract keys', async () => {
     const bodies = preferencePatches;
     const { user } = await openGeneral();
     await user.selectOptions(screen.getByRole('combobox', { name: "Annuler l'envoi" }), '30');
-    expect(JSON.parse(localStorage.getItem('plimail.settings.local') ?? '{}').undoDelay).toBe(30);
-    expect(bodies).toEqual([]);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Images distantes' }), 'never');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Marquer comme lu' }), 'delay');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Marquer comme lu' }), 'manual');
+    await waitFor(() => expect(bodies).toHaveLength(4));
+    expect(bodies).toEqual([
+      { undoSendDelay: 30 },
+      { remoteImages: 'never' },
+      { markReadBehavior: 'delay', markReadDelay: '2' },
+      { markReadBehavior: 'manual' },
+    ]);
+    expect(screen.getByRole('combobox', { name: 'Images distantes' })).toHaveProperty('value', 'never');
+  });
+
+  it('turns the keyboard shortcuts off for real, and back on', async () => {
+    const bodies = preferencePatches;
+    const { user } = await openGeneral();
+    expect(shortcutsEnabled()).toBe(true);
+    await user.click(screen.getByRole('switch', { name: 'Raccourcis clavier' }));
+    await waitFor(() => expect(shortcutsEnabled()).toBe(false));
+    await user.click(screen.getByRole('switch', { name: 'Raccourcis clavier' }));
+    await waitFor(() => expect(shortcutsEnabled()).toBe(true));
+    expect(bodies).toEqual([{ shortcutsEnabled: false }, { shortcutsEnabled: true }]);
   });
 
   it('puts a setting back when the server refuses it', async () => {
@@ -80,6 +103,8 @@ describe('settings page', () => {
       'Sécurité',
       'Assistant IA',
       'Avancé',
+      'Données',
+      'État de la synchronisation',
     ]);
     expect(within(nav).getByRole('link', { name: 'Général' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('link', { name: 'Retour : Réglages' }).getAttribute('href')).toBe('/mail');
@@ -100,14 +125,13 @@ describe('settings page', () => {
     expect(screen.getByRole('switch', { name: 'Raccourcis clavier' })).toHaveProperty('checked', true);
   });
 
-  it('writes the language to the preferences route and the reply default to this browser', async () => {
+  it('writes the language and the reply default to the preferences route', async () => {
     const bodies = preferencePatches;
     const user = userEvent.setup();
     await renderApp('/settings/general');
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Langue' }), 'de');
     await user.click(screen.getByRole('radio', { name: 'Répondre à tous' }));
-    await waitFor(() => expect(bodies).toEqual([{ language: 'de' }]));
-    expect(JSON.parse(localStorage.getItem('plimail.settings.local') ?? '{}').replyDefault).toBe('replyAll');
+    await waitFor(() => expect(bodies).toEqual([{ language: 'de' }, { replyDefault: 'replyAll' }]));
   });
 
   it('shows the assistant settings under Assistant IA', async () => {

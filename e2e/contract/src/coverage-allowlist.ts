@@ -212,4 +212,15 @@ const justified: readonly Exemption[] = [
 export const exemptions: readonly Exemption[] = [...justified, ...baseline];
 
 /** V1 events the contract run cannot provoke in the lab. */
-export const wsExemptions: readonly WsExemption[] = [];
+export const wsExemptions: readonly WsExemption[] = [
+  {
+    event: 'exists_hint',
+    reason:
+      'the engine emits it, but apps/api drops it on purpose (ws/mapEvent.ts): the frontend ignores it, so no client can ever see it',
+  },
+  {
+    event: 'rules_run_complete',
+    reason:
+      'sent when rules.run finishes, but main.ts wires no rules engine yet (#87): the route answers 503 (rules.run is newSkip). Remove this line with that skip',
+  },
+];

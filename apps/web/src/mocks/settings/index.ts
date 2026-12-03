@@ -3,6 +3,7 @@ import { accountsHandlers, resetAccountsMocks } from './accounts.ts';
 import { advancedHandlers, resetAdvancedMocks } from './advanced.ts';
 import { calendarHandlers, resetCalendarMocks } from './calendar.ts';
 import { contactsHandlers, resetContactsMocks } from './contacts.ts';
+import { dataHandlers, resetDataMocks } from './data.ts';
 import { notificationsHandlers, resetNotificationsMocks } from './notifications.ts';
 import { resetRulesMocks, rulesHandlers } from './rules.ts';
 import { resetSecurityMocks, securityHandlers } from './security.ts';
@@ -17,6 +18,7 @@ export const settingsHandlers = [
   ...contactsHandlers,
   ...securityHandlers,
   ...advancedHandlers,
+  ...dataHandlers,
 ];
 
 export function resetSettingsMocks() {
@@ -28,4 +30,5 @@ export function resetSettingsMocks() {
   resetContactsMocks();
   resetSecurityMocks();
   resetAdvancedMocks();
+  resetDataMocks();
 }

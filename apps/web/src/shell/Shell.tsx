@@ -1,5 +1,5 @@
 import { Button, cx, IconPlus } from '@plimail/ui';
-import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
+import { Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { Suspense, useEffect } from 'react';
 import { AdminNav, CalendarNav, ContactsNav, ReminderToasts, SettingsNav, TasksNav } from '../app/lazy.ts';
 import { TitleSync } from '../pages/TitleSync.tsx';
@@ -43,6 +43,7 @@ export function Shell() {
   const pathname = useRouterState({ select: (st) => st.location.pathname });
   const app = appOf(pathname);
   const action = primaryAction[app];
+  const router = useRouter();
   // The mail column belongs to the mail screens only, not to /help, /about or a page that does not exist.
   const mailNav = app === 'mail' && ['', 'mail'].includes(pathname.split('/')[1] ?? '');
   const navigate = useNavigate();
@@ -73,9 +74,10 @@ export function Shell() {
               className={cx(s.primary, app === 'calendar' && s.primaryAgenda)}
               data-create
               onPress={() => {
-                // The agenda opens its form when it sees `new` in its search.
+                // The agenda opens its form when it sees `new` in its search, the contacts screen too.
                 if (app === 'calendar')
                   void navigate({ to: '/calendar', search: (prev) => ({ ...prev, new: '1' as const }) });
+                if (app === 'contacts') router.history.push('/contacts?new=1');
               }}
             >
               {action}

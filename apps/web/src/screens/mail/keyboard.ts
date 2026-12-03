@@ -1,6 +1,6 @@
 // The list's single-key shortcuts, with the old app's defaults (docs/FRONTEND-PLAN.md §1): j and k move,
 // Enter and o open, x selects, Escape clears the selection, e archives, # deletes, s stars, i shows the
-// open message's remote images.
+// open message's remote images, r, a and f reply, reply to all and forward in Écrire.
 import { useEffect, useEffectEvent } from 'react';
 import { shortcutsEnabled } from '../../shortcuts/enabled.ts';
 
@@ -13,7 +13,10 @@ export type Shortcut =
   | 'archive'
   | 'delete'
   | 'star'
-  | 'images';
+  | 'images'
+  | 'reply'
+  | 'replyAll'
+  | 'forward';
 
 type KeyLike = Pick<
   KeyboardEvent,
@@ -50,7 +53,15 @@ function modified(e: KeyLike): boolean {
 }
 
 /** A held key repeats: moving through the list may, acting on a message must not run down the list. */
-const ONCE: ReadonlySet<Shortcut> = new Set(['open', 'archive', 'delete', 'star']);
+const ONCE: ReadonlySet<Shortcut> = new Set([
+  'open',
+  'archive',
+  'delete',
+  'star',
+  'reply',
+  'replyAll',
+  'forward',
+]);
 
 export function shortcutOf(e: KeyLike): Shortcut | null {
   const shortcut = shortcutOfKey(e);
@@ -81,6 +92,12 @@ function shortcutOfKey(e: KeyLike): Shortcut | null {
       return 'clear';
     case 'i':
       return 'images';
+    case 'r':
+      return 'reply';
+    case 'a':
+      return 'replyAll';
+    case 'f':
+      return 'forward';
     default:
       return null;
   }
@@ -90,11 +107,29 @@ function shortcutOfKey(e: KeyLike): Shortcut | null {
  * Listens on the document (the message frame forwards its keys there) while the screen is shown. Several
  * parts listen; the one that returns `false` leaves the key to the others.
  */
+/** As long as `GlobalKeys` waits for the second key of `g`, then a letter (go to an app or an account). */
+const G_SEQUENCE_MS = 1200;
+let gAt = 0;
+const afterG = new WeakMap<Event, boolean>();
+
+/**
+ * The key after `g` belongs to `GlobalKeys` (g then a: the agenda, g then s: the settings): the list must not
+ * also reply to all or star. Several parts listen to the same press, so it is decided once per event.
+ */
+export function followsG(e: KeyboardEvent): boolean {
+  const known = afterG.get(e);
+  if (known !== undefined) return known;
+  const after = gAt > 0 && Date.now() - gAt < G_SEQUENCE_MS;
+  gAt = e.key === 'g' && !e.ctrlKey && !e.metaKey && !e.altKey && !after ? Date.now() : 0;
+  afterG.set(e, after);
+  return after;
+}
+
 export function useShortcuts(handler: (shortcut: Shortcut) => boolean | undefined) {
   const onShortcut = useEffectEvent(handler);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!shortcutsEnabled()) return;
+      if (!shortcutsEnabled() || followsG(e)) return;
       const shortcut = shortcutOf(e);
       if (!shortcut) return;
       if (onShortcut(shortcut) !== false) e.preventDefault();

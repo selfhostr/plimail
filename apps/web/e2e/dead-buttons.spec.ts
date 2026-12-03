@@ -12,7 +12,6 @@ import { type Probe, probeKeys, probeScreen, spies, verdict } from './deadButton
  * this file.
  */
 const pending: { screen: RegExp; label: RegExp; pr: number }[] = [
-  { screen: /^Colonne de gauche \(Courrier\)$/, label: /^Écrire$/, pr: 224 },
   { screen: /^Colonne de gauche \(Contacts\)$/, label: /^Nouveau contact$/, pr: 249 },
   // The fixtures do not answer `addressBooks.updateContact` yet; #249 adds it.
   { screen: /^Fiche contact$/, label: /^Retirer du groupe /, pr: 249 },

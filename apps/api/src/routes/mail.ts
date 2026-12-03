@@ -90,6 +90,7 @@ import {
 } from '../mail/thumbnails.ts';
 import { unsubscribe } from '../mail/unsubscribe.ts';
 import type { Api, InputPart, RouteModule } from '../route.ts';
+import { draftOptionsFromHeaders } from '../send/draftOptions.ts';
 
 type ReadRoute = (typeof mailReadRoutes)[number];
 type ActionRoute = (typeof mailActionsRoutes)[number];
@@ -164,6 +165,9 @@ const download = (bytes: Uint8Array, type: string, name: string) =>
   });
 
 const NOT_PREVIEWABLE = 'Not previewable';
+
+/** Bound of the header read that gives a reopened draft its priority and read receipt. */
+const DRAFT_OPTIONS_TIMEOUT_MS = 10_000;
 
 /** The mail routes on a runtime of their own; tests pass one to wait for the background work. */
 
@@ -471,18 +475,29 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
       const userId = c.get('userId');
       const row = await bodyRow(db, userId, params.id);
       if (!row) return fail(c, 404, 'Message not found');
-      const loaded = await loadBody(row, query.prefetch === '1');
+      const prefetch = query.prefetch === '1';
+      // A draft reopened in Écrire also gets its priority and read receipt back, read from its headers
+      // next to the body; a server that does not answer leaves them out rather than failing the body.
+      const options =
+        row.is_draft && !prefetch
+          ? withTimeout(ctx.ops.fetchHeaders(refOf(row)), DRAFT_OPTIONS_TIMEOUT_MS).then(
+              draftOptionsFromHeaders,
+              () => null,
+            )
+          : null;
+      const loaded = await loadBody(row, prefetch);
       // A prefetch that will not fetch: 204, nothing fetched or stored, and why.
       if ('decline' in loaded)
         return c.body(null, 204, { 'X-Prefetch': loaded.decline }) as unknown as Response;
       if (!('row' in loaded)) return fail(c, loaded.status, loaded.error, loaded.flag);
-      return c.json(
-        serveBody(loaded.row, await imagePrefs(db, userId), {
+      return c.json({
+        ...serveBody(loaded.row, await imagePrefs(db, userId), {
           remoteImages: query.remoteImages === '1',
           original: query.original === '1',
           sign: imageSigner(api.deps.config.encryptionKey, userId),
         }),
-      );
+        ...((await options) ?? {}),
+      });
     },
     { onInvalid: fixed('Invalid message id') },
   );

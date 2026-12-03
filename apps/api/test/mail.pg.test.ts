@@ -960,6 +960,28 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((await get(`/api/mail/messages/${other.id}/bcc`)).status).toBe(502);
     });
 
+    it("gives a draft's body its priority and read receipt from the headers, never another message's", async () => {
+      const draft = await msg('Drafts', { flags: ['\\Draft', '\\Seen'] });
+      const fake = fakeAt('Drafts', draft.uid, acc);
+      fake.headers = Buffer.from(
+        `Message-ID: <${draft.messageId}>\r\nX-Priority: 5 (Lowest)\r\nDisposition-Notification-To: <a@x>`,
+      );
+      expect((await get(`/api/mail/messages/${draft.id}/body`)).data).toMatchObject({
+        priority: 'low',
+        readReceipt: true,
+      });
+      // Headers without either field: normal, no receipt.
+      fake.headers = Buffer.from('');
+      const plain = await get(`/api/mail/messages/${draft.id}/body`);
+      expect(plain.data).toMatchObject({ priority: 'normal', readReceipt: false });
+      const inbox = await msg('INBOX');
+      fakeAt('INBOX', inbox.uid, acc).headers = Buffer.from('X-Priority: 1\r\n');
+      const read = await get(`/api/mail/messages/${inbox.id}/body`);
+      expect(read.status).toBe(200);
+      expect(read.data).not.toHaveProperty('priority');
+      expect(deps.engine.calls.filter((c) => c.method === 'fetchHeaders')).toHaveLength(2);
+    });
+
     it('reads Bcc like the old parser, and without a Message-ID on the row never answers 409', async () => {
       const draft = await msg('Drafts', { message_id: null, bcc_addresses: null });
       const fake = fakeAt('Drafts', draft.uid, acc);

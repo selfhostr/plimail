@@ -31212,6 +31212,17 @@
           "references": {
             "type": "string"
           },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "high",
+              "normal",
+              "low"
+            ]
+          },
+          "readReceipt": {
+            "type": "boolean"
+          },
           "existingUid": {
             "type": [
               "number",
@@ -36424,6 +36435,17 @@
       "DraftBodyContent": {
         "type": "object",
         "properties": {
+          "priority": {
+            "type": "string",
+            "enum": [
+              "high",
+              "normal",
+              "low"
+            ]
+          },
+          "readReceipt": {
+            "type": "boolean"
+          },
           "html": {
             "type": [
               "string",
@@ -37633,6 +37655,17 @@
             "items": {
               "$ref": "#/components/schemas/MailAddress"
             }
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "high",
+              "normal",
+              "low"
+            ]
+          },
+          "readReceipt": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -42064,6 +42097,22 @@
       },
       "DavXmlRequest": {
         "type": "string"
+      },
+      "DraftSendOptions": {
+        "type": "object",
+        "properties": {
+          "priority": {
+            "type": "string",
+            "enum": [
+              "high",
+              "normal",
+              "low"
+            ]
+          },
+          "readReceipt": {
+            "type": "boolean"
+          }
+        }
       },
       "ImageQuery": {
         "type": "object",

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { MessageRef } from '@plimail/contract';
+import { parseMessage } from '@plimail/mime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../testing.ts';
 
@@ -524,6 +525,134 @@ describe('drafts', () => {
     const bad = await call('GET', `/api/mail/messages/${inbox.id}/reply-draft?accountId=nope`);
     expect(bad.status).toBe(400);
     expect(await bad.json()).toEqual({ error: 'Could not check reply drafts' });
+  });
+});
+
+describe('draft send options and forward as attachment', () => {
+  beforeEach(() => withPlannedCalls(deps));
+
+  const rawOf = (uid: number | null, folder = 'Drafts') =>
+    Buffer.from(deps.engine.messages(accountId, folder).find((m) => m.uid === uid)?.raw ?? []);
+  const original = () => {
+    const raw = Buffer.from(
+      'Message-ID: <fw@x>\r\nSubject: Old news\r\nFrom: bob@example.org\r\n\r\nbody\r\n',
+    );
+    const uid = deps.engine.seed(accountId, 'INBOX', { messageId: '<fw@x>', raw });
+    return {
+      raw,
+      row: deps.sendTables.addMessage(accountId, { uid, message_id: '<fw@x>', subject: 'Old news' }),
+    };
+  };
+
+  it('keeps priority and readReceipt in the draft headers, and reopening reads them back', async () => {
+    const saved = await json(
+      call('POST', '/api/mail/draft', { accountId, subject: 'D', priority: 'high', readReceipt: true }),
+    );
+    const raw = rawOf(saved.uid);
+    const parsed = await parseMessage(raw);
+    expect(parsed.headers.subject).toBe('D');
+    const head = raw.toString('latin1');
+    expect(head).toMatch(/^X-Priority: 1/im);
+    expect(head).toMatch(/^Disposition-Notification-To: <ana@example\.test>/im);
+    // A plain draft writes neither.
+    const plain = rawOf((await json(call('POST', '/api/mail/draft', { accountId, subject: 'P' }))).uid);
+    expect(plain.toString('latin1')).not.toMatch(/^(X-Priority|Importance|Disposition-Notification-To):/im);
+
+    // Reopened through the reply draft route, as the composer does for a reply.
+    const inbox = deps.sendTables.addMessage(accountId, { message_id: '<orig@x>' });
+    const uid = deps.engine.seed(accountId, 'Drafts', { messageId: '<re@x>', raw, body: { text: 'D' } });
+    deps.sendTables.addMessage(accountId, {
+      folder: 'Drafts',
+      uid,
+      message_id: '<re@x>',
+      in_reply_to: '<orig@x>',
+    });
+    const open = await json(call('GET', `/api/mail/messages/${inbox.id}/reply-draft?open=true`));
+    expect(open.body).toMatchObject({ priority: 'high', readReceipt: true });
+    // A header block the server cannot give leaves them out, the draft still opens.
+    Object.assign(deps.engine, {
+      fetchHeaders: async () => {
+        throw new Error('connection lost');
+      },
+    });
+    const without = await json(call('GET', `/api/mail/messages/${inbox.id}/reply-draft?open=true`));
+    expect(without.body).not.toHaveProperty('priority');
+    expect(without.body.text).toBe('D');
+  });
+
+  it('forwards a whole message as message/rfc822 from forwardedAttachments, in a send and in a draft', async () => {
+    const { row } = original();
+    const fwd = { forwardedAttachments: [{ messageId: row.id, part: 'rfc822' }] };
+    expect((await call('POST', '/api/mail/send', { accountId, to: ['a@b.c'], ...fwd })).status).toBe(200);
+    const sent = (deps.smtp.sent[0] as (typeof deps.smtp.sent)[number]).mail.attachments as Array<{
+      filename: string;
+      contentType: string;
+    }>;
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ filename: 'Old news.eml', contentType: 'message/rfc822' });
+
+    // The draft keeps it: the stored copy parses back with the original as a message/rfc822 part.
+    const saved = await json(
+      call('POST', '/api/mail/draft', { accountId, subject: 'Fwd: Old news', ...fwd }),
+    );
+    const parsed = await parseMessage(rawOf(saved.uid));
+    expect(parsed.attachments).toEqual([
+      expect.objectContaining({
+        contentType: 'message/rfc822',
+        filename: 'Old news.eml',
+        disposition: 'attachment',
+      }),
+    ]);
+    expect(rawOf(saved.uid).toString('latin1')).toContain('Subject: Old news');
+  });
+
+  it("answers 404 for another user's message, and never fetches it", async () => {
+    deps.users.add('user-2');
+    const other = await addAccount(deps, 'user-2');
+    const raw = Buffer.from('Subject: Secret\r\n\r\nx\r\n');
+    const uid = deps.engine.seed(other.id, 'INBOX', { messageId: '<s@x>', raw });
+    const theirs = deps.sendTables.addMessage(other.id, { uid, message_id: '<s@x>', subject: 'Secret' });
+    const fetched: unknown[] = [];
+    Object.assign(deps.engine, { fetchRaw: async (ref: unknown) => fetched.push(ref) && raw });
+    const fwd = { forwardedAttachments: [{ messageId: theirs.id, part: 'rfc822' }] };
+    for (const [path, body] of [
+      ['/api/mail/send', { accountId, to: ['a@b.c'], ...fwd }],
+      ['/api/mail/draft', { accountId, ...fwd }],
+    ] as const) {
+      const res = await call('POST', path, body);
+      expect([path, res.status, await res.json()]).toEqual([
+        path,
+        404,
+        { error: 'Forwarded message not found' },
+      ]);
+    }
+    expect(fetched).toEqual([]);
+    expect(deps.smtp.sent).toHaveLength(0);
+  });
+
+  it('refuses a whole message over 25 MB with the files, and more than 20 whole messages', async () => {
+    const { row } = original();
+    Object.assign(deps.engine, { fetchRaw: async () => new Uint8Array(26 * 1024 * 1024) });
+    const fwd = { forwardedAttachments: [{ messageId: row.id, part: 'rfc822' }] };
+    for (const [path, body] of [
+      ['/api/mail/send', { accountId, to: ['a@b.c'], ...fwd }],
+      ['/api/mail/draft', { accountId, ...fwd }],
+    ] as const) {
+      const res = await call('POST', path, body);
+      expect([path, res.status, await res.json()]).toEqual([
+        path,
+        400,
+        { error: 'Total attachment size exceeds 25 MB' },
+      ]);
+    }
+    const many = Array.from({ length: 21 }, () => ({ messageId: randomUUID(), part: 'rfc822' }));
+    const res = await call('POST', '/api/mail/send', {
+      accountId,
+      to: ['a@b.c'],
+      forwardedAttachments: many,
+    });
+    expect(await res.json()).toEqual({ error: 'Too many forwarded messages (max 20)' });
+    expect(deps.smtp.sent).toHaveLength(0);
   });
 });
 

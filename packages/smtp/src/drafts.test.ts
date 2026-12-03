@@ -54,6 +54,17 @@ function deps(over: Partial<DraftMailbox> = {}, rows: Record<number, string | nu
 const body = { accountId: 'acc', to: 'b@example.test', subject: 'S', body: 'hi' };
 
 describe('saveDraft', () => {
+  it('keeps priority and readReceipt as a send does, anything else is normal and off', () => {
+    expect(validateDraftInput({ ...body, priority: 'low', readReceipt: true })).toMatchObject({
+      priority: 'low',
+      readReceipt: true,
+    });
+    expect(validateDraftInput({ ...body, priority: 'urgent', readReceipt: 'yes' })).toMatchObject({
+      priority: 'normal',
+      readReceipt: false,
+    });
+  });
+
   it('appends the new copy first, then removes the old one checked by Message-ID', async () => {
     const { d, calls } = deps();
     const result = await saveDraft(

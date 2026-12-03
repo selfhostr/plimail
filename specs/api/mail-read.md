@@ -464,6 +464,10 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
     forwarded by a service, and which service. All null when unknown.
   - `bccAddresses`: the Bcc Plimail recorded for a message it sent or a draft it saved (address[]),
     `[]` otherwise.
+  - `priority`? (`"high" | "normal" | "low"`), `readReceipt`? (boolean): a draft only, and not on a prefetch: the send
+    options it was saved with, read from its headers (`X-Priority`, `Importance`, `Priority`,
+    `Disposition-Notification-To`; see `mailSend.saveDraft`) in parallel with the body, at most 10 s. Left out
+    when the header read fails or times out: the body is still served.
   - `pgp`: `"encrypted"`, `"signed"` or `null`. The server only recognizes OpenPGP mail, with no key:
     decrypting and verifying stay in the browser, from `mail.getRaw`. Nothing is stored for it but the
     snippet, so the first open and every later one agree: an encrypted message (PGP/MIME `multipart/encrypted`

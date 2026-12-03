@@ -272,6 +272,9 @@ export const MessageBody = z.object({
   forwardedFromName: z.string().nullable(),
   forwardedVia: z.string().nullable(),
   bccAddresses: z.array(MailAddress),
+  /** A draft only (none on a prefetch): the send options it was saved with, read from its headers. */
+  priority: z.enum(['high', 'normal', 'low']).optional(),
+  readReceipt: z.boolean().optional(),
 });
 
 /** The body route's 503 and 504 carry one flag saying why. */

@@ -25,6 +25,7 @@ import type { AppEnv } from '../env.ts';
 import { attachmentSafetyHeaders, imageProxyPath, servedAttachmentType } from '../mail/body.ts';
 import { imageSigner } from '../mail/imageProxy.ts';
 import type { Api } from '../route.ts';
+import { draftOptionsFromHeaders } from '../send/draftOptions.ts';
 import { imageSize, MAX_STORED_BYTES, MAX_UPLOAD_BYTES, sniffImage, stripMetadata } from '../send/images.ts';
 import * as scheduled from '../send/scheduled.ts';
 import {
@@ -516,7 +517,10 @@ export function registerMailSendRoutes(api: Api): void {
         attachments_complete: true,
       };
       if (query.open !== 'true') return answer(c, 200, { draft: row });
-      const body = await c.get('deps').engine.fetchBody(refOf(draft));
+      const engine = c.get('deps').engine;
+      // The priority and read receipt the draft was saved with live in its headers; unreadable, they are left out.
+      const options = engine.fetchHeaders(refOf(draft)).then(draftOptionsFromHeaders, () => null);
+      const body = await engine.fetchBody(refOf(draft));
       // Re-read before answering: the draft must still be that message, replying to the chain.
       const again = (await lookup()).get(id);
       const still = again && 'draft' in again ? again.draft : undefined;
@@ -545,7 +549,10 @@ export function registerMailSendRoutes(api: Api): void {
         type: a.contentType,
         size: a.size,
       }));
-      return answer(c, 200, { draft: row, body: { html, text: body.text, attachments } });
+      return answer(c, 200, {
+        draft: row,
+        body: { html, text: body.text, attachments, ...((await options) ?? {}) },
+      });
     } catch (err) {
       log.warn({ err }, 'reply draft lookup failed');
       return unavailable();
@@ -566,16 +573,17 @@ export function registerMailSendRoutes(api: Api): void {
         // With uploads the draft follows the send's limits (100 files, 25 MB in all), not the 5 files and 15 MB.
         const input = validateDraftInput(body, widened ? { files: 100, bytes: MAX_ATTACHMENT_BYTES } : null);
         const { identity } = await resolveIdentity(svc, userId, input, { log });
-        // A forward kept as a draft keeps the parts of the original (read from the mail server, 25 MB with the files).
+        // A forward kept as a draft keeps the parts of the original, or the whole original for `part: 'rfc822'`
+        // (read from the mail server, 25 MB with the files).
         const forwarded = input.forwardedAttachments.length
           ? await resolveForwarded(svc, userId, { ...input, forwardedMessages: [] })
-          : { parts: [] };
+          : { parts: [], messages: [] };
         const saved = await saveDraft(
           userId,
           await inlineComposeImages(svc.store, userId, input, log),
           identity,
           draftDeps(svc, pushOf(c), log),
-          forwarded.parts,
+          [...forwarded.parts, ...forwarded.messages],
         );
         const from = body.fromScheduled as { id?: unknown; editToken?: unknown } | undefined;
         let scheduledRemoved: boolean | undefined;

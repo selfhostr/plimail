@@ -27,6 +27,10 @@ export const UploadedAttachment = z.object({
   encoding: z.string().optional(),
 });
 
+/**
+ * A part of another message of the user, fetched by the server. `part: 'rfc822'` is the whole message, attached
+ * as message/rfc822 (`<subject>.eml`), as `forwardedMessages` does; at most 20 whole messages in all.
+ */
 export const ForwardedAttachment = z.object({ messageId: uuid, part: z.string() });
 
 export const ComposeFont = z.object({ family: z.string().optional(), size: z.string().optional() });
@@ -156,7 +160,13 @@ export const DraftRow = z.object({
   attachments_complete: z.boolean().nullable().optional(),
 });
 
-export const DraftBodyContent = z.object({
+/** What `priority` and `readReceipt` of a send were for a saved draft, read back from its headers. */
+export const DraftSendOptions = z.object({
+  priority: z.enum(['high', 'normal', 'low']).optional(),
+  readReceipt: z.boolean().optional(),
+});
+
+export const DraftBodyContent = DraftSendOptions.extend({
   html: z.string().nullable().optional(),
   text: z.string().nullable().optional(),
   /** The draft's attachments, as the message body route lists them: compose sends them from these parts. */
@@ -194,6 +204,9 @@ export const SaveDraftBody = z.object({
   editedSignature: z.string().nullable().optional(),
   inReplyTo: z.string().optional(),
   references: z.string().optional(),
+  /** As in `SendInput`: written in the draft's headers, read back by `mail.getBody` and `mailSend.getReplyDraft`. */
+  priority: z.enum(['high', 'normal', 'low']).optional(),
+  readReceipt: z.boolean().optional(),
   existingUid: z.union([z.number(), z.string()]).optional(),
   existingFolder: z.string().optional(),
   existingAccountId: z.string().optional(),

@@ -133,8 +133,9 @@ export function validateDraftInput(
     inReplyTo: inReplyTo || undefined,
     references: references || undefined,
     editedSignature: sig === undefined ? undefined : typeof sig === 'string' && sig ? sig : null,
-    priority: 'normal',
-    readReceipt: false,
+    // Kept in the draft's own headers (X-Priority, Importance, Disposition-Notification-To), as a send writes them.
+    priority: b.priority === 'high' || b.priority === 'low' ? b.priority : 'normal',
+    readReceipt: b.readReceipt === true,
     composeFont: checkComposeFont(b.composeFont),
     attachments,
     forwardedAttachments: forwardedParts(b.forwardedAttachments),

@@ -143,3 +143,12 @@ describe('the help window follows the screen', () => {
     expect(dialog.textContent).not.toContain('Vue semaine');
   });
 });
+
+describe('g then a digit', () => {
+  it('still reaches the account jump: g is not swallowed', async () => {
+    const user = userEvent.setup();
+    const { router } = await renderApp('/tasks');
+    await user.keyboard('g1');
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/mail\/.+\/INBOX$/));
+  });
+});

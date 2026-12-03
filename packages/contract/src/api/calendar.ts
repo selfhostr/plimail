@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BinaryBody, CaldavReadOnlyBody, ErrorBody, SmtpDisabledBody } from '../common.ts';
+import { BinaryBody, CaldavReadOnlyBody, ErrorBody, NoBody, SmtpDisabledBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/calendar.md';
@@ -108,8 +108,10 @@ export const DueReminder = z.object({
  * (a VALARM `TRIGGER:-PT<n>M`), or a UTC instant (`TRIGGER;VALUE=DATE-TIME`).
  */
 export const Reminder = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('relative'), minutes: z.number().int().min(0).max(100000) }),
-  z.object({ kind: z.literal('absolute'), at: IsoInstant }),
+  z
+    .object({ kind: z.literal('relative'), minutes: z.number().int().min(0).max(100000) })
+    .meta({ id: 'ReminderRelative' }),
+  z.object({ kind: z.literal('absolute'), at: IsoInstant }).meta({ id: 'ReminderAbsolute' }),
 ]);
 
 /** The default reminders of one calendar (`calendar.listReminderDefaults`), relative ones only. */
@@ -759,7 +761,7 @@ export const calendarRoutes = defineRoutes([
     path: '/api/calendar/public/:token',
     auth: 'none',
     params: z.object({ token: z.string() }),
-    responses: { 200: z.union([z.string(), BinaryBody]), 404: NotFound },
+    responses: { 200: z.union([z.string(), BinaryBody]), 304: NoBody, 404: NotFound, 429: ErrorBody },
     spec: `${SPEC}#calendarpublicfeed`,
   },
   {
@@ -804,7 +806,12 @@ export const calendarRoutes = defineRoutes([
     path: '/api/calendar/share-targets',
     auth: 'session',
     query: z.object({ q: z.string() }),
-    responses: { 200: z.object({ users: z.array(ShareTarget) }), 400: ErrorBody, 401: ErrorBody },
+    responses: {
+      200: z.object({ users: z.array(ShareTarget) }),
+      400: ErrorBody,
+      401: ErrorBody,
+      429: ErrorBody,
+    },
     spec: `${SPEC}#calendarsharetargets`,
   },
 ]);

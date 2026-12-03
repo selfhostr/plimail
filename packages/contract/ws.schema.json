@@ -1,0 +1,766 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Plimail WebSocket messages",
+  "description": "Generated from @plimail/contract (packages/contract/scripts/openapi.ts); do not edit by hand. Messages on `GET /ws` (same authentication as the HTTP API), one JSON object per text frame: `WsServerEvent` from the server, `WsClientMessage` from the client. Behaviour: specs/ws.md.",
+  "x-version": "0.1.0",
+  "$defs": {
+    "WsAccountConnected": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "account_connected"
+        },
+        "accountId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "accountId"
+      ]
+    },
+    "WsAccountError": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "account_error"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string",
+          "enum": [
+            "ms_imap_disabled_personal",
+            "ms_imap_disabled_work",
+            "oauth_reauth",
+            "oauth_app_config",
+            "auth_failed",
+            "connection"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "accountId",
+        "error",
+        "code"
+      ]
+    },
+    "WsBackfillAllComplete": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "backfill_all_complete"
+        },
+        "accountId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "accountId"
+      ]
+    },
+    "WsBackfillAllStart": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "backfill_all_start"
+        },
+        "accountId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "accountId"
+      ]
+    },
+    "WsBackfillComplete": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "backfill_complete"
+        },
+        "accountId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "accountId"
+      ]
+    },
+    "WsBackfillProgress": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "backfill_progress"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "synced": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "type",
+        "accountId",
+        "synced",
+        "total"
+      ]
+    },
+    "WsClientMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "ping"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    "WsConnected": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "connected"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    "WsDraftsChanged": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "drafts_changed"
+        },
+        "accountId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "accountId"
+      ]
+    },
+    "WsExistsHint": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "exists_hint"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "delta": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "type",
+        "accountId",
+        "delta"
+      ]
+    },
+    "WsFlagChange": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "is_read": {
+          "type": "boolean"
+        },
+        "is_starred": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "WsFlagsSynced": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "flags_synced"
+        },
+        "accountId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "accountId"
+      ]
+    },
+    "WsFolderCounts": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "folder_counts"
+        },
+        "accountId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "accountId"
+      ]
+    },
+    "WsFolderEmptied": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "folder_emptied"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "accountId",
+        "folder",
+        "ok"
+      ]
+    },
+    "WsFoldersSynced": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "folders_synced"
+        },
+        "accountId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "accountId"
+      ]
+    },
+    "WsFolderUpdated": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "folder_updated"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "accountId",
+        "folder"
+      ]
+    },
+    "WsMailImportProgress": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "mail_import_progress"
+        },
+        "importId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "imported": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "duplicates": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "processed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "bytesRead": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "totalBytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "done": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "importId",
+        "accountId",
+        "folder",
+        "imported",
+        "duplicates",
+        "failed",
+        "processed",
+        "bytesRead",
+        "totalBytes",
+        "done"
+      ]
+    },
+    "WsMessageFlags": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "message_flags"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WsFlagChange"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "changes"
+      ]
+    },
+    "WsNewMessagePreview": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "subject": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fromName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fromEmail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "accountId",
+        "folder",
+        "subject",
+        "fromName",
+        "fromEmail"
+      ]
+    },
+    "WsNewMessages": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "new_messages"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "messages": {
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WsNewMessagePreview"
+          }
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "alertMessages": {
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WsNewMessagePreview"
+          }
+        },
+        "alertCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "type",
+        "accountId",
+        "folder",
+        "messages",
+        "count",
+        "alertMessages",
+        "alertCount"
+      ]
+    },
+    "WsNotification": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "notification"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "rule_failed",
+            "ai_quota",
+            "new_sign_in"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "kind"
+      ]
+    },
+    "WsPong": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "pong"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    "WsQrPairing": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "qr_pairing"
+        },
+        "id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "waiting",
+            "claimed",
+            "approved",
+            "completed",
+            "denied",
+            "expired"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "status"
+      ]
+    },
+    "WsRulesRunComplete": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "rules_run_complete"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "processed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "matched": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "type",
+        "ok"
+      ]
+    },
+    "WsScheduledChanged": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "scheduled_changed"
+        },
+        "id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "scheduled",
+            "editing",
+            "sending",
+            "paused",
+            "failed",
+            "uncertain",
+            "sent",
+            "cancelled",
+            "deleted"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "status"
+      ]
+    },
+    "WsSecureMessageReply": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "secure_message_reply"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "id"
+      ]
+    },
+    "WsServerEvent": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/WsConnected"
+        },
+        {
+          "$ref": "#/$defs/WsPong"
+        },
+        {
+          "$ref": "#/$defs/WsNewMessages"
+        },
+        {
+          "$ref": "#/$defs/WsExistsHint"
+        },
+        {
+          "$ref": "#/$defs/WsFolderCounts"
+        },
+        {
+          "$ref": "#/$defs/WsAccountConnected"
+        },
+        {
+          "$ref": "#/$defs/WsAccountError"
+        },
+        {
+          "$ref": "#/$defs/WsFoldersSynced"
+        },
+        {
+          "$ref": "#/$defs/WsSyncComplete"
+        },
+        {
+          "$ref": "#/$defs/WsFlagsSynced"
+        },
+        {
+          "$ref": "#/$defs/WsMessageFlags"
+        },
+        {
+          "$ref": "#/$defs/WsFolderUpdated"
+        },
+        {
+          "$ref": "#/$defs/WsFolderEmptied"
+        },
+        {
+          "$ref": "#/$defs/WsDraftsChanged"
+        },
+        {
+          "$ref": "#/$defs/WsSnoozeWakeup"
+        },
+        {
+          "$ref": "#/$defs/WsScheduledChanged"
+        },
+        {
+          "$ref": "#/$defs/WsBackfillAllStart"
+        },
+        {
+          "$ref": "#/$defs/WsBackfillProgress"
+        },
+        {
+          "$ref": "#/$defs/WsBackfillComplete"
+        },
+        {
+          "$ref": "#/$defs/WsBackfillAllComplete"
+        },
+        {
+          "$ref": "#/$defs/WsMailImportProgress"
+        },
+        {
+          "$ref": "#/$defs/WsRulesRunComplete"
+        },
+        {
+          "$ref": "#/$defs/WsSecureMessageReply"
+        },
+        {
+          "$ref": "#/$defs/WsNotification"
+        },
+        {
+          "$ref": "#/$defs/WsQrPairing"
+        }
+      ],
+      "type": "object",
+      "discriminator": {
+        "propertyName": "type",
+        "mapping": {
+          "connected": "#/$defs/WsConnected",
+          "pong": "#/$defs/WsPong",
+          "new_messages": "#/$defs/WsNewMessages",
+          "exists_hint": "#/$defs/WsExistsHint",
+          "folder_counts": "#/$defs/WsFolderCounts",
+          "account_connected": "#/$defs/WsAccountConnected",
+          "account_error": "#/$defs/WsAccountError",
+          "folders_synced": "#/$defs/WsFoldersSynced",
+          "sync_complete": "#/$defs/WsSyncComplete",
+          "flags_synced": "#/$defs/WsFlagsSynced",
+          "message_flags": "#/$defs/WsMessageFlags",
+          "folder_updated": "#/$defs/WsFolderUpdated",
+          "folder_emptied": "#/$defs/WsFolderEmptied",
+          "drafts_changed": "#/$defs/WsDraftsChanged",
+          "snooze_wakeup": "#/$defs/WsSnoozeWakeup",
+          "scheduled_changed": "#/$defs/WsScheduledChanged",
+          "backfill_all_start": "#/$defs/WsBackfillAllStart",
+          "backfill_progress": "#/$defs/WsBackfillProgress",
+          "backfill_complete": "#/$defs/WsBackfillComplete",
+          "backfill_all_complete": "#/$defs/WsBackfillAllComplete",
+          "mail_import_progress": "#/$defs/WsMailImportProgress",
+          "rules_run_complete": "#/$defs/WsRulesRunComplete",
+          "secure_message_reply": "#/$defs/WsSecureMessageReply",
+          "notification": "#/$defs/WsNotification",
+          "qr_pairing": "#/$defs/WsQrPairing"
+        }
+      }
+    },
+    "WsSnoozeWakeup": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "snooze_wakeup"
+        },
+        "accountId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "accountId"
+      ]
+    },
+    "WsSyncComplete": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "sync_complete"
+        },
+        "accountId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "accountId"
+      ]
+    }
+  }
+}

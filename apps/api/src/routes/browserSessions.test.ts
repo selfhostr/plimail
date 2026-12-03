@@ -185,6 +185,24 @@ describe('adding a user and switching', () => {
     expect((await b.post('/api/auth/browser-sessions/not-a-handle/switch')).status).toBe(404);
   });
 
+  it('cannot sign out a session this browser does not hold, even with its handle', async () => {
+    const { b, privateSid, publicSid } = await twoUsers();
+    const other = new Browser('198.51.100.9');
+    await user('mallory');
+    await other.login('mallory');
+    const theirsSid = other.activeId as string;
+    expect((await b.post(`/api/auth/browser-sessions/${sessionHandle(theirsSid)}/logout`)).status).toBe(404);
+    expect(await stored(theirsSid)).toBe(true);
+    expect(await other.me()).toBe('mallory');
+    // A handle of this browser is useless to another one.
+    for (const s of await b.list()) {
+      expect((await other.post(`/api/auth/browser-sessions/${s.id}/logout`)).status).toBe(404);
+    }
+    expect(await stored(privateSid)).toBe(true);
+    expect(await stored(publicSid)).toBe(true);
+    expect(await other.me()).toBe('mallory');
+  });
+
   it('refuses a forged bundle entry', async () => {
     const { b, privateSid } = await twoUsers();
     b.cookies.set(BUNDLE_COOKIE, encodeURIComponent(`s:${privateSid}.forged`));

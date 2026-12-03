@@ -103,6 +103,18 @@ export const DueReminder = z.object({
   at: IsoInstant,
 });
 
+/**
+ * One reminder of an event as the web edits it (`calendar.getEventReminders`): minutes before the start
+ * (a VALARM `TRIGGER:-PT<n>M`), or a UTC instant (`TRIGGER;VALUE=DATE-TIME`).
+ */
+export const Reminder = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('relative'), minutes: z.number().int().min(0).max(100000) }),
+  z.object({ kind: z.literal('absolute'), at: IsoInstant }),
+]);
+
+/** The default reminders of one calendar (`calendar.listReminderDefaults`), relative ones only. */
+export const ReminderDefaults = z.object({ calendarId: Uuid, reminders: z.array(Reminder) });
+
 export const InvitationConflict = z.object({ summary: z.string(), start: z.string(), end: z.string() });
 
 export const Invitation = z.object({
@@ -387,6 +399,58 @@ export const calendarRoutes = defineRoutes([
     query: z.object({ from: z.string(), to: z.string(), tz: z.string().optional() }),
     responses: { 200: z.object({ reminders: z.array(DueReminder) }), 400: ErrorBody, 401: ErrorBody },
     spec: `${SPEC}#calendarduereminders`,
+  },
+  {
+    id: 'calendar.getEventReminders',
+    method: 'GET',
+    path: '/api/calendar/events/:eventId/reminders',
+    auth: 'session',
+    params: EventParams,
+    query: z.object({ recurrenceId: z.string().optional() }),
+    responses: { 200: z.object({ reminders: z.array(Reminder) }), 401: ErrorBody, 404: NotFound },
+    spec: `${SPEC}#calendargeteventreminders`,
+  },
+  {
+    id: 'calendar.setEventReminders',
+    method: 'PUT',
+    path: '/api/calendar/events/:eventId/reminders',
+    auth: 'session',
+    params: EventParams,
+    body: z.object({
+      reminders: z.array(Reminder).max(5),
+      /** `this`, anything else means the whole series. */
+      scope: z.string().optional(),
+      recurrenceId: z.string().nullish(),
+    }),
+    responses: {
+      200: Ok,
+      400: CodedError,
+      401: ErrorBody,
+      403: CodedError,
+      404: NotFound,
+      409: CodedError,
+      502: ErrorBody,
+      503: CaldavReadOnlyBody,
+    },
+    spec: `${SPEC}#calendarseteventreminders`,
+  },
+  {
+    id: 'calendar.listReminderDefaults',
+    method: 'GET',
+    path: '/api/calendar/reminder-defaults',
+    auth: 'session',
+    responses: { 200: z.object({ defaults: z.array(ReminderDefaults) }), 401: ErrorBody },
+    spec: `${SPEC}#calendarlistreminderdefaults`,
+  },
+  {
+    id: 'calendar.setReminderDefaults',
+    method: 'PUT',
+    path: '/api/calendar/calendars/:id/reminder-defaults',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({ reminders: z.array(Reminder).max(5) }),
+    responses: { 200: Ok, 400: ErrorBody, 401: ErrorBody, 404: NotFound },
+    spec: `${SPEC}#calendarsetreminderdefaults`,
   },
   {
     id: 'calendar.updateEvent',

@@ -8,6 +8,8 @@ import {
   DueReminder,
   Occurrence,
   PendingInvitation,
+  Reminder,
+  ReminderDefaults,
   UpdateEventBody,
 } from './calendar.ts';
 
@@ -98,6 +100,27 @@ describe('calendar contract', () => {
       }).success,
     ).toBe(true);
     expect(DueReminder.safeParse({ ...due, at: undefined }).success).toBe(false);
+  });
+
+  it('accepts the reminders of an event and the defaults of a calendar', () => {
+    expect(Reminder.safeParse({ kind: 'relative', minutes: 15 }).success).toBe(true);
+    expect(Reminder.safeParse({ kind: 'absolute', at: '2026-03-04T07:00:00.000Z' }).success).toBe(true);
+    expect(Reminder.safeParse({ kind: 'relative', minutes: 100001 }).success).toBe(false);
+    expect(Reminder.safeParse({ kind: 'relative', minutes: 1.5 }).success).toBe(false);
+    expect(Reminder.safeParse({ kind: 'later', minutes: 5 }).success).toBe(false);
+    expect(
+      ReminderDefaults.safeParse({
+        calendarId: '0a2c0f0e-1111-4222-8333-444455556666',
+        reminders: [
+          { kind: 'relative', minutes: 10 },
+          { kind: 'relative', minutes: 1440 },
+        ],
+      }).success,
+    ).toBe(true);
+    const set = calendarRoutes.find((r) => r.id === 'calendar.setEventReminders');
+    const reminders = Array.from({ length: 6 }, (_, i) => ({ kind: 'relative', minutes: i }));
+    expect(set?.body?.safeParse({ reminders }).success).toBe(false);
+    expect(set?.body?.safeParse({ reminders: reminders.slice(0, 5), scope: 'all' }).success).toBe(true);
   });
 
   it('accepts the account and calendar shapes', () => {

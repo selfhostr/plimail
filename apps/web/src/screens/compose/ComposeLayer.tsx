@@ -2,8 +2,9 @@
 // "Écrire", and `c` in the mail through shortcuts/GlobalKeys.tsx), `mailto:` links (in the app, or `/mail?mailto=…` as a registered handler opens it), and the bar
 // that follows a send ("Envoyé · Annuler" for the undo window).
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { lazy, Suspense, useEffect, useEffectEvent, useRef } from 'react';
+import { Suspense, useEffect, useEffectEvent, useRef } from 'react';
 import { Button } from 'react-aria-components';
+import { ComposeWindow } from '../../app/lazy.ts';
 import { useCommand } from '../../palette/bus.ts';
 import { t } from '../../strings.ts';
 import s from './Compose.module.css';
@@ -12,8 +13,6 @@ import { openMailto } from './mailto.ts';
 import { useCompose } from './store.ts';
 
 // The window and the editor behind it (Tiptap) load when the first message is opened, not with the page.
-const ComposeWindow = lazy(() => import('./ComposeWindow.tsx').then((m) => ({ default: m.ComposeWindow })));
-
 /** How long a bar without undo stays. */
 const TOAST_MS = 5_000;
 

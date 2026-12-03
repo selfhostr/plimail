@@ -164,6 +164,12 @@
   min-width: 0;
 }
 
+/* A folder's row with its "…" menu and drop target (screens/mail/FolderNav.tsx) takes the rest of the line. */
+.folderRow > div {
+  flex: 1;
+  min-width: 0;
+}
+
 .noselect {
   display: flex;
   flex: 1;

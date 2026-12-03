@@ -31,6 +31,7 @@ import {
 } from '../accounts/unread.ts';
 import { useReorderAccounts } from '../accounts/useOrder.ts';
 import { type Account, type Folder, useAccounts, useFolders, useUnreadCounts } from '../app/api.ts';
+import { AccountRow, FolderNavItem, MailViewsNav } from '../screens/mail/FolderNav.tsx';
 import { SmartFolders } from '../search/SmartFolders.tsx';
 import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
@@ -100,6 +101,7 @@ export function MailNav() {
         >
           {t.allInboxes}
         </NavItem>
+        <MailViewsNav />
         <div className={s.spacer} />
         {accounts.isPending ? (
           <AccountsSkeleton />
@@ -214,16 +216,18 @@ function AccountFolders(props: {
       onDragLeave={() => setDrag((d) => (d === 'dragging' ? d : null))}
       onDrop={onDrop}
     >
-      {health ? (
-        <>
-          <HealthTooltip health={health}>{button}</HealthTooltip>
-          <span id={stateId} className="sr-only">
-            {health.label}
-          </span>
-        </>
-      ) : (
-        button
-      )}
+      <AccountRow accountId={account.id} accountName={account.name}>
+        {health ? (
+          <>
+            <HealthTooltip health={health}>{button}</HealthTooltip>
+            <span id={stateId} className="sr-only">
+              {health.label}
+            </span>
+          </>
+        ) : (
+          button
+        )}
+      </AccountRow>
       {isOpen && (
         <div id={panelId} className={s.folders}>
           {folders.isPending ? (
@@ -273,16 +277,15 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
             <span className={s.noselectLabel}>{folderLabel(f)}</span>
           </AriaButton>
         ) : (
-          <NavItem
+          <FolderNavItem
+            folder={f}
             href={folderHref(accountId, f.path)}
             icon={roleIcon[folderRole(f)]}
             count={folderCount(f)}
             countLabel={t.unread}
             isActive={activeFolder === f.path}
             className={s.folderLink}
-          >
-            {folderLabel(f)}
-          </NavItem>
+          />
         )}
       </div>
     );

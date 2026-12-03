@@ -16,6 +16,8 @@ export type Rule = {
   kind?: Kind | readonly Kind[];
   legacy?: ValueMatch;
   new?: ValueMatch;
+  /** A condition on both values at once, for a difference that is only fine in one relation (`new < old`). */
+  pair?: (legacy: Value, next: Value) => boolean;
   /**
    * At most this many differences of a comparison are explained by the rule (a call known to come once
    * too often); the next ones stay unexplained.
@@ -62,6 +64,7 @@ export function ruleMatches(rule: Rule, d: Difference): boolean {
   if (kinds && !kinds.includes(d.kind)) return false;
   if ('legacy' in rule && !valueMatches(rule.legacy, d.legacy)) return false;
   if ('new' in rule && !valueMatches(rule.new, d.new)) return false;
+  if (rule.pair && !rule.pair(d.legacy, d.new)) return false;
   return true;
 }
 

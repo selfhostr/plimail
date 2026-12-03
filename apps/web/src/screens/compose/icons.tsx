@@ -73,3 +73,33 @@ export const IconChipClose = () => (
     <path d="M7 7l10 10M17 7 7 17" />
   </Svg>
 );
+
+export const IconChevronDown = () => (
+  <Svg size="sm">
+    <path d="m6 9 6 6 6-6" />
+  </Svg>
+);
+
+export const IconMinimize = () => (
+  <Svg size="sm">
+    <path d="M5 19h14" />
+  </Svg>
+);
+
+export const IconMaximize = () => (
+  <Svg size="sm">
+    <rect x="5" y="5" width="14" height="14" rx="2" />
+  </Svg>
+);
+
+export const IconRestore = () => (
+  <Svg size="sm">
+    <path d="M9 5h8a2 2 0 0 1 2 2v8M5 9h10a0 0 0 0 1 0 0v8a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z" />
+  </Svg>
+);
+
+export const IconChevronUp = () => (
+  <Svg size="sm">
+    <path d="m6 15 6-6 6 6" />
+  </Svg>
+);

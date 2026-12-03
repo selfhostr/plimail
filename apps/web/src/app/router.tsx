@@ -8,7 +8,7 @@ import {
   useRouter,
   useRouterState,
 } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { lazy, type ReactNode, Suspense } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
 import { isAdminSectionId } from '../admin/sections.ts';
 import { FirstRun } from '../onboarding/FirstRun.tsx';
@@ -98,6 +98,23 @@ const index = createRoute({
     }
     throw redirect({ to: '/mail' });
   },
+});
+
+const ComposePopup = lazy(() =>
+  import('../screens/compose/ComposePopup.tsx').then((m) => ({ default: m.ComposePopup })),
+);
+
+/** Écrire in a window of its own (the floating window's menu): behind the Gate, outside the Shell. */
+const composeWindow = createRoute({
+  getParentRoute: () => top,
+  path: '/compose',
+  component: () => (
+    <Gate>
+      <Suspense fallback={null}>
+        <ComposePopup />
+      </Suspense>
+    </Gate>
+  ),
 });
 
 const login = createRoute({
@@ -362,6 +379,7 @@ export const routeTree = top.addChildren([
     status,
     notFound,
   ]),
+  composeWindow,
   login,
   register,
   forgot,

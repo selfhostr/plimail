@@ -84,6 +84,8 @@ export const Preferences = z.object({
     .object({ addresses: z.array(z.string()).optional(), domains: z.array(z.string()).optional() })
     .optional(),
   favoriteFolders: z.array(z.unknown()).optional(),
+  /** Folders hidden from the left column, as `accountId:path`. Absent: none. */
+  hiddenFolders: z.array(z.unknown()).optional(),
   listSort: z.record(z.string(), ListSortEntry).optional(),
   defaultSender: z.string().optional(),
   customCss: z.string().optional(),

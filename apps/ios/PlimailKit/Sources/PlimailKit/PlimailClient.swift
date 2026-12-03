@@ -102,7 +102,11 @@ public final class PlimailClient: Sendable {
             case .ok(let ok):
                 return try ok.body.json
                     .filter { $0.enabled != false }
-                    .map { MailAccount(id: $0.id, name: $0.name, email: $0.emailAddress, color: $0.color) }
+                    .map {
+                        MailAccount(
+                            id: $0.id, name: $0.name, email: $0.emailAddress, color: $0.color,
+                            hasError: $0.syncError != nil)
+                    }
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)
             }
@@ -210,13 +214,13 @@ extension Mailbox.Role {
 extension MessageSummary {
     init(_ row: Components.Schemas.MessageListItem) {
         self.init(
-            id: row.id, subject: row.subject, fromName: row.fromName, fromEmail: row.fromEmail, date: row.date,
+            id: row.id, accountId: row.accountId, subject: row.subject, fromName: row.fromName, fromEmail: row.fromEmail, date: row.date,
             snippet: row.snippet, isRead: row.isRead, isStarred: row.isStarred, hasAttachments: row.hasAttachments)
     }
 
     init(_ row: Components.Schemas.ThreadListItem) {
         self.init(
-            id: row.id, subject: row.subject, fromName: row.fromName, fromEmail: row.fromEmail, date: row.date,
+            id: row.id, accountId: row.accountId, subject: row.subject, fromName: row.fromName, fromEmail: row.fromEmail, date: row.date,
             snippet: row.snippet, isRead: row.isRead, isStarred: row.isStarred, hasAttachments: row.hasAttachments)
     }
 }

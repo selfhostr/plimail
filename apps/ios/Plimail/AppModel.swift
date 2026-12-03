@@ -33,21 +33,24 @@ final class AppModel {
         guard let saved = defaults.url(forKey: Self.serverKey) else { return }
         let client = PlimailClient(serverURL: saved, store: store)
         self.client = client
-        guard client.hasCredential else {
-            screen = .signIn
-            return
-        }
+        guard client.hasCredential else { return }
         screen = .launching
         Task { await resume(client) }
     }
 
     var serverHost: String { client?.serverURL.host() ?? "" }
 
+    /// The server as the user would type it, to fill the server field again.
+    var savedAddress: String {
+        guard let url = client?.serverURL else { return "" }
+        return url.scheme == "https" ? url.absoluteString.replacingOccurrences(of: "https://", with: "") : url.absoluteString
+    }
+
     private func resume(_ client: PlimailClient) async {
         do {
             screen = .mail(try await client.currentUser())
         } catch {
-            screen = .signIn
+            screen = .server
         }
     }
 
@@ -85,23 +88,20 @@ final class AppModel {
         screen = .signIn
     }
 
-    func changeServer() {
-        store.save(nil)
-        defaults.removeObject(forKey: Self.serverKey)
-        client = nil
+    func backToServer() {
         errorMessage = nil
         screen = .server
     }
 
     func signOut() async {
         await client?.logout()
-        screen = .signIn
+        screen = .server
     }
 
     /// A refused session sends the user back to sign in.
     func sessionEnded() {
         store.save(nil)
-        screen = .signIn
+        screen = .server
     }
 
     private func run(_ action: () async throws -> Void) async {

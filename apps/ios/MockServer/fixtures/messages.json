@@ -27,7 +27,7 @@
         "account_id": "3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11",
         "account_name": "Personnel",
         "account_email": "alex@example.org",
-        "account_color": "#2f6feb",
+        "account_color": "#7da9ff",
         "delivery_addresses": null,
         "category": null,
         "list_unsubscribe": null,
@@ -62,7 +62,7 @@
         "account_id": "3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11",
         "account_name": "Personnel",
         "account_email": "alex@example.org",
-        "account_color": "#2f6feb",
+        "account_color": "#7da9ff",
         "delivery_addresses": null,
         "category": null,
         "list_unsubscribe": null,
@@ -97,7 +97,7 @@
         "account_id": "3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11",
         "account_name": "Personnel",
         "account_email": "alex@example.org",
-        "account_color": "#2f6feb",
+        "account_color": "#7da9ff",
         "delivery_addresses": null,
         "category": null,
         "list_unsubscribe": null,
@@ -132,7 +132,7 @@
         "account_id": "3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11",
         "account_name": "Personnel",
         "account_email": "alex@example.org",
-        "account_color": "#2f6feb",
+        "account_color": "#7da9ff",
         "delivery_addresses": null,
         "category": null,
         "list_unsubscribe": null,
@@ -167,7 +167,7 @@
         "account_id": "3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11",
         "account_name": "Personnel",
         "account_email": "alex@example.org",
-        "account_color": "#2f6feb",
+        "account_color": "#7da9ff",
         "delivery_addresses": null,
         "category": null,
         "list_unsubscribe": null,
@@ -202,7 +202,7 @@
         "account_id": "3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11",
         "account_name": "Personnel",
         "account_email": "alex@example.org",
-        "account_color": "#2f6feb",
+        "account_color": "#7da9ff",
         "delivery_addresses": null,
         "category": null,
         "list_unsubscribe": null,
@@ -228,7 +228,7 @@
         "to_addresses": [
           {
             "name": "Alex Martin",
-            "email": "alex.martin@example.com"
+            "email": "contact@example.com"
           }
         ],
         "cc_addresses": null,
@@ -242,8 +242,8 @@
         "has_attachments": false,
         "account_id": "7a1d9c34-2e5f-4b8a-a3c6-0f9e8d7c6b52",
         "account_name": "Travail",
-        "account_email": "alex.martin@example.com",
-        "account_color": "#d97706",
+        "account_email": "contact@example.com",
+        "account_color": "#2fd17c",
         "delivery_addresses": null,
         "category": null,
         "list_unsubscribe": null,
@@ -263,7 +263,7 @@
         "to_addresses": [
           {
             "name": "Alex Martin",
-            "email": "alex.martin@example.com"
+            "email": "contact@example.com"
           }
         ],
         "cc_addresses": null,
@@ -277,8 +277,8 @@
         "has_attachments": false,
         "account_id": "7a1d9c34-2e5f-4b8a-a3c6-0f9e8d7c6b52",
         "account_name": "Travail",
-        "account_email": "alex.martin@example.com",
-        "account_color": "#d97706",
+        "account_email": "contact@example.com",
+        "account_color": "#2fd17c",
         "delivery_addresses": null,
         "category": null,
         "list_unsubscribe": null,

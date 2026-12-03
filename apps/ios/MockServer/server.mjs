@@ -8,7 +8,14 @@ const fixture = (name) => JSON.parse(readFileSync(new URL(`fixtures/${name}.json
 const user = fixture('user');
 const accounts = fixture('accounts');
 const folders = fixture('folders');
+// The fixtures are written as of 2026-12-03; the dates move with the clock so that the list always has an
+// "Aujourd'hui" and a "Plus anciens" part.
+const FIXTURE_DAY = Date.parse('2026-12-03T00:00:00Z');
+const shift = new Date().setUTCHours(0, 0, 0, 0) - FIXTURE_DAY;
 const messages = fixture('messages');
+for (const list of Object.values(messages)) {
+  for (const m of list.messages) m.date = new Date(Date.parse(m.date) + shift).toISOString();
+}
 
 const PENDING = 'pending-2fa';
 const SIGNED_IN = 'signed-in';

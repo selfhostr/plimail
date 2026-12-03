@@ -23,6 +23,14 @@ public struct MailAccount: Sendable, Hashable, Identifiable {
     public var email: String
     /// `#rrggbb`, as the web app shows it.
     public var color: String
+    /// The last sync failed (the red dot of the mailbox list).
+    public var hasError: Bool
+
+    /// Two letters for the account's chip: the start of the address (`hello@…` → `HE`).
+    public var initials: String {
+        let local = email.split(separator: "@").first.map(String.init) ?? name
+        return String(local.filter { $0.isLetter || $0.isNumber }.prefix(2)).uppercased()
+    }
 }
 
 public struct Mailbox: Sendable, Hashable, Identifiable {
@@ -43,6 +51,7 @@ public struct Mailbox: Sendable, Hashable, Identifiable {
 
 public struct MessageSummary: Sendable, Hashable, Identifiable {
     public var id: String
+    public var accountId: String
     public var subject: String?
     public var fromName: String?
     public var fromEmail: String?
@@ -53,6 +62,9 @@ public struct MessageSummary: Sendable, Hashable, Identifiable {
     public var hasAttachments: Bool
 
     public var sender: String { fromName?.nilIfEmpty ?? fromEmail ?? "" }
+
+    /// The first letter of the sender, for the avatar.
+    public var senderInitial: String { sender.first.map { String($0).uppercased() } ?? "?" }
 }
 
 public enum LoginResult: Sendable, Equatable {

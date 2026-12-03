@@ -1,7 +1,7 @@
 import XCTest
 
-/// Runs the app against `MockServer/server.mjs` (started by the workflow) from the server screen to a
-/// message list, and keeps a screenshot of each screen in the test results.
+/// Runs the app against `MockServer/server.mjs` (started by the workflow) from the server screen to the mail
+/// list, and keeps a screenshot of each screen in the test results.
 final class SignInFlowUITests: XCTestCase {
     private var mockURL: String {
         ProcessInfo.processInfo.environment["PLIMAIL_MOCK_URL"] ?? "http://localhost:8787"
@@ -12,27 +12,33 @@ final class SignInFlowUITests: XCTestCase {
     }
 
     @MainActor
-    func testServerSignInTOTPMailboxesAndMessages() throws {
+    private func launchAtCredentials(_ shot: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["-reset", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
         app.launch()
 
         let server = app.textFields["serverField"]
         XCTAssertTrue(server.waitForExistence(timeout: 15))
-        screenshot("1-serveur")
+        XCTAssertFalse(app.buttons["scanQRButton"].isEnabled, "pairing waits for the device-token routes")
         server.tap()
         server.typeText(mockURL)
-        app.buttons["continueButton"].tap()
+        if let shot { screenshot(shot) }
+        app.buttons["credentialsButton"].tap()
+        XCTAssertTrue(app.textFields["usernameField"].waitForExistence(timeout: 15))
+        return app
+    }
+
+    @MainActor
+    func testServerSignInTOTPAndMail() throws {
+        let app = launchAtCredentials("1-serveur")
 
         let username = app.textFields["usernameField"]
-        XCTAssertTrue(username.waitForExistence(timeout: 15))
-        XCTAssertFalse(app.buttons["scanQRButton"].isEnabled, "pairing waits for the device-token routes")
         username.tap()
         username.typeText("alex")
         let password = app.secureTextFields["passwordField"]
         password.tap()
         password.typeText("demo-password")
-        screenshot("2-connexion")
+        screenshot("2-identifiant")
         app.buttons["signInButton"].tap()
 
         let code = app.textFields["totpField"]
@@ -42,31 +48,39 @@ final class SignInFlowUITests: XCTestCase {
         screenshot("3-double-authentification")
         app.buttons["verifyButton"].tap()
 
+        // Every account's inbox, newest first, split into today and older.
+        XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].exists)
+        XCTAssertTrue(app.staticTexts["Aujourd'hui"].exists)
+        XCTAssertTrue(app.staticTexts["Plus anciens"].exists)
+        XCTAssertTrue(app.buttons["chip-AL"].exists)
+        XCTAssertTrue(app.buttons["chip-CO"].exists)
+        screenshot("4-courrier")
+
+        // One account through its chip.
+        app.buttons["chip-CO"].tap()
+        XCTAssertTrue(app.staticTexts["listTitle"].waitForLabel("Travail"))
+        XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["Dîner samedi ?"].exists)
+
+        // The mailboxes, then one of them.
+        app.buttons["mailboxesButton"].tap()
         let inbox = app.buttons["mailbox-Personnel-INBOX"]
         XCTAssertTrue(inbox.waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["mailbox-Travail-INBOX"].exists)
-        screenshot("4-boites")
+        XCTAssertTrue(app.descendants(matching: .any)["accountError-CO"].exists, "the account whose sync failed")
+        screenshot("5-boites")
         inbox.tap()
-
-        XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["Photos de la randonnée"].exists)
-        screenshot("5-messages")
+        XCTAssertTrue(app.staticTexts["listTitle"].waitForLabel("Boîte de réception"))
+        XCTAssertTrue(app.staticTexts["Photos de la randonnée"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["Ordre du jour de jeudi"].exists)
+        screenshot("6-boite-de-reception")
     }
 
     @MainActor
     func testWrongPasswordShowsAnError() throws {
-        let app = XCUIApplication()
-        app.launchArguments += ["-reset", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
-        app.launch()
-
-        let server = app.textFields["serverField"]
-        XCTAssertTrue(server.waitForExistence(timeout: 15))
-        server.tap()
-        server.typeText(mockURL)
-        app.buttons["continueButton"].tap()
-
+        let app = launchAtCredentials()
         let username = app.textFields["usernameField"]
-        XCTAssertTrue(username.waitForExistence(timeout: 15))
         username.tap()
         username.typeText("alex")
         let password = app.secureTextFields["passwordField"]
@@ -74,9 +88,10 @@ final class SignInFlowUITests: XCTestCase {
         password.typeText("wrong")
         app.buttons["signInButton"].tap()
 
-        XCTAssertTrue(app.staticTexts["errorMessage"].waitForExistence(timeout: 15))
-        XCTAssertEqual(app.staticTexts["errorMessage"].label, "Identifiant ou mot de passe incorrect.")
-        screenshot("6-erreur-connexion")
+        let error = app.staticTexts["errorMessage"]
+        XCTAssertTrue(error.waitForExistence(timeout: 15))
+        XCTAssertEqual(error.label, "Identifiant ou mot de passe incorrect.")
+        screenshot("7-erreur-connexion")
     }
 
     @MainActor
@@ -85,5 +100,13 @@ final class SignInFlowUITests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+}
+
+extension XCUIElement {
+    func waitForLabel(_ label: String, timeout: TimeInterval = 15) -> Bool {
+        let predicate = NSPredicate(format: "label == %@", label)
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout)
+            == .completed
     }
 }

@@ -7,11 +7,13 @@ on:
     paths:
       - apps/ios/**
       - packages/contract/openapi.json
+      - packages/tokens/src/tokens.ts
       - .github/workflows/ios.yml
   pull_request:
     paths:
       - apps/ios/**
       - packages/contract/openapi.json
+      - packages/tokens/src/tokens.ts
       - .github/workflows/ios.yml
 
 permissions:
@@ -52,6 +54,9 @@ jobs:
           print(max(phones)[1])')
           echo "SIMULATOR=id=$udid" >> "$GITHUB_ENV"
           xcrun simctl list devices available | grep "$udid"
+          # The mockups (docs/design/mobile) draw the dark theme: the screenshots use it.
+          xcrun simctl boot "$udid"
+          xcrun simctl ui "$udid" appearance dark
       - name: PlimailKit tests on the simulator
         working-directory: apps/ios/PlimailKit
         run: |

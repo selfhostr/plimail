@@ -76,6 +76,8 @@ private func signedInClient() async throws -> (PlimailClient, FixtureTransport, 
         let accounts = try await client.accounts()
         #expect(accounts.map(\.name) == ["Personnel", "Travail"])
         #expect(accounts[0].email == "alex@example.org")
+        #expect(accounts.map(\.initials) == ["AL", "CO"])
+        #expect(accounts.map(\.hasError) == [false, true])
 
         let mailboxes = try await client.mailboxes(accountId: accounts[0].id)
         #expect(mailboxes.first?.role == .inbox)
@@ -87,6 +89,8 @@ private func signedInClient() async throws -> (PlimailClient, FixtureTransport, 
         #expect(messages.count == 6)
         #expect(messages[0].subject == "Dîner samedi ?")
         #expect(messages[0].sender == "Camille Durand")
+        #expect(messages[0].senderInitial == "C")
+        #expect(messages[0].accountId == accounts[0].id)
         #expect(!messages[0].isRead)
         #expect(messages[0].date == ISO8601DateFormatter().date(from: "2026-12-03T07:42:00Z"))
         // A date written without fractional seconds reads too.

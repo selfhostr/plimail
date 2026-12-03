@@ -236,6 +236,15 @@ body words by full text; specs/api/mail-read.md, Known differences). Every other
 messages on both backends. Second pass with the narrow rules: HAR 0 (306 explained), contract 0 (725), render 0
 (374).
 
+**Run 12 (2026-12-03)**, on origin/main 4e69482d (#244 AI, #310 notifications, #275 notification folders,
+#380 and #381 limits, #382 log masking, #386 since run 11). New cases: `notifications.list` over the cap,
+`notifications.markRead` with ids that are not the user's, and one case per minute budget
+(`mail.unsubscribe`, `accounts.reconnect`): a fresh invited user spends exactly the budget (20 calls, none may
+be a 429), then the case expects the 429. First pass: HAR 1, contract 28 unexplained, none a bug: the new
+`notificationFolders` key of an account (#275), the new AI, notification and notification-folder routes (old
+404, also without a session), and the two 429s past the budget (old 404 for the unknown id). Second pass: HAR
+0 (312 explained), contract 0 (754), render 0 (374).
+
 **Left.**
 
 - Record `legacy.har.json` again if the old image changes.
@@ -569,7 +578,7 @@ a login, a send and a receive by hand, logs quiet for an hour.
 | ---- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------- |
 | G0   | `pnpm test:contract`, CI `contract`                | 2026-12-01: 222 pass, 0 fail on the old backend (#57); new backend in CI since 2026-12-02 (#113, #147) | none, done                             |
 | G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; 2026-12-01: load 0 lost, 0 errors (#128); 2026-12-02: read indexes (#254, #289)          | per PR                                 |
-| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | 2026-12-03, run 11 (main 9da189fa): HAR 0, contract 0, render 0 (#384)                                 | a run after the next API merges        |
+| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | 2026-12-03, run 12 (main 4e69482d): HAR 0, contract 0, render 0 (#PR)                                  | a run after the next API merges        |
 | G3   | `deploy/shadow`, `e2e/api-soak`                    | 2026-12-02: soak 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap; lab rehearsal 2 h PASS (#315)                  | #351, prerequisites above, a night     |
 | G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: fwd 37/0/1, rev 18/0, roll fwd 4/0/1                                                       | check-list above (0012 timing), G2, G3 |
 

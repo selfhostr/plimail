@@ -7,8 +7,9 @@ import Image from '@tiptap/extension-image';
 import { Color, TextStyle } from '@tiptap/extension-text-style';
 import { EditorContent, type Editor as TiptapEditor, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Dialog, DialogTrigger, Input, Popover } from 'react-aria-components';
+import { EmojiPicker } from '../../emoji/lazy.tsx';
 import { t } from '../../strings.ts';
 import s from './Compose.module.css';
 import {
@@ -22,9 +23,6 @@ import {
   IconUnderline,
 } from './icons.tsx';
 import { cleanPastedHtml } from './paste.ts';
-
-// The picker and its list of emoji come on the first click of the button, not with the editor.
-const EmojiPicker = lazy(() => import('../../emoji/EmojiPicker.tsx'));
 
 /** Colours of the text: the ones a mail reader shows well on a white or a dark page. */
 const COLORS = ['#d93025', '#e8710a', '#b08800', '#188038', '#1a73e8', '#9334e6', '#c2185b', '#5f6368'];

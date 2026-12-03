@@ -28,7 +28,7 @@ describe('buildItems', () => {
       'Banque Raiffeisen',
       'La Poste',
       'Recraft',
-      '# Hier',
+      '# Plus anciens',
       'Sophie Martin',
       'Board Game Arena',
       'Vercel',

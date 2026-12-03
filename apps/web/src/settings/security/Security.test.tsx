@@ -32,12 +32,13 @@ const dialog = (name: string | RegExp) => screen.findByRole('dialog', { name });
 const alertDialog = (name: string | RegExp) => screen.findByRole('alertdialog', { name });
 
 describe('security: overview', () => {
-  it('shows the six groups and the API tokens as not enabled', async () => {
+  it('shows the seven groups and the API tokens as not enabled', async () => {
     await open();
     for (const name of [
       'Mot de passe',
       'Double authentification',
       "Clés d'accès",
+      'Verrouillage',
       'Sessions actives',
       'Journal de sécurité',
       "Jetons d'API",

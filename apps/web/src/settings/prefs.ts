@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import type { z } from 'zod';
 import { api } from '../app/api.ts';
+import { setUndoNotices } from '../screens/mail/undo.ts';
 import { setShortcutsEnabled, setTasksEnabled } from '../shortcuts/enabled.ts';
 import { type Theme, toTheme } from '../theme.ts';
 
@@ -36,6 +37,10 @@ export function usePreferencesQuery() {
   }, [shortcuts]);
   const tasks = query.data?.tasksEnabled === true;
   useEffect(() => setTasksEnabled(tasks), [tasks]);
+  const undoNotices = query.data?.undoNotices;
+  useEffect(() => {
+    if (undoNotices !== undefined) setUndoNotices(undoNotices);
+  }, [undoNotices]);
   return query;
 }
 
@@ -77,6 +82,7 @@ export type General = {
   undoDelay: UndoDelay;
   replyDefault: ReplyDefault;
   shortcuts: boolean;
+  undoNotices: boolean;
 };
 
 /** The effective value of `remoteImages`: the new key, or the old `blockRemoteImages` when only that is stored. */
@@ -105,6 +111,7 @@ export function useGeneral() {
     undoDelay: undoDelays.includes(p?.undoSendDelay ?? 10) ? (p?.undoSendDelay ?? 10) : 10,
     replyDefault: p?.replyDefault ?? 'reply',
     shortcuts: p?.shortcutsEnabled ?? true,
+    undoNotices: p?.undoNotices ?? true,
   };
   return {
     query,

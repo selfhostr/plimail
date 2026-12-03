@@ -1,9 +1,10 @@
 import { buildPath, route } from '@plimail/client';
 import { useState } from 'react';
 import { faviconDomain } from './format.ts';
+import { IconPerson } from './icons.tsx';
 import s from './MessageList.module.css';
 
-/** Domains whose favicon failed to load in this session: asked once, then the initial straight away. */
+/** Domains whose favicon failed to load in this session: asked once, then the person icon straight away. */
 const missing = new Set<string>();
 
 export function faviconUrl(domain: string): string {
@@ -23,7 +24,7 @@ export function avatarInitial(email: string | null): string {
   return m ? m[0].toUpperCase() : '?';
 }
 
-/** The sender's square: its domain's favicon, or the initial of the address on a color derived from it. Decorative. */
+/** The sender's square: its domain's favicon, or the person icon when none is found. Decorative. */
 export function Favicon({ email }: { email: string | null }) {
   const domain = faviconDomain(email);
   const [failed, setFailed] = useState(false);
@@ -45,22 +46,8 @@ export function Favicon({ email }: { email: string | null }) {
           }}
         />
       ) : (
-        <span
-          data-avatar-initial=""
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            width: '100%',
-            height: '100%',
-            background: `hsl(${avatarHue(email)} 42% 32%)`,
-            color: '#fff',
-            fontWeight: 600,
-            fontSize: 14,
-            lineHeight: 1,
-          }}
-        >
-          {avatarInitial(email)}
+        <span data-avatar-person="" style={{ display: 'contents' }}>
+          <IconPerson />
         </span>
       )}
     </span>

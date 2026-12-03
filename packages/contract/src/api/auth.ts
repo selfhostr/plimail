@@ -80,6 +80,8 @@ export const Preferences = z.object({
   undoSendDelay: z.union([z.literal(0), z.literal(5), z.literal(10), z.literal(30)]).optional(),
   /** New key, default `true`. The old key `shortcuts` (the user's key overrides) is left as it is. */
   shortcutsEnabled: z.boolean().optional(),
+  /** New key, default `true`: the "Annuler" bar after a move, an archive or a delete. `false`: the action is applied at once. */
+  undoNotices: z.boolean().optional(),
   imageWhitelist: z
     .object({ addresses: z.array(z.string()).optional(), domains: z.array(z.string()).optional() })
     .optional(),

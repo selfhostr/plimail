@@ -19,6 +19,7 @@ export type MarkRead = 'immediate' | 'delay' | 'manual';
 export type ReceiptMode = 'ask' | 'always' | 'never';
 export type UndoDelay = 0 | 5 | 10 | 30;
 export type ReplyDefault = 'reply' | 'replyAll';
+export type AfterRemove = 'next' | 'previous' | 'list';
 
 export type Prefs = z.infer<typeof Preferences>;
 
@@ -87,6 +88,7 @@ export type General = {
   replyDefault: ReplyDefault;
   shortcuts: boolean;
   undoNotices: boolean;
+  afterRemove: AfterRemove;
   receipts: ReceiptMode;
   textSize: TextSize;
   density: Density;
@@ -119,6 +121,7 @@ export function useGeneral() {
     replyDefault: p?.replyDefault ?? 'reply',
     shortcuts: p?.shortcutsEnabled ?? true,
     undoNotices: p?.undoNotices ?? true,
+    afterRemove: p?.afterRemove ?? 'list',
     receipts: p?.readReceiptReply ?? 'ask',
     textSize: textSizeOf(p?.fontSize),
     density: densityOf(p?.layout),

@@ -93,6 +93,10 @@ export const Preferences = z.object({
   readReceiptReply: z.enum(['ask', 'always', 'never']).optional(),
   /** New key, default `true`: the "Annuler" bar after a move, an archive or a delete. `false`: the action is applied at once. */
   undoNotices: z.boolean().optional(),
+  /** Old key, default `next`: what opens after the open message is deleted or archived. */
+  afterRemove: z.enum(['next', 'previous', 'list']).optional(),
+  /** Old key: the user's key overrides, `{ action: key }` (`reply: 'r'`). Absent: the defaults. */
+  shortcuts: z.record(z.string(), z.string()).optional(),
   /** New key, absent until chosen: the theme (`light` or `dark`) the reader last gave a message, kept for the next ones on every device. */
   readingTheme: z.enum(['light', 'dark']).optional(),
   imageWhitelist: z

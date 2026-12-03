@@ -41,6 +41,7 @@ import {
   useMailActions,
   useMessage,
   useMessageList,
+  usePreferences,
 } from './queries.ts';
 import { entryOfDetail, ReadingPane } from './ReadingPane.tsx';
 import { emptySelection, extend, prune, type Selection, toggle } from './selection.ts';
@@ -99,6 +100,7 @@ export function MailScreen({
   useUndoKeys();
   usePendingOverlay();
 
+  const afterRemove = usePreferences().data?.afterRemove ?? 'list';
   const accounts = useAccounts();
   const ownAddresses = new Set(
     (accounts.data ?? []).flatMap((a) => [a.email_address, ...a.aliases.map((al) => al.email)].map(lower)),
@@ -224,7 +226,12 @@ export function MailScreen({
       .reverse()
       .find((e) => !ids.has(e.id));
     const neighbour = first < 0 ? undefined : (after ?? before);
-    if (openId && ids.has(openId)) closeMessage();
+    if (openId && ids.has(openId)) {
+      // « Après suppression ou archivage »: the next message, the previous one, or the list.
+      const successor = afterRemove === 'next' ? after : afterRemove === 'previous' ? before : undefined;
+      if (successor) openMessage(successor.id);
+      else closeMessage();
+    }
     if ((cursorId && ids.has(cursorId)) || (openId && ids.has(openId))) moveCursor(neighbour);
     setSelection(emptySelection);
   };

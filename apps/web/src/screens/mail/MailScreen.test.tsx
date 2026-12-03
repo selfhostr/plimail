@@ -368,6 +368,17 @@ describe('actions', () => {
     expect(mail.findMail(bank)).toBeUndefined();
   });
 
+  it('opens the next message after archiving when the setting says so', async () => {
+    server.use(http.get('*/api/auth/preferences', () => HttpResponse.json({ ...preferences, afterRemove: 'next' })));
+    const { router } = await renderApp(`/mail?m=${bank}`);
+    await userEvent.click(await within(reading()).findByRole('button', { name: 'Archiver' }));
+    await waitFor(() => expect(within(list()).queryByRole('link', { name: bankRow })).toBeNull());
+    const open = (router.state.location.search as { m?: string }).m;
+    expect(open).toBeTruthy();
+    expect(open).not.toBe(bank);
+    expect(within(reading()).queryByText('Aucun mail ouvert')).toBeNull();
+  });
+
   it('brings the message back and says why when the account has no archive folder', async () => {
     server.use(
       http.post('*/api/mail/messages/bulk-archive', () =>

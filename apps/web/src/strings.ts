@@ -978,6 +978,10 @@ export const t = {
     replyAll: 'Répondre à tous',
     shortcuts: 'Raccourcis clavier',
     undoNotices: "Afficher les notifications d'annulation",
+    afterRemove: 'Après suppression ou archivage',
+    afterRemoveList: 'Revenir à la liste',
+    afterRemoveNext: 'Ouvrir le mail suivant',
+    afterRemovePrevious: 'Ouvrir le mail précédent',
     undoNoticesHint: "Désactivé, déplacer, archiver ou supprimer s'applique tout de suite, sans « Annuler ».",
   },
   folders: {

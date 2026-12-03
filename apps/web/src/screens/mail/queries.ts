@@ -12,6 +12,17 @@ import { getBodyRoute } from './safety/routes.ts';
 import { holdAction, offerUndo } from './undo.ts';
 
 export const PAGE_SIZE = 50;
+/** The server's cap on a page (`pageOf` in apps/api). */
+export const MAX_PAGE_SIZE = 500;
+
+/**
+ * The size of the page that starts at `offset`: 50 first, so the first rows show at once, then as many as
+ * are loaded, up to 500. Scrolling through 10 000 rows takes 24 requests instead of 200, and so does the
+ * refetch of the whole list after a change, which asks again for every page loaded.
+ */
+export function pageSize(offset: number): number {
+  return Math.min(MAX_PAGE_SIZE, Math.max(PAGE_SIZE, offset));
+}
 
 /**
  * One account's folder, the unified INBOX when `accountId` is absent, or the Snoozed view of every account
@@ -38,7 +49,7 @@ export function useMessageList(scope: Scope, enabled = true) {
     queryFn: ({ pageParam, signal }) =>
       api.call(
         listMessagesRoute,
-        { query: { ...query, limit: String(PAGE_SIZE), offset: String(pageParam) } },
+        { query: { ...query, limit: String(pageSize(pageParam)), offset: String(pageParam) } },
         { signal },
       ),
     initialPageParam: 0,
@@ -58,25 +69,45 @@ export function threadQuery(threadId: string, unified: boolean) {
   };
 }
 
+/** A 404 is an answer: the message is gone. */
+const retryUnlessGone = (count: number, err: unknown) =>
+  !(err instanceof ApiError && err.status < 500) && count < 2;
+
+export function messageQuery(id: string) {
+  return {
+    queryKey: keys.message(id),
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
+      api.call(getMessageRoute, { params: { id } }, { signal }),
+    retry: retryUnlessGone,
+  };
+}
+
+export function bodyQuery(id: string) {
+  return {
+    queryKey: keys.body(id),
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
+      // The contract's route with the safety fields asked on #49 (`safety/routes.ts`), which zod would drop.
+      api.call(getBodyRoute, { params: { id } }, { signal }),
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: retryUnlessGone,
+  };
+}
+
 export function useMessage(id: string | undefined) {
-  return useQuery({
-    queryKey: keys.message(id ?? ''),
-    queryFn: ({ signal }) => api.call(getMessageRoute, { params: { id: id ?? '' } }, { signal }),
-    enabled: !!id,
-    // A 404 is an answer: the message is gone.
-    retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,
-  });
+  return useQuery({ ...messageQuery(id ?? ''), enabled: !!id });
 }
 
 export function useBody(id: string | undefined, enabled = true) {
-  return useQuery({
-    queryKey: keys.body(id ?? ''),
-    // The contract's route with the safety fields asked on #49 (`safety/routes.ts`), which zod would drop.
-    queryFn: ({ signal }) => api.call(getBodyRoute, { params: { id: id ?? '' } }, { signal }),
-    enabled: !!id && enabled,
-    staleTime: Number.POSITIVE_INFINITY,
-    retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,
-  });
+  return useQuery({ ...bodyQuery(id ?? ''), enabled: !!id && enabled });
+}
+
+/** How long a message stays open before the next one is fetched: not while the reader runs down the list. */
+export const PREFETCH_DELAY_MS = 300;
+
+/** Fetches the message and body of `id` ahead of its opening, unless they are cached already. */
+export function prefetchMessage(qc: QueryClient, id: string) {
+  void qc.prefetchQuery(messageQuery(id));
+  void qc.prefetchQuery(bodyQuery(id));
 }
 
 export function useThread(threadId: string | null, unified: boolean) {

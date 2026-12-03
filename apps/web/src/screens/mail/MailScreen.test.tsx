@@ -164,6 +164,30 @@ describe('reading', () => {
     expect(within(row).getByRole('link').getAttribute('aria-current')).toBe('true');
   });
 
+  it('fetches the next message of the list while the open one is read', async () => {
+    const { queryClient } = await renderApp('/mail');
+    await userEvent.click(await link(threadRow));
+    const rows = [...list().querySelectorAll<HTMLElement>('[data-row]')].map((r) => r.dataset.row);
+    const next = rows[rows.indexOf(thread) + 1];
+    if (!next) throw new Error('no row after the thread');
+    await waitFor(() => {
+      expect(queryClient.getQueryData(['mail.getMessage', { id: next }])).toBeTruthy();
+      expect(queryClient.getQueryData(['mail.getBody', { id: next }])).toBeTruthy();
+    });
+    // From now on the server never answers for it: opening it shows it from what was fetched ahead.
+    const never = () => new Promise<Response>(() => {});
+    server.use(
+      http.get(`*/api/mail/messages/${next}`, never),
+      http.get(`*/api/mail/messages/${next}/body`, never),
+    );
+    const nextLink = list().querySelector<HTMLElement>(`[data-msg-link="${next}"]`);
+    if (!nextLink) throw new Error('no link to the next row');
+    await userEvent.click(nextLink);
+    const subject = mail.findMail(next)?.subject ?? '';
+    expect(await within(reading()).findByRole('heading', { level: 2, name: subject })).toBeTruthy();
+    expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toContain(next);
+  });
+
   it('never renders the body outside the frame, and never lets it run scripts or forms', async () => {
     await renderApp(`/mail?m=${thread}`);
     const frame = await within(reading()).findByTitle('Contenu du mail');

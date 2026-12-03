@@ -3,7 +3,7 @@
 // selection are local.
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { type DragEvent, useEffect, useState } from 'react';
+import { type DragEvent, useEffect, useMemo, useState } from 'react';
 import { accountMarks } from '../../accounts/AccountDot.tsx';
 import { AccountFilter } from '../../accounts/AccountFilter.tsx';
 import { sortAccounts } from '../../accounts/order.ts';
@@ -18,7 +18,7 @@ import { CategoryFilter } from './actions/CategoryFilter.tsx';
 import { categoryOf } from './actions/categories.ts';
 import { ExtraProvider } from './actions/ExtraHost.tsx';
 import { BulkBar } from './BulkBar.tsx';
-import type { ListPage, Row } from './cache.ts';
+import type { ListPage, Row, ThreadResult } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
 import { endDrag, startDrag, useDropHandler } from './dnd.ts';
 import { buildItems, type Entry, entries, type ThreadState } from './items.ts';
@@ -28,6 +28,8 @@ import { MessageList } from './MessageList.tsx';
 import { Notices } from './Notices.tsx';
 import {
   foldersQuery,
+  PREFETCH_DELAY_MS,
+  prefetchMessage,
   type Scope,
   threadQuery,
   useMailActions,
@@ -97,30 +99,38 @@ export function MailScreen({
   const folderList = useMessageList(cat ? { ...listScope, category: cat } : listScope, !searching);
   const found = useSearchResults(q, scope, acc);
   const list = searching ? found : folderList;
-  const pages: ListPage[] = list.data?.pages ?? [];
+  const pages: ListPage[] | undefined = list.data?.pages;
   // A message whose archive, move or delete is held for the undo bar stays out, whatever a refetch says.
   // The category filter also runs here: a server that does not filter yet must not show every mail.
-  const rows: Row[] = pages
-    .flatMap((p) => p.messages as Row[])
-    .filter((r) => !hidden.has(r.id) && (!cat || searching || categoryOf(r.category) === cat));
+  const rows = useMemo(
+    () =>
+      (pages ?? [])
+        .flatMap((p) => p.messages as Row[])
+        .filter((r) => !hidden.has(r.id) && (!cat || searching || categoryOf(r.category) === cat)),
+    [pages, hidden, cat, searching],
+  );
 
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
-  const expandedIds = [...expanded];
-  const threadResults = useQueries({ queries: expandedIds.map((id) => threadQuery(id, unified)) });
-  const threads = new Map<string, ThreadState>();
-  expandedIds.forEach((id, i) => {
-    const r = threadResults[i];
-    threads.set(
-      id,
-      r?.data
-        ? { status: 'success', messages: r.data.messages.filter((m) => !hidden.has(m.id)) }
-        : { status: r?.isError ? 'error' : 'pending' },
-    );
+  const expandedIds = useMemo(() => [...expanded], [expanded]);
+  const threadStates = useQueries({
+    queries: expandedIds.map((id) => threadQuery(id, unified)),
+    combine: threadStatesOf,
   });
-
-  const items = buildItems(rows, { now, expanded, threads, unified });
-  const order = entries(items);
-  const orderIds = order.map((e) => e.id);
+  const items = useMemo(() => {
+    const threads = new Map<string, ThreadState>();
+    expandedIds.forEach((id, i) => {
+      const state = threadStates[i] ?? { status: 'pending' };
+      threads.set(
+        id,
+        state.status === 'success'
+          ? { status: 'success', messages: state.messages.filter((m) => !hidden.has(m.id)) }
+          : state,
+      );
+    });
+    return buildItems(rows, { now, expanded, threads, unified });
+  }, [rows, now, expanded, threadStates, unified, expandedIds, hidden]);
+  const order = useMemo(() => entries(items), [items]);
+  const orderIds = useMemo(() => order.map((e) => e.id), [order]);
 
   const [cursorId, setCursorId] = useState<string | undefined>(openId);
   const [focusRequest, setFocusRequest] = useState(0);
@@ -132,6 +142,16 @@ export function MailScreen({
 
   const open = useMessage(openId);
   const openEntry = open.data && open.data.id === openId ? entryOfDetail(open.data) : undefined;
+
+  // Once a message is open, the one after it in the list is fetched: it is the likeliest to be opened next.
+  const openIndex = openId ? order.findIndex((e) => e.id === openId) : -1;
+  const nextId = openIndex < 0 ? undefined : order[openIndex + 1]?.id;
+  const openLoaded = openEntry !== undefined;
+  useEffect(() => {
+    if (!openLoaded || !nextId) return;
+    const timer = setTimeout(() => prefetchMessage(qc, nextId), PREFETCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [qc, openLoaded, nextId]);
   const byId = (id: string | undefined) => (id ? order.find((e) => e.id === id) : undefined);
 
   // The thread of the open message, from its list row: the reading pane shows the whole conversation.
@@ -392,6 +412,13 @@ export function MailScreen({
         </div>
       </ExtraProvider>
     </HighlightTerms>
+  );
+}
+
+/** A module-level `combine` keeps the same states while no thread query changes, and so the same items. */
+function threadStatesOf(results: { data?: ThreadResult; isError: boolean }[]): ThreadState[] {
+  return results.map((r) =>
+    r.data ? { status: 'success', messages: r.data.messages } : { status: r.isError ? 'error' : 'pending' },
   );
 }
 

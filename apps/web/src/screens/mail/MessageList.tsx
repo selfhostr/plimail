@@ -1,6 +1,6 @@
 import { Button, EmptyState, IconStar, Skeleton } from '@plimail/ui';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { type DragEvent, type MouseEvent, useEffect, useRef } from 'react';
+import { type DragEvent, type MouseEvent, useEffect, useMemo, useRef } from 'react';
 import { AccountDot, type AccountMark } from '../../accounts/AccountDot.tsx';
 import { Marked } from '../../search/Highlight.tsx';
 import { t } from '../../strings.ts';
@@ -72,8 +72,9 @@ export function MessageList(props: ListProps) {
 
   const { hasNextPage, isFetchingNextPage, nextPageError, fetchNextPage } = props;
   const lastIndex = virtualItems.at(-1)?.index ?? -1;
+  // Two screens ahead, so that a fast scroll finds the next rows already there.
   useEffect(() => {
-    if (lastIndex >= items.length - 8 && hasNextPage && !isFetchingNextPage && !nextPageError)
+    if (lastIndex >= items.length - 30 && hasNextPage && !isFetchingNextPage && !nextPageError)
       fetchNextPage();
   }, [lastIndex, items.length, hasNextPage, isFetchingNextPage, nextPageError, fetchNextPage]);
 
@@ -100,8 +101,14 @@ export function MessageList(props: ListProps) {
     return () => cancelAnimationFrame(frame);
   }, [focusRequest]);
 
-  const ids = new Set(items.flatMap((it) => (it.kind === 'row' || it.kind === 'child' ? [it.entry.id] : [])));
-  const firstId = items.find((it) => it.kind === 'row')?.key;
+  // Once per new list, not on every scrolled frame: the list may hold tens of thousands of items.
+  const { ids, firstId } = useMemo(
+    () => ({
+      ids: new Set(items.flatMap((it) => (it.kind === 'row' || it.kind === 'child' ? [it.entry.id] : []))),
+      firstId: items.find((it) => it.kind === 'row')?.key,
+    }),
+    [items],
+  );
   const tabStopId = [cursorId, props.selectedId, firstId].find((id) => id !== undefined && ids.has(id));
 
   if (status === 'pending') return <ListSkeleton />;

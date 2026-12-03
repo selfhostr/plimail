@@ -2,33 +2,44 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   type RouterHistory,
   redirect,
   useRouter,
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
-import { AdminPage } from '../admin/AdminPage.tsx';
 import { isAdminSectionId } from '../admin/strings.ts';
 import { FirstRun } from '../onboarding/FirstRun.tsx';
 import { AboutPage } from '../pages/AboutPage.tsx';
 import { ErrorView } from '../pages/ErrorView.tsx';
 import { HelpPage } from '../pages/HelpPage.tsx';
 import { NotFound } from '../pages/NotFound.tsx';
-import { CalendarScreen } from '../screens/calendar/Calendar.tsx';
 import { parseAgendaSearch } from '../screens/calendar/week.ts';
-import { ContactsPage } from '../screens/contacts/ContactsPage.tsx';
 import { AttachmentsScreen } from '../screens/mail/actions/AttachmentsScreen.tsx';
 import { CATEGORY_IDS } from '../screens/mail/actions/categories.ts';
 import { useOpenByMessageId } from '../screens/mail/byMessageId.ts';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
 import { ScheduledScreen } from '../screens/mail/ScheduledScreen.tsx';
-import { TasksPage } from '../screens/tasks/TasksPage.tsx';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
-import { SettingsPage } from '../settings/SettingsPage.tsx';
 import { isSectionId } from '../settings/sections.tsx';
 import { Shell } from '../shell/Shell.tsx';
+import { StatusPage } from '../syncstatus/StatusPage.tsx';
 import { Gate } from './Gate.tsx';
+
+// Mail is the first screen: it ships in the entry. The others are their own chunks, loaded by the route
+// before it renders (`loader`), and fetched ahead once the app is idle (`preloadScreens`).
+const CalendarScreen = lazyRouteComponent(() => import('../screens/calendar/Calendar.tsx'), 'CalendarScreen');
+const ContactsPage = lazyRouteComponent(() => import('../screens/contacts/ContactsPage.tsx'), 'ContactsPage');
+const TasksPage = lazyRouteComponent(() => import('../screens/tasks/TasksPage.tsx'), 'TasksPage');
+const SettingsPage = lazyRouteComponent(() => import('../settings/SettingsPage.tsx'), 'SettingsPage');
+const AdminPage = lazyRouteComponent(() => import('../admin/AdminPage.tsx'), 'AdminPage');
+const screens = [CalendarScreen, ContactsPage, TasksPage, SettingsPage, AdminPage];
+
+/** Fetches the code of every screen but mail, for a first visit without a wait. */
+export function preloadScreens(): Promise<unknown> {
+  return Promise.all(screens.map((s) => s.preload?.()));
+}
 
 /** Lets React Aria links (`href`) navigate through the router instead of reloading the page. */
 function AriaRouter({ children }: { children: ReactNode }) {
@@ -149,6 +160,8 @@ const calendar = createRoute({
   // (the week when absent); `new` asks for the new event form. The zone and the first day of the week come
   // from Réglages > Agenda.
   validateSearch: parseAgendaSearch,
+  loader: () => CalendarScreen.preload?.(),
+  wrapInSuspense: true,
   component: function Calendar() {
     const view = useCalendarView();
     return <CalendarScreen zone={view.zone} firstDay={view.firstDay} />;
@@ -162,6 +175,8 @@ const contacts = createRoute({
     ...(typeof raw.group === 'string' && raw.group ? { group: raw.group } : {}),
     ...(typeof raw.c === 'string' && raw.c ? { c: raw.c } : {}),
   }),
+  loader: () => ContactsPage.preload?.(),
+  wrapInSuspense: true,
   component: function Contacts() {
     return <ContactsPage search={contacts.useSearch()} />;
   },
@@ -175,6 +190,8 @@ const tasks = createRoute({
     ...(typeof search.list === 'string' && search.list !== '' ? { list: search.list } : {}),
     ...(typeof search.task === 'string' && search.task !== '' ? { task: search.task } : {}),
   }),
+  loader: () => TasksPage.preload?.(),
+  wrapInSuspense: true,
   component: () => <TasksPage />,
 });
 
@@ -194,6 +211,8 @@ const settingsSection = createRoute({
       throw redirect({ to: '/settings/$section', params: { section: 'general' } });
     }
   },
+  loader: () => SettingsPage.preload?.(),
+  wrapInSuspense: true,
   component: function SettingsSection() {
     const { section } = settingsSection.useParams();
     return isSectionId(section) ? <SettingsPage section={section} /> : null;
@@ -218,9 +237,23 @@ const adminSection = createRoute({
       throw redirect({ to: '/admin/$section', params: { section: 'users' } });
     }
   },
+  loader: () => AdminPage.preload?.(),
+  wrapInSuspense: true,
   component: function AdminSection() {
     const { section } = adminSection.useParams();
     return isAdminSectionId(section) ? <AdminPage section={section} /> : null;
+  },
+});
+
+/** État de la synchronisation. `?account=<id>`: the account to bring into view (from a dot or a notice). */
+const status = createRoute({
+  getParentRoute: () => root,
+  path: '/status',
+  validateSearch: (raw: Record<string, unknown>): { account?: string } =>
+    typeof raw.account === 'string' && raw.account ? { account: raw.account } : {},
+  component: function Status() {
+    const { account } = status.useSearch();
+    return <StatusPage key={account ?? ''} focus={account} />;
   },
 });
 
@@ -240,6 +273,7 @@ export const routeTree = root.addChildren([
   about,
   admin,
   adminSection,
+  status,
 ]);
 
 export function makeRouter(history?: RouterHistory) {

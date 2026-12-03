@@ -162,6 +162,7 @@ describe('frontend preference keys (#49)', () => {
       undoSend: true,
       undoSendDelay: 10,
       shortcutsEnabled: true,
+      undoNotices: true,
       replyDefault: 'reply',
       markReadBehavior: 'immediate',
       markReadDelay: '1',
@@ -174,6 +175,7 @@ describe('frontend preference keys (#49)', () => {
       remoteImages: 'always',
       undoSendDelay: 0,
       shortcutsEnabled: true,
+      undoNotices: true,
     });
   });
 
@@ -236,6 +238,10 @@ describe('frontend preference keys (#49)', () => {
     expect(normalizePreferencesPatch({ undoSendDelay: '10' })).toEqual({
       error: 'undoSendDelay must be 0, 5, 10 or 30',
     });
+    expect(normalizePreferencesPatch({ undoNotices: 'no' })).toEqual({
+      error: 'undoNotices must be a boolean',
+    });
+    expect(normalizePreferencesPatch({ undoNotices: false })).toEqual({ set: { undoNotices: false } });
     expect(normalizePreferencesPatch({ shortcutsEnabled: 'yes' })).toEqual({
       error: 'shortcutsEnabled must be a boolean',
     });

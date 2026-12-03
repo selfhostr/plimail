@@ -5,6 +5,7 @@ import { AiFields } from './AiFields.tsx';
 import { AccountsSection } from './accounts/AccountsSection.tsx';
 import { AdvancedSection } from './advanced/AdvancedSection.tsx';
 import { AutoreplySection } from './autoreply/AutoreplySection.tsx';
+import { BehaviourPart } from './BehaviourPart.tsx';
 import { CalendarSection } from './calendar/CalendarSection.tsx';
 import { ContactsSection } from './contacts/ContactsSection.tsx';
 import { DataSection } from './data/DataSection.tsx';
@@ -28,6 +29,7 @@ export const sectionContent: Record<SectionId, ComponentType | Part[]> = {
     { id: 'data', Content: DataSection },
   ],
   mail: [
+    { id: 'behaviour', Content: BehaviourPart },
     { id: 'rules', Content: RulesSection },
     { id: 'autoreply', Content: AutoreplySection },
     { id: 'signatures', Content: SignaturesSection },

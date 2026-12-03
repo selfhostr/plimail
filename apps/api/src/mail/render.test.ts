@@ -11,25 +11,40 @@ describe('renderDocument', () => {
     expect(doc.match(/<style>/g)).toHaveLength(1);
   });
 
-  it('keeps the light page for an email with colours of its own and no dark design', () => {
-    const black = '<p style="color:#000">Bonjour</p>';
-    const doc = renderDocument({ html: black, text: null, darkCss: null }, 'dark');
-    expect(doc).toContain('background:#ffffff');
-    expect(doc).toContain('<meta name="color-scheme" content="light">');
-    // With a dark design of its own, or with nothing painted, the dark page stays.
-    expect(renderDocument({ html: black, text: null, darkCss: 'p{color:#eee}' }, 'dark')).toContain(
-      'background:transparent',
-    );
-    expect(renderDocument({ html: '<p>Bonjour</p>', text: null, darkCss: null }, 'dark')).toContain(
-      'background:transparent',
-    );
+  const fixtures = {
+    plain: '<p>Bonjour</p>',
+    inline: '<table bgcolor="#ffffff"><tr><td><p style="color:#000">Bonjour</p></td></tr></table>',
+    styled: '<style>p{color:#111 !important;background:#fff !important}</style><p>Bonjour</p>',
+  };
+
+  it('always shows an email dark when asked, inverting the ones that impose their colours', () => {
+    const invert = 'html{filter:invert(.93) hue-rotate(180deg)}';
+    for (const html of [fixtures.inline, fixtures.styled]) {
+      const dark = renderDocument({ html, text: null, darkCss: null }, 'dark');
+      expect(dark, html).toContain(invert);
+      // The inversion starts from the light page: dark text on white becomes light text on dark.
+      expect(dark).toContain('background:#ffffff');
+      const light = renderDocument({ html, text: null, darkCss: null }, 'light');
+      expect(light, html).not.toContain('filter:invert');
+    }
+    const plain = renderDocument({ html: fixtures.plain, text: null, darkCss: null }, 'dark');
+    expect(plain).toContain('background:transparent');
+    expect(plain).not.toContain('filter:invert');
+    // With a dark design of its own, the email is not inverted.
+    expect(
+      renderDocument({ html: fixtures.inline, text: null, darkCss: 'p{color:#eee}' }, 'dark'),
+    ).not.toContain('filter:invert');
     expect(renderDocument({ html: null, text: 'Bonjour', darkCss: null }, 'dark')).toContain(
       'background:transparent',
     );
   });
 
   it('sees the colours an email paints with attributes and backgrounds too', () => {
-    for (const html of ['<font color="#222">x</font>', '<td bgcolor="#fff">x</td>', '<div style="background: #eee">x</div>']) {
+    for (const html of [
+      '<font color="#222">x</font>',
+      '<td bgcolor="#fff">x</td>',
+      '<div style="background: #eee">x</div>',
+    ]) {
       expect(paintsItsOwnColors(html), html).toBe(true);
     }
     expect(paintsItsOwnColors('<p>x</p><a href="/color/red">y</a>')).toBe(false);

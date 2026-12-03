@@ -1,4 +1,4 @@
-import { Button, cx, IconButton, IconChevronLeft, IconChevronRight, IconPlus, NavItem } from '@plimail/ui';
+import { Button, cx, IconChevronLeft, IconChevronRight, IconPlus, NavItem } from '@plimail/ui';
 import { Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, Suspense, useEffect } from 'react';
 import { Announcer } from '../a11y/Announcer.tsx';
@@ -70,7 +70,7 @@ export function Shell() {
         style={{ width: sidebar.compact ? SIDEBAR_COMPACT : sidebar.width } as CSSProperties}
       >
         <div className={s.top}>
-          {mailNav && <MailNav />}
+          {mailNav && <MailNav compact={sidebar.compact} />}
           {pathname.split('/')[1] === 'help' && (
             // Same back button as the settings: the help is a full page with no navigation of its own.
             <NavItem
@@ -128,15 +128,6 @@ export function Shell() {
           {mailNav && <Upcoming />}
           <NotificationBell />
         </div>
-        <div className={s.fold}>
-          <IconButton
-            size="sm"
-            aria-label={`${sidebar.compact ? t.sidebar.expand : t.sidebar.collapse} (${shortcutLabel('B')})`}
-            aria-expanded={!sidebar.compact}
-            icon={sidebar.compact ? <IconChevronRight /> : <IconChevronLeft />}
-            onPress={sidebar.toggle}
-          />
-        </div>
         <BottomBar app={app} />
         {!sidebar.compact && (
           // biome-ignore lint/a11y/useSemanticElements: a draggable splitter, not a horizontal rule
@@ -171,6 +162,17 @@ export function Shell() {
             }}
           />
         )}
+        {/* On the column's edge, over the resize handle: out of the flow, so it moves nothing. It shows when the
+            pointer is over the column or the button has the focus; Ctrl or ⌘ B does the same. */}
+        <button
+          type="button"
+          className={s.edge}
+          aria-label={`${sidebar.compact ? t.sidebar.expand : t.sidebar.collapse} (${shortcutLabel('B')})`}
+          aria-expanded={!sidebar.compact}
+          onClick={sidebar.toggle}
+        >
+          {sidebar.compact ? <IconChevronRight /> : <IconChevronLeft />}
+        </button>
       </aside>
       <main id="main" className={s.main} tabIndex={-1}>
         <UpdateBanner />

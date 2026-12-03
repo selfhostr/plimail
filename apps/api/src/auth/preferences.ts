@@ -216,6 +216,9 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   if (body.shortcutsEnabled != null && typeof body.shortcutsEnabled !== 'boolean') {
     return { error: 'shortcutsEnabled must be a boolean' };
   }
+  if (body.undoNotices != null && typeof body.undoNotices !== 'boolean') {
+    return { error: 'undoNotices must be a boolean' };
+  }
   if (body.calendarTimezone != null && !isTimeZoneName(body.calendarTimezone)) {
     return { error: 'calendarTimezone must be an IANA time zone name' };
   }
@@ -295,6 +298,7 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
     set.undoSend = (body.undoSendDelay as number) > 0;
   }
   if (body.shortcutsEnabled != null) set.shortcutsEnabled = body.shortcutsEnabled as boolean;
+  if (body.undoNotices != null) set.undoNotices = body.undoNotices as boolean;
   return { set };
 }
 
@@ -319,6 +323,7 @@ export function effectivePreferences(stored: Record<string, unknown>): Record<st
   out.undoSendDelay = delay !== undefined && delay > 0 === undo ? delay : undo ? LEGACY_UNDO_SECONDS : 0;
 
   out.shortcutsEnabled = stored.shortcutsEnabled !== false;
+  out.undoNotices = stored.undoNotices !== false;
   out.replyDefault = oneOf(stored.replyDefault, ['reply', 'replyAll']) ?? 'reply';
   out.markReadBehavior = oneOf(stored.markReadBehavior, ['immediate', 'delay', 'manual']) ?? 'immediate';
   out.markReadDelay = intIn(stored.markReadDelay, 1, 10) ?? '1';

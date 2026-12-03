@@ -1,8 +1,15 @@
 import { spawn } from 'node:child_process';
+import { sql } from 'kysely';
 import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createDb } from './db.ts';
-import { buildConcurrentIndexes, CORE_MIGRATIONS, IndexBuildStopped, searchSetupGaps } from './migrations.ts';
+import {
+  buildConcurrentIndexes,
+  CORE_MIGRATIONS,
+  cleanup,
+  IndexBuildStopped,
+  searchSetupGaps,
+} from './migrations.ts';
 
 // Each case gets a database of its own: what it checks (where extensions live, who owns the database)
 // is set per database, and the shared test database already has pg_trgm in public.
@@ -18,9 +25,11 @@ const silent = {
 } as never;
 
 const search = CORE_MIGRATIONS.find((m) => m.name.endsWith('_search_functions'));
-// Only what the search indexes read: the full schema dump is not needed to build them.
+// Only what the search indexes read: the full schema dump is not needed to build them. No autovacuum: an
+// autoanalyze during a case would give the table statistics the case expects to be missing.
 const MESSAGES = `CREATE TABLE messages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), subject text, from_name text,
-  from_email text, snippet text, body_text text, date timestamptz, is_deleted boolean NOT NULL DEFAULT false)`;
+  from_email text, snippet text, body_text text, date timestamptz, is_deleted boolean NOT NULL DEFAULT false)
+  WITH (autovacuum_enabled = false)`;
 
 describe.skipIf(!url)('search migration (postgres)', () => {
   const admin = new pg.Pool({ connectionString: url, max: 1 });
@@ -32,7 +41,11 @@ describe.skipIf(!url)('search migration (postgres)', () => {
   /** A new database and a connection to it, as `user` if given, with `search_path` if given. */
   async function database(
     tag: string,
-    o: { user?: { name: string; password: string }; searchPath?: string } = {},
+    o: {
+      user?: { name: string; password: string };
+      searchPath?: string;
+      pool?: { dbPoolMax: number; dbStatementTimeoutMs: number };
+    } = {},
   ) {
     const name = `plimail_mig_${tag}_${suffix}`;
     if (!databases.includes(name)) {
@@ -46,7 +59,7 @@ describe.skipIf(!url)('search migration (postgres)', () => {
       u.password = o.user.password;
     }
     if (o.searchPath) u.searchParams.set('options', `-c search_path=${o.searchPath}`);
-    const conn = createDb({ databaseUrl: u.toString() }, silent);
+    const conn = createDb({ databaseUrl: u.toString(), ...o.pool }, silent);
     opened.push(conn.db);
     return conn;
   }
@@ -289,6 +302,52 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     expect(await building()).toBe(0);
   }, 60_000);
 
+  it('builds and analyzes past the statement_timeout of the pool, then puts it back', async () => {
+    await (await database('timeout')).pool.query(MESSAGES);
+    // One connection, so the checks after the build run on the builder's own.
+    const { db, pool } = await database('timeout', {
+      pool: { dbPoolMax: 1, dbStatementTimeoutMs: 200 },
+    });
+    await pool.query(
+      `INSERT INTO messages (subject, date) SELECT 'm' || n, now() FROM generate_series(1, 100) n`,
+    );
+    // 10 ms a row: about 1 s for the CREATE INDEX and 1 s for the ANALYZE, five times the timeout each
+    await pool.query(`CREATE FUNCTION public.slow_fold(t text) RETURNS text LANGUAGE plpgsql IMMUTABLE
+      AS $$ BEGIN PERFORM pg_sleep(0.01); RETURN t; END $$`);
+    await expect(pool.query('SELECT count(public.slow_fold(subject)) FROM messages')).rejects.toThrow(
+      /statement timeout/,
+    );
+    const slow = [
+      { name: 'idx_messages_slow', table: 'messages', definition: '(public.slow_fold(subject))' },
+    ];
+    expect(await buildConcurrentIndexes(db, slow)).toEqual(['idx_messages_slow']);
+    const { rows } = await pool.query(`SELECT i.indisvalid AS valid,
+        (SELECT count(*)::int FROM pg_stats WHERE tablename = 'idx_messages_slow') AS stats,
+        current_setting('statement_timeout') AS timeout, current_setting('lock_timeout') AS lock
+      FROM pg_index i WHERE i.indexrelid = 'idx_messages_slow'::regclass`);
+    expect(rows[0]).toEqual({ valid: true, stats: 1, timeout: '200ms', lock: '0' });
+    const lock = await pool.query(
+      'SELECT pg_try_advisory_lock(7361204920) AS ok, pg_advisory_unlock(7361204920)',
+    );
+    expect(lock.rows[0].ok).toBe(true);
+  }, 60_000);
+
+  it('runs every cleanup step after one fails, and returns the first error', async () => {
+    const { db } = await database('cleanup', { pool: { dbPoolMax: 1, dbStatementTimeoutMs: 0 } });
+    const err = await db.connection().execute(async (conn) => {
+      await sql`SELECT pg_advisory_lock(7361204920)`.execute(conn);
+      return cleanup(conn, [
+        sql`SELECT 1 / 0`,
+        sql`SELECT pg_advisory_unlock(7361204920)`,
+        sql`SELECT 'x'::int`,
+      ]);
+    });
+    expect(String(err)).toContain('division by zero');
+    const { rows } = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks
+      WHERE locktype = 'advisory' AND pid = pg_backend_pid()`.execute(db);
+    expect(rows[0]?.n).toBe(0);
+  });
+
   it('cancels a build in progress on its signal, releases the lock, and the next build finishes it', async () => {
     const { db, pool } = await database('cancel');
     await pool.query(MESSAGES);
@@ -419,7 +478,9 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     );
     await pool.query(`COMMENT ON INDEX idx_messages_slow IS '${rows[0].s}'`);
     // Another table, analyzed by another connection: not ours, the stop must leave it alone.
-    await pool.query('CREATE TABLE other_mail AS SELECT subject FROM messages');
+    await pool.query(
+      'CREATE TABLE other_mail WITH (autovacuum_enabled = false) AS SELECT subject FROM messages',
+    );
     await pool.query('CREATE INDEX idx_other_slow ON other_mail (public.slow_fold(subject))');
     // The ANALYZE evaluates the expression on each sampled row: 10 ms a row, 30 s at least.
     await pool.query(`CREATE OR REPLACE FUNCTION public.slow_fold(t text) RETURNS text LANGUAGE plpgsql

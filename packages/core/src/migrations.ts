@@ -1,7 +1,7 @@
 // Additive tables of the mail engine. Same rules as the migrations of apps/api: every statement is
 // idempotent and runs at each start (apps/api wraps them in one transaction under a lock), so a crash
 // halfway is redone by the next start, and the old backend still runs on the database (it ignores the extra table).
-import { type ColumnType, type Generated, sql } from 'kysely';
+import { type ColumnType, type Generated, type RawBuilder, sql } from 'kysely';
 import type { Database } from './db.ts';
 
 export type Migration = { name: string; statements: string[] };
@@ -252,6 +252,22 @@ export async function searchSetupGaps(
 // first is still building.
 const INDEX_LOCK_KEY = 7_361_204_920;
 
+/** The timeouts that would kill a long build, lifted on the builder's connection (those missing are skipped). */
+const LIFTED_TIMEOUTS = ['statement_timeout', 'lock_timeout', 'transaction_timeout'] as const;
+
+/** Runs each statement even when one before failed; returns the first error, or undefined. */
+export async function cleanup(conn: Database, steps: RawBuilder<unknown>[]): Promise<unknown> {
+  let first: unknown;
+  for (const step of steps) {
+    try {
+      await step.execute(conn);
+    } catch (err) {
+      first ??= err;
+    }
+  }
+  return first;
+}
+
 /** A build stopped by its signal (the app is stopping); `built` lists the indexes finished before. */
 export class IndexBuildStopped extends Error {
   override name = 'IndexBuildStopped';
@@ -284,6 +300,7 @@ export async function buildConcurrentIndexes(
       SELECT pg_try_advisory_lock(${INDEX_LOCK_KEY}) AS ok, pg_backend_pid() AS pid`.execute(conn);
     if (!rows[0]?.ok) return null;
     const built: string[] = [];
+    let cleanupError: unknown;
     // A stop (`signal`) cancels the index build running on this connection, from another connection of
     // the pool: a CREATE INDEX CONCURRENTLY can last minutes, and the pool cannot end while it holds its
     // client. Only a CREATE INDEX or an ANALYZE is cancelled: the index a cancelled CREATE leaves INVALID
@@ -312,6 +329,13 @@ export async function buildConcurrentIndexes(
       // missing and nothing is done.
       await sql`SELECT set_config(name, '2s', false) FROM pg_settings
         WHERE name = 'client_connection_check_interval'`.execute(conn);
+      // The pool sets statement_timeout on every connection (PG_STATEMENT_TIMEOUT_MS, 30 s by default): it
+      // would kill a CREATE INDEX or an ANALYZE of a large mailbox at every start, and the index would never
+      // get built. A lock_timeout or a transaction_timeout (PostgreSQL 17+) set on the role or the database
+      // would too, while a CREATE INDEX CONCURRENTLY waits for older transactions. Lifted for this connection,
+      // put back in the cleanup.
+      await sql`SELECT set_config(name, '0', false) FROM pg_settings
+        WHERE name = ANY(${[...LIFTED_TIMEOUTS]}::text[])`.execute(conn);
       // An extension's opclass (gin_trgm_ops) is named unqualified and found in the schema the extension
       // is installed in, which is not always public.
       await sql`SELECT set_config('search_path', concat_ws(', ', 'public', (
@@ -388,11 +412,19 @@ export async function buildConcurrentIndexes(
       signal?.removeEventListener('abort', cancel);
       // A cancel sent just before must have landed (or found nothing) before the cleanup runs.
       await cancelling;
-      await sql`RESET search_path`.execute(conn);
-      await sql`SELECT set_config(name, reset_val, false) FROM pg_settings
-        WHERE name = 'client_connection_check_interval'`.execute(conn);
-      await sql`SELECT pg_advisory_unlock(${INDEX_LOCK_KEY})`.execute(conn);
+      // The connection goes back to the pool: each step runs even when one before failed, the unlock
+      // first (a failed reset must not leave the lock held by a pooled connection, which would keep every
+      // later start from building). A step that fails fails the build, after the others ran; an error of
+      // the build itself wins over it.
+      cleanupError = await cleanup(conn, [
+        sql`SELECT pg_advisory_unlock(${INDEX_LOCK_KEY})`,
+        sql`RESET search_path`,
+        // reset_val: the value the session started with, the pool's statement_timeout included.
+        sql`SELECT set_config(name, reset_val, false) FROM pg_settings
+          WHERE name = ANY(${[...LIFTED_TIMEOUTS, 'client_connection_check_interval']}::text[])`,
+      ]);
     }
+    if (cleanupError) throw cleanupError;
     return built;
   });
 }

@@ -15,6 +15,7 @@ import io.selfhostr.plimail.feature.login.LoginGraph
 import io.selfhostr.plimail.feature.login.loginGraph
 import io.selfhostr.plimail.feature.settings.SettingsGraph
 import io.selfhostr.plimail.feature.settings.settingsGraph
+import io.selfhostr.plimail.feature.mailread.mailReadGraph
 import kotlinx.serialization.Serializable
 
 /** The signed-in start screen, replaced by the mail list graph (`feature/mail`). */
@@ -43,6 +44,11 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
         loginGraph(navController)
         contactsGraph(navController)
         settingsGraph(navController, appVersion = BuildConfig.VERSION_NAME)
+        mailReadGraph(
+            onBack = { navController.popBackStack() },
+            onCompose = { mode, messageId -> navController.navigate(ComposePlaceholderDestination(mode.name, messageId)) },
+        )
+        composable<ComposePlaceholderDestination> { ComposePlaceholderScreen(onBack = { navController.popBackStack() }) }
         composable<HomeDestination> {
             val session = (auth as? AuthState.SignedIn)?.session
             HomeScreen(

@@ -798,6 +798,13 @@ const CASES: Record<string, Case> = {
     error: 'Not found',
     noControl: 'the recipient is a third user: left in calendarShares.test.ts',
     req: (v) => del(`/api/calendar/shared-with-me/${v.shareId}`),
+  'calendar.getRecurrence': {
+    error: 'Event not found',
+    req: (v) => get(`/api/calendar/events/${v.eventId}/recurrence`),
+  },
+  'calendar.setRecurrence': {
+    error: 'Event not found',
+    req: (v) => put(`/api/calendar/events/${v.eventId}/recurrence`, { rule: null }),
   },
   'mailSend.deleteAttachment': {
     error: 'Attachment not found',

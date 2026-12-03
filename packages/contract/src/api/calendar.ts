@@ -236,6 +236,35 @@ export const SharedWithMe = z.object({
   status: z.enum(['active', 'pending']),
 });
 export const ShareTarget = z.object({ name: z.string().nullable(), email: z.string() });
+export const WeekDay = z.enum(['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']);
+/** The whole RRULE of a series as the web edits it. `byDay[].n`: the Nth such day of the month (1 to 4, or -1 for the last). */
+export const WireRule = z.object({
+  freq: z.enum(['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']),
+  interval: z.number().int().min(1).max(1000),
+  byDay: z.array(z.object({ n: z.number().int().nullable(), day: WeekDay })).optional(),
+  byMonthDay: z.array(z.number().int()).optional(),
+  count: z.number().int().min(1).max(10_000).nullish(),
+  /** `YYYY-MM-DD`, the last day the series may occur on. */
+  until: z.string().nullish(),
+});
+/** An occurrence of a series that was cancelled (EXDATE), moved or edited (an override). */
+export const SeriesException = z.object({
+  recurrenceId: z.string(),
+  kind: z.enum(['cancelled', 'moved', 'edited']),
+  summary: z.string(),
+  /** The original slot (the EXDATE or RECURRENCE-ID): UTC ISO instants, or `YYYY-MM-DD` for an all-day event. */
+  start: z.string(),
+  end: z.string(),
+  allDay: z.boolean(),
+  /** Where a moved occurrence is now. */
+  newStart: z.string().nullable(),
+});
+/** What the server accepts of the recurrence the web can edit; a 404 reads as nothing. */
+export const RecurrenceSupport = z.object({
+  rules: z.boolean(),
+  following: z.boolean(),
+  exceptions: z.boolean(),
+});
 
 export const calendarRoutes = defineRoutes([
   {
@@ -495,6 +524,50 @@ export const calendarRoutes = defineRoutes([
       503: CaldavReadOnlyBody,
     },
     spec: `${SPEC}#calendarupdateevent`,
+  },
+  {
+    id: 'calendar.recurrenceSupport',
+    method: 'GET',
+    path: '/api/calendar/recurrence-support',
+    auth: 'session',
+    responses: { 200: RecurrenceSupport, 401: ErrorBody },
+    spec: `${SPEC}#calendarrecurrencesupport`,
+  },
+  {
+    id: 'calendar.getRecurrence',
+    method: 'GET',
+    path: '/api/calendar/events/:eventId/recurrence',
+    auth: 'session',
+    params: EventParams,
+    responses: {
+      200: z.object({ rule: WireRule.nullable(), exceptions: z.array(SeriesException) }),
+      401: ErrorBody,
+      404: NotFound,
+    },
+    spec: `${SPEC}#calendargetrecurrence`,
+  },
+  {
+    id: 'calendar.setRecurrence',
+    method: 'PUT',
+    path: '/api/calendar/events/:eventId/recurrence',
+    auth: 'session',
+    params: EventParams,
+    body: z.object({
+      rule: WireRule.nullable(),
+      scope: z.enum(['this', 'following', 'all']).optional(),
+      recurrenceId: z.string().nullish(),
+    }),
+    responses: {
+      200: Ok,
+      400: CodedError,
+      401: ErrorBody,
+      403: CodedError,
+      404: NotFound,
+      409: CodedError,
+      502: ErrorBody,
+      503: CaldavReadOnlyBody,
+    },
+    spec: `${SPEC}#calendarsetrecurrence`,
   },
   {
     id: 'calendar.deleteEvent',

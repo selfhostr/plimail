@@ -1,7 +1,9 @@
 // Which reminders are due now, from the events around now and the server's list; and what the user did with them
 // (closed, put off), kept on this device.
-import type { DueReminderT } from './localRoutes.ts';
+import type { CallResult, RouteById } from '@plimail/client';
 import { dueAt, type Reminder } from './reminders.ts';
+
+type DueReminderT = CallResult<RouteById<'calendar.dueReminders'>>['reminders'][number];
 
 export type Due = {
   /** One reminder of one occurrence at one instant: what closing and putting off are keyed on. */

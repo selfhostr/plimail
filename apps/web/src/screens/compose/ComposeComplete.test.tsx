@@ -243,7 +243,9 @@ describe('files', () => {
     await addTo('mathieu@selfhostr.test');
     await subject('Archive');
     await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
-    expect(within(pane).getByRole('alert').textContent).toBe('Attendez la fin de l’ajout des pièces jointes.');
+    expect(within(pane).getByRole('alert').textContent).toBe(
+      'Attendez la fin de l’ajout des pièces jointes.',
+    );
     await userEvent.click(within(pane).getByRole('button', { name: "Annuler l'ajout de gros.zip" }));
     expect(within(pane).queryByRole('progressbar')).toBeNull();
     expect(within(pane).queryByRole('list', { name: 'Pièces jointes' })).toBeNull();

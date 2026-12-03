@@ -156,7 +156,8 @@ export const ad = {
 
   inviteDialog: {
     title: 'Inviter quelqu’un',
-    intro: "Un lien d'inscription est envoyé à cette adresse par le mail système. Vous pouvez aussi le copier.",
+    intro:
+      "Un lien d'inscription est envoyé à cette adresse par le mail système. Vous pouvez aussi le copier.",
     email: 'Adresse e-mail',
     expiry: 'Expiration',
     expiries: [

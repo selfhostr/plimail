@@ -624,7 +624,8 @@ export const t = {
       `L'expéditeur n'a pas pu être authentifié : ce mail ne vient peut-être pas de ${domain}.`,
     relayedText: (domain: string) =>
       `Le contrôle de ${domain} échoue, mais un relais (liste de diffusion, transfert) dit l'avoir vérifié avant de le modifier.`,
-    firstContactText: "C'est le premier mail que vous recevez de cette adresse, et vous ne lui avez jamais écrit.",
+    firstContactText:
+      "C'est le premier mail que vous recevez de cette adresse, et vous ne lui avez jamais écrit.",
     externalText: (domain: string) => `Ce mail vient de l'extérieur de ${domain}.`,
     pgpEncrypted: 'Chiffré avec OpenPGP. Le déchiffrement dans Plimail viendra plus tard.',
     pgpSigned: 'Signé avec OpenPGP. Plimail ne vérifie pas encore la signature : elle ne prouve rien ici.',
@@ -757,7 +758,8 @@ export const t = {
       count: (n: number) => `${n} non lus`,
     },
     errors: {
-      timeout: 'La recherche a pris trop de temps. Précisez la requête (un expéditeur, une date) et réessayez.',
+      timeout:
+        'La recherche a pris trop de temps. Précisez la requête (un expéditeur, une date) et réessayez.',
       tooMany: 'Trop de recherches à la suite. Réessayez dans un instant.',
       tooLong: 'La requête est trop longue (500 caractères au plus).',
       network: "Le serveur ne répond pas. Rien n'a été modifié.",

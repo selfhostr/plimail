@@ -32,7 +32,8 @@ export const xt = {
     'Ses prochains mails seront écartés par le serveur. Vous pouvez le débloquer dans Réglages › Règles et filtres.',
   blockConfirm: 'Bloquer',
   ruleTitle: 'Créer une règle à partir de ce mail',
-  ruleBody: 'Choisissez ce que la règle doit reconnaître. Vous choisissez ensuite ce qu’elle fait dans Réglages.',
+  ruleBody:
+    'Choisissez ce que la règle doit reconnaître. Vous choisissez ensuite ce qu’elle fait dans Réglages.',
   ruleFrom: 'Expéditeur',
   ruleSubject: 'Objet',
   ruleList: 'Liste de diffusion',

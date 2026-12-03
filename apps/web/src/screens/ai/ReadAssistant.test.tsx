@@ -169,7 +169,8 @@ describe('the assistant in the reading pane', () => {
     await user.type(within(again).getByRole('textbox', { name: "Demander à l'IA" }), 'encore{Enter}');
     const second = await screen.findByRole('region', { name: 'Réponse' });
     await waitFor(
-      () => expect(within(second).getByRole('timer').textContent).toBe('Quota rétabli : vous pouvez réessayer.'),
+      () =>
+        expect(within(second).getByRole('timer').textContent).toBe('Quota rétabli : vous pouvez réessayer.'),
       { timeout: 4000 },
     );
     expect((within(second).getByRole('button', { name: 'Réessayer' }) as HTMLButtonElement).disabled).toBe(

@@ -155,7 +155,8 @@ export const a = {
     none: 'Aucun agenda ni carnet de contacts trouvé pour ce compte.',
     refused:
       "Le serveur de l'agenda ou des contacts a refusé le mot de passe du compte mail. Vous pouvez les ajouter à la main dans Réglages > Comptes.",
-    failed: "La recherche de l'agenda et des contacts a échoué. Vous pouvez les ajouter dans Réglages > Comptes.",
+    failed:
+      "La recherche de l'agenda et des contacts a échoué. Vous pouvez les ajouter dans Réglages > Comptes.",
     enable: 'Activer',
     finish: 'Terminer',
     enableFinish: 'Activer et terminer',

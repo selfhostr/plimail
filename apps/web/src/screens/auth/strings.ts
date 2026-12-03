@@ -61,7 +61,8 @@ export const a = {
     closedTitle: 'Inscriptions fermées',
     closedHint:
       'Ce serveur accepte de nouveaux comptes sur invitation. Demandez un lien à votre administrateur.',
-    badInvite: "Ce lien d'invitation a expiré ou a déjà servi. Demandez-en un nouveau à votre administrateur.",
+    badInvite:
+      "Ce lien d'invitation a expiré ou a déjà servi. Demandez-en un nouveau à votre administrateur.",
     haveAccount: 'Déjà un compte ?',
   },
 

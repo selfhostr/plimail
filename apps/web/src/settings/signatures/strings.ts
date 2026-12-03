@@ -57,7 +57,8 @@ export const sg = {
   imageUploading: "Envoi de l'image…",
   imageHint: 'PNG, JPEG, GIF ou WebP, 5 Mo au plus. Vous pouvez aussi coller ou glisser une image.',
   imageType: 'Choisissez une image PNG, JPEG, GIF ou WebP.',
-  imageTooLarge: "L'image est trop lourde. Choisissez-en une plus petite (1 Mo au plus une fois enregistrée).",
+  imageTooLarge:
+    "L'image est trop lourde. Choisissez-en une plus petite (1 Mo au plus une fois enregistrée).",
   imageQuota:
     "Vous avez atteint la limite de 50 images de signature. Retirez-en de vos signatures avant d'en ajouter.",
   imageRate: "Trop d'images envoyées d'un coup. Réessayez dans une minute.",

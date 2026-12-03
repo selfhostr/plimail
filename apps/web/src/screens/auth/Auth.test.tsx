@@ -253,7 +253,9 @@ describe('account recovery', () => {
     await u.click(screen.getByRole('button', { name: 'Changer le mot de passe' }));
     await heading('Connexion');
     expect(sent).toEqual({ token: 's3cr3t-token', password: 'long enough' });
-    expect(screen.getByRole('status').textContent).toBe('Mot de passe changé. Connectez-vous avec le nouveau.');
+    expect(screen.getByRole('status').textContent).toBe(
+      'Mot de passe changé. Connectez-vous avec le nouveau.',
+    );
   });
 
   it('says when the reset link is dead', async () => {

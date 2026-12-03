@@ -9,5 +9,8 @@ export const news: { title: string; text: string }[] = [
     text: 'La touche ? affiche les raccourcis ; la page Aide ajoute les opérateurs de recherche et une FAQ.',
   },
   { title: 'Thème clair', text: 'Clair, sombre ou celui du système, dans Réglages › Général.' },
-  { title: 'Assistant IA', text: "Résumer, répondre, reformuler : désactivé tant que vous ne l’activez pas." },
+  {
+    title: 'Assistant IA',
+    text: 'Résumer, répondre, reformuler : désactivé tant que vous ne l’activez pas.',
+  },
 ];

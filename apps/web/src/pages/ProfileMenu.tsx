@@ -1,12 +1,14 @@
-// The profile at the foot of the left column opens a small menu: Réglages, Aide, À propos, Quoi de neuf, then
-// the other users signed in on this browser (shell/AccountSwitcher.tsx).
+// The profile at the foot of the left column opens a small menu: Réglages, Aide, then the account section
+// (the other users signed in on this browser, shell/AccountSwitcher.tsx, then Se déconnecter). About and
+// What's new live in Réglages > Système.
+
+import { IconSettings } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
-import { Button, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
-import { adminTitle } from '../admin/sections.ts';
-import { useMe } from '../app/api.ts';
-import { showLayer } from '../palette/openState.ts';
+import { Button, Menu, MenuItem, MenuSection, MenuTrigger, Popover, Separator } from 'react-aria-components';
+import { useSignOut } from '../screens/auth/queries.ts';
 import { ACCOUNT_KEY, AccountSection } from '../shell/AccountSwitcher.tsx';
-import s from './ProfileMenu.module.css';
+import { IconHelp, IconLogout } from './icons.tsx';
+import s2 from './ProfileMenu.module.css';
 import { p } from './strings.ts';
 
 export function ProfileMenu({
@@ -23,7 +25,7 @@ export function ProfileMenu({
   nameClass?: string | undefined;
 }) {
   const navigate = useNavigate();
-  const isAdmin = useMe().data?.user.isAdmin === true;
+  const signOut = useSignOut();
   const go = (to: string) => void navigate({ to } as never);
   return (
     <MenuTrigger>
@@ -34,36 +36,34 @@ export function ProfileMenu({
         <span className={nameClass}>{name}</span>
         <span className="sr-only">{label}</span>
       </Button>
-      <Popover placement="top start" className={s.popover}>
+      <Popover placement="top start" className={s2.popover}>
         <Menu
           aria-label={p.menu.label}
-          className={s.menu}
+          className={s2.menu}
           onAction={(key) => {
             // The account switcher's items run their own action.
             if (String(key).startsWith(ACCOUNT_KEY)) return;
-            if (key === 'news') showLayer('whatsnew');
+            if (key === 'logout') void signOut();
             else go(`/${key}`);
           }}
         >
-          <MenuItem id="settings" className={s.item}>
+          <MenuItem id="settings" className={s2.item}>
+            <IconSettings className={s2.icon} />
             {p.menu.settings}
           </MenuItem>
-          <MenuItem id="help" className={s.item}>
+          <MenuItem id="help" className={s2.item}>
+            <IconHelp className={s2.icon} />
             {p.menu.help}
           </MenuItem>
-          <MenuItem id="about" className={s.item}>
-            {p.menu.about}
-          </MenuItem>
-          {isAdmin && (
-            <MenuItem id="admin" className={s.item}>
-              {adminTitle}
+          <Separator className={s2.separator} />
+          {/* Several users on this browser: switch, add; then "Se déconnecter". */}
+          <AccountSection itemClass={s2.item} iconClass={s2.icon} />
+          <MenuSection aria-label={p.menu.account} className={s2.section}>
+            <MenuItem id="logout" className={s2.item}>
+              <IconLogout className={s2.icon} />
+              {p.menu.logout}
             </MenuItem>
-          )}
-          <MenuItem id="news" className={s.item}>
-            {p.menu.news}
-          </MenuItem>
-          {/* Several users on this browser: switch, add. "Se déconnecter" goes right below. */}
-          <AccountSection itemClass={s.item} />
+          </MenuSection>
         </Menu>
       </Popover>
     </MenuTrigger>

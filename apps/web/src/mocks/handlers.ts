@@ -43,9 +43,11 @@ const notFound = () => HttpResponse.json({ error: 'Message not found' }, { statu
 
 /** The mail screen's routes, on the in-memory mailbox of `mailFixtures.ts`. */
 export const mailHandlers = [
-  http.get(path('contacts.list'), ({ request }) =>
-    HttpResponse.json(searchContacts(new URL(request.url).searchParams.get('q'))),
-  ),
+  // Without `q` it is the contacts screen listing everything: those tests bring their own `contacts.list`.
+  http.get(path('contacts.list'), ({ request }) => {
+    const q = new URL(request.url).searchParams.get('q');
+    return HttpResponse.json(q === null ? { contacts: [], total: 0 } : searchContacts(q));
+  }),
   http.get(path('mail.listMessages'), ({ request }) => {
     const q = new URL(request.url).searchParams;
     if (q.get('folder') === 'Snoozed') return HttpResponse.json(mail.snoozedList(new Date()));

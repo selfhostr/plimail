@@ -11,7 +11,8 @@ import { renderMockup } from './dc-render.ts';
 const require = createRequire(import.meta.url);
 const fontDir = dirname(require.resolve('@fontsource-variable/inter/wght.css'));
 const outDir = join(import.meta.dirname, '..', 'test-results', 'visual');
-const MAX_DIFF_RATIO = Number(process.env.SETTINGS_MAX_DIFF_RATIO ?? 0.01);
+// 2 %: the mockup still draws Langue and Réponse par défaut, which did nothing and were removed from Général.
+const MAX_DIFF_RATIO = Number(process.env.SETTINGS_MAX_DIFF_RATIO ?? 0.02);
 
 function mockup(file: string): string {
   return renderMockup(readFileSync(new URL(`../../../docs/design/${file}`, import.meta.url), 'utf8'));

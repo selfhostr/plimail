@@ -1,23 +1,15 @@
-// Emoji reactions in the reading pane: the button of the mockup's sender row opens a small picker (ten
-// frequent emoji, and a search); the reactions received show under the mail as chips.
-import { IconButton, IconSearch } from '@plimail/ui';
-import { useState } from 'react';
-import {
-  Autocomplete,
-  Dialog,
-  DialogTrigger,
-  Input,
-  ListBox,
-  ListBoxItem,
-  Popover,
-  SearchField,
-} from 'react-aria-components';
+// Emoji reactions in the reading pane: the button of the mockup's sender row opens the emoji picker (the same
+// as the composer's, loaded on first use); the reactions received show under the mail as chips.
+import { IconButton } from '@plimail/ui';
+import { lazy, Suspense } from 'react';
+import { Dialog, DialogTrigger, Popover } from 'react-aria-components';
 import { useAnnounce } from '../a11y/announce.ts';
 import { IconReact } from '../screens/mail/icons.tsx';
 import { t } from '../strings.ts';
-import { searchEmoji } from './emoji.ts';
 import { groupReactions, type useReactions } from './queries.ts';
 import s from './Reactions.module.css';
+
+const EmojiPicker = lazy(() => import('../emoji/EmojiPicker.tsx'));
 
 type State = ReturnType<typeof useReactions>;
 
@@ -33,44 +25,18 @@ export function ReactionPicker({ send }: { send: State['send'] }) {
       <Popover placement="bottom end" className={s.popover}>
         <Dialog aria-label={t.reactions.pick} className={s.dialog}>
           {({ close }) => (
-            <Picker
-              onPick={(emoji) => {
-                close();
-                send.mutate(emoji);
-              }}
-            />
+            <Suspense fallback={<p className={s.none}>{t.loading}</p>}>
+              <EmojiPicker
+                onPick={(emoji) => {
+                  close();
+                  send.mutate(emoji);
+                }}
+              />
+            </Suspense>
           )}
         </Dialog>
       </Popover>
     </DialogTrigger>
-  );
-}
-
-function Picker({ onPick }: { onPick: (emoji: string) => void }) {
-  const [input, setInput] = useState('');
-  const shown = searchEmoji(input);
-  const typed = input.trim().length > 0;
-  return (
-    <Autocomplete inputValue={input} onInputChange={setInput}>
-      <SearchField autoFocus aria-label={t.reactions.search} className={s.field}>
-        <IconSearch />
-        <Input className={s.input} placeholder={t.reactions.search} />
-      </SearchField>
-      <p className={s.heading}>{typed ? t.reactions.results : t.reactions.frequent}</p>
-      <ListBox
-        aria-label={typed ? t.reactions.results : t.reactions.frequent}
-        layout="grid"
-        className={s.grid}
-        onAction={(key) => onPick(String(key))}
-        renderEmptyState={() => <p className={s.none}>{t.reactions.none}</p>}
-      >
-        {shown.map((e) => (
-          <ListBoxItem key={e.char} id={e.char} textValue={`${e.char} ${e.words}`} className={s.emoji}>
-            {e.char}
-          </ListBoxItem>
-        ))}
-      </ListBox>
-    </Autocomplete>
   );
 }
 

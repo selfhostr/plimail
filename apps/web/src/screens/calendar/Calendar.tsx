@@ -3,6 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { type Occurrence, useCalendars } from '../../app/api.ts';
 import { useCommand } from '../../palette/bus.ts';
+import {
+  lastCalendarId,
+  pickCalendar,
+  rememberCalendar,
+  useCalendarPrefs,
+} from '../../settings/calendar/calendarPrefs.ts';
 import { LoadError } from '../../status/StateViews.tsx';
 import { t } from '../../strings.ts';
 import { type Actions, ActionsContext, type Answer } from './actions.ts';
@@ -158,7 +164,8 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   const visible = (events.data?.events ?? []).filter((e) => !hidden.has(e.calendarId));
 
   const writable = calendars.filter((c) => !c.readOnly && !c.ignored);
-  const defaultCalendar = (writable.find((c) => c.visible) ?? writable[0])?.id ?? '';
+  const calendarPrefs = useCalendarPrefs();
+  const defaultCalendar = pickCalendar(writable, calendarPrefs.defaultCalendarId, lastCalendarId());
 
   const openNew = (slot: { day: Date; start: number; end: number }) => {
     setFormError(null);
@@ -265,6 +272,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
         const body = createBody(draft, zone);
         if (!body) return;
         const made = await create.mutateAsync(body);
+        rememberCalendar(draft.calendarId);
         eventId = made.eventId;
         finishWrite(made);
       } else {

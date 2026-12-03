@@ -94,23 +94,19 @@ describe('settings page', () => {
         .map((a) => a.textContent),
     ).toEqual([
       'Général',
-      'Comptes',
-      'Signatures',
-      'Règles et filtres',
-      'Notifications',
-      'Agenda',
-      'Contacts',
-      'Sécurité',
+      'Comptes et identités',
+      'Courrier',
+      'Agenda et contacts',
+      'Sécurité et confidentialité',
       'Assistant IA',
-      'Avancé',
-      'Données',
+      'Système',
       'État de la synchronisation',
     ]);
     expect(within(nav).getByRole('link', { name: 'Général' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('link', { name: 'Retour : Réglages' }).getAttribute('href')).toBe('/mail');
   });
 
-  it('shows the eight settings of Général in three groups', async () => {
+  it('shows the settings of Général in three groups', async () => {
     await renderApp('/settings/general');
     await screen.findByRole('heading', { level: 1, name: 'Général' });
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
@@ -118,26 +114,61 @@ describe('settings page', () => {
       'Lecture',
       'Envoi',
     ]);
-    for (const name of ['Langue', 'Marquer comme lu', 'Images distantes', "Annuler l'envoi"]) {
+    for (const name of ['Marquer comme lu', 'Images distantes', "Annuler l'envoi"]) {
       expect(screen.getByRole('combobox', { name })).toBeTruthy();
     }
-    expect(screen.getByRole('radio', { name: 'Répondre à tous' })).toBeTruthy();
     expect(screen.getByRole('switch', { name: 'Raccourcis clavier' })).toHaveProperty('checked', true);
   });
 
-  it('writes the language and the reply default to the preferences route', async () => {
-    const bodies = preferencePatches;
-    const user = userEvent.setup();
+  it('offers no control that changes nothing: Langue and Réponse par défaut are not there', async () => {
     await renderApp('/settings/general');
-    await user.selectOptions(await screen.findByRole('combobox', { name: 'Langue' }), 'de');
-    await user.click(screen.getByRole('radio', { name: 'Répondre à tous' }));
-    await waitFor(() => expect(bodies).toEqual([{ language: 'de' }, { replyDefault: 'replyAll' }]));
+    await screen.findByRole('heading', { level: 1, name: 'Général' });
+    expect(screen.queryByRole('combobox', { name: 'Langue' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Répondre à tous' })).toBeNull();
   });
 
   it('shows the assistant settings under Assistant IA', async () => {
     await renderApp('/settings/ai');
     expect(await screen.findByRole('heading', { level: 1, name: 'Assistant IA' })).toBeTruthy();
     expect(await screen.findByRole('switch', { name: "Activer l'assistant IA" })).toBeTruthy();
+  });
+
+  it('sends the old addresses to the tab that holds the page now, with the page as hash', async () => {
+    for (const [old, tab, part] of [
+      ['signatures', 'mail', 'signatures'],
+      ['rules', 'mail', 'rules'],
+      ['notifications', 'mail', 'notifications'],
+      ['contacts', 'calendar', 'contacts'],
+      ['data', 'accounts', 'data'],
+      ['advanced', 'system', 'advanced'],
+    ] as const) {
+      const { router, unmount } = await renderApp(`/settings/${old}`);
+      await waitFor(() => expect(router.state.location.pathname).toBe(`/settings/${tab}`));
+      expect(router.state.location.hash).toBe(part);
+      unmount();
+    }
+  });
+
+  it('opens À propos and Quoi de neuf as pages of Système', async () => {
+    const { router, unmount } = await renderApp('/settings/about');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Système' })).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/settings/about');
+    expect(await screen.findByRole('heading', { level: 2, name: 'À propos' })).toBeTruthy();
+    expect(screen.getByTestId('web-version')).toBeTruthy();
+    expect(
+      within(screen.getByRole('navigation', { name: 'Sections des réglages' }))
+        .getByRole('link', { name: 'Système' })
+        .getAttribute('aria-current'),
+    ).toBe('page');
+    unmount();
+    await renderApp('/settings/whats-new');
+    expect(await screen.findByRole('heading', { level: 2, name: 'Quoi de neuf' })).toBeTruthy();
+    expect(screen.getByText('Palette de commandes')).toBeTruthy();
+  });
+
+  it('redirects /about to the About page of Réglages', async () => {
+    const { router } = await renderApp('/about');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/about'));
   });
 
   it('sends an unknown section back to Général', async () => {

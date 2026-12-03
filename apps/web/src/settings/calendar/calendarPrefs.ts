@@ -3,7 +3,7 @@
 import { usePatchPreferences, usePreferencesQuery } from '../prefs.ts';
 
 export type WeekStart = 'monday' | 'sunday' | 'saturday';
-export type CalendarPrefs = { timezone: string; weekStart: WeekStart };
+export type CalendarPrefs = { timezone: string; weekStart: WeekStart; defaultCalendarId: string };
 
 export function browserTimezone(): string {
   try {
@@ -16,7 +16,11 @@ export function browserTimezone(): string {
 /** For the Agenda screen and its settings: the chosen time zone and first day of the week. */
 export function useCalendarPrefs(): CalendarPrefs {
   const p = usePreferencesQuery().data;
-  return { timezone: p?.calendarTimezone || browserTimezone(), weekStart: p?.weekStart ?? 'monday' };
+  return {
+    timezone: p?.calendarTimezone || browserTimezone(),
+    weekStart: p?.weekStart ?? 'monday',
+    defaultCalendarId: p?.defaultCalendarId ?? '',
+  };
 }
 
 /** Writes one of the two settings: the cache changes at once and goes back if the server refuses. */
@@ -26,6 +30,8 @@ export function useSetCalendarPref() {
     error: patch.isError,
     setTimezone: (calendarTimezone: string) => patch.mutate({ calendarTimezone }),
     setWeekStart: (weekStart: WeekStart) => patch.mutate({ weekStart }),
+    /** An empty id goes back to « the last calendar used ». */
+    setDefaultCalendar: (defaultCalendarId: string) => patch.mutate({ defaultCalendarId }),
   };
 }
 
@@ -35,4 +41,38 @@ const firstDays: Record<WeekStart, number> = { sunday: 0, monday: 1, saturday: 6
 export function useCalendarView(): { zone: string; firstDay: number } {
   const prefs = useCalendarPrefs();
   return { zone: prefs.timezone, firstDay: firstDays[prefs.weekStart] };
+}
+
+const LAST_KEY = 'plimail.lastCalendar';
+
+/** The calendar the last event was created in, on this browser: where a new event goes when no default is set. */
+export function lastCalendarId(): string {
+  try {
+    return localStorage.getItem(LAST_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function rememberCalendar(id: string): void {
+  try {
+    localStorage.setItem(LAST_KEY, id);
+  } catch {
+    // Storage off: the next event falls back to the first visible calendar.
+  }
+}
+
+/**
+ * The calendar a new event starts in: the default of Réglages > Agenda, else the last one used, else the first
+ * visible one that can be written to. A choice that is gone or read-only is skipped.
+ */
+export function pickCalendar<C extends { id: string; visible: boolean }>(
+  writable: readonly C[],
+  defaultId: string,
+  lastId: string,
+): string {
+  for (const id of [defaultId, lastId]) {
+    if (id && writable.some((c) => c.id === id)) return id;
+  }
+  return (writable.find((c) => c.visible) ?? writable[0])?.id ?? '';
 }

@@ -1,4 +1,5 @@
-// What each settings section shows under its title. Each section lives in its own folder.
+// What each settings tab shows under its title: one page, or several stacked under their own titles. Each page
+// lives in its own folder.
 import type { ComponentType } from 'react';
 import { AiFields } from './AiFields.tsx';
 import { AccountsSection } from './accounts/AccountsSection.tsx';
@@ -9,20 +10,37 @@ import { DataSection } from './data/DataSection.tsx';
 import { GeneralFields } from './GeneralFields.tsx';
 import { NotificationsSection } from './notifications/NotificationsSection.tsx';
 import { RulesSection } from './rules/RulesSection.tsx';
-import type { SectionId } from './sections.tsx';
+import type { PartId, SectionId } from './sections.tsx';
 import { SecuritySection } from './security/SecuritySection.tsx';
 import { SignaturesSection } from './signatures/SignaturesSection.tsx';
+import { AboutPart } from './system/AboutPart.tsx';
+import { AdminPart } from './system/AdminPart.tsx';
+import { WhatsNewPart } from './system/WhatsNewPart.tsx';
 
-export const sectionContent: Record<SectionId, ComponentType | null> = {
+export type Part = { id: PartId; Content: ComponentType };
+
+/** A tab with one page shows it directly; a tab with several gives each its title and its address. */
+export const sectionContent: Record<SectionId, ComponentType | Part[]> = {
   general: GeneralFields,
-  accounts: AccountsSection,
-  signatures: SignaturesSection,
-  rules: RulesSection,
-  notifications: NotificationsSection,
-  calendar: CalendarSection,
-  contacts: ContactsSection,
+  accounts: [
+    { id: 'accounts', Content: AccountsSection },
+    { id: 'data', Content: DataSection },
+  ],
+  mail: [
+    { id: 'rules', Content: RulesSection },
+    { id: 'signatures', Content: SignaturesSection },
+    { id: 'notifications', Content: NotificationsSection },
+  ],
+  calendar: [
+    { id: 'calendar', Content: CalendarSection },
+    { id: 'contacts', Content: ContactsSection },
+  ],
   security: SecuritySection,
   ai: AiFields,
-  advanced: AdvancedSection,
-  data: DataSection,
+  system: [
+    { id: 'admin', Content: AdminPart },
+    { id: 'about', Content: AboutPart },
+    { id: 'whats-new', Content: WhatsNewPart },
+    { id: 'advanced', Content: AdvancedSection },
+  ],
 };

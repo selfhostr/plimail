@@ -25,6 +25,8 @@ const k = t.help.keys;
 export const defs: readonly Def[] = [
   // Everywhere
   { id: 'palette', scope: 'global', keys: [['mod', 'K']], label: k.palette, by: 'app' },
+  // shell/sidebar.ts
+  { id: 'sidebar', scope: 'global', keys: [['mod', 'B']], label: k.sidebar, by: 'screen' },
   { id: 'help', scope: 'global', keys: [['?']], label: k.help, by: 'app' },
   { id: 'search', scope: 'global', keys: [['/']], label: k.search, by: 'app' },
   { id: 'create', scope: 'global', keys: [['c']], label: k.create, by: 'app' },

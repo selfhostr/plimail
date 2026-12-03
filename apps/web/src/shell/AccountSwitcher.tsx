@@ -3,7 +3,7 @@
 // profile menu, just above "Se déconnecter"; the sign-in page lists the same users. A switch forgets every
 // cached answer of the previous user and the socket follows the new one (Gate, live.ts).
 import { type CallResult, type RouteById, route } from '@plimail/client';
-import { Button } from '@plimail/ui';
+import { Button, IconContacts, IconPlus } from '@plimail/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -57,7 +57,13 @@ export function useAccountSwitch() {
 }
 
 /** The switcher's part of the profile menu. Renders nothing until the list is known. */
-export function AccountSection({ itemClass }: { itemClass?: string | undefined }) {
+export function AccountSection({
+  itemClass,
+  iconClass,
+}: {
+  itemClass?: string | undefined;
+  iconClass?: string | undefined;
+}) {
   const sessions = useBrowserSessions();
   const { switchTo, addUser } = useAccountSwitch();
   const queryClient = useQueryClient();
@@ -67,7 +73,7 @@ export function AccountSection({ itemClass }: { itemClass?: string | undefined }
   const refresh = () => void queryClient.invalidateQueries({ queryKey: BROWSER_SESSIONS_KEY });
   return (
     <MenuSection className={s.section}>
-      <Header className={s.header}>{acc.section}</Header>
+      {others.length ? <Header className={s.header}>{acc.section}</Header> : null}
       {others.map((x) => (
         <MenuItem
           key={x.id}
@@ -76,6 +82,7 @@ export function AccountSection({ itemClass }: { itemClass?: string | undefined }
           textValue={acc.switchTo(nameOf(x.user))}
           onAction={() => void switchTo(x.id).catch(refresh)}
         >
+          <IconContacts className={iconClass} />
           {acc.switchTo(nameOf(x.user))}
           {x.locked ? <span className={s.hint}>({acc.locked})</span> : null}
         </MenuItem>
@@ -87,6 +94,7 @@ export function AccountSection({ itemClass }: { itemClass?: string | undefined }
         textValue={acc.add}
         onAction={() => void addUser().catch(refresh)}
       >
+        <IconPlus className={iconClass} />
         {acc.add}
         {full ? <span className={s.hint}>({acc.full(sessions.data.max)})</span> : null}
       </MenuItem>

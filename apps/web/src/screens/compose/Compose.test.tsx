@@ -82,7 +82,7 @@ async function addSubject(text = 'Point') {
 }
 
 describe('compose', () => {
-  it('opens in place of the reading pane, from the default sender, with the mockup fields', async () => {
+  it('opens as a floating window, from the default sender, with the mockup fields', async () => {
     const { pane } = await openNew();
     const from = within(pane).getByRole('combobox', { name: 'De' }) as HTMLSelectElement;
     expect(from.value).toBe(`account:${selfhostr?.id}`);
@@ -94,13 +94,11 @@ describe('compose', () => {
       expect(within(pane).getByRole('button', { name })).toBeTruthy();
     }
     expect(within(pane).queryByRole('combobox', { name: 'Cc' })).toBeNull();
-    // The "own window" button is shown but inert; the assistant is live.
+    // The assistant is live; the own-window entry is in the chevron menu (ComposeWindow.test).
     expect(
       within(pane).getByRole('button', { name: "Rédiger avec l'IA" }).getAttribute('aria-disabled'),
     ).toBeNull();
-    expect(
-      within(pane).getByRole('button', { name: 'Ouvrir dans une fenêtre' }).getAttribute('aria-disabled'),
-    ).toBe('true');
+    expect(within(pane).getByRole('button', { name: 'Plus d’options' })).toBeTruthy();
   });
 
   it('suggests contacts and turns typed addresses into chips', async () => {

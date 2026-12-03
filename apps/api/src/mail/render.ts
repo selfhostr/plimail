@@ -28,6 +28,14 @@ export function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (ch) => ESCAPES[ch] as string);
 }
 
+/**
+ * An email that paints its own colours (a `color`, a `bgcolor`, a `background`) was drawn for a white page: shown
+ * on the dark one, its black text disappears. Without a dark design of its own it keeps the light page.
+ */
+export function paintsItsOwnColors(html: string): boolean {
+  return /\bcolor\s*[:=]|\bbgcolor\s*=|\bbackground(?:-color|-image)?\s*[:=]/i.test(html);
+}
+
 function baseStyle(theme: RenderTheme): string {
   const { background, color } = PALETTE[theme];
   return [
@@ -38,8 +46,14 @@ function baseStyle(theme: RenderTheme): string {
   ].join('\n');
 }
 
-/** The whole document. `darkCss` is used with the dark theme only, and never when it could close its tag. */
-export function renderDocument(body: RenderInput, theme: RenderTheme): string {
+/**
+ * The whole document. `darkCss` is used with the dark theme only, and never when it could close its tag.
+ * A dark request for an email that has colours of its own and no dark design gets the light page.
+ */
+export function renderDocument(body: RenderInput, requested: RenderTheme): string {
+  const keepsLight =
+    requested === 'dark' && !body.darkCss && body.html !== null && paintsItsOwnColors(body.html);
+  const theme: RenderTheme = keepsLight ? 'light' : requested;
   const darkCss = theme === 'dark' && body.darkCss && !/<\/style/i.test(body.darkCss) ? body.darkCss : '';
   const content =
     body.html !== null && body.html !== ''

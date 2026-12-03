@@ -1,17 +1,29 @@
 import { buildPath, route } from '@plimail/client';
 import { useState } from 'react';
 import { faviconDomain } from './format.ts';
-import { IconPerson } from './icons.tsx';
 import s from './MessageList.module.css';
 
-/** Domains whose favicon failed to load in this session: asked once, then the person icon straight away. */
+/** Domains whose favicon failed to load in this session: asked once, then the initial straight away. */
 const missing = new Set<string>();
 
 export function faviconUrl(domain: string): string {
   return buildPath(route('senderFavicons.get').path, { domain });
 }
 
-/** The sender's square: its domain's favicon, or a person when there is none. Decorative. */
+/** Stable hue (0-359) of an address: the same sender gets the same color everywhere. */
+export function avatarHue(email: string | null): number {
+  let h = 0;
+  for (const ch of (email ?? '').trim().toLowerCase()) h = (h * 31 + ch.codePointAt(0)!) % 360;
+  return h;
+}
+
+/** First letter or digit of the address (upper case), `?` when there is none. */
+export function avatarInitial(email: string | null): string {
+  const m = /[\p{L}\p{N}]/u.exec((email ?? '').trim());
+  return m ? m[0].toUpperCase() : '?';
+}
+
+/** The sender's square: its domain's favicon, or the initial of the address on a color derived from it. Decorative. */
 export function Favicon({ email }: { email: string | null }) {
   const domain = faviconDomain(email);
   const [failed, setFailed] = useState(false);
@@ -33,7 +45,23 @@ export function Favicon({ email }: { email: string | null }) {
           }}
         />
       ) : (
-        <IconPerson />
+        <span
+          data-avatar-initial=""
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            width: '100%',
+            height: '100%',
+            background: `hsl(${avatarHue(email)} 42% 32%)`,
+            color: '#fff',
+            fontWeight: 600,
+            fontSize: 14,
+            lineHeight: 1,
+          }}
+        >
+          {avatarInitial(email)}
+        </span>
       )}
     </span>
   );

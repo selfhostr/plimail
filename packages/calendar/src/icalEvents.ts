@@ -2097,7 +2097,7 @@ function wireRuleOf(master: Component, b: Bounds, zones: Zones): WireRule | null
   const rule = rules[0];
   // Not representable without changing what it means: several rules, RDATEs, BYSETPOS, BYMONTH... The web
   // opens such a series as "custom" and never rewrites it.
-  if (!rule || rules.length > 1 || master.hasProperty('rdate')) return null;
+  if (!rule || rules.length > 1 || master.hasProperty('rdate') || master.hasProperty('exrule')) return null;
   if (!WIRE_FREQS.includes(rule.freq as WireRule['freq'])) return null;
   const parts = rule.parts as unknown as Record<string, unknown[] | undefined>;
   for (const name of Object.keys(parts ?? {})) if (name !== 'BYDAY' && name !== 'BYMONTHDAY') return null;
@@ -2167,8 +2167,20 @@ export function seriesRecurrence(ics: string): { rule: WireRule | null; exceptio
 }
 
 /**
+ * True when the series' recurrence can be written back by `setSeriesRecurrence` without losing any of it: no
+ * recurrence at all, or one RRULE that `seriesRecurrence` reads as a wire rule. False for several RRULEs,
+ * RDATE, EXRULE, BYSETPOS, BYMONTH and the like, which the web shows as "custom".
+ */
+function recurrenceEditable(master: Component, b: Bounds, zones: Zones): boolean {
+  if (!isSeries(master) && !master.hasProperty('exrule')) return true;
+  return wireRuleOf(master, b, zones) !== null;
+}
+
+/**
  * The series with `rule` as its only RRULE (null: none). Throws CalendarNotFoundError for a resource with no
- * master. Everything else of the event is untouched, SEQUENCE and DTSTAMP are bumped.
+ * master, and CalendarCodeError `rule_not_editable` (nothing written) when the series' current recurrence is
+ * one the wire rule cannot hold: replacing it would silently drop BYSETPOS, a second RRULE, RDATEs...
+ * Everything else of the event is untouched, SEQUENCE and DTSTAMP are bumped.
  */
 export function setSeriesRecurrence(ics: string, rule: WireRule | null): string {
   const root = parseRoot(ics);
@@ -2176,6 +2188,9 @@ export function setSeriesRecurrence(ics: string, rule: WireRule | null): string 
   const { master } = masterAndOverrides(root);
   const b = master ? bounds(master, zones) : null;
   if (!master || !b) throw new CalendarNotFoundError('Event not found');
+  if (!recurrenceEditable(master, b, zones)) {
+    throw new CalendarCodeError('This recurrence rule cannot be edited here', 'rule_not_editable');
+  }
   const tzid = b.allDay || isUtc(b.start) ? null : b.tzid;
   setRecurrence(
     master,

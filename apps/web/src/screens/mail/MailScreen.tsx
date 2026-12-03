@@ -15,7 +15,6 @@ import { SearchBox } from '../../search/SearchBox.tsx';
 import { folderLabel, folderRole } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
 import { openCompose, useCompose } from '../compose/store.ts';
-import { CategoryFilter } from './actions/CategoryFilter.tsx';
 import { categoryOf } from './actions/categories.ts';
 import { ExtraProvider } from './actions/ExtraHost.tsx';
 import { BulkBar } from './BulkBar.tsx';
@@ -366,8 +365,7 @@ export function MailScreen({
                 />
               ) : (
                 <div className={s.searchRow}>
-                  <SearchBox q={q} acc={acc} onSearch={search} />
-                  {searching ? null : <CategoryFilter value={cat} onChange={filterCategory} />}
+                  <SearchBox q={q} acc={acc} cat={cat} onCategory={filterCategory} onSearch={search} />
                 </div>
               )}
             </div>

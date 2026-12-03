@@ -29,7 +29,6 @@ export const AdminPage = lazyRouteComponent(() => import('../admin/AdminPage.tsx
 export const AdminNav = lazyRouteComponent(() => import('../admin/AdminNav.tsx'), 'AdminNav');
 export const StatusPage = lazyRouteComponent(() => import('../syncstatus/StatusPage.tsx'), 'StatusPage');
 export const HelpPage = lazyRouteComponent(() => import('../pages/HelpPage.tsx'), 'HelpPage');
-export const AboutPage = lazyRouteComponent(() => import('../pages/AboutPage.tsx'), 'AboutPage');
 export const ScheduledScreen = lazyRouteComponent(
   () => import('../screens/mail/ScheduledScreen.tsx'),
   'ScheduledScreen',
@@ -78,7 +77,6 @@ const all = [
   AdminNav,
   StatusPage,
   HelpPage,
-  AboutPage,
   ScheduledScreen,
   AttachmentsScreen,
   InvitationCard,

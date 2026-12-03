@@ -6,6 +6,7 @@ import {
   type RouterHistory,
   redirect,
   useRouter,
+  useRouterState,
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
@@ -23,11 +24,10 @@ import { CATEGORY_IDS } from '../screens/mail/actions/categories.ts';
 import { useOpenByMessageId } from '../screens/mail/byMessageId.ts';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
-import { isSectionId } from '../settings/sections.tsx';
+import { legacySections, type PartId, resolveSection } from '../settings/sections.tsx';
 import { Shell } from '../shell/Shell.tsx';
 import { Gate } from './Gate.tsx';
 import {
-  AboutPage,
   AdminNav,
   AdminPage,
   AttachmentsScreen,
@@ -269,15 +269,21 @@ const settingsSection = createRoute({
   getParentRoute: () => root,
   path: '/settings/$section',
   beforeLoad: ({ params }) => {
-    if (!isSectionId(params.section)) {
-      throw redirect({ to: '/settings/$section', params: { section: 'general' } });
+    const found = resolveSection(params.section);
+    if (!found) throw redirect({ to: '/settings/$section', params: { section: 'general' } });
+    const legacy = legacySections[params.section];
+    // `/settings/rules` and the like: the page is now stacked in a tab, whose address carries it as a hash.
+    if (legacy?.redirect) {
+      throw redirect({ to: '/settings/$section', params: { section: legacy.tab }, hash: legacy.part });
     }
   },
   loader: () => load(SettingsPage, SettingsNav),
   wrapInSuspense: true,
   component: function SettingsSection() {
     const { section } = settingsSection.useParams();
-    return isSectionId(section) ? <SettingsPage section={section} /> : null;
+    const found = resolveSection(section);
+    const hash = useRouterState({ select: (state) => state.location.hash });
+    return found ? <SettingsPage section={found.tab} part={found.part ?? (hash as PartId)} /> : null;
   },
 });
 
@@ -291,9 +297,9 @@ const help = createRoute({
 const about = createRoute({
   getParentRoute: () => root,
   path: '/about',
-  loader: () => load(AboutPage),
-  wrapInSuspense: true,
-  component: AboutPage,
+  beforeLoad: () => {
+    throw redirect({ to: '/settings/$section', params: { section: 'about' } });
+  },
 });
 const admin = createRoute({
   getParentRoute: () => root,

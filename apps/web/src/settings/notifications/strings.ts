@@ -21,7 +21,7 @@ export const n = {
   disableError: 'Impossible de désactiver les notifications. Réessaie dans un instant.',
   accountsTitle: 'Par compte',
   accountsHint: "Coupe les notifications d'un compte sans le désactiver.",
-  accountsLabel: 'Comptes mail',
+  accountsLabel: 'Comptes qui notifient',
   accountsEmpty: "Aucun compte mail pour l'instant.",
   muted: (name: string) => `Notifications de ${name}`,
   mutedHint: 'Réglage valable pour tous tes appareils.',

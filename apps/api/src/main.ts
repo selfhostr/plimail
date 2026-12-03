@@ -355,6 +355,8 @@ shutdown = createShutdown({
   },
   stopIndexBuild: () => indexBuild.stop(),
   closeSockets: () => hub.closeAll(WsCloseCode.goingAway, WsCloseReason.shuttingDown),
+  // AI streams last up to the provider timeout: ended first, so closeServer does not wait for them.
+  abortStreams: () => deps.ai?.runs.abortAll(),
   flushSends: () => flushSends(send.outbox.held, send.scheduler, FLUSH_MS),
   closeServer: () => new Promise<void>((resolve) => server.close(() => resolve())),
   flushHeld: (budgetMs) => flushHeld(send.outbox.held, budgetMs),

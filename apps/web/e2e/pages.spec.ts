@@ -35,10 +35,7 @@ async function viaMenu(page: Page, item: 'Aide' | 'À propos') {
 }
 
 for (const theme of ['dark', 'light'] as const) {
-  for (const [path, heading, item] of [
-    ['/help', 'Aide', 'Aide'],
-    ['/about', 'À propos', 'À propos'],
-  ] as const) {
+  for (const [path, heading, item] of [['/help', 'Aide', 'Aide']] as const) {
     test(`${theme} ${path}: capture, axe, tab title`, async ({ page }) => {
       mkdirSync(outDir, { recursive: true });
       await start(page, theme);

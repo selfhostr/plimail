@@ -18,18 +18,7 @@ async function openMenu(page: Page, name: string) {
   await page.getByRole('region', { name: 'Lecture' }).getByRole('button', { name, exact: true }).click();
 }
 
-const settingsSections = [
-  'general',
-  'accounts',
-  'signatures',
-  'rules',
-  'notifications',
-  'calendar',
-  'contacts',
-  'security',
-  'ai',
-  'advanced',
-];
+const settingsSections = ['general', 'accounts', 'mail', 'calendar', 'security', 'ai', 'system'];
 
 export const screens: Screen[] = [
   { name: 'Colonne de gauche (Courrier)', url: '/mail', scope: SIDEBAR_TOP },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { escapeHtml, renderDocument } from './render.ts';
+import { escapeHtml, paintsItsOwnColors, renderDocument } from './render.ts';
 
 describe('renderDocument', () => {
   it('drops a dark CSS that could close its style tag', () => {
@@ -9,6 +9,30 @@ describe('renderDocument', () => {
     );
     expect(doc).not.toContain('injected');
     expect(doc.match(/<style>/g)).toHaveLength(1);
+  });
+
+  it('keeps the light page for an email with colours of its own and no dark design', () => {
+    const black = '<p style="color:#000">Bonjour</p>';
+    const doc = renderDocument({ html: black, text: null, darkCss: null }, 'dark');
+    expect(doc).toContain('background:#ffffff');
+    expect(doc).toContain('<meta name="color-scheme" content="light">');
+    // With a dark design of its own, or with nothing painted, the dark page stays.
+    expect(renderDocument({ html: black, text: null, darkCss: 'p{color:#eee}' }, 'dark')).toContain(
+      'background:transparent',
+    );
+    expect(renderDocument({ html: '<p>Bonjour</p>', text: null, darkCss: null }, 'dark')).toContain(
+      'background:transparent',
+    );
+    expect(renderDocument({ html: null, text: 'Bonjour', darkCss: null }, 'dark')).toContain(
+      'background:transparent',
+    );
+  });
+
+  it('sees the colours an email paints with attributes and backgrounds too', () => {
+    for (const html of ['<font color="#222">x</font>', '<td bgcolor="#fff">x</td>', '<div style="background: #eee">x</div>']) {
+      expect(paintsItsOwnColors(html), html).toBe(true);
+    }
+    expect(paintsItsOwnColors('<p>x</p><a href="/color/red">y</a>')).toBe(false);
   });
 
   it('gives an empty body when there is neither HTML nor text', () => {

@@ -818,7 +818,9 @@ in Postgres (`calendar_shares`, `calendar_public_links`, migration `0016_calenda
 to the CalDAV server. A shared calendar is **read-only** for the person it is shared with: the events are the
 owner's rows, read as they were last synced. A share with `permission: 'write'` is refused with
 `400 { code: 'write_unavailable' }` rather than accepted and silently read-only. Events the owner marked
-`CLASS:PRIVATE` or `CLASS:CONFIDENTIAL` are left out of shared calendars and of the public feed.
+`CLASS:PRIVATE` or `CLASS:CONFIDENTIAL` are left out of shared calendars and of the public feed. The test is on the
+whole stored resource: when the series or any of its exceptions (`RECURRENCE-ID` overrides) carries such a class,
+every event of the resource is left out, exceptions without a class of their own included.
 
 A share names an address (lower case). Its recipient is whoever has a mail account with that address; an
 address that a CalDAV server merely lists for someone grants nothing. `kind` is `user` when an account of the
@@ -848,7 +850,8 @@ the user's.
 ## calendar.createPublicLink
 
 `PUT /api/calendar/calendars/:id/public-link` creates, or returns the existing, read-only ICS link. The token is
-32 random bytes (base64url) and is the only credential.
+32 random bytes (base64url) and is the only credential. It is stored as is, not hashed: `calendar.listShares`
+shows the owner the same link again later (the share dialog copies it), which a hash cannot give back.
 
 ## calendar.revokePublicLink
 
@@ -858,8 +861,16 @@ new `PUT` makes a different token.
 ## calendar.publicFeed
 
 `GET /api/calendar/public/:token` (the link ends in `.ics`, accepted with or without). No session. `text/calendar`,
-`Cache-Control: no-store`, one VCALENDAR with the calendar's events and their time zones. 404 for an unknown or
-revoked token.
+one VCALENDAR with the calendar's events and their time zones. 404 for an unknown or revoked token.
+
+- Headers: `ETag` (SHA-256 of the body, quoted), `Cache-Control: private, no-cache`, `X-Robots-Tag: noindex`,
+  `Referrer-Policy: no-referrer`.
+- `If-None-Match` naming the current `ETag` (or `*`; weak and strong forms compare alike): `304`, no body, same
+  headers.
+- Rate limits, in memory, per minute: 60 per client address (IPv6 by /64, counted before the token is looked
+  up, so unknown tokens count too), then 30 per well-formed token (keyed on its hash). Past either:
+  `429 { error }` with `Retry-After` in seconds.
+- Building the feed yields to the event loop every 200 resources, so a large calendar does not stall the API.
 
 ## calendar.listSharedWithMe
 
@@ -877,7 +888,8 @@ a share not addressed to the user.
 ## calendar.shareTargets
 
 `GET /api/calendar/share-targets?q=` (2 characters or more, else 400): accounts of the instance whose mail
-address or name contains `q`, never the asker, at most 8.
+address or name contains `q`, never the asker, at most 8. Rate limited to 30 lookups per minute and user, counted
+before the length check: `429 { error }` with `Retry-After`.
 
 ## calendar.recurrenceSupport
 

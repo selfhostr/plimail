@@ -49,6 +49,7 @@ import { scheduledMailer } from './send/scheduled.ts';
 import { createSendServices, smtpConnector } from './send/sending.ts';
 import { startSignatureImageCleanup } from './send/signatureImageCleanup.ts';
 import { accountsOf, sendStore as composeSendStore } from './send/store.ts';
+import { startUploadPurge } from './send/uploads.ts';
 import { createShutdown } from './shutdown.ts';
 import { sanitizeSignatureHtml } from './signatureHtml.ts';
 import { PgSignatureStore } from './signatureStore.ts';
@@ -250,6 +251,7 @@ bindHooks({
 calendar.sync.start();
 const snoozeWaker = startSnoozeWaker({ db, engine, log, notify: (userId, event) => hub.send(userId, event) });
 const signatureImageCleanup = startSignatureImageCleanup(db, log);
+const uploadPurge = startUploadPurge(db, log);
 
 const housekeeping = [
   setInterval(
@@ -287,6 +289,7 @@ shutdown = createShutdown({
   stopTimers: () => {
     for (const t of housekeeping) clearInterval(t);
     signatureImageCleanup.stop();
+    uploadPurge.stop();
     calendar.sync.stop();
   },
   cancelBoot: () => {

@@ -200,6 +200,8 @@ function setup(
     },
   };
   const statusStore = opts.statusStore ?? ({} as StatusStore);
+  /** `folder_sync_exclusions` by account. */
+  const exclusions = new Map<string, string[]>();
   const bus = new EventBus();
   const engine = new ImapMailEngine({
     db: {} as Database,
@@ -208,6 +210,7 @@ function setup(
     bus,
     sync,
     statusStore,
+    syncSelection: { excluded: async (id) => exclusions.get(id) ?? [] },
     readOnly: opts.readOnly ?? false,
     prefetchBodies: opts.prefetchBodies ?? false,
     ...(opts.snippets ? { snippets: opts.snippets } : {}),
@@ -223,6 +226,7 @@ function setup(
   return {
     engine,
     conn,
+    exclusions,
     gone,
     store,
     errors,
@@ -1591,6 +1595,138 @@ describe('ImapMailEngine and a deleted account', () => {
     await t.engine.start('a');
     await expect(t.tick('a', 'interval')).rejects.toThrow(/UNAVAILABLE/);
     expect(t.conn.calls).not.toContain('stop a');
+    await t.engine.shutdown();
+  });
+});
+
+describe('folders left out of the sync (PUT /api/accounts/:id/synced-folders)', () => {
+  const asInner = (engine: unknown) =>
+    engine as {
+      requestSync(a: string, f: string): boolean;
+      pending: Map<string, Set<string>>;
+    };
+
+  it('the first walk skips a left-out folder, INBOX is synced even when the table names it', async () => {
+    const t = setup({
+      folders: [{ path: 'INBOX' }, { path: 'Archive' }, { path: 'Big' }],
+      syncResult: (folder) => (folder === 'INBOX' ? { mode: 'initial' } : {}),
+    });
+    t.exclusions.set('a', ['Big', 'INBOX', 'inbox']);
+    t.listen('backfill_all_complete');
+    await t.engine.start('a');
+    await t.tick('a', 'initial');
+    await until(() => t.events.length === 1);
+    expect(t.syncs).toEqual(['a:LIST', 'a:INBOX', 'a:LIST', 'a:INBOX (walk)', 'a:Archive (walk)']);
+    await t.engine.shutdown();
+  });
+
+  it('no STATUS-driven, background or on-demand sync of a left-out folder; the others go on', async () => {
+    const t = setup();
+    t.exclusions.set('a', ['Big']);
+    await t.engine.start('a');
+    t.healthOf.set('a', health());
+    expect(asInner(t.engine).requestSync('a', 'Big')).toBe(false);
+    expect(asInner(t.engine).requestSync('a', 'Archive')).toBe(true);
+    await t.engine.syncFolder('a', 'Big');
+    await t.engine.syncFolder('a', 'INBOX');
+    await flush();
+    expect(t.syncs).toEqual(['a:Archive', 'a:INBOX']);
+    await t.engine.shutdown();
+  });
+
+  it('a poll-only tick asks no STATUS of a left-out folder', async () => {
+    const tickClient = fakeClient({ folders: {} }).client;
+    const statusAsked: string[] = [];
+    Object.assign(tickClient, {
+      status: async (path: string) => {
+        statusAsked.push(path);
+        return { messages: 1, unseen: 0, uidNext: 2, uidValidity: 7 };
+      },
+    });
+    const folder = (path: string): FolderState => ({
+      id: path,
+      path,
+      cachedTotal: 1,
+      cachedUnread: 0,
+      attemptedAt: null,
+      server: null,
+      statusError: null,
+      checkpoint: { uidNext: '2', uidValidity: '7', modseq: null, at: new Date() },
+    });
+    let rev = 0;
+    const statusStore: StatusStore = {
+      listSelectable: async () => [folder('INBOX'), folder('Archive'), folder('Big')],
+      nextRevision: async () => String(++rev),
+      recordSample: async () => true,
+      recordError: async () => {},
+      checkpoint: async () => true,
+    };
+    const t = setup({ statusStore });
+    t.exclusions.set('a', ['Big']);
+    await t.engine.start('a');
+    t.healthOf.set('a', health({ mode: 'poll-only', idling: false }));
+    await (t.engine as unknown as { tick: TickHandler }).tick({
+      accountId: 'a',
+      client: tickClient,
+      reason: 'poll',
+      mode: 'poll-only',
+    });
+    expect(statusAsked).toEqual(['INBOX', 'Archive']);
+    await t.engine.shutdown();
+  });
+
+  it('a reload drops a newly left-out folder from the queue and syncs one taken back in', async () => {
+    const t = setup();
+    t.exclusions.set('a', ['Old']);
+    await t.engine.start('a');
+    t.healthOf.set('a', health({ mode: 'poll-only' }));
+    expect(asInner(t.engine).requestSync('a', 'Archive')).toBe(true);
+    t.exclusions.set('a', ['Archive']);
+    await t.engine.reloadSyncSelection('a');
+    expect([...(asInner(t.engine).pending.get('a') ?? [])]).toEqual(['Old']);
+    await t.tick('a', 'poll', 'poll-only');
+    expect(t.syncs).toEqual(['a:LIST', 'a:INBOX', 'a:Old']);
+    // an account the engine does not run is left alone
+    await t.engine.reloadSyncSelection('stopped');
+    await t.engine.shutdown();
+  });
+
+  it('two saves in a row: a slow read of the first choice never overwrites the second', async () => {
+    const t = setup();
+    await t.engine.start('a');
+    t.healthOf.set('a', health());
+    let release: (paths: string[]) => void = () => {};
+    const reads: string[] = [];
+    (t.engine as unknown as { selection: { excluded(): Promise<string[]> } }).selection = {
+      excluded: () => {
+        reads.push('read');
+        // the first read answers late, with the first save's choice; later ones see the second save
+        return reads.length === 1 ? new Promise<string[]>((r) => (release = r)) : Promise.resolve(['B']);
+      },
+    };
+    const first = t.engine.reloadSyncSelection('a');
+    const second = t.engine.reloadSyncSelection('a');
+    await flush();
+    expect(reads).toHaveLength(1); // the second read waits for the first
+    release(['A']);
+    await Promise.all([first, second]);
+    expect(asInner(t.engine).requestSync('a', 'B')).toBe(false);
+    expect(asInner(t.engine).requestSync('a', 'A')).toBe(true);
+    await t.engine.shutdown();
+  });
+
+  it('an unreadable choice at start syncs every folder, and says so', async () => {
+    const warned: string[] = [];
+    const logger = { ...silent, warn: (_o: unknown, msg: string) => warned.push(msg) } as never;
+    const t = setup({ logger });
+    (t.engine as unknown as { selection: { excluded(): Promise<string[]> } }).selection = {
+      excluded: async () => {
+        throw new Error('connection refused');
+      },
+    };
+    await t.engine.start('a');
+    expect(asInner(t.engine).requestSync('a', 'Big')).toBe(true);
+    expect(warned).toContain('folder sync selection unreadable: every folder is synced');
     await t.engine.shutdown();
   });
 });

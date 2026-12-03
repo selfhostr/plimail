@@ -15,6 +15,7 @@ export const xt = {
   print: 'Imprimer',
   printThread: 'Imprimer toute la conversation',
   download: 'Télécharger (.eml)',
+  forwardEml: 'Transférer en pièce jointe',
   copyAddress: 'Copier l’adresse de l’expéditeur',
   copySubject: 'Copier l’objet',
   source: 'Afficher la source',

@@ -18,6 +18,7 @@ import { Dialog, Heading, Menu, MenuItem, Popover, Separator, SubmenuTrigger } f
 import { useFolders } from '../../../app/api.ts';
 import { folderRole } from '../../../shell/folders.ts';
 import { t } from '../../../strings.ts';
+import { useForwardAsAttachment } from '../../compose/forwardEml.ts';
 import { openCompose } from '../../compose/store.ts';
 import { ConfirmDialog, Frame } from '../Dialogs.tsx';
 import { fullDate } from '../format.ts';
@@ -51,6 +52,7 @@ export type ExtraKey =
   | 'reply'
   | 'replyAll'
   | 'forward'
+  | 'forwardEml'
   | 'toggleRead'
   | `category:${string}`;
 
@@ -213,6 +215,7 @@ export function ExtraProvider({
 }) {
   const actions = useExtraActions();
   const mail = useMailActions();
+  const forwardEml = useForwardAsAttachment();
   const navigate = useNavigate();
   const [menu, setMenu] = useState<{ target: Target; x: number; y: number } | null>(null);
   const [dialog, setDialog] = useState<Dialogs>(null);
@@ -251,6 +254,8 @@ export function ExtraProvider({
             return mail.setRead([target.entry], !target.entry.isRead, { undo: true });
           case 'forward':
             return openCompose({ mode: key, messageId: target.entry.id });
+          case 'forwardEml':
+            return void forwardEml(target.entry.id);
           case 'copyAddress':
             return copyText(target.fromEmail ?? '', xt.done.addressCopied);
           case 'copySubject':
@@ -260,7 +265,7 @@ export function ExtraProvider({
         }
       },
     }),
-    [actions, mail, onLeave],
+    [actions, mail, onLeave, forwardEml],
   );
 
   const who = (tg: Target) => tg.fromName || tg.fromEmail || '';
@@ -362,6 +367,9 @@ function ContextMenu({
             </MenuItem>
             <MenuItem id="forward" className={p.item}>
               {t.messages.forward}
+            </MenuItem>
+            <MenuItem id="forwardEml" className={p.item}>
+              {xt.forwardEml}
             </MenuItem>
             <MenuItem id="toggleRead" className={p.item}>
               {target.entry.isRead ? t.messages.markUnread : t.messages.markRead}

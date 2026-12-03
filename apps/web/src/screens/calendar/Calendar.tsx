@@ -215,7 +215,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
 
   // The other reminders of an event being edited are read when its form opens.
   const loading = form?.initial && !form.draft.remindersLoaded ? form.draft.eventId : null;
-  const extras = useEventReminders(loading ?? undefined);
+  const extras = useEventReminders(loading ?? undefined, form?.draft.recurrenceId ?? null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per answer of the read
   useEffect(() => {
     if (!form || !loading || form.draft.eventId !== loading) return;

@@ -29,7 +29,11 @@ describe('renderDocument', () => {
   });
 
   it('sees the colours an email paints with attributes and backgrounds too', () => {
-    for (const html of ['<font color="#222">x</font>', '<td bgcolor="#fff">x</td>', '<div style="background: #eee">x</div>']) {
+    for (const html of [
+      '<font color="#222">x</font>',
+      '<td bgcolor="#fff">x</td>',
+      '<div style="background: #eee">x</div>',
+    ]) {
       expect(paintsItsOwnColors(html), html).toBe(true);
     }
     expect(paintsItsOwnColors('<p>x</p><a href="/color/red">y</a>')).toBe(false);

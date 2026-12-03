@@ -1,0 +1,97 @@
+package io.selfhostr.plimail.core.network
+
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+import io.selfhostr.plimail.api.endpoints.AccountsApi
+import io.selfhostr.plimail.api.endpoints.AddressBooksApi
+import io.selfhostr.plimail.api.endpoints.AuthApi
+import io.selfhostr.plimail.api.endpoints.CalendarApi
+import io.selfhostr.plimail.api.endpoints.ContactsApi
+import io.selfhostr.plimail.api.endpoints.MailApi
+import io.selfhostr.plimail.api.endpoints.MailSendApi
+import io.selfhostr.plimail.api.endpoints.MailTransferApi
+import io.selfhostr.plimail.api.endpoints.NotificationsApi
+import io.selfhostr.plimail.api.endpoints.SearchApi
+import io.selfhostr.plimail.api.endpoints.SenderFaviconsApi
+import io.selfhostr.plimail.api.endpoints.SignaturesApi
+import io.selfhostr.plimail.api.endpoints.SyncApi
+import io.selfhostr.plimail.api.endpoints.SystemApi
+import io.selfhostr.plimail.api.endpoints.TasksApi
+import okhttp3.OkHttpClient
+import retrofit2.Retrofit
+import javax.inject.Singleton
+
+/** The generated APIs, one per tag of `apiTags` in `core/network/build.gradle.kts`. */
+@Module
+@InstallIn(SingletonComponent::class)
+object NetworkModule {
+    @Provides
+    @Singleton
+    fun okHttp(current: CurrentServer): OkHttpClient = PlimailHttp.client(current)
+
+    @Provides
+    @Singleton
+    fun retrofit(client: OkHttpClient): Retrofit = PlimailHttp.retrofit(client)
+
+    @Provides
+    @Singleton
+    fun accountsApi(retrofit: Retrofit): AccountsApi = retrofit.create(AccountsApi::class.java)
+
+    @Provides
+    @Singleton
+    fun addressBooksApi(retrofit: Retrofit): AddressBooksApi = retrofit.create(AddressBooksApi::class.java)
+
+    @Provides
+    @Singleton
+    fun authApi(retrofit: Retrofit): AuthApi = retrofit.create(AuthApi::class.java)
+
+    @Provides
+    @Singleton
+    fun calendarApi(retrofit: Retrofit): CalendarApi = retrofit.create(CalendarApi::class.java)
+
+    @Provides
+    @Singleton
+    fun contactsApi(retrofit: Retrofit): ContactsApi = retrofit.create(ContactsApi::class.java)
+
+    @Provides
+    @Singleton
+    fun mailApi(retrofit: Retrofit): MailApi = retrofit.create(MailApi::class.java)
+
+    @Provides
+    @Singleton
+    fun mailSendApi(retrofit: Retrofit): MailSendApi = retrofit.create(MailSendApi::class.java)
+
+    @Provides
+    @Singleton
+    fun mailTransferApi(retrofit: Retrofit): MailTransferApi = retrofit.create(MailTransferApi::class.java)
+
+    @Provides
+    @Singleton
+    fun notificationsApi(retrofit: Retrofit): NotificationsApi = retrofit.create(NotificationsApi::class.java)
+
+    @Provides
+    @Singleton
+    fun searchApi(retrofit: Retrofit): SearchApi = retrofit.create(SearchApi::class.java)
+
+    @Provides
+    @Singleton
+    fun senderFaviconsApi(retrofit: Retrofit): SenderFaviconsApi = retrofit.create(SenderFaviconsApi::class.java)
+
+    @Provides
+    @Singleton
+    fun signaturesApi(retrofit: Retrofit): SignaturesApi = retrofit.create(SignaturesApi::class.java)
+
+    @Provides
+    @Singleton
+    fun syncApi(retrofit: Retrofit): SyncApi = retrofit.create(SyncApi::class.java)
+
+    @Provides
+    @Singleton
+    fun systemApi(retrofit: Retrofit): SystemApi = retrofit.create(SystemApi::class.java)
+
+    @Provides
+    @Singleton
+    fun tasksApi(retrofit: Retrofit): TasksApi = retrofit.create(TasksApi::class.java)
+}

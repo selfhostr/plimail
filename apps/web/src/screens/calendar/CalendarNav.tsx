@@ -8,6 +8,7 @@ import s from './CalendarNav.module.css';
 import { Next, Prev } from './icons.tsx';
 import { useNow } from './now.ts';
 import { useSetCalendarVisible } from './queries.ts';
+import { SharedWithMe } from './SharedWithMe.tsx';
 import { anchorOf, searchFor, useAgendaSearch } from './week.ts';
 import {
   addDays,
@@ -121,6 +122,7 @@ export function CalendarNav({ zone = browserZone(), firstDay = 1 }: { zone?: str
         </fieldset>
       )}
       <HiddenCalendars />
+      <SharedWithMe />
     </>
   );
 }

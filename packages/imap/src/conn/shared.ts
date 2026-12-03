@@ -39,6 +39,7 @@ export type MailboxConnections = Pick<
   | 'recycleStale'
   | 'syncNow'
   | 'checkLogin'
+  | 'credentialsRefused'
 >;
 
 type Budget = NonNullable<ConnectionManagerOptions['tickBudget']>;
@@ -122,10 +123,21 @@ type Member = {
   ownError: string | null;
   lastOkAt: number | null;
   attachedAt: number;
+  /**
+   * Its proof could not be made (the server at its connection limit, the network, the host's login budget):
+   * attached but not riding the session. No ticks, no events, no commands; the proof is tried again later.
+   */
+  pending: boolean;
+  proofAttempts: number;
+  proofTimer: ReturnType<typeof setTimeout> | null;
 };
 
 const DEFAULT_MEMBER_FAIL_AFTER = 3;
 const DEFAULT_REVERIFY_MS = 15 * 60_000;
+/** A proof older than this is made again: a password revoked since must not let the account (re)join. */
+const PROOF_FRESH_MS = 60_000;
+/** Retries of an inconclusive proof: 30 s, 1, 2, 5, then every 15 min. */
+const PROOF_RETRY_MS = [30_000, 60_000, 120_000, 300_000, 900_000] as const;
 /** A join that found the mailbox's tick ending without it tries again this often, then waits for the next tick. */
 const JOIN_RETRY_MS = 100;
 const JOIN_ATTEMPTS = 3;
@@ -150,8 +162,10 @@ export class SharedConnections {
   private readonly secret = randomBytes(32);
   private readonly groups = new Map<string, Group>();
   private readonly members = new Map<string, Member>();
-  /** The mailbox key each account proved with a login of its own, in this process. */
-  private readonly proved = new Map<string, string>();
+  /** The mailbox key each account proved with a login of its own, and when; dropped when it leaves. */
+  private readonly proved = new Map<string, { key: string; at: number }>();
+  /** The mailbox key whose secret the server refused to the account: it keeps a session of its own. */
+  private readonly refused = new Map<string, string>();
   /** The mailbox an account left last, so a "reconnect" (stop, forget, start) clears that mailbox's backoff. */
   private readonly lastGroup = new Map<string, string>();
   private readonly listeners = new Set<(e: ConnEvent) => void>();
@@ -195,11 +209,17 @@ export class SharedConnections {
       return false;
     }
     const group = await this.attach(accountId, creds);
+    const attached = this.members.get(accountId);
+    // waiting for its proof: it does not ride the session, and makes no login of its own meanwhile
+    if (!attached || attached.group !== group || attached.pending) return false;
     const ok = await this.inner.start(group.id);
     const m = this.members.get(accountId);
     if (!m || m.group !== group) return false;
-    // alone, the mailbox's connect was its own (and said how it went)
-    if (!m.needsInitial || group.members.size <= 1) return ok;
+    // alone, the mailbox's connect was its own (and said how it went); a refused proof shows its error
+    if (!m.needsInitial || group.members.size <= 1) {
+      if (!ok && this.refused.get(accountId) === m.identity) this.announce(m);
+      return ok;
+    }
     // the mailbox was connected already: its connect's first tick did not include this account
     return this.joinLive(m);
   }
@@ -213,6 +233,7 @@ export class SharedConnections {
   async shutdown(): Promise<void> {
     if (this.reverifyTimer) clearInterval(this.reverifyTimer);
     this.reverifyTimer = null;
+    for (const m of this.members.values()) if (m.proofTimer) clearTimeout(m.proofTimer);
     this.members.clear();
     this.groups.clear();
     await this.inner.shutdown();
@@ -229,8 +250,22 @@ export class SharedConnections {
    * error when its own sync keeps failing on a healthy session.
    */
   health(accountId: string): ConnHealth {
-    const h = this.inner.health(this.mailbox(accountId));
     const m = this.members.get(accountId);
+    if (m?.pending) {
+      const h = this.inner.health(accountId);
+      return {
+        ...h,
+        state: 'reconnecting',
+        problem: "waiting to check the account's credentials with the server",
+        mode: 'persistent',
+        connected: false,
+        idling: false,
+        idleExpected: false,
+        lastSyncAt: m.lastOkAt === null ? null : new Date(m.lastOkAt).toISOString(),
+        lastSyncAgeMs: Date.now() - (m.lastOkAt ?? m.attachedAt),
+      };
+    }
+    const h = this.inner.health(this.mailbox(accountId));
     if (!m || m.group.members.size <= 1) return h;
     const out: ConnHealth = {
       ...h,
@@ -248,14 +283,17 @@ export class SharedConnections {
   }
 
   syncNow(accountId: string): Promise<void> {
+    if (this.members.get(accountId)?.pending) return Promise.resolve();
     return this.inner.syncNow(this.mailbox(accountId));
   }
 
   joinableConnect(accountId: string): Promise<boolean> | null {
+    if (this.members.get(accountId)?.pending) return null;
     return this.inner.joinableConnect(this.mailbox(accountId));
   }
 
   probeState(accountId: string): ReturnType<MailboxConnections['probeState']> {
+    if (this.members.get(accountId)?.pending) return { connection: null, syncRunningMs: null };
     return this.inner.probeState(this.mailbox(accountId));
   }
 
@@ -266,6 +304,7 @@ export class SharedConnections {
    */
   recycleStale(accountId: string, connection: object, tickAfterMs: number): boolean {
     const m = this.members.get(accountId);
+    if (m?.pending) return false;
     if (m && m.group.members.size > 1 && (m.ownFailures > 0 || m.running !== null || m.needsInitial)) {
       this.log?.debug(
         { accountId, mailbox: m.group.id },
@@ -282,7 +321,16 @@ export class SharedConnections {
    * are the same, so the retry is as good for them.
    */
   forgetAccountError(accountId: string): void {
+    // the user retries: a password refused earlier is tried again (once its own backoff is cleared)
+    this.refused.delete(accountId);
     const m = this.members.get(accountId);
+    if (m?.pending) {
+      // its own proof backoff only: an account that proved nothing never clears the mailbox's
+      this.inner.forgetAccountError(accountId);
+      this.emit({ type: 'account_connected', accountId });
+      this.scheduleProof(m, 0);
+      return;
+    }
     if (m) {
       m.ownFailures = 0;
       m.ownError = null;
@@ -292,6 +340,7 @@ export class SharedConnections {
     const last = this.lastGroup.get(accountId);
     this.lastGroup.delete(accountId);
     if (last) this.inner.forgetAccountError(last);
+    if (last !== accountId) this.inner.forgetAccountError(accountId);
     this.emit({ type: 'account_connected', accountId });
   }
 
@@ -303,7 +352,7 @@ export class SharedConnections {
   /** Checks the secret of every shared session again with a fresh login now (the timer's job; tests). */
   async reverifyAll(): Promise<void> {
     await Promise.all(
-      [...this.groups.values()].filter((g) => g.shared && g.members.size > 0).map((g) => this.reverify(g)),
+      [...this.groups.values()].filter((g) => g.shared && this.proven(g) > 0).map((g) => this.reverify(g)),
     );
   }
 
@@ -311,7 +360,17 @@ export class SharedConnections {
 
   /** The manager's id for the account: its mailbox's, or its own when not started (the manager then says so). */
   private mailbox(accountId: string): string {
-    return this.members.get(accountId)?.group.id ?? accountId;
+    const m = this.members.get(accountId);
+    // not proved yet: nothing of the mailbox's session is handed to it
+    if (m?.pending) throw new Error('IMAP account is not connected');
+    return m?.group.id ?? accountId;
+  }
+
+  /** Accounts on the mailbox that proved their secret (or opened its session). */
+  private proven(g: Group): number {
+    let n = 0;
+    for (const id of g.members) if (this.members.get(id)?.pending === false) n++;
+    return n;
   }
 
   private own(accountId: string): { id: string; key: string } {
@@ -331,8 +390,11 @@ export class SharedConnections {
 
   /**
    * Puts the account on the mailbox its credentials name, leaving the one it was on when they changed.
-   * Joining a mailbox other accounts hold takes a login of its own first: a secret the server refuses (or a
-   * login that cannot be made) leaves it on a session of its own, where it fails, or works, alone.
+   * Joining a mailbox other accounts hold takes a login of its own first, unless it made one in the last
+   * minute. The server refusing the secret leaves it on a session of its own (in the auth backoff that
+   * refusal armed, so no second failed login follows). A proof that could not be made (connection limit,
+   * network) proves nothing either way: it waits attached, without riding the session, and tries again
+   * later; it never opens a second connection set.
    */
   private async attach(accountId: string, creds: ImapCredentials): Promise<Group> {
     const ident = this.identify(accountId, creds);
@@ -342,14 +404,24 @@ export class SharedConnections {
       this.log?.info({ accountId, from: current.group.id }, 'account credentials changed: new mailbox');
       await this.detach(current, true, true);
     }
+    if (this.refused.has(accountId) && this.refused.get(accountId) !== ident.key)
+      this.refused.delete(accountId);
     let target: { id: string; key: string } = ident;
-    const held = this.groups.get(ident.id);
-    if (ident.shareable && held && held.members.size > 0 && this.proved.get(accountId) !== ident.key) {
-      if (await this.prove(accountId, creds)) this.proved.set(accountId, ident.key);
-      else target = this.own(accountId);
-      // a start that ran meanwhile attached it already
-      const raced = this.members.get(accountId);
-      if (raced) return raced.group;
+    let pending = false;
+    if (ident.shareable && this.refused.get(accountId) === ident.key) target = this.own(accountId);
+    else {
+      const held = this.groups.get(ident.id);
+      if (ident.shareable && held && this.proven(held) > 0 && !this.freshProof(accountId, ident.key)) {
+        const outcome = await this.prove(accountId, creds);
+        // a start that ran meanwhile attached it already
+        const raced = this.members.get(accountId);
+        if (raced) return raced.group;
+        if (outcome === 'ok') this.proved.set(accountId, { key: ident.key, at: Date.now() });
+        else if (outcome === 'refused') {
+          this.refused.set(accountId, ident.key);
+          target = this.own(accountId);
+        } else pending = true;
+      }
     }
     let group = this.groups.get(target.id);
     if (!group) {
@@ -366,7 +438,7 @@ export class SharedConnections {
     group.members.add(accountId);
     if (group.members.size > 1) group.shared = true;
     this.lastGroup.delete(accountId);
-    this.members.set(accountId, {
+    const m: Member = {
       accountId,
       group,
       identity: ident.key,
@@ -377,8 +449,13 @@ export class SharedConnections {
       ownError: null,
       lastOkAt: null,
       attachedAt: Date.now(),
-    });
-    if (group.members.size > 1)
+      pending,
+      proofAttempts: 0,
+      proofTimer: null,
+    };
+    this.members.set(accountId, m);
+    if (pending) this.scheduleProof(m);
+    else if (group.members.size > 1)
       this.log?.info(
         { accountId, mailbox: group.id, accounts: group.members.size },
         'account shares the IMAP connections of its mailbox',
@@ -386,31 +463,114 @@ export class SharedConnections {
     return group;
   }
 
-  /** One login with the account's own credentials, closed at once. */
-  private async prove(accountId: string, creds: ImapCredentials): Promise<boolean> {
+  private freshProof(accountId: string, key: string): boolean {
+    const p = this.proved.get(accountId);
+    return p !== undefined && p.key === key && Date.now() - p.at < PROOF_FRESH_MS;
+  }
+
+  /**
+   * One login with the account's own credentials, closed at once (never while the account's own backoff
+   * runs). `refused`: the IMAP server refused the secret; `inconclusive`: anything else.
+   */
+  private async prove(accountId: string, creds: ImapCredentials): Promise<'ok' | 'refused' | 'inconclusive'> {
     try {
-      await this.inner.checkLogin(accountId, creds);
-      return true;
+      await this.inner.checkLogin(accountId, creds, { recordAuth: true });
+      return 'ok';
     } catch (err) {
+      const text = extractImapError(err);
+      const refused = fromImapServer(err) && failureClass(text) === 'auth';
       this.log?.warn(
-        { accountId, err: scrubEmails(extractImapError(err)) },
-        'account login check failed: it gets IMAP connections of its own',
+        { accountId, err: scrubEmails(text) },
+        refused
+          ? 'the server refused the account secret: it gets IMAP connections of its own'
+          : 'account login check inconclusive: it waits before riding its mailbox session',
       );
-      return false;
+      return refused ? 'refused' : 'inconclusive';
     }
+  }
+
+  private scheduleProof(m: Member, delay?: number): void {
+    if (m.proofTimer) clearTimeout(m.proofTimer);
+    const ms = delay ?? PROOF_RETRY_MS[Math.min(m.proofAttempts, PROOF_RETRY_MS.length - 1)] ?? 900_000;
+    m.proofTimer = setTimeout(() => {
+      m.proofTimer = null;
+      void this.retryProof(m).catch((err) =>
+        this.log?.warn({ err, accountId: m.accountId }, 'retrying the account login check failed'),
+      );
+    }, ms);
+    m.proofTimer.unref?.();
+  }
+
+  /** A waiting account tries its proof again: rides the session once it holds, or leaves for its own. */
+  private async retryProof(m: Member): Promise<void> {
+    const { accountId } = m;
+    const still = () => this.members.get(accountId) === m && m.pending;
+    if (!still()) return;
+    m.proofAttempts++;
+    const creds = await this.credentials(accountId);
+    if (!still()) return;
+    if (!creds) {
+      await this.detach(m, true);
+      return;
+    }
+    if (this.identify(accountId, creds).key !== m.identity) {
+      await this.detach(m, true, false);
+      await this.start(accountId);
+      return;
+    }
+    const g = m.group;
+    // nobody on the mailbox proved its secret any more: this account's own connect is the proof
+    const outcome = this.proven(g) === 0 ? 'ok' : await this.prove(accountId, creds);
+    if (!still()) return;
+    if (outcome === 'inconclusive') {
+      this.scheduleProof(m);
+      return;
+    }
+    if (outcome === 'refused') {
+      this.refused.set(accountId, m.identity);
+      await this.detach(m, true);
+      await this.start(accountId);
+      return;
+    }
+    if (this.proven(g) > 0) this.proved.set(accountId, { key: m.identity, at: Date.now() });
+    m.pending = false;
+    m.proofAttempts = 0;
+    this.log?.info({ accountId, mailbox: g.id }, 'account shares the IMAP connections of its mailbox');
+    const ok = await this.inner.start(g.id);
+    if (this.members.get(accountId) !== m || !m.needsInitial) return;
+    if (g.members.size <= 1 || this.proven(g) <= 1) {
+      // its own connect: the manager announced how it went
+      if (!ok && this.inner.health(g.id).lastError) this.announce(m);
+      return;
+    }
+    await this.joinLive(m);
   }
 
   /**
    * Takes the account off its mailbox; the last one off stops the mailbox's connections (`stopInner`). One
    * that leaves because its credentials changed is a hint the old secret was revoked: the others' session
-   * is checked again at once.
+   * is checked again at once. When only accounts waiting for their proof stay, nobody they could have
+   * proved anything to holds the session any more: it is closed, and they retry their proof at once.
    */
   private async detach(m: Member, stopInner: boolean, rekeyed = false): Promise<void> {
     const g = m.group;
+    if (m.proofTimer) clearTimeout(m.proofTimer);
+    m.proofTimer = null;
     if (this.members.get(m.accountId) === m) this.members.delete(m.accountId);
     g.members.delete(m.accountId);
-    this.lastGroup.set(m.accountId, g.id);
+    this.proved.delete(m.accountId);
+    // an account that proved nothing never gets to clear the mailbox's backoff
+    if (m.pending) this.lastGroup.delete(m.accountId);
+    else this.lastGroup.set(m.accountId, g.id);
     if (g.members.size > 0) {
+      if (this.proven(g) === 0 && !m.pending) {
+        if (stopInner) await this.inner.stop(g.id);
+        for (const id of g.members) {
+          const w = this.members.get(id);
+          if (w?.pending) this.scheduleProof(w, 0);
+        }
+        return;
+      }
       if (rekeyed && g.shared) void this.reverify(g);
       return;
     }
@@ -463,21 +623,27 @@ export class SharedConnections {
   }
 
   /**
-   * The secret of a shared session, checked with a fresh login. The server refusing it (the password was
-   * changed there) ends the session for every account on it, which then reconnects and shows the refusal
-   * like any account with a wrong password would. A login that fails for another reason proves nothing.
+   * The secret of a live shared session, checked with a fresh login. The server refusing it (the password
+   * was changed there) closes the session: every account on it goes through the auth backoff and the
+   * reconnect ladder, as one account with a wrong password does, so no more failed logins are made than
+   * for that one account. Skipped when there is nothing live to protect (not connected, in an error or a
+   * backoff) and for a poll-only mailbox, whose every poll is a fresh login already. A login that fails
+   * for another reason proves nothing.
    */
   private reverify(g: Group): Promise<void> {
     if (g.verifying) return g.verifying;
     g.verifying = (async () => {
+      if (this.groups.get(g.id) !== g || this.proven(g) === 0) return;
+      const h = this.inner.health(g.id);
+      if (!h.connected || h.mode !== 'persistent' || h.lastError || h.cooldownUntil) return;
       const creds = await this.groupCredentials(g.id).catch(() => null);
-      if (!creds || this.groups.get(g.id) !== g || g.members.size === 0) return;
+      if (!creds || this.groups.get(g.id) !== g || this.proven(g) === 0) return;
       try {
         await this.inner.checkLogin(g.id, creds);
         return;
       } catch (err) {
         const text = extractImapError(err);
-        if (failureClass(text) !== 'auth') {
+        if (!fromImapServer(err) || failureClass(text) !== 'auth') {
           this.log?.debug(
             { mailbox: g.id, err: scrubEmails(text) },
             'shared mailbox login check inconclusive',
@@ -488,10 +654,9 @@ export class SharedConnections {
           { mailbox: g.id, accounts: g.members.size, err: scrubEmails(text) },
           'the server refused the credentials of a shared mailbox: its session is closed',
         );
+        for (const accountId of g.members) this.proved.delete(accountId);
+        this.inner.credentialsRefused(g.id, err);
       }
-      for (const accountId of g.members) this.proved.delete(accountId);
-      await this.inner.stop(g.id);
-      if (this.groups.get(g.id) === g && g.members.size > 0) await this.inner.start(g.id).catch(() => false);
     })().finally(() => {
       g.verifying = null;
     });
@@ -511,7 +676,8 @@ export class SharedConnections {
     let merged: ImapCredentials | null = null;
     for (const accountId of [...g.members]) {
       const m = this.members.get(accountId);
-      if (!m || m.group !== g) continue;
+      // an account waiting for its proof lends nothing to the session (its retry re-reads its own)
+      if (!m || m.group !== g || m.pending) continue;
       const creds = await this.credentials(accountId);
       if (this.members.get(accountId) !== m) continue; // stopped meanwhile
       if (!creds) {
@@ -545,6 +711,7 @@ export class SharedConnections {
     let sum = ms;
     for (const accountId of g.members) {
       const m = this.members.get(accountId);
+      if (!m || m.pending) continue;
       sum += this.budgetFor(m?.needsInitial && reason !== 'poll' ? 'initial' : reason);
     }
     return sum;
@@ -570,7 +737,7 @@ export class SharedConnections {
         for (const accountId of todo) {
           done.add(accountId);
           const m = this.members.get(accountId);
-          if (!m || m.group !== g || m.running) continue;
+          if (!m || m.group !== g || m.running || m.pending) continue;
           const first = m.needsInitial;
           const own: TickReason = first && mode === 'persistent' ? 'initial' : reason;
           m.tried++;
@@ -657,7 +824,9 @@ export class SharedConnections {
     const g = this.groups.get(e.accountId);
     if (!g) return;
     for (const accountId of [...g.members]) {
-      if (e.type === 'account_connected' && this.members.get(accountId)?.ownError) continue;
+      const m = this.members.get(accountId);
+      if (!m || m.pending) continue;
+      if (e.type === 'account_connected' && m.ownError) continue;
       this.emit({ ...e, accountId });
     }
   }

@@ -326,14 +326,35 @@ export class ConnectionManager {
   /**
    * One short login with `creds`, logged out at once: proves a secret to the server without touching any
    * session (a shared mailbox checks it before an account rides on its session). Inside the host's
-   * background budget; throws what the login threw.
+   * background budget, and never while `accountId` is in a backoff (a refused password is not tried again
+   * before its cooldown ends: fail2ban-style servers ban the address otherwise). Throws what the login
+   * threw. `recordAuth`: a refused password arms the auth cooldown of `accountId` and records its error,
+   * exactly as a refused connect would, so the account's own connect waits for the cooldown.
    */
-  async checkLogin(accountId: string, creds: ImapCredentials): Promise<void> {
+  async checkLogin(
+    accountId: string,
+    creds: ImapCredentials,
+    opts: { recordAuth?: boolean } = {},
+  ): Promise<void> {
+    const until = Math.max(this.cooldowns.liveUntil(accountId), this.cooldowns.blockedUntil(accountId));
+    if (until > 0) throw new ProviderRefusingError(until);
     const profile = providerProfile(creds.host, creds.oauthProvider);
     await this.background.run(
       creds.host.toLowerCase(),
       async () => {
-        const client = await this.connector.open(creds, 'fresh', profile, { accountId });
+        let client: ImapFlow;
+        try {
+          client = await this.connector.open(creds, 'fresh', profile, { accountId });
+        } catch (err) {
+          const text = extractImapError(err);
+          if (opts.recordAuth && failureClass(text) === 'auth') {
+            this.cooldowns.auth(accountId);
+            const change = this.errors.record(accountId, text, { email: creds.email ?? null });
+            if (change?.kind === 'error')
+              this.emit({ type: 'account_error', accountId, error: change.text, code: change.code });
+          }
+          throw err;
+        }
         // the login was the proof: say goodbye without waiting, and cut the socket if the server dawdles
         const cut = unref(setTimeout(() => forceClose(client), LOGOUT_CHECK_MS));
         client
@@ -347,6 +368,18 @@ export class ConnectionManager {
       this.t.backgroundAdmissionTimeoutMs,
       'Background connection admission timed out',
     );
+  }
+
+  /**
+   * The server refused the account's credentials on a fresh login while its persistent session, logged in
+   * before, still runs (a password changed on the server): the session is closed and the account goes
+   * through the auth cooldown and the reconnect ladder, as if its connect had been refused.
+   */
+  credentialsRefused(accountId: string, err: unknown): void {
+    const a = this.accounts.get(accountId);
+    if (!a) return;
+    this.disconnect(a, 'credentials refused by the server');
+    this.connectFailed(a, err);
   }
 
   /** Triggers a tick now (manual sync). */

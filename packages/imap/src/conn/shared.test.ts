@@ -16,7 +16,7 @@ type Tick = { accountId: string; reason: string; mode: string; client: ImapFlow 
  * `refuse` makes the next logins fail with a connection refusal whatever the password.
  */
 function fakeServer() {
-  const server = { accept: new Set(['secret']), refuse: 0 };
+  const server = { accept: new Set(['secret']), refuse: 0, failed: 0, failedAt: [] as number[] };
   const created: FakeImap[] = [];
   const inbox: FakeInbox = { messages: 0, uidNext: 1 };
   const factory = (options: ImapFlowOptions): ImapFlow => {
@@ -28,6 +28,10 @@ function fakeServer() {
       behaviour = Object.assign(serverError('Authentication failed.', 'AUTHENTICATIONFAILED'), {
         authenticationFailed: true,
       });
+    if (behaviour !== 'ok') {
+      server.failed++;
+      server.failedAt.push(Date.now());
+    }
     const c = new FakeImap(options, behaviour, inbox);
     created.push(c);
     return c as unknown as ImapFlow;
@@ -40,6 +44,8 @@ function setup(opts: {
   share?: boolean;
   tick?: TickHandler;
   tickTimeoutMs?: number;
+  reverifyMs?: number;
+  maxPersistentPerHost?: number;
 }) {
   const f = fakeServer();
   const accounts = opts.accounts;
@@ -58,7 +64,7 @@ function setup(opts: {
     },
     tick,
     share: opts.share ?? true,
-    reverifyMs: 0,
+    reverifyMs: opts.reverifyMs ?? 0,
     ...(opts.tickTimeoutMs ? { timings: { tickTimeoutMs: opts.tickTimeoutMs } } : {}),
     connect: (mailbox) =>
       new ConnectionManager({
@@ -66,6 +72,9 @@ function setup(opts: {
         createClient: f.factory,
         lookup: async () => [{ address: '93.184.216.10', family: 4 }],
         timings: { idleProbeMs: 0, ...(opts.tickTimeoutMs ? { tickTimeoutMs: opts.tickTimeoutMs } : {}) },
+        ...(opts.maxPersistentPerHost !== undefined
+          ? { maxPersistentPerHost: opts.maxPersistentPerHost }
+          : {}),
       }),
   });
   conn.on((e) => events.push(e));
@@ -400,10 +409,15 @@ describe('SharedConnections', () => {
     const s = setup({ accounts: { owner: creds({ pass: 'old' }) } });
     s.server.accept.add('old');
     await s.conn.start('owner');
+    await vi.advanceTimersByTimeAsync(1_000); // its pool warmed up
     // the password is changed on the server; the owner's session is still logged in with the old one
     s.server.accept.delete('old');
     s.accounts.mallory = creds({ pass: 'old', email: 'mallory@evil.test' });
     await expect(s.conn.start('mallory')).resolves.toBe(false);
+    // its proof was its one failed login: its own session waits for the auth backoff the refusal armed
+    expect(s.server.failed).toBe(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(s.server.failed).toBe(1);
     expect(s.conn.mailboxOf('mallory')).toBe('mallory');
     expect(s.ticks.some((t) => t.accountId === 'mallory')).toBe(false);
     expect(s.of('mallory').some((e) => e.type === 'account_connected')).toBe(false);
@@ -599,5 +613,134 @@ describe('SharedConnections', () => {
     expect(seen[0]).not.toBeNull();
     expect(s.conn.health('a').lastSyncAt).not.toBe(before);
     await s.conn.shutdown();
+  });
+  // ---- round 2: no login storm after a revocation, inconclusive proofs, proof freshness, poll-only
+
+  it('a revoked shared secret: one check finds it, then at most one failed login per auth backoff, over hours', async () => {
+    const s = setup({ accounts: { a: creds(), b: creds() }, reverifyMs: 15 * 60_000 });
+    await s.conn.start('a');
+    await s.conn.start('b');
+    await vi.advanceTimersByTimeAsync(1_000);
+    const [session] = s.persistent();
+    s.server.accept.clear();
+    const from = s.server.failedAt.length;
+    await vi.advanceTimersByTimeAsync(6 * 60 * 60_000);
+    const failed = s.server.failedAt.slice(from);
+    expect(session?.closed).toBe(true);
+    for (const id of ['a', 'b'])
+      expect(s.of(id).some((e) => e.type === 'account_error' && e.code === 'auth_failed')).toBe(true);
+    // never two failed logins inside the shortest auth backoff (5 min), and the ladder keeps growing
+    for (let i = 1; i < failed.length; i++)
+      expect((failed[i] ?? 0) - (failed[i - 1] ?? 0)).toBeGreaterThanOrEqual(5 * 60_000);
+    expect(failed.length).toBeGreaterThan(0);
+    expect(failed.length).toBeLessThanOrEqual(8);
+    await s.conn.shutdown();
+  });
+
+  it('an inconclusive proof waits attached, never opens a second set, and joins once it holds', async () => {
+    const s = setup({ accounts: { a: creds(), b: creds() } });
+    await s.conn.start('a');
+    s.ticks.length = 0;
+    // the proof login is refused for the connection limit, not for the password
+    s.server.refuse = 1;
+    await expect(s.conn.start('b')).resolves.toBe(false);
+    expect(s.conn.mailboxOf('b')).toBe(s.conn.mailboxOf('a'));
+    expect(s.conn.health('b')).toMatchObject({ connected: false, state: 'reconnecting' });
+    expect(() => s.conn.withClient('b', async () => 1)).toThrow(/not connected/);
+    expect(s.conn.probeState('b').connection).toBeNull();
+    await s.conn.syncNow('a');
+    expect(s.ticks.map((t) => t.accountId)).not.toContain('b');
+    expect(s.of('b')).toEqual([]);
+    expect(s.persistent()).toHaveLength(1);
+    // the retry holds: b rides the one session
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(s.conn.health('b').connected).toBe(true);
+    expect(s.ticks.filter((t) => t.accountId === 'b').map((t) => t.reason)).toEqual(['initial']);
+    expect(s.persistent()).toHaveLength(1);
+    expect(s.of('b').some((e) => e.type === 'account_connected')).toBe(true);
+    await s.conn.shutdown();
+  });
+
+  it('a waiting account left alone: the session nobody proved closes, its own connect is the proof', async () => {
+    const s = setup({ accounts: { a: creds(), b: creds() } });
+    await s.conn.start('a');
+    const [first] = s.persistent();
+    s.server.refuse = 1;
+    await s.conn.start('b');
+    await s.conn.stop('a');
+    expect(first?.closed).toBe(true);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(s.conn.health('b').connected).toBe(true);
+    expect(s.persistent()).toHaveLength(1);
+    expect(s.persistent()[0]).not.toBe(first);
+    await s.conn.shutdown();
+  });
+
+  it('a proof is not kept: an account that left proves its secret again to rejoin', async () => {
+    const s = setup({ accounts: { owner: creds(), m: creds() } });
+    await s.conn.start('owner');
+    await s.conn.start('m');
+    await s.conn.stop('m');
+    // revoked on the server; the owner has not updated Plimail yet
+    s.server.accept.clear();
+    s.ticks.length = 0;
+    await expect(s.conn.start('m')).resolves.toBe(false);
+    expect(s.conn.mailboxOf('m')).toBe('m');
+    expect(s.ticks.some((t) => t.accountId === 'm')).toBe(false);
+    expect(s.server.failed).toBe(1);
+    await s.conn.shutdown();
+  });
+
+  it('a poll-only shared mailbox gets no periodic login check: each poll is a fresh login already', async () => {
+    const s = setup({
+      accounts: { a: creds(), b: creds() },
+      maxPersistentPerHost: 0,
+      reverifyMs: 15 * 60_000,
+    });
+    await s.conn.start('a');
+    await s.conn.start('b');
+    expect(s.conn.health('a').mode).toBe('poll-only');
+    const check = vi.spyOn(ConnectionManager.prototype, 'checkLogin');
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(check).not.toHaveBeenCalled();
+    await s.conn.shutdown();
+  });
+
+  it('a healthy shared mailbox: one login check per period, never while in a backoff', async () => {
+    const s = setup({ accounts: { a: creds(), b: creds() }, reverifyMs: 15 * 60_000 });
+    await s.conn.start('a');
+    await s.conn.start('b');
+    const check = vi.spyOn(ConnectionManager.prototype, 'checkLogin');
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(check).toHaveBeenCalledTimes(4);
+    // in a backoff (here: the server refusing connections) nothing is checked
+    check.mockClear();
+    s.server.accept.clear();
+    await vi.advanceTimersByTimeAsync(15 * 60_000);
+    expect(check).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(check).toHaveBeenCalledTimes(1);
+    await s.conn.shutdown();
+  });
+  it('checkLogin honours the backoff a refused password armed: no second login before it ends', async () => {
+    const f = fakeServer();
+    const m = new ConnectionManager({
+      credentials: async () => null,
+      createClient: f.factory,
+      lookup: async () => [{ address: '93.184.216.10', family: 4 }],
+      timings: { idleProbeMs: 0 },
+    });
+    const events: ConnEvent[] = [];
+    m.on((e) => events.push(e));
+    await expect(m.checkLogin('x', creds({ pass: 'wrong' }), { recordAuth: true })).rejects.toThrow();
+    expect(events).toMatchObject([{ type: 'account_error', accountId: 'x', code: 'auth_failed' }]);
+    await expect(m.checkLogin('x', creds({ pass: 'wrong' }))).rejects.toMatchObject({
+      providerRefusing: true,
+    });
+    expect(f.server.failed).toBe(1);
+    await vi.advanceTimersByTimeAsync(5 * 60_000 + 1);
+    await expect(m.checkLogin('x', creds({ pass: 'wrong' }))).rejects.toThrow();
+    expect(f.server.failed).toBe(2);
+    await m.shutdown();
   });
 });

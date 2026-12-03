@@ -61,6 +61,7 @@ describe('installCrashHandlers', () => {
       flushSends: async () => void calls.push('flushSends'),
       closeServer: async () => {},
       flushHeld: async () => void calls.push('flushHeld'),
+      drainMail: async () => {},
       closeEngine: async () => {},
       closePool: async () => {},
       exit: (code) => void calls.push(`exit:${code}`),

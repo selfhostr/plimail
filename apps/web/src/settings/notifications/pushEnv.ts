@@ -1,6 +1,5 @@
 // Everything the browser offers for Web Push, behind one small object so tests can replace it.
-// `?url&no-inline`: a service worker cannot be registered from a data: URL, so Vite must emit the file.
-import pushSwUrl from './push-sw.js?url&no-inline';
+// The worker is the app's own (`src/pwa/sw.ts`, served at `/sw.js`): it handles the push and also the app shell.
 
 export type PushSub = { endpoint: string; keys: { p256dh: string; auth: string } };
 
@@ -33,14 +32,13 @@ function toSub(sub: PushSubscription): PushSub {
 }
 
 async function registration() {
-  await navigator.serviceWorker.register(pushSwUrl, { type: 'classic' });
+  await navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' });
   return navigator.serviceWorker.ready;
 }
 
-/** The registration of the push worker (by its file, not by scope), if there is one. */
+/** The registration of the app's worker, if there is one. */
 async function existing() {
-  const all = await navigator.serviceWorker.getRegistrations();
-  return all.find((r) => (r.active ?? r.waiting ?? r.installing)?.scriptURL.includes('/push-sw'));
+  return navigator.serviceWorker.getRegistration('/');
 }
 
 export const browserPushEnv: PushEnv = {

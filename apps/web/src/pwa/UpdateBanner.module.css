@@ -1,0 +1,43 @@
+.banner {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-4);
+  height: 34px;
+  padding: 0 var(--space-8);
+  border-bottom: 1px solid var(--c-line);
+  background: var(--c-surface-2);
+  font-size: var(--fs-sm);
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-round);
+  background: var(--c-info);
+}
+
+.text {
+  color: var(--c-ink-body);
+}
+
+.action {
+  margin-left: auto;
+  padding: 3px 10px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--c-ink);
+  font: inherit;
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+}
+
+.action:hover {
+  background: var(--c-selected);
+}
+
+.action:focus-visible {
+  outline: 2px solid var(--c-info);
+  outline-offset: 2px;
+}

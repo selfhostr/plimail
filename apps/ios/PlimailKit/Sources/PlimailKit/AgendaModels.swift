@@ -171,15 +171,27 @@ public struct Contact: Sendable, Hashable, Identifiable {
     }
 
     /// The contacts filed by letter, each group sorted by name, "#" last.
-    public static func grouped(_ contacts: [Contact]) -> [(letter: String, contacts: [Contact])] {
+    public static func grouped(_ contacts: [Contact]) -> [ContactGroup] {
         let groups = Dictionary(grouping: contacts, by: \.sectionLetter)
         return groups.keys.sorted { a, b in
             if a == "#" || b == "#" { return b == "#" && a != "#" }
             return a < b
         }.map { letter in
-            (letter, groups[letter, default: []].sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending })
+            ContactGroup(
+                letter: letter,
+                contacts: groups[letter, default: []].sorted {
+                    $0.name.localizedStandardCompare($1.name) == .orderedAscending
+                })
         }
     }
+}
+
+/// The contacts under one letter of the list.
+public struct ContactGroup: Sendable, Hashable, Identifiable {
+    public var letter: String
+    public var contacts: [Contact]
+
+    public var id: String { letter }
 }
 
 public struct NewContact: Sendable, Hashable {

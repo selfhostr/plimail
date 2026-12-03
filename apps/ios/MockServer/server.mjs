@@ -31,7 +31,10 @@ for (const e of calendar.events) {
   e.end = move(e.end);
   e.id = `${e.eventId}:${e.start}`;
 }
-const findMessage = (id) => Object.values(messages).flatMap((list) => list.messages).find((m) => m.id === id);
+const findMessage = (id) =>
+  Object.values(messages)
+    .flatMap((list) => list.messages)
+    .find((m) => m.id === id);
 // A 1×1 transparent PNG, for the image proxy.
 const PIXEL = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
@@ -61,14 +64,32 @@ async function readJson(req) {
 /** The fixture body, or the snippet as text; remote images blocked unless asked for. */
 function bodyOf(m, remoteImages) {
   const body = bodies[m.id] ?? {
-    html: null, darkCss: null, lightOnly: false, inlineImagesFitted: false, text: m.snippet ?? '', attachments: [],
-    pgp: null, hasBlockedRemoteImages: false, remoteImagesBlocked: false, remoteImagesProxied: false,
-    trackersBlocked: 0, senderEmail: null, senderName: null, forwardedFromEmail: null, forwardedFromName: null,
-    forwardedVia: null, bccAddresses: [],
+    html: null,
+    darkCss: null,
+    lightOnly: false,
+    inlineImagesFitted: false,
+    text: m.snippet ?? '',
+    attachments: [],
+    pgp: null,
+    hasBlockedRemoteImages: false,
+    remoteImagesBlocked: false,
+    remoteImagesProxied: false,
+    trackersBlocked: 0,
+    senderEmail: null,
+    senderName: null,
+    forwardedFromEmail: null,
+    forwardedFromName: null,
+    forwardedVia: null,
+    bccAddresses: [],
   };
   if (!remoteImages || !body.hasBlockedRemoteImages) return body;
   const image = `<p><img src="/api/mail/messages/${m.id}/image?u=${encodeURIComponent('https://example.net/photo.png')}" alt=""></p>`;
-  return { ...body, html: `${body.html ?? ''}${image}`, remoteImagesBlocked: false, remoteImagesProxied: true };
+  return {
+    ...body,
+    html: `${body.html ?? ''}${image}`,
+    remoteImagesBlocked: false,
+    remoteImagesProxied: true,
+  };
 }
 
 createServer(async (req, res) => {
@@ -108,13 +129,17 @@ createServer(async (req, res) => {
     if (!m) return send(res, 404, { error: 'Message not found' });
     return send(res, 200, one[1] === 'GET' ? { ...m, unsubscribed_at: null } : { ok: true });
   }
-  const sub = /^(GET|PATCH|POST) \/api\/mail\/messages\/([0-9a-f-]{36})\/(body|read|star|image|attachments\/\d+)$/.exec(route);
+  const sub =
+    /^(GET|PATCH|POST) \/api\/mail\/messages\/([0-9a-f-]{36})\/(body|read|star|image|attachments\/\d+)$/.exec(
+      route,
+    );
   if (sub) {
     const m = findMessage(sub[2]);
     if (!m) return send(res, 404, { error: 'Message not found' });
     if (sub[3] === 'body') return send(res, 200, bodyOf(m, url.searchParams.get('remoteImages') === '1'));
     if (sub[3] === 'read') return send(res, 200, { ok: true, is_read: (await readJson(req)).read === true });
-    if (sub[3] === 'star') return send(res, 200, { ok: true, is_starred: (await readJson(req)).starred === true });
+    if (sub[3] === 'star')
+      return send(res, 200, { ok: true, is_starred: (await readJson(req)).starred === true });
     res.writeHead(200, { 'Content-Type': sub[3] === 'image' ? 'image/png' : 'application/octet-stream' });
     return res.end(sub[3] === 'image' ? PIXEL : Buffer.from('%PDF-1.4\n%mock\n'));
   }
@@ -127,8 +152,15 @@ createServer(async (req, res) => {
   if (route === 'POST /api/mail/sync') return send(res, 200, { ok: true });
   if (route === 'POST /api/mail/send') {
     const { to } = await readJson(req);
-    if (!Array.isArray(to) || to.length === 0) return send(res, 400, { error: 'At least one recipient is required' });
-    return send(res, 200, { ok: true, sentCopySaved: true, rejected: [], sentFolder: 'Sent', messageId: '<sent@example.org>' });
+    if (!Array.isArray(to) || to.length === 0)
+      return send(res, 400, { error: 'At least one recipient is required' });
+    return send(res, 200, {
+      ok: true,
+      sentCopySaved: true,
+      rejected: [],
+      sentFolder: 'Sent',
+      messageId: '<sent@example.org>',
+    });
   }
   if (route === 'GET /api/calendar/accounts') return send(res, 200, calendar.accounts);
   if (/^POST \/api\/calendar\/accounts\/[^/]+\/sync$/.test(route)) {
@@ -137,14 +169,18 @@ createServer(async (req, res) => {
   if (route === 'GET /api/calendar/calendars') return send(res, 200, calendar.calendars);
   if (route === 'GET /api/calendar/events') return send(res, 200, { events: calendar.events });
   if (route === 'POST /api/calendar/events') return send(res, 200, { ok: true, eventId: 'new-event' });
-  if (/^POST \/api\/calendar\/events\/[^/]+\/reply$/.test(route)) return send(res, 200, { ok: true, invitesSent: 1 });
+  if (/^POST \/api\/calendar\/events\/[^/]+\/reply$/.test(route))
+    return send(res, 200, { ok: true, invitesSent: 1 });
   if (route === 'GET /api/contacts') {
     const q = (url.searchParams.get('q') ?? '').toLowerCase();
     const auto = url.searchParams.get('is_auto');
     const list = contacts.filter(
       (c) =>
         (auto === null || String(c.is_auto) === auto) &&
-        (!q || `${c.display_name ?? ''} ${c.first_name ?? ''} ${c.last_name ?? ''} ${c.primary_email ?? ''}`.toLowerCase().includes(q)),
+        (!q ||
+          `${c.display_name ?? ''} ${c.first_name ?? ''} ${c.last_name ?? ''} ${c.primary_email ?? ''}`
+            .toLowerCase()
+            .includes(q)),
     );
     return send(res, 200, { contacts: list, total: list.length });
   }

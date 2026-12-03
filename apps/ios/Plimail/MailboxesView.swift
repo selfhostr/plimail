@@ -4,7 +4,6 @@ import SwiftUI
 /// docs/design/mobile/Mailboxes.dc.html: every account's mailboxes with their unread count, the folders the
 /// user left out of sync under "Dossiers masqués", and a red dot only when the account's sync failed.
 struct MailboxesSheet: View {
-    @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Binding var scope: MailScope
@@ -111,15 +110,19 @@ struct MailboxesSheet: View {
     }
 
     private func load() async {
+        let store = self.store
         if let sample = store.sample {
             mailboxes = sample.mailboxes
             return
         }
-        for account in store.accounts {
-            do {
-                mailboxes[account.id] = try await store.client.mailboxes(accountId: account.id).sortedForDisplay()
-            } catch {
-                guard model.failure(error) != nil else { return }
+        // Every account at once: one slow server does not hold back the others.
+        let client = store.client
+        await withTaskGroup(of: (String, [Mailbox]?).self) { group in
+            for account in store.accounts {
+                group.addTask { (account.id, try? await client.mailboxes(accountId: account.id)) }
+            }
+            for await (id, list) in group {
+                if let list { mailboxes[id] = list.sortedForDisplay() }
             }
         }
     }

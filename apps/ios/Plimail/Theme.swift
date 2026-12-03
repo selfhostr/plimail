@@ -19,6 +19,7 @@ extension Color {
     static let selected = token(.selected)
     static let ink = token(.ink)
     static let inkBody = token(.inkBody)
+    static let inkSoft = token(.inkSoft)
     static let ink2 = token(.ink2)
     static let ink3 = token(.ink3)
     static let primaryFill = token(.primary)

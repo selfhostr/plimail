@@ -35,7 +35,7 @@ struct MainView: View {
         .tint(Color.ink)
         .environment(store)
         .sheet(item: $store.compose) { request in
-            ComposeView(draft: request.draft)
+            ComposeView(draft: request.draft, files: request.files)
                 .environment(store)
         }
         .overlay(alignment: .bottom) {

@@ -251,6 +251,8 @@ struct ReadView: View {
     }
 
     private func load() async {
+        let store = self.store
+        let model = self.model
         detail = nil
         content = nil
         failure = nil
@@ -282,6 +284,8 @@ struct ReadView: View {
     }
 
     private func showImages() async {
+        let store = self.store
+        let model = self.model
         guard store.sample == nil else { return }
         showingImages = true
         defer { showingImages = false }
@@ -293,6 +297,8 @@ struct ReadView: View {
     }
 
     private func setRead(_ read: Bool) async {
+        let store = self.store
+        let model = self.model
         guard let id = detail?.id else { return }
         do {
             if store.sample == nil { try await store.client.setRead(messageId: id, read) }
@@ -305,6 +311,8 @@ struct ReadView: View {
     }
 
     private func toggleStar() async {
+        let store = self.store
+        let model = self.model
         guard let detail else { return }
         let starred = !detail.isStarred
         do {
@@ -322,6 +330,8 @@ struct ReadView: View {
     }
 
     private func move(to mailbox: Mailbox) async {
+        let store = self.store
+        let model = self.model
         let id = current.id
         do {
             if store.sample == nil {
@@ -346,6 +356,8 @@ struct ReadView: View {
     }
 
     private func open(_ attachment: Attachment) async {
+        let store = self.store
+        let model = self.model
         guard store.sample == nil else { return }
         downloading = attachment.part
         defer { downloading = nil }
@@ -480,6 +492,8 @@ private struct MoveSheet: View {
     }
 
     private func load() async {
+        let store = self.store
+        let model = self.model
         if let sample = store.sample {
             mailboxes = sample.mailboxes[accountId] ?? []
             return

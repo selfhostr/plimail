@@ -10,6 +10,7 @@ final class MailStore {
     struct ComposeRequest: Identifiable {
         let id = UUID()
         var draft: Draft
+        var files: [OutgoingMessage.File] = []
     }
 
     struct Toast: Identifiable {

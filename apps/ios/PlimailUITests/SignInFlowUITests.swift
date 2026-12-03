@@ -70,7 +70,7 @@ final class SignInFlowUITests: XCTestCase {
         app.buttons["mailboxesButton"].tap()
         let inbox = app.buttons["mailbox-Personnel-INBOX"]
         XCTAssertTrue(inbox.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["mailbox-Travail-INBOX"].exists)
+        XCTAssertTrue(app.buttons["mailbox-Travail-INBOX"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.descendants(matching: .any)["accountError-CO"].exists, "the account whose sync failed")
         screenshot("5-boites")
         inbox.tap()
@@ -97,6 +97,35 @@ final class SignInFlowUITests: XCTestCase {
         screenshot("9-archive-annuler")
         undo.tap()
         XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForExistence(timeout: 5))
+
+        // Writing: a reply from the reader, to the sender, in the thread, sent.
+        app.staticTexts["Dîner samedi ?"].tap()
+        let reply = app.buttons["replyButton"]
+        XCTAssertTrue(reply.waitForExistence(timeout: 15))
+        XCTAssertTrue(reply.waitForEnabled())
+        reply.tap()
+        let subject = app.textFields["subjectField"]
+        XCTAssertTrue(subject.waitForExistence(timeout: 15))
+        XCTAssertEqual(subject.value as? String, "Re: Dîner samedi ?")
+        XCTAssertTrue(app.buttons["camille@example.net"].exists, "the sender as a chip")
+        let text = app.descendants(matching: .any)["bodyField"]
+        text.tap()
+        text.typeText("Avec plaisir, à samedi !")
+        screenshot("10-ecrire")
+        app.buttons["sendButton"].tap()
+        XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Message envoyé"))
+        XCTAssertTrue(subject.waitForDisappearance())
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        // The agenda: today's events, and the answer to an invitation.
+        app.tabBars.buttons["Agenda"].tap()
+        XCTAssertTrue(app.staticTexts["Point hebdo"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Réunion de jeudi (déplacée)"].exists)
+        let accept = app.buttons["Accepter"]
+        XCTAssertTrue(accept.exists)
+        screenshot("11-agenda")
+        accept.tap()
+        XCTAssertTrue(accept.waitForDisappearance())
     }
 
     @MainActor
@@ -148,6 +177,12 @@ final class SignInFlowUITests: XCTestCase {
 extension XCUIElement {
     func waitForDisappearance(timeout: TimeInterval = 15) -> Bool {
         let predicate = NSPredicate(format: "exists == false")
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout)
+            == .completed
+    }
+
+    func waitForEnabled(timeout: TimeInterval = 15) -> Bool {
+        let predicate = NSPredicate(format: "isEnabled == true")
         return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout)
             == .completed
     }

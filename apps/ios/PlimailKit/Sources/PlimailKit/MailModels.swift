@@ -237,6 +237,7 @@ public struct Draft: Sendable, Hashable {
 
     public var to: [String] = []
     public var cc: [String] = []
+    public var bcc: [String] = []
     public var subject = ""
     public var body = ""
     public var quotedBody: String?
@@ -244,19 +245,24 @@ public struct Draft: Sendable, Hashable {
     public var references: String?
     /// The account the original arrived in: the reply leaves from it.
     public var accountId: String?
+    /// The alias it leaves from, when not the account's own address.
+    public var aliasId: String?
 
     public init(
-        to: [String] = [], cc: [String] = [], subject: String = "", body: String = "", quotedBody: String? = nil,
-        inReplyTo: String? = nil, references: String? = nil, accountId: String? = nil
+        to: [String] = [], cc: [String] = [], bcc: [String] = [], subject: String = "", body: String = "",
+        quotedBody: String? = nil, inReplyTo: String? = nil, references: String? = nil, accountId: String? = nil,
+        aliasId: String? = nil
     ) {
         self.to = to
         self.cc = cc
+        self.bcc = bcc
         self.subject = subject
         self.body = body
         self.quotedBody = quotedBody
         self.inReplyTo = inReplyTo
         self.references = references
         self.accountId = accountId
+        self.aliasId = aliasId
     }
 
     /// A `mailto:` link: its addresses, and the subject, body and copies it names.

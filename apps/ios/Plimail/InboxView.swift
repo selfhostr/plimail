@@ -204,6 +204,8 @@ struct InboxView: View {
     // MARK: Actions
 
     private func load() async {
+        let store = self.store
+        let model = self.model
         if let sample = store.sample {
             messages = sample.messages
             loaded = true
@@ -239,6 +241,8 @@ struct InboxView: View {
 
     /// Asks the server to sync, then reads the list again.
     private func sync() async {
+        let store = self.store
+        let model = self.model
         guard store.sample == nil else { return }
         do {
             switch scope {
@@ -260,6 +264,8 @@ struct InboxView: View {
     }
 
     private func setRead(_ id: String, _ read: Bool, sendToServer: Bool = false) {
+        let store = self.store
+        let model = self.model
         update(id) { $0.isRead = read }
         guard sendToServer, store.sample == nil else { return }
         Task {
@@ -283,30 +289,30 @@ struct InboxView: View {
             case .trash:
                 permanent ? String(localized: "Message supprimé définitivement") : String(localized: "Message placé dans la corbeille")
             }
-        let client = store.client
-        let isSample = store.sample != nil
+        // The commit runs after the toast, maybe once this view is gone: it holds the store and the model, not
+        // the environment. A failure puts the message back in the list.
+        let store = self.store
+        let model = self.model
+        let list = $messages
+        let putBack = { list.wrappedValue.insert(message, at: min(index, list.wrappedValue.count)) }
         store.show(
             text,
-            undo: {
-                messages.insert(message, at: min(index, messages.count))
-            },
+            undo: putBack,
             commit: {
-                guard !isSample else { return }
+                guard store.sample == nil else { return }
                 do {
                     switch removal {
                     case .archive:
-                        if try await client.archive(messageIds: [message.id]).isEmpty {
+                        if try await store.client.archive(messageIds: [message.id]).isEmpty {
+                            putBack()
                             store.show(String(localized: "Ce compte n'a pas de dossier Archives."), isError: true)
-                            await load()
                         }
                     case .trash:
-                        try await client.delete(messageId: message.id)
+                        try await store.client.delete(messageId: message.id)
                     }
                 } catch {
-                    if let text = model.failure(error) {
-                        store.show(text, isError: true)
-                        await load()
-                    }
+                    putBack()
+                    if let text = model.failure(error) { store.show(text, isError: true) }
                 }
             })
     }

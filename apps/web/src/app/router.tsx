@@ -18,7 +18,9 @@ import { NotFound } from '../pages/NotFound.tsx';
 import { CalendarScreen } from '../screens/calendar/Calendar.tsx';
 import { parseAgendaSearch } from '../screens/calendar/week.ts';
 import { ContactsPage } from '../screens/contacts/ContactsPage.tsx';
+import { useOpenByMessageId } from '../screens/mail/byMessageId.ts';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
+import { ScheduledScreen } from '../screens/mail/ScheduledScreen.tsx';
 import { TasksPage } from '../screens/tasks/TasksPage.tsx';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { SettingsPage } from '../settings/SettingsPage.tsx';
@@ -70,15 +72,41 @@ function mailSearch(search: Record<string, unknown>): { m?: string; q?: string; 
   };
 }
 
+/** Every inbox also takes `?messageId=`, the mail chip of a task before its mail is looked up. */
+function unifiedSearch(
+  search: Record<string, unknown>,
+): ReturnType<typeof mailSearch> & { messageId?: string } {
+  const messageId = typeof search.messageId === 'string' ? search.messageId : '';
+  return { ...mailSearch(search), ...(messageId ? { messageId } : {}) };
+}
+
 /** "Toutes les boîtes": the INBOX of every account in the unified view. */
 const mail = createRoute({
   getParentRoute: () => root,
   path: '/mail',
-  validateSearch: mailSearch,
+  validateSearch: unifiedSearch,
   component: function UnifiedMail() {
-    const { m, q, acc } = mail.useSearch();
+    const { m, q, acc, messageId } = mail.useSearch();
+    useOpenByMessageId(messageId);
     return <MailScreen key="unified" scope={{ folder: 'INBOX' }} openId={m} q={q} acc={acc} />;
   },
+});
+
+/** "Plus tard": snoozed mail of every account. */
+const mailSnoozed = createRoute({
+  getParentRoute: () => root,
+  path: '/mail/snoozed',
+  validateSearch: mailSearch,
+  component: function SnoozedMail() {
+    const { m } = mailSnoozed.useSearch();
+    return <MailScreen key="snoozed" scope={{ folder: 'Snoozed', snoozed: true }} openId={m} />;
+  },
+});
+
+const mailScheduled = createRoute({
+  getParentRoute: () => root,
+  path: '/mail/scheduled',
+  component: ScheduledScreen,
 });
 
 const mailFolder = createRoute({
@@ -134,9 +162,11 @@ const contacts = createRoute({
 const tasks = createRoute({
   getParentRoute: () => root,
   path: '/tasks',
-  // `?list=` is a view (`today`, `planned`, `mail`, `all`) or the id of a task list.
-  validateSearch: (search: Record<string, unknown>): { list?: string } =>
-    typeof search.list === 'string' && search.list !== '' ? { list: search.list } : {},
+  // `?list=` is a view (`today`, `planned`, `mail`, `all`) or the id of a task list; `?task=` the open task.
+  validateSearch: (search: Record<string, unknown>): { list?: string; task?: string } => ({
+    ...(typeof search.list === 'string' && search.list !== '' ? { list: search.list } : {}),
+    ...(typeof search.task === 'string' && search.task !== '' ? { task: search.task } : {}),
+  }),
   component: () => <TasksPage />,
 });
 
@@ -189,6 +219,8 @@ const adminSection = createRoute({
 export const routeTree = root.addChildren([
   index,
   mail,
+  mailSnoozed,
+  mailScheduled,
   mailFolder,
   calendar,
   contacts,

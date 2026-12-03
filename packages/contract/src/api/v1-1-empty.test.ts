@@ -4,8 +4,6 @@ import {
   AiStatusOff,
   ApiTokensDisabled,
   ContactGroupsEmpty,
-  IntegrationsStatusOff,
-  OauthResult,
   PgpKdf,
   PgpKeys,
   PgpLookup,
@@ -62,7 +60,6 @@ describe('v1-1-empty contract', () => {
     expect(V11EmptyList.safeParse([{}]).success).toBe(false);
     expect(PgpKeys.parse({ keys: [] })).toBeTruthy();
     expect(ContactGroupsEmpty.parse({ groups: [] })).toBeTruthy();
-    expect(OauthResult.parse({ result: null })).toBeTruthy();
   });
 
   it('accepts the PGP routes V1 implements', () => {
@@ -100,23 +97,6 @@ describe('v1-1-empty contract', () => {
         reconnectRequired: false,
       }),
     ).toBeTruthy();
-    const off = {
-      microsoft: {
-        configured: false,
-        builtinApp: false,
-        builtinAppShipped: false,
-        personalAccounts: false,
-        personalVia: null,
-        workAccounts: false,
-        workRedirect: false,
-        personalRedirect: false,
-      },
-      google: { configured: false, signIn: false, envRedirectUri: false },
-    };
-    expect(IntegrationsStatusOff.parse(off)).toBeTruthy();
-    expect(IntegrationsStatusOff.safeParse({ ...off, google: { ...off.google, signIn: true } }).success).toBe(
-      false,
-    );
   });
 
   it('accepts the refusal of a write', () => {

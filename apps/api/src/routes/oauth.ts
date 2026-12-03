@@ -1,0 +1,254 @@
+// Linking a Google or Microsoft mail account with OAuth: specs/api/oauth.md. The start routes keep a pending
+// flow in the session (state, nonce, PKCE verifier, user, account to repair) and send the browser to the
+// provider; the callback takes the flow out of the session (one use), exchanges the code, links the account
+// and sends the browser back with only a short code in the URL. The outcome waits in the session for
+// `oauth.result`.
+import { oauthRoutes } from '@plimail/contract';
+import { scrubEmails } from '@plimail/core';
+import type { Context } from 'hono';
+import { classifyAccountError } from '../accounts/errorCodes.ts';
+import type { AppEnv } from '../env.ts';
+import { sessionUser } from '../guards.ts';
+import type { LinkResult } from '../oauth/service.ts';
+import { authorizeUrl, newFlowSecrets, type Provider, SignInError } from '../oauth/signin.ts';
+import type { Api } from '../route.ts';
+import type { Session } from '../session.ts';
+import { MAX_ACCOUNTS_PER_USER } from './accounts.ts';
+
+function pick<const Id extends string>(id: Id) {
+  const route = oauthRoutes.find((r) => r.id === id);
+  if (!route) throw new Error(`${id} must be in oauthRoutes`);
+  return route as Extract<(typeof oauthRoutes)[number], { id: Id }>;
+}
+
+/** A pending flow lives this long: the time to go through the provider's consent page. */
+export const FLOW_TTL_MS = 10 * 60 * 1000;
+/** At most this many pending flows per session (several tabs); the oldest goes first. */
+export const MAX_FLOWS = 5;
+/** Starts per user and minute. */
+export const STARTS_PER_MINUTE = 10;
+
+type From = 'settings' | 'app';
+
+/** What the session holds for one pending sign-in, under its `state`. */
+export type PendingFlow = {
+  provider: Provider;
+  userId: string;
+  verifier: string;
+  nonce: string;
+  accountId: string | null;
+  loginHint: string | null;
+  from: From;
+  at: number;
+};
+
+type ErrorCode =
+  | 'not_configured'
+  | 'user_switched'
+  | 'locked'
+  | 'account_not_found'
+  | 'session'
+  | 'state'
+  | 'denied'
+  | 'provider'
+  | 'exchange'
+  | 'identity'
+  | 'no_refresh_token'
+  | 'scope'
+  | 'wrong_account'
+  | 'exists'
+  | 'limit'
+  | 'failed';
+
+type Outcome =
+  | { ok: true; provider: Provider; accountId: string; email: string; created: boolean }
+  | { ok: false; provider: Provider; error: ErrorCode; signedInAs?: string; expected?: string };
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function flowsOf(session: Session, now: number): Record<string, PendingFlow> {
+  const raw = session.data.oauthFlows;
+  const out: Record<string, PendingFlow> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [state, flow] of Object.entries(raw as Record<string, PendingFlow>)) {
+    if (flow && typeof flow === 'object' && now - flow.at < FLOW_TTL_MS && now >= flow.at) out[state] = flow;
+  }
+  return out;
+}
+
+function storeFlows(session: Session, flows: Record<string, PendingFlow>): void {
+  if (Object.keys(flows).length === 0) delete session.data.oauthFlows;
+  else session.data.oauthFlows = flows;
+}
+
+const back = (from: From) => (from === 'settings' ? '/settings/accounts' : '/');
+
+export function registerOAuthRoutes(api: Api): void {
+  const { deps } = api;
+  const now = () => Date.now();
+
+  const status = pick('integrations.status');
+  const result = pick('oauth.result');
+  const starts = { google: pick('oauth.googleStart'), microsoft: pick('oauth.microsoftStart') };
+  const callbacks = { google: pick('oauth.googleCallback'), microsoft: pick('oauth.microsoftCallback') };
+
+  api.route(status, (c) => {
+    const config = deps.oauth?.config ?? {};
+    const ms = Boolean(config.microsoft);
+    const google = Boolean(config.google);
+    return c.json(
+      {
+        microsoft: {
+          configured: ms,
+          builtinApp: false as const,
+          builtinAppShipped: false as const,
+          personalAccounts: false as const,
+          personalVia: null,
+          workAccounts: false as const,
+          workRedirect: ms,
+          personalRedirect: false as const,
+        },
+        google: { configured: google, signIn: google, envRedirectUri: false as const },
+      },
+      200,
+    );
+  });
+
+  api.route(result, (c) => {
+    const session = c.get('session');
+    const value = (session.data.oauthResult as Outcome | undefined) ?? null;
+    delete session.data.oauthResult;
+    c.header('Cache-Control', 'no-store');
+    return c.json({ result: value }, 200);
+  });
+
+  /** Back to the app with the outcome in the session and only a code in the URL. */
+  function finish(c: Context<AppEnv>, from: From, outcome: Outcome | null): Response {
+    const session = c.get('session');
+    c.header('Cache-Control', 'no-store');
+    c.header('Referrer-Policy', 'no-referrer');
+    if (outcome && session.userId) session.data.oauthResult = outcome;
+    const query = new URLSearchParams();
+    if (outcome?.ok) query.set('oauth_success', outcome.provider);
+    else query.set('oauth_error', outcome?.error ?? 'session');
+    if (outcome && session.userId) query.set('oauth_result', '1');
+    return c.redirect(`${back(from)}?${query}`, 302);
+  }
+
+  for (const provider of ['google', 'microsoft'] as const) {
+    api.route(starts[provider], async (c, { query }) => {
+      const session = c.get('session');
+      const userId = c.get('userId');
+      const from: From = query.from ?? 'app';
+      const fail = (error: ErrorCode) => finish(c, from, { ok: false, provider, error });
+      const client = deps.oauth?.config[provider];
+      if (!deps.oauth || !client) return fail('not_configured');
+      // The page says which user it shows: the browser may have switched to another one in another tab.
+      if (query.user && query.user !== userId) return fail('user_switched');
+      if (session.data.locked === true) return fail('locked');
+      const rate = deps.mailAccounts.rateLimiter.consume(`oauth-start:${userId}`, STARTS_PER_MINUTE, 60_000);
+      if (rate.limited) return fail('limit');
+      let loginHint: string | null = null;
+      let accountId: string | null = null;
+      if (query.accountId !== undefined && query.accountId !== '') {
+        const owned = UUID_RE.test(query.accountId)
+          ? await deps.oauth.store.owned(userId, query.accountId)
+          : null;
+        if (!owned || owned.oauth_provider !== provider) return fail('account_not_found');
+        accountId = owned.id;
+        loginHint = owned.email_address;
+      }
+      const secrets = newFlowSecrets();
+      const t = now();
+      const flows = flowsOf(session, t);
+      const kept = Object.entries(flows)
+        .sort(([, a], [, b]) => b.at - a.at)
+        .slice(0, MAX_FLOWS - 1);
+      storeFlows(session, {
+        ...Object.fromEntries(kept),
+        [secrets.state]: {
+          provider,
+          userId,
+          verifier: secrets.verifier,
+          nonce: secrets.nonce,
+          accountId,
+          loginHint,
+          from,
+          at: t,
+        },
+      });
+      c.header('Cache-Control', 'no-store');
+      c.header('Referrer-Policy', 'no-referrer');
+      return c.redirect(authorizeUrl(client, secrets, loginHint ?? undefined), 302);
+    });
+
+    api.route(callbacks[provider], async (c, { query }) => {
+      const session = c.get('session');
+      const t = now();
+      const flows = flowsOf(session, t);
+      const flow = query.state ? flows[query.state] : undefined;
+      // One use: the flow leaves the session before anything else, whatever happens next.
+      if (query.state && flow) delete flows[query.state];
+      storeFlows(session, flows);
+      const user = await sessionUser(deps.users, session);
+      if (!user) return finish(c, 'app', null);
+      if (!flow || flow.provider !== provider || flow.userId !== user.id) {
+        return finish(c, 'app', { ok: false, provider, error: 'state' });
+      }
+      const fail = (error: ErrorCode, extra: Partial<Outcome> = {}) =>
+        finish(c, flow.from, { ok: false, provider, error, ...extra } as Outcome);
+      if (query.error) {
+        deps.log.info({ provider, error: query.error.slice(0, 64) }, 'OAuth sign-in not granted');
+        return fail(query.error === 'access_denied' ? 'denied' : 'provider');
+      }
+      const client = deps.oauth?.config[provider];
+      if (!deps.oauth || !client) return fail('not_configured');
+      if (!query.code) return fail('provider');
+
+      let linked: LinkResult;
+      try {
+        const signedIn = await deps.oauth.exchange(client, query.code, flow.verifier, flow.nonce);
+        linked = await deps.oauth.store.link(user.id, signedIn, flow.accountId, MAX_ACCOUNTS_PER_USER);
+      } catch (err) {
+        if (err instanceof SignInError) {
+          deps.log.warn({ provider, code: err.code, err: scrubEmails(err.message) }, 'OAuth sign-in refused');
+          return fail(err.code);
+        }
+        deps.log.error({ provider, err }, 'OAuth sign-in failed');
+        return fail('failed');
+      }
+      if (!linked.ok) {
+        return linked.error === 'wrong_account'
+          ? fail('wrong_account', { signedInAs: linked.signedInAs, expected: linked.expected })
+          : fail(linked.error);
+      }
+      deps.log.info(
+        { provider, accountId: linked.accountId, created: linked.created },
+        'OAuth account linked',
+      );
+      // The engine connects in the background: a repaired account forgets its error and backoff first.
+      void (linked.created ? deps.engine.start(linked.accountId) : deps.engine.reconnect(linked.accountId))
+        .then(async () => {
+          if (deps.engine.health(linked.accountId).connected)
+            await deps.mailAccounts.store.setSyncError(linked.accountId, null, null);
+        })
+        .catch(async (err: unknown) => {
+          const detail = err instanceof Error ? err.message : String(err);
+          deps.log.warn({ err, accountId: linked.accountId }, 'OAuth account connection failed');
+          const code = classifyAccountError(
+            { oauth_provider: provider, email_address: linked.email },
+            detail,
+            { oauth: { freshToken: true } },
+          );
+          await deps.mailAccounts.store.setSyncError(linked.accountId, detail, code).catch(() => {});
+        });
+      return finish(c, flow.from, {
+        ok: true,
+        provider,
+        accountId: linked.accountId,
+        email: linked.email,
+        created: linked.created,
+      });
+    });
+  }
+}

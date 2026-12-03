@@ -1,0 +1,153 @@
+# OAuth sign-in of Google and Microsoft mail accounts
+
+Linking a Gmail or Microsoft 365 / Outlook.com account without a password: the authorization code flow with
+PKCE. Implementation: `apps/api/src/routes/oauth.ts`, `apps/api/src/oauth/signin.ts` (provider side),
+`apps/api/src/oauth/service.ts` (account storage, revocation). Contract: `packages/contract/src/api/oauth.ts`.
+The refresh of the stored tokens is unchanged: `specs/api/accounts.md`, "OAuth access tokens". The IMAP
+engine and SMTP log in with SASL XOAUTH2 through the same TokenProvider.
+
+## Configuration and when the sign-in is offered
+
+- Clients: `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET`; `MS_CLIENT_ID`, optional `MS_CLIENT_SECRET`,
+  `MS_TENANT_ID` (default `common`). The values an admin saved in the old Settings page
+  (`integration_config`) win field by field, as for the refresh (`loadOAuthClients`). Read once at start.
+- Redirect URI: always `<origin of APP_URL>/oauth/<provider>/callback`. Never taken from the request or a
+  header. `APP_URL` must be `https:` (or `http:` on `localhost`, `127.0.0.1`, `[::1]` for development) and
+  carry no credentials; otherwise no sign-in is offered. `GOOGLE_REDIRECT_URI` and `MS_REDIRECT_URI` of the
+  old backend are not read.
+- Google is offered with its client id and secret (Google web clients need the secret even with PKCE).
+  Microsoft is offered with its client id and a tenant that is a plain name; without `MS_CLIENT_SECRET` it is
+  a public client: no secret is sent and the account is stored `oauth_public_client = true`, so its refresh
+  sends none either.
+- A provider that is not offered: `integrations.status` says `configured: false`, the front hides its button,
+  and its start route redirects with `oauth_error=not_configured`.
+
+## Flow
+
+1. **Start** (`GET /oauth/<provider>`, session). Refused with a redirect (below) when: not offered
+   (`not_configured`); `user` is given and is not the session's user (`user_switched`, multi-session: the page
+   shows another user than the cookie's); the session is screen-locked (`locked`); more than 10 starts per user
+   and minute (`limit`); `accountId` is given and is not a UUID of this user's account with this provider
+   (`account_not_found`, nothing stored). Otherwise a pending flow is stored in the session under a random
+   `state` (24 bytes): provider, user id, PKCE verifier (48 random bytes, base64url), nonce (16 bytes), the
+   account to repair and its address, where to come back (`from`), time. At most 5 pending flows per session
+   (the oldest dropped), each valid 10 minutes. Answer `302` to the provider's authorize endpoint with
+   `client_id`, the fixed `redirect_uri`, `response_type=code`, `state`, `nonce`,
+   `code_challenge=BASE64URL(SHA256(verifier))`, `code_challenge_method=S256`, and `login_hint` = the
+   account's address on a repair.
+   - Google: `https://accounts.google.com/o/oauth2/v2/auth`, scope `https://mail.google.com/ openid email
+     profile`, `access_type=offline`, `prompt=consent select_account` (a refresh token on every consent).
+     No CalDAV/CardDAV scope: the calendar and contacts of a Google account are not wired to OAuth.
+   - Microsoft: `https://login.microsoftonline.com/<tenant>/oauth2/v2.0/authorize`, scope `openid email
+     profile https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send
+     offline_access`, `response_mode=query`, `prompt=select_account`.
+2. **Callback** (`GET /oauth/<provider>/callback`, no guard: the route reads the session itself). The flow
+   named by `state` is removed from the session first, whatever happens next (one use: a replayed callback
+   finds nothing). No signed-in user: redirect `/?oauth_error=session`, nothing stored. No such flow, an
+   expired one, one of the other provider, or one started by another user than the session's: `state`, and
+   the provider is not called. `error=access_denied`: `denied`; any other `error`, or no `code`: `provider`.
+3. **Exchange**: `POST` to the token endpoint (`https://oauth2.googleapis.com/token`,
+   `https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token`) with `grant_type=authorization_code`,
+   `code`, the same `redirect_uri`, `client_id`, `code_verifier`, the secret when there is one (Microsoft:
+   also `scope`). 10 s deadline, redirects refused, answer read with the 64 KB ceiling. Non-2xx or no
+   `access_token`: `exchange` (a reused code is `invalid_grant` there). No `refresh_token`:
+   `no_refresh_token`. Google answering a `scope` without `https://mail.google.com/` (the user unticked it):
+   `scope`.
+4. **Identity**: the `id_token` of the answer. It comes straight from the token endpoint over TLS, so its
+   signature is not checked (OpenID Connect Core 3.1.3.7, item 6); these are, else `identity`: `aud` is the
+   client id (several audiences: `azp` too), `exp` not past and `iat` not ahead (5 min skew), `nonce` is the
+   flow's. Google: `iss` `https://accounts.google.com` (or without scheme), `email_verified` true, `email` an
+   address. Microsoft: `iss` `https://login.microsoftonline.com/<tid>/v2.0` with `tid` equal to the claim
+   `tid`; a GUID tenant must be that `tid`; `consumers` only the personal-accounts tenant
+   `9188040d-6c67-4c5b-b112-36a304b66dad`, `organizations` anything but it; the address is `email`, else
+   `preferred_username`, whichever is an address.
+5. **Link**, in one transaction under an advisory lock on (user, lowercased address):
+   - Repair (`accountId` at the start): the account must still be the user's with this provider
+     (`account_not_found`), and the signed-in address must be its address, compared without case, else
+     `wrong_account` with `signedInAs` and `expected` (nothing changes).
+   - Else the user's account with that address (without case). Another provider or a password account:
+     `exists` (switching it to XOAUTH2 behind the user's back could break it). Same provider: signed in again.
+   - Signed in again: access and refresh token (encrypted `enc:v1` with `ENCRYPTION_KEY`, as passwords),
+     expiry (now + `expires_in`, at most 1 day), `oauth_public_client`, `oauth_client_id`, `oauth_tenant_id`
+     replaced; `sync_error` and `sync_error_code` cleared.
+   - New: refused past 50 accounts (`limit`). Row with `name` = the id_token's name or the address, a
+     provider color, `protocol=imap`, `imap.gmail.com` / `outlook.office365.com` port 993 TLS,
+     `smtp.gmail.com` / `smtp.office365.com` port 587 STARTTLS, `auth_user` = the address, no password, the
+     tokens as above, `sort_order` at the end.
+   - Two users linking the same mailbox get one account each; nothing is shared.
+6. **Connect**: a new account is started in the engine, a signed-in-again one reconnected (forgets the error
+   and the backoff); in the background. A failure is written to `sync_error` with its code.
+7. **Back**: `302` to `/settings/accounts` when the start had `from=settings`, else `/`, with
+   `?oauth_success=<provider>&oauth_result=1` or `?oauth_error=<code>&oauth_result=1`
+   (`oauth_result` only when the outcome was stored). No address or server text in the URL. The outcome waits
+   in the session for `oauth.result`. Every redirect: `Cache-Control: no-store`, `Referrer-Policy: no-referrer`.
+
+`/oauth/*` is behind the session middleware but not the CSRF guard (browser navigations): the state bound to
+the session is the CSRF protection of the callback, and the start only sends the user to the provider.
+
+## Sign in again (reauth)
+
+An account whose refresh fails for good is marked `sync_error_code = oauth_reauth` (or `oauth_app_config`)
+by the TokenProvider (`specs/api/accounts.md`). The front shows it in the account banners and on the status
+page with a "Se reconnecter" link to `GET /oauth/<provider>?accountId=<id>&user=<id>`: the flow above with the
+repair rules. The IMAP engine forces a refresh when the server rejects a token (`AUTHENTICATE failed`) and
+before expiry (5 minutes), as before.
+
+## Removal
+
+`accounts.delete` of a Google account reads its refresh token before deleting the row, then revokes it at
+`https://oauth2.googleapis.com/revoke` (form `token`), in the background, unless another account of any user
+still signs in with the same Google address (revoking one token ends the whole grant of that Google user and
+client) or `OAUTH_REFRESH_DISABLED` is on (shadow run: Google is never contacted). The outcome is only logged.
+Microsoft has no endpoint to revoke one refresh token: deleting the row drops it.
+
+## integrations.status
+
+`GET /api/integrations/status`. Session.
+
+`200` `{ "microsoft": { "configured": bool, "builtinApp": false, "builtinAppShipped": false,
+"personalAccounts": false, "personalVia": null, "workAccounts": false, "workRedirect": bool,
+"personalRedirect": false }, "google": { "configured": bool, "signIn": bool, "envRedirectUri": false } }`.
+The old shape; `configured` (and `workRedirect`, `signIn`, the same value) is true when that sign-in is
+offered. The front reads `configured`.
+
+Source: `backend/src/routes/integrations.js` l. 130-160 (shape).
+
+## oauth.result
+
+`GET /oauth/result`. Session.
+
+`200` `{ "result": null }`, or once after a callback `{ "result": { "ok": true, "provider", "accountId",
+"email", "created" } }` / `{ "result": { "ok": false, "provider", "error", "signedInAs"?, "expected"? } }`;
+read and forgotten. `Cache-Control: no-store`. `error` is one of `not_configured`, `user_switched`, `locked`,
+`account_not_found`, `session`, `state`, `denied`, `provider`, `exchange`, `identity`, `no_refresh_token`,
+`scope`, `wrong_account`, `exists`, `limit`, `failed`.
+
+Source: `backend/src/routes/oauth.js` l. 69-74 (read once).
+
+## oauth.googleStart
+
+`GET /oauth/google`. Session. Query `accountId?` (repair), `user?` (the page's user), `from?`
+(`settings` | `app`). `302` as in "Flow", step 1.
+
+Source: `backend/src/routes/oauth.js` l. 588 (behaviour; PKCE, nonce and the `user` check are new).
+
+## oauth.microsoftStart
+
+`GET /oauth/microsoft`. Same as `oauth.googleStart`.
+
+Source: `backend/src/routes/oauth.js` l. 88.
+
+## oauth.googleCallback
+
+`GET /oauth/google/callback`. No guard (session read by the route). Query `code`, `state`, `error`,
+`error_description` from the provider. `302` as in "Flow", steps 2 to 7.
+
+Source: `backend/src/routes/oauth.js` l. 622 (behaviour; the id_token checks, the one-use state and the
+redirect without text are new).
+
+## oauth.microsoftCallback
+
+`GET /oauth/microsoft/callback`. Same as `oauth.googleCallback`.
+
+Source: `backend/src/routes/oauth.js` l. 123.

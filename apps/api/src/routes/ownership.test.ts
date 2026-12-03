@@ -998,6 +998,10 @@ const VARIANTS: Record<string, Case> = {
 
 /** Routes that take an id but are not about something a user owns, or are guarded another way. */
 const EXEMPT: Record<string, string> = {
+  'oauth.googleStart':
+    'a browser navigation answering 302: another user’s accountId redirects with oauth_error=account_not_found and stores no flow (routes/oauth.test.ts, "refuses to repair an account that is not the user’s"); no engine, SMTP or CalDAV',
+  'oauth.microsoftStart':
+    'a browser navigation answering 302: another user’s accountId redirects with oauth_error=account_not_found and stores no flow (routes/oauth.test.ts, "refuses to repair an account that is not the user’s"); no engine, SMTP or CalDAV',
   'mailSend.sendStatus':
     'held send ids are kept per user in memory; another user reads `unknown` (held.test.ts)',
   'mailSend.cancelSend':

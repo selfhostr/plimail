@@ -1,11 +1,11 @@
 # V1.1 and removed routes the frontend still calls
 
 The frontend ships unchanged, so it keeps calling routes of features that are not in V1 (`docs/PLAN.md`):
-V1.1 features (pgp, contact-groups, api-tokens, integrations, oauth,
+V1.1 features (pgp, contact-groups, api-tokens, integrations, the Microsoft device-code sign-in,
 mail-transfer, backup) and removed features (ai, secure-messages, diagnostics). This file
 lists every such call found in `frontend/src/utils/api.js`, the raw `fetch` calls in `frontend/src`, and the
 components that read the answers, and fixes the smallest answer the frontend accepts without an error screen
-or a broken page. Inbox rules and the block list are implemented: see `specs/api/rules.md`; server filters and the out-of-office reply (Sieve): `specs/api/sieve.md`; sender favicons: `specs/api/sender-favicons.md`; categories: `specs/api/categories.md`, except their AI classification (`categories.aiClassify`, below). It feeds issue #19. Contract: `packages/contract/src/api/v1-1-empty.ts`.
+or a broken page. Inbox rules and the block list are implemented: see `specs/api/rules.md`; server filters and the out-of-office reply (Sieve): `specs/api/sieve.md`; sender favicons: `specs/api/sender-favicons.md`; the OAuth sign-in of Google and Microsoft accounts and `integrations.status`: `specs/api/oauth.md`; categories: `specs/api/categories.md`, except their AI classification (`categories.aiClassify`, below). It feeds issue #19. Contract: `packages/contract/src/api/v1-1-empty.ts`.
 
 Old paths below are in the old backend (`backend/src/...`); "front" paths are in `frontend/src/...`.
 
@@ -325,16 +325,6 @@ Front: Admin only (a non-admin keeps getting `403 { "error": "Admin access requi
 
 Source: `backend/src/routes/integrations.js` l. 104-117.
 
-## integrations.status
-
-`GET /api/integrations/status`. Session.
-
-**V1.1-empty.** `200` `{ "microsoft": { "configured": false, "builtinApp": false, "builtinAppShipped": false, "personalAccounts": false, "personalVia": null, "workAccounts": false, "workRedirect": false, "personalRedirect": false }, "google": { "configured": false, "signIn": false, "envRedirectUri": false } }`.
-
-Front: Any signed-in user. Read at account creation (`AdminPanel.jsx` l. 200, 814) and by the sign-in-again dialog (`SignInAgainDialog.jsx` l. 32). With nothing configured the add-account screen offers the app-password form for Gmail and Microsoft instead of the provider sign-in. The front reads `microsoft.builtinAppShipped`, `personalAccounts`, `workAccounts`, `workRedirect`, `configured`, `google.signIn`, `google.configured`, `google.envRedirectUri`; every one false. Both objects are always present (the front also tolerates `{}`).
-
-Source: `backend/src/routes/integrations.js` l. 130-160.
-
 ## integrations.save
 
 `POST /api/integrations/:provider`. Admin: a signed-in non-admin gets `403 { "error": "Admin access required" }` (old `requireAdmin`).
@@ -364,56 +354,6 @@ Source: `backend/src/routes/integrations.js` l. 217.
 Front: Body `{ enabled }`. Error text shown in the provider card.
 
 Source: `backend/src/routes/integrations.js` l. 162.
-
-## oauth.result
-
-`GET /oauth/result`. Session.
-
-**V1.1-empty.** `200` `{ "result": null }`.
-
-Front: Path is `/oauth`, not `/api/oauth`. Called only when the URL carries `oauth_result` (`App.jsx` l. 49, `MailApp.jsx` l. 680, 692) and always `.catch`ed. `result` is read once and forgotten in the old backend; `401 { "error": "Not authenticated" }` without a session. Answer `{ "result": null }`.
-
-Source: `backend/src/routes/oauth.js` l. 69-74.
-
-## oauth.microsoftStart
-
-`GET /oauth/microsoft`. Session.
-
-**V1.1-empty.** `302` to `/?oauth_error=not_available`.
-
-Front: A browser navigation (`MicrosoftSignIn.jsx` l. 48, `SignInAgainDialog.jsx` l. 103 with `?accountId=`), never a fetch. Answer `302` to `/?oauth_error=not_available`. `App.jsx` l. 44 / `MailApp.jsx` l. 665 read `oauth_error` and show the generic "sign-in failed" notification (`accountErrors.signInFailed`); `not_available` is not a value the front knows and it falls to the generic text. The button is only offered when `integrations.status` says the provider is configured, so this is a safety net.
-
-Source: `backend/src/routes/oauth.js` l. 88.
-
-## oauth.googleStart
-
-`GET /oauth/google`. Session.
-
-**V1.1-empty.** `302` to `/?oauth_error=not_available`.
-
-Front: Same as `oauth.microsoftStart`.
-
-Source: `backend/src/routes/oauth.js` l. 588.
-
-## oauth.microsoftCallback
-
-`GET /oauth/microsoft/callback`. Session.
-
-**V1.1-empty.** `302` to `/?oauth_error=not_available`.
-
-Front: The provider's redirect, not a front call. Same redirect answer.
-
-Source: `backend/src/routes/oauth.js` l. 123.
-
-## oauth.googleCallback
-
-`GET /oauth/google/callback`. Session.
-
-**V1.1-empty.** `302` to `/?oauth_error=not_available`.
-
-Front: The provider's redirect, not a front call. Same redirect answer.
-
-Source: `backend/src/routes/oauth.js` l. 622.
 
 ## oidc.start
 

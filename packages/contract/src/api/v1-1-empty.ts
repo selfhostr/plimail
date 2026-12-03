@@ -59,27 +59,6 @@ export const ApiTokensDisabled = z.object({
   tokens: V11EmptyList,
 });
 
-export const IntegrationsStatusOff = z.object({
-  microsoft: z.object({
-    configured: z.literal(false),
-    builtinApp: z.literal(false),
-    builtinAppShipped: z.literal(false),
-    personalAccounts: z.literal(false),
-    personalVia: z.null(),
-    workAccounts: z.literal(false),
-    workRedirect: z.literal(false),
-    personalRedirect: z.literal(false),
-  }),
-  google: z.object({
-    configured: z.literal(false),
-    signIn: z.literal(false),
-    envRedirectUri: z.literal(false),
-  }),
-});
-
-/** `GET /oauth/result` with no pending sign-in outcome. */
-export const OauthResult = z.object({ result: z.null() });
-
 /** The only AI route that answers 200: every AI control in the front reads `enabled`. */
 export const AiStatusOff = z.object({
   enabled: z.literal(false),
@@ -300,14 +279,6 @@ export const v11EmptyRoutes = defineRoutes([
     spec: 'specs/api/v1-1-empty.md#integrationslist',
   },
   {
-    id: 'integrations.status',
-    method: 'GET',
-    path: '/api/integrations/status',
-    auth: 'session',
-    responses: { 401: ErrorBody, 200: IntegrationsStatusOff },
-    spec: 'specs/api/v1-1-empty.md#integrationsstatus',
-  },
-  {
     id: 'integrations.save',
     method: 'POST',
     path: '/api/integrations/:provider',
@@ -330,46 +301,6 @@ export const v11EmptyRoutes = defineRoutes([
     auth: 'session',
     responses: { 401: ErrorBody, 404: V11NotAvailable },
     spec: 'specs/api/v1-1-empty.md#integrationssetmicrosoftbuiltinapp',
-  },
-  {
-    id: 'oauth.result',
-    method: 'GET',
-    path: '/oauth/result',
-    auth: 'session',
-    responses: { 401: ErrorBody, 200: OauthResult },
-    spec: 'specs/api/v1-1-empty.md#oauthresult',
-  },
-  {
-    id: 'oauth.microsoftStart',
-    method: 'GET',
-    path: '/oauth/microsoft',
-    auth: 'session',
-    responses: { 401: ErrorBody, 302: V11Redirect },
-    spec: 'specs/api/v1-1-empty.md#oauthmicrosoftstart',
-  },
-  {
-    id: 'oauth.googleStart',
-    method: 'GET',
-    path: '/oauth/google',
-    auth: 'session',
-    responses: { 401: ErrorBody, 302: V11Redirect },
-    spec: 'specs/api/v1-1-empty.md#oauthgooglestart',
-  },
-  {
-    id: 'oauth.microsoftCallback',
-    method: 'GET',
-    path: '/oauth/microsoft/callback',
-    auth: 'session',
-    responses: { 401: ErrorBody, 302: V11Redirect },
-    spec: 'specs/api/v1-1-empty.md#oauthmicrosoftcallback',
-  },
-  {
-    id: 'oauth.googleCallback',
-    method: 'GET',
-    path: '/oauth/google/callback',
-    auth: 'session',
-    responses: { 401: ErrorBody, 302: V11Redirect },
-    spec: 'specs/api/v1-1-empty.md#oauthgooglecallback',
   },
   {
     id: 'oidc.start',

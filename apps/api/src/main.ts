@@ -37,7 +37,9 @@ import { startSnoozeWaker } from './mail/snoozeWaker.ts';
 import { mappingsOf, roleFolder } from './mail/store.ts';
 import { applyMigrations, logDisplacedRecoveryEmails, startIndexBuild } from './migrations.ts';
 import { ruleProblemNotifier } from './notifications/store.ts';
-import { createOAuthTokens } from './oauth/tokens.ts';
+import { createOAuthSignIn, PgOAuthLinkStore } from './oauth/service.ts';
+import { signInConfig } from './oauth/signin.ts';
+import { createOAuthTokens, loadOAuthClients, type OAuthClients } from './oauth/tokens.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
 import { startBusPush } from './push/notifier.ts';
@@ -134,8 +136,16 @@ if (vapid) {
 // Access tokens of the existing OAuth accounts (Gmail, Microsoft 365), for IMAP and SMTP alike.
 // OAUTH_REFRESH_DISABLED keeps the stored tokens and never calls the providers (read at each call).
 let tokens: Awaited<ReturnType<typeof createOAuthTokens>>;
+let oauthClients: OAuthClients;
 try {
-  tokens = await createOAuthTokens({ db, env: process.env, encryptionKey: config.encryptionKey, log });
+  oauthClients = await loadOAuthClients(db, process.env, config.encryptionKey, log);
+  tokens = await createOAuthTokens({
+    db,
+    env: process.env,
+    encryptionKey: config.encryptionKey,
+    log,
+    clients: oauthClients,
+  });
 } catch (err) {
   log.fatal({ err }, `OAuth clients not loaded: ${(err as Error).message}`);
   process.exit(1);
@@ -231,9 +241,24 @@ const deps: AppDeps = {
   system,
   db,
   ai: createAiServices(boot.ai),
+  // Linking new Google and Microsoft accounts: offered for each provider whose client is configured, on APP_URL.
+  oauth: createOAuthSignIn({
+    config: signInConfig(oauthClients, api.appUrl),
+    store: new PgOAuthLinkStore(db, config.encryptionKey),
+    encryptionKey: config.encryptionKey,
+    log,
+  }),
   // The rules routes run through the engine (block list, rules, move guards); the dry runs use its planner.
   rules: createEngineRulesRunner(engine),
 };
+{
+  const offered = Object.keys(deps.oauth?.config ?? {});
+  if (offered.length > 0) log.info({ providers: offered }, 'OAuth account sign-in offered');
+  else if (oauthClients.google.clientId || oauthClients.microsoft.clientId)
+    log.warn(
+      'OAuth clients are set but no sign-in is offered: APP_URL must be https (or http on localhost), and Google also needs GOOGLE_CLIENT_SECRET',
+    );
+}
 if (boot.ai.providers.length > 0) {
   log.info({ providers: boot.ai.providers.map((p) => p.id) }, 'AI assistant offered (each user turns it on)');
 }

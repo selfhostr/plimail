@@ -37,12 +37,15 @@ export function BodyFrame({
   id,
   theme,
   remoteImages = false,
+  onReady,
   onLinkHover,
   onLinkOpen = openLink,
 }: {
   id: string;
   theme: BodyTheme;
   remoteImages?: boolean;
+  /** The body has loaded and been measured (the print sheet waits for it). */
+  onReady?: () => void;
   /** The link under the pointer or the focus, null when it leaves: its real domain is shown. */
   onLinkHover?: (link: LinkInfo | null) => void;
   /** A web or mail link was clicked; the default opens it in a new tab, cut from this page. */
@@ -67,6 +70,7 @@ export function BodyFrame({
       setHeight(Math.ceil(h));
     };
     measure();
+    onReady?.();
     const view = doc.defaultView;
     const observer = view && 'ResizeObserver' in view ? new view.ResizeObserver(measure) : null;
     observer?.observe(doc.documentElement);

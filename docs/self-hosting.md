@@ -145,7 +145,7 @@ process at start with a message on stderr; values are never printed.
 | `DB_USER`, `DB_NAME`                                                                      | PostgreSQL user and database.                                                                                                                        | `mailflow`, `mailflow`                                              |
 | `DB_PASSWORD`                                                                             | PostgreSQL password; required without `DATABASE_URL`.                                                                                                | required                                                            |
 | `PG_POOL_MAX`                                                                             | Connections of the PostgreSQL pool (1 to 1000).                                                                                                      | `10`                                                                |
-| `PG_STATEMENT_TIMEOUT_MS`                                                                 | Longest a query may run, in ms; `0` for no limit. Migrations are exempt.                                                                             | `30000`                                                             |
+| `PG_STATEMENT_TIMEOUT_MS`                                                                 | Longest a query may run, in ms; `0` for no limit. Migrations and the search index build are exempt.                                                  | `30000`                                                             |
 | `APP_URL`                                                                                 | Public URL, no trailing slash. The WebSocket only accepts browsers from this origin.                                                                 | required in production                                              |
 | `PORT`                                                                                    | HTTP listen port.                                                                                                                                    | `3000`                                                              |
 | `TRUST_PROXY_HOPS`                                                                        | Number of reverse proxies in front of the API. See below.                                                                                            | `1`                                                                 |
@@ -155,6 +155,7 @@ process at start with a message on stderr; values are never printed.
 | `LOG_LEVEL`                                                                               | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`, lowercase; anything else stops the start.                                            | `info`                                                              |
 | `ALLOW_PRIVATE_IMAP_HOSTS`                                                                | `1` or `true` lets accounts use mail servers on private addresses and non-standard ports.                                                            | off                                                                 |
 | `IMAP_MAX_PERSISTENT_PER_HOST`                                                            | Accounts per server that keep a permanent (IDLE) connection; the others poll.                                                                        | unlimited                                                           |
+| `IMAP_SYNC_INTERVAL_FLOOR_SECONDS`                                                        | Shortest time between two syncs of an account, in seconds, even past the 120 s of the user setting (the shadow run uses 300).                        | none                                                                |
 | `IMAP_IDLE_PROBE_SECONDS`                                                                 | How often an idling account checks that IDLE really reports new mail (see Troubleshooting). `0` = off.                                               | `30`                                                                |
 | `SMTP_EHLO_NAME`                                                                          | Name announced in the SMTP `EHLO`.                                                                                                                   | host of `APP_URL` if it is a dotted name, else the mailer's default |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`                                                   | Web Push key pair; push is off unless both are set.                                                                                                  | none                                                                |
@@ -174,8 +175,15 @@ process at start with a message on stderr; values are never printed.
 | `AI_TIMEOUT_SECONDS`                                                                      | Longest provider call, 5 to 600 seconds.                                                                                                             | `120`                                                               |
 | `AI_RUNS_PER_HOUR`                                                                        | Assistant requests per user per hour, 1 to 100000.                                                                                                   | `60`                                                                |
 
-Behind PgBouncer, set `PG_STATEMENT_TIMEOUT_MS=0` (or add `statement_timeout` to its
-`ignore_startup_parameters`): the timeout is sent as a startup parameter, which PgBouncer refuses otherwise.
+Plimail needs a direct connection to PostgreSQL, or PgBouncer in `session` pooling mode. `transaction`
+and `statement` modes are not supported: the background search index build holds an advisory lock and
+session settings on its connection, and is stopped by cancelling its own server process, which only works
+when the client keeps the same server connection. Behind PgBouncer, also set `PG_STATEMENT_TIMEOUT_MS=0`
+(or add `statement_timeout` to its `ignore_startup_parameters`): the timeout is sent as a startup
+parameter, which PgBouncer refuses otherwise. Either way the queries then run without that timeout:
+PgBouncer drops an ignored parameter silently. Set `statement_timeout` on the PostgreSQL role instead
+(`ALTER ROLE ... SET statement_timeout = '30s'`) to keep one; migrations and the search index build
+still lift it.
 
 Safeguard switches for trial runs on a copy of real data (`SMTP_DISABLED`, `IMAP_READ_ONLY`,
 `CALDAV_READ_ONLY`, `CARDDAV_READ_ONLY`, `SIEVE_READ_ONLY`, `OAUTH_REFRESH_DISABLED`, `PUSH_DISABLED`) are not
@@ -252,6 +260,10 @@ Set `stop_grace_period: 30s` on `plimail`. On SIGTERM the backend delivers held 
 once, lets scheduled sends finish, closes the HTTP server and the database pool, and exits after 28 seconds
 at the latest. Docker's default of 10 seconds would kill the process in the middle of that and could lose a
 send that was still being held.
+
+A stop during the first search index build (minutes on a large mailbox) cancels the build at once
+(`pg_cancel_backend` on its connection) and logs `search index build stopped: the next start resumes it`; the
+index it left unfinished is dropped and built again at the next start.
 
 A crash (an uncaught exception or an unhandled promise rejection) is logged at `fatal` and runs the same
 stop, then the process exits with code 1, so the restart policy brings it back.

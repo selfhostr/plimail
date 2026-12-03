@@ -11,6 +11,8 @@ import { api, type Folder, useUnreadCounts } from '../../app/api.ts';
 import { ot } from '../../offline/strings.ts';
 import { folderLabel, folderRole } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
+import { IconAttachment } from './actions/icons.tsx';
+import { xt } from './actions/strings.ts';
 import { keys } from './cache.ts';
 import { ConfirmDialog, NameDialog } from './Dialogs.tsx';
 import { useFolderDrop } from './dnd.ts';
@@ -298,6 +300,7 @@ export function AccountRow({
 
 export const SNOOZED_PATH = '/mail/snoozed';
 export const SCHEDULED_PATH = '/mail/scheduled';
+export const ATTACHMENTS_PATH = '/mail/attachments';
 
 /**
  * "Plus tard" (snoozed mail) and "Programmés" (scheduled sends), under "Toutes les boîtes". Each shows only
@@ -322,6 +325,13 @@ export function MailViewsNav() {
           {t.snooze.view}
         </NavItem>
       ) : null}
+      <NavItem
+        href={ATTACHMENTS_PATH}
+        icon={<IconAttachment size={18} />}
+        isActive={pathname === ATTACHMENTS_PATH}
+      >
+        {xt.attachments.nav}
+      </NavItem>
       {scheduled > 0 || attention > 0 || pathname === SCHEDULED_PATH ? (
         <NavItem
           href={SCHEDULED_PATH}

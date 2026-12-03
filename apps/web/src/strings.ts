@@ -154,10 +154,6 @@ export const t = {
   fold: 'Replier',
   unfold: 'Déplier',
   retry: 'Réessayer',
-  signInTitle: 'Connexion requise',
-  signInHint: "La session a expiré. L'écran de connexion arrive à l'étape suivante.",
-  lockedTitle: 'Session verrouillée',
-  lockedHint: "Déverrouille la session. L'écran de verrouillage arrive à l'étape suivante.",
   unread: (n: number) => (n === 1 ? '1 non lu' : `${n} non lus`),
   comingSoon: "Cet écran arrive à l'étape suivante.",
   composer: {
@@ -349,6 +345,7 @@ export const t = {
   },
   messages: {
     list: 'Liste des mails',
+    resizeList: 'Largeur de la liste des mails',
     reading: 'Lecture',
     search: 'Rechercher',
     searchShortcut: '⌘K',
@@ -747,6 +744,8 @@ export const t = {
     newTask: 'Nouvelle tâche',
     newList: 'Nouvelle liste',
     newEvent: 'Nouvel événement',
+    newContact: 'Nouveau contact',
+    importContacts: 'Importer des contacts',
     close: 'Fermer',
     sections: {
       general: 'Général',
@@ -780,6 +779,9 @@ export const t = {
       archive: 'Archiver',
       delete: 'Supprimer',
       star: 'Suivre ou ne plus suivre',
+      reply: 'Répondre',
+      replyAll: 'Répondre à tous',
+      forward: 'Transférer',
       palette: 'Palette de commandes',
       help: 'Afficher cette aide',
       escape: 'Fermer une fenêtre ou un menu, quitter un champ',
@@ -959,6 +961,30 @@ export const t = {
     repeatMonthly: 'Chaque mois',
     repeatCustom: 'Personnalisée…',
     repeatUnsupported: 'Répétition personnalisée',
+    // The server's reasons for refusing a repeat or a reminder (tasks.updateTask, 400), in words.
+    ruleErrors: [
+      [
+        'This repeat rule gives no date to repeat on',
+        'Cette répétition ne tombe jamais à une date possible (par exemple le 31 février).',
+      ],
+      [
+        'This repeat rule takes too long to work out',
+        'Cette répétition est trop compliquée à calculer : simplifie-la.',
+      ],
+      ['A repeating task needs a start or due date', 'Choisis une date d’échéance pour répéter la tâche.'],
+      ['UNTIL must be', 'La date de fin de la répétition ne va pas avec la date de la tâche.'],
+      [
+        'A repeat rule takes COUNT or UNTIL',
+        'Une répétition finit après un nombre de fois ou à une date, pas les deux.',
+      ],
+      ['Invalid repeat rule', 'Cette répétition n’est pas valide.'],
+      ['A reminder needs', 'Choisis une heure d’échéance pour recevoir un rappel.'],
+    ] as const,
+    dayNote: {
+      shortMonth:
+        'Les mois qui n’ont pas ce jour (29, 30 ou 31) sont sautés : la tâche ne revient pas ce mois-là.',
+      leapDay: 'Le 29 février existe une année sur quatre : la tâche ne revient que les années bissextiles.',
+    },
     repeatUnsupportedHint: 'Cette répétition a été créée ailleurs : elle est conservée telle quelle.',
     repeatNeedsDue: 'Choisis une date d’échéance pour répéter la tâche.',
     repeatEvery: 'Tous les',

@@ -46,6 +46,8 @@ export type ConnectionManagerOptions = {
   policy?: HostPolicySource;
   /** IMAP_MAX_PERSISTENT_PER_HOST, see parseMaxPersistentPerHost. Unlimited by default. */
   maxPersistentPerHost?: number;
+  /** IMAP_SYNC_INTERVAL_FLOOR_SECONDS, see parseSyncIntervalFloorSeconds. None (0) by default. */
+  syncIntervalFloorMs?: number;
   timings?: Partial<Timings>;
   logger?: Logger;
   lookup?: Lookup;
@@ -89,6 +91,13 @@ type Account = {
   retryAt: number;
   /** reconnectFailAfter attempts without a stable session: reported failed until one holds. */
   reconnectFailing: boolean;
+  /**
+   * Whether the current session (persistent connection, or poll-only mode) announced the account as
+   * healthy (account_connected). Its first successful tick or poll announces it even with no error in
+   * memory: after a restart the stored error is still in the database. A login alone is not a success
+   * (INV-11), so a session whose ticks all fail never announces.
+   */
+  announced: boolean;
   /** Poll-only ticks failed in a row; reconnectFailAfter of them are reported like a failing reconnect. */
   pollFailures: number;
   idleMissStreak: number;
@@ -108,6 +117,16 @@ type Account = {
 export function parseMaxPersistentPerHost(raw: string | undefined): number {
   const n = Number(raw);
   return raw && raw.trim() !== '' && Number.isFinite(n) && n > 0 ? Math.floor(n) : Number.POSITIVE_INFINITY;
+}
+
+/**
+ * The shortest time between two sync ticks of any account, in ms, above the user's preference and the
+ * provider's ceiling: a shadow run polls real servers next to production and must stay gentle on them.
+ * Non-positive, empty or non-numeric means no floor (0, the default).
+ */
+export function parseSyncIntervalFloorSeconds(raw: string | undefined): number {
+  const n = Number(raw);
+  return raw && raw.trim() !== '' && Number.isFinite(n) && n > 0 ? Math.floor(n * 1000) : 0;
 }
 
 /** The user's `syncInterval` preference in seconds: 15..120, else the 60 s default. */
@@ -135,6 +154,7 @@ export class ConnectionManager {
   private readonly credentials: CredentialsProvider;
   private readonly tick: TickHandler | undefined;
   private readonly maxPersistent: number;
+  private readonly syncIntervalFloorMs: number;
   private readonly log: Logger | undefined;
   private readonly readOnly: boolean;
   private healthTimer: ReturnType<typeof setInterval> | null = null;
@@ -148,6 +168,7 @@ export class ConnectionManager {
     this.credentials = opts.credentials;
     this.tick = opts.tick;
     this.maxPersistent = opts.maxPersistentPerHost ?? Number.POSITIVE_INFINITY;
+    this.syncIntervalFloorMs = opts.syncIntervalFloorMs ?? 0;
     this.log = opts.logger;
     this.readOnly = opts.readOnly ?? false;
     this.cooldowns = new Cooldowns(this.t);
@@ -317,7 +338,10 @@ export class ConnectionManager {
   forgetAccountError(accountId: string): void {
     this.cooldowns.clear(accountId);
     const a = this.accounts.get(accountId);
-    if (a) this.resetReconnects(a, false);
+    if (a) {
+      this.resetReconnects(a, false);
+      a.announced = true;
+    }
     this.errors.forget(accountId);
     this.emit({ type: 'account_connected', accountId });
   }
@@ -519,6 +543,7 @@ export class ConnectionManager {
       reconnectAttempts: 0,
       retryAt: 0,
       reconnectFailing: false,
+      announced: false,
       pollFailures: 0,
       idleMissStreak: 0,
       existsHeard: 0,
@@ -611,7 +636,7 @@ export class ConnectionManager {
     try {
       const client = await this.openPersistent(a);
       if (!client || gen !== a.generation) return false;
-      if (!a.reconnectFailing) this.errors.clear(a.id);
+      a.announced = false; // a new session: its first successful tick announces it
       await this.runTick(a, 'initial');
       if (gen !== a.generation) return false;
       if (a.profile.preferFreshBodyFetch !== true && a.profile.poolPrewarm !== false) {
@@ -625,7 +650,7 @@ export class ConnectionManager {
         });
       }
       this.schedule(a, () => this.runTick(a, 'interval'));
-      this.emit({ type: 'account_connected', accountId: a.id });
+      // A login is not a success (INV-11): only a tick that succeeds announces the account (clearError).
       return true;
     } catch (err) {
       this.connectFailed(a, err);
@@ -737,8 +762,9 @@ export class ConnectionManager {
           return;
         }
         if (!client) return;
-        if (!a.reconnectFailing) this.errors.clear(a.id);
-        this.emit({ type: 'account_connected', accountId: a.id });
+        a.announced = false; // a new session: its first successful tick announces it
+        // A login is not a success (INV-11): only a tick that succeeds announces the account (clearError),
+        // so an account whose commands keep failing does not flicker between connected and error.
       } else if (reason !== 'initial') {
         const creds = await this.credentials(a.id);
         if (creds) this.setCreds(a, creds);
@@ -800,8 +826,8 @@ export class ConnectionManager {
   }
 
   private startPollOnly(a: Account): void {
-    this.clearError(a);
-    this.emit({ type: 'account_connected', accountId: a.id });
+    // Entering poll-only is not a success (INV-11): only a poll that succeeds announces the account (clearError).
+    a.announced = false;
     void this.pollTick(a);
     this.schedule(a, () => this.pollTick(a));
   }
@@ -867,9 +893,12 @@ export class ConnectionManager {
   /** First run after a random jitter, then at the account's interval. */
   private schedule(a: Account, run: () => Promise<void>): void {
     if (a.tickTimer) clearTimeout(a.tickTimer);
-    const interval = Math.min(
-      a.creds.syncIntervalMs ?? this.t.defaultSyncIntervalMs,
-      a.profile.maxSyncIntervalMs ?? Number.POSITIVE_INFINITY,
+    const interval = Math.max(
+      this.syncIntervalFloorMs,
+      Math.min(
+        a.creds.syncIntervalMs ?? this.t.defaultSyncIntervalMs,
+        a.profile.maxSyncIntervalMs ?? Number.POSITIVE_INFINITY,
+      ),
     );
     const gen = a.generation;
     const loop = (delay: number) => {
@@ -931,8 +960,12 @@ export class ConnectionManager {
   private clearError(a: Account): void {
     // a session that drops again right away does not clear "keeps failing"; only a stable one does
     if (a.reconnectFailing) return;
-    if (this.errors.clear(a.id)?.kind === 'cleared')
-      this.emit({ type: 'account_connected', accountId: a.id });
+    // One place announces a healthy account (INV-11): on an error to clear transition, and on the first
+    // success of a session, which also clears an error a restart left in the database.
+    const cleared = this.errors.clear(a.id)?.kind === 'cleared';
+    if (!cleared && a.announced) return;
+    a.announced = true;
+    this.emit({ type: 'account_connected', accountId: a.id });
   }
 
   /**
@@ -991,7 +1024,8 @@ export class ConnectionManager {
     lastSyncAgeMs: number,
   ): { state: ConnState; problem: string | null } {
     if (!a) return { state: 'stopped', problem: null };
-    const stale = lastSyncAgeMs > this.t.staleSyncWarnMs;
+    // A floor near the warning threshold would paint every quiet account red between two ticks.
+    const stale = lastSyncAgeMs > Math.max(this.t.staleSyncWarnMs, 2 * this.syncIntervalFloorMs);
     const idleMissed =
       this.idleExpected(a) && !a.client?.idling && a.idleMissStreak >= this.t.idleMissWarnStreak;
     const problem = a.reconnectFailing

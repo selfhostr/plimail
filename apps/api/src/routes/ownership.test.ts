@@ -89,12 +89,17 @@ type Owned = {
   calendarId: string;
   eventId: string;
   eventUid: string;
+  /** A share of `calendarId`, addressed to a third person. */
+  shareId: string;
+  /** A file uploaded for a send (`mailSend.uploadAttachment`). */
+  uploadId: string;
   contactId: string;
   ruleId: string;
   blockedId: string;
   scheduledId: string;
   signatureId: string;
   signatureImageId: string;
+  categorySourceId: string;
   /** Public handle of the user's session (auth.sessions). */
   sessionHandle: string;
 };
@@ -172,6 +177,8 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     smtp_port: 465,
     auth_user: email,
     auth_pass: encrypt('pw', TEST_ENCRYPTION_KEY),
+    // so the owner's own recategorize is accepted (the control)
+    categorization_enabled: true,
   });
   for (const [path, specialUse] of [
     ['INBOX', null],
@@ -243,6 +250,18 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     name: 'Work',
     read_only: false,
   });
+  const shareId = await insert('calendar_shares', {
+    calendar_id: calendarId,
+    email: `carol-${tag}@example.org`,
+  });
+  const uploadId = await insert('mail_attachment_uploads', {
+    user_id: userId,
+    filename: 'a.txt',
+    content_type: 'text/plain',
+    size: 1,
+    data: Buffer.from('x'),
+    expires_at: new Date(Date.now() + 3_600_000),
+  });
   const eventUid = `e-${tag}`;
   const ical = ics({
     uid: eventUid,
@@ -282,7 +301,11 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     width: 1,
     height: 1,
   } as never);
-  const ids = { alias, contact, rule, blocked, scheduled, signature, image };
+  const source = await json(
+    await as('POST', '/api/categories/sources', { sourceType: 'manual', value: `${tag}.example.org` }),
+  );
+  const categorySource = (source as Row)?.source;
+  const ids = { alias, contact, rule, blocked, scheduled, signature, image, categorySource };
   for (const [k, v] of Object.entries(ids)) {
     if (!pick(v, 'id') && !pick((v as Row)?.signature, 'id'))
       throw new Error(`fixture ${k} for ${name}: ${JSON.stringify(v)}`);
@@ -302,12 +325,15 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     calendarId,
     eventId,
     eventUid,
+    shareId,
+    uploadId,
     contactId: pick(contact, 'id'),
     ruleId: pick(rule, 'id'),
     blockedId: pick(blocked, 'id'),
     scheduledId: pick(scheduled, 'id'),
     signatureId: pick(signature, 'id') || pick((signature as Row).signature, 'id'),
     signatureImageId: pick(image, 'id'),
+    categorySourceId: pick(categorySource, 'id'),
     sessionHandle: sessionHandle(sessionId),
   } satisfies Owned;
 }
@@ -429,8 +455,9 @@ const CASES: Record<string, Case> = {
   // Mail reads
   'mail.categoryCounts': {
     status: 200,
-    check: (b) => expect(b).toEqual({ counts: {}, totals: {} }),
-    noControl: 'categories are V1.1: always empty for now (counted per account once #166 lands)',
+    // a foreign accountId falls back to the user's unified scope: the user's own INBOX message only
+    check: (b) => expect(b).toEqual({ counts: { primary: 1 }, totals: { primary: 1 } }),
+    noControl: 'the owner gets the same counts of the same one INBOX message, for their own account',
     req: (v) => get(`/api/mail/category-counts?accountId=${v.accountId}`),
   },
   'mail.listMessages': {
@@ -733,6 +760,49 @@ const CASES: Record<string, Case> = {
     noControl: 'the owner would reach a CalDAV server',
     req: (v) => del(`/api/calendar/calendars/${v.calendarId}`),
   },
+  'calendar.listShares': {
+    error: 'Not found',
+    req: (v) => get(`/api/calendar/calendars/${v.calendarId}/shares`),
+  },
+  'calendar.addShare': {
+    error: 'Not found',
+    req: (v) =>
+      post(`/api/calendar/calendars/${v.calendarId}/shares`, {
+        email: 'dave@example.org',
+        permission: 'read',
+      }),
+  },
+  'calendar.updateShare': {
+    error: 'Not found',
+    req: (v) => patch(`/api/calendar/calendars/${v.calendarId}/shares/${v.shareId}`, { permission: 'read' }),
+  },
+  'calendar.removeShare': {
+    error: 'Not found',
+    req: (v) => del(`/api/calendar/calendars/${v.calendarId}/shares/${v.shareId}`),
+  },
+  'calendar.createPublicLink': {
+    error: 'Not found',
+    req: (v) => put(`/api/calendar/calendars/${v.calendarId}/public-link`),
+  },
+  'calendar.revokePublicLink': {
+    error: 'Not found',
+    req: (v) => del(`/api/calendar/calendars/${v.calendarId}/public-link`),
+  },
+  // The share is addressed to a third person, so for the owner too it is not "theirs": no control.
+  'calendar.answerShare': {
+    error: 'Not found',
+    noControl: 'the recipient is a third user: accepted and refused in calendarShares.test.ts',
+    req: (v) => post(`/api/calendar/shared-with-me/${v.shareId}`, { accept: true }),
+  },
+  'calendar.leaveShare': {
+    error: 'Not found',
+    noControl: 'the recipient is a third user: left in calendarShares.test.ts',
+    req: (v) => del(`/api/calendar/shared-with-me/${v.shareId}`),
+  },
+  'mailSend.deleteAttachment': {
+    error: 'Attachment not found',
+    req: (v) => del(`/api/mail/attachments/${v.uploadId}`),
+  },
   'calendar.createEvent': {
     error: 'Calendar not found',
     req: (v) =>
@@ -825,6 +895,24 @@ const CASES: Record<string, Case> = {
   },
   'signatures.delete': { error: 'Signature not found', req: (v) => del(`/api/signatures/${v.signatureId}`) },
 
+  // Categories
+  'categories.toggleSource': {
+    error: 'Source not found',
+    req: (v) => patch(`/api/categories/sources/${v.categorySourceId}`, { enabled: false }),
+  },
+  'categories.deleteSource': {
+    error: 'Source not found',
+    req: (v) => del(`/api/categories/sources/${v.categorySourceId}`),
+  },
+  'categories.refreshSource': {
+    error: 'Source not found',
+    req: (v) => post(`/api/categories/sources/${v.categorySourceId}/refresh`),
+  },
+  'categories.recategorize': {
+    error: 'Account not found or categorization not enabled',
+    req: (v) => post(`/api/categories/recategorize/${v.accountId}`),
+  },
+
   // AI assistant: the text of the message and its thread is read only through the user's accounts
   'ai.run': {
     error: MESSAGE,
@@ -861,6 +949,8 @@ const EXEMPT: Record<string, string> = {
     'held send ids are kept per user in memory; another user reads `unknown` (held.test.ts)',
   'mailSend.sendHeldNow':
     'held send ids are kept per user in memory; another user reads `unknown` (held.test.ts)',
+  'calendar.publicFeed':
+    'no session: the token in the path is the credential (calendarShares.test.ts, public link); no engine, SMTP or CalDAV',
   'calendar.listEvents': 'no id: the calendars are the user’s',
   'calendar.dueReminders':
     'no id: reads only the session user’s events, read only, no CalDAV (calendar.test.ts, due reminders)',
@@ -959,6 +1049,7 @@ const forwarding = (id: IdAt, mine: Owned): Row => ({
   aliasId: id('body.aliasId', 'aliasId'),
   forwardedAttachments: [{ messageId: id('body.forwardedAttachments[].messageId', 'messageId'), part: '2' }],
   forwardedMessages: [id('body.forwardedMessages[]', 'messageId')],
+  uploadedAttachments: [id('body.uploadedAttachments[]', 'uploadId')],
 });
 
 /** Id fields that CASES does not send: nested, optional or secondary (INV-24 on every id of a request). */
@@ -1020,6 +1111,10 @@ const NESTED: Record<string, NestedCase> = {
         existingAccountId: id('body.existingAccountId', 'accountId'),
         existingFolder: 'Drafts',
         existingUid: mine.draftUid,
+        uploadedAttachments: [id('body.uploadedAttachments[]', 'uploadId')],
+        forwardedAttachments: [
+          { messageId: id('body.forwardedAttachments[].messageId', 'messageId'), part: '2' },
+        ],
         fromScheduled: { id: id('body.fromScheduled.id', 'scheduledId'), editToken: extra.editToken },
       },
     }),

@@ -280,7 +280,9 @@ Source: `backend/src/services/folderStatus.js:140-200`, `frontend/src/hooks/useW
 
 Who and when (the engine):
 
-- an account connected (persistent connection established) or entered poll-only mode;
+- the first successful sync of a new session (a persistent connection, or poll-only mode), never a
+  login alone: a session whose ticks all fail never announces the account, and the first success also
+  clears an error a restart left in the database;
 - a recorded account error was cleared by a successful connect or sync (only on an error to clear
   transition, never on every tick);
 - an explicit retry ("Try again") forgot the recorded error before reconnecting.

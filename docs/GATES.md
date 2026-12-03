@@ -225,6 +225,26 @@ new side has already added, and the first sync stamp of the empty u4 account (ab
 subject cut to 500 characters (INV-14, #329). Explained by narrow rules (a new `pair` condition for "one lower" and
 "cut to 500"); second pass: HAR 0 (300 explained), contract 0 (546), render 0; a fresh third pass: HAR 0 after one more call of the login page after the logout (explained once per route, as in run 9), contract 0.
 
+**Run 11 (2026-12-03)**, on origin/main 9da189fa alone (the engine search #358, #260, #164, #374 to #377 and the
+others since run 10). The contract run now also searches with a two-letter word, a stop word, a negated word,
+`subject:`, `-subject:`, `from:`, a quoted `from:` and a query with no condition, each scoped to the run's
+messages. First pass: HAR 6, contract 29, render 0 unexplained, none a bug. HAR and contract: the new `synced`
+key of a folder (#260). Contract: new routes the coverage work reaches (TOTP recovery codes #283, event and
+default reminders #374 #375, synced folders #260), answered by the old 404 page, and one more search hit for
+`re` (the invitation's "You are invited": a free word is a substring of the folded text, the old route matched
+body words by full text; specs/api/mail-read.md, Known differences). Every other search case gives the same
+messages on both backends. Second pass with the narrow rules: HAR 0 (306 explained), contract 0 (725), render 0
+(374).
+
+**Run 12 (2026-12-03)**, on origin/main 4e69482d (#244 AI, #310 notifications, #275 notification folders,
+#380 and #381 limits, #382 log masking, #386 since run 11). New cases: `notifications.list` over the cap,
+`notifications.markRead` with ids that are not the user's, and one case per minute budget
+(`mail.unsubscribe`, `accounts.reconnect`): a fresh invited user spends exactly the budget (20 calls, none may
+be a 429), then the case expects the 429. First pass: HAR 1, contract 28 unexplained, none a bug: the new
+`notificationFolders` key of an account (#275), the new AI, notification and notification-folder routes (old
+404, also without a session), and the two 429s past the budget (old 404 for the unknown id). Second pass: HAR
+0 (312 explained), contract 0 (754), render 0 (374).
+
 **Left.**
 
 - Record `legacy.har.json` again if the old image changes.
@@ -558,7 +578,7 @@ a login, a send and a receive by hand, logs quiet for an hour.
 | ---- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------- |
 | G0   | `pnpm test:contract`, CI `contract`                | 2026-12-01: 222 pass, 0 fail on the old backend (#57); new backend in CI since 2026-12-02 (#113, #147) | none, done                             |
 | G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; 2026-12-01: load 0 lost, 0 errors (#128); 2026-12-02: read indexes (#254, #289)          | per PR                                 |
-| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | 2026-12-02, run 10 (main 1c438bf1): HAR 0, contract 0, render 0 (#367)                                 | a run after the next API merges        |
+| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | 2026-12-03, run 12 (main 4e69482d): HAR 0, contract 0, render 0 (#401)                                 | a run after the next API merges        |
 | G3   | `deploy/shadow`, `e2e/api-soak`                    | 2026-12-02: soak 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap; lab rehearsal 2 h PASS (#315)                  | #351, prerequisites above, a night     |
 | G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: fwd 37/0/1, rev 18/0, roll fwd 4/0/1                                                       | check-list above (0012 timing), G2, G3 |
 

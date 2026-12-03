@@ -1,8 +1,9 @@
 import { ApiError, route } from '@plimail/client';
 import { IconChevronDown, IconChevronUp, IconClose } from '@plimail/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { type Account, api, useAccounts, useFolders } from '../../app/api.ts';
+import { takeRuleSeed } from '../../screens/mail/actions/ruleSeed.ts';
 import { Select, Toggle } from '../Controls.tsx';
 import f from '../Fields.module.css';
 import {
@@ -58,7 +59,7 @@ function ruleError(err: unknown): string {
 }
 
 type Dialog =
-  | { kind: 'new' }
+  | { kind: 'new'; draft?: Draft }
   | { kind: 'edit'; row: RuleRow; draft: Draft }
   | { kind: 'delete'; row: RuleRow }
   | null;
@@ -71,6 +72,18 @@ export function PlimailRules() {
   const [error, setError] = useState<string | null>(null);
   const [run, setRun] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: ['rules.list'] });
+
+  // « Créer une règle à partir de ce mail » lands here with the conditions it chose: the form opens with them.
+  // Taken in an effect, once, so that a second render does not lose it.
+  useEffect(() => {
+    const seed = takeRuleSeed();
+    if (seed) {
+      setDialog({
+        kind: 'new',
+        draft: { ...emptyDraft(), accountId: seed.accountId, conditions: seed.conditions },
+      });
+    }
+  }, []);
 
   const toggle = useMutation({
     mutationFn: (v: { row: RuleRow; enabled: boolean }) =>
@@ -206,7 +219,9 @@ export function PlimailRules() {
         </List>
       )}
       {error && <ErrorText>{error}</ErrorText>}
-      {dialog?.kind === 'new' && <RuleForm onClose={() => setDialog(null)} accounts={accounts.data ?? []} />}
+      {dialog?.kind === 'new' && (
+        <RuleForm initial={dialog.draft} onClose={() => setDialog(null)} accounts={accounts.data ?? []} />
+      )}
       {dialog?.kind === 'edit' && (
         <RuleForm
           row={dialog.row}

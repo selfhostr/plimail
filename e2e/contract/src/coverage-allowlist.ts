@@ -72,6 +72,22 @@ const justified: readonly Exemption[] = [
       'needs the assistant on (AI_PROVIDERS and a provider): the run never sends mail to a provider; routes/ai.test.ts covers it with a fake provider',
   })),
   {
+    route: 'categories.refreshSource',
+    want: 'success',
+    reason: 'only a URL source can be refreshed, and it fetches its list from the internet',
+  },
+  {
+    route: 'categories.recategorize',
+    want: 'success',
+    reason: "rewrites the categories of the lab account's mail, which other fixtures read",
+  },
+  {
+    route: 'categories.addSource',
+    want: 409,
+    reason:
+      'a duplicate is turned back on by ON CONFLICT (201); the 409 is a defensive answer no request provokes',
+  },
+  {
     route: 'auth.register',
     want: 'success',
     reason: 'registration closes after the first user, which the run signs in as (or registers) at bootstrap',
@@ -188,6 +204,18 @@ const justified: readonly Exemption[] = [
     route: 'mailSend.markScheduledSent',
     want: 'success',
     reason: 'only for a scheduled send in the uncertain state, which the lab cannot produce',
+  },
+  {
+    route: 'calendar.answerShare',
+    want: 'success',
+    reason:
+      'the lab has one user, and a share is addressed to another account: accepted and refused in apps/api calendarShares.test.ts',
+  },
+  {
+    route: 'calendar.leaveShare',
+    want: 'success',
+    reason:
+      'the lab has one user, and a share is addressed to another account: left in apps/api calendarShares.test.ts',
   },
   {
     route: 'calendar.createCalendar',

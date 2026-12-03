@@ -8,6 +8,7 @@ import {
   buildConcurrentIndexes,
   CORE_MIGRATIONS,
   type Database,
+  IndexBuildStopped,
   type Logger,
   searchSetupGaps,
 } from '@plimail/core';
@@ -329,6 +330,51 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // specs/api/calendar.md#sharing: a calendar shared with a person, by address (`email`, lower case), and
+    // the read-only ICS link of a calendar. Two new tables, nothing existing touched: the old backend
+    // ignores them after a rollback. They go with the calendar (ON DELETE CASCADE), so a calendar removed
+    // from its account never leaves a link or a share behind.
+    name: '0016_calendar_shares',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS calendar_shares (
+        id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        calendar_id  UUID NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+        email        TEXT NOT NULL,
+        permission   TEXT NOT NULL DEFAULT 'read' CHECK (permission IN ('read', 'write')),
+        status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active')),
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        CONSTRAINT calendar_shares_email_lower CHECK (email = lower(email))
+      )`,
+      'CREATE UNIQUE INDEX IF NOT EXISTS calendar_shares_calendar_email_key ON calendar_shares (calendar_id, email)',
+      'CREATE INDEX IF NOT EXISTS calendar_shares_email_idx ON calendar_shares (email)',
+      `CREATE TABLE IF NOT EXISTS calendar_public_links (
+        calendar_id  UUID PRIMARY KEY REFERENCES calendars(id) ON DELETE CASCADE,
+        token        TEXT NOT NULL UNIQUE,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    ],
+  },
+  {
+    // specs/api/mail-send.md#mailsenduploadattachment: files the compose form uploaded once and names by id in
+    // its drafts and sends. A new table; the old backend ignores it after a rollback. They go with the user, and
+    // `expires_at` (24 h after the last use) lets the next upload sweep what nobody used.
+    name: '0017_mail_attachment_uploads',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS mail_attachment_uploads (
+        id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        filename      TEXT NOT NULL,
+        content_type  TEXT NOT NULL,
+        size          INTEGER NOT NULL,
+        data          BYTEA NOT NULL,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        expires_at    TIMESTAMPTZ NOT NULL
+      )`,
+      'CREATE INDEX IF NOT EXISTS mail_attachment_uploads_user_idx ON mail_attachment_uploads (user_id)',
+      'CREATE INDEX IF NOT EXISTS mail_attachment_uploads_expires_idx ON mail_attachment_uploads (expires_at)',
+    ],
+  },
 ];
 
 /**
@@ -413,8 +459,10 @@ type SetupGaps = Awaited<ReturnType<typeof searchSetupGaps>>;
 export async function buildIndexesInBackground(
   db: Database,
   log: Pick<Logger, 'info' | 'warn' | 'error'>,
-  build: (db: Database) => Promise<string[] | null> = buildConcurrentIndexes,
+  build: (db: Database, signal?: AbortSignal) => Promise<string[] | null> = (d, signal) =>
+    buildConcurrentIndexes(d, undefined, signal),
   gaps: (db: Database) => Promise<SetupGaps> = searchSetupGaps,
+  signal?: AbortSignal,
 ): Promise<void> {
   try {
     const found = await gaps(db);
@@ -430,11 +478,38 @@ export async function buildIndexesInBackground(
   }
   const started = Date.now();
   try {
-    const built = await build(db);
+    if (signal?.aborted) return;
+    const built = await build(db, signal);
     if (built === null) log.info('search indexes: another process is building them');
     else if (built.length > 0) log.info({ built, ms: Date.now() - started }, 'search indexes built');
   } catch (err) {
     // The next start tries again (an index left INVALID is dropped and built anew).
+    if (err instanceof IndexBuildStopped || signal?.aborted) {
+      const built = err instanceof IndexBuildStopped ? err.built : [];
+      log.warn({ built, ms: Date.now() - started }, 'search index build stopped: the next start resumes it');
+      return;
+    }
     log.error({ err }, 'search indexes not built: search works, but scans the messages');
   }
+}
+
+/** The background index build of a running app: `stop()` cancels it and resolves once it let go of its connection. */
+export type IndexBuild = { done: Promise<void>; stop(): Promise<void> };
+
+/** Starts `buildIndexesInBackground` with a stop handle for the graceful shutdown (main.ts). */
+export function startIndexBuild(
+  db: Database,
+  log: Pick<Logger, 'info' | 'warn' | 'error'>,
+  build?: Parameters<typeof buildIndexesInBackground>[2],
+  gaps?: Parameters<typeof buildIndexesInBackground>[3],
+): IndexBuild {
+  const controller = new AbortController();
+  const done = buildIndexesInBackground(db, log, build, gaps, controller.signal);
+  return {
+    done,
+    stop: () => {
+      controller.abort();
+      return done;
+    },
+  };
 }

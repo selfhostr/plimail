@@ -14,10 +14,12 @@ internal object SignatureText {
     fun isPlain(html: String): Boolean = !attributes.containsMatchIn(html) && !anyTag.containsMatchIn(html.replace(plainTags, ""))
 
     fun toText(html: String): String = html
+        // Line breaks in the source are not breaks in HTML; the tags below make them.
+        .replace(Regex("[\r\n]+"), "")
         // `<div><br></div>`, the web editor's empty line.
         .replace(Regex("""<(div|p)>\s*<br\s*/?>\s*</\1>""", RegexOption.IGNORE_CASE), "\n")
         .replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), "\n")
-        .replace(Regex("""</(?:p|div)>\s*""", RegexOption.IGNORE_CASE), "\n")
+        .replace(Regex("""</(?:p|div)>""", RegexOption.IGNORE_CASE), "\n")
         .replace(anyTag, "")
         .let(::decodeEntities)
         .trimEnd('\n')

@@ -77,7 +77,7 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `a notification switch saves notificationsMuted only, and goes back on failure`() = runTest {
+    fun `a notification switch saves notifications_muted only, and goes back on failure`() = runTest {
         routes.on("GET /api/accounts", 200, "[${account("a", false)}]")
         val vm = AccountsViewModel(mock.api<AccountsApi>())
         vm.state.until { it.accounts.isNotEmpty() }
@@ -86,8 +86,8 @@ class SettingsViewModelTest {
         vm.setNotifications("a", on = false)
         vm.state.until { it.saving.isEmpty() && it.accounts.single().notificationsMuted }
         val body = Json.parseToJsonElement(routes.calls("PUT /api/accounts/a").single().body.readUtf8()).jsonObject
-        assertEquals(setOf("notificationsMuted"), body.keys)
-        assertEquals("true", body["notificationsMuted"]!!.jsonPrimitive.content)
+        assertEquals(setOf("notifications_muted"), body.keys)
+        assertEquals("true", body["notifications_muted"]!!.jsonPrimitive.content)
 
         routes.reset("PUT /api/accounts/a")
         routes.on("PUT /api/accounts/a", 500, """{"error":"Failed"}""")

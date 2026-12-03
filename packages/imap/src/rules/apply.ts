@@ -48,7 +48,29 @@ export type RulesDeps = {
   moveGuard?: Pick<MoveGuards, 'hold'>;
   /** Keeps the state of a row dropped by a move whose new UID is unknown, for the destination's sync. */
   carry?: Pick<MovedRowCarry, 'remember'>;
+  /**
+   * A stored rule could not do its work: shown to the user (notifications). Called once per rule, pattern and
+   * reason for a refused regex, at each failed run otherwise. Never awaited; must not throw.
+   */
+  onRuleProblem?: (problem: RuleProblem) => void;
 };
+
+/** Why a rule did not act: a regex it may not run, a move the server refused, a forward with no sender. */
+export type RuleProblem = {
+  accountId: string;
+  ruleId: string;
+  kind: 'unsafe_regex' | 'too_many_regex' | 'move_failed' | 'forward_unavailable';
+  /** The pattern refused, or the destination folder. */
+  detail: string | null;
+};
+
+function tell(deps: RulesDeps, problem: RuleProblem): void {
+  try {
+    deps.onRuleProblem?.(problem);
+  } catch (err) {
+    deps.log.warn({ err, accountId: problem.accountId }, 'inbox rules: problem hook failed');
+  }
+}
 
 /** A row the sync just inserted; `headers` (lower-cased names) adds to what the row itself holds. */
 export type RulesOptions = {
@@ -59,6 +81,14 @@ export type RulesOptions = {
 export type NewMessage = { id: string; headers?: Readonly<Record<string, string>> };
 
 export type RulesOutcome = {
+  /**
+   * `not_run`: the rules did not act at all on the rows of this call (an error before any message was
+   * handled, the account gone, or read-only mode with mail the rules would have moved). `ran` otherwise,
+   * including a run where no rule matched.
+   */
+  status: 'ran' | 'not_run';
+  /** Rows another run in this process was handling: this call left them alone and says nothing of them. */
+  skipped: string[];
   /** Rows still in the folder after the rules ran. */
   remaining: string[];
   /** Part of `remaining` a mark_read rule silenced: no sound, toast or push. */
@@ -89,12 +119,13 @@ function reportSkipped(
   ruleId: string,
   skipped: { pattern: string; reason: UnsafeReason | SkipReason | 'too_many' },
   message: string,
-) {
+): boolean {
   const key = `${ruleId}\u0000${skipped.reason}\u0000${skipped.pattern}`;
-  if (reported.has(key)) return;
+  if (reported.has(key)) return false;
   if (reported.size >= 10_000) reported.clear();
   reported.add(key);
   log.warn({ accountId, ruleId, pattern: skipped.pattern, reason: skipped.reason }, message);
+  return true;
 }
 
 // Rows being handled by a run in this process: a second run for the same rows leaves them alone.
@@ -113,13 +144,23 @@ export async function applyRulesToNewMessages(
   rows: readonly NewMessage[],
   options: RulesOptions = {},
 ): Promise<RulesOutcome> {
-  const outcome: RulesOutcome = { remaining: rows.map((r) => r.id), muted: [], notify: [], plans: new Map() };
+  const outcome: RulesOutcome = {
+    status: 'ran',
+    skipped: [],
+    remaining: rows.map((r) => r.id),
+    muted: [],
+    notify: [],
+    plans: new Map(),
+  };
   if (folder !== 'INBOX' || rows.length === 0) return outcome;
   const mine = rows.filter((r) => !inFlight.has(r.id));
+  outcome.skipped = rows.filter((r) => inFlight.has(r.id)).map((r) => r.id);
   for (const r of mine) inFlight.add(r.id);
   try {
     await run(deps, accountId, folder, mine, outcome, options);
   } catch (err) {
+    // per-message failures are caught in `run`: this one came before any message was handled
+    outcome.status = 'not_run';
     deps.log.error({ err, accountId }, 'inbox rules: run failed, messages left in place');
   } finally {
     for (const r of mine) inFlight.delete(r.id);
@@ -137,7 +178,10 @@ async function run(
 ): Promise<void> {
   const store = createRulesStore(deps.db);
   const userId = await store.ownerOf(accountId);
-  if (!userId) return;
+  if (!userId) {
+    outcome.status = 'not_run';
+    return;
+  }
   const [loaded, blocked] = await Promise.all([
     store.rules(userId, accountId),
     options.skipBlockList ? new Set<string>() : store.blockList(userId),
@@ -165,7 +209,14 @@ async function run(
       refused.reason === 'too_many'
         ? 'inbox rules: rule skipped, too many regex patterns'
         : 'inbox rules: rule skipped, its regex is unsafe';
-    reportSkipped(deps.log, accountId, rule.id, refused, why);
+    if (reportSkipped(deps.log, accountId, rule.id, refused, why)) {
+      tell(deps, {
+        accountId,
+        ruleId: rule.id,
+        kind: refused.reason === 'too_many' ? 'too_many_regex' : 'unsafe_regex',
+        detail: refused.pattern,
+      });
+    }
   }
   if (rules.length === 0 && blocked.size === 0) return;
 
@@ -214,6 +265,7 @@ async function run(
   });
   if (acting.length === 0) return;
   if (deps.readOnly) {
+    outcome.status = 'not_run';
     deps.log.info(
       {
         accountId,
@@ -319,6 +371,17 @@ class Applier {
     return dest.kind === 'archive' ? this.roles.archive : this.roles.trash;
   }
 
+  private moveFailed(dest: Destination, target: string): void {
+    if (dest.ruleId) {
+      tell(this.deps, {
+        accountId: this.accountId,
+        ruleId: dest.ruleId,
+        kind: 'move_failed',
+        detail: target,
+      });
+    }
+  }
+
   /** Moves the message; the folder it went to, or null when it stayed. */
   private async relocate(c: CandidateRow, dest: Destination): Promise<string | null> {
     const target = await this.target(dest);
@@ -336,6 +399,7 @@ class Applier {
           'inbox rules: move refused or failed, message left in place',
         );
         if (out.staleUids.length > 0) changed([c.folder]);
+        this.moveFailed(dest, target);
         return null;
       }
       const keep = !(dest.kind === 'archive' && (await this.store.isAllMail(this.accountId, target)));
@@ -348,6 +412,7 @@ class Applier {
       // Unknown outcome: let a sync of both folders say where the message is.
       this.deps.log.warn({ err, accountId: this.accountId, messageRowId: c.id }, 'inbox rules: move failed');
       changed([c.folder, target]);
+      this.moveFailed(dest, target);
       return null;
     } finally {
       hold?.release();
@@ -360,6 +425,7 @@ class Applier {
     const fields = { accountId: this.accountId, messageRowId: c.id, ruleId };
     if (!this.deps.forward) {
       this.deps.log.warn(fields, 'inbox rules: no forward sender, destinations suppressed');
+      tell(this.deps, { accountId: this.accountId, ruleId, kind: 'forward_unavailable', detail: null });
       return false;
     }
     const reservation = await this.store.reserveForward(ruleId, c.id);

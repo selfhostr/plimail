@@ -5,8 +5,16 @@ export { EventBus, type EventListener } from './events.ts';
 export { createLogger, type Logger } from './logger.ts';
 export {
   applyCoreMigrations,
+  buildConcurrentIndexes,
   CORE_MIGRATIONS,
+  type ConcurrentIndex,
+  type FolderSyncExclusionsTable,
+  IndexBuildStopped,
   type Migration,
   type PendingFlagPushesTable,
+  SEARCH_EXTENSIONS,
+  SEARCH_INDEXES,
+  searchSetupGaps,
 } from './migrations.ts';
 export { isBlockedAddress } from './net/blockedRanges.ts';
+export { redactHref, scrubEmails, scrubLogText } from './redact.ts';

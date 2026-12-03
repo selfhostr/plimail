@@ -27,6 +27,7 @@ function Version() {
     queryKey: ['system.update'],
     queryFn: ({ signal }) => api.call(route('system.update'), {}, { signal }),
   });
+  const [checkedAt, setCheckedAt] = useState<Date | null>(null);
   const u = update.data;
   const safeUrl = u?.url?.startsWith('https://') ? u.url : null;
   return (
@@ -57,7 +58,16 @@ function Version() {
             {a.release}
           </a>
         )}
-        <TextButton onPress={() => void update.refetch()} isDisabled={update.isFetching}>
+        {checkedAt && !update.isFetching && (
+          <Status tone="muted" live>
+            {a.checkedAt(checkedAt)}
+          </Status>
+        )}
+        <TextButton
+          // The answer is often the same "À jour" as before: the time says the check did happen.
+          onPress={() => void update.refetch().then(() => setCheckedAt(new Date()))}
+          isDisabled={update.isFetching}
+        >
           {update.isFetching ? a.checking : a.check}
         </TextButton>
       </Row>
@@ -72,13 +82,21 @@ function SyncNow() {
   return (
     <Group title={a.syncTitle}>
       <Row label={a.syncAll} hint={a.syncAllHint}>
-        {all.isSuccess && <Status tone="ok">{a.started}</Status>}
+        {all.isSuccess && (
+          <Status tone="ok" live>
+            {a.started}
+          </Status>
+        )}
         <TextButton onPress={() => all.mutate()} isDisabled={all.isPending}>
           {all.isPending ? k.pending : a.syncAllAction}
         </TextButton>
       </Row>
       <Row label={a.syncFolders} hint={a.syncFoldersHint}>
-        {folders.isSuccess && <Status tone="ok">{a.started}</Status>}
+        {folders.isSuccess && (
+          <Status tone="ok" live>
+            {a.started}
+          </Status>
+        )}
         <TextButton onPress={() => folders.mutate()} isDisabled={folders.isPending}>
           {folders.isPending ? k.pending : a.syncFoldersAction}
         </TextButton>

@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { type Occurrence, useCalendars } from '../../app/api.ts';
 import { useCommand } from '../../palette/bus.ts';
@@ -14,7 +14,10 @@ import {
   draftProblem,
   isUnchanged,
   moveBody,
+  needsWireRule,
   newDraft,
+  ruleStartOf,
+  type Scope,
   updateBody,
 } from './draft.ts';
 import { EventForm } from './EventForm.tsx';
@@ -22,7 +25,9 @@ import { writeError } from './errors.ts';
 import { Next, Prev, Printer, Search } from './icons.tsx';
 import { useAgendaKeys } from './keys.ts';
 import { ListView } from './ListView.tsx';
-import { tc } from './moreStrings.ts';
+import { tc, tr, trc } from './moreStrings.ts';
+import { useEventReminders, useReminderDefaults, useSetEventReminders } from './reminderQueries.ts';
+import { fitsLegacy, type Reminder, sameReminders } from './reminders.ts';
 import './print.css';
 import { MonthGrid } from './MonthGrid.tsx';
 import { useNow } from './now.ts';
@@ -34,10 +39,12 @@ import {
   useReplyEvent,
   useUpdateEvent,
 } from './queries.ts';
+import { fromWire, sameRule, toWire } from './recurrence.ts';
+import { useEventRecurrence, useRecurrenceSupport, useSetEventRecurrence } from './recurrenceQueries.ts';
 import { ScopeDialog } from './ScopeDialog.tsx';
 import { SearchResults } from './SearchPanel.tsx';
 import { shiftBody } from './shift.ts';
-import { TimeGrid } from './TimeGrid.tsx';
+import { NOW_LINE, TimeGrid } from './TimeGrid.tsx';
 import { anchorOf, searchFor, stepAnchor, useAgendaSearch, type View, viewDays } from './week.ts';
 import {
   addDays,
@@ -108,6 +115,11 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   const moveEvent = useMoveEvent();
   const remove = useDeleteEvent();
   const replyEvent = useReplyEvent();
+  const setReminders = useSetEventReminders();
+  const setRecurrence = useSetEventRecurrence();
+  const support = useRecurrenceSupport();
+  const defaults = useReminderDefaults().data;
+  const defaultsOf = (calendarId: string): Reminder[] => defaults?.get(calendarId) ?? [];
 
   const [form, setForm] = useState<Form | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -129,6 +141,18 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
     go(next, next === view ? anchor : holdsToday ? today : middle);
   };
 
+  // On the period that holds today, going to it would change nothing: today is brought into view instead,
+  // the current-time line in the day and week views, today's cell (focused) in the month.
+  const goToday = () => {
+    const today = wall(now, zone).day;
+    if (today.getTime() < first.getTime() || today.getTime() > addDays(first, count - 1).getTime()) {
+      go(view, null);
+      return;
+    }
+    if (view === 'month') document.querySelector<HTMLElement>('main [aria-current="date"]')?.focus();
+    else document.getElementById(NOW_LINE)?.scrollIntoView({ block: 'center' });
+  };
+
   // A calendar the user hid shows no events; before the list loads, everything shows.
   const hidden = new Set(calendars.filter((c) => !c.visible || c.ignored).map((c) => c.id));
   const visible = (events.data?.events ?? []).filter((e) => !hidden.has(e.calendarId));
@@ -138,7 +162,13 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
 
   const openNew = (slot: { day: Date; start: number; end: number }) => {
     setFormError(null);
-    setForm({ draft: newDraft({ ...slot, calendarId: defaultCalendar }), initial: null });
+    setForm({
+      draft: {
+        ...newDraft({ ...slot, calendarId: defaultCalendar }),
+        reminders: defaultsOf(defaultCalendar),
+      },
+      initial: null,
+    });
   };
 
   // "Nouvel événement" of the left column asks through `?new=1`: the next full hour of today, else 9:00.
@@ -173,35 +203,115 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   });
 
   // The calendar list may load after the form opened.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `defaultsOf` reads the defaults, which are not a reason to run again
   useEffect(() => {
     if (form && form.draft.calendarId === '' && defaultCalendar) {
-      setForm({ ...form, draft: { ...form.draft, calendarId: defaultCalendar } });
+      setForm({
+        ...form,
+        draft: { ...form.draft, calendarId: defaultCalendar, reminders: defaultsOf(defaultCalendar) },
+      });
     }
   }, [form, defaultCalendar]);
+
+  // The other reminders of an event being edited are read when its form opens.
+  const loading = form?.initial && !form.draft.remindersLoaded ? form.draft.eventId : null;
+  const extras = useEventReminders(loading ?? undefined, form?.draft.recurrenceId ?? null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per answer of the read
+  useEffect(() => {
+    if (!form || !loading || form.draft.eventId !== loading) return;
+    if (!extras.isSuccess && !extras.isError) return;
+    // A route that is not there (404) leaves the reminder the event carries.
+    const list = extras.isSuccess ? extras.data.reminders : form.draft.reminders;
+    const mark = (d: Draft): Draft => ({ ...d, reminders: list, remindersLoaded: true });
+    setForm({
+      draft: sameReminders(form.draft.reminders, form.initial?.reminders ?? [])
+        ? mark(form.draft)
+        : { ...form.draft, remindersLoaded: true },
+      initial: form.initial ? mark(form.initial) : null,
+    });
+  }, [extras.isSuccess, extras.isError, loading]);
+
+  // A series the contract's rule cannot say (weekdays, "the second Thursday") is read in full when its form opens.
+  const rulePending =
+    form?.initial && form.draft.recurrenceCustom && !form.draft.recurrenceLoaded && support.rules
+      ? form.draft.eventId
+      : null;
+  const fullRule = useEventRecurrence(rulePending ?? undefined);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per answer of the read
+  useEffect(() => {
+    if (!form || !rulePending || form.draft.eventId !== rulePending) return;
+    if (!fullRule.isSuccess && !fullRule.isError) return;
+    const start = ruleStartOf(form.draft);
+    // A rule the editor cannot show without changing it stays "custom, kept as it is".
+    const rule = fullRule.isSuccess && start ? fromWire(fullRule.data.rule, start) : null;
+    const mark = (d: Draft): Draft =>
+      rule
+        ? { ...d, recurrence: rule, recurrenceInitial: rule, recurrenceCustom: false, recurrenceLoaded: true }
+        : { ...d, recurrenceLoaded: true };
+    setForm({ draft: mark(form.draft), initial: form.initial ? mark(form.initial) : null });
+  }, [fullRule.isSuccess, fullRule.isError, rulePending]);
 
   const finishWrite = (result: { inviteError?: string | undefined }) => {
     if (result.inviteError) setNotice(t.agenda.errors.inviteFailed(result.inviteError));
   };
 
-  async function save(scope: 'this' | 'all') {
+  async function save(scope: Scope) {
     if (!form) return;
     const { draft, initial } = form;
     setFormError(null);
+    let eventId: string | null = draft.eventId;
     try {
       if (!initial) {
         const body = createBody(draft, zone);
         if (!body) return;
-        finishWrite(await create.mutateAsync(body));
+        const made = await create.mutateAsync(body);
+        eventId = made.eventId;
+        finishWrite(made);
       } else {
         if (!draft.eventId) return;
         const body = updateBody(draft, initial, zone, scope);
         if (!body) return;
-        finishWrite(await update.mutateAsync({ eventId: draft.eventId, body }));
+        // A change of reminders alone has nothing for this route to write.
+        const nothing = scope === 'all' && Object.keys(body).every((k) => k === 'lang' || k === 'scope');
+        if (!nothing) finishWrite(await update.mutateAsync({ eventId: draft.eventId, body }));
       }
-      setForm(null);
     } catch (err) {
       setFormError(writeError(err));
+      return;
     }
+    // The first relative reminder went with the event; anything more goes by its own route, and its failure is
+    // said, because the event itself is saved.
+    const before = initial?.reminders ?? [];
+    const extra =
+      !sameReminders(draft.reminders, before) && !(fitsLegacy(draft.reminders) && fitsLegacy(before));
+    if (extra && eventId) {
+      try {
+        await setReminders.mutateAsync({
+          eventId,
+          reminders: draft.reminders,
+          scope,
+          recurrenceId: scope === 'all' ? null : draft.recurrenceId,
+        });
+      } catch {
+        setNotice(tr.extraFailed);
+      }
+    }
+    // The contract's rule carries the step and the end; the weekdays, or "the second Thursday", go by their own
+    // route, and its failure is said as well.
+    const ruleStart = ruleStartOf(draft);
+    if (eventId && ruleStart && draft.recurrence && needsWireRule(draft, initial)) {
+      try {
+        await setRecurrence.mutateAsync({
+          eventId,
+          rule: toWire(draft.recurrence, ruleStart),
+          scope,
+          recurrenceId: scope === 'all' ? null : draft.recurrenceId,
+        });
+      } catch {
+        setNotice(trc.extraFailed);
+      }
+    }
+    setForm(null);
   }
 
   const submit = () => {
@@ -232,7 +342,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
     }
   }
 
-  async function doDelete(target: Target, scope: 'this' | 'all', fromForm: boolean) {
+  async function doDelete(target: Target, scope: Scope, fromForm: boolean) {
     try {
       finishWrite(
         await remove.mutateAsync({ eventId: target.eventId, scope, recurrenceId: target.recurrenceId }),
@@ -244,9 +354,20 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
     }
   }
 
+  // The details an occurrence is asked to show (from a search or the palette) come up once, on the first of its drawings.
+  const claimed = useRef<string | null>(null);
+  const claimOpen = (id: string): boolean => {
+    if (params.open !== id || claimed.current === id) return false;
+    claimed.current = id;
+    // The address keeps no trace of it: a reload does not open it again.
+    void navigate({ to: '/calendar', search: { ...params, open: undefined }, replace: true });
+    return true;
+  };
+
   const actions: Actions = {
     zone,
     replying,
+    claimOpen,
     create: openNew,
     edit: (o) => {
       setFormError(null);
@@ -324,6 +445,10 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
       : null;
 
   const deleting = pending?.kind === 'delete' ? pending : null;
+  const ruleChanged =
+    !!form?.initial &&
+    !form.draft.recurrenceCustom &&
+    !sameRule(form.draft.recurrence, form.initial.recurrence);
 
   return (
     <ActionsContext.Provider value={actions}>
@@ -336,7 +461,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
           <AriaButton className={s.icon} aria-label={LABELS[view].next} onPress={() => step(1)}>
             <Next />
           </AriaButton>
-          <AriaButton className={s.today} onPress={() => go(view, null)}>
+          <AriaButton className={s.today} onPress={goToday}>
             {t.agenda.today}
           </AriaButton>
           <div className={s.spacer} />
@@ -379,6 +504,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
             className={s.icon}
             aria-label={searching ? t.agenda.searchClose : t.agenda.search}
             aria-pressed={searching}
+            data-search-toggle
             onPress={() => setSearching((on) => !on)}
           >
             <Search />
@@ -401,7 +527,10 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
             onOpen={(e) => {
               const day = e.allDay ? parseIsoDay(e.start) : wall(new Date(e.start), zone).day;
               setSearching(false);
-              go(view === 'month' ? 'month' : view, day);
+              // The week, not the month, where an event cannot be crowded out of its cell; then its details open.
+              const next = view === 'month' ? 'week' : view;
+              claimed.current = null;
+              void navigate({ to: '/calendar', search: { ...searchFor(next, day), open: e.id } });
             }}
           />
         ) : view === 'list' ? (
@@ -423,7 +552,18 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
       {form && (
         <EventForm
           draft={form.draft}
-          onChange={(draft) => setForm({ ...form, draft })}
+          onChange={(draft) =>
+            setForm({
+              ...form,
+              // A new event follows the default reminders of the calendar chosen, until they were edited.
+              draft:
+                !form.initial &&
+                draft.calendarId !== form.draft.calendarId &&
+                sameReminders(form.draft.reminders, defaultsOf(form.draft.calendarId))
+                  ? { ...draft, reminders: defaultsOf(draft.calendarId) }
+                  : draft,
+            })
+          }
           calendars={calendars}
           zone={zone}
           error={formError}
@@ -452,15 +592,20 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
       {pending && pending.kind !== 'delete' && (
         <ScopeDialog
           title={t.agenda.scope.save}
-          text={t.agenda.scope.saveText}
+          text={support.following ? trc.scope.followingEdit : t.agenda.scope.saveText}
+          note={ruleChanged ? trc.scope.ruleChanged : undefined}
           choices={[
-            { key: 'this', label: t.agenda.scope.this, primary: true },
+            // One occurrence cannot take another rule: the choice is not offered when the rule was changed.
+            ...(ruleChanged ? [] : [{ key: 'this', label: t.agenda.scope.this, primary: true }]),
+            ...(support.following
+              ? [{ key: 'following', label: trc.scope.following, primary: ruleChanged }]
+              : []),
             { key: 'all', label: t.agenda.scope.all },
           ]}
           onCancel={() => setPending(null)}
           onChoose={(key) => {
             setPending(null);
-            void save(key === 'this' ? 'this' : 'all');
+            void save(key === 'this' ? 'this' : key === 'following' ? 'following' : 'all');
           }}
         />
       )}
@@ -470,7 +615,9 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
           title={deleting.target.isRecurring ? t.agenda.scope.remove : t.agenda.scope.confirmTitle}
           text={
             deleting.target.isRecurring
-              ? t.agenda.scope.removeText
+              ? support.following
+                ? trc.scope.followingDelete
+                : t.agenda.scope.removeText
               : t.agenda.scope.confirmText(deleting.target.title)
           }
           note={deleting.target.guests ? t.agenda.scope.confirmGuests : undefined}
@@ -478,6 +625,9 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
             deleting.target.isRecurring
               ? [
                   { key: 'this', label: t.agenda.scope.this, danger: true },
+                  ...(support.following
+                    ? [{ key: 'following', label: trc.scope.following, danger: true }]
+                    : []),
                   { key: 'all', label: t.agenda.scope.all, danger: true },
                 ]
               : [{ key: 'all', label: t.agenda.delete, danger: true }]
@@ -486,7 +636,11 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
           onChoose={(key) => {
             const current = deleting;
             setPending(null);
-            void doDelete(current.target, key === 'this' ? 'this' : 'all', current.fromForm);
+            void doDelete(
+              current.target,
+              key === 'this' ? 'this' : key === 'following' ? 'following' : 'all',
+              current.fromForm,
+            );
           }}
         />
       )}

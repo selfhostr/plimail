@@ -237,8 +237,26 @@ missing from `moved`, `deleted` or `archived` is shown again.
   update covered (mail arriving later stays unread), in chunks of 500 with one retry per chunk, skipping
   uids that are unread in the database again by then; the whole write is retried after 5 s and 30 s;
   count refresh once it ends (`imapManager.js` l. 7486-7575).
-- Sharp edges: an empty folder in the database still answers 200 and still runs the IMAP pass without
-  a ceiling (marks everything unseen on the server).
+- New backend: the rows first, then one `MailEngine.markAllRead(accountId, folder, { uidCeiling,
+  uidValidity })` in the background: `uidCeiling` is the highest uid of the rows marked, `uidValidity` the
+  folder row's, both read in the same statement as the update (one snapshot: a sync that renumbers the
+  folder commits the new UIDVALIDITY and the removal of the old rows together, so a ceiling of one
+  numbering never leaves with the other). A folder with no known UIDVALIDITY gets no IMAP pass: the rows
+  stay read in the database and the API logs an error (`mark-all-read not sent to the server`). The
+  contract takes the ceiling and the UIDVALIDITY together or neither (then the engine reads both from its
+  cache in one query, and refuses with `MessageMismatchError` `unprovable` when it has no UIDVALIDITY). The engine runs
+  the old pass (UNSEEN up to the ceiling, chunks of 500, retries, skips uids unread in the database again)
+  and refuses a folder renumbered since. The `200 { "ok": true }` therefore means "recorded", not "done on
+  the server": the server may confirm much later. When the retries fail the engine keeps the rows read in
+  its cache (no sync reverts them), queues the operation and replays it, same ceiling and same UIDVALIDITY
+  check, once the account is connected again (one per folder: a later click replaces an earlier one, with
+  the higher ceiling). The API logs that queued failure as a warning (`mark-all-read queued for retry`), and a
+  failure the engine never retries (renumbered folder, read-only mode) as an error. It is given up only on a renumbered
+  folder or after the engine's attempt limit; the next sync then takes the server's state. The API passes
+  no `marker`: it is a begin/end bracket, not an identifier, and a client retry of the route is harmless
+  (a second pass finds nothing unseen under the ceiling).
+- Sharp edges: an empty folder in the database still answers 200. Old: it still runs the IMAP pass without
+  a ceiling (marks everything unseen on the server). New: no IMAP pass (ceiling 0 marks nothing).
 - Source: `mail.js` l. 1187-1213.
 
 ## mail.deleteMessage
@@ -530,14 +548,16 @@ stopped on shutdown before the pool closes). The old backend ran it in the IMAP 
 
 ## mail.setCategory
 
-`PATCH /api/mail/messages/:id/category`, session. **V1.1-empty** (categories are V1.1).
+`PATCH /api/mail/messages/:id/category`, session. The category menu of a message.
 
 - Params: `id` UUID. Body: `{ "category": "primary" | "newsletter" | "promotion" | "automated" | "social" }`.
 - 200 `{ "ok": true, "category": string }`.
 - 400 `Invalid message id`, `Invalid category`. 404 `Message not found`.
-- Old effect: `messages.category` set (a chosen `primary` is stored as `primary`, not NULL).
-- V1: validate as above and answer `{ "ok": true, "category": <category> }`. Writing the column is
-  harmless and may be kept; it must never be a 500.
+- Effect: `MailEngine.setCategory(userId, [id], category)`: `messages.category` set, a chosen `primary`
+  stored as `primary`, not NULL, so a resync or Recategorize never changes it. Database only, no IMAP
+  keyword (so also in the shadow run). The engine skips a message of another user: it changed nothing,
+  `404 Message not found`. As in the old backend, a row marked deleted can still be set.
+- The front changes the row at once and rolls it back on an error.
 - Source: `mail.js` l. 2570-2599.
 
 ## mail.unsubscribe
@@ -548,6 +568,8 @@ stopped on shutdown before the pool closes). The old backend ran it in the IMAP 
 - 200 `{ "ok": true, "type": "one-click" }`, or `{ "ok": true, "type": "url" | "mailto", "url": string | null, "mailto": string | null }`.
 - 400 `Invalid message id`, `No unsubscribe header`, `Invalid unsubscribe URL`,
   `Unsubscribe URL not allowed`. 404 `Message not found` (also a deleted row).
+- 429 `Too many unsubscribe requests, try again in a minute` with `Retry-After` (seconds): more than 20 a
+  minute per user, checked before the message lookup. New (the old backend had no limit).
 - Effects: reads `List-Unsubscribe` (MIME words decoded) and `List-Unsubscribe-Post`. With
   `List-Unsubscribe=One-Click` and an `https` link: the server POSTs `List-Unsubscribe=One-Click` to it
   (10 s timeout, every hop's resolved IP checked against private ranges, SSRF guard). 2xx: sets
@@ -567,6 +589,8 @@ stopped on shutdown before the pool closes). The old backend ran it in the IMAP 
 - Body: `{ "accountId"?: UUID }` (all the user's accounts when absent).
 - 200 `{ "ok": true }` at once; the sync runs in the background and reports over WebSocket.
 - 400 `Invalid account id`. 404 `Account not found`.
+- 429 `Too many sync requests, try again in a minute` with `Retry-After`: more than 20 a minute per user,
+  checked after the body and before the account lookup. New (the old backend queued every call).
 - Source: `mail.js` l. 1139-1152.
 
 ## mail.syncFolders
@@ -576,6 +600,8 @@ stopped on shutdown before the pool closes). The old backend ran it in the IMAP 
 - Body: `{ "accountId"?: UUID }`.
 - 200 `{ "ok": true }` at once; `folders_synced` follows.
 - 400 `Invalid account id`. 404 `Account not found`.
+- 429 `Too many sync requests, try again in a minute` with `Retry-After`: more than 10 a minute per user.
+  New.
 - Source: `mail.js` l. 1154-1168.
 
 ## mail.syncFolder
@@ -585,6 +611,8 @@ stopped on shutdown before the pool closes). The old backend ran it in the IMAP 
 - Body: `{ "accountId": UUID, "folder": string }`.
 - 200 `{ "ok": true }` at once; `sync_complete` follows.
 - 400 `accountId and folder required`, `Invalid account id`, `Invalid folder name`. 404 `Account not found`.
+- 429 `Too many sync requests, try again in a minute` with `Retry-After`: more than 60 a minute per user
+  (the front also calls it by itself when a folder opens empty, so the budget is wider). New.
 - Source: `mail.js` l. 1170-1185.
 
 ## Not in this file
@@ -602,9 +630,9 @@ Found by the route-by-route audit (#25). The front does not depend on any of the
 - **I6 move guard: missing (open).** The reconciler of the new engine has no hold on uids being moved.
   `MailEngine` needs a guard/release pair (or `relocate` must notice a source row deleted under it and sync
   the destination). Engine side, to agree with the engine owner.
-- **markAllRead IMAP pass: different (open).** The route pushes `\Seen` to the rows unread in the
-  database, through `setFlag`; the old pass (`UNSEEN` up to a uid ceiling, even on a folder empty in the
-  database, with retries) exists in the engine (`markAllRead`) but not in `MailEngine`.
+- **markAllRead IMAP pass: closed, except an empty folder.** The route calls `MailEngine.markAllRead` with the
+  uid ceiling of the rows it marked (old pass: `UNSEEN` up to the ceiling, with retries). A folder empty in
+  the database gets no IMAP pass, where the old one marked everything unseen on the server.
 - **I1/I9 without Message-ID: refused.** A message with no Message-ID on either side is never deleted,
   moved, archived or marked spam (`apps/api/src/mail/engine.ts`): the engine checks identity by Message-ID
   only. The old date + sender + subject fallback is not carried; the front restores the message and shows

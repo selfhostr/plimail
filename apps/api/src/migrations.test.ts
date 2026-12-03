@@ -1,12 +1,36 @@
 import { PGlite } from '@electric-sql/pglite';
-import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
-import { CORE_MIGRATIONS, type DB } from '@plimail/core';
+import { CORE_MIGRATIONS, type DB, IndexBuildStopped, searchSetupGaps } from '@plimail/core';
 import { Kysely } from 'kysely';
 import { PGliteDialect } from 'kysely-pglite-dialect';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ensureBaseSchema } from './baseline.ts';
-import { applyMigrations, MIGRATIONS } from './migrations.ts';
-import { createTestDb, type TestDb } from './testing/db.ts';
+import { applyMigrations, buildIndexesInBackground, MIGRATIONS, startIndexBuild } from './migrations.ts';
+import { createTestDb, PGLITE_EXTENSIONS, type TestDb } from './testing/db.ts';
+
+/**
+ * Functions only under our own prefix, so CREATE OR REPLACE never replaces one of the old backend.
+ * A DO block is allowed only for what plain SQL cannot say (a function body that depends on where an
+ * extension lives): its dollar-quoted body must create or replace `public.plimail_*` functions and nothing else.
+ */
+const PLAIN_OK =
+  /^(CREATE TABLE IF NOT EXISTS|CREATE (UNIQUE )?INDEX IF NOT EXISTS|CREATE EXTENSION IF NOT EXISTS|CREATE OR REPLACE FUNCTION public\.plimail_|INSERT INTO)/;
+const OUR_FUNCTION = /CREATE OR REPLACE FUNCTION public\.plimail_\w+/g;
+/** In a DO block, to catch the error of a role that may not create it (the search extensions). */
+const EXTENSION = /CREATE EXTENSION IF NOT EXISTS \w+ WITH SCHEMA public/g;
+
+function isAllowedStatement(sql: string): boolean {
+  const text = sql.trim();
+  const open = /^DO\s+(\$\w*\$)/.exec(text);
+  if (!open) return PLAIN_OK.test(text);
+  const tag = open[1] as string;
+  if (!text.endsWith(tag)) return false;
+  const body = text.slice(open[0].length, text.length - tag.length);
+  if (body.includes(tag)) return false;
+  if (/\b(DROP|ALTER|UPDATE|DELETE|TRUNCATE|INSERT|GRANT|REVOKE)\b/i.test(body)) return false;
+  const creates = body.match(/\bCREATE\b/gi) ?? [];
+  const ours = (body.match(OUR_FUNCTION) ?? []).length + (body.match(EXTENSION) ?? []).length;
+  return creates.length > 0 && creates.length === ours;
+}
 
 const EXPECTED: Record<string, string> = {
   registration_open: 'true',
@@ -74,6 +98,67 @@ describe('recovery_email_changes', () => {
   });
 });
 
+describe('user_ai_settings', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('is created off by default, and goes with its user', async () => {
+    t = await createTestDb();
+    await applyMigrations(t.db);
+    const { rows } = await t.pool.query(
+      "SELECT column_name FROM information_schema.columns WHERE table_name = 'user_ai_settings' ORDER BY column_name",
+    );
+    expect(rows.map((r) => r.column_name)).toEqual([
+      'api_key',
+      'base_url',
+      'enabled',
+      'model',
+      'provider',
+      'translate_to',
+      'updated_at',
+      'user_id',
+    ]);
+    const user = await t.pool.query(
+      "INSERT INTO users (username, password_hash) VALUES ('ai', 'x') RETURNING id",
+    );
+    const id = user.rows[0]?.id;
+    await t.pool.query('INSERT INTO user_ai_settings (user_id) VALUES ($1)', [id]);
+    expect((await t.pool.query('SELECT enabled FROM user_ai_settings')).rows).toEqual([{ enabled: false }]);
+    await t.pool.query('DELETE FROM users WHERE id = $1', [id]);
+    expect((await t.pool.query('SELECT count(*)::int AS n FROM user_ai_settings')).rows).toEqual([{ n: 0 }]);
+  });
+});
+
+describe('totp_recovery_codes', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('is created beside users, runs again without error, and goes with its user', async () => {
+    t = await createTestDb();
+    await applyMigrations(t.db);
+    const { rows } = await t.pool.query(
+      "SELECT column_name FROM information_schema.columns WHERE table_name = 'totp_recovery_codes' ORDER BY column_name",
+    );
+    expect(rows.map((r) => r.column_name)).toEqual([
+      'code_hash',
+      'created_at',
+      'id',
+      'secret_hash',
+      'used_at',
+      'user_id',
+    ]);
+    const { rows: users } = await t.pool.query(
+      "INSERT INTO users (username, password_hash) VALUES ('dora', 'x') RETURNING id",
+    );
+    await t.pool.query(
+      "INSERT INTO totp_recovery_codes (user_id, code_hash, secret_hash) VALUES ($1, 'h', 's')",
+      [users[0].id],
+    );
+    await t.pool.query('DELETE FROM users WHERE id = $1', [users[0].id]);
+    expect((await t.pool.query('SELECT count(*)::int AS n FROM totp_recovery_codes')).rows[0].n).toBe(0);
+  });
+});
+
 describe('pending_flag_pushes', () => {
   let t: TestDb;
   afterEach(() => t.close());
@@ -96,6 +181,35 @@ describe('pending_flag_pushes', () => {
       'uid',
       'uid_ceiling',
       'uid_validity',
+    ]);
+  });
+});
+
+describe('folder_sync_exclusions', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('exists beside folders, and an account deleted by a plain DELETE takes its rows along', async () => {
+    t = await createTestDb();
+    await applyMigrations(t.db);
+    const { rows: cols } = await t.pool.query(
+      "SELECT column_name FROM information_schema.columns WHERE table_name = 'folder_sync_exclusions' ORDER BY column_name",
+    );
+    expect(cols.map((r) => r.column_name)).toEqual(['account_id', 'created_at', 'path']);
+    const user = await t.pool.query(
+      "INSERT INTO users (username, password_hash) VALUES ('dora', 'x') RETURNING id",
+    );
+    const account = await t.pool.query(
+      "INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'd', 'd@example.test') RETURNING id",
+      [user.rows[0].id],
+    );
+    await t.pool.query("INSERT INTO folder_sync_exclusions (account_id, path) VALUES ($1, 'Archive')", [
+      account.rows[0].id,
+    ]);
+    // the old backend deletes accounts with a plain DELETE
+    await t.pool.query('DELETE FROM email_accounts WHERE id = $1', [account.rows[0].id]);
+    expect((await t.pool.query('SELECT count(*)::int AS n FROM folder_sync_exclusions')).rows).toEqual([
+      { n: 0 },
     ]);
   });
 });
@@ -128,19 +242,61 @@ describe('MIGRATIONS', () => {
     for (const core of CORE_MIGRATIONS) expect(names).toContain(core.name);
   });
 
+  it('gives each migration a number of its own, apps/api and core together', () => {
+    const numbers = MIGRATIONS.map((m) => m.name.slice(0, 4));
+    // 0005 is held twice (recovery_email_changes, user_session_epochs): the full names still order them.
+    expect(numbers.filter((n, i) => numbers.indexOf(n) !== i)).toEqual(['0005']);
+  });
+
   it('only creates objects or inserts, never alters or drops an existing table', () => {
     // 0003 and 0004 are the data migrations agreed on #49 (option A), guarded and idempotent.
     for (const m of MIGRATIONS.filter((x) => !/^000[34]_/.test(x.name))) {
-      for (const s of m.statements) {
-        expect(s.trimStart()).toMatch(/^(CREATE TABLE IF NOT EXISTS|CREATE INDEX IF NOT EXISTS|INSERT INTO)/);
-      }
+      for (const s of m.statements) expect(isAllowedStatement(s), s).toBe(true);
     }
+  });
+});
+
+describe('isAllowedStatement', () => {
+  const fold = `DO $do$
+    DECLARE s text := 'public';
+    BEGIN
+      EXECUTE format($f$CREATE OR REPLACE FUNCTION public.plimail_fold(t text) RETURNS text
+        LANGUAGE sql IMMUTABLE AS $b$ SELECT lower(%1$s.unaccent(t)) $b$ $f$, s);
+    END $do$`;
+
+  it('accepts a DO block that only replaces our own functions', () => {
+    expect(isAllowedStatement(fold)).toBe(true);
+  });
+  it('rejects a DO block that drops, alters or writes', () => {
+    for (const bad of ['DROP TABLE users', 'ALTER TABLE users ADD x int', 'UPDATE users SET a = 1']) {
+      expect(isAllowedStatement(`DO $do$ BEGIN ${bad}; END $do$`)).toBe(false);
+    }
+    expect(isAllowedStatement(fold.replace('END $do$', 'DELETE FROM t; END $do$'))).toBe(false);
+    expect(isAllowedStatement(fold.replace('END $do$', 'TRUNCATE t; END $do$'))).toBe(false);
+  });
+  it('accepts a DO block that creates an extension if it may', () => {
+    const ext = `DO $do$ BEGIN BEGIN CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
+      EXCEPTION WHEN OTHERS THEN RAISE WARNING 'no'; END; END $do$`;
+    expect(isAllowedStatement(ext)).toBe(true);
+    expect(isAllowedStatement(ext.replace('WITH SCHEMA public', 'WITH SCHEMA other'))).toBe(false);
+    expect(isAllowedStatement(ext.replace('END; END', 'END; DROP EXTENSION unaccent; END'))).toBe(false);
+  });
+  it('rejects a DO block that creates anything else', () => {
+    expect(isAllowedStatement(fold.replace('plimail_fold', 'other_fold'))).toBe(false);
+    expect(isAllowedStatement(fold.replace('END $do$', 'CREATE TABLE t (a int); END $do$'))).toBe(false);
+    expect(isAllowedStatement(`DO $do$ BEGIN PERFORM 1; END $do$`)).toBe(false);
+    expect(isAllowedStatement('DO $do$ BEGIN CREATE OR REPLACE FUNCTION public.plimail_x() ...')).toBe(false);
+  });
+  it('still holds the plain statements to the allow list', () => {
+    expect(isAllowedStatement('CREATE TABLE IF NOT EXISTS t (a int)')).toBe(true);
+    expect(isAllowedStatement('DROP TABLE t')).toBe(false);
+    expect(isAllowedStatement('CREATE OR REPLACE FUNCTION public.other() RETURNS int')).toBe(false);
   });
 });
 
 describe('applying to a database in each state', () => {
   const open = () => {
-    const client = new PGlite({ extensions: { pg_trgm } });
+    const client = new PGlite({ extensions: PGLITE_EXTENSIONS });
     return { client, db: new Kysely<DB>({ dialect: new PGliteDialect(client) }) };
   };
   const tableNames = async (client: PGlite) =>
@@ -166,12 +322,18 @@ describe('applying to a database in each state', () => {
     await client.query("INSERT INTO users (username, password_hash) VALUES ('alice', 'x')");
     await applyMigrations(db);
     expect((await tableNames(client)).filter((t) => !old.includes(t))).toEqual([
+      'account_notification_folders',
       'carddav_accounts',
       'carddav_books',
       'carddav_cards',
+      'folder_sync_exclusions',
+      'instance_keys',
       'pending_flag_pushes',
       'recovery_email_changes',
       'sessions',
+      'totp_recovery_codes',
+      'user_ai_settings',
+      'user_notifications',
       'user_session_epochs',
     ]);
     expect(await Promise.all(old.map((t) => columnsOf(client, t)))).toEqual(shapes);
@@ -237,5 +399,135 @@ describe('applying to a database in each state', () => {
     await applyMigrations(db);
     expect(await tableNames(client)).toContain('pending_flag_pushes');
     await client.close();
+  });
+});
+
+describe('buildIndexesInBackground', () => {
+  const logs = () => {
+    const lines: [string, unknown, string?][] = [];
+    const log = {
+      info: (a: unknown, b?: string) => lines.push(['info', a, b]),
+      warn: (a: unknown, b?: string) => lines.push(['warn', a, b]),
+      error: (a: unknown, b?: string) => lines.push(['error', a, b]),
+    } as never;
+    return { lines, log };
+  };
+  const db = {} as never;
+  const none = async () => ({ extensions: [], notOwned: [], statements: [] });
+
+  it('logs what it built, nothing when everything was there, and who holds the lock', async () => {
+    const { lines, log } = logs();
+    await buildIndexesInBackground(db, log, async () => ['idx_messages_search_trgm'], none);
+    await buildIndexesInBackground(db, log, async () => [], none);
+    await buildIndexesInBackground(db, log, async () => null, none);
+    expect(lines.map(([level, a, b]) => [level, b ?? a])).toEqual([
+      ['info', 'search indexes built'],
+      ['info', 'search indexes: another process is building them'],
+    ]);
+    expect((lines[0]?.[1] as { built?: string[] } | undefined)?.built).toEqual(['idx_messages_search_trgm']);
+  });
+
+  it('never rejects: a failed build is logged as an error', async () => {
+    const { lines, log } = logs();
+    const boom = new Error('canceling statement due to lock timeout');
+    await expect(
+      buildIndexesInBackground(
+        db,
+        log,
+        async () => {
+          throw boom;
+        },
+        none,
+      ),
+    ).resolves.toBeUndefined();
+    expect(lines).toEqual([
+      ['error', { err: boom }, 'search indexes not built: search works, but scans the messages'],
+    ]);
+  });
+
+  it('warns once with the SQL to run when the role could not create an extension, and still builds', async () => {
+    const { lines, log } = logs();
+    const gaps = async () => ({
+      extensions: ['unaccent'],
+      notOwned: [],
+      statements: ['CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;'],
+    });
+    await buildIndexesInBackground(db, log, async () => ['idx_messages_search_order'], gaps);
+    expect(lines.map(([level]) => level)).toEqual(['warn', 'info']);
+    expect(lines[0]?.[1]).toEqual({
+      extensions: ['unaccent'],
+      notOwned: [],
+      sql: 'CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;',
+    });
+  });
+
+  it('stop() cancels the build through its signal and settles once the build let go, logging a warning', async () => {
+    const { lines, log } = logs();
+    let seen: AbortSignal | undefined;
+    const build = (_db: unknown, signal?: AbortSignal) =>
+      new Promise<string[]>((_, reject) => {
+        seen = signal;
+        signal?.addEventListener('abort', () => reject(new IndexBuildStopped(['idx_messages_search_order'])));
+      });
+    const handle = startIndexBuild(db, log, build, none);
+    await vi.waitFor(() => expect(seen).toBeDefined());
+    await expect(handle.stop()).resolves.toBeUndefined();
+    expect(seen?.aborted).toBe(true);
+    expect(lines.map(([level, , msg]) => [level, msg])).toEqual([
+      ['warn', 'search index build stopped: the next start resumes it'],
+    ]);
+    expect((lines[0]?.[1] as { built?: string[] } | undefined)?.built).toEqual(['idx_messages_search_order']);
+    // A build already over: stop() resolves at once.
+    const over = startIndexBuild(db, log, async () => [], none);
+    await over.done;
+    await expect(over.stop()).resolves.toBeUndefined();
+  });
+
+  it('on the real search setup of a fresh database, finds nothing missing', async () => {
+    const t = await createTestDb();
+    try {
+      const { lines, log } = logs();
+      await buildIndexesInBackground(t.db, log);
+      expect(lines.filter(([level]) => level !== 'info')).toEqual([]);
+    } finally {
+      await t.close();
+    }
+  });
+});
+
+describe('search functions (core migration *_search_functions)', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('fold accents and case, and read recipients of any shape', async () => {
+    t = await createTestDb();
+    const { rows } = await t.pool.query(
+      `SELECT public.plimail_fold('Élève ÇA') AS f,
+         public.plimail_search_recipients('[{"name":"Zoë","email":"Z@X.org"}]'::jsonb, '{"email":"a"}'::jsonb) AS r,
+         public.plimail_search_recipients('"text"'::jsonb, NULL) AS none`,
+    );
+    expect(rows[0]).toEqual({ f: 'eleve ca', r: 'zoe\nz@x.org', none: '' });
+  });
+});
+
+describe('search functions without unaccent', () => {
+  it('does not stop the start without unaccent: folds case only and says what to run', async () => {
+    // PGlite without the unaccent extension: CREATE EXTENSION fails as it does for a role without the right.
+    const client = new PGlite({ extensions: { pg_trgm: PGLITE_EXTENSIONS.pg_trgm } });
+    const db = new Kysely<DB>({ dialect: new PGliteDialect(client) });
+    try {
+      await ensureBaseSchema(db);
+      await applyMigrations(db);
+      await applyMigrations(db);
+      const { rows } = await client.query<{ f: string }>(`SELECT public.plimail_fold('Élève ÇA') AS f`);
+      expect(rows[0]?.f).toBe('élève ça');
+      expect(await searchSetupGaps(db)).toEqual({
+        extensions: ['unaccent'],
+        notOwned: [],
+        statements: ['CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;'],
+      });
+    } finally {
+      await db.destroy();
+    }
   });
 });

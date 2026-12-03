@@ -2,21 +2,14 @@ import { useId, useState } from 'react';
 import { Button as AriaButton, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import type { Calendar } from '../../app/api.ts';
 import { t } from '../../strings.ts';
-import { type Draft, draftProblem, type Repeat, withStart } from './draft.ts';
+import { type Draft, draftProblem, ruleStartOf, withStart } from './draft.ts';
 import s from './EventForm.module.css';
 import { Guests } from './Guests.tsx';
-
-const REMINDERS = [null, 0, 5, 10, 15, 30, 60, 1440] as const;
-const REPEATS: Repeat[] = ['NONE', 'DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'];
-
-function reminderLabel(minutes: number | null): string {
-  const r = t.agenda.form.reminders;
-  if (minutes === null) return r.none;
-  if (minutes === 0) return r.atStart;
-  if (minutes === 60) return r.hour;
-  if (minutes === 1440) return r.day;
-  return r.minutes(minutes);
-}
+import { trc } from './moreStrings.ts';
+import { RecurrenceEditor } from './RecurrenceEditor.tsx';
+import { ReminderEditor } from './ReminderEditor.tsx';
+import { problemOf } from './recurrence.ts';
+import { useRecurrenceSupport } from './recurrenceQueries.ts';
 
 type Props = {
   draft: Draft;
@@ -52,11 +45,14 @@ export function EventForm({
   const choices = writable.some((c) => c.id === draft.calendarId)
     ? writable
     : [...calendars.filter((c) => c.id === draft.calendarId), ...writable];
-  const problem = tried ? draftProblem(draft, zone) : null;
+  const rules = useRecurrenceSupport().rules;
+  const ruleStart = ruleStartOf(draft);
+  const problem = tried ? draftProblem(draft, zone, rules) : null;
+  const ruleProblem =
+    problem === 'recurrence' && draft.recurrence && ruleStart
+      ? problemOf(draft.recurrence, ruleStart, rules)
+      : null;
   const set = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
-  const reminders = (REMINDERS as readonly (number | null)[]).includes(draft.reminder)
-    ? [...REMINDERS]
-    : [...REMINDERS, draft.reminder];
   const f = t.agenda.form;
   const message =
     error ??
@@ -66,7 +62,9 @@ export function EventForm({
         ? f.badDates
         : problem === 'order'
           ? f.endBeforeStart
-          : null);
+          : ruleProblem
+            ? trc.problems[ruleProblem]
+            : null);
 
   return (
     <ModalOverlay
@@ -85,7 +83,7 @@ export function EventForm({
             onSubmit={(e) => {
               e.preventDefault();
               setTried(true);
-              if (!draftProblem(draft, zone) && !badGuest && draft.calendarId) onSubmit();
+              if (!draftProblem(draft, zone, rules) && !badGuest && draft.calendarId) onSubmit();
             }}
           >
             <Heading slot="title" className={s.heading}>
@@ -187,44 +185,27 @@ export function EventForm({
               </select>
             </div>
 
-            <div className={s.row}>
-              <label className={s.label} htmlFor={`${id}-rem`}>
-                {f.reminder}
-              </label>
-              <select
-                id={`${id}-rem`}
-                className={s.input}
-                value={draft.reminder === null ? '' : String(draft.reminder)}
-                onChange={(e) =>
-                  set({ reminder: e.currentTarget.value === '' ? null : Number(e.currentTarget.value) })
-                }
-              >
-                {reminders.map((m) => (
-                  <option key={m ?? 'none'} value={m === null ? '' : String(m)}>
-                    {reminderLabel(m)}
-                  </option>
-                ))}
-              </select>
+            <div className={s.row} data-top>
+              <span className={s.label}>{f.reminder}</span>
+              <ReminderEditor
+                value={draft.reminders}
+                onChange={(reminders) => set({ reminders })}
+                zone={zone}
+              />
             </div>
 
-            <div className={s.row}>
-              <label className={s.label} htmlFor={`${id}-rep`}>
-                {f.repeat}
-              </label>
-              <select
-                id={`${id}-rep`}
-                className={s.input}
-                value={draft.repeat}
-                disabled={draft.recurrenceCustom}
-                aria-describedby={draft.recurrenceCustom ? `${id}-rule` : undefined}
-                onChange={(e) => set({ repeat: e.currentTarget.value as Repeat })}
-              >
-                {REPEATS.map((r) => (
-                  <option key={r} value={r}>
-                    {f.repeats[r]}
-                  </option>
-                ))}
-              </select>
+            <div className={s.row} data-top>
+              <span className={s.label}>{f.repeat}</span>
+              {ruleStart && (
+                <RecurrenceEditor
+                  value={draft.recurrence}
+                  onChange={(recurrence) => set({ recurrence })}
+                  start={ruleStart}
+                  rulesSupported={rules}
+                  disabled={draft.recurrenceCustom}
+                  describedBy={draft.recurrenceCustom ? `${id}-rule` : undefined}
+                />
+              )}
               {draft.recurrenceCustom && (
                 <span id={`${id}-rule`} className={s.note}>
                   {f.customRule}

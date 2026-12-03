@@ -1,5 +1,5 @@
 import { connect } from '@plimail/lab';
-import { NO_ID, stored } from './helpers.ts';
+import { asInvited, NO_ID, spendBudget, stored } from './helpers.ts';
 import { type Ctx, defineFixtures } from './types.ts';
 
 const account2 = (ctx: Ctx) => ({ id: stored<string>(ctx, 'account2') });
@@ -79,9 +79,41 @@ export default defineFixtures({
       },
     },
   ],
+  'accounts.updateNotificationFolders': [
+    {
+      name: 'ok',
+      params: account2,
+      body: { folders: ['INBOX'] },
+      legacySkip: 'new route (#275): the old backend has none',
+    },
+    {
+      name: 'not a list',
+      params: account2,
+      body: { folders: 'INBOX' },
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: 'new route (#275): the old backend has none',
+    },
+    {
+      name: 'unknown account',
+      params: { id: NO_ID },
+      body: { folders: ['INBOX'] },
+      expectStatus: 404,
+      legacySkip: 'new route (#275): the old backend has none',
+    },
+  ],
   'accounts.reconnect': [
     { name: 'background', params: account2 },
     { name: 'wait', params: account2, query: { wait: '1' } },
+    {
+      // 20 a minute per user, all accounts together, before the account lookup (specs/api/accounts.md).
+      name: 'over the minute budget',
+      params: { id: NO_ID },
+      before: (ctx) => spendBudget(ctx, 'reconn', 'POST', `/api/accounts/${NO_ID}/reconnect`, 20),
+      client: asInvited('reconn'),
+      expectStatus: 429,
+      legacySkip: 'new limit (#381): the old backend has none and answers 404 for the unknown account',
+    },
   ],
   'accounts.listAliases': { params: (ctx) => ({ id: ctx.account.id }) },
   'accounts.createAlias': {
@@ -115,5 +147,32 @@ export default defineFixtures({
       }
     },
   },
+  'accounts.setSyncedFolders': [
+    {
+      name: 'every folder',
+      params: (ctx) => ({ id: ctx.account.id }),
+      body: async (ctx) => {
+        // INBOX is always accepted: the list may still be empty when the folder list sync has not run yet
+        const listed = (await ctx.http.get(`/api/accounts/${ctx.account.id}/folders`)).body;
+        const folders = Array.isArray(listed) ? (listed as Array<{ path: string }>) : [];
+        return { paths: [...new Set(['INBOX', ...folders.map((f) => f.path)])] };
+      },
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      name: 'not found',
+      params: { id: NO_ID },
+      body: { paths: ['INBOX'] },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      name: 'unknown folder',
+      params: (ctx) => ({ id: ctx.account.id }),
+      body: { paths: ['INBOX', 'No such folder, contract'] },
+      expectStatus: 400,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+  ],
   'accounts.delete': { params: account2 },
 });

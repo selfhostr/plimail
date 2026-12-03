@@ -3,8 +3,10 @@ import type { MailEngine } from '@plimail/contract';
 import type { Database, EventBus, Logger } from '@plimail/core';
 import type { AccountsDeps } from './accounts/deps.ts';
 import type { RemoteDavClients } from './addressBooks/clients.ts';
+import type { AiServices } from './ai/services.ts';
 import type { AuthServices } from './auth/services.ts';
 import type { CalendarServices } from './calendar/services.ts';
+import type { CategoryListDeps } from './categories/sources.ts';
 import type { PasswordVerifier, PgpDirectory } from './pgpDirectory.ts';
 import type { RulesRunner } from './rules/runner.ts';
 import type { SendServices } from './send/sending.ts';
@@ -64,6 +66,8 @@ export type AppDeps = {
   /** What the calendar and contacts routes reach outside the database (CalDAV, SMTP, IMAP, Gravatar). */
   calendar: CalendarServices;
   mailAccounts: AccountsDeps;
+  /** The fetch of a category source's URL list, and the DNS check of its host (routes/categories.ts). */
+  categoryLists: CategoryListDeps;
   signatures: SignatureStore;
   pgp: PgpDirectory;
   passwords: PasswordVerifier;
@@ -78,6 +82,8 @@ export type AppDeps = {
    * dry run then answer 503 `rules_unavailable`; the lists work without it.
    */
   rules?: RulesRunner;
+  /** The AI assistant (routes/ai.ts). Absent: off, as with an empty `AI_PROVIDERS`. */
+  ai?: AiServices;
   /** ManageSieve port, deadline and extra CA for the server filters routes (tests). Default: port 4190. */
   sieve?: SieveConnectOptions;
   /**

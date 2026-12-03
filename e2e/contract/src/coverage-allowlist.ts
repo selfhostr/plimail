@@ -65,6 +65,28 @@ const justified: readonly Exemption[] = [
     reason: 'a domain with no icon needs the internet to be known icon-less',
   },
   { route: 'contacts.gravatar', want: 'success', reason: 'calls gravatar.com' },
+  ...(['success', 404, 409] as const).map((want) => ({
+    route: 'ai.run',
+    want,
+    reason:
+      'needs the assistant on (AI_PROVIDERS and a provider): the run never sends mail to a provider; routes/ai.test.ts covers it with a fake provider',
+  })),
+  {
+    route: 'categories.refreshSource',
+    want: 'success',
+    reason: 'only a URL source can be refreshed, and it fetches its list from the internet',
+  },
+  {
+    route: 'categories.recategorize',
+    want: 'success',
+    reason: "rewrites the categories of the lab account's mail, which other fixtures read",
+  },
+  {
+    route: 'categories.addSource',
+    want: 409,
+    reason:
+      'a duplicate is turned back on by ON CONFLICT (201); the 409 is a defensive answer no request provokes',
+  },
   {
     route: 'auth.register',
     want: 'success',
@@ -113,6 +135,11 @@ const justified: readonly Exemption[] = [
     reason: 'needs a live authenticator code (the HAR journey does it)',
   },
   {
+    route: 'totp.recoveryCodes',
+    want: 'success',
+    reason: 'needs two-factor on, so a live authenticator code (covered by the unit tests of apps/api)',
+  },
+  {
     route: 'passkeys.loginVerify',
     want: 'success',
     reason: 'needs a WebAuthn authenticator (covered by the unit tests of apps/api)',
@@ -157,6 +184,11 @@ const justified: readonly Exemption[] = [
     want: 'success',
     reason: 'needs a contact with a photo, which the contract has no way to upload',
   },
+  {
+    route: 'addressBooks.importContacts',
+    want: 409,
+    reason: 'a second import of the same user while one runs: a race the sequential run cannot hold open',
+  },
   { route: 'mail.getImage', want: 'success', reason: 'proxies a remote image from the internet' },
   {
     route: 'mailSend.getScheduledAttachment',
@@ -196,11 +228,35 @@ const justified: readonly Exemption[] = [
     reason:
       'needs a CalDAV object already at that URL that the run has not synced, or a second call in flight',
   },
+  {
+    route: 'calendar.setEventReminders',
+    want: 403,
+    reason:
+      'needs a calendar the server marks read-only; the lab Radicale gives write rights (apps/api calendarReminders.test.ts covers it)',
+  },
+  {
+    route: 'calendar.setEventReminders',
+    want: 409,
+    reason:
+      'needs the event changed on the server between sync and write (apps/api calendarReminders.test.ts covers it)',
+  },
   { route: 'rules.test', want: 'success', reason: 'V1.1: the rules engine is not wired (answers empty)' },
   {
     route: 'sieve.saveScript',
     want: 'success',
     reason: 'writes a raw script to ManageSieve, which the lab Dovecot only serves with the real engine',
+  },
+  {
+    route: 'tasks.renameList',
+    want: 409,
+    reason:
+      'read_only_list needs a list the lab Radicale refuses to change; the unit tests of apps/api cover it',
+  },
+  {
+    route: 'tasks.deleteList',
+    want: 409,
+    reason:
+      'read_only_list, or calendar_list (a list that also holds events): not set up in the lab; the unit tests of apps/api cover both',
   },
 ];
 
@@ -208,6 +264,11 @@ export const exemptions: readonly Exemption[] = [...justified, ...baseline];
 
 /** V1 events the contract run cannot provoke in the lab. */
 export const wsExemptions: readonly WsExemption[] = [
+  {
+    event: 'notification',
+    reason:
+      'only a rule problem adds one (ruleProblemNotifier, the engine onRuleProblem hook), and the contract run makes no inbox rule fail',
+  },
   {
     event: 'exists_hint',
     reason:

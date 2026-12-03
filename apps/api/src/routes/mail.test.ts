@@ -18,6 +18,43 @@ async function setup() {
 const concrete = (path: string) => path.replace(':id', ID).replace(':part', '2').replace(':threadId', 't');
 
 describe('mail routes without data', () => {
+  it('limits sync and unsubscribe requests per user and per route, with Retry-After', async () => {
+    const { app, cookie, deps } = await setup();
+    deps.users.add('u2');
+    const other = await loginCookie(deps, { userId: 'u2' });
+    const post = (path: string, body: unknown, as = cookie) =>
+      app.request(path, {
+        method: 'POST',
+        headers: { cookie: as, ...XRW, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    const cases: Array<[string, unknown, number, number, string]> = [
+      ['/api/mail/sync', {}, 20, 200, 'Too many sync requests, try again in a minute'],
+      ['/api/mail/sync-folders', {}, 10, 200, 'Too many sync requests, try again in a minute'],
+      [
+        '/api/mail/sync-folder',
+        { accountId: ID, folder: 'INBOX' },
+        60,
+        404,
+        'Too many sync requests, try again in a minute',
+      ],
+      [
+        `/api/mail/messages/${ID}/unsubscribe`,
+        {},
+        20,
+        404,
+        'Too many unsubscribe requests, try again in a minute',
+      ],
+    ];
+    for (const [path, body, max, status, error] of cases) {
+      for (let i = 0; i < max; i++) expect([path, (await post(path, body)).status]).toEqual([path, status]);
+      const over = await post(path, body);
+      expect([path, over.status, await over.json()]).toEqual([path, 429, { error }]);
+      expect(Number(over.headers.get('retry-after'))).toBeGreaterThan(0);
+      expect((await post(path, body, other)).status).toBe(status);
+    }
+  });
+
   it('answers 401 on every route without a session', async () => {
     const { app } = await setup();
     for (const r of [...mailReadRoutes, ...mailActionsRoutes]) {
@@ -67,7 +104,8 @@ describe('mail routes without data', () => {
       snoozed: 0,
       scheduled: { pending: 0, attention: 0 },
     });
-    expect(await get('/api/mail/category-counts')).toEqual({ counts: {}, totals: {} });
+    // As the old backend: no `totals` when no account is in scope.
+    expect(await get('/api/mail/category-counts')).toEqual({ counts: {} });
     expect(await get('/api/mail/thread?id=abc')).toEqual({ messages: [] });
     expect(await get('/api/search?q=')).toEqual({ messages: [] });
     expect(await get('/api/search?q=hello')).toEqual({ messages: [] });
@@ -139,7 +177,8 @@ describe('mail routes without data', () => {
     const resolved = await get(`/api/mail/resolve-message?ref=x&accountId=${loose}`);
     expect([resolved.status, await resolved.json()]).toEqual([404, { error: 'Message not found' }]);
     const counts = await get(`/api/mail/category-counts?accountId=${loose}`);
-    expect([counts.status, await counts.json()]).toEqual([200, { counts: {}, totals: {} }]);
+    // No account in scope (the id is nobody's): the old backend's `{ counts: {} }`, without `totals`.
+    expect([counts.status, await counts.json()]).toEqual([200, { counts: {} }]);
     // Still a 400 for what is not an id at all.
     expect((await get('/api/mail/messages/not-a-uuid')).status).toBe(400);
     expect((await get('/api/mail/resolve-message?ref=x&accountId=nope')).status).toBe(400);

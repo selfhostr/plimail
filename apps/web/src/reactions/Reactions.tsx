@@ -12,6 +12,7 @@ import {
   Popover,
   SearchField,
 } from 'react-aria-components';
+import { useAnnounce } from '../a11y/announce.ts';
 import { IconReact } from '../screens/mail/icons.tsx';
 import { t } from '../strings.ts';
 import { searchEmoji } from './emoji.ts';
@@ -77,6 +78,8 @@ function Picker({ onPick }: { onPick: (emoji: string) => void }) {
 export function ReactionList({ state, own }: { state: State; own: ReadonlySet<string> }) {
   const groups = groupReactions(state.list.data?.reactions ?? [], own);
   const { notice } = state;
+  // Inserted with its text, a status is often not read out: the page's live region says it.
+  useAnnounce(notice && notice.kind !== 'error' ? notice.text : null);
   if (groups.length === 0 && !notice && !state.list.isError) return null;
   return (
     <div className={s.bar}>
@@ -105,7 +108,7 @@ export function ReactionList({ state, own }: { state: State; own: ReadonlySet<st
       ) : null}
       {notice && (
         <p
-          role={notice.kind === 'error' ? 'alert' : 'status'}
+          role={notice.kind === 'error' ? 'alert' : undefined}
           className={notice.kind === 'error' ? s.error : s.note}
         >
           {notice.text}

@@ -6,11 +6,14 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { syncStoreFor } from '../app/sync.ts';
 import { listAccounts, syncedFolderCalls } from '../mocks/onboardingMock.ts';
 import { server } from '../mocks/server.ts';
+import { accountCalls } from '../mocks/settings/accounts.ts';
 import { renderApp } from '../test/renderApp.tsx';
 
 beforeEach(() => {
   (globalThis as { __mockNoAccounts?: boolean }).__mockNoAccounts = true;
 });
+
+const calls = (name: string) => accountCalls.filter((c) => c.route === name);
 
 async function toServerStep(user: ReturnType<typeof userEvent.setup>, email: string) {
   const { queryClient } = await renderApp('/mail');
@@ -25,14 +28,22 @@ async function connect(user: ReturnType<typeof userEvent.setup>, password: strin
   await user.click(screen.getByRole('button', { name: 'Se connecter' }));
 }
 
+async function setHost(user: ReturnType<typeof userEvent.setup>, host: string) {
+  await user.click(screen.getByText('Réglages du serveur (avancé)'));
+  const field = screen.getByLabelText('Serveur IMAP');
+  await user.clear(field);
+  await user.type(field, host);
+  return field;
+}
+
 describe('first run', () => {
   it('shows the flow instead of the app when the user has no account, and fills the servers from the lookup', async () => {
     const user = userEvent.setup();
-    await toServerStep(user, 'noe@perso.test');
+    await toServerStep(user, 'noe@exemple.ch');
     expect(screen.queryByRole('navigation', { name: 'Boîtes aux lettres' })).toBeNull();
     expect(screen.getByText(/Réglages trouvés/)).toBeTruthy();
-    await user.click(screen.getByText('Réglages du serveur'));
-    expect((screen.getByLabelText('Serveur IMAP') as HTMLInputElement).value).toBe('imap.perso.test');
+    await user.click(screen.getByText('Réglages du serveur (avancé)'));
+    expect((screen.getByLabelText('Serveur IMAP') as HTMLInputElement).value).toBe('imap.exemple.ch');
     expect((screen.getByLabelText('Port SMTP') as HTMLInputElement).value).toBe('587');
   });
 
@@ -45,73 +56,80 @@ describe('first run', () => {
 
   it('lets the user type the servers when the lookup finds nothing', async () => {
     const user = userEvent.setup();
-    await toServerStep(user, 'noe@inconnu.test');
+    await toServerStep(user, 'noe@panne.test');
     expect(screen.getByText(/Saisis les réglages du serveur à la main/)).toBeTruthy();
     expect((screen.getByLabelText('Serveur IMAP') as HTMLInputElement).value).toBe('');
   });
 
-  it('refuses an address without a domain and says how to write it', async () => {
+  it('says what is wrong with the address, or that the lookups are rate limited, and stays on the step', async () => {
     const user = userEvent.setup();
     await renderApp('/mail');
-    const input = await screen.findByRole('textbox', { name: 'Adresse e-mail' });
-    server.use(
-      http.post('*/api/accounts/autodiscover', () =>
-        HttpResponse.json({ error: 'A valid email address is required' }, { status: 400 }),
-      ),
-    );
-    await user.type(input, 'noe@x');
+    await user.type(await screen.findByRole('textbox', { name: 'Adresse e-mail' }), 'noe@limite.test');
     await user.click(screen.getByRole('button', { name: 'Continuer' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('nom@domaine');
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Trop de recherches/);
+    expect(screen.queryByLabelText('Mot de passe')).toBeNull();
   });
 
-  it('says the password was refused, removes the half-made account and keeps the form', async () => {
+  it('tests the servers without saving, says the password was refused and keeps the form', async () => {
     const user = userEvent.setup();
-    await toServerStep(user, 'noe@perso.test');
-    await connect(user, 'refuse');
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('Mot de passe refusé');
+    await toServerStep(user, 'noe@exemple.ch');
+    await connect(user, 'wrong');
+    expect((await screen.findByRole('alert')).textContent).toContain('Mot de passe refusé');
+    expect(calls('accounts.test')).toHaveLength(1);
+    expect(calls('accounts.create')).toHaveLength(0);
     expect(listAccounts()).toHaveLength(0);
-    expect((screen.getByLabelText('Mot de passe') as HTMLInputElement).value).toBe('refuse');
+    expect((screen.getByLabelText('Mot de passe') as HTMLInputElement).value).toBe('wrong');
   });
 
   it('asks for an app password, with the link, when Gmail refuses', async () => {
     const user = userEvent.setup();
     await toServerStep(user, 'noe@gmail.com');
-    await connect(user, 'refuse');
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('Mot de passe d’application requis');
-    expect(screen.getByRole('link', { name: 'Créer un mot de passe d’application' })).toBeTruthy();
+    await connect(user, 'wrong');
+    expect((await screen.findByRole('alert')).textContent).toContain('Mot de passe d’application requis');
+    expect(
+      within(screen.getByRole('region', { name: 'Aide pour Gmail' })).getByRole('link', {
+        name: 'Créer un mot de passe d’application',
+      }),
+    ).toBeTruthy();
   });
 
   it('says the server does not exist and opens the server settings', async () => {
     const user = userEvent.setup();
-    await toServerStep(user, 'noe@perso.test');
-    await user.click(screen.getByText('Réglages du serveur'));
-    const host = screen.getByLabelText('Serveur IMAP');
-    await user.clear(host);
-    await user.type(host, 'introuvable.test');
+    await toServerStep(user, 'noe@exemple.ch');
+    const host = await setHost(user, 'introuvable.test');
     await connect(user, 'secret');
     expect((await screen.findByRole('alert')).textContent).toContain('Serveur introuvable');
     expect(host.closest('details')?.open).toBe(true);
   });
 
+  it('retests after the password is fixed: nothing was created in between', async () => {
+    const user = userEvent.setup();
+    await toServerStep(user, 'noe@exemple.ch');
+    await connect(user, 'wrong');
+    await screen.findByRole('alert');
+    const field = screen.getByLabelText('Mot de passe');
+    await user.clear(field);
+    await user.type(field, 'bon');
+    await user.click(screen.getByRole('button', { name: 'Se connecter' }));
+    expect(await screen.findByRole('list', { name: 'Dossiers à synchroniser' })).toBeTruthy();
+    expect(calls('accounts.test')).toHaveLength(2);
+    expect(calls('accounts.create')).toHaveLength(1);
+  });
+
   it('offers to trust an invalid certificate and connects once it is accepted', async () => {
     const user = userEvent.setup();
-    await toServerStep(user, 'noe@perso.test');
-    await user.click(screen.getByText('Réglages du serveur'));
-    const host = screen.getByLabelText('Serveur IMAP');
-    await user.clear(host);
-    await user.type(host, 'cert.test');
+    await toServerStep(user, 'noe@exemple.ch');
+    await setHost(user, 'cert.test');
     await connect(user, 'secret');
     expect((await screen.findByRole('alert')).textContent).toContain('Certificat invalide');
     await user.click(screen.getByRole('button', { name: 'Accepter ce certificat' }));
     expect(await screen.findByRole('list', { name: 'Dossiers à synchroniser' })).toBeTruthy();
-    expect(listAccounts()[0]?.imap_skip_tls_verify).toBe(true);
+    expect(calls('accounts.create')[0]?.body).toMatchObject({ imap_skip_tls_verify: true });
   });
 
   it('goes from the connection to the chosen folders and then shows the real progress of the first sync', async () => {
     const user = userEvent.setup();
-    const queryClient = await toServerStep(user, 'noe@perso.test');
+    const queryClient = await toServerStep(user, 'noe@exemple.ch');
     await connect(user, 'secret');
     const list = await screen.findByRole('list', { name: 'Dossiers à synchroniser' });
     await user.click(within(list).getByRole('checkbox', { name: /Archive/ }));
@@ -122,50 +140,82 @@ describe('first run', () => {
     expect(screen.getByText(/Connexion à la boîte/)).toBeTruthy();
     const id = listAccounts()[0]?.id as string;
     act(() => {
-      const store = syncStoreFor(queryClient);
-      store.dispatch({ type: 'backfill_progress', accountId: id, synced: 150, total: 600 });
+      syncStoreFor(queryClient).dispatch({
+        type: 'backfill_progress',
+        accountId: id,
+        synced: 150,
+        total: 600,
+      });
     });
     await waitFor(() => expect(bar.getAttribute('aria-valuenow')).toBe('25'));
     expect(screen.getByText('150 sur 600 mails')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Continuer en arrière-plan' })).toBeTruthy();
   });
 
-  it('says every folder is synced when the server cannot limit them yet (404)', async () => {
+  it('says the choice could not be saved and lets the user go on without it', async () => {
     server.use(
       http.put('*/api/accounts/:id/synced-folders', () =>
-        HttpResponse.json({ error: 'Not found' }, { status: 404 }),
+        HttpResponse.json({ error: 'Unknown folder: X' }, { status: 400 }),
       ),
     );
     const user = userEvent.setup();
-    await toServerStep(user, 'noe@perso.test');
+    await toServerStep(user, 'noe@exemple.ch');
     await connect(user, 'secret');
     await screen.findByRole('list', { name: 'Dossiers à synchroniser' });
     await user.click(screen.getByRole('button', { name: 'Continuer' }));
-    expect(await screen.findByText(/tous sont synchronisés/)).toBeTruthy();
+    expect((await screen.findByRole('alert')).textContent).toContain('Impossible d’enregistrer ce choix');
+    await user.click(screen.getByRole('button', { name: 'Continuer sans choisir' }));
+    expect(await screen.findByRole('progressbar')).toBeTruthy();
   });
 
   it('shows an account error during the first sync with a way back, never silently', async () => {
     const user = userEvent.setup();
-    const queryClient = await toServerStep(user, 'noe@perso.test');
+    const queryClient = await toServerStep(user, 'noe@exemple.ch');
     await connect(user, 'secret');
     await screen.findByRole('list', { name: 'Dossiers à synchroniser' });
     await user.click(screen.getByRole('button', { name: 'Continuer' }));
     await screen.findByRole('progressbar');
-    const id = listAccounts()[0]?.id as string;
     act(() => {
       queryClient.setQueryData(
         ['accounts.list'],
-        [
-          {
-            ...(listAccounts()[0] as object),
-            id,
-            sync_error: 'AUTHENTICATIONFAILED',
-            sync_error_code: 'auth_failed',
-          },
-        ],
+        listAccounts().map((a) => ({
+          ...a,
+          sync_error: 'AUTHENTICATIONFAILED',
+          sync_error_code: 'auth_failed',
+        })),
       );
     });
     expect((await screen.findByRole('alert')).textContent).toContain('Mot de passe refusé');
     expect(screen.getByRole('button', { name: 'Réessayer' })).toBeTruthy();
+  });
+
+  it('explains Gmail before the password is asked, with the links to enable IMAP and make an app password', async () => {
+    const user = userEvent.setup();
+    await toServerStep(user, 'noe@gmail.com');
+    const help = screen.getByRole('region', { name: 'Aide pour Gmail' });
+    expect(within(help).getByRole('link', { name: 'Activer IMAP dans Gmail' })).toBeTruthy();
+    expect(within(help).getByRole('link', { name: 'Créer un mot de passe d’application' })).toBeTruthy();
+  });
+
+  it('tells a Proton user to run Bridge and which settings to type', async () => {
+    const user = userEvent.setup();
+    await toServerStep(user, 'noe@proton.me');
+    const help = screen.getByRole('region', { name: 'Aide pour Proton Mail' });
+    expect(help.textContent).toMatch(/Proton Bridge.*127\.0\.0\.1.*1143/);
+    expect(within(help).getByRole('link', { name: 'Installer Proton Mail Bridge' })).toBeTruthy();
+  });
+
+  it('shows no help block for an address of a provider that needs none', async () => {
+    const user = userEvent.setup();
+    await toServerStep(user, 'noe@exemple.ch');
+    expect(screen.queryByRole('region', { name: /Aide pour/ })).toBeNull();
+  });
+
+  it('warns when the IMAP port and its security do not go together', async () => {
+    const user = userEvent.setup();
+    await toServerStep(user, 'noe@exemple.ch');
+    await user.click(screen.getByText('Réglages du serveur (avancé)'));
+    await user.selectOptions(screen.getByLabelText('Sécurité IMAP'), 'STARTTLS');
+    expect(screen.getByText('Le port 993 s’utilise avec SSL, pas avec STARTTLS.')).toBeTruthy();
   });
 });

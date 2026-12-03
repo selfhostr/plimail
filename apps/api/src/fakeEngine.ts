@@ -7,9 +7,16 @@ import type {
   EngineEvent,
   EngineEventOf,
   EngineEventType,
+  FetchBodyOptions,
   FetchedPart,
   Flag,
+  HeadersWithFlags,
+  InboxRulesOptions,
+  InboxRulesOutcome,
   MailEngine,
+  MarkAllReadOptions,
+  MarkAllReadResult,
+  MessageCategory,
   MessageRef,
   MoveGuard,
   MoveResult,
@@ -18,6 +25,8 @@ import type {
   RemoveResult,
   StoredBody,
 } from '@plimail/contract';
+import type { Database } from '@plimail/core';
+import { recategorize as recategorizeRows, setCategory as setCategoryRows } from '@plimail/imap';
 
 export type FakeMessage = {
   uid: number;
@@ -27,7 +36,8 @@ export type FakeMessage = {
   body: StoredBody;
   /** Decoded bytes of each MIME part, by part id. */
   parts: Map<string, FetchedPart>;
-  headers: string;
+  /** The header block as the server would send it (a string is stored as UTF-8). */
+  headers: Uint8Array;
   inReplyTo: string | null;
   references: string[];
 };
@@ -61,6 +71,9 @@ const FIRST_SYNC_ANNOUNCED = 20;
 /** `<id>` once, whether the caller gave the angle brackets or not. */
 const bracketed = (messageId: string) => (messageId.startsWith('<') ? messageId : `<${messageId}>`);
 
+const headerBytes = (h: string | Uint8Array): Uint8Array =>
+  typeof h === 'string' ? Buffer.from(h, 'utf8') : h;
+
 export class FakeMailEngine implements MailEngine {
   /** Every call, in order, for assertions. */
   readonly calls: FakeCall[] = [];
@@ -75,6 +88,14 @@ export class FakeMailEngine implements MailEngine {
   private readonly walked = new Set<string>();
   /** Per account, the folder list `folders_synced` last announced. */
   private readonly announcedFolders = new Map<string, string>();
+  /** Where the categories are written, as packages/imap writes them; without it they stay in `categories`. */
+  private categoryDb: Database | null = null;
+  /** Categories set without a database, by message row id. */
+  readonly categories = new Map<string, MessageCategory>();
+  /** What `recategorize` answers without a database (null: categorization off). */
+  recategorizeResult: number | null = 0;
+  /** Accounts whose reindex runs now (`reindexRunning`). */
+  private readonly reindexes = new Set<string>();
 
   // ── Test helpers ──
 
@@ -88,7 +109,7 @@ export class FakeMailEngine implements MailEngine {
       body?: Partial<StoredBody>;
       raw?: Uint8Array;
       parts?: Record<string, { content: Uint8Array; contentType: string; filename?: string | null }>;
-      headers?: string;
+      headers?: string | Uint8Array;
       inReplyTo?: string | null;
       references?: string[];
     },
@@ -107,11 +128,19 @@ export class FakeMailEngine implements MailEngine {
           { partId, contentType: p.contentType, filename: p.filename ?? null, data: p.content },
         ]),
       ),
-      headers: msg.headers ?? (msg.messageId ? `Message-ID: ${bracketed(msg.messageId)}` : ''),
+      headers: headerBytes(msg.headers ?? (msg.messageId ? `Message-ID: ${bracketed(msg.messageId)}` : '')),
       inReplyTo: msg.inReplyTo ?? null,
       references: msg.references ?? [],
     });
     return uid;
+  }
+
+  /**
+   * Categories go to this database through packages/imap's own queries (`messages.category`, scoped to the
+   * user, Recategorize reading the switch), as the real engine does.
+   */
+  useDatabase(db: Database): void {
+    this.categoryDb = db;
   }
 
   /** The ref of a seeded message, with the folder's current UIDVALIDITY. */
@@ -210,16 +239,25 @@ export class FakeMailEngine implements MailEngine {
 
   async reindex(accountId: string): Promise<void> {
     this.record('reindex', [accountId]);
-    const folders = [...(this.accounts.get(accountId)?.values() ?? [])];
-    const total = folders.reduce((n, f) => n + f.messages.size, 0);
-    this.emit({ type: 'backfill_all_start', accountId });
-    let synced = 0;
-    for (const f of folders) {
-      synced += f.messages.size;
-      this.emit({ type: 'backfill_progress', accountId, synced, total });
+    this.reindexes.add(accountId);
+    try {
+      const folders = [...(this.accounts.get(accountId)?.values() ?? [])];
+      const total = folders.reduce((n, f) => n + f.messages.size, 0);
+      this.emit({ type: 'backfill_all_start', accountId });
+      let synced = 0;
+      for (const f of folders) {
+        synced += f.messages.size;
+        this.emit({ type: 'backfill_progress', accountId, synced, total });
+      }
+      this.emit({ type: 'backfill_complete', accountId });
+      this.emit({ type: 'backfill_all_complete', accountId });
+    } finally {
+      this.reindexes.delete(accountId);
     }
-    this.emit({ type: 'backfill_complete', accountId });
-    this.emit({ type: 'backfill_all_complete', accountId });
+  }
+
+  reindexRunning(accountId: string): boolean {
+    return this.reindexes.has(accountId);
   }
 
   async syncFolder(accountId: string, folder: string): Promise<void> {
@@ -234,8 +272,8 @@ export class FakeMailEngine implements MailEngine {
     this.announceFolders(accountId);
   }
 
-  async fetchBody(ref: MessageRef): Promise<StoredBody> {
-    this.record('fetchBody', [ref]);
+  async fetchBody(ref: MessageRef, opts: FetchBodyOptions = {}): Promise<StoredBody> {
+    this.record('fetchBody', [ref, opts]);
     return structuredClone(this.message(ref).body);
   }
 
@@ -359,16 +397,84 @@ export class FakeMailEngine implements MailEngine {
     return this.seed(accountId, folder, { messageId: null, flags, raw });
   }
 
+  /** The fake's own view is always "fine" while running: tests replace `health` to report a problem. */
   health(accountId: string): AccountHealth {
     const connected = this.running.has(accountId);
+    const error = this.errors.get(accountId) ?? null;
+    const cooldownUntil = this.cooldowns.get(accountId) ?? null;
     return {
       connected,
       idling: connected,
       mode: connected ? 'idle' : null,
       lastSyncAt: null,
-      lastError: this.errors.get(accountId) ?? null,
-      cooldownUntil: this.cooldowns.get(accountId) ?? null,
+      lastError: error,
+      cooldownUntil,
+      // A backoff under way is a reconnect; an error with no backoff left is a ladder that gave up.
+      state: connected ? 'idle' : cooldownUntil ? 'reconnecting' : error ? 'failed' : 'stopped',
+      problem: connected ? null : error ? `error: ${error}` : 'not connected',
+      lastSyncAgeMs: 0,
     };
+  }
+
+  async setCategory(userId: string, messageRowIds: string[], category: MessageCategory): Promise<string[]> {
+    this.record('setCategory', [userId, messageRowIds, category]);
+    if (this.categoryDb) return setCategoryRows(this.categoryDb, userId, messageRowIds, category);
+    for (const id of messageRowIds) this.categories.set(id, category);
+    return [...messageRowIds];
+  }
+
+  async recategorize(accountId: string): Promise<number | null> {
+    this.record('recategorize', [accountId]);
+    if (this.categoryDb) return recategorizeRows(this.categoryDb, accountId);
+    return this.recategorizeResult;
+  }
+
+  invalidateCategories(userId: string): void {
+    this.record('invalidateCategories', [userId]);
+  }
+
+  /**
+   * As packages/imap: `\Seen` on the unseen messages up to the ceiling (default: the folder's highest UID),
+   * refused for a folder renumbered since `uidValidity`; a ceiling and a UIDVALIDITY come together or not
+   * at all (TypeError otherwise). The fake has no cache, so nothing is skipped.
+   */
+  async markAllRead(
+    accountId: string,
+    folder: string,
+    options: MarkAllReadOptions = {},
+  ): Promise<MarkAllReadResult> {
+    this.record('markAllRead', [accountId, folder, options]);
+    // as packages/imap: a ceiling of one numbering checked against another would mark unseen mail read
+    if ((options.uidCeiling === undefined) !== (options.uidValidity === undefined))
+      throw new TypeError('markAllRead: uidCeiling and uidValidity go together');
+    const f = this.folder(accountId, folder, false);
+    if (options.uidValidity !== undefined && options.uidValidity !== f.uidValidity)
+      throw new MessageMismatchError(`${folder} was renumbered`, 'uidvalidity_changed');
+    const uidCeiling = options.uidCeiling ?? Math.max(0, ...f.messages.keys());
+    if (uidCeiling <= 0) return { marked: 0, skipped: 0, uidCeiling: 0 };
+    // The bracket, as packages/imap: begun when the operation is taken, ended once the server took it.
+    options.marker?.begin();
+    try {
+      let marked = 0;
+      for (const msg of f.messages.values()) {
+        if (msg.uid > uidCeiling || msg.flags.has('\\Seen')) continue;
+        msg.flags.add('\\Seen');
+        marked++;
+      }
+      return { marked, skipped: 0, uidCeiling };
+    } finally {
+      options.marker?.end();
+    }
+  }
+
+  /** The fake has no rules: every row stays where it is. */
+  async applyInboxRules(
+    accountId: string,
+    rowIds: string[],
+    options: InboxRulesOptions = {},
+  ): Promise<InboxRulesOutcome> {
+    this.record('applyInboxRules', [accountId, rowIds, options]);
+    return { status: 'ran', skipped: [], remaining: [...rowIds], muted: [], notify: [] };
   }
 
   on<T extends EngineEventType>(type: T, fn: (event: EngineEventOf<T>) => void): () => void {
@@ -383,13 +489,19 @@ export class FakeMailEngine implements MailEngine {
     return () => set.delete(listener);
   }
 
-  // ── Not in MailEngine (yet): headers, copy and folder management (see apps/api/src/mail/engine.ts) ──
-
-  /** Bytes, as packages/imap answers: the test's header text, UTF-8 encoded. */
-  async fetchHeaders(ref: MessageRef): Promise<Uint8Array> {
-    this.record('fetchHeaders', [ref]);
-    return new Uint8Array(Buffer.from(this.message(ref).headers, 'utf8'));
+  /** `withFlags`: the server's flags too, sorted, as packages/imap. */
+  async fetchHeaders(ref: MessageRef): Promise<Uint8Array>;
+  async fetchHeaders(ref: MessageRef, opts: { withFlags: true }): Promise<HeadersWithFlags>;
+  async fetchHeaders(
+    ref: MessageRef,
+    opts: { withFlags?: boolean } = {},
+  ): Promise<Uint8Array | HeadersWithFlags> {
+    this.record('fetchHeaders', opts.withFlags ? [ref, opts] : [ref]);
+    const msg = this.message(ref);
+    return opts.withFlags ? { headers: msg.headers, flags: [...msg.flags].sort() } : msg.headers;
   }
+
+  // ── Not in MailEngine (yet): copy and folder management (see apps/api/src/mail/engine.ts) ──
 
   async copy(
     refs: MessageRef[],
@@ -432,6 +544,10 @@ export class FakeMailEngine implements MailEngine {
       account.delete(path);
       account.set(newPath + path.slice(oldPath.length), f);
     }
+  }
+
+  async reloadSyncSelection(accountId: string): Promise<void> {
+    this.record('reloadSyncSelection', [accountId]);
   }
 
   async deleteFolder(accountId: string, path: string): Promise<void> {

@@ -247,3 +247,142 @@ export const calRoutes = {
 };
 
 export type MessageInvitationT = z.output<typeof MessageInvitation>;
+
+/** Recurrence beyond the contract's `{freq, interval, until, count}`, asked of Theroxat on issue #49 ([noe] DEMANDE, récurrence). */
+const RecurDay = z.enum(['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']);
+export const WireRuleT = z.object({
+  freq: z.enum(['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']),
+  interval: z.number().int().min(1).max(1000),
+  /** `n` is the Nth weekday of the month (1 to 4, or -1 for the last), null for a plain weekday. */
+  byDay: z.array(z.object({ n: z.number().int().nullable(), day: RecurDay })).optional(),
+  byMonthDay: z.array(z.number().int()).optional(),
+  count: z.number().int().min(1).max(10000).nullish(),
+  until: z.string().nullish(),
+});
+export const SeriesException = z.object({
+  recurrenceId: z.string(),
+  kind: z.enum(['cancelled', 'moved', 'edited']),
+  summary: z.string(),
+  /** The slot the occurrence had in the series (instants, or `YYYY-MM-DD` when all-day). */
+  start: z.string(),
+  end: z.string(),
+  allDay: z.boolean(),
+  /** Where a moved or edited occurrence is now. */
+  newStart: z.string().nullable(),
+});
+
+export const recurrenceRoutes = defineRoutes([
+  {
+    id: 'calendar.recurrenceSupport',
+    method: 'GET',
+    path: '/api/calendar/recurrence-support',
+    auth: 'session',
+    responses: {
+      200: z.object({ rules: z.boolean(), following: z.boolean(), exceptions: z.boolean() }),
+      401: ErrorBody,
+    },
+    spec: `${SPEC}#calendarrecurrencesupport`,
+  },
+  {
+    id: 'calendar.getEventRecurrence',
+    method: 'GET',
+    path: '/api/calendar/events/:eventId/recurrence',
+    auth: 'session',
+    params: z.object({ eventId: z.string() }),
+    responses: {
+      200: z.object({ rule: WireRuleT.nullable(), exceptions: z.array(SeriesException) }),
+      401: ErrorBody,
+      404: ErrorBody,
+    },
+    spec: `${SPEC}#calendargeteventrecurrence`,
+  },
+  {
+    id: 'calendar.setEventRecurrence',
+    method: 'PUT',
+    path: '/api/calendar/events/:eventId/recurrence',
+    auth: 'session',
+    params: z.object({ eventId: z.string() }),
+    body: z.object({
+      rule: WireRuleT.nullable(),
+      scope: z.string().optional(),
+      recurrenceId: z.string().nullish(),
+    }),
+    responses: {
+      200: Ok,
+      400: Coded,
+      401: ErrorBody,
+      403: Coded,
+      404: ErrorBody,
+      409: Coded,
+      502: ErrorBody,
+      503: Coded,
+    },
+    spec: `${SPEC}#calendarseteventrecurrence`,
+  },
+]);
+
+export const recRoutes = {
+  support: recurrenceRoutes[0],
+  get: recurrenceRoutes[1],
+  set: recurrenceRoutes[2],
+};
+export type SeriesExceptionT = z.output<typeof SeriesException>;
+export type SupportT = z.output<(typeof recurrenceRoutes)[0]['responses'][200]>;
+
+/** Importing and exporting an agenda as .ics, asked of Theroxat on issue #49 ([noe] DEMANDE, import et export ICS). */
+export const ImportItem = z.object({
+  uid: z.string(),
+  summary: z.string(),
+  /** An instant, or `YYYY-MM-DD` for an all-day event. */
+  start: z.string(),
+  allDay: z.boolean(),
+  recurring: z.boolean(),
+  /** An event with this UID is already in the calendar. */
+  duplicate: z.boolean(),
+});
+export const ImportReport = z.object({
+  /** True for the preview: nothing was written, `created` is what the import would create. */
+  dryRun: z.boolean(),
+  /** The events of the file (a series counts once). */
+  total: z.number().int(),
+  created: z.number().int(),
+  /** Skipped because an event with the same UID is already there. */
+  skipped: z.number().int(),
+  failed: z.array(z.object({ summary: z.string(), reason: z.string() })),
+  /** At most the first 50 events of the file. */
+  items: z.array(ImportItem),
+});
+
+export const icsRoutes = defineRoutes([
+  {
+    id: 'calendar.importIcs',
+    method: 'POST',
+    path: '/api/calendar/calendars/:id/import',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({ ics: z.string().max(5_000_000), dryRun: z.boolean() }),
+    responses: {
+      200: ImportReport,
+      400: Coded,
+      401: ErrorBody,
+      403: Coded,
+      404: ErrorBody,
+      413: ErrorBody,
+      502: ErrorBody,
+      503: Coded,
+    },
+    spec: `${SPEC}#calendarimportics`,
+  },
+  {
+    id: 'calendar.exportIcs',
+    method: 'GET',
+    path: '/api/calendar/calendars/:id/export',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: z.string(), 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#calendarexportics`,
+  },
+]);
+
+export const icsRoute = { import: icsRoutes[0], export: icsRoutes[1] };
+export type ImportReportT = z.output<typeof ImportReport>;

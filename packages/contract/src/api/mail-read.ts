@@ -20,8 +20,8 @@ export const MailAddress = z.object({ name: z.string(), email: z.string() });
 /** `to_addresses`, `cc_addresses`, `reply_to`: an array, `null` on old rows. */
 export const MailAddressList = z.array(MailAddress).nullable();
 
-/** V1.1 (categories): the new backend always sends `null`; the old one sent the stored category. */
-export const V11Category = z.string().nullable();
+/** `messages.category` as stored: null (not chosen yet, shown as `primary`) or a category name. */
+export const StoredCategory = z.string().nullable();
 
 /**
  * A message or account id as the old backend checks it: any 8-4-4-4-12 hex, whatever its version nibble
@@ -66,7 +66,7 @@ const Unsubscribe = {
 
 /** A row of the flat list (`threaded` not set), including the Snoozed view. No `thread_id`. */
 export const MessageListItem = MessageRowBase.extend({
-  category: V11Category,
+  category: StoredCategory,
   ...Unsubscribe,
   is_bulk: z.boolean().nullable(),
   reaction_emoji: z.string().nullable(),
@@ -84,7 +84,7 @@ export const ThreadListItem = MessageRowBase.extend({
   reply_from_name: z.string().nullable(),
   reply_from_email: z.string().nullable(),
   reply_subject: z.string().nullable(),
-  category: V11Category,
+  category: StoredCategory,
   ...Unsubscribe,
   is_bulk: z.boolean().nullable(),
   reaction_emoji: z.string().nullable(),
@@ -97,7 +97,7 @@ export const ThreadListItem = MessageRowBase.extend({
 /** A message of `GET /api/mail/thread`. */
 export const ThreadMessage = MessageRowBase.extend({
   thread_id: z.string().nullable(),
-  category: V11Category,
+  category: StoredCategory,
   ...Unsubscribe,
   unsubscribed_at: IsoDateTime.nullable(),
   is_bulk: z.boolean().nullable(),
@@ -108,7 +108,7 @@ export const ThreadMessage = MessageRowBase.extend({
 
 /** `GET /api/mail/messages/:id`. No `thread_id`. */
 export const MessageDetail = MessageRowBase.extend({
-  category: V11Category,
+  category: StoredCategory,
   ...Unsubscribe,
   unsubscribed_at: IsoDateTime.nullable(),
 });
@@ -146,6 +146,11 @@ export const MailFolder = z.object({
   counts_stale: z.boolean(),
   server_counts_at: IsoDateTime.nullable().optional(),
   status_attempt_revision: BigintString.nullable().optional(),
+  /**
+   * False when the user left the folder out of the sync (`accounts.setSyncedFolders`): its rows stay but are
+   * no longer refreshed. Always true for INBOX. The new backend always sends it; the old one never did.
+   */
+  synced: z.boolean().optional(),
 });
 
 export const InboxCountSnapshot = z.object({
@@ -166,7 +171,10 @@ export const UnreadCounts = z.object({
   scheduled: z.object({ pending: z.int().min(0), attention: z.int().min(0) }),
 });
 
-/** V1.1-empty: the new backend answers `{ counts: {}, totals: {} }`. */
+/**
+ * Per category of the INBOX (`primary` for NULL): unread rows in `counts`, all rows in `totals`. A user
+ * with no account in scope gets `{ counts: {} }`, without `totals`, as from the old backend.
+ */
 export const CategoryCounts = z.object({
   counts: z.record(z.string(), z.int()),
   totals: z.record(z.string(), z.int()).optional(),
@@ -186,7 +194,7 @@ export const ListMessagesQuery = z.object({
   sort: z.enum(['date', 'from', 'subject']).optional(),
   dir: z.enum(['asc', 'desc']).optional(),
   starredFirst: QueryFlag.optional(),
-  /** V1.1: ignored by the new backend. */
+  /** One of the five categories (`primary` = NULL or `primary`); any other value is ignored. */
   category: z.string().optional(),
   /** New backend only: `nextCursor` of the previous page, for `sort=date` outside Snoozed. Replaces `offset`. */
   cursor: z.string().min(1).max(4096).optional(),
@@ -220,7 +228,11 @@ export const ThreadQuery = z.object({
   folder: z.string().optional(),
 });
 
-export const ThreadResponse = z.object({ messages: z.array(ThreadMessage) });
+export const ThreadResponse = z.object({
+  messages: z.array(ThreadMessage),
+  /** Present (true) only when the thread had more than 500 messages: the newest 500 are given. */
+  truncated: z.literal(true).optional(),
+});
 
 // ── Body and parts ──────────────────────────────────────────────────────────
 
@@ -557,7 +569,15 @@ export const mailReadRoutes = defineRoutes([
     path: '/api/mail/messages/:id/raw.eml',
     auth: 'session',
     params: MessageIdParams,
-    responses: { ...binary, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
+    responses: {
+      ...binary,
+      400: ErrorBody,
+      401: ErrorBody,
+      404: ErrorBody,
+      413: ErrorBody,
+      429: ErrorBody,
+      500: ErrorBody,
+    },
     spec: `${SPEC}#mailgetrawmessage`,
   },
   {

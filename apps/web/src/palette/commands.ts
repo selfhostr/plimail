@@ -1,9 +1,12 @@
 // What the palette offers and how it narrows: pure, so that it is tested without a browser.
+import { sortAccounts } from '../accounts/order.ts';
+import { m as acct } from '../accounts/strings.ts';
 import type { Account, Folder } from '../app/api.ts';
 import { p as pg } from '../pages/strings.ts';
 import { folderLabel, sidebarFolders } from '../shell/folders.ts';
 import { folderHref } from '../shell/MailNav.tsx';
 import { t } from '../strings.ts';
+import { ts } from '../syncstatus/strings.ts';
 import type { CommandId } from './bus.ts';
 
 export type Group = 'actions' | 'go' | 'settings';
@@ -16,6 +19,8 @@ export type Command = {
   keywords?: string;
   /** A second line: the account of a folder. */
   hint?: string;
+  /** Shown as coming, not offered: no screen does it yet. */
+  soon?: boolean;
 } & ({ to: string } | { run: CommandId; to: string });
 
 /** Lowercase, accents and case folded away: "ecrire" finds "Écrire". */
@@ -59,6 +64,30 @@ export function buildCommands(
     },
     { id: 'newTask', group: 'actions', label: p.newTask, keywords: 'todo tâche ajouter', to: '/tasks' },
     {
+      id: 'newList',
+      group: 'actions',
+      label: p.newList,
+      keywords: 'tâches liste todo ajouter',
+      run: 'newList',
+      to: '/tasks',
+    },
+    {
+      id: 'newContact',
+      group: 'actions',
+      label: p.newContact,
+      keywords: 'carnet adresses fiche ajouter',
+      run: 'newContact',
+      to: '/contacts',
+    },
+    {
+      id: 'importContacts',
+      group: 'actions',
+      label: p.importContacts,
+      keywords: 'carnet adresses vcard vcf fichier',
+      run: 'importContacts',
+      to: '/contacts',
+    },
+    {
       id: 'newEvent',
       group: 'actions',
       label: p.newEvent,
@@ -68,6 +97,15 @@ export function buildCommands(
     },
     { id: 'go:unified', group: 'go', label: t.allInboxes, keywords: 'courrier réception', to: '/mail' },
   ];
+  for (const a of sortAccounts(accounts)) {
+    list.push({
+      id: `go:account:${a.id}`,
+      group: 'go',
+      label: acct.goTo(a.name),
+      keywords: `${acct.goToKeywords} ${a.email_address}`,
+      to: folderHref(a.id, 'INBOX'),
+    });
+  }
   for (const a of accounts) {
     for (const f of sidebarFolders(foldersOf(a.id) ?? [])) {
       list.push({
@@ -111,5 +149,13 @@ export function buildCommands(
       to: `/settings/${s}`,
     });
   }
+  list.push({
+    id: 'settings:status',
+    group: 'settings',
+    label: ts.nav,
+    hint: t.settings,
+    keywords: ts.paletteKeywords,
+    to: '/status',
+  });
   return list;
 }

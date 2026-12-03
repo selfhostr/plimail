@@ -33,10 +33,11 @@ Contract: `packages/contract/src/api/mail-read.ts` (`mailReadRoutes`).
   `null` for rows synced before it existed.
 - **Placeholder rows.** A row whose envelope has not been fetched yet (no `message_id`, subject null or
   `"(no subject)"`, empty snippet) is hidden from lists and counts computed over rows.
-- **V1.1 field kept empty.** Categories are V1.1. The response field the frontend reads for it stays in
-  the responses with its empty value: `category` is always `null`. The differential (G2) must ignore it,
-  since the old backend fills it. `pgp` is not empty: the body route fills it (see `mail.getBody`); the
-  list rows carry no `pgp` field, an encrypted message is recognized there by its snippet.
+- **Category.** `category` is `messages.category` as stored: `null` (not chosen yet, shown as
+  `primary`) or one of `primary`, `newsletter`, `promotion`, `automated`, `social`
+  (`specs/api/categories.md`).
+- **PGP.** `pgp` is not empty: the body route fills it (see `mail.getBody`); the list rows carry no
+  `pgp` field, an encrypted message is recognized there by its snippet.
 
 ### Message row fields
 
@@ -62,7 +63,7 @@ columns. Each route returns a different subset; the table says which. `L` = flat
 | `is_read`, `is_starred`, `has_attachments`             | boolean                        | x                 | x          | x   | x   | x   | x   |
 | `account_id`                                           | uuid                           | x                 | x          | x   | x   | x   | x   |
 | `account_name`, `account_email`, `account_color`       | string                         | x                 | x          | x   | x   | x   | x   |
-| `category`                                             | null (V1.1)                    | x                 | x          | x   | x   | x   |     |
+| `category`                                             | string or null                 | x                 | x          | x   | x   | x   |     |
 | `list_unsubscribe`, `list_unsubscribe_post`            | string or null                 | x                 | x          | x   | x   | x   |     |
 | `unsubscribed_at`                                      | ISO string or null             |                   |            | x   | x   | x   |     |
 | `delivery_addresses`                                   | string[] or null               | x                 | x          | x   | x   | x   | x   |
@@ -107,6 +108,9 @@ mail reading.
   - `server_counts_at` (ISO or null), `status_attempt_revision` (decimal string or null).
     The other columns (`uid_validity`, `server_*`, `status_*`, `updated_at`, `highest_modseq`) are also
     present; the frontend does not read them and the new backend may omit them.
+  - `synced` (boolean, new backend only): false when the user left the folder out of the sync
+    (`specs/api/accounts.md#accountssetsyncedfolders`), true otherwise and always for INBOX. The old backend
+    synced every folder and has no such field.
 - **404.** `{ "error": "Account not found" }` when the account is not the user's.
 - **Side effects.** None.
 
@@ -163,14 +167,17 @@ Source: `backend/src/routes/mail.js:391-441`, `backend/src/routes/mail.js:2057-2
 
 `GET /api/mail/category-counts`
 
-**V1.1-empty.** The inbox category tabs (categories are V1.1).
+The badges of the inbox category tabs. Called only when categorization is on (preference
+`categorizationEnabled` or an account's `categorization_enabled`).
 
 - **Query.** `accountId` (optional uuid).
 - **400.** `{ "error": "Invalid account id" }` when `accountId` is present and not a UUID.
-- **200.** Header `Cache-Control: no-store`. The new backend answers `{ "counts": {}, "totals": {} }`.
-  The old backend returned, per category of the INBOX (`primary` for uncategorized), the unread count
-  in `counts` and the total in `totals`; when the user had no account in scope it returned
-  `{ "counts": {} }` without `totals`. The frontend reads `d.counts || {}` and `d.totals`.
+- **Scope.** As the INBOX list: the account when it is one of the user's enabled accounts, else the
+  unified scope (enabled accounts in All Inboxes).
+- **200.** Header `Cache-Control: no-store`. `{ "counts": { [category]: number }, "totals": { [category]:
+  number } }`: per `COALESCE(category, 'primary')` of the live, non-placeholder INBOX rows in scope, the
+  unread rows in `counts` and all rows in `totals`. A category with no row has no key. No account in
+  scope: `{ "counts": {} }`, without `totals`. The frontend reads `d.counts || {}` and `d.totals || {}`.
 
 Source: `backend/src/routes/mail.js:2535-2568`.
 
@@ -194,8 +201,9 @@ thread.
   - `sort`: `date` (default), `from` or `subject`; anything else is 400.
   - `dir`: `desc` (default) or `asc`; anything else is 400.
   - `starredFirst`: `"true"` puts starred rows (threaded: threads with any starred row) first.
-  - `category`: V1.1. The old backend filtered INBOX by category (`primary` meaning null or primary).
-    The new backend ignores it. The frontend sends it only when categorization is enabled.
+  - `category`: one of the five categories keeps that category's rows only; `primary` keeps rows with a
+    NULL category too. Any other value is ignored (no filter, no 400). It applies to whatever list is
+    asked, the INBOX in practice: the frontend sends it on the category tabs only.
   - `cursor`: new backend only (#49). The `nextCursor` of the previous page; 1 to 4096 characters.
     Taken only by a **cursor list** (`sort=date`, not the Snoozed view), flat or threaded. It replaces
     `offset`, which is then ignored. See **Cursor pages**.
@@ -220,6 +228,8 @@ thread.
     so it can differ from the rows actually listable.
   - Flat, unified: the sum of the cached INBOX `total_count` (or `unread_count`) of the accounts in
     scope.
+  - Flat with a `category` (not the Snoozed view): the number of matching rows, since the folder
+    counters count every category.
   - Threaded: the number of distinct thread keys among the matching rows.
   - Any failure of the count query gives 0, not an error.
   - The user has no account in scope: `{ "messages": [], "total": 0 }`.
@@ -289,6 +299,9 @@ threaded row.
   different accounts both stay: the thread is the key in every account of the scope, as in the
   threaded list (INV-15). Each row adds `is_draft` (Draft flag or a drafts folder) and
   `in_trash` (in the account's trash folder).
+- **Cap.** At most 500 messages: past that, the newest 500 (still oldest first) and `"truncated": true`.
+  The key is absent on every thread that fits. New: the old backend returned every row, and a
+  mailing-list subject can thread thousands of them.
 - **200 empty.** `{ "messages": [] }` when the user has no account in scope or nothing matches.
 - **400.** `{ "error": "threadId required" }` when `id` is missing or empty.
 - **500.** `{ "error": "Failed to load thread" }`.
@@ -461,8 +474,10 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   server may decline with `204`, no body, and header `X-Prefetch` set to `later` (the provider is
   being backed off), `never` (prefetches are off for this account) or `repair` (the stored body is
   due a repair, which the real click does). A prefetch never counts as user activity.
-  New backend: `later` is answered while the engine's health reports a connection cooldown
-  (`cooldownUntil`); `never` is not answered (no per-provider prefetch profile).
+  New backend: a prefetch that fetches calls `MailEngine.fetchBody(ref, { background: true })` (low
+  priority, no user-activity stamp); a real read calls it with `background: false`. `later` is answered
+  while the engine's health reports a connection cooldown (`cooldownUntil`); `never` is not answered (no
+  per-provider prefetch profile).
 - **400.** `{ "error": "Invalid message id" }`.
 - **404.** `{ "error": "Message not found" }`. Deleted rows are still served if they belong to the user.
 - **503.** Fixed sentences, never the raw error, checked in this order:
@@ -718,6 +733,11 @@ The message source exactly as the server stores it ("Download .eml").
 - **400.** `{ "error": "Invalid message id" }`.
 - **404.** `{ "error": "Message not found" }`, `{ "error": "Account not found" }`,
   `{ "error": "Could not fetch message source" }`.
+- **413.** `{ "error": "Message source exceeds the 150 MB download limit." }`: before any fetch when the
+  stored attachment sizes already add up to more than 150 MiB, else once the fetched source is over it.
+  New: the old backend had no cap (the source is buffered whole before it is sent).
+- **429.** `{ "error": "A message source is already being downloaded, try again shortly" }`: one source
+  download at a time per user (in memory, per process), as the ZIP. New.
 - **500.** `{ "error": "Failed to fetch message source" }`.
 
 Source: `backend/src/routes/mail.js:1036-1063`.
@@ -744,9 +764,16 @@ Message search with operators.
   - `after:<date>` (date at or after), `before:<date>` (strictly before); unparsable dates ignored.
   - `in:<name>`: folder whose path equals `<name>` or ends with `/<name>`, case-insensitive; `in:all`
     searches every folder. `in:` wins over the `folder` parameter; negation ignored.
-- **Free text.** Up to 10 words; words of 1 character are ignored. Every word must match the sender
-  name or address, the subject (contains, case-insensitive), or the body text (full-text, English
-  stemming, `simple` config for stop words; body capped at 600 000 characters). `-word` must match none.
+- **Free text.** Up to 10 words or quoted phrases (`"two words"` is matched as a whole); words of 1
+  character are ignored. Every word must be contained in the subject, the sender name or address, the
+  snippet or the first 50 000 characters of the body text, ignoring case and accents (`eleve` finds
+  `élève`), in any script (a Chinese or Japanese word is found inside a sentence without spaces). An
+  English word of 4 letters or more also matches through its stem (`invoices` finds `invoice`).
+  `-word` must match none. `from:`, `to:` and `subject:` ignore accents too.
+- **Engine.** The query language and the WHERE clause are the engine's (`planSearch` in
+  `packages/imap/src/search`), on the folded text of the core search functions migration,
+  backed by the trigram index `idx_messages_search_trgm`, built in the background at startup. Until
+  it is built, search is correct but slower. A body never fetched is not searched.
 - **No condition.** When neither an operator nor a word gives a condition (for example `q=in:inbox`):
   `200 { "messages": [], "query": "<q>" }`.
 - **Scope.** Deleted rows excluded. Without a folder scope (no `in:` and no `folder`), messages in trash
@@ -791,14 +818,18 @@ front does not depend on any of them.
   store time what the old route patched at serve time. A stored `''`, or a body of attachments only,
   counts as stored (S/MIME), where the old route fetched again. The snippet of a fetched body is
   built from its text part only.
-- **Prefetch and user activity.** `MailEngine.fetchBody` has no `background` flag: a hover prefetch
-  counts as user activity in the engine, and getBcc no longer marks activity. Needs a contract change.
+- **Prefetch and user activity: closed.** `prefetch=1` passes `fetchBody(ref, { background: true })`, so a
+  hover prefetch no longer counts as user activity in the engine. getBcc no longer marks activity.
 - **Reactions with an unknown emoji** are not read from the server again (V1.1; the new sync always
   stores the emoji with the reaction).
 - **Threads.** Rows without a Message-ID are kept one by one (the old `DISTINCT ON` merged them), and a
   null date sorts last.
 - **Search.** Null dates sort last; `%` and `_` in a word match themselves; `to:` matches one address
-  entry, not the JSON text. Contact suggestions lowercase addresses, filter bulk mail per message and
+  entry, not the JSON text, and To or Cc that is not a JSON array counts as no recipient (no error).
+  Free words are substrings of the folded text (accents and case ignored, any script) instead of the
+  old full-text match, so `inv` finds `invoice` and a stop word like `the` is searched too; a quoted
+  phrase is one term (the old route split it and kept the quotes); the body is searched up to 50 000
+  characters (old: 600 000); a search over 10 s is a 503 (old: no limit). Contact suggestions lowercase addresses, filter bulk mail per message and
   use a broader machine-address pattern.
 - **Input strictness.** A repeated query key, `remoteImages=0`, `original=true` or an empty
   `accountId` is a 400 (the old routes ignored them). A non-UUID account id on listFolders is 404 (old:

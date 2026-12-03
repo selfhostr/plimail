@@ -165,11 +165,35 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
       },
     });
     const id = await message();
-    await Promise.all([
+    const outs = await Promise.all([
       applyRulesToNewMessages(deps(), accountId, 'INBOX', [{ id }]),
       applyRulesToNewMessages(deps(), accountId, 'INBOX', [{ id }]),
     ]);
     expect(moves()).toHaveLength(1);
+    // the second run says it left the row to the first, so a caller does not count it as moved by its run
+    expect(outs.map((o) => [o.status, o.skipped])).toEqual([
+      ['ran', []],
+      ['ran', [id]],
+    ]);
+  });
+
+  it('says the rules did not run when they failed before acting or in read-only mode', async () => {
+    await addRule([{ type: 'move', value: 'Receipts' }]);
+    const id = await message();
+    const failing = db.withPlugin({
+      transformQuery: () => {
+        throw new Error('statement timeout');
+      },
+      transformResult: async (args) => args.result,
+    });
+    const broken = await applyRulesToNewMessages(deps({ db: failing }), accountId, 'INBOX', [{ id }]);
+    expect([broken.status, broken.remaining]).toEqual(['not_run', [id]]);
+    const readOnly = await applyRulesToNewMessages(deps({ readOnly: true }), accountId, 'INBOX', [{ id }]);
+    expect([readOnly.status, readOnly.remaining]).toEqual(['not_run', [id]]);
+    expect(moves()).toHaveLength(0);
+    // nothing to do is not a failure
+    await pool.query('DELETE FROM inbox_rules WHERE user_id = $1', [userId]);
+    expect((await applyRulesToNewMessages(deps(), accountId, 'INBOX', [{ id }])).status).toBe('ran');
   });
 
   it('forwards once per (rule, message), even when the message stays in the inbox', async () => {
@@ -228,8 +252,12 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
       { type: 'move', value: 'Receipts' },
     ]);
     const id = await message();
-    await applyRulesToNewMessages(deps(), accountId, 'INBOX', [{ id }]);
+    const onRuleProblem = vi.fn();
+    await applyRulesToNewMessages(deps({ onRuleProblem }), accountId, 'INBOX', [{ id }]);
     expect(moves()).toHaveLength(0);
+    expect(onRuleProblem).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId, kind: 'forward_unavailable', detail: null }),
+    );
   });
 
   it('sends blocked senders to Trash before the rules, and never alerts for them', async () => {
@@ -310,7 +338,7 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
     const out = await applyRulesToNewMessages(deps({ readOnly: true, forward }), accountId, 'INBOX', [
       { id },
     ]);
-    expect(out.plans.get(id)?.destinations).toEqual([{ kind: 'trash' }]);
+    expect(out.plans.get(id)?.destinations).toEqual([{ kind: 'trash', ruleId: expect.any(String) }]);
     expect(out.remaining).toEqual([id]);
     expect(server.calls).toEqual([]);
     expect(forward).not.toHaveBeenCalled();
@@ -327,12 +355,13 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
     });
     await pool.query(`UPDATE inbox_rules SET condition_logic = 'OR' WHERE id = $1`, [ruleId]);
     const warn = vi.fn();
+    const onRuleProblem = vi.fn();
     for (let i = 0; i < 2; i++) {
       const id = await message();
       await pool.query('UPDATE messages SET body_text = $2 WHERE id = $1', [id, `${'a'.repeat(50_000)}!`]);
       const started = Date.now();
       const out = await applyRulesToNewMessages(
-        deps({ log: { ...(silent as object), warn } as never }),
+        deps({ log: { ...(silent as object), warn } as never, onRuleProblem }),
         accountId,
         'INBOX',
         [{ id }],
@@ -347,6 +376,9 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
       { accountId, ruleId, pattern, reason: 'backtracking' },
       'inbox rules: rule skipped, its regex is unsafe',
     );
+    expect(onRuleProblem.mock.calls).toEqual([
+      [{ accountId, ruleId, kind: 'unsafe_regex', detail: pattern }],
+    ]);
   });
 
   it('a fallback pattern that misses its deadline does not match, says so once, and stays enabled', async () => {

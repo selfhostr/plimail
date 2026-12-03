@@ -258,8 +258,9 @@ describe('allowlist', () => {
 
   it('the shipped allowlist explains V1 nulls and V1.1-empty routes, not a lost key', () => {
     const result = diffRecordings(legacy, neu, { rules: explained, matcher });
-    // `category` is explained, `pgp` is not: the new backend fills it, so it must match.
+    // Categories and PGP are implemented: a `category` or `pgp` the new backend lost is reported.
     expect(result.differences.filter((d) => d.explainedBy === undefined).map((d) => d.path)).toEqual([
+      'response[].category',
       'response[].pgp',
     ]);
     const lost = diffRecordings([get('/api/accounts', [{ name: 'a' }])], [get('/api/accounts', [{}])], {
@@ -729,5 +730,246 @@ describe('shipped allowlist, malformed JSON body', () => {
     expect(result.differences.map((d) => d.kind)).toEqual(['status']);
     expect(result.unexplained).toBe(0);
     expect(result.differences[0]?.explainedBy).toContain('Invalid JSON body');
+  });
+});
+
+describe('allowlist, pair', () => {
+  it('explains only the relation the rule names between the two values', () => {
+    const rule: Rule = {
+      route: 'x',
+      pair: (legacy, next) => (next as number) < (legacy as number),
+      reason: 'lower',
+    };
+    const d = (legacy: number, neu: number): Difference => ({
+      source: 'contract',
+      key: 'x',
+      path: 'response.n',
+      kind: 'value',
+      legacy,
+      new: neu,
+    });
+    expect(explain([d(4, 3)], [rule]).unexplained).toBe(0);
+    expect(explain([d(3, 4)], [rule]).unexplained).toBe(1);
+  });
+});
+
+describe('shipped allowlist, G2 run 10: counts of #273, new routes and checks since run 9', () => {
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+  const har = (legacy: Entry[], neu: Entry[]) =>
+    diffRecordings(legacy, neu, { rules: explained }).unexplained;
+  const contract = (
+    c: string,
+    path: string,
+    kind: Difference['kind'],
+    legacy: Json | undefined,
+    neu: Json | undefined,
+  ): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId: c.replace(/ \[.*$/, ''),
+    case: c,
+    path,
+    kind,
+    legacy,
+    new: neu,
+  });
+
+  it('a badge one lower on the new side (the change just made), not higher, not two lower', () => {
+    const counts = (total: number) => get('/api/mail/unread-counts', { total });
+    expect(har([counts(4)], [counts(3)])).toBe(0);
+    expect(har([counts(3)], [counts(4)])).toBe(1);
+    expect(har([counts(4)], [counts(2)])).toBe(1);
+    const inbox = (n: number) => get('/api/accounts/<uuid:1>/folders', [{ path: 'INBOX', unread_count: n }]);
+    expect(har([inbox(3)], [inbox(2)])).toBe(0);
+    expect(har([inbox(2)], [inbox(3)])).toBe(1);
+  });
+
+  it('one more or one less call of the login page after the logout, once per route', () => {
+    const page = [get('/api/auth/registration-status', {}), get('/api/auth/oidc/providers', [])];
+    expect(har([...page, ...page], page)).toBe(0);
+    expect(har([...page, ...page, ...page], page)).toBe(2);
+  });
+
+  it('two more badge calls at most, never a missing one', () => {
+    const c = get('/api/mail/unread-counts', { total: 1 });
+    expect(har([c], [c, c, c])).toBe(0);
+    expect(har([c], [c, c, c, c])).toBe(1);
+    expect(har([c, c], [c])).toBe(1);
+  });
+
+  it('STATUS counters of the journey differ, "0" against a count is still compared', () => {
+    const rev = (r: string) =>
+      get('/api/accounts/<uuid:1>/folders', [{ path: 'INBOX', status_attempt_revision: r }]);
+    expect(har([rev('8')], [rev('2')])).toBe(0);
+    expect(har([rev('2')], [rev('0')])).toBe(1);
+  });
+
+  it('new routes: the old 404 page or a case it could not run, not another old answer', () => {
+    expect(unexplained([contract('sync.status [ok]', 'status', 'status', 404, 200)])).toBe(0);
+    expect(
+      unexplained([contract('calendar.deleteCalendar [created by the run]', 'status', 'status', 0, 200)]),
+    ).toBe(0);
+    expect(unexplained([contract('accounts.test [lab server]', 'status', 'status', 200, 500)])).toBe(1);
+    const html = '<!DOCTYPE html>\n<html lang="en">';
+    expect(
+      unexplained([contract('calendar.addInvitation [gone]', 'response', 'type', html, { error: 'x' })]),
+    ).toBe(0);
+    expect(
+      unexplained([
+        contract(
+          'mail.renderBody [unknown id]',
+          'content-type',
+          'content-type',
+          'text/html',
+          'application/json',
+        ),
+      ]),
+    ).toBe(0);
+    expect(
+      unexplained([
+        contract('mail.renderBody [ok]', 'content-type', 'content-type', 'text/html', 'application/json'),
+      ]),
+    ).toBe(1);
+  });
+
+  it('checks of the new backend, each only in its own direction', () => {
+    expect(
+      unexplained([contract('auth.patchPreferences [bad weekStart]', 'status', 'status', 200, 400)]),
+    ).toBe(0);
+    expect(unexplained([contract('auth.patchPreferences [ok]', 'status', 'status', 200, 400)])).toBe(1);
+    expect(
+      unexplained([contract('auth.updateRecoveryEmail [wrong password]', 'status', 'status', 200, 403)]),
+    ).toBe(0);
+    expect(unexplained([contract('dav.putCard [not a vCard]', 'status', 'status', 204, 400)])).toBe(0);
+    expect(unexplained([contract('dav.putCard [not a vCard]', 'status', 'status', 204, 500)])).toBe(1);
+    expect(unexplained([contract('sieve.check [not a script]', 'status', 'status', 502, 422)])).toBe(0);
+    expect(unexplained([contract('sieve.check [not a script]', 'status', 'status', 502, 500)])).toBe(1);
+    expect(
+      unexplained([contract('mail.getAttachment [svg inline refused]', 'status', 'status', 200, 415)]),
+    ).toBe(0);
+    const svg = (neu: string) =>
+      contract('mail.getAttachment [svg]', 'content-type', 'content-type', 'image/svg+xml', neu);
+    expect(unexplained([svg('application/octet-stream')])).toBe(0);
+    expect(unexplained([svg('text/html')])).toBe(1);
+  });
+
+  it('the reply to an invitation already added, and the first sync stamp, in one direction only', () => {
+    const reply = (kind: Difference['kind']) =>
+      contract('calendar.replyInvitation [mail invitation]', 'response.eventId', kind, '<uuid:2>', undefined);
+    expect(unexplained([reply('missing-key')])).toBe(0);
+    expect(unexplained([reply('value')])).toBe(1);
+    const stamp = (legacy: Json, neu: Json) =>
+      contract('accounts.update', 'response.last_sync', 'type', legacy, neu);
+    expect(unexplained([stamp('<date>', null)])).toBe(0);
+    expect(unexplained([stamp(null, '<date>')])).toBe(1);
+  });
+});
+
+describe('shipped allowlist, G2 run 11: new routes, synced folders, engine search', () => {
+  const contract = (
+    c: string,
+    path: string,
+    kind: Difference['kind'],
+    legacy: Json | undefined,
+    neu: Json | undefined,
+  ): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId: c.replace(/ \[.*$/, ''),
+    case: c,
+    path,
+    kind,
+    legacy,
+    new: neu,
+  });
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+
+  it('new routes: the old 404 page only', () => {
+    expect(unexplained([contract('totp.recoveryCodes [wrong password]', 'status', 'status', 404, 403)])).toBe(
+      0,
+    );
+    expect(unexplained([contract('calendar.dueReminders [ok]', 'status', 'status', 404, 200)])).toBe(0);
+    expect(unexplained([contract('accounts.setSyncedFolders [ok]', 'status', 'status', 200, 500)])).toBe(1);
+    const html = '<!DOCTYPE html>\n<html lang="en">';
+    expect(
+      unexplained([
+        contract('calendar.getEventReminders [not found]', 'response', 'type', html, { error: 'x' }),
+      ]),
+    ).toBe(0);
+    expect(
+      unexplained([
+        contract(
+          'calendar.getEventReminders [not found]',
+          'response',
+          'type',
+          { error: 'y' },
+          { error: 'x' },
+        ),
+      ]),
+    ).toBe(1);
+  });
+
+  it('the synced flag of a folder, a boolean only', () => {
+    const folders = (synced?: Json) =>
+      get('/api/accounts/<uuid:1>/folders', [{ path: 'INBOX', ...(synced === undefined ? {} : { synced }) }]);
+    expect(diffRecordings([folders()], [folders(true)], { rules: explained }).unexplained).toBe(0);
+    expect(diffRecordings([folders()], [folders('yes')], { rules: explained }).unexplained).toBe(1);
+  });
+
+  it('a short word finds more on the new side, never less', () => {
+    const msg = '<invitation.<run>@contract.plimail.test>';
+    const d = (c: string, kind: Difference['kind']) =>
+      contract(c, 'response.messages[]', kind, undefined, msg);
+    expect(unexplained([d('search.messages [two-letter word]', 'extra-item')])).toBe(0);
+    expect(unexplained([d('search.messages [stop word]', 'extra-item')])).toBe(1);
+    expect(unexplained([d('search.messages [two-letter word]', 'missing-item')])).toBe(1);
+    expect(unexplained([d('search.messages [subject operator]', 'extra-item')])).toBe(1);
+  });
+});
+
+describe('shipped allowlist, G2 run 12: AI, notifications, notification folders, minute budgets', () => {
+  const contract = (
+    c: string,
+    path: string,
+    kind: Difference['kind'],
+    legacy: Json | undefined,
+    neu: Json | undefined,
+  ): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId: c.replace(/ \[.*$/, ''),
+    case: c,
+    path,
+    kind,
+    legacy,
+    new: neu,
+  });
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+
+  it('new routes: the old 404 page, with or without a session', () => {
+    expect(unexplained([contract('notifications.list [ok]', 'status', 'status', 404, 200)])).toBe(0);
+    expect(unexplained([contract('ai.run [no session]', 'status', 'status', 404, 401)])).toBe(0);
+    expect(unexplained([contract('notifications.list [ok]', 'status', 'status', 200, 500)])).toBe(1);
+    expect(unexplained([contract('accounts.list', 'status', 'status', 404, 200)])).toBe(1);
+  });
+
+  it('notificationFolders, a list of paths only', () => {
+    expect(
+      unexplained([
+        contract('accounts.create', 'response.notificationFolders', 'extra-key', undefined, ['INBOX']),
+      ]),
+    ).toBe(0);
+    expect(
+      unexplained([
+        contract('accounts.create', 'response.notificationFolders', 'extra-key', undefined, 'INBOX'),
+      ]),
+    ).toBe(1);
+  });
+
+  it('a 429 only on the call past the budget, never on another case', () => {
+    const over = 'mail.unsubscribe [over the minute budget]';
+    expect(unexplained([contract(over, 'status', 'status', 404, 429)])).toBe(0);
+    expect(unexplained([contract('mail.unsubscribe [html]', 'status', 'status', 200, 429)])).toBe(1);
+    expect(unexplained([contract(over, 'status', 'status', 200, 429)])).toBe(1);
   });
 });

@@ -1,4 +1,4 @@
-import { ApiError } from '@plimail/client';
+import { ApiError, buildPath } from '@plimail/client';
 import { useState } from 'react';
 import {
   Button as AriaButton,
@@ -14,12 +14,25 @@ import {
 import type { Calendar } from '../../app/api.ts';
 import { useCalendars } from '../../app/api.ts';
 import d from './CalendarManage.module.css';
+import { DefaultReminderDialog } from './DefaultReminderDialog.tsx';
 import { writeError } from './errors.ts';
+import { ImportDialog } from './ImportDialog.tsx';
 import { More, Plus } from './icons.tsx';
+import { icsRoute } from './localRoutes.ts';
 import { useCreateCalendar, useDeleteCalendar, useEditCalendar, useSubscribeIcs } from './manageQueries.ts';
-import { tc } from './moreStrings.ts';
+import { tc, ti, tr } from './moreStrings.ts';
 import { ScopeDialog } from './ScopeDialog.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
+
+/** The calendar as an .ics file: the browser downloads what the server sends. */
+function exportCalendar(calendar: Calendar) {
+  const link = document.createElement('a');
+  link.href = buildPath(icsRoute.export.path, { id: calendar.id });
+  link.download = `${(calendar.displayName ?? calendar.name).replace(/[^\w.-]+/g, '-')}.ics`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
 
 export const SWATCHES = [
   '#4b6bff',
@@ -37,6 +50,8 @@ type Dialogue =
   | { kind: 'color'; calendar: Calendar }
   | { kind: 'delete'; calendar: Calendar }
   | { kind: 'share'; calendar: Calendar }
+  | { kind: 'reminders'; calendar: Calendar }
+  | { kind: 'import'; calendar?: Calendar }
   | { kind: 'create' }
   | { kind: 'subscribe' };
 
@@ -64,7 +79,12 @@ export function CalendarMenu({ calendar }: { calendar: Calendar }) {
             className={d.menu}
             onAction={(key) => {
               if (key === 'hide') edit.mutate({ id: calendar.id, ignored: true });
-              else setDialogue({ kind: key as 'rename' | 'color' | 'delete' | 'share', calendar });
+              else if (key === 'export') exportCalendar(calendar);
+              else
+                setDialogue({
+                  kind: key as 'rename' | 'color' | 'delete' | 'share' | 'reminders' | 'import',
+                  calendar,
+                });
             }}
           >
             <MenuItem id="rename" className={d.item}>
@@ -78,6 +98,19 @@ export function CalendarMenu({ calendar }: { calendar: Calendar }) {
                 {tc.share.menu}
               </MenuItem>
             )}
+            {!calendar.readOnly && (
+              <MenuItem id="reminders" className={d.item}>
+                {tr.defaultMenu}
+              </MenuItem>
+            )}
+            {!calendar.readOnly && (
+              <MenuItem id="import" className={d.item}>
+                {ti.menuImportHere}
+              </MenuItem>
+            )}
+            <MenuItem id="export" className={d.item}>
+              {ti.menuExport}
+            </MenuItem>
             <MenuItem id="hide" className={d.item}>
               {tc.manage.hide}
             </MenuItem>
@@ -102,12 +135,18 @@ export function NewCalendarMenu() {
           <Plus />
         </AriaButton>
         <Popover placement="bottom end" className={d.popover}>
-          <Menu className={d.menu} onAction={(key) => setDialogue({ kind: key as 'create' | 'subscribe' })}>
+          <Menu
+            className={d.menu}
+            onAction={(key) => setDialogue({ kind: key as 'create' | 'subscribe' | 'import' })}
+          >
             <MenuItem id="create" className={d.item}>
               {tc.manage.newCalendar}
             </MenuItem>
             <MenuItem id="subscribe" className={d.item}>
               {tc.manage.subscribe}
+            </MenuItem>
+            <MenuItem id="import" className={d.item}>
+              {ti.menuImport}
             </MenuItem>
           </Menu>
         </Popover>
@@ -153,6 +192,10 @@ function ManageDialogs({ dialogue, close }: { dialogue: Dialogue; close: () => v
     }
   };
 
+  if (dialogue.kind === 'import')
+    return <ImportDialog source={{ kind: 'file' }} calendarId={dialogue.calendar?.id} close={close} />;
+  if (dialogue.kind === 'reminders')
+    return <DefaultReminderDialog calendar={dialogue.calendar} close={close} />;
   if (dialogue.kind === 'share') return <ShareDialog calendar={dialogue.calendar} close={close} />;
 
   if (dialogue.kind === 'delete') {

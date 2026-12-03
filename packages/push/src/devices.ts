@@ -5,7 +5,7 @@ import { sql } from 'kysely';
 
 export type MobilePlatform = 'android' | 'ios';
 
-/** `push_devices` (apps/api migration 0025_push_devices): one row per native app install of a user. */
+/** `push_devices` (apps/api migration 0054_push_installs): one row per native app install of a user. */
 export type PushDevicesTable = {
   id: Generated<string>;
   user_id: string;

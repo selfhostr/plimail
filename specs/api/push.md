@@ -26,7 +26,7 @@ Configuration: on the instance, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (as for 
 `FCM_SERVICE_ACCOUNT_FILE` and the four `APNS_*` (see `apps/push-relay/relay.env.example`). Without a relay,
 `push.config` answers `relayUrl: null` and `push.registerDevice` 503.
 
-Storage: `push_devices` (migration `0025_push_devices`, a new table the old backend ignores): one row per
+Storage: `push_devices` (migration `0054_push_installs`, a new table the old backend ignores): one row per
 install, at most 20 per user, deleted with the user. Endpoint and keys are capabilities: never listed,
 never logged (logs carry the install id).
 

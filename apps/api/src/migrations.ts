@@ -381,7 +381,7 @@ const APP_MIGRATIONS: Migration[] = [
     // after a rollback. The endpoint is unique across users (the last user to register it owns it). An install
     // is tied to the sign-in that registered it: `device_token_id` (a `device_tokens` id, no foreign key so
     // this does not depend on that table's migration) or `session_hash` (SHA-256 of the cookie session id).
-    name: '0025_push_devices',
+    name: '0054_push_installs',
     statements: [
       `CREATE TABLE IF NOT EXISTS push_devices (
         id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -375,6 +375,42 @@ const APP_MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS mail_attachment_uploads_expires_idx ON mail_attachment_uploads (expires_at)',
     ],
   },
+  {
+    // specs/api/autoreply.md#storage: the out-of-office reply of each mail account, and who got one when (one
+    // reply per sender every `interval_days`). Two new tables, nothing existing touched: the old backend
+    // ignores them after a rollback. They go with the account (ON DELETE CASCADE).
+    name: '0018_mail_autoreply',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS mail_autoreply_settings (
+        account_id     UUID PRIMARY KEY REFERENCES email_accounts(id) ON DELETE CASCADE,
+        user_id        UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        enabled        BOOLEAN NOT NULL DEFAULT FALSE,
+        start_date     DATE,
+        end_date       DATE,
+        time_zone      TEXT NOT NULL DEFAULT 'UTC',
+        subject_mode   TEXT NOT NULL DEFAULT 'custom' CHECK (subject_mode IN ('custom', 'reply')),
+        subject        TEXT NOT NULL DEFAULT '',
+        body_text      TEXT NOT NULL DEFAULT '',
+        body_html      TEXT,
+        interval_days  INTEGER NOT NULL DEFAULT 7 CHECK (interval_days BETWEEN 1 AND 30),
+        mode           TEXT NOT NULL DEFAULT 'auto' CHECK (mode IN ('auto', 'sieve', 'plimail')),
+        engine         TEXT CHECK (engine IN ('sieve', 'plimail')),
+        engine_reason  TEXT,
+        enabled_at     TIMESTAMPTZ,
+        scan_cursor    TIMESTAMPTZ,
+        updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      'CREATE INDEX IF NOT EXISTS mail_autoreply_settings_user_idx ON mail_autoreply_settings (user_id)',
+      `CREATE TABLE IF NOT EXISTS mail_autoreply_log (
+        account_id       UUID NOT NULL REFERENCES email_accounts(id) ON DELETE CASCADE,
+        sender           TEXT NOT NULL,
+        last_replied_at  TIMESTAMPTZ NOT NULL,
+        PRIMARY KEY (account_id, sender),
+        CONSTRAINT mail_autoreply_log_sender_lower CHECK (sender = lower(sender))
+      )`,
+      'CREATE INDEX IF NOT EXISTS mail_autoreply_log_recent_idx ON mail_autoreply_log (account_id, last_replied_at)',
+    ],
+  },
 ];
 
 /**

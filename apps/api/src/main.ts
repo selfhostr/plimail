@@ -13,6 +13,7 @@ import { pruneAuthEvents } from './auth/events.ts';
 import { SettingsMailer } from './auth/mailer.ts';
 import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
 import { createAuthServices, EngineMailConnections } from './auth/services.ts';
+import { startAutoreplyResponder } from './autoreply/responder.ts';
 import { ensureBaseSchema, openSchemaCheckDb, runSchemaCheck, SchemaRefusedError } from './baseline.ts';
 import {
   type BootConfig,
@@ -248,6 +249,15 @@ bindHooks({
   onRuleProblem: ruleProblemNotifier(db, notificationsOf(deps), log),
 });
 calendar.sync.start();
+// Plimail's own out-of-office replies, for accounts whose server cannot run the Sieve one (autoreply/responder.ts).
+const autoreply = startAutoreplyResponder({
+  db,
+  mailbox: engineMailbox(engine),
+  store: sendStore,
+  smtp,
+  log,
+  bus,
+});
 const snoozeWaker = startSnoozeWaker({ db, engine, log, notify: (userId, event) => hub.send(userId, event) });
 const signatureImageCleanup = startSignatureImageCleanup(db, log);
 
@@ -307,6 +317,7 @@ shutdown = createShutdown({
   },
   closeEngine: async () => {
     await snoozeWaker.stop().catch((err) => log.error({ err }, 'snooze waker did not stop cleanly'));
+    await autoreply.stop().catch((err) => log.error({ err }, 'autoreply responder did not stop cleanly'));
     await engine.shutdown().catch((err) => log.error({ err }, 'mail engine did not shut down cleanly'));
     // the engine is down: what still runs fails now, and must settle before the pool closes under it
     if (!(await mailRuntime.close(BACKGROUND_CLOSE_MS)))

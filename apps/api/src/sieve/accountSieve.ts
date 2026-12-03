@@ -165,3 +165,40 @@ export function createAccountSieve(opts: {
     },
   };
 }
+
+const shared = new WeakMap<object, AccountSieve>();
+
+/**
+ * The one AccountSieve of an app (its deps object): the server filters routes and the out-of-office reply
+ * share it, so their sessions with one account still run one after the other.
+ */
+export function accountSieveOf(
+  key: object,
+  build: () => Parameters<typeof createAccountSieve>[0],
+): AccountSieve {
+  let sieve = shared.get(key);
+  if (!sieve) {
+    sieve = createAccountSieve(build());
+    shared.set(key, sieve);
+  }
+  return sieve;
+}
+
+/** The app's AccountSieve, built from its deps on first use. */
+export function appSieve(deps: {
+  mailAccounts: {
+    encryptionKey: string;
+    policy: { get(): Promise<ConnectionSettings> };
+    resolveHost: HostResolver;
+  };
+  log: Logger;
+  sieve?: SieveConnectOptions | undefined;
+}): AccountSieve {
+  return accountSieveOf(deps, () => ({
+    encryptionKey: deps.mailAccounts.encryptionKey,
+    log: deps.log,
+    settings: () => deps.mailAccounts.policy.get(),
+    resolveHost: (host) => deps.mailAccounts.resolveHost(host),
+    ...(deps.sieve ? { connect: deps.sieve } : {}),
+  }));
+}

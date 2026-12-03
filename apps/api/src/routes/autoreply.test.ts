@@ -1,0 +1,284 @@
+import { autoreplyRoutes } from '@plimail/contract';
+import { encrypt } from '@plimail/core';
+import type { Hono } from 'hono';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { AccountRow } from '../accounts/store.ts';
+import { addUser, createPgliteDb, type PgliteDb } from '../calendar/testDb.ts';
+import type { AppEnv } from '../env.ts';
+import { type FakeSieve, startFakeSieve } from '../sieve/fakeManageSieve.ts';
+import {
+  createTestApp,
+  createTestDeps,
+  jsonOf,
+  loginCookie,
+  TEST_ENCRYPTION_KEY,
+  type TestDeps,
+} from '../testing.ts';
+import { registerAutoreplyRoutes } from './autoreply.ts';
+
+const ACCOUNT = '21111111-2222-4333-8444-555555555555';
+const POP = '21111111-2222-4333-8444-777777777777';
+const JSON_HEADERS = { 'Content-Type': 'application/json', 'X-Requested-With': 'Plimail' };
+
+let pg: PgliteDb;
+let userId: string;
+let deps: TestDeps;
+let app: Hono<AppEnv>;
+let cookie: string;
+let otherCookie: string;
+let sieve: FakeSieve | null = null;
+
+function accountRow(id: string, over: Partial<AccountRow> = {}): AccountRow {
+  return {
+    id,
+    user_id: userId,
+    name: 'Ann',
+    sender_name: null,
+    email_address: 'ann@example.org',
+    color: '#000',
+    icon: null,
+    protocol: 'imap',
+    imap_host: '127.0.0.1',
+    imap_port: 143,
+    imap_tls: false,
+    imap_skip_tls_verify: false,
+    smtp_host: 'smtp.example.org',
+    smtp_port: 587,
+    smtp_tls: 'starttls',
+    auth_user: 'ann@example.org',
+    auth_pass: encrypt('secret', TEST_ENCRYPTION_KEY) as string,
+    smtp_auth_user: null,
+    smtp_auth_pass: null,
+    oauth_provider: null,
+    oauth_tenant_id: null,
+    oauth_public_client: false,
+    enabled: true,
+    include_in_unified_inbox: true,
+    notifications_muted: false,
+    notification_folders: ['INBOX'],
+    last_sync: null,
+    sync_error: null,
+    sync_error_code: null,
+    sort_order: 0,
+    folder_mappings: {},
+    signature: null,
+    signature_id: null,
+    signature_enabled: false,
+    created_at: new Date(),
+    categorization_enabled: false,
+    auto_cc_addresses: [],
+    auto_bcc_addresses: [],
+    ...over,
+  };
+}
+
+beforeAll(async () => {
+  pg = await createPgliteDb();
+  userId = await addUser(pg.db, 'ann');
+  await pg.db
+    .insertInto('email_accounts')
+    .values({ id: ACCOUNT, user_id: userId, name: 'Ann', email_address: 'ann@example.org' } as never)
+    .execute();
+  await pg.pool.query(
+    `INSERT INTO account_aliases (account_id, name, email) VALUES ($1, 'Ann Work', 'Ann@Work.example')`,
+    [ACCOUNT],
+  );
+});
+afterAll(() => pg.close());
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await sieve?.close();
+  sieve = null;
+  await pg.pool.query('DELETE FROM mail_autoreply_settings');
+});
+
+/** The app with a fake ManageSieve server (or a closed port when `reachable` is false). */
+async function boot(fake: Parameters<typeof startFakeSieve>[0] = {}, reachable = true) {
+  sieve = await startFakeSieve(fake);
+  deps = createTestDeps();
+  deps.db = pg.db;
+  deps.sieve = { port: reachable ? sieve.port : 1, timeoutMs: 2000 };
+  const store = deps.mailAccounts.store;
+  store.settings = { allowPrivateHosts: true, allowInsecureTls: true, allowNonstandardPorts: true };
+  store.accounts.set(ACCOUNT, accountRow(ACCOUNT));
+  store.accounts.set(POP, accountRow(POP, { protocol: 'pop3' }));
+  deps.users.add(userId);
+  app = createTestApp(deps, { routes: [registerAutoreplyRoutes] }).app;
+  cookie = await loginCookie(deps, { userId });
+  const otherId = '99999999-2222-4333-8444-555555555555';
+  deps.users.add(otherId);
+  otherCookie = await loginCookie(deps, { userId: otherId });
+  return sieve;
+}
+
+function call(method: string, path: string, body?: unknown, who = cookie) {
+  return app.request(`/api/autoreply${path}`, {
+    method,
+    headers: { ...JSON_HEADERS, cookie: who },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+const reply = (over: Record<string, unknown> = {}) => ({
+  enabled: true,
+  startDate: '2026-12-20',
+  endDate: '2027-01-04',
+  timeZone: 'Europe/Zurich',
+  subjectMode: 'custom',
+  subject: 'Away until January 4',
+  bodyText: 'I am away.\nBack on January 4.',
+  bodyHtml: null,
+  intervalDays: 5,
+  mode: 'auto',
+  ...over,
+});
+
+describe('contract', () => {
+  it('has the two routes', () => {
+    expect(autoreplyRoutes.map((r) => r.id)).toEqual(['autoreply.get', 'autoreply.update']);
+  });
+});
+
+describe('autoreply.get', () => {
+  it('answers the defaults before any save, without connecting', async () => {
+    const s = await boot();
+    const res = await call('GET', `/${ACCOUNT}`);
+    expect(res.status).toBe(200);
+    expect(await jsonOf(res)).toMatchObject({
+      accountId: ACCOUNT,
+      enabled: false,
+      intervalDays: 7,
+      mode: 'auto',
+      engine: null,
+      updatedAt: null,
+    });
+    expect(s.connections).toBe(0);
+  });
+
+  it('is 404 for another user, a POP3 account or a bad id, and 401 without a session', async () => {
+    await boot();
+    expect((await call('GET', `/${ACCOUNT}`, undefined, otherCookie)).status).toBe(404);
+    expect((await call('GET', `/${POP}`)).status).toBe(404);
+    expect((await call('GET', '/nope')).status).toBe(404);
+    expect((await app.request(`/api/autoreply/${ACCOUNT}`)).status).toBe(401);
+  });
+});
+
+describe('autoreply.update', () => {
+  it.each([
+    [{ intervalDays: 0 }, 'Days must be between 1 and 30'],
+    [{ intervalDays: 31 }, 'Days must be between 1 and 30'],
+    [{ startDate: '2026-02-30' }, 'Invalid date'],
+    [{ startDate: '2027-01-05' }, 'The end date is before the start date'],
+    [{ timeZone: 'Mars/Olympus' }, 'Unknown time zone'],
+    [{ bodyText: '  ' }, 'Write the message to send'],
+    [{ subject: '' }, 'Write the subject of the reply'],
+    [{ subject: 'a\nBcc: x@y' }, 'Invalid subject'],
+  ])('refuses %j', async (over, error) => {
+    const s = await boot();
+    const res = await call('PUT', `/${ACCOUNT}`, reply(over));
+    expect(res.status).toBe(400);
+    expect(await jsonOf(res)).toEqual({ error, code: 'invalid_autoreply' });
+    expect(s.connections).toBe(0);
+  });
+
+  it('runs on Sieve when the server can, with the aliases and the dates', async () => {
+    const s = await boot();
+    const res = await call('PUT', `/${ACCOUNT}`, reply());
+    expect(res.status).toBe(200);
+    expect(await jsonOf(res)).toMatchObject({ enabled: true, engine: 'sieve', engineReason: null });
+    const script = s.scripts.get('plimail') ?? '';
+    expect(script).toContain('vacation :days 5 :subject "Away until January 4"');
+    expect(script).toContain('"ann@example.org"');
+    expect(script).toContain('"ann@work.example"');
+    expect(script).toContain('currentdate :value "ge" "date" "2026-12-20"');
+    expect(s.active).toBe('plimail');
+    const again = await jsonOf(await call('GET', `/${ACCOUNT}`));
+    expect(again).toMatchObject({ engine: 'sieve', subject: 'Away until January 4', intervalDays: 5 });
+  });
+
+  it('lets the server build the subject in reply mode', async () => {
+    const s = await boot();
+    await call('PUT', `/${ACCOUNT}`, reply({ subjectMode: 'reply', subject: '' }));
+    expect(s.scripts.get('plimail')).not.toContain(':subject');
+  });
+
+  it('falls back to Plimail when the server is unreachable, has no vacation, or Sieve writes are off', async () => {
+    await boot({}, false);
+    let res = await call('PUT', `/${ACCOUNT}`, reply());
+    expect(await jsonOf(res)).toMatchObject({ engine: 'plimail', engineReason: 'unavailable' });
+
+    await pg.pool.query('DELETE FROM mail_autoreply_settings');
+    await boot({ extensions: ['fileinto'] });
+    res = await call('PUT', `/${ACCOUNT}`, reply());
+    expect(await jsonOf(res)).toMatchObject({ engine: 'plimail', engineReason: 'no_vacation' });
+
+    await pg.pool.query('DELETE FROM mail_autoreply_settings');
+    const s = await boot();
+    vi.stubEnv('IMAP_READ_ONLY', '1');
+    res = await call('PUT', `/${ACCOUNT}`, reply());
+    expect(await jsonOf(res)).toMatchObject({ engine: 'plimail', engineReason: 'read_only' });
+    expect(s.commands.filter((c) => c === 'PUTSCRIPT')).toEqual([]);
+  });
+
+  it('keeps an HTML reply on Plimail in auto mode', async () => {
+    const s = await boot();
+    const res = await call('PUT', `/${ACCOUNT}`, reply({ bodyHtml: '<p>Away<script>x</script></p>' }));
+    const body = await jsonOf(res);
+    expect(body).toMatchObject({ engine: 'plimail', engineReason: 'html', bodyHtml: '<p>Away</p>' });
+    expect(s.connections).toBe(0);
+  });
+
+  it('refuses mode sieve when the server cannot, and stores nothing', async () => {
+    await boot({}, false);
+    const res = await call('PUT', `/${ACCOUNT}`, reply({ mode: 'sieve' }));
+    expect(res.status).toBe(502);
+    expect((await jsonOf(res)).code).toBe('sieve_unavailable');
+    expect((await jsonOf(await call('GET', `/${ACCOUNT}`))).enabled).toBe(false);
+  });
+
+  it('refuses when another script is active and cannot include Plimail, in mode sieve', async () => {
+    await boot({
+      extensions: ['vacation', 'date', 'relational'],
+      scripts: { mine: 'keep;' },
+      active: 'mine',
+    });
+    const res = await call('PUT', `/${ACCOUNT}`, reply({ mode: 'sieve' }));
+    expect(res.status).toBe(409);
+    expect((await jsonOf(res)).code).toBe('sieve_other_active');
+  });
+
+  it('turns the Sieve reply off on the server when it is disabled, keeping its text', async () => {
+    const s = await boot();
+    await call('PUT', `/${ACCOUNT}`, reply());
+    const res = await call('PUT', `/${ACCOUNT}`, reply({ enabled: false }));
+    expect(await jsonOf(res)).toMatchObject({ enabled: false, engine: 'sieve' });
+    const script = s.scripts.get('plimail') ?? '';
+    expect(script).toMatch(/if allof \(false,/);
+    expect(script).toContain('I am away.');
+  });
+
+  it('turns the Sieve reply off before Plimail takes over, so only one answers', async () => {
+    const s = await boot();
+    await call('PUT', `/${ACCOUNT}`, reply());
+    const res = await call('PUT', `/${ACCOUNT}`, reply({ mode: 'plimail' }));
+    expect(await jsonOf(res)).toMatchObject({ enabled: true, engine: 'plimail', engineReason: null });
+    expect(s.scripts.get('plimail')).toMatch(/if allof \(false,/);
+  });
+
+  it('never falls back while a Sieve reply is on and the server cannot be reached', async () => {
+    await boot();
+    await call('PUT', `/${ACCOUNT}`, reply());
+    // the same database, a server that no longer answers (the session options are bound per app)
+    const fresh = createTestDeps();
+    Object.assign(fresh, { ...deps, sieve: { port: 1, timeoutMs: 2000 } });
+    const app2 = createTestApp(fresh, { routes: [registerAutoreplyRoutes] }).app;
+    const res = await app2.request(`/api/autoreply/${ACCOUNT}`, {
+      method: 'PUT',
+      headers: { ...JSON_HEADERS, cookie },
+      body: JSON.stringify(reply({ subject: 'Changed' })),
+    });
+    expect(res.status).toBe(502);
+    expect((await jsonOf(await call('GET', `/${ACCOUNT}`))).subject).toBe('Away until January 4');
+  });
+});

@@ -27,7 +27,7 @@ import type { AccountRow } from '../accounts/store.ts';
 import type { AppEnv } from '../env.ts';
 import { mappingsOf, roleFolder } from '../mail/store.ts';
 import type { Api, InputPart } from '../route.ts';
-import { createAccountSieve, SieveAccountError, type SieveSession } from '../sieve/accountSieve.ts';
+import { appSieve, SieveAccountError, type SieveSession } from '../sieve/accountSieve.ts';
 import {
   SIEVE_READ_ONLY_CODE,
   SIEVE_READ_ONLY_TEXT,
@@ -76,13 +76,7 @@ function screenRules(read: ScriptRead, trashFolder: string | null): FilterRule[]
 
 export function registerSieveRoutes(api: Api): void {
   const { deps } = api;
-  const sieve = createAccountSieve({
-    encryptionKey: deps.mailAccounts.encryptionKey,
-    log: deps.log,
-    settings: () => deps.mailAccounts.policy.get(),
-    resolveHost: (host) => deps.mailAccounts.resolveHost(host),
-    ...(deps.sieve ? { connect: deps.sieve } : {}),
-  });
+  const sieve = appSieve(deps);
 
   /** The user's IMAP account, within the rate limit; otherwise the answer to send. */
   async function account(c: Context<AppEnv>, accountId: string): Promise<AccountRow | Response> {

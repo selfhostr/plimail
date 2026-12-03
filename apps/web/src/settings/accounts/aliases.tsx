@@ -2,7 +2,9 @@
 import { type CallResult, type RouteById, route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { api } from '../../app/api.ts';
+import { defaultIdentity, identitiesOf } from '../../accounts/identities.ts';
+import { aliasIdentity } from '../../accounts/reply.ts';
+import { api, useAccounts } from '../../app/api.ts';
 import {
   ConfirmDialog,
   Empty,
@@ -13,8 +15,10 @@ import {
   List,
   Loading,
   Row,
+  Status,
   TextButton,
 } from '../kit/Kit.tsx';
+import { usePatchPreferences, usePreferencesQuery } from '../prefs.ts';
 import s from './Accounts.module.css';
 import { a } from './strings.ts';
 
@@ -61,6 +65,11 @@ export function AliasList({ accountId }: { accountId: string }) {
     queryFn: ({ signal }) =>
       api.call(route('accounts.listAliases'), { params: { id: accountId } }, { signal }),
   });
+  const accounts = useAccounts();
+  const prefs = usePreferencesQuery();
+  const setDefault = usePatchPreferences();
+  const account = accounts.data?.find((x) => x.id === accountId);
+  const current = defaultIdentity(identitiesOf(accounts.data ?? []), prefs.data?.defaultSender)?.value;
   const [editing, setEditing] = useState<Alias | 'new' | null>(null);
   const [removing, setRemoving] = useState<Alias | null>(null);
 
@@ -87,11 +96,32 @@ export function AliasList({ accountId }: { accountId: string }) {
       {list.isPending && <Loading />}
       {list.isError && <ErrorText>{a.aliases.error}</ErrorText>}
       {list.data && list.data.length === 0 && <Empty>{a.aliases.empty}</Empty>}
-      {list.data && list.data.length > 0 && (
+      {setDefault.isError && <ErrorText>{a.aliases.defaultError}</ErrorText>}
+      {list.data && account && (
         <List label={a.aliases.list}>
+          <li key="primary">
+            <Row
+              label={account.sender_name?.trim() || account.name}
+              hint={`${account.email_address} · ${a.aliases.primary}`}
+            >
+              <DefaultControl
+                email={account.email_address}
+                isDefault={current === `account:${account.id}`}
+                onSet={() => setDefault.mutate({ defaultSender: `account:${account.id}` })}
+              />
+            </Row>
+          </li>
           {list.data.map((al) => (
             <li key={al.id}>
-              <Row label={al.name} hint={al.email}>
+              <Row
+                label={al.name}
+                hint={al.reply_to ? `${al.email} · ${a.aliases.replyToLine(al.reply_to)}` : al.email}
+              >
+                <DefaultControl
+                  email={al.email}
+                  isDefault={current === aliasIdentity(al.id, accountId)}
+                  onSet={() => setDefault.mutate({ defaultSender: aliasIdentity(al.id, accountId) })}
+                />
                 <IconButton
                   aria-label={a.aliases.edit(al.email)}
                   icon={pencil}
@@ -136,6 +166,24 @@ export function AliasList({ accountId }: { accountId: string }) {
         }}
       />
     </div>
+  );
+}
+
+function DefaultControl({
+  email,
+  isDefault,
+  onSet,
+}: {
+  email: string;
+  isDefault: boolean;
+  onSet: () => void;
+}) {
+  return isDefault ? (
+    <Status tone="ok">{a.aliases.isDefault}</Status>
+  ) : (
+    <TextButton aria-label={a.aliases.makeDefaultFor(email)} onPress={onSet}>
+      {a.aliases.makeDefault}
+    </TextButton>
   );
 }
 

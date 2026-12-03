@@ -131,6 +131,12 @@ export const a = {
     removeConfirm: "Supprimer l'identité",
     error: "Impossible d'enregistrer cette identité.",
     required: 'Le nom et l’adresse sont obligatoires.',
+    primary: 'Adresse principale du compte',
+    isDefault: 'Par défaut',
+    makeDefault: 'Définir par défaut',
+    makeDefaultFor: (email: string) => `Utiliser ${email} par défaut pour les nouveaux mails`,
+    defaultError: "Impossible d'enregistrer l'identité par défaut.",
+    replyToLine: (email: string) => `Réponses vers ${email}`,
   },
   dav: {
     unavailable: 'Pas encore disponible sur ce serveur.',

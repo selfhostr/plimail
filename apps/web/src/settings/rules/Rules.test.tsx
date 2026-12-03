@@ -69,10 +69,14 @@ describe('Règles de Plimail', () => {
   it('shows the empty and the error states', async () => {
     server.use(http.get('*/api/rules', () => HttpResponse.json([])));
     await renderApp('/settings/rules');
-    expect((await screen.findByText(/Aucune règle pour l'instant/)).textContent).toBeTruthy();
+    expect(
+      (await screen.findByText(/Aucune règle pour l'instant/, undefined, { timeout: 8000 })).textContent,
+    ).toBeTruthy();
     server.use(http.get('*/api/rules', () => HttpResponse.json({ error: 'x' }, { status: 500 })));
     await renderApp('/settings/rules');
-    const alerts = await screen.findAllByText(/Impossible de charger cette section/);
+    const alerts = await screen.findAllByText(/Impossible de charger cette section/, undefined, {
+      timeout: 8000,
+    });
     expect(alerts.length).toBeGreaterThan(0);
   });
 

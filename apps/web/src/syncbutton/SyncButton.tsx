@@ -1,7 +1,9 @@
 // "Synchroniser maintenant", the same icon at the top right of the list header of Mail, Calendar, Contacts and
 // Tasks. The button can be pressed as often as the user likes and always spins for a moment: what really runs
 // (one run per account, a cooldown, never an extra IMAP connection) is decided by the server, which answers 202
-// either way. Tasks have no server copy: the button refetches them.
+// either way. Tasks have no server copy: the button refetches them. Every screen puts it at the same spot: 34 px
+// square, its top 18 px under the header's top and its right edge 16 px inside the list pane (each screen's own
+// stylesheet arranges that for the pane it sits in).
 import { route } from '@plimail/client';
 import { useIsFetching, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
@@ -46,7 +48,7 @@ function Refresh() {
   );
 }
 
-export function SyncButton({ kind }: { kind: SyncKind }) {
+export function SyncButton({ kind, className }: { kind: SyncKind; className?: string }) {
   const qc = useQueryClient();
   const [minSpin, setMinSpin] = useState(false);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -83,7 +85,7 @@ export function SyncButton({ kind }: { kind: SyncKind }) {
 
   return (
     <Button
-      className={s.button}
+      className={className ? `${s.button} ${className}` : s.button}
       aria-label={syncStrings.label}
       data-syncing={spinning || undefined}
       data-sync-button={kind}

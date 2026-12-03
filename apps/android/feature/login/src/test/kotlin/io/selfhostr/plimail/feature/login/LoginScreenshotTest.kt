@@ -21,7 +21,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
 class LoginScreenshotTest {
     @get:Rule
     val compose = createComposeRule()
@@ -38,12 +38,18 @@ class LoginScreenshotTest {
     }
 
     @Test
-    fun credentials() = shot("credentials", LoginUiState())
+    fun server() = shot("server", LoginUiState(server = "mail.exemple.ch"))
+
+    @Test
+    fun serverError() = shot("server_error", LoginUiState(server = "http://exemple.ch", serverError = FieldError.ServerUrl))
+
+    @Test
+    fun credentials() = shot("credentials", filled.copy(step = LoginStep.Credentials, password = ""))
 
     @Test
     fun credentialsError() = shot(
         "credentials_error",
-        filled.copy(error = SignInError.Credentials, serverError = null, password = ""),
+        filled.copy(step = LoginStep.Credentials, error = SignInError.Credentials, password = ""),
     )
 
     @Test
@@ -57,4 +63,14 @@ class LoginScreenshotTest {
 
     @Test
     fun enrollment() = shot("enrollment", filled.copy(step = LoginStep.Enrollment))
+
+    @Test
+    fun qrScan() {
+        var dark by mutableStateOf(false)
+        compose.setContent { PlimailTheme(dark = dark) { QrScanScreen(onBack = {}) } }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/login_qr_scan_light.png")
+        dark = true
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/login_qr_scan_dark.png")
+    }
 }

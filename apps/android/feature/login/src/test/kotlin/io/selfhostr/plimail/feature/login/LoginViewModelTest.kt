@@ -36,20 +36,29 @@ class LoginViewModelTest {
 
     private fun fill() {
         vm.onServer(address)
+        vm.continueWithPassword()
         vm.onUsername(" alice ")
         vm.onPassword("secret")
     }
 
     @Test
-    fun `empty fields are flagged without a call`() {
-        vm.submitCredentials()
-        val s = vm.state.value
-        assertEquals(FieldError.Required, s.serverError)
-        assertEquals(FieldError.Required, s.usernameError)
-        assertEquals(FieldError.Required, s.passwordError)
+    fun `the server comes first, then empty fields are flagged without a call`() {
+        assertEquals(LoginStep.Server, vm.state.value.step)
+        vm.continueWithPassword()
+        assertEquals(FieldError.Required, vm.state.value.serverError)
         vm.onServer("http://example.org")
-        vm.submitCredentials()
+        vm.continueWithPassword()
         assertEquals(FieldError.ServerUrl, vm.state.value.serverError)
+        assertEquals(LoginStep.Server, vm.state.value.step)
+
+        vm.onServer(address)
+        vm.continueWithPassword()
+        assertEquals(LoginStep.Credentials, vm.state.value.step)
+        vm.submitCredentials()
+        assertEquals(FieldError.Required, vm.state.value.usernameError)
+        assertEquals(FieldError.Required, vm.state.value.passwordError)
+        vm.changeServer()
+        assertEquals(LoginStep.Server, vm.state.value.step)
         assertEquals(0, mock.server.requestCount)
     }
 

@@ -2,6 +2,7 @@ package io.selfhostr.plimail
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -17,10 +18,9 @@ class LaunchTest {
 
     @Test
     fun opensOnSignIn() {
-        compose.onNodeWithText("Connexion").assertIsDisplayed()
-        compose.onNodeWithText("Se connecter").assertIsDisplayed()
+        compose.onNodeWithText("Connectez-vous à votre serveur Plimail.").assertIsDisplayed()
         compose.onNodeWithText("Scanner un QR code").performClick()
-        compose.onNodeWithText("Retour à la connexion").performClick()
-        compose.onNodeWithText("Se connecter").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Fermer").performClick()
+        compose.onNodeWithText("Identifiant et mot de passe").assertIsDisplayed()
     }
 }

@@ -12,6 +12,8 @@ android {
 }
 
 // ---- Client generation: everything about it is here. ----------------------------------------------------
+// The spec workarounds live only in `prepareApiSpec` (build-logic/PrepareOpenApiSpec.kt) and the type mappings
+// below: when the contract fixes a limit, drop the matching step, nothing else changes.
 
 /**
  * The tags of the contract whose operations get a generated API (`<Tag>Api`): the V1 groups a phone uses
@@ -27,9 +29,10 @@ val requiredOperations = listOf("auth_deviceLogin")
 
 /**
  * The OpenAPI file the client is generated from. `packages/contract/openapi.json` is written from the zod
- * contract by `pnpm --filter @plimail/contract openapi` (never by hand). Until the file on main has the routes
- * this app calls, the build uses `openapi/plimail.snapshot.json`: the same script's output (#424 at c2a98b19)
- * run on a contract with the device routes of #426. Delete the snapshot once main has both.
+ * contract by `pnpm --filter @plimail/contract openapi` (never by hand; CI checks it is fresh). Until that file
+ * has every operation of [requiredOperations] (the device routes of #426), the build uses
+ * `openapi/plimail.snapshot.json`: the same script run on main (9a9fc6aa) with the contract of #426. Delete
+ * the snapshot once #426 is merged.
  * `-Pplimail.openapi=<path>` forces a file.
  */
 val repoSpec = rootProject.layout.projectDirectory.file("../../packages/contract/openapi.json").asFile

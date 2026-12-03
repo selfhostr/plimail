@@ -1,6 +1,15 @@
 # plimail for Android
 
-The native Android app: Kotlin, Jetpack Compose, Material 3, minSdk 26. French UI, worded like the web app.
+The native Android app: Kotlin, Jetpack Compose, Material 3, minSdk 26.
+
+## Design
+
+The mockups in `docs/design/mobile/` are the reference, shared with iOS: same screens, same French copy
+(vouvoiement), the colours of `packages/tokens`. Only native conventions differ (navigation bar, back gesture,
+sheets, date pickers). Use the design system: `PlimailTheme.colors.<token>`, `Space`, `Radius`, `FontSize`,
+`Size`, `PrimaryButton` / `SecondaryButton` (52 high, 14 corners), `PlimailTextField` (label above, 50 high,
+12 corners), `RoundIconButton` (44, top bars), `FootNote`, `PlimailIcons`. Touch targets of 44 dp at least.
+Strings live in each module's `res/values/strings.xml` (French, `tools:locale="fr"`).
 
 ## Build
 

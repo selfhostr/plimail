@@ -2,6 +2,9 @@
 // (specs/api/auth.md#authpatchpreferences). Pure: returns the object to merge into
 // `users.preferences`, or the 400 message.
 
+import { Preferences } from '@plimail/contract';
+import type { z } from 'zod';
+
 type Json = string | number | boolean | null | Json[] | { [k: string]: Json };
 
 export type PreferencesPatchResult = { error: string } | { set: Record<string, Json> };
@@ -324,5 +327,35 @@ export function effectivePreferences(stored: Record<string, unknown>): Record<st
   out.replyDefault = oneOf(stored.replyDefault, ['reply', 'replyAll']) ?? 'reply';
   out.markReadBehavior = oneOf(stored.markReadBehavior, ['immediate', 'delay', 'manual']) ?? 'immediate';
   out.markReadDelay = intIn(stored.markReadDelay, 1, 10) ?? '1';
-  return out;
+  return contractShaped(out);
+}
+
+/** `{ [accountId]: path[] }`, how MailFlow kept `hiddenFolders`, as the `accountId:path` list. */
+function hiddenFoldersList(value: unknown): unknown {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  return Object.entries(value).flatMap(([accountId, paths]) =>
+    Array.isArray(paths)
+      ? paths.filter((p): p is string => typeof p === 'string').map((p) => `${accountId}:${p}`)
+      : [],
+  );
+}
+
+/** The keys MailFlow stored in another shape than the contract's, and how each reads in the contract's. */
+const LEGACY_SHAPES: Record<string, (value: unknown) => unknown> = { hiddenFolders: hiddenFoldersList };
+
+const CONTRACT_KEYS: Record<string, z.ZodType> = Preferences.shape;
+
+/**
+ * Each key of the contract in the contract's shape: a MailFlow shape it knows is converted, any other value of
+ * the wrong shape is left out of the answer (the frontend then uses its default) and stays stored as it is.
+ * One odd value must not break the whole answer: the frontend reads it as a whole. Other keys pass as stored.
+ */
+function contractShaped(prefs: Record<string, unknown>): Record<string, unknown> {
+  for (const [key, schema] of Object.entries(CONTRACT_KEYS)) {
+    if (!Object.hasOwn(prefs, key) || schema.safeParse(prefs[key]).success) continue;
+    const converted = LEGACY_SHAPES[key]?.(prefs[key]);
+    if (converted !== undefined && schema.safeParse(converted).success) prefs[key] = converted;
+    else delete prefs[key];
+  }
+  return prefs;
 }

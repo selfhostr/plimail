@@ -21,7 +21,8 @@ const press = (name: string) => async (p: Page) => {
 
 const states = new Map<string, { name: string; url: string; prepare?: (p: Page) => Promise<void> }>();
 // The reply menu button of the dead-button list is not in this build's reading pane.
-for (const s of screens.filter((x) => x.name !== 'Menu Répondre')) states.set(`${s.url}|${s.prepare ? s.name : ''}`, s);
+for (const s of screens.filter((x) => x.name !== 'Menu Répondre'))
+  states.set(`${s.url}|${s.prepare ? s.name : ''}`, s);
 for (const o of [
   { name: 'Nouvel événement (formulaire)', url: '/calendar', prepare: press('Nouvel événement') },
   { name: 'Menu du profil', url: '/mail', prepare: press('Profil et réglages') },

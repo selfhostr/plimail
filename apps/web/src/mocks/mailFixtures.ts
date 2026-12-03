@@ -241,6 +241,10 @@ const state = {
   folder: new Map<string, string>(),
   snoozed: new Map<string, { until: string; from: string }>(),
   unsubscribed: new Set<string>(),
+  category: new Map<string, string>(),
+  pinned: new Set<string>(),
+  /** Muted conversations, by thread id. */
+  muted: new Set<string>(),
 };
 
 export function resetMailMock() {
@@ -250,6 +254,9 @@ export function resetMailMock() {
   state.folder.clear();
   state.snoozed.clear();
   state.unsubscribed.clear();
+  state.category.clear();
+  state.pinned.clear();
+  state.muted.clear();
 }
 
 export function folderOf(m: Mail): string {
@@ -283,6 +290,9 @@ function isStarred(m: Mail) {
   return state.starred.get(m.id) ?? false;
 }
 
+/** What the second round of actions changes: category, pin, mute. */
+export const flagsState = state;
+
 function dateOf(m: Mail, now: Date): string {
   const d = new Date(now);
   d.setDate(d.getDate() + m.when[0]);
@@ -314,6 +324,8 @@ function base(m: Mail, now: Date) {
     account_email: m.account.email_address,
     account_color: m.account.color,
     delivery_addresses: null,
+    is_pinned: state.pinned.has(m.id),
+    is_muted: state.muted.has(m.threadId),
   };
 }
 
@@ -329,7 +341,13 @@ function unsubscribe(m: Mail) {
 /** `mail.listMessages` with `threaded=true`: one row per thread, the newest message with the opener's subject. */
 export function threadedList(
   now: Date,
-  query: { accountId?: string | null; folder?: string | null; offset?: number; limit?: number },
+  query: {
+    accountId?: string | null;
+    folder?: string | null;
+    category?: string | null;
+    offset?: number;
+    limit?: number;
+  },
 ): { messages: In<typeof ThreadListItem>[]; total: number; threaded: true } {
   const own = accounts.find((a) => a.id === query.accountId);
   const folder = own ? (query.folder ?? 'INBOX') : 'INBOX';
@@ -349,7 +367,7 @@ export function threadedList(
       reply_from_name: newest.fromName,
       reply_from_email: newest.fromEmail,
       reply_subject: newest.subject,
-      category: null,
+      category: state.category.get(newest.id) ?? null,
       ...unsubscribe(newest),
       is_bulk: null,
       reaction_emoji: null,
@@ -360,7 +378,15 @@ export function threadedList(
     };
     return { row, rank: Math.min(...group.map((m) => m.rank)) };
   });
-  rows.sort((a, b) => a.rank - b.rank);
+  // Pinned mail first, as the server orders it.
+  if (query.category) {
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if ((rows[i]?.row.category ?? 'primary') !== query.category) rows.splice(i, 1);
+    }
+  }
+  rows.sort(
+    (a, b) => Number(state.pinned.has(b.row.id)) - Number(state.pinned.has(a.row.id)) || a.rank - b.rank,
+  );
   const offset = query.offset ?? 0;
   const limit = query.limit ?? 50;
   return {
@@ -379,7 +405,7 @@ export function thread(now: Date, threadId: string): { messages: In<typeof Threa
       (m): In<typeof ThreadMessage> => ({
         ...base(m, now),
         thread_id: m.threadId,
-        category: null,
+        category: state.category.get(m.id) ?? null,
         ...unsubscribe(m),
         unsubscribed_at: null,
         is_bulk: null,
@@ -394,7 +420,7 @@ export function thread(now: Date, threadId: string): { messages: In<typeof Threa
 export function detail(now: Date, m: Mail): In<typeof MessageDetail> {
   return {
     ...base(m, now),
-    category: null,
+    category: state.category.get(m.id) ?? null,
     ...unsubscribe(m),
     unsubscribed_at: state.unsubscribed.has(m.id) ? now.toISOString() : null,
   };
@@ -515,7 +541,7 @@ export function snoozedList(now: Date): { messages: In<typeof MessageListItem>[]
     .map(
       (m): In<typeof MessageListItem> => ({
         ...base(m, now),
-        category: null,
+        category: state.category.get(m.id) ?? null,
         ...unsubscribe(m),
         is_bulk: null,
         reaction_emoji: null,
@@ -597,4 +623,50 @@ export function searchResults(
     .sort((a, b) => dateOf(b, now).localeCompare(dateOf(a, now)))
     .slice(offset, offset + limit);
   return { messages: rows.map((m) => ({ ...base(m, now), thread_id: m.threadId })), query: q };
+}
+
+/** More files than the open mail has, for the attachments view: held by messages that exist. */
+const extraFiles: { mail: number; part: string; filename: string; type: string; size: number }[] = [
+  { mail: 7101, part: '2', filename: 'calendrier-avent.pdf', type: 'application/pdf', size: 880 * 1024 },
+  { mail: 7101, part: '3', filename: 'affiche.jpg', type: 'image/jpeg', size: 410 * 1024 },
+  { mail: 7102, part: '2', filename: 'bordereau.pdf', type: 'application/pdf', size: 96 * 1024 },
+  {
+    mail: 7102,
+    part: '3',
+    filename: 'releve-janvier.xlsx',
+    type: 'application/vnd.ms-excel',
+    size: 54 * 1024,
+  },
+  { mail: 7103, part: '2', filename: 'sauvegarde.zip', type: 'application/zip', size: 3 * 1024 * 1024 },
+  { mail: 7103, part: '3', filename: 'notes.docx', type: 'application/msword', size: 31 * 1024 },
+];
+
+/** `mail.listAttachments` (asked on #49): every file of the live messages, newest message first. */
+export function listAttachments(
+  now: Date,
+  query: { accountId?: string | null; kind?: string | null; offset?: number; limit?: number },
+) {
+  const rows = live()
+    .filter((m) => !query.accountId || m.account.id === query.accountId)
+    .flatMap((m) => {
+      const own = (m.attachments ?? []).map((a) => ({ ...a }));
+      const more = extraFiles.filter((f) => id(f.mail) === m.id);
+      return [...own, ...more].map((a) => ({
+        messageId: m.id,
+        accountId: m.account.id,
+        folder: folderOf(m),
+        part: a.part,
+        filename: a.filename,
+        type: a.type,
+        size: a.size,
+        subject: m.subject,
+        from_name: m.fromName,
+        from_email: m.fromEmail,
+        date: dateOf(m, now),
+      }));
+    })
+    .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+  const offset = query.offset ?? 0;
+  const limit = query.limit ?? 50;
+  return { attachments: rows.slice(offset, offset + limit), total: rows.length };
 }

@@ -12,6 +12,7 @@ import { calendarMoreHandlers } from './calendarMore.ts';
 import { composeHandlers, signatureSwitch } from './compose.ts';
 import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
+import { mailActionHandlers } from './mailActions2.ts';
 import { mailExtraHandlers } from './mailExtras.ts';
 import * as mail from './mailFixtures.ts';
 import { notifyRulesHandlers, withNotificationFolders } from './notifyRules.ts';
@@ -52,6 +53,7 @@ export const mailHandlers = [
       (perf.active() ? perf.threadedList : mail.threadedList)(new Date(), {
         accountId: q.get('accountId'),
         folder: q.get('folder'),
+        category: q.get('category'),
         offset: Number(q.get('offset') ?? 0),
         limit: Number(q.get('limit') ?? 50),
       }),
@@ -147,6 +149,7 @@ export const mailHandlers = [
     return HttpResponse.json({ ok: true });
   }),
   ...mailExtraHandlers,
+  ...mailActionHandlers,
 ];
 
 /**

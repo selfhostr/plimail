@@ -73,6 +73,20 @@
   border-bottom: 1px solid var(--c-line);
 }
 
+/* The field being typed in shows as a firmer rule under its row: the caret says where, the rule says which.
+   The global :focus-visible ring is turned off on the fields themselves (it drew a heavy white frame round
+   the whole recipients box and the whole body, and outweighs the plain `outline: none` of one class). */
+.row:focus-within {
+  border-bottom-color: var(--c-ink-3);
+  box-shadow: 0 1px 0 0 var(--c-ink-3);
+}
+
+.recipientInput:focus-visible,
+.subject:focus-visible,
+.prose:focus-visible {
+  outline: none;
+}
+
 .label {
   width: 52px;
   color: var(--c-ink-2);

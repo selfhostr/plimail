@@ -333,6 +333,20 @@ describe('folders', () => {
     expect(await within(nav()).findByRole('link', { name: '2026' })).toBeTruthy();
   });
 
+  it('hides a folder from its menu and finds it again under "Dossiers masqués"', async () => {
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    const menu = await folderMenu(user, 'Archives');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Masquer' }));
+    await waitFor(() => expect(within(nav()).queryByRole('link', { name: 'Archives' })).toBeNull());
+    await user.click(await within(nav()).findByRole('button', { name: 'Dossiers masqués (1)' }));
+    expect(await within(nav()).findByRole('link', { name: 'Archives' })).toBeTruthy();
+    const again = await folderMenu(user, 'Archives');
+    await user.click(within(again).getByRole('menuitem', { name: 'Réafficher' }));
+    await waitFor(() => expect(within(nav()).queryByRole('button', { name: /^Dossiers masqués/ })).toBeNull());
+    expect(await within(nav()).findByRole('link', { name: 'Archives' })).toBeTruthy();
+  });
+
   it('creates a folder at the top of an account from its menu', async () => {
     await renderApp('/mail');
     const user = userEvent.setup();

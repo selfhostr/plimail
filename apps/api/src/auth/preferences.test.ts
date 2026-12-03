@@ -320,3 +320,12 @@ describe('saved searches', () => {
     expect(effectivePreferences({ savedSearches })).toMatchObject({ savedSearches });
   });
 });
+
+describe('hiddenFolders', () => {
+  it('is kept as given and returned as stored', () => {
+    const hiddenFolders = ['4b0f0d0e-0000-4000-8000-000000000001:Junk'];
+    expect(normalizePreferencesPatch({ hiddenFolders })).toEqual({ set: { hiddenFolders } });
+    expect(normalizePreferencesPatch({ hiddenFolders: [] })).toEqual({ set: { hiddenFolders: [] } });
+    expect(effectivePreferences({ hiddenFolders })).toMatchObject({ hiddenFolders });
+  });
+});

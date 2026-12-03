@@ -18,6 +18,7 @@ import f from './FolderNav.module.css';
 import { IconClock, IconMore, IconScheduled } from './icons.tsx';
 import { notify } from './Notices.tsx';
 import menu from './Popover.module.css';
+import { useHiddenFolders } from './hiddenFolders.ts';
 import { requireNetwork } from './queries.ts';
 
 type Pending =
@@ -171,6 +172,8 @@ export function FolderNavItem({
   const role = folderRole(folder);
   const { isOver, dropProps } = useFolderDrop(folder.account_id, folder.path, label);
   const actions = useFolderActions(folder.account_id);
+  const hiding = useHiddenFolders();
+  const isHidden = hiding.isHidden(folder.account_id, folder.path);
   const [pending, setPending] = useState<Pending | null>(null);
   const [opening, setOpening] = useState(0);
   const a = t.folderActions;
@@ -180,6 +183,8 @@ export function FolderNavItem({
     ...(role === 'other' ? [{ id: 'rename', text: a.rename }] : []),
     ...(role === 'trash' || role === 'junk' ? [{ id: 'empty', text: a.empty(label) }] : []),
     ...(role === 'other' ? [{ id: 'delete', text: a.delete }] : []),
+    // The inbox is where mail lands: it cannot be hidden.
+    ...(role === 'inbox' ? [] : [{ id: 'hide', text: isHidden ? a.unhide : a.hide }]),
   ];
 
   const open = (next: Pending) => {
@@ -199,6 +204,7 @@ export function FolderNavItem({
           else if (id === 'rename') open({ kind: 'rename' });
           else if (id === 'delete') open({ kind: 'delete' });
           else if (id === 'empty') open({ kind: 'empty' });
+          else if (id === 'hide') hiding.setHidden(folder.account_id, folder.path, !isHidden);
         }}
       >
         <div className={f.drop} {...dropProps}>

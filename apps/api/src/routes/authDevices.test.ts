@@ -8,6 +8,7 @@ import { sql } from 'kysely';
 import { generate } from 'otplib';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
+import { z } from 'zod';
 import { pruneDeviceTokens } from '../auth/deviceTokens.ts';
 import { MemoryOnceGuard } from '../auth/limits.ts';
 import { hashPassword } from '../auth/password.ts';
@@ -431,6 +432,40 @@ describe('Authorization: Bearer', () => {
     expect((await call('GET', '/api/auth/me', { token: mine })).status).toBe(200);
     expect((await call('GET', '/api/auth/me', { token: other })).status).toBe(401);
     expect((await call('GET', '/api/auth/me', { cookie })).status).toBe(401);
+  });
+
+  it('a request refused because the epoch moved meanwhile does not revoke the device (its own password change)', async () => {
+    const id = await user('ann');
+    const token = await signIn();
+    // A route of this test: as requireAuth would, it finds the epoch bumped (by a concurrent password change
+    // of this very device) and destroys the session.
+    const race = {
+      id: 'test.race',
+      method: 'POST',
+      path: '/api/test/race',
+      auth: 'none',
+      responses: { 401: z.object({ error: z.string() }) },
+      spec: 'specs/api/auth.md#device-tokens',
+    } as const;
+    const raced = createTestApp(deps, {
+      routes: [
+        (api) =>
+          api.route(race, async (c) => {
+            await bumpSessionEpoch(t.db, id);
+            c.get('session').destroy();
+            return c.json({ error: 'Not authenticated' }, 401);
+          }),
+      ],
+    }).app;
+    const res = await raced.request('/api/test/race', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(res.status).toBe(401);
+    expect((await t.pool.query('SELECT revoked_at FROM device_tokens')).rows[0].revoked_at).toBeNull();
+    // The password change then moves the device to the new epoch: it signs in again.
+    await t.pool.query('UPDATE device_tokens SET epoch = 1');
+    expect((await call('GET', '/api/auth/me', { token })).status).toBe(200);
   });
 
   it('the screen lock is refused to a device', async () => {

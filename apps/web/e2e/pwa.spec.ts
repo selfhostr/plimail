@@ -221,13 +221,14 @@ test.describe('PWA', () => {
     await page.goto('/mail');
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.reload();
-    await expect(page.getByRole('status')).toHaveCount(0);
+    // Other live regions (the left column's announcements) are always there: the banner is told by its text.
+    const banner = page.getByRole('status').filter({ hasText: 'Nouvelle version disponible.' });
+    await expect(banner).toHaveCount(0);
 
     // A different worker URL for the same scope is what the browser sees when a release changes `sw.js`.
     await page.evaluate(async () => {
       await navigator.serviceWorker.register('/sw.js?release=2', { scope: '/' });
     });
-    const banner = page.getByRole('status').filter({ hasText: 'Nouvelle version disponible.' });
     await expect(banner).toBeVisible();
     if (shots)
       await page.screenshot({

@@ -14,6 +14,11 @@ export type Screen = {
   sample?: number;
   /** Elements inside these selectors are left out (they belong to another screen of the audit). */
   exclude?: string[];
+  /**
+   * Elements matching these selectors show only when they have the focus (a drag handle for the keyboard):
+   * they are focused and pressed with Enter, the way they are used, instead of clicked.
+   */
+  keyboard?: string[];
 };
 
 export type Effect =
@@ -250,7 +255,27 @@ function where(url: string): string {
   return `${u.pathname}${u.search}${u.hash}`;
 }
 
-async function open(page: Page, screen: Screen, base: string) {
+type Stored = { local: [string, string][]; session: [string, string][] };
+
+/** Runs in the page: what is in the browser's storage. */
+function readStorage(): Stored {
+  return { local: Object.entries(localStorage), session: Object.entries(sessionStorage) };
+}
+
+/** Runs in the page: puts the storage back as it was read. */
+function writeStorage(stored: Stored) {
+  localStorage.clear();
+  for (const [k, v] of stored.local) localStorage.setItem(k, v);
+  sessionStorage.clear();
+  for (const [k, v] of stored.session) sessionStorage.setItem(k, v);
+}
+
+/**
+ * Loads the screen. With `stored`, the browser's storage is first put back as it was: what an earlier click
+ * kept there (an account folded in the left column) would otherwise outlive the reload and hide elements.
+ */
+async function open(page: Page, screen: Screen, base: string, stored?: Stored) {
+  if (stored) await page.evaluate(writeStorage, stored).catch(() => {});
   await page.goto(new URL(screen.url, base).href);
   if (screen.scope && !screen.prepare) {
     await page
@@ -283,6 +308,7 @@ export async function probeScreen(
   options: Options & { skip?: (c: Candidate) => boolean } = {},
 ): Promise<Probe[]> {
   await open(page, screen, base);
+  const stored = await page.evaluate(readStorage);
   const list = await candidates(page, screen);
   const probes: Probe[] = [];
   const kinds = new Map<string, number>();
@@ -301,7 +327,7 @@ export async function probeScreen(
     if (c.disabled) {
       if (!c.hint) {
         // A tooltip may still explain it on hover.
-        await open(page, screen, base);
+        await open(page, screen, base, stored);
         await candidates(page, screen);
         const el = page.locator(`[data-db-key="${cssEscape(c.key)}"]`);
         await el.hover({ force: true, timeout: 2000 }).catch(() => {});
@@ -313,7 +339,7 @@ export async function probeScreen(
       }
       continue;
     }
-    await open(page, screen, base);
+    await open(page, screen, base, stored);
     let again = await candidates(page, screen);
     for (let i = 0; i < 15 && !again.some((x) => x.key === c.key); i++) {
       await page.waitForTimeout(300);
@@ -327,9 +353,16 @@ export async function probeScreen(
     // Hover first and let what hovering shows (tooltips, previews) appear before the reference snapshot.
     await el.hover({ timeout: 2000 }).catch(() => {});
     await page.waitForTimeout(150);
+    const byKeyboard =
+      !!screen.keyboard?.length &&
+      (await el.evaluate((x, sels) => sels.some((sel) => x.matches(sel)), screen.keyboard));
     // A native list opens outside the page: choosing another option is what the user does with it.
-    const act =
-      c.role === 'select'
+    const act = byKeyboard
+      ? async () => {
+          await el.focus({ timeout: 2000 });
+          await page.keyboard.press('Enter');
+        }
+      : c.role === 'select'
         ? async () => {
             const other = await el.evaluate(
               (x) => [...(x as HTMLSelectElement).options].find((o) => !o.selected && !o.disabled)?.value,

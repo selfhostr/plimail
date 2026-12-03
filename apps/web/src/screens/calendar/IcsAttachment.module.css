@@ -1,0 +1,21 @@
+.add {
+  margin-left: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink-2);
+  font: var(--fw-medium) var(--fs-sm) var(--font-ui);
+  cursor: pointer;
+  outline: none;
+}
+
+.add[data-hovered] {
+  background: var(--c-line);
+  color: var(--c-ink);
+}
+
+.add[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}

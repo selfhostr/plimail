@@ -88,9 +88,8 @@ describe('message list', () => {
     // A person on a mail provider: no favicon asked.
     const sophie = rowOf(await link(/^Sophie Martin,/));
     expect(sophie.querySelector('img')).toBeNull();
-    const initial = sophie.querySelector('[data-avatar-initial]') as HTMLElement;
-    expect(initial.textContent).toBe('S');
-    expect(initial.style.background).not.toBe('');
+    expect(sophie.querySelector('[data-avatar-person] svg')).toBeTruthy();
+    expect(sophie.querySelector('[data-avatar-initial]')).toBeNull();
     expect(avatarHue('a@b.ch')).toBe(avatarHue(' A@B.ch '));
     expect(avatarHue('a@b.ch')).not.toBe(avatarHue('zz@other.org'));
     // A reserved domain (.test): the server would answer 400, so nothing is asked.
@@ -99,7 +98,7 @@ describe('message list', () => {
     const img = rowOf(await link(bankRow)).querySelector('img');
     fireEvent.error(img as HTMLImageElement);
     expect(rowOf(await link(bankRow)).querySelector('img')).toBeNull();
-    expect(rowOf(await link(bankRow)).querySelector('[data-avatar-initial]')).toBeTruthy();
+    expect(rowOf(await link(bankRow)).querySelector('[data-avatar-person]')).toBeTruthy();
   });
 
   it('opens a thread under its row, newest first', async () => {

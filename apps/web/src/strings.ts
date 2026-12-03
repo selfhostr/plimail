@@ -878,6 +878,7 @@ export const t = {
   },
   /** The pages a tab stacks, under their own titles. */
   parts: {
+    behaviour: 'Comportement',
     accounts: 'Comptes',
     data: 'Données et confidentialité',
     signatures: 'Signatures',
@@ -921,6 +922,8 @@ export const t = {
     replyAll: 'Répondre à tous',
     shortcuts: 'Raccourcis clavier',
     shortcutsHint: "Appuie sur ? n'importe où pour les voir.",
+    undoNotices: "Afficher les notifications d'annulation",
+    undoNoticesHint: "Désactivé, déplacer, archiver ou supprimer s'applique tout de suite, sans « Annuler ».",
   },
   folders: {
     inbox: 'Réception',

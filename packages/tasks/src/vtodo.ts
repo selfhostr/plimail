@@ -345,7 +345,15 @@ function setCategories(todo: Component, categories: string[]): void {
 function setRrule(todo: Component, rule: string | null): void {
   todo.removeAllProperties('rrule');
   if (!rule) return;
-  const anchor = todo.getFirstPropertyValue('dtstart') ?? todo.getFirstPropertyValue('due');
+  const prop = todo.getFirstProperty('dtstart') ?? todo.getFirstProperty('due');
+  let anchor = prop?.getFirstValue();
+  // The TZID parameter set next to the value is not on the Time itself: carry it, so the UNTIL check sees a
+  // zoned start (RFC 5545 3.3.10: UNTIL in UTC) and not a floating one.
+  const tzid = prop?.getParameter('tzid');
+  if (anchor instanceof ICAL.Time && !anchor.isDate && typeof tzid === 'string' && tzid !== '') {
+    anchor = anchor.clone();
+    (anchor as { timezone?: string }).timezone = tzid;
+  }
   const problem = rruleProblem(rule, anchor instanceof ICAL.Time ? anchor : null);
   if (problem) throw new TaskFormatError(problem);
   todo.addPropertyWithValue('rrule', ICAL.Recur.fromString(rule));

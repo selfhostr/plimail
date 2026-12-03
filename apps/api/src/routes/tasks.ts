@@ -12,6 +12,7 @@ import {
 import { tasksRoutes } from '@plimail/contract';
 import { decrypt } from '@plimail/core';
 import {
+  anchorKind,
   RecurrenceRuleError,
   type RemoteTask,
   rruleProblem,
@@ -137,15 +138,27 @@ function merge(base: Task, f: Fields): { input: TaskInput } | { error: string } 
   // A task that had no date to count from or ring before (another client's) keeps what it had.
   const wasAnchored = Boolean(base.start || base.due);
   const anchored = Boolean(next.start || next.due);
+  // A date made a date-time, a floating time given a time zone (or the reverse) under a rule with an UNTIL of
+  // the other kind: RFC 5545 3.3.10.
+  const baseAnchor = base.start ?? base.due;
+  const nextAnchor = next.start ?? next.due;
+  const anchorKindChanged = Boolean(
+    baseAnchor && nextAnchor && anchorKind(baseAnchor) !== anchorKind(nextAnchor),
+  );
   if (f.rrule !== undefined) {
     const rule = f.rrule || null;
-    const problem = rule && rule !== base.rrule ? rruleProblem(rule, next.start ?? next.due) : null;
+    const problem =
+      rule && (rule !== base.rrule || anchorKindChanged) ? rruleProblem(rule, next.start ?? next.due) : null;
     if (problem) return { error: problem };
     if (rule && !anchored && (rule !== base.rrule || wasAnchored)) {
       return { error: 'A repeating task needs a start or due date' };
     }
     next.rrule = rule;
   } else if (next.rrule && !anchored && wasAnchored) next.rrule = null;
+  else if (next.rrule && anchorKindChanged) {
+    const problem = rruleProblem(next.rrule, nextAnchor);
+    if (problem) return { error: problem };
+  }
   if (f.reminderMinutes !== undefined) {
     const minutes = f.reminderMinutes;
     if (minutes !== null && !next.due && (minutes !== base.reminderMinutes || base.due)) {

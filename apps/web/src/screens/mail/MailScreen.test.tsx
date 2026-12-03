@@ -135,7 +135,8 @@ describe('reading', () => {
     expect(router.state.location.search).toEqual({ m: thread });
     const pane = reading();
     expect(await within(pane).findByRole('heading', { level: 2, name: 'Re: shadow run G3' })).toBeTruthy();
-    expect(within(pane).getByText('Mathieu')).toBeTruthy();
+    // The open message's sender; the folded messages of the thread below may name him too.
+    expect(within(pane).getAllByText('Mathieu')[0]?.closest('header, div')).toBeTruthy();
     expect(within(pane).getByText('à noe@selfhostr.ch, 3 messages')).toBeTruthy();
     expect(within(pane).getByText('09:52')).toBeTruthy();
 

@@ -31,6 +31,7 @@ import {
   fetchBodyInto,
   hasStoredBody,
   headersFromRow,
+  headerText,
   imagePrefs,
   MAX_ATTACHMENT_BYTES,
   MAX_ZIP_BYTES,
@@ -428,7 +429,7 @@ function registerReads(api: Api, ctx: MailContext) {
     }
     if (prefetch && ctx.ops.prefetchVerdict(row.account_id) !== 'yes') return { decline: 'later' };
     try {
-      return { row: await fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS) };
+      return { row: await fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS, { background: prefetch }) };
     } catch (err) {
       const refused = bodyFetchRefusal(err);
       if (refused) return refused;
@@ -482,7 +483,7 @@ function registerReads(api: Api, ctx: MailContext) {
       if (!row) return fail(c, 404, 'Message not found');
       let headers = '';
       try {
-        headers = await withTimeout(ctx.ops.fetchHeaders(refOf(row)), BODY_FETCH_TIMEOUT_MS);
+        headers = headerText(await withTimeout(ctx.ops.fetchHeaders(refOf(row)), BODY_FETCH_TIMEOUT_MS));
       } catch {
         headers = '';
       }
@@ -517,7 +518,7 @@ function registerReads(api: Api, ctx: MailContext) {
       }
       let headers = '';
       try {
-        headers = await withTimeout(ctx.ops.fetchHeaders(refOf(row)), BODY_FETCH_TIMEOUT_MS);
+        headers = headerText(await withTimeout(ctx.ops.fetchHeaders(refOf(row)), BODY_FETCH_TIMEOUT_MS));
       } catch {
         headers = '';
       }

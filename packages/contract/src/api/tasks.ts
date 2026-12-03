@@ -10,7 +10,11 @@ const anchor = (id: string) => `${SPEC}#${id.toLowerCase().replace(/\./g, '')}`;
 
 const IdParams = z.object({ id: z.string() });
 
-/** An error the front tells apart by `code` (`conflict`, `caldav_read_only`, `read_only_list`). */
+/**
+ * An error the front tells apart by `code`: `conflict`, `caldav_read_only`, `read_only_list` (the server
+ * does not let this account change the list), `calendar_list` (the list also holds events: deleting it
+ * would delete a calendar).
+ */
 export const TaskError = ErrorBody.extend({ code: z.string().optional() });
 
 export const TaskStatus = z.enum(['NEEDS-ACTION', 'IN-PROCESS', 'COMPLETED', 'CANCELLED']);
@@ -47,8 +51,13 @@ export const TaskItem = z.object({
   priority: z.number().int().nullable(),
   categories: z.array(z.string()),
   parentUid: z.string().nullable(),
+  /** The RRULE value without its name, e.g. `FREQ=WEEKLY;INTERVAL=2;BYDAY=TH`. */
   rrule: z.string().nullable(),
   messageId: z.string().nullable(),
+  /** A reminder this many minutes before `due` (a VALARM with TRIGGER;RELATED=END). */
+  reminderMinutes: z.number().int().nonnegative().nullable(),
+  /** The manual order among the tasks of a list (X-APPLE-SORT-ORDER), smaller first. */
+  sortOrder: z.number().int().nullable(),
 });
 
 const DateInput = z.object({
@@ -71,6 +80,12 @@ export const TaskInputBody = z.object({
     .optional(),
   parentUid: lineText(500).nullable().optional(),
   messageId: lineText(998).nullable().optional(),
+  /** An RRULE value (`FREQ=DAILY|WEEKLY|MONTHLY|YEARLY;...`); null stops the repeat. Needs a start or due date. */
+  rrule: lineText(500).nullable().optional(),
+  /** Minutes before `due`, 0 to 525600 (a year); null removes the reminder. Needs a due date. */
+  reminderMinutes: z.number().int().min(0).max(525_600).nullable().optional(),
+  /** Any safe integer; null removes the manual order. */
+  sortOrder: z.number().int().nullable().optional(),
 });
 
 /** `POST /api/tasks/lists`. `accountId` may be left out when the user has exactly one CalDAV account. */
@@ -78,6 +93,16 @@ export const TaskListCreateBody = z.object({
   accountId: z.uuid().optional(),
   name: lineText(100).pipe(z.string().min(1)),
   /** `#RRGGBB`, sent as the Apple `calendar-color`. */
+  color: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .nullable()
+    .optional(),
+});
+
+/** `PUT /api/tasks/lists/:id`: the new display name and, optionally, the color (null removes it). */
+export const TaskListRenameBody = z.object({
+  name: lineText(100).pipe(z.string().min(1)),
   color: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
@@ -126,6 +151,40 @@ export const tasksRoutes = defineRoutes([
       503: CaldavReadOnlyBody,
     },
     spec: anchor('tasks.createList'),
+  },
+  {
+    id: 'tasks.renameList',
+    method: 'PUT',
+    path: '/api/tasks/lists/:id',
+    auth: 'session',
+    params: IdParams,
+    body: TaskListRenameBody,
+    responses: {
+      200: TaskListInfo,
+      400: ErrorBody,
+      401: ErrorBody,
+      404: NotFound,
+      409: TaskError,
+      502: ErrorBody,
+      503: CaldavReadOnlyBody,
+    },
+    spec: anchor('tasks.renameList'),
+  },
+  {
+    id: 'tasks.deleteList',
+    method: 'DELETE',
+    path: '/api/tasks/lists/:id',
+    auth: 'session',
+    params: IdParams,
+    responses: {
+      200: OkBody,
+      401: ErrorBody,
+      404: NotFound,
+      409: TaskError,
+      502: ErrorBody,
+      503: CaldavReadOnlyBody,
+    },
+    spec: anchor('tasks.deleteList'),
   },
   {
     id: 'tasks.listTasks',

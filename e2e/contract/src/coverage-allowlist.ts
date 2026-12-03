@@ -129,6 +129,11 @@ const justified: readonly Exemption[] = [
     reason: 'needs a live authenticator code (the HAR journey does it)',
   },
   {
+    route: 'totp.recoveryCodes',
+    want: 'success',
+    reason: 'needs two-factor on, so a live authenticator code (covered by the unit tests of apps/api)',
+  },
+  {
     route: 'passkeys.loginVerify',
     want: 'success',
     reason: 'needs a WebAuthn authenticator (covered by the unit tests of apps/api)',
@@ -172,6 +177,11 @@ const justified: readonly Exemption[] = [
     route: 'contacts.photo',
     want: 'success',
     reason: 'needs a contact with a photo, which the contract has no way to upload',
+  },
+  {
+    route: 'addressBooks.importContacts',
+    want: 409,
+    reason: 'a second import of the same user while one runs: a race the sequential run cannot hold open',
   },
   { route: 'mail.getImage', want: 'success', reason: 'proxies a remote image from the internet' },
   {
@@ -229,6 +239,18 @@ const justified: readonly Exemption[] = [
     route: 'sieve.saveScript',
     want: 'success',
     reason: 'writes a raw script to ManageSieve, which the lab Dovecot only serves with the real engine',
+  },
+  {
+    route: 'tasks.renameList',
+    want: 409,
+    reason:
+      'read_only_list needs a list the lab Radicale refuses to change; the unit tests of apps/api cover it',
+  },
+  {
+    route: 'tasks.deleteList',
+    want: 409,
+    reason:
+      'read_only_list, or calendar_list (a list that also holds events): not set up in the lab; the unit tests of apps/api cover both',
   },
 ];
 

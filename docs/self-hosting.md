@@ -144,6 +144,8 @@ process at start with a message on stderr; values are never printed.
 | `DB_HOST`, `DB_PORT`                               | PostgreSQL address.                                                                                                               | `postgres`, `5432`                                                  |
 | `DB_USER`, `DB_NAME`                               | PostgreSQL user and database.                                                                                                     | `mailflow`, `mailflow`                                              |
 | `DB_PASSWORD`                                      | PostgreSQL password; required without `DATABASE_URL`.                                                                             | required                                                            |
+| `PG_POOL_MAX`                                      | Connections of the PostgreSQL pool (1 to 1000).                                                                                   | `10`                                                                |
+| `PG_STATEMENT_TIMEOUT_MS`                          | Longest a query may run, in ms; `0` for no limit. Migrations are exempt.                                                          | `30000`                                                             |
 | `APP_URL`                                          | Public URL, no trailing slash. The WebSocket only accepts browsers from this origin.                                              | required in production                                              |
 | `PORT`                                             | HTTP listen port.                                                                                                                 | `3000`                                                              |
 | `TRUST_PROXY_HOPS`                                 | Number of reverse proxies in front of the API. See below.                                                                         | `1`                                                                 |
@@ -165,6 +167,9 @@ process at start with a message on stderr; values are never printed.
 | `UPDATE_CHECK_DISABLED`                            | `1`, `true`, `yes` or `on` turns off the release check (no outbound request).                                                     | off                                                                 |
 | `UPDATE_CHECK_REPO`                                | `owner/name` queried for the latest release.                                                                                      | the project's repository                                            |
 | `APP_VERSION`, `BUILD_SHA`                         | Shown in the admin "about" data.                                                                                                  | `0.1.0`, none                                                       |
+
+Behind PgBouncer, set `PG_STATEMENT_TIMEOUT_MS=0` (or add `statement_timeout` to its
+`ignore_startup_parameters`): the timeout is sent as a startup parameter, which PgBouncer refuses otherwise.
 
 Safeguard switches for trial runs on a copy of real data (`SMTP_DISABLED`, `IMAP_READ_ONLY`,
 `CALDAV_READ_ONLY`, `CARDDAV_READ_ONLY`, `SIEVE_READ_ONLY`, `OAUTH_REFRESH_DISABLED`, `PUSH_DISABLED`) are not

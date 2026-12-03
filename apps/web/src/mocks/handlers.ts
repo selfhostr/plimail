@@ -12,6 +12,7 @@ import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
 import { mailExtraHandlers } from './mailExtras.ts';
 import * as mail from './mailFixtures.ts';
+import { notifyRulesHandlers, withNotificationFolders } from './notifyRules.ts';
 import { listAccounts, onboardingHandlers, setBroadcaster } from './onboardingMock.ts';
 import { applyPreferencesPatch } from './preferences.ts';
 import * as reactions from './reactions.ts';
@@ -251,7 +252,8 @@ export const handlers = [
     return HttpResponse.json({ ok: true });
   }),
   ...onboardingHandlers,
-  mock('accounts.list', () => listAccounts()),
+  ...notifyRulesHandlers,
+  mock('accounts.list', () => withNotificationFolders(listAccounts())),
   mock('mail.unreadCounts', () => ({ ...fx.unreadCounts, snoozed: mail.snoozedCount() })),
   mock('calendar.listCalendars', () => fx.calendars),
   mock(

@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll } from 'vitest';
 import { resetAccountOpen } from '../accounts/collapsed.ts';
 import { resetMailExtras } from '../mocks/mailExtras.ts';
 import { resetMailMock } from '../mocks/mailFixtures.ts';
+import { resetNotifyRulesMock } from '../mocks/notifyRules.ts';
 import { resetOnboardingMock } from '../mocks/onboardingMock.ts';
 import { resetReactionsMock } from '../mocks/reactions.ts';
 import { server } from '../mocks/server.ts';
@@ -32,6 +33,7 @@ afterEach(() => {
   resetMailMock();
   resetMailExtras();
   resetOnboardingMock();
+  resetNotifyRulesMock();
   (globalThis as { __mockNoAccounts?: boolean }).__mockNoAccounts = false;
   resetReactionsMock();
   resetAccountOpen();

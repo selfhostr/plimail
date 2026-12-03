@@ -29,6 +29,8 @@ import org.gradle.api.tasks.TaskAction
  * 6. A nullable property (`type: [X, "null"]` or `anyOf: [X, null]`) becomes an optional one of type X: the
  *    generator cannot write a nullable inline object (`AnyOf<>`), and an optional Kotlin property decodes an
  *    explicit `null` the same way.
+ * 7. A type array of several scalar types (`["number", "string"]`, a draft uid, a preference) becomes a
+ *    free-form value (JsonElement): the generator writes an empty class that neither decodes nor encodes it.
  */
 @CacheableTask
 abstract class PrepareOpenApiSpec : DefaultTask() {
@@ -138,6 +140,11 @@ internal class OpenApiPrep(private val spec: MutableMap<String, Any?>, private v
             }
         }
         if ("const" in map && "type" !in out) out["type"] = constType(map["const"])
+        val type = out["type"]
+        if (type is List<*> && type.count { it != "null" } > 1) {
+            out.remove("type")
+            if ("null" in type) out[NULLABLE] = true
+        }
         return out
     }
 
@@ -153,6 +160,7 @@ internal class OpenApiPrep(private val spec: MutableMap<String, Any?>, private v
 
     private fun isNullable(schema: Any?): Boolean {
         val map = schema as? Map<*, *> ?: return false
+        if (map[NULLABLE] == true) return true
         val type = map["type"]
         if (type is List<*> && "null" in type) return true
         val anyOf = map["anyOf"] as? List<*> ?: return false
@@ -163,6 +171,7 @@ internal class OpenApiPrep(private val spec: MutableMap<String, Any?>, private v
     private fun withoutNull(schema: Any?): Any? {
         val map = schema as? Map<String, Any?> ?: return schema
         if (!isNullable(map)) return map
+        if (map[NULLABLE] == true) return map - NULLABLE
         val type = map["type"]
         if (type is List<*>) {
             val rest = type.filter { it != "null" }
@@ -217,6 +226,9 @@ internal class OpenApiPrep(private val spec: MutableMap<String, Any?>, private v
 
     private companion object {
         const val REF = "#/components/schemas/"
+
+        /** Marks a free-form value (step 7) that was nullable, so the property is made optional. */
+        const val NULLABLE = "x-plimail-nullable"
         val METHODS = setOf("get", "post", "put", "patch", "delete")
     }
 }

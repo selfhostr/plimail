@@ -108,7 +108,8 @@ mail reading.
     STATUS cadence (a poll-only account cycles on its sync tick, minutes apart with many folders), INBOX
     allows three measured cycles and other folders two measured rotations, never less than the fixed values;
     a rotation that observed nothing for three cycles shrinks every allowance to those three cycles
-    (`folderAllowanceMs`, packages/imap SPEC rule 76). `mail.unreadCounts` judges INBOX the same way.
+    (`folderAllowanceMs`, packages/imap SPEC rule 76). `mail.unreadCounts` judges INBOX the same way. A long
+    sync interval stretches INBOX's allowance to three ticks (at most 90 min, the measured gap is capped at 30 min).
   - `server_counts_at` (ISO or null), `status_attempt_revision` (decimal string or null).
     The other columns (`uid_validity`, `server_*`, `status_*`, `updated_at`, `highest_modseq`) are also
     present; the frontend does not read them and the new backend may omit them.

@@ -99,7 +99,8 @@ type AccountState = {
   lastCycleAt: number;
 };
 
-type CycleResult = { observed: number; failed: number };
+/** `broken`: a STATUS timed out and the connection was closed, so the next cycle needs a new login. */
+type CycleResult = { observed: number; failed: number; broken?: boolean };
 
 export class StatusScheduler {
   private readonly accountsState = new Map<string, AccountState>();
@@ -308,7 +309,13 @@ export class StatusScheduler {
     const s = this.state(accountId);
     s.running = true;
     s.lastAnyStart = this.now();
-    const share = rotationShare(s.lastAnyStart - s.lastStart);
+    // Only a tick-driven account takes a larger share: its cycles ride the sync tick on the tick's own
+    // connection. A persistent account's gap includes its previous cycle's own duration, so a slow server
+    // would get more STATUS the slower it answers; and no account catches up right after a backoff.
+    const share =
+      this.deps.tickDriven?.(accountId) && s.failures === 0
+        ? rotationShare(s.lastAnyStart - s.lastStart)
+        : STATUS_FOLDER_BATCH - 1;
     if (!narrow) s.lastStart = s.lastAnyStart;
     const changed = new Set(s.changed);
     s.changed.clear();
@@ -335,9 +342,10 @@ export class StatusScheduler {
     }
     if (this.gone(accountId, s)) return;
     // Rule 75: the account backs off when the cycle could not observe anything (no client, every STATUS
-    // failed). One folder that keeps failing is marked stale by its own error; it must not slow the
-    // rotation of every other folder down to the 10 minute backoff.
-    if (result.failed > 0 && result.observed === 0) {
+    // failed), or when a STATUS timed out and closed the connection: whatever INBOX answered, the next
+    // cycle would log in again, and a slow or fail2ban-guarded host must not see that every minute. A
+    // folder that only answers NO is marked stale by its own error and does not slow the others down.
+    if (result.failed > 0 && (result.observed === 0 || result.broken)) {
       s.failures += 1;
       s.nextCheck = this.now() + accountBackoffMs(s.failures);
     } else {
@@ -424,7 +432,10 @@ export class StatusScheduler {
         await store.recordError(folder.id, revision, message);
         result.failed += 1;
         log.warn({ accountId, folder: folder.path, err }, 'folder status: STATUS failed');
-        if (err instanceof StatusTimeout) break; // closed connection: the rest waits for the next cycle
+        if (err instanceof StatusTimeout) {
+          result.broken = true;
+          break; // closed connection: the rest waits for the next cycle
+        }
         continue;
       }
       if (!sample) {

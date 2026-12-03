@@ -622,3 +622,62 @@ describe('StatusScheduler cadence (poll-only, #49)', () => {
     expect(Date.now() - (c?.lastCycleAt ?? 0)).toBeLessThanOrEqual(240_000);
   });
 });
+
+describe('StatusScheduler load on the server (review of #49 cadence)', () => {
+  const many = (n: number) => [
+    'INBOX',
+    ...Array.from({ length: n - 1 }, (_, i) => `M${String(i).padStart(2, '0')}`),
+  ];
+  const never = () => new Promise<never>(() => {});
+
+  it('backs off after a STATUS timeout even when INBOX answered: logins over 30 min stay at the base', async () => {
+    // INBOX answers, every other folder hangs: the 10 s timeout closes the connection each cycle.
+    const t = setup(
+      many(24).map((p) => mkFolder(p)),
+      (p) => (p === 'INBOX' ? goodAnswer : never()),
+    );
+    for (let ms = 0; ms < 30 * 60_000; ms += 10_000) {
+      void t.sched.tick();
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+    // backoff 60, 120, 240, 480, 600, 600... s: 6 cycles in 30 min on the base, one login each
+    expect(t.withClientCalls.mock.calls.length).toBeLessThanOrEqual(6);
+    expect(t.closed.mock.calls.length).toBeLessThanOrEqual(6);
+  });
+
+  it('keeps the regular share on a slow persistent account: 61 folders at 8 s per STATUS', async () => {
+    const t = setup(
+      many(61).map((p) => mkFolder(p)),
+      () => new Promise((r) => setTimeout(() => r(goodAnswer), 8_000)),
+    );
+    for (let ms = 0; ms < 60 * 60_000; ms += 10_000) {
+      void t.sched.tick();
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+    // 6 STATUS of 8 s, then 60 s: one cycle every ~108 s, about 3.3 STATUS a minute
+    expect(t.asked.length / 60).toBeLessThanOrEqual(3.5);
+    // never more than INBOX and 5 rotating folders in a cycle
+    expect(rotationShare(Number.POSITIVE_INFINITY)).toBe(5);
+  });
+
+  it('takes no catch-up burst on a tick-driven account right after a backoff', async () => {
+    let down = true;
+    const folders = many(30).map((p) => mkFolder(p));
+    const t = setup(folders, () => (down ? new Error('NO server down') : goodAnswer), { tickDriven: true });
+    await t.sched.runOn('acc', t.client); // first cycle: full pass, everything fails
+    for (let i = 0; i < 8; i++) {
+      await vi.advanceTimersByTimeAsync(240_000);
+      await t.sched.runOn('acc', t.client);
+    }
+    down = false;
+    await vi.advanceTimersByTimeAsync(600_000);
+    t.asked.length = 0;
+    await t.sched.runOn('acc', t.client);
+    expect(t.asked.length).toBeLessThanOrEqual(6);
+    // the next late cycle of the healthy account may catch up again
+    await vi.advanceTimersByTimeAsync(240_000);
+    t.asked.length = 0;
+    await t.sched.runOn('acc', t.client);
+    expect(t.asked.length).toBe(21);
+  });
+});

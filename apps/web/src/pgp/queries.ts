@@ -10,11 +10,13 @@ export type LookupEntry = CallResult<RouteById<'pgp.lookup'>>['results'][string]
 export const OWN_KEYS = ['pgp.listKeys'] as const;
 export const RING_KEYS = ['pgp.listKeyring'] as const;
 
-export function useOwnKeys() {
+/** `enabled` false: the keys are not asked for (a message that is not OpenPGP does not need them). */
+export function useOwnKeys(enabled = true) {
   return useQuery({
     queryKey: OWN_KEYS,
     queryFn: ({ signal }) => api.call(route('pgp.listKeys'), {}, { signal }),
     select: (r) => r.keys,
+    enabled,
   });
 }
 

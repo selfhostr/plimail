@@ -107,7 +107,7 @@ export function usePgpReading(
   from: string | null,
 ): PgpReading {
   const enabled = kind !== null;
-  const own = useOwnKeys();
+  const own = useOwnKeys(enabled);
   const { unlock, dialog } = useUnlock();
   const raw = useQuery({
     queryKey: ['pgp.raw', id],

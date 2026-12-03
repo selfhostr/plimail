@@ -74,6 +74,9 @@ export const DEFAULT_BODY_BYTES = 1 * MB;
 /** A .vcf import (`addressBooks.importContacts`) carries a whole address book, photos included. */
 const VCF_IMPORT = /^\/api\/address-books\/[^/]+\/import\/?$/;
 export const VCF_IMPORT_BYTES = 6 * MB;
+/** A .ics import (`calendar.importIcs`): 5 000 000 characters of iCalendar, as JSON (escaped line ends). */
+const ICS_IMPORT = /^\/api\/calendar\/calendars\/[^/]+\/import\/?$/;
+export const ICS_IMPORT_BYTES = 12 * MB;
 /**
  * Removed upload routes (specs/api/v1-1-empty.md) answer `not_available` without reading the body, so
  * no limit applies: a large import file reads that answer, not a misleading 413 about attachments.
@@ -81,7 +84,7 @@ export const VCF_IMPORT_BYTES = 6 * MB;
 const UNREAD_UPLOAD = /^\/api\/(?:mail-transfer\/import|secure-messages|s\/[^/]+\/reply)\/?$/;
 
 /**
- * 1 MB everywhere, 35 MB on send, draft and scheduled, 6 MB on a .vcf import. Those answer 401 to a signed-out
+ * 1 MB everywhere, 35 MB on send, draft and scheduled, 6 MB on a .vcf import, 12 MB on a .ics import. Those answer 401 to a signed-out
  * request before reading its body, so nobody can make the server buffer 35 MB without signing in.
  */
 export function bodyLimits(): MiddlewareHandler<AppEnv> {
@@ -100,8 +103,16 @@ export function bodyLimits(): MiddlewareHandler<AppEnv> {
     maxSize: VCF_IMPORT_BYTES,
     onError: (c) => c.json({ error: 'The file may be at most 5 MB' }, 413),
   });
+  const icsImport = bodyLimit({
+    maxSize: ICS_IMPORT_BYTES,
+    onError: (c) => c.json({ error: 'The file may be at most 5 MB' }, 413),
+  });
   return async (c, next) => {
     if (!c.req.path.startsWith('/api/')) return next();
+    if (ICS_IMPORT.test(c.req.path) && c.req.method === 'POST') {
+      if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
+      return icsImport(c, next);
+    }
     if (VCF_IMPORT.test(c.req.path) && c.req.method === 'POST') {
       if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
       return vcf(c, next);

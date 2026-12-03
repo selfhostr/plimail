@@ -909,3 +909,66 @@ weekdays.
 - **409** `has_attendees` for an event with guests: this route sends no mail, and a guest must hear that the
   dates changed, so the recurrence of such an event is changed from `calendar.updateEvent`.
 - **403** `read_only`, **404** `Event not found`, **502** and **503** (`CALDAV_READ_ONLY`) as for `updateEvent`.
+
+## calendar.importIcs
+
+`POST /api/calendar/calendars/:id/import`. Auth: session. New in the rewrite (asked by the web on #49,
+2026-12-03 05:36). The web reads the file itself (`FileReader`, or a mail attachment) and sends its text.
+
+Body: `ics` (string, at most 5 000 000 characters), `dryRun` (boolean). The request body may be up to 12 MB
+(JSON escaping of a 5 MB file); beyond that, or an `ics` longer than 5 000 000 characters, 413
+`{ "error": "The file may be at most 5 MB" }`. Order of checks: 401, `CALDAV_READ_ONLY` 503
+`{ error, code: "caldav_read_only" }` (real import only; a dry run writes nothing and is answered), 404
+`Calendar not found` for a calendar that is not the user's or is ignored, 403
+`{ error: "This calendar is read-only", code: "read_only" }`, then the file.
+
+Reading the file (`packages/calendar/src/icsImport.ts`), line by line before any iCalendar parser sees it:
+
+- the first non-blank line must be `BEGIN:VCALENDAR`, else 400 `{ error, code: "not_vcalendar" }`;
+- BEGIN/END must balance, nothing may sit outside a VCALENDAR, and components nest at most 4 deep
+  (VCALENDAR > VEVENT > VALARM is 3), else 400 `{ error, code: "malformed" }`;
+- at most 100 000 components and 10 000 events (UIDs), else 413.
+  Several VCALENDAR objects in one file are read in turn. Only VEVENTs are imported (VTODO, VJOURNAL, VFREEBUSY
+  are left out); VTIMEZONEs are kept by TZID. The VEVENTs are grouped by UID: a series and its exceptions
+  (`RECURRENCE-ID`) make one event and one CalDAV object, with the VTIMEZONEs its `TZID=` parameters name. A VEVENT
+  without a UID gets `<sha256 of its text, 32 hex>@plimail-import`, so the same file imported twice still finds it.
+  `METHOD` and the other VCALENDAR properties are dropped (CalDAV objects carry none). Each object is then read
+  as the calendar will read it, under the same step budget as the sync: no readable DTSTART is a failure
+  `Unreadable start (DTSTART)`, a rule that cannot reach its first occurrence within the budget (pathological
+  RRULE) is `Recurrence rule too costly to read`, an object over 1 000 000 characters is `Event too large`. A huge
+  `COUNT` alone is accepted: display expansion is bounded anyway.
+
+Duplicates: an event whose UID is already in the calendar's local copy (`calendar_events.uid`) is skipped
+(`duplicate: true`).
+
+`dryRun: true` writes nothing. `dryRun: false` PUTs each new event, four at a time, to
+`<calendar>/<uid>.ics` (or a SHA-256 of the UID when it is not a safe path segment) with `If-None-Match: *`,
+like `calendar.createEvent`, and stores what the server holds (the sent text when the server returns an ETag,
+else re-read). A `412` (an object of that name is already on the server, not yet synced) counts as skipped. No
+mail is ever sent: ORGANIZER and ATTENDEE are kept, and on a server that schedules itself (RFC 6638) they get
+`SCHEDULE-AGENT=CLIENT` so the server does not invite anyone either; `Schedule-Reply: F` is sent too. An event
+the server refuses goes to `failed` with the server's reason and the others go on; after 5 refusals in a row
+with nothing created, the rest are reported `Not attempted` and the import stops. When nothing was created
+and every write failed, the answer is the error itself: a server `403` is 403 `read_only`, a client-side
+`caldav_read_only` is 503, anything else (refusal, unreachable) is 502 `{ error }`.
+
+Response 200: `{ dryRun, total, created, skipped, failed: { summary, reason }[], items }`. `total` = events of
+the file (`created + skipped + failed.length`); `items` = the first 50 readable events in file order
+`{ uid, summary, start, allDay, recurring, duplicate }`, `start` an ISO instant in UTC or `YYYY-MM-DD` for an
+all-day event, `summary` without control characters, at most 200 characters (`""` when the event has none).
+For a dry run `created` is what the real import would create.
+
+Source: new route; the splitting follows `calendar.publicFeed` (one VTIMEZONE per TZID).
+
+## calendar.exportIcs
+
+`GET /api/calendar/calendars/:id/export`. Auth: session (the web downloads it by a plain link, same origin).
+404 `Calendar not found` for a calendar that is not the user's or is ignored.
+
+Response 200 `text/calendar; charset=utf-8`, `Content-Disposition: attachment; filename="<name>.ics";
+filename*=UTF-8''<name>.ics` (the display name, else the name; control and path characters removed, at most 100
+characters, non-ASCII as `_` in `filename`), `Cache-Control: no-store`. The body is one VCALENDAR
+(`PRODID:-//Plimail//Calendar//EN`, `X-WR-CALNAME`, no `METHOD`) with every VTIMEZONE once and every VEVENT of
+the calendar's local copy as the server sent it: series with their exceptions and `EXDATE`, `VALARM`,
+attendees. Unlike `calendar.publicFeed`, private (`CLASS:PRIVATE` or `CONFIDENTIAL`) events are kept: this is
+the owner's own copy. Importing the export into the same calendar skips every event (same UIDs).

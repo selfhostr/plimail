@@ -834,6 +834,15 @@ const CASES: Record<string, Case> = {
     error: EVENT,
     req: (v) => put(`/api/calendar/events/${v.eventId}/reminders`, { reminders: [] }),
   },
+  'calendar.importIcs': {
+    error: 'Calendar not found',
+    req: (v) =>
+      post(`/api/calendar/calendars/${v.calendarId}/import`, { ics: ics({ uid: 'imp-1' }), dryRun: true }),
+  },
+  'calendar.exportIcs': {
+    error: 'Calendar not found',
+    req: (v) => get(`/api/calendar/calendars/${v.calendarId}/export`),
+  },
   'calendar.setReminderDefaults': {
     error: 'Calendar not found',
     req: (v) => put(`/api/calendar/calendars/${v.calendarId}/reminder-defaults`, { reminders: [] }),

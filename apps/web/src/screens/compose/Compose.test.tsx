@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetAiMock } from '../../mocks/aiFixtures.ts';
 import { composeState, message, resetComposeMock } from '../../mocks/compose.ts';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
@@ -93,10 +94,10 @@ describe('compose', () => {
       expect(within(pane).getByRole('button', { name })).toBeTruthy();
     }
     expect(within(pane).queryByRole('combobox', { name: 'Cc' })).toBeNull();
-    // The AI and "own window" buttons are shown but inert.
+    // The "own window" button is shown but inert; the assistant is live.
     expect(
       within(pane).getByRole('button', { name: "Rédiger avec l'IA" }).getAttribute('aria-disabled'),
-    ).toBe('true');
+    ).toBeNull();
     expect(
       within(pane).getByRole('button', { name: 'Ouvrir dans une fenêtre' }).getAttribute('aria-disabled'),
     ).toBe('true');
@@ -301,6 +302,45 @@ describe('compose', () => {
     await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
     await waitFor(() => expect(composeState.sends).toHaveLength(1));
     expect((composeState.sends[0] as Sent).body).toBe('<p>Salut Mathieu</p>');
+  });
+});
+
+describe('the assistant in compose', () => {
+  beforeEach(() => resetAiMock({}, 0));
+
+  async function openAssistant(pane: HTMLElement) {
+    await userEvent.click(within(pane).getByRole('button', { name: "Rédiger avec l'IA" }));
+    return screen.findByRole('dialog', { name: 'Assistant IA' });
+  }
+
+  it('improves what is written, and replaces it only on Remplacer le texte', async () => {
+    const { pane } = await openNew();
+    await userEvent.click(bodyEditor());
+    await userEvent.keyboard('ok pour ce soir');
+    await waitFor(() => expect(bodyEditor().textContent).toBe('ok pour ce soir'));
+    const dialog = await openAssistant(pane);
+    await userEvent.click(within(dialog).getByRole('menuitem', { name: /Améliorer/ }));
+    const panel = await screen.findByRole('region', { name: 'Texte amélioré' });
+    await within(panel).findByText(/je lance le shadow run ce soir sur la VM de build/);
+    expect(bodyEditor().textContent).toBe('ok pour ce soir');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Remplacer le texte' }));
+    await waitFor(() => expect(bodyEditor().textContent).toMatch(/^Salut Mathieu,C'est validé de mon côté/));
+    expect(screen.queryByRole('region', { name: 'Texte amélioré' })).toBeNull();
+  });
+
+  it('writes from a few words into an empty body', async () => {
+    const { pane } = await openNew();
+    const dialog = await openAssistant(pane);
+    await userEvent.type(
+      within(dialog).getByRole('textbox', { name: 'Rédiger à partir de quelques mots' }),
+      'merci pour les photos{Enter}',
+    );
+    const panel = await screen.findByRole('region', { name: 'Brouillon' });
+    await within(panel).findByText(/Merci pour les photos\./);
+    await userEvent.click(within(panel).getByRole('button', { name: 'Insérer' }));
+    await waitFor(() =>
+      expect(bodyEditor().textContent).toBe('Bonjour,Merci pour les photos.Belle journée,Noé'),
+    );
   });
 });
 

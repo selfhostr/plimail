@@ -265,8 +265,12 @@ export const syncHandlers = [
     cleared = true;
     return HttpResponse.json({ ok: true });
   }),
+  // The scheduled sends are the mail screen's own mock (mailExtras.ts), which sends and cancels them; this one
+  // only adds the failed ones of the trouble scenario.
   http.get(at(contractRoute('mailSend.listScheduled')), () =>
-    HttpResponse.json({ messages: scheduledAt(new Date()), moreSent: false }),
+    scenario() === 'trouble'
+      ? HttpResponse.json({ messages: scheduledAt(new Date()), moreSent: false })
+      : undefined,
   ),
   // The routes below belong to other screens' mocks too (settings/advanced.ts, settings/accounts.ts): this
   // file answers them only in the trouble scenario, and defers to those otherwise.

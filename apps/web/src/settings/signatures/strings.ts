@@ -1,7 +1,6 @@
 // The texts of Réglages > Signatures.
 export const sg = {
   library: 'Bibliothèque',
-  libraryHint: 'Les signatures que tu peux associer à un compte ou à une identité.',
   listLabel: 'Signatures',
   newSignature: 'Nouvelle signature',
   empty: "Aucune signature pour l'instant. Crée-en une, puis associe-la à un compte.",

@@ -199,7 +199,7 @@ export function TotpGroup({ enabled }: { enabled: boolean }) {
   };
   return (
     <Group title={t.title}>
-      <Row label={t.label} info={enabled ? t.infoOn : t.infoOff}>
+      <Row label={t.label} info={enabled ? undefined : t.infoOff}>
         <Status tone={enabled ? 'ok' : 'muted'}>{enabled ? t.on : t.off}</Status>
         {enabled ? (
           <TextButton danger onPress={() => setDialog('disable')}>

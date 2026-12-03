@@ -8,7 +8,7 @@ export function BehaviourPart() {
   const h = useGeneral();
   return (
     <div className={s.page}>
-      <Row label={t.general.undoNotices} hint={t.general.undoNoticesHint}>
+      <Row label={t.general.undoNotices} info={t.general.undoNoticesHint}>
         {(aria) => (
           <Toggle
             {...aria}

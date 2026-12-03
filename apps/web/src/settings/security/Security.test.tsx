@@ -178,11 +178,11 @@ describe('security: two-factor', () => {
     const group = (await screen.findByRole('heading', { name: 'Double authentification' })).closest(
       'section',
     ) as HTMLElement;
-    expect(within(group).queryByRole('tooltip')).toBeNull();
+    expect(within(group).queryByRole('note')).toBeNull();
     await user.click(within(group).getAllByRole('button', { name: 'Plus d’informations' })[0] as HTMLElement);
-    expect((await within(group).findByRole('tooltip')).textContent).toContain('code à 6 chiffres');
+    expect((await within(group).findByRole('note')).textContent).toContain('code à 6 chiffres');
     await user.keyboard('{Escape}');
-    expect(within(group).queryByRole('tooltip')).toBeNull();
+    expect(within(group).queryByRole('note')).toBeNull();
   });
 
   it('does not draw a QR code that is not a data:image URL, but still shows the secret', async () => {

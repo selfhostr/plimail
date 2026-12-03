@@ -15,7 +15,7 @@ const undoValues = [10, 5, 30, 0] as const;
 const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
   display: (h) => (
     <>
-      <Row label={g.theme} hint={g.themeHint}>
+      <Row label={g.theme}>
         {() => (
           <Segmented<Theme>
             legend={g.theme}
@@ -29,7 +29,7 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
           />
         )}
       </Row>
-      <Row label={g.threads} hint={g.threadsHint}>
+      <Row label={g.threads}>
         {(aria) => (
           <Toggle
             {...aria}
@@ -56,7 +56,7 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
           />
         )}
       </Row>
-      <Row label={g.images} hint={g.imagesHint}>
+      <Row label={g.images} info={g.imagesHint}>
         {(aria) => (
           <Select<ImagesMode>
             {...aria}
@@ -74,7 +74,7 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
   ),
   sending: (h) => (
     <>
-      <Row label={g.undo} hint={g.undoHint}>
+      <Row label={g.undo}>
         {(aria) => (
           <Select
             {...aria}
@@ -84,7 +84,7 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
           />
         )}
       </Row>
-      <Row label={g.shortcuts} hint={g.shortcutsHint}>
+      <Row label={g.shortcuts}>
         {(aria) => (
           <Toggle
             {...aria}

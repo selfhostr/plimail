@@ -3,8 +3,8 @@
 import type { PartId, SectionId } from '../sections.tsx';
 
 export const k = {
-  info: 'Plus d’informations',
   cancel: 'Annuler',
+  info: 'Plus d’informations',
   save: 'Enregistrer',
   add: 'Ajouter',
   edit: 'Modifier',

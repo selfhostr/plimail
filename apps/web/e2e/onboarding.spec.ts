@@ -24,6 +24,10 @@ let current: 'light' | 'dark' = 'dark';
 
 async function shot(page: Page, name: string) {
   mkdirSync(outDir, { recursive: true });
+  // The mock preferences say dark and come back after a step: the theme under test goes over them.
+  await page.evaluate((t) => {
+    document.documentElement.dataset.theme = t;
+  }, current);
   await page.screenshot({ path: join(outDir, `onboarding-${name}${tag}.png`) });
 }
 

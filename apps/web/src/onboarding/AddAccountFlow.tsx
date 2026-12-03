@@ -10,7 +10,7 @@ import { OauthChoice } from '../settings/accounts/AccountDialog.tsx';
 import { DavOfferFields, useDavOffer } from '../settings/accounts/DavOffer.tsx';
 import { a } from '../settings/accounts/strings.ts';
 import { useAccountForm } from '../settings/accounts/useAccountForm.ts';
-import { InfoTip } from '../settings/kit/Kit.tsx';
+import { InfoTip } from '../settings/kit/InfoTip.tsx';
 import { useOnline } from '../status/useOnline.ts';
 import { t } from '../strings.ts';
 import { FoldersStep } from './FoldersStep.tsx';

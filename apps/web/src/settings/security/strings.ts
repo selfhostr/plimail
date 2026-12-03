@@ -26,7 +26,6 @@ export const sec = {
     label: "Application d'authentification",
     on: 'Activée',
     off: 'Désactivée',
-    infoOn: 'Un code à 6 chiffres est demandé à chaque connexion.',
     infoOff:
       'Ajoute un code à 6 chiffres à chaque connexion, avec une application comme Aegis, FreeOTP ou Google Authenticator.',
     enable: 'Activer',

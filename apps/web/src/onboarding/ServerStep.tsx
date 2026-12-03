@@ -1,7 +1,7 @@
 import { Button } from '@plimail/ui';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import type { Draft, Test } from '../settings/accounts/useAccountForm.ts';
-import { InfoTip } from '../settings/kit/Kit.tsx';
+import { InfoTip } from '../settings/kit/InfoTip.tsx';
 import { FailureNotice } from '../status/FailureNotice.tsx';
 import { useOnline } from '../status/useOnline.ts';
 import { t } from '../strings.ts';

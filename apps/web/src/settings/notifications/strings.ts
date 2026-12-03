@@ -1,8 +1,6 @@
 export const n = {
   browserTitle: 'Ce navigateur',
-  browserHint: 'Une notification quand du courrier arrive dans une boîte de réception, même onglet fermé.',
   pushLabel: 'Notifications push',
-  pushHint: 'Reçois les nouveaux messages sur cet appareil.',
   states: {
     on: 'Activées',
     off: 'Désactivées',
@@ -20,7 +18,6 @@ export const n = {
   enableError: "Impossible d'activer les notifications. Réessaie dans un instant.",
   disableError: 'Impossible de désactiver les notifications. Réessaie dans un instant.',
   accountsTitle: 'Par compte',
-  accountsHint: "Coupe les notifications d'un compte sans le désactiver.",
   accountsLabel: 'Comptes qui notifient',
   accountsEmpty: "Aucun compte mail pour l'instant.",
   muted: (name: string) => `Notifications de ${name}`,
@@ -62,7 +59,6 @@ export const n = {
   quietFrom: 'De',
   quietTo: 'À',
   quietDays: 'Jours',
-  quietDaysHint: 'Une nuit compte pour le jour où elle commence.',
   quietNow: 'En ce moment : calme',
   quietNotNow: 'En ce moment : notifications actives',
   days: ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'],

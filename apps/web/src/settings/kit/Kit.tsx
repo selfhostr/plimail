@@ -1,7 +1,7 @@
 // The shared pieces of the settings sections. Each section composes these; none draws its own rows,
 // buttons, fields, menus or dialogs, so every section reads like Général (docs/design/Reglages.dc.html).
 import { Skeleton } from '@plimail/ui';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useId } from 'react';
 import {
   Button as AriaButton,
   type ButtonProps as AriaButtonProps,
@@ -21,6 +21,7 @@ import {
   TextField,
 } from 'react-aria-components';
 import { useAnnounce } from '../../a11y/announce.ts';
+import { InfoLabel, InfoTip } from './InfoTip.tsx';
 import s from './Kit.module.css';
 import { k } from './strings.ts';
 
@@ -42,12 +43,15 @@ export function Grid({ children }: { children: ReactNode }) {
 export function Group({
   title,
   hint,
+  info,
   action,
   wide = false,
   children,
 }: {
   title: string;
+  /** What the group shows under its title: data (a sync time), never an explanation. */
   hint?: ReactNode;
+  info?: ReactNode;
   action?: ReactNode;
   wide?: boolean;
   children: ReactNode;
@@ -56,9 +60,12 @@ export function Group({
   return (
     <section aria-labelledby={id} className={cx(s.group, wide && s.wide)}>
       <div className={s.groupHead}>
-        <h2 id={id} className={s.groupTitle}>
-          {title}
-        </h2>
+        <span className={s.groupTitleLine}>
+          <h2 id={id} className={s.groupTitle}>
+            {title}
+          </h2>
+          {info && <InfoTip>{info}</InfoTip>}
+        </span>
         {action}
       </div>
       {hint && <p className={s.groupHint}>{hint}</p>}
@@ -79,8 +86,9 @@ export function Row({
   children,
 }: {
   label: ReactNode;
+  /** What the row shows under its label: data (an address, a date, a state), never an explanation. */
   hint?: ReactNode;
-  /** Useful information, behind an (i) next to the label instead of a line of small text. */
+  /** An explanation worth keeping: an (i) next to the label. */
   info?: ReactNode;
   lead?: ReactNode;
   children?: ReactNode;
@@ -90,87 +98,12 @@ export function Row({
       <span className={s.lead}>
         {lead}
         <span className={s.lbl}>
-          {info ? (
-            <span className={s.labelLine}>
-              <span>{label}</span>
-              <InfoTip>{info}</InfoTip>
-            </span>
-          ) : (
-            <span>{label}</span>
-          )}
+          <InfoLabel label={label} info={info} />
           {hint && <span className={s.hint}>{hint}</span>}
         </span>
       </span>
       {children !== undefined && <span className={s.trail}>{children}</span>}
     </div>
-  );
-}
-
-/**
- * An (i) that explains something: shown on hover and on focus, and kept open by a click or Enter until
- * Escape, a second click or a click elsewhere.
- */
-export function InfoTip({ children }: { children: ReactNode }) {
-  const id = useId();
-  const root = useRef<HTMLSpanElement>(null);
-  const [hover, setHover] = useState(false);
-  const [pinned, setPinned] = useState(false);
-  const open = hover || pinned;
-  useEffect(() => {
-    if (!pinned) return;
-    const away = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) setPinned(false);
-    };
-    document.addEventListener('pointerdown', away);
-    return () => document.removeEventListener('pointerdown', away);
-  }, [pinned]);
-  return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: hover only widens what the button inside does
-    <span
-      ref={root}
-      className={s.info}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && open) {
-          e.stopPropagation();
-          setPinned(false);
-          setHover(false);
-        }
-      }}
-    >
-      <button
-        type="button"
-        className={s.infoButton}
-        aria-label={k.info}
-        aria-expanded={open}
-        aria-describedby={open ? id : undefined}
-        onClick={() => setPinned((p) => !p)}
-        onFocus={() => setHover(true)}
-        onBlur={() => setHover(false)}
-      >
-        <svg
-          viewBox="0 0 24 24"
-          width="14"
-          height="14"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="9" />
-          <path d="M12 11v5" />
-          <path d="M12 7.5h.01" />
-        </svg>
-      </button>
-      {open && (
-        <span id={id} role="tooltip" className={s.infoBubble}>
-          {children}
-        </span>
-      )}
-    </span>
   );
 }
 
@@ -344,6 +277,7 @@ export function AreaField({
   value,
   onChange,
   hint,
+  info,
   error,
   rows = 5,
   mono = false,
@@ -353,6 +287,7 @@ export function AreaField({
   value: string;
   onChange: (value: string) => void;
   hint?: string;
+  info?: ReactNode;
   error?: string | null | undefined;
   rows?: number;
   mono?: boolean;
@@ -366,7 +301,10 @@ export function AreaField({
       isInvalid={!!error}
       validationBehavior="aria"
     >
-      <Label className={s.fieldLabel}>{label}</Label>
+      <span className={s.fieldLabelLine}>
+        <Label className={s.fieldLabel}>{label}</Label>
+        {info && <InfoTip>{info}</InfoTip>}
+      </span>
       <TextArea className={cx(s.textarea, mono && s.mono)} rows={rows} placeholder={placeholder} />
       {hint && (
         <Text slot="description" className={s.hint}>

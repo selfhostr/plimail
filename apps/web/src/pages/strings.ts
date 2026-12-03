@@ -99,6 +99,8 @@ export const p = {
     help: 'Aide',
     about: 'À propos',
     news: 'Quoi de neuf',
+    account: 'Compte',
+    logout: 'Se déconnecter',
   },
   titles: { notFound: 'Page introuvable', error: 'Erreur' },
 };

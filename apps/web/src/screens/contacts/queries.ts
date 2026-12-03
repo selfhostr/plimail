@@ -1,6 +1,16 @@
 import { ApiError } from '@plimail/client';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../app/api.ts';
+import {
+  cardOf,
+  inputOf,
+  isLocalBook,
+  isLocalId,
+  localBooks,
+  detailOf as localDetailOf,
+  localRoutes,
+  rawId,
+} from './local.ts';
 import { bookRoutes, type Contact, type ContactWriteT } from './routes.ts';
 
 const LOCAL_GROUPS = ['contacts.localGroups'] as const;
@@ -12,9 +22,33 @@ export function useBooks() {
   });
 }
 
-/** Every card of every book. The list is the whole address book; search and groups filter it locally. */
+const LOCAL_LIST = ['contacts.list', 'all'] as const;
+const PAGE = 500;
+const LOCAL_MAX = 10_000;
+
+/** Every contact of the app, a page of 500 at a time: the screen filters and groups the whole list locally. */
+function useLocalContacts() {
+  return useQuery({
+    queryKey: LOCAL_LIST,
+    queryFn: async ({ signal }) => {
+      const rows: Awaited<ReturnType<typeof listPage>>['contacts'] = [];
+      for (;;) {
+        const page = await listPage(rows.length, signal);
+        rows.push(...page.contacts);
+        if (page.contacts.length === 0 || rows.length >= page.total) return { rows, truncated: false };
+        if (rows.length >= LOCAL_MAX) return { rows, truncated: true };
+      }
+    },
+  });
+}
+
+const listPage = (offset: number, signal: AbortSignal) =>
+  api.call(localRoutes.list, { query: { limit: String(PAGE), offset: String(offset) } }, { signal });
+
+/** Every card of every book, the contacts of the app first. */
 export function useAllContacts() {
   const books = useBooks();
+  const own = useLocalContacts();
   const results = useQueries({
     queries: (books.data ?? []).map((b) => ({
       queryKey: ['addressBooks.listContacts', { id: b.id }],
@@ -22,15 +56,18 @@ export function useAllContacts() {
         api.call(bookRoutes.listContacts, { params: { id: b.id }, query: {} }, { signal }),
     })),
   });
-  const contacts: Contact[] = results.flatMap((r) => r.data?.contacts ?? []);
+  const ownRows = own.data?.rows ?? [];
+  const contacts: Contact[] = [...ownRows.map(cardOf), ...results.flatMap((r) => r.data?.contacts ?? [])];
+  const failed = books.isError || own.isError || results.some((r) => r.isError);
   return {
-    books: books.data,
+    books: books.isPending || own.isPending ? undefined : [...localBooks(ownRows), ...(books.data ?? [])],
     contacts,
-    truncated: results.some((r) => r.data?.truncated),
-    isPending: books.isPending || results.some((r) => r.isPending),
-    isError: books.isError || results.some((r) => r.isError),
+    truncated: own.data?.truncated === true || results.some((r) => r.data?.truncated),
+    isPending: books.isPending || own.isPending || results.some((r) => r.isPending),
+    isError: failed,
     refetch: () => {
       void books.refetch();
+      void own.refetch();
       for (const r of results) void r.refetch();
     },
   };
@@ -39,7 +76,10 @@ export function useAllContacts() {
 export function useContactDetail(id: string | undefined, enabled: boolean) {
   return useQuery({
     queryKey: ['addressBooks.getContact', { id }],
-    queryFn: ({ signal }) => api.call(bookRoutes.getContact, { params: { id: id as string } }, { signal }),
+    queryFn: async ({ signal }) =>
+      isLocalId(id as string)
+        ? localDetailOf(await api.call(localRoutes.get, { params: { id: rawId(id as string) } }, { signal }))
+        : api.call(bookRoutes.getContact, { params: { id: id as string } }, { signal }),
     enabled: enabled && id !== undefined,
   });
 }
@@ -80,11 +120,14 @@ export function saveErrorOf(err: unknown): SaveError {
 export function useSetGroups() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ contact, categories }: { contact: Contact; categories: string[] }) =>
-      api.call(bookRoutes.updateContact, {
+    mutationFn: ({ contact, categories }: { contact: Contact; categories: string[] }) => {
+      // A contact of the app has no groups: refuse loudly rather than pretend it was saved.
+      if (isLocalId(contact.id)) return Promise.reject(noGroups());
+      return api.call(bookRoutes.updateContact, {
         params: { id: contact.id },
         body: { categories, etag: contact.etag },
-      }),
+      });
+    },
     onSuccess: (saved) => {
       qc.setQueryData<{ contacts: Contact[]; truncated: boolean }>(
         ['addressBooks.listContacts', { id: saved.bookId }],
@@ -98,7 +141,11 @@ export function useSetGroups() {
   });
 }
 
+/** The groups are vCard categories, which the contacts of the app do not have: the screen shows it as read-only. */
+const noGroups = () => new ApiError('contacts.update', 503, { error: 'Groups are not available' });
+
 const refreshLists = (qc: ReturnType<typeof useQueryClient>) => {
+  void qc.invalidateQueries({ queryKey: LOCAL_LIST });
   void qc.invalidateQueries({ queryKey: ['addressBooks.listContacts'] });
   void qc.invalidateQueries({ queryKey: ['addressBooks.list'] });
 };
@@ -106,8 +153,10 @@ const refreshLists = (qc: ReturnType<typeof useQueryClient>) => {
 export function useCreateContact() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ bookId, write }: { bookId: string; write: ContactWriteT }) =>
-      api.call(bookRoutes.createContact, { params: { id: bookId }, body: write }),
+    mutationFn: async ({ bookId, write }: { bookId: string; write: ContactWriteT }) =>
+      isLocalBook(bookId)
+        ? cardOf(await api.call(localRoutes.create, { body: inputOf(write) }))
+        : api.call(bookRoutes.createContact, { params: { id: bookId }, body: write }),
     onSuccess: () => refreshLists(qc),
   });
 }
@@ -116,8 +165,10 @@ export function useCreateContact() {
 export function useUpdateContact() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, etag, write }: { id: string; etag: string | null; write: ContactWriteT }) =>
-      api.call(bookRoutes.updateContact, { params: { id }, body: { ...write, etag } }),
+    mutationFn: async ({ id, etag, write }: { id: string; etag: string | null; write: ContactWriteT }) =>
+      isLocalId(id)
+        ? cardOf(await api.call(localRoutes.update, { params: { id: rawId(id) }, body: inputOf(write) }))
+        : api.call(bookRoutes.updateContact, { params: { id }, body: { ...write, etag } }),
     onSettled: (_data, _err, vars) => {
       refreshLists(qc);
       void qc.invalidateQueries({ queryKey: ['addressBooks.getContact', { id: vars.id }] });
@@ -129,7 +180,9 @@ export function useDeleteContact() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, etag }: { id: string; etag: string }) =>
-      api.call(bookRoutes.deleteContact, { params: { id }, query: { etag } }),
+      isLocalId(id)
+        ? api.call(localRoutes.remove, { params: { id: rawId(id) } })
+        : api.call(bookRoutes.deleteContact, { params: { id }, query: { etag } }),
     onSuccess: () => refreshLists(qc),
   });
 }
@@ -145,6 +198,8 @@ export function useImportContacts() {
 
 /** The vCard text of a whole book. */
 export async function exportBook(bookId: string, signal?: AbortSignal) {
+  // The contacts of the app have no vCard export route.
+  if (isLocalBook(bookId)) return '';
   const bytes = await api.call(bookRoutes.exportContacts, { params: { id: bookId } }, { signal });
   return new TextDecoder().decode(bytes);
 }
@@ -162,6 +217,7 @@ export function useChangeGroup() {
         const rest = card.categories.filter((g) => g !== group);
         const categories = to && !rest.includes(to) ? [...rest, to] : rest;
         try {
+          if (isLocalId(card.id)) throw noGroups();
           await api.call(bookRoutes.updateContact, {
             params: { id: card.id },
             body: { categories, etag: card.etag },

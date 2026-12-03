@@ -247,8 +247,9 @@ const contacts = createRoute({
   path: '/contacts',
   validateSearch: (
     raw: Record<string, unknown>,
-  ): { group?: string; c?: string; new?: true; import?: true } => ({
+  ): { group?: string; book?: string; c?: string; new?: true; import?: true } => ({
     ...(typeof raw.group === 'string' && raw.group ? { group: raw.group } : {}),
+    ...(typeof raw.book === 'string' && raw.book ? { book: raw.book } : {}),
     ...(typeof raw.c === 'string' && raw.c ? { c: raw.c } : {}),
     // `?new=1` opens the new-contact form, `?import=1` the import dialog: the targets of the sidebar button and the palette.
     ...(raw.new === '1' || raw.new === 1 || raw.new === true ? { new: true as const } : {}),

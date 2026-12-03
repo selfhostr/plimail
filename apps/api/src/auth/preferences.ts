@@ -26,6 +26,7 @@ const TEXT_KEYS = [
   'scrollMode',
   'syncInterval',
   'language',
+  'defaultCalendarId',
 ];
 
 /** Booleans the old backend cast with `::boolean`. */

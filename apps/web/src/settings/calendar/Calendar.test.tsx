@@ -64,16 +64,31 @@ describe('settings calendar', () => {
     await renderApp('/settings/calendar');
     const tz = await screen.findByRole('combobox', { name: 'Fuseau horaire' });
     await user.selectOptions(tz, 'Europe/Zurich');
-    await user.click(screen.getByRole('radio', { name: 'Dimanche' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Premier jour de la semaine' }), 'sunday');
     await waitFor(() =>
       expect(preferencePatches).toEqual([{ calendarTimezone: 'Europe/Zurich' }, { weekStart: 'sunday' }]),
+    );
+  });
+
+  it('writes the default calendar to the preferences, and an empty one for « le dernier utilisé »', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/calendar');
+    const select = await screen.findByRole('combobox', { name: 'Agenda par défaut' });
+    const first = within(select).getAllByRole('option')[1] as HTMLOptionElement;
+    await user.selectOptions(select, first.value);
+    await user.selectOptions(select, '');
+    await waitFor(() =>
+      expect(preferencePatches).toEqual([{ defaultCalendarId: first.value }, { defaultCalendarId: '' }]),
     );
   });
 
   it('shows the agenda in the chosen time zone, from the chosen first day of the week', async () => {
     const user = userEvent.setup();
     const { router } = await renderApp('/settings/calendar');
-    await user.click(await screen.findByRole('radio', { name: 'Dimanche' }));
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: 'Premier jour de la semaine' }),
+      'sunday',
+    );
     await router.navigate({ to: '/calendar', search: { week: '2026-12-02' } });
     await waitFor(() =>
       expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('29 nov. – 5 déc. 2026'),

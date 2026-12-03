@@ -1,7 +1,7 @@
 import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Calendar, type Occurrence } from '../../app/api.ts';
-import type { CreateBody, UpdateBody } from './draft.ts';
+import type { CreateBody, Scope, UpdateBody } from './draft.ts';
 import { rangeOf } from './layout.ts';
 
 /** The occurrences of the `days` days from `first`, read in `zone`. */
@@ -98,12 +98,12 @@ export function useDeleteEvent() {
       recurrenceId,
     }: {
       eventId: string;
-      scope: 'this' | 'all';
+      scope: Scope;
       recurrenceId: string | null;
     }) =>
       api.call(route('calendar.deleteEvent'), {
         params: { eventId },
-        query: { scope, ...(scope === 'this' && recurrenceId ? { recurrenceId } : {}) },
+        query: { scope, ...(scope !== 'all' && recurrenceId ? { recurrenceId } : {}) },
         body: { lang: 'fr' },
       }),
     onSettled: () => refetchEvents(client),

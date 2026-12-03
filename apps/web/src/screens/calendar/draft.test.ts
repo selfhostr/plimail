@@ -7,12 +7,16 @@ import {
   draftProblem,
   isUnchanged,
   moveBody,
+  needsWireRule,
   newDraft,
   parseTime,
+  recurrenceProblem,
+  ruleStartOf,
   timeText,
   updateBody,
   withStart,
 } from './draft.ts';
+import { newRule } from './recurrence.ts';
 import { parseIsoDay } from './zone.ts';
 
 const zone = 'Europe/Zurich';
@@ -78,7 +82,10 @@ describe('a new draft', () => {
   });
 
   it('sends the repeat as a rule', () => {
-    const d = { ...newDraft({ day, start: 540, end: 600, calendarId: 'c' }), repeat: 'WEEKLY' as const };
+    const d = {
+      ...newDraft({ day, start: 540, end: 600, calendarId: 'c' }),
+      recurrence: newRule('WEEKLY', day),
+    };
     expect(createBody(d, zone)?.recurrence).toEqual({ freq: 'WEEKLY', interval: 1 });
   });
 });
@@ -123,19 +130,21 @@ describe('an existing event', () => {
       timezone: zone,
     });
     expect(moved).not.toHaveProperty('recurrence');
-    expect(updateBody({ ...initial, repeat: 'DAILY' }, initial, zone, 'all')).toMatchObject({
-      recurrence: { freq: 'DAILY', interval: 1 },
-    });
-    expect(updateBody({ ...initial, repeat: 'NONE' }, initial, zone, 'all')).toMatchObject({
+    expect(updateBody({ ...initial, recurrence: newRule('DAILY', day) }, initial, zone, 'all')).toMatchObject(
+      {
+        recurrence: { freq: 'DAILY', interval: 1 },
+      },
+    );
+    expect(updateBody({ ...initial, recurrence: null }, initial, zone, 'all')).toMatchObject({
       recurrence: null,
     });
   });
 
   it('leaves a rule the form cannot show alone', () => {
     const initial = { ...recurring(), recurrenceCustom: true };
-    expect(updateBody({ ...initial, repeat: 'DAILY' }, initial, zone, 'all')).not.toHaveProperty(
-      'recurrence',
-    );
+    expect(
+      updateBody({ ...initial, recurrence: newRule('DAILY', day) }, initial, zone, 'all'),
+    ).not.toHaveProperty('recurrence');
   });
 
   it('claims the attendee list only when the organizer changed it', () => {
@@ -152,7 +161,12 @@ describe('an existing event', () => {
 
   it('writes one occurrence with its id and its dates, and no rule', () => {
     const initial = recurring();
-    const body = updateBody({ ...initial, summary: 'Une fois', repeat: 'DAILY' }, initial, zone, 'this');
+    const body = updateBody(
+      { ...initial, summary: 'Une fois', recurrence: newRule('DAILY', day) },
+      initial,
+      zone,
+      'this',
+    );
     expect(body).toMatchObject({
       scope: 'this',
       recurrenceId: '2026-12-01T12:00:00',
@@ -193,5 +207,58 @@ describe('a move', () => {
     const body = moveBody({ ...lunch, isRecurring: false, recurrenceId: null }, start, end, zone);
     expect(body).toMatchObject({ scope: 'all', start: start.toISOString() });
     expect(body).not.toHaveProperty('recurrenceId');
+  });
+});
+
+describe('the rule of a draft', () => {
+  const start = newDraft({ day, start: 540, end: 600, calendarId: 'c' });
+
+  it('counts from the slot of a moved occurrence, not from where it was moved', () => {
+    expect(ruleStartOf({ recurrenceId: '2026-12-03T09:00:00', startDay: '2026-12-04' })?.toISOString()).toBe(
+      '2026-12-03T00:00:00.000Z',
+    );
+    expect(ruleStartOf({ recurrenceId: null, startDay: '2026-12-04' })?.toISOString()).toBe(
+      '2026-12-04T00:00:00.000Z',
+    );
+  });
+
+  it('refuses a changed rule that has no dates, and leaves one that was opened alone', () => {
+    const feb = {
+      ...start,
+      startDay: '2028-02-29',
+      endDay: '2028-02-29',
+      recurrence: newRule('YEARLY', day),
+      recurrenceInitial: null,
+    };
+    expect(draftProblem(feb, zone, true)).toBe('recurrence');
+    expect(recurrenceProblem(feb, true)).toBe('leapDay');
+    // As found on the server, a rule is not the user's to refuse.
+    expect(draftProblem({ ...feb, recurrenceInitial: feb.recurrence }, zone, true)).toBeNull();
+  });
+
+  it('asks for the full rule only when the contract cannot say it', () => {
+    const weekly = { ...start, recurrence: newRule('WEEKLY', day), recurrenceInitial: null };
+    expect(needsWireRule(weekly, null)).toBe(false);
+    const two = { ...weekly, recurrence: { ...newRule('WEEKLY', day), byDay: ['MO' as const] } };
+    expect(needsWireRule(two, null)).toBe(true);
+    // Going back to one weekday still has to clear the others.
+    expect(needsWireRule(weekly, { ...two, recurrenceInitial: two.recurrence })).toBe(true);
+    // An unchanged rule is never sent again.
+    expect(needsWireRule(two, { ...two })).toBe(false);
+    expect(needsWireRule({ ...two, recurrenceCustom: true }, null)).toBe(false);
+  });
+
+  it('writes "this and the following" with the occurrence and its dates', () => {
+    const initial = recurring();
+    const body = updateBody({ ...initial, summary: 'Autre' }, initial, zone, 'following');
+    expect(body).toMatchObject({
+      scope: 'following',
+      summary: 'Autre',
+      recurrenceId: initial.recurrenceId,
+      start: expect.any(String),
+      end: expect.any(String),
+    });
+    expect(body).not.toHaveProperty('recurrence');
+    expect(updateBody({ ...initial, recurrenceId: null }, initial, zone, 'following')).toBeNull();
   });
 });

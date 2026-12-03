@@ -124,15 +124,17 @@ export type ConfigCheck = { exitCode: number | null; output: string };
 
 /**
  * Runs `--check-config` of the new backend with `env`, as deploy/cutover does before it stops the old
- * one. It opens nothing; a backend without the flag would start a server instead, so it is killed after
- * `timeoutMs` (exitCode null).
+ * one. It opens nothing, except in the `schema` mode which reads the database (read only); a backend without
+ * the flag would start a server instead, so it is killed after `timeoutMs` (exitCode null).
  */
 export async function checkNewConfig(
   cfg: CutoverConfig,
   env: NodeJS.ProcessEnv,
   timeoutMs = 30_000,
+  mode?: 'schema',
 ): Promise<ConfigCheck> {
-  const child = spawn(process.execPath, ['src/main.ts', '--check-config'], {
+  const flag = mode ? `--check-config=${mode}` : '--check-config';
+  const child = spawn(process.execPath, ['src/main.ts', flag], {
     cwd: cfg.newApiDir,
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -155,15 +157,16 @@ export async function checkNewConfig(
 }
 
 /**
- * Reads a `--check-config` run the way deploy/cutover does: accepted only on exit 0 with `config ok` as
- * the last line. `secrets` are values that must never appear in the output.
+ * Reads a `--check-config` run the way deploy/cutover does: accepted only on exit 0 with `last` (`config ok`,
+ * or `schema ok` for the schema mode) as the last line. `secrets` are values that must never appear in the output.
  */
 export function judgeConfigCheck(
   run: ConfigCheck,
   secrets: readonly string[] = [],
+  last = 'config ok',
 ): { accepted: boolean; leaked: boolean; detail: string } {
   const lines = run.output.trim().split('\n');
-  const accepted = run.exitCode === 0 && lines.at(-1)?.trim() === 'config ok';
+  const accepted = run.exitCode === 0 && lines.at(-1)?.trim() === last;
   const leaked = secrets.some((s) => s.length > 0 && run.output.includes(s));
   const problems = lines.filter((l) => /^\s*-\s/.test(l)).map((l) => l.replace(/^\s*-\s*/, ''));
   const detail =

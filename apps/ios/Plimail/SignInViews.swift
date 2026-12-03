@@ -58,6 +58,7 @@ struct ServerView: View {
                     .lineSpacing(3)
                     .foregroundStyle(Color.ink2)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 8)
             }
         }

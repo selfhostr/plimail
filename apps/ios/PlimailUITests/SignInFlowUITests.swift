@@ -22,7 +22,10 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["scanQRButton"].isEnabled, "pairing waits for the device-token routes")
         server.tap()
         server.typeText(mockURL)
-        if let shot { screenshot(shot) }
+        if let shot {
+            app.staticTexts["Plimail"].tap()  // closes the keyboard, as in the mockup
+            screenshot(shot)
+        }
         app.buttons["credentialsButton"].tap()
         XCTAssertTrue(app.textFields["usernameField"].waitForExistence(timeout: 15))
         return app
@@ -47,6 +50,7 @@ final class SignInFlowUITests: XCTestCase {
         code.typeText("123456")
         screenshot("3-double-authentification")
         app.buttons["verifyButton"].tap()
+        dismissSavePasswordPrompt(app)
 
         // Every account's inbox, newest first, split into today and older.
         XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForExistence(timeout: 15))
@@ -92,6 +96,18 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(error.waitForExistence(timeout: 15))
         XCTAssertEqual(error.label, "Identifiant ou mot de passe incorrect.")
         screenshot("7-erreur-connexion")
+    }
+
+    /// iOS offers to save the password after a sign-in; it is not part of the app.
+    @MainActor
+    private func dismissSavePasswordPrompt(_ app: XCUIApplication) {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for label in ["Not Now", "Plus tard", "Pas maintenant"] {
+            for button in [app.buttons[label], springboard.buttons[label]] where button.waitForExistence(timeout: 2) {
+                button.tap()
+                return
+            }
+        }
     }
 
     @MainActor

@@ -70,6 +70,8 @@ export const Account = z.object({
   enabled: z.boolean().nullable(),
   include_in_unified_inbox: z.boolean(),
   notifications_muted: z.boolean(),
+  /** IMAP paths whose new mail sends a Web Push; `["INBOX"]` unless set. camelCase on purpose: the web reads this name. */
+  notificationFolders: z.array(z.string()).default(['INBOX']),
   last_sync: z.string().nullable(),
   sync_error: z.string().nullable(),
   /** Null when there is no error. An unknown code reads as `connection` in the front. */
@@ -83,6 +85,10 @@ export const Account = z.object({
   categorization_enabled: z.boolean(),
   auto_cc_addresses: z.array(z.string()),
   auto_bcc_addresses: z.array(z.string()),
+});
+
+export const NotificationFoldersBody = z.object({
+  folders: z.array(z.string().min(1).max(512)).max(500),
 });
 
 export const AccountWithAliases = Account.extend({ aliases: z.array(AccountAlias) });
@@ -362,6 +368,16 @@ export const accountsRoutes = defineRoutes([
     params: AccountIdParams,
     responses: { 200: ReindexResult, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
     spec: `${SPEC}#accountsreindex`,
+  },
+  {
+    id: 'accounts.updateNotificationFolders',
+    method: 'PUT',
+    path: '/api/accounts/:id/notification-folders',
+    auth: 'session',
+    params: AccountIdParams,
+    body: NotificationFoldersBody,
+    responses: { 200: Account, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#accountsupdatenotificationfolders`,
   },
   {
     id: 'accounts.test',

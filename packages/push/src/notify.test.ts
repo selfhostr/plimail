@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { attachPushToEngine } from './attach.ts';
-import { createNewMailNotifier } from './notify.ts';
+import { createNewMailNotifier, pushableOf } from './notify.ts';
 import type { PushTarget } from './sender.ts';
 import { loadVapid } from './vapid.ts';
 
@@ -12,7 +12,14 @@ const msg = (id: string, subject = 'Hello', fromName: string | null = 'Ann') => 
 });
 
 function setup(
-  over: { muted?: boolean; enabled?: boolean; owner?: string; subs?: number; unread?: number | Error } = {},
+  over: {
+    muted?: boolean;
+    enabled?: boolean;
+    owner?: string;
+    folders?: string[];
+    subs?: number;
+    unread?: number | Error;
+  } = {},
 ) {
   const sent: Array<{ target: PushTarget; body: Record<string, unknown> }> = [];
   const failures = new Map<string, unknown>();
@@ -29,7 +36,12 @@ function setup(
     removeIds: async (ids: number[]) => void removed.push(ids),
     accountState: async (id: string) =>
       id === 'acc'
-        ? { userId: over.owner ?? 'u1', muted: over.muted ?? false, enabled: over.enabled ?? true }
+        ? {
+            userId: over.owner ?? 'u1',
+            muted: over.muted ?? false,
+            enabled: over.enabled ?? true,
+            folders: over.folders ?? ['INBOX'],
+          }
         : null,
     unreadCount: async () => {
       if (over.unread instanceof Error) throw over.unread;
@@ -75,6 +87,7 @@ describe('notifyNewMail', () => {
       badge: '/badge-96.png',
       url: '/?m=m1',
       messageId: 'm1',
+      count: 1,
       unreadCount: 7,
     });
   });
@@ -82,7 +95,12 @@ describe('notifyNewMail', () => {
   it('summarises several messages, with no action buttons', async () => {
     const { notifier, sent } = setup();
     await notifier.notifyNewMail('u1', 'acc', [msg('m1'), msg('m2', 'Two', null)], 9);
-    expect(sent[0]?.body).toMatchObject({ title: 'ann@example.org', body: '9 new messages', url: '/?m=m2' });
+    expect(sent[0]?.body).toMatchObject({
+      title: 'ann@example.org',
+      body: '9 new messages',
+      url: '/?m=m2',
+      count: 9,
+    });
     expect(sent[0]?.body).not.toHaveProperty('messageId');
   });
 
@@ -95,6 +113,34 @@ describe('notifyNewMail', () => {
     const { notifier, sent } = setup();
     await notifier.notifyNewMail('u1', 'ghost', [msg('m1')]);
     expect(sent).toEqual([]);
+  });
+
+  it('pushes only for the folders the account notifies about', async () => {
+    const { notifier, sent } = setup({ folders: ['INBOX', 'Work'], subs: 1 });
+    await notifier.notifyNewMail('u1', 'acc', [msg('w1')], 1, 'Work');
+    expect(sent).toHaveLength(1);
+    await notifier.notifyNewMail('u1', 'acc', [msg('a1')], 1, 'Archive');
+    expect(sent).toHaveLength(1);
+    expect(await notifier.wants('acc', 'Work')).toBe(true);
+    expect(await notifier.wants('acc', 'Archive')).toBe(false);
+  });
+
+  it('is silent for INBOX when INBOX was taken out of the list, and for an empty list', async () => {
+    for (const folders of [['Work'], []]) {
+      const { notifier, sent } = setup({ folders, subs: 1 });
+      await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+      expect(sent).toEqual([]);
+    }
+  });
+
+  it('wants() is false for a muted account and never throws', async () => {
+    const muted = setup({ muted: true, folders: ['Work'] });
+    expect(await muted.notifier.wants('acc', 'Work')).toBe(false);
+    const { notifier, store } = setup();
+    store.accountState = async () => {
+      throw new Error('down');
+    };
+    expect(await notifier.wants('acc', 'INBOX')).toBe(false);
   });
 
   it('does not alert twice for the same message, but forgets it after the window', async () => {
@@ -207,7 +253,7 @@ describe('send failure logs', () => {
       store: {
         list: async () => [{ id: 1, endpoint, p256dh: 'k', auth: 'a' }],
         removeIds: async () => {},
-        accountState: async () => ({ userId: 'u1', muted: false, enabled: true }),
+        accountState: async () => ({ userId: 'u1', muted: false, enabled: true, folders: ['INBOX'] }),
         unreadCount: async () => 0,
       },
       send: async () => {
@@ -229,7 +275,7 @@ describe('INV-23: mute is read fresh', () => {
       store: {
         list: async () => [{ id: 1, endpoint: 'https://push.test/1', p256dh: 'k', auth: 'a' }],
         removeIds: async () => {},
-        accountState: async () => ({ userId: 'u1', muted: state.muted, enabled: true }),
+        accountState: async () => ({ userId: 'u1', muted: state.muted, enabled: true, folders: ['INBOX'] }),
         unreadCount: async () => 1,
       },
       send: async (_t, body) => void sent.push(JSON.parse(body)),
@@ -241,5 +287,17 @@ describe('INV-23: mute is read fresh', () => {
     state.muted = true;
     await notifier.notifyNewMail('u1', 'acc', [msg('m2')]);
     expect(sent).toHaveLength(1);
+  });
+});
+
+describe('pushableOf', () => {
+  const base = { messages: [msg('n1')], count: 4, alertMessages: [msg('a1')], alertCount: 3 };
+  it('INBOX pushes the alerts, another folder its new unread mail', () => {
+    expect(pushableOf({ folder: 'INBOX', ...base })).toEqual({ messages: base.alertMessages, count: 3 });
+    expect(pushableOf({ folder: 'Work', ...base })).toEqual({ messages: base.messages, count: 4 });
+  });
+  it('is null with nothing to push', () => {
+    expect(pushableOf({ folder: 'INBOX', ...base, alertMessages: [], alertCount: 0 })).toBeNull();
+    expect(pushableOf({ folder: 'Work', ...base, messages: [], count: 0 })).toBeNull();
   });
 });

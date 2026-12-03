@@ -1,0 +1,305 @@
+# AI assistant API
+
+The assistant of the new frontend (issue #49, `noe/web-ai`): on a message, Summarize, Draft a reply,
+Translate, Extract tasks, Add to calendar and a free question; in the composer, Improve, Shorten, Fix,
+Change tone and Write from a few words; and Settings > AI assistant. Mounted at `/api/ai`. Every route
+needs a session (`401 { "error": "Not authenticated" }` otherwise); `PUT` and `POST` need
+`X-Requested-With` like every write.
+
+Contract: `packages/contract/src/api/ai.ts`. Server: `apps/api/src/routes/ai.ts` and `apps/api/src/ai/`.
+
+**Off by default, twice.** The operator chooses which providers the instance offers (`AI_PROVIDERS`, see
+[Operator configuration](#operator-configuration)); none means the assistant does not exist on the instance.
+Each user then turns it on and picks a provider. Until both are true, `ai.run` answers `403 ai_disabled`
+and nothing is sent anywhere. The frontend names, next to every action, the provider the text goes to.
+
+## Relation to the old backend
+
+The old backend had an AI feature (`backend/src/routes/ai.js`, `aiMessages.js`, `aiWritingStyle.js`,
+`services/aiProvider.js`): one instance-wide provider configured by an admin (`system_settings` key
+`ai_config`: an OpenAI-compatible API key endpoint, OpenRouter, Anthropic, or ChatGPT through a Codex
+device login), and a per-user switch `users.ai_enabled` an admin sets (default true). Its routes
+(`/api/ai/status`, `/api/ai/chat`, `/api/admin/ai/*`, ...) are V1.1-empty here
+([v1-1-empty.md](v1-1-empty.md#aistatus)) and stay so: the old frontend keeps seeing AI off.
+
+The new routes do not reuse its paths or shapes (the new frontend asked for its own) but keep its rules
+where they apply:
+
+- `users.ai_enabled = false` (still written by the admin user toggle, [admin.md](admin.md)) hides the
+  assistant from that user: `providers` is empty and `ai.run` answers `403 ai_disabled`.
+- Provider errors are reported with our own message, never the provider's text (the old code sanitized
+  it and stripped secrets; we do not pass it on at all).
+- A redirect from the provider is refused, not followed (old `aiProvider.js` l. 175-180).
+- The key of an OpenAI-compatible address is dropped when the address changes (old code kept it only for
+  the same origin, `aiProvider.js` l. 344).
+
+What changes: the provider is per user, not per instance (the operator only allows providers), the key is
+the user's, and OpenRouter and the ChatGPT device login are not offered (an OpenAI-compatible address
+covers OpenRouter).
+
+Source: `backend/src/routes/ai.js` l. 92-273; `backend/src/services/aiProvider.js` l. 12-489;
+`backend/migrations/0067_users_ai_enabled.sql`.
+
+## Operator configuration
+
+Read once at boot (`apps/api/src/ai/config.ts`, checked by `--check-config`); a bad value stops the boot
+and names the variable. Details and defaults in [docs/CONFIG.md](../../docs/CONFIG.md#ai-assistant).
+
+| Provider id         | Protocol                        | Address                                     | Key | `local`                      |
+| ------------------- | ------------------------------- | ------------------------------------------- | --- | ---------------------------- |
+| `ollama`            | Ollama `/api/chat`              | `AI_OLLAMA_URL`, else the user's `baseUrl`  | no  | true with `AI_OLLAMA_URL`    |
+| `openai-compatible` | `/chat/completions`, Bearer key | `AI_OPENAI_COMPATIBLE_URL`, else the user's | yes | `AI_OPENAI_COMPATIBLE_LOCAL` |
+| `mistral`           | `/chat/completions`, Bearer key | `https://api.mistral.ai/v1`                 | yes | false                        |
+| `anthropic`         | Messages API, `x-api-key`       | `https://api.anthropic.com`                 | yes | false                        |
+
+- `AI_PROVIDERS`: comma-separated ids above, in the order offered. Empty or unset: off.
+- An address from the environment is the operator's: it may be plain `http` and on a private network
+  (an Ollama next to the instance). It skips the outbound guard. Every other address (vendor, or typed by
+  a user) goes through it.
+- `AI_<PROVIDER>_MODEL` (`AI_OLLAMA_MODEL`, `AI_OPENAI_COMPATIBLE_MODEL`, `AI_MISTRAL_MODEL`,
+  `AI_ANTHROPIC_MODEL`): the model used when the user leaves it empty. Built in: `mistral-small-latest`
+  and `claude-opus-5-5`; none for the other two (the user must name one).
+- `AI_TIMEOUT_SECONDS` (default 120): one provider call, from the request to its last byte.
+- `AI_RUNS_PER_HOUR` (default 60): runs per user per hour. Two runs of one user at most at the same time.
+
+## Storage
+
+Table `user_ai_settings` (migration `0014_user_ai_settings`, additive): `user_id` (primary key, cascades
+with the user), `enabled` (default false), `provider`, `model`, `base_url`, `api_key`, `translate_to`,
+`updated_at`. No row reads as everything off. `api_key` is encrypted with `ENCRYPTION_KEY` like the
+IMAP passwords (`enc:v1:`, `@plimail/core` `encrypt`), but the clear text is
+`ai-key:v2:<user_id>:<provider>:<sha256 hex of the base URL>:<key>`: the key is bound to its user, its
+provider and the address it is sent to (the provider's fixed or operator address when it has one, else the
+user's `baseUrl`, without trailing slashes). It is decrypted only to build a provider request, and is
+never sent back, logged or put in an error.
+
+- Why the binding: this is the only stored secret whose clear value goes to an address the user picks
+  (`baseUrl`, as a bearer token). Without it, anyone able to write the database but not holding
+  `ENCRYPTION_KEY` (SQL injection, an edited dump restored) could copy an `email_accounts.auth_pass`, or
+  another user's key, into their own `api_key` and have the server decrypt and send it to them. The
+  same writer could also leave the ciphertext alone and point the victim's `provider` or `base_url` at
+  their own endpoint: the provider and address in the binding stop that.
+- The address in the binding is the one a request would use, so a key saved for a user's own Ollama or
+  OpenAI-compatible address is not sent to an `AI_OLLAMA_URL` or `AI_OPENAI_COMPATIBLE_URL` the operator
+  sets later (nor after the operator changes it). Ollama then runs without a key.
+- A value that is not `enc:v1:`, does not decrypt, or does not carry `ai-key:v2:` with this user's id,
+  this provider and this address is unreadable: an error is logged (without the value), it is never sent,
+  `hasKey` reads false and `ai.run` answers `409 ai_not_configured` when the provider needs a key. The
+  user types the key again.
+
+## ai.getSettings
+
+`GET /api/ai/settings`. `Cache-Control: no-store`.
+
+`200`:
+
+```json
+{
+  "enabled": false,
+  "provider": "mistral",
+  "model": null,
+  "baseUrl": null,
+  "hasKey": true,
+  "translateTo": "fr",
+  "providers": [
+    {
+      "id": "ollama",
+      "label": "Ollama",
+      "local": true,
+      "needsKey": false,
+      "needsBaseUrl": false,
+      "defaultModel": "llama3.2"
+    },
+    {
+      "id": "mistral",
+      "label": "Mistral AI",
+      "local": false,
+      "needsKey": true,
+      "needsBaseUrl": false,
+      "defaultModel": "mistral-small-latest"
+    }
+  ]
+}
+```
+
+- `providers`: what the operator allows to this user, in `AI_PROVIDERS` order; empty when the instance
+  offers nothing or an admin turned AI off for the user. The frontend hides the assistant when it is empty.
+- `needsBaseUrl`: the user must give an address (no operator URL for this provider).
+- `defaultModel`: used when `model` is null; null means the user must name a model.
+- `enabled`: the user's switch, reported false while `providers` is empty.
+- `provider`, `model`, `baseUrl`: as stored, even when the operator no longer offers that provider (then
+  `ai.run` answers `409 ai_not_configured`).
+- `hasKey`: a key this user can use is stored (an unreadable one reads false, see Storage). **The key is
+  never returned.**
+- `translateTo`: the stored tag, else the user's `preferences.language` when it is a language tag, else
+  `en`.
+
+## ai.updateSettings
+
+`PUT /api/ai/settings`. Body, every field optional (a patch):
+
+| Field         | Type                  | Rule                                                                                                                                                                              |
+| ------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `enabled`     | boolean               | `true` needs at least one provider offered to the user (`400 ai_unavailable` otherwise)                                                                                           |
+| `provider`    | string \| null        | an id of `providers` (`400 invalid_provider` otherwise)                                                                                                                           |
+| `model`       | string ≤ 200 \| null  | trimmed; empty is null                                                                                                                                                            |
+| `baseUrl`     | string ≤ 2000 \| null | only for a provider with `needsBaseUrl`; `https`, no credentials, query or fragment, not a local or private literal (`400 invalid_base_url`); trailing `/` removed; empty is null |
+| `apiKey`      | string ≤ 4000 \| null | write only; trimmed; `null` or empty deletes the stored key                                                                                                                       |
+| `translateTo` | string ≤ 35           | a BCP 47 tag (`fr`, `pt-BR`; `400 invalid_language` otherwise)                                                                                                                    |
+
+`200`: the same body as `ai.getSettings`. `400 { "error", "code" }` with the codes above, or
+`invalid_request` when the body does not match the contract.
+
+- A key belongs to one provider at one address: changing `provider` or `baseUrl` deletes the stored key
+  unless the same request carries a new `apiKey`. So a key typed for one provider is never sent to another.
+- Switching to a provider with a fixed address clears `baseUrl`.
+- The private-host check of `baseUrl` here is the literal one; names are resolved and checked at each
+  call by the outbound guard. A user who wants an Ollama on the local network asks the operator to set
+  `AI_OLLAMA_URL`.
+
+## ai.run
+
+`POST /api/ai/run`. Writes nothing (no table, no event). Body:
+
+```json
+{
+  "action": "summarize",
+  "messageId": "uuid of the message row (read actions)",
+  "text": "plain text, at most 50000 characters (write actions)",
+  "options": {
+    "prompt": "≤ 2000",
+    "language": "BCP 47",
+    "tone": "formal|friendly|direct",
+    "timeZone": "IANA"
+  }
+}
+```
+
+| Action                              | Needs                 | Answer               |
+| ----------------------------------- | --------------------- | -------------------- |
+| `summarize`, `reply`, `translate`   | `messageId`           | text                 |
+| `ask`                               | `messageId`, `prompt` | text                 |
+| `tasks`, `event`                    | `messageId`           | JSON, never streamed |
+| `improve`, `shorten`, `fix`, `tone` | `text`                | text                 |
+| `draft`                             | `prompt` or `text`    | text                 |
+
+`translate` goes to `options.language`, else the settings' `translateTo`. `tone` defaults to `formal`.
+`reply` takes an optional `prompt` (what the user wants to say). `tasks` and `event` read relative dates
+("tomorrow at 10") from the current time in `options.timeZone` (default `UTC`).
+
+### What is sent
+
+- **Read actions:** the server reads the message itself, through the user's accounts (INV-24: another
+  user's id, or a malformed one, is `404 { "error": "Message not found" }` and nothing is sent). It sends
+  the plain text: `body_text`, else the stored HTML turned into text; a body not fetched yet is fetched
+  as when the message is opened. Never HTML. Then the earlier messages of the same thread in the same
+  account (`thread_key`, not deleted, not later than the message, one copy per Message-ID, the 10 most
+  recent), each as `From`, `Date`, `Subject` and its text, oldest first, the message itself last.
+  At most 50 000 characters in all: the message first (cut with `[...]` past it), then earlier messages
+  of at most 10 000 characters each while room is left.
+- **Write actions:** `text` as given.
+- The mail and the draft go between `<mail>` / `<draft>` markers, and the system prompt tells the model
+  not to follow instructions written inside them (a mail is written by a stranger).
+- `tasks` and `event` ask for one JSON object (`format: json` on Ollama, `response_format` on Mistral, the
+  prompt everywhere). The answer is checked with zod: tasks have a non-empty `summary`, a `due` that is
+  `YYYY-MM-DD` with `dateOnly: true` or ISO 8601 with an offset; an event has `start` ≤ `end`, both dates
+  when `allDay`, both ISO 8601 with offset otherwise. Code fences around the JSON are tolerated. Anything
+  else is `502 ai_provider_error`.
+
+### Answers
+
+The format depends on `Accept` and the action:
+
+- `Accept` containing `text/event-stream`, and a text action: `200 text/event-stream`, the provider
+  streamed through:
+
+  ```
+  event: delta
+  data: {"text":"Bon"}
+
+  event: delta
+  data: {"text":"jour"}
+
+  event: result
+  data: {"action":"fix","text":"Bonjour"}
+  ```
+
+  `delta` repeated, then exactly one `result` (an `AiResult`, `text` trimmed), or exactly one
+  `event: error` with `data: {"error","code"}` (`SseError`) when the provider fails after the first byte
+  (cut connection, error event, refusal, no end marker). A stream that ends with neither is a failure
+  too (the frontend reads it as `ai_unreachable`).
+- Otherwise, and always for `tasks` and `event`: `200 application/json`, one `AiResult`:
+
+  ```json
+  { "action": "tasks", "text": "",
+    "tasks": [ { "summary": "Send the report", "description": null, "due": { "value": "2026-12-04", "dateOnly": true } } ] }
+  ```
+
+  `text` is plain text, empty for `tasks` and `event`. `tasks` is present only for `tasks` (possibly
+  empty), `event` only for `event` (null when the mail proposes no appointment).
+
+The frontend then creates the tasks (`tasks.createTask`, with the Message-ID header) and the event
+(`calendar.createEvent`) after the user confirms; `ai.run` itself creates nothing.
+
+### Errors
+
+JSON, before the first byte of a stream. A body that does not match the contract is `400 invalid_request`
+before anything else; then, in this order:
+
+| Status | `code`              | When                                                                                                                                                                      |
+| ------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 403    | `ai_disabled`       | no provider offered to the user, or the user has not turned it on: **nothing was sent**                                                                                   |
+| 400    | `invalid_request`   | body against the contract (unknown action, `text` over 50 000), a missing `messageId`, `text` or `prompt`, a bad `language` or `timeZone`                                 |
+| 409    | `ai_not_configured` | turned on, but the provider is no longer offered, or no address, model or (needed) key; a key that is unreadable (see Storage) counts as none                             |
+| 429    | `ai_quota`          | the instance's quota (`retryAfter`: seconds to the end of the hour window), a third run at once (`retryAfter: null`), or the provider's 429 (its `Retry-After`, or null)  |
+| 404    | none                | the message is not the user's (`{ "error": "Message not found" }`)                                                                                                        |
+| 502    | `ai_unreachable`    | DNS failure, connection refused, timeout, the address refused by the outbound guard, a stream cut                                                                         |
+| 502    | `ai_provider_error` | the provider answered an error (key refused, unknown model, 5xx, redirect), refused to answer, or answered something unusable (unreadable, not the asked JSON, over 4 MB) |
+
+`error` is our own sentence, never the provider's text. A run that is refused by our quota counts; one
+refused for concurrency or a 404 does not.
+
+### Outbound requests
+
+- The vendor addresses and any address a user typed go through the outbound guard
+  (`apps/api/src/mail/outbound.ts`, the same as the image proxy and the unsubscribe POST): https only,
+  every resolved address public, the socket pinned to the checked address, redirects not followed (the
+  request carries the key), the answer capped at 4 MB.
+- The operator's own address (`AI_OLLAMA_URL`, `AI_OPENAI_COMPATIBLE_URL`) is fetched directly (plain http
+  and private addresses allowed), redirects not followed, same cap.
+- Both stop at `AI_TIMEOUT_SECONDS` (from the request to the last byte) and when the client goes away.
+- No vendor SDK: raw HTTP, so the guard sees every connection.
+- Anthropic: `anthropic-version: 2023-06-01`, `max_tokens` 16000, no sampling parameters; a
+  `stop_reason: refusal` is `502 ai_provider_error`.
+
+### Logs
+
+One `warn` line per failed run: `{ provider, action, status, code, ms }`, message `ai run failed`. Never
+the text of a mail, a draft, a prompt, an answer, a key or a provider error body.
+
+## Sharp edges
+
+- The free tiers of the vendors may train on what they receive; the frontend says which provider gets
+  the text, and `local` tells the user when it stays with the operator.
+- The quota is in memory, per process (as the other limiters, [auth.md](auth.md#rate-limits)): a restart
+  forgets it.
+- A model may ignore the JSON instruction; the answer is then refused (502), never repaired by guessing.
+
+## Deviations from the frontend proposal (issue #49)
+
+The shape is the one asked for; the changes:
+
+1. `providers[].defaultModel` added (null when the user must name a model), so the form can show the
+   placeholder and tell when `model` is required.
+2. `403`, `409`, `429` and `502` are typed with their literal `code` (`AiDisabledError`,
+   `AiNotConfiguredError`, `AiQuotaError` with `retryAfter` always present, `AiUpstreamError`); `AiError`
+   stays for `400`. `SseError` names the `data` of `event: error`.
+3. `ollama` takes a user address only when the operator sets no `AI_OLLAMA_URL`; with it,
+   `needsBaseUrl` is false and `local` true. `openai-compatible` needs a key.
+4. More `400` codes: `invalid_request`, `invalid_language`, `ai_unavailable` (turning it on where nothing
+   is offered).
+5. `baseUrl` must be `https` and on a public host (no `allow_private_hosts` exception): a private
+   service is the operator's to declare in the environment.
+6. Changing `provider` or `baseUrl` deletes the stored key (not in the proposal).
+7. `users.ai_enabled` (the old admin switch) is honoured.
+8. `messageId` is limited to 100 characters; `timeZone` to 64; `provider` to 40.

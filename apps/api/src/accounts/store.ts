@@ -28,6 +28,7 @@ export type AccountRow = {
   enabled: boolean | null;
   include_in_unified_inbox: boolean;
   notifications_muted: boolean;
+  notification_folders: string[];
   last_sync: Date | null;
   sync_error: string | null;
   sync_error_code: string | null;
@@ -88,6 +89,7 @@ export type AccountPatch = Partial<
     | 'enabled'
     | 'include_in_unified_inbox'
     | 'notifications_muted'
+    | 'notification_folders'
     | 'auth_user'
     | 'auth_pass'
     | 'sort_order'

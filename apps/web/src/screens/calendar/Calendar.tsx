@@ -14,7 +14,10 @@ import {
   draftProblem,
   isUnchanged,
   moveBody,
+  needsWireRule,
   newDraft,
+  ruleStartOf,
+  type Scope,
   updateBody,
 } from './draft.ts';
 import { EventForm } from './EventForm.tsx';
@@ -22,7 +25,7 @@ import { writeError } from './errors.ts';
 import { Next, Prev, Printer, Search } from './icons.tsx';
 import { useAgendaKeys } from './keys.ts';
 import { ListView } from './ListView.tsx';
-import { tc, tr } from './moreStrings.ts';
+import { tc, tr, trc } from './moreStrings.ts';
 import { useEventReminders, useReminderDefaults, useSetEventReminders } from './reminderQueries.ts';
 import { fitsLegacy, type Reminder, sameReminders } from './reminders.ts';
 import './print.css';
@@ -36,6 +39,8 @@ import {
   useReplyEvent,
   useUpdateEvent,
 } from './queries.ts';
+import { fromWire, sameRule, toWire } from './recurrence.ts';
+import { useEventRecurrence, useRecurrenceSupport, useSetEventRecurrence } from './recurrenceQueries.ts';
 import { ScopeDialog } from './ScopeDialog.tsx';
 import { SearchResults } from './SearchPanel.tsx';
 import { shiftBody } from './shift.ts';
@@ -111,6 +116,8 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   const remove = useDeleteEvent();
   const replyEvent = useReplyEvent();
   const setReminders = useSetEventReminders();
+  const setRecurrence = useSetEventRecurrence();
+  const support = useRecurrenceSupport();
   const defaults = useReminderDefaults().data;
   const defaultsOf = (calendarId: string): Reminder[] => defaults?.get(calendarId) ?? [];
 
@@ -224,11 +231,31 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
     });
   }, [extras.isSuccess, extras.isError, loading]);
 
+  // A series the contract's rule cannot say (weekdays, "the second Thursday") is read in full when its form opens.
+  const rulePending =
+    form?.initial && form.draft.recurrenceCustom && !form.draft.recurrenceLoaded && support.rules
+      ? form.draft.eventId
+      : null;
+  const fullRule = useEventRecurrence(rulePending ?? undefined);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per answer of the read
+  useEffect(() => {
+    if (!form || !rulePending || form.draft.eventId !== rulePending) return;
+    if (!fullRule.isSuccess && !fullRule.isError) return;
+    const start = ruleStartOf(form.draft);
+    // A rule the editor cannot show without changing it stays "custom, kept as it is".
+    const rule = fullRule.isSuccess && start ? fromWire(fullRule.data.rule, start) : null;
+    const mark = (d: Draft): Draft =>
+      rule
+        ? { ...d, recurrence: rule, recurrenceInitial: rule, recurrenceCustom: false, recurrenceLoaded: true }
+        : { ...d, recurrenceLoaded: true };
+    setForm({ draft: mark(form.draft), initial: form.initial ? mark(form.initial) : null });
+  }, [fullRule.isSuccess, fullRule.isError, rulePending]);
+
   const finishWrite = (result: { inviteError?: string | undefined }) => {
     if (result.inviteError) setNotice(t.agenda.errors.inviteFailed(result.inviteError));
   };
 
-  async function save(scope: 'this' | 'all') {
+  async function save(scope: Scope) {
     if (!form) return;
     const { draft, initial } = form;
     setFormError(null);
@@ -263,10 +290,25 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
           eventId,
           reminders: draft.reminders,
           scope,
-          recurrenceId: scope === 'this' ? draft.recurrenceId : null,
+          recurrenceId: scope === 'all' ? null : draft.recurrenceId,
         });
       } catch {
         setNotice(tr.extraFailed);
+      }
+    }
+    // The contract's rule carries the step and the end; the weekdays, or "the second Thursday", go by their own
+    // route, and its failure is said as well.
+    const ruleStart = ruleStartOf(draft);
+    if (eventId && ruleStart && draft.recurrence && needsWireRule(draft, initial)) {
+      try {
+        await setRecurrence.mutateAsync({
+          eventId,
+          rule: toWire(draft.recurrence, ruleStart),
+          scope,
+          recurrenceId: scope === 'all' ? null : draft.recurrenceId,
+        });
+      } catch {
+        setNotice(trc.extraFailed);
       }
     }
     setForm(null);
@@ -300,7 +342,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
     }
   }
 
-  async function doDelete(target: Target, scope: 'this' | 'all', fromForm: boolean) {
+  async function doDelete(target: Target, scope: Scope, fromForm: boolean) {
     try {
       finishWrite(
         await remove.mutateAsync({ eventId: target.eventId, scope, recurrenceId: target.recurrenceId }),
@@ -392,6 +434,10 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
       : null;
 
   const deleting = pending?.kind === 'delete' ? pending : null;
+  const ruleChanged =
+    !!form?.initial &&
+    !form.draft.recurrenceCustom &&
+    !sameRule(form.draft.recurrence, form.initial.recurrence);
 
   return (
     <ActionsContext.Provider value={actions}>
@@ -531,15 +577,20 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
       {pending && pending.kind !== 'delete' && (
         <ScopeDialog
           title={t.agenda.scope.save}
-          text={t.agenda.scope.saveText}
+          text={support.following ? trc.scope.followingEdit : t.agenda.scope.saveText}
+          note={ruleChanged ? trc.scope.ruleChanged : undefined}
           choices={[
-            { key: 'this', label: t.agenda.scope.this, primary: true },
+            // One occurrence cannot take another rule: the choice is not offered when the rule was changed.
+            ...(ruleChanged ? [] : [{ key: 'this', label: t.agenda.scope.this, primary: true }]),
+            ...(support.following
+              ? [{ key: 'following', label: trc.scope.following, primary: ruleChanged }]
+              : []),
             { key: 'all', label: t.agenda.scope.all },
           ]}
           onCancel={() => setPending(null)}
           onChoose={(key) => {
             setPending(null);
-            void save(key === 'this' ? 'this' : 'all');
+            void save(key === 'this' ? 'this' : key === 'following' ? 'following' : 'all');
           }}
         />
       )}
@@ -549,7 +600,9 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
           title={deleting.target.isRecurring ? t.agenda.scope.remove : t.agenda.scope.confirmTitle}
           text={
             deleting.target.isRecurring
-              ? t.agenda.scope.removeText
+              ? support.following
+                ? trc.scope.followingDelete
+                : t.agenda.scope.removeText
               : t.agenda.scope.confirmText(deleting.target.title)
           }
           note={deleting.target.guests ? t.agenda.scope.confirmGuests : undefined}
@@ -557,6 +610,9 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
             deleting.target.isRecurring
               ? [
                   { key: 'this', label: t.agenda.scope.this, danger: true },
+                  ...(support.following
+                    ? [{ key: 'following', label: trc.scope.following, danger: true }]
+                    : []),
                   { key: 'all', label: t.agenda.scope.all, danger: true },
                 ]
               : [{ key: 'all', label: t.agenda.delete, danger: true }]
@@ -565,7 +621,11 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
           onChoose={(key) => {
             const current = deleting;
             setPending(null);
-            void doDelete(current.target, key === 'this' ? 'this' : 'all', current.fromForm);
+            void doDelete(
+              current.target,
+              key === 'this' ? 'this' : key === 'following' ? 'following' : 'all',
+              current.fromForm,
+            );
           }}
         />
       )}

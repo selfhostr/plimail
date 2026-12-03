@@ -254,6 +254,9 @@ importers:
       hono:
         specifier: ^4.13.23
         version: 4.13.23
+      jpeg-js:
+        specifier: ^0.4.4
+        version: 0.4.4
       kysely:
         specifier: ^0.29.9
         version: 0.29.9
@@ -263,6 +266,9 @@ importers:
       otplib:
         specifier: ^13.6.0
         version: 13.6.0
+      pngjs:
+        specifier: ^7.0.0
+        version: 7.0.0
       qrcode:
         specifier: ^1.5.4
         version: 1.5.4
@@ -288,6 +294,9 @@ importers:
       '@types/pg':
         specifier: ^8.23.1
         version: 8.23.1
+      '@types/pngjs':
+        specifier: ^6.0.5
+        version: 6.0.5
       '@types/qrcode':
         specifier: ^1.5.6
         version: 1.5.6
@@ -2476,6 +2485,9 @@ packages:
   isbot@5.2.5:
     resolution: {integrity: sha512-gspMa/NLiRYqjwiqbvtnUdqNTkeERrELY3L8ZmVmpqiX0k28zyu9mrMYNNQACbhUhIVaD4kVlTmoCIb0/9FUFA==}
     engines: {node: '>=18'}
+
+  jpeg-js@0.4.4:
+    resolution: {integrity: sha512-WZzeDOEtTOBK4Mdsar0IqEU5sMr3vSV2RqkAIzUEV2BHnUfKGyswWFPFwK5EeDo93K3FohSHbLAjj0s1Wzd+dg==}
 
   js-tokens@10.0.2:
     resolution: {integrity: sha512-DXL98F5NsFBwDz7kcb4UUlrg9ePDgBCPjK4inUYi5gahxsTrKNW8Oh6F3WAuh7hntbP41EL/DkUYccRsDfLQLQ==}
@@ -4828,6 +4840,8 @@ snapshots:
   is-unsafe@2.0.3: {}
 
   isbot@5.2.5: {}
+
+  jpeg-js@0.4.4: {}
 
   js-tokens@10.0.2: {}
 

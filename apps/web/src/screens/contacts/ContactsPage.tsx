@@ -2,6 +2,7 @@ import { ApiError } from '@plimail/client';
 import { Button, EmptyState, IconSearch } from '@plimail/ui';
 import { Link, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
+import { useCommand } from '../../palette/bus.ts';
 import { LoadError, SkeletonRows } from '../../status/StateViews.tsx';
 import { t } from '../../strings.ts';
 import { ContactForm } from './ContactForm.tsx';
@@ -80,6 +81,9 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
   const importing = search.import === true;
   const managedGroup = search.group && search.group !== FAVORITES ? search.group : undefined;
   const keep = { ...(search.group ? { group: search.group } : {}) };
+  // The palette's "Nouveau contact" and "Importer des contacts".
+  useCommand('newContact', () => go(contactsHref({ ...keep, new: true })));
+  useCommand('importContacts', () => go(contactsHref({ ...keep, import: true })));
   const closeDialog = () => {
     setDialog(null);
     setFailed(null);
@@ -281,7 +285,6 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
         allGroups={[...new Set(contacts.flatMap((x) => x.categories))].filter((g) => g !== FAVORITES)}
         onEdit={() => setDialog('edit')}
         onDelete={() => setDialog('delete')}
-        onWrite={(email) => go(`/mail?compose=${encodeURIComponent(email)}`)}
         onViewMails={(email) => go(`/mail?q=${encodeURIComponent(`from:${email}`)}`)}
       />
       {creating && (

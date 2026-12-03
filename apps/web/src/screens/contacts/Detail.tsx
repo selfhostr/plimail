@@ -45,7 +45,6 @@ export function Detail({
   allGroups,
   onEdit,
   onDelete,
-  onWrite,
   onViewMails,
 }: {
   contact: Contact | undefined;
@@ -53,7 +52,6 @@ export function Detail({
   allGroups: string[];
   onEdit: () => void;
   onDelete: () => void;
-  onWrite: (email: string) => void;
   onViewMails: (email: string) => void;
 }) {
   const detail = useContactDetail(contact?.id, true);
@@ -102,9 +100,10 @@ export function Detail({
         {contact.organization && <span className={s.org}>{contact.organization}</span>}
         <div className={s.actions}>
           {email && (
-            <button type="button" className={s.action} aria-label={c.writeTo} onClick={() => onWrite(email)}>
+            // A mailto: link: Écrire opens prefilled in the app (compose intercepts it), and a mail client elsewhere.
+            <a className={s.action} href={`mailto:${email}`} aria-label={c.writeTo}>
               <IconMail />
-            </button>
+            </a>
           )}
           {email && (
             <button

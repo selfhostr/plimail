@@ -43,18 +43,34 @@ export interface OAuthLinkStore {
   /** The account when it is the user's. */
   owned(userId: string, accountId: string): Promise<OwnedAccount | null>;
   /**
-   * Stores the tokens of a sign-in, in one transaction serialized per user and address: the account it
-   * repairs (`repairId`, same address only), else this user's account with that address and provider,
-   * else a new account (refused past `maxAccounts`). An address already set up otherwise is refused.
+   * Stores the tokens of a sign-in, in one transaction serialized per user (so the account cap holds): the
+   * account it repairs (`repairId`: same address, and same provider subject when one is recorded), else this
+   * user's account with that address and provider (same subject when recorded), else a new account (refused
+   * past `maxAccounts`). An address already set up otherwise is refused. The subject is recorded.
    */
   link(userId: string, s: SignedIn, repairId: string | null, maxAccounts: number): Promise<LinkResult>;
-  /** Provider, address and refresh token (as stored) of an account. */
-  grantOf(
-    accountId: string,
-  ): Promise<{ provider: string | null; email: string; refresh: string | null } | null>;
-  /** Accounts, any user, still signed in with this provider and address. */
-  countGrants(provider: Provider, email: string): Promise<number>;
+  /** Provider, address, recorded subject and refresh token (as stored) of an account. */
+  grantOf(accountId: string): Promise<Grant | null>;
+  /** The user's Google accounts (ids), for a revocation when the user is deleted. */
+  googleAccountsOf(userId: string): Promise<string[]>;
+  /**
+   * Whether another Google account, any user, may still hold the same grant: one with this subject, or one
+   * of this address with no subject recorded. Without a subject (an account the old backend linked), any
+   * other Google account at all.
+   */
+  grantShared(g: Grant): Promise<boolean>;
 }
+
+export type Grant = {
+  provider: string | null;
+  email: string;
+  subject: string | null;
+  refresh: string | null;
+};
+
+type IdentitiesDb = {
+  oauth_account_identities: { account_id: string; provider: string; subject: string; updated_at?: Date };
+};
 
 export class PgOAuthLinkStore implements OAuthLinkStore {
   private readonly db: Database;
@@ -90,7 +106,8 @@ export class PgOAuthLinkStore implements OAuthLinkStore {
       sync_error_code: null,
     };
     return this.db.transaction().execute(async (trx) => {
-      await sql`SELECT pg_advisory_xact_lock(hashtext(${`oauth-account:${userId}:${lower}`}))`.execute(trx);
+      // One link at a time per user: the address checks and the account cap below see a settled list.
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`oauth-account:${userId}`}))`.execute(trx);
       const existing = repairId
         ? await trx
             .selectFrom('email_accounts')
@@ -105,18 +122,44 @@ export class PgOAuthLinkStore implements OAuthLinkStore {
             .where(sql<string>`lower(trim(email_address))`, '=', lower)
             .orderBy('created_at')
             .executeTakeFirst();
+      const ids = trx.withTables<IdentitiesDb>();
+      const recorded = existing
+        ? ((
+            await ids
+              .selectFrom('oauth_account_identities')
+              .select('subject')
+              .where('account_id', '=', existing.id)
+              .executeTakeFirst()
+          )?.subject ?? null)
+        : null;
       if (repairId) {
         if (!existing || existing.oauth_provider !== s.provider)
           return { ok: false, error: 'account_not_found' };
-        if (existing.email_address.trim().toLowerCase() !== lower) {
+        if (
+          existing.email_address.trim().toLowerCase() !== lower ||
+          (recorded !== null && recorded !== s.subject)
+        ) {
           return { ok: false, error: 'wrong_account', signedInAs: email, expected: existing.email_address };
         }
       }
+      const remember = (accountId: string) =>
+        ids
+          .insertInto('oauth_account_identities')
+          .values({ account_id: accountId, provider: s.provider, subject: s.subject })
+          .onConflict((oc) =>
+            oc
+              .column('account_id')
+              .doUpdateSet({ provider: s.provider, subject: s.subject, updated_at: new Date() }),
+          )
+          .execute();
       if (existing) {
         // A password account (or the other provider) with this address: switching it to XOAUTH2 behind the
-        // user's back could break it, and cannot be undone from the settings.
+        // user's back could break it, and cannot be undone from the settings. Another person at the provider
+        // claiming the same address (another subject) does not take the account over either.
         if (existing.oauth_provider !== s.provider) return { ok: false, error: 'exists' };
+        if (recorded !== null && recorded !== s.subject) return { ok: false, error: 'exists' };
         await trx.updateTable('email_accounts').set(tokens).where('id', '=', existing.id).execute();
+        await remember(existing.id);
         return { ok: true, accountId: existing.id, email: existing.email_address, created: false };
       }
       const count = await trx
@@ -148,28 +191,56 @@ export class PgOAuthLinkStore implements OAuthLinkStore {
         })
         .returning('id')
         .executeTakeFirstOrThrow();
+      await remember(row.id);
       return { ok: true, accountId: row.id, email, created: true };
     });
   }
 
-  async grantOf(accountId: string) {
+  async grantOf(accountId: string): Promise<Grant | null> {
     const row = await this.db
-      .selectFrom('email_accounts')
-      .select(['oauth_provider', 'email_address', 'oauth_refresh_token'])
-      .where('id', '=', accountId)
+      .withTables<IdentitiesDb>()
+      .selectFrom('email_accounts as a')
+      .leftJoin('oauth_account_identities as i', 'i.account_id', 'a.id')
+      .select(['a.oauth_provider', 'a.email_address', 'a.oauth_refresh_token', 'i.subject'])
+      .where('a.id', '=', accountId)
       .executeTakeFirst();
     if (!row) return null;
-    return { provider: row.oauth_provider, email: row.email_address, refresh: row.oauth_refresh_token };
+    return {
+      provider: row.oauth_provider,
+      email: row.email_address,
+      subject: row.subject ?? null,
+      refresh: row.oauth_refresh_token,
+    };
   }
 
-  async countGrants(provider: Provider, email: string): Promise<number> {
-    const r = await this.db
+  async googleAccountsOf(userId: string): Promise<string[]> {
+    const rows = await this.db
       .selectFrom('email_accounts')
-      .select((eb) => eb.fn.countAll<string>().as('n'))
-      .where('oauth_provider', '=', provider)
-      .where(sql<string>`lower(trim(email_address))`, '=', email.trim().toLowerCase())
-      .executeTakeFirstOrThrow();
-    return Number(r.n);
+      .select('id')
+      .where('user_id', '=', userId)
+      .where('oauth_provider', '=', 'google')
+      .execute();
+    return rows.map((r) => r.id);
+  }
+
+  async grantShared(g: Grant): Promise<boolean> {
+    let q = this.db
+      .withTables<IdentitiesDb>()
+      .selectFrom('email_accounts as a')
+      .leftJoin('oauth_account_identities as i', 'i.account_id', 'a.id')
+      .select('a.id')
+      .where('a.oauth_provider', '=', 'google');
+    if (g.subject !== null) {
+      const subject = g.subject;
+      const lower = g.email.trim().toLowerCase();
+      q = q.where((eb) =>
+        eb.or([
+          eb('i.subject', '=', subject),
+          eb.and([eb('i.subject', 'is', null), eb(sql<string>`lower(trim(a.email_address))`, '=', lower)]),
+        ]),
+      );
+    }
+    return (await q.limit(1).executeTakeFirst()) !== undefined;
   }
 }
 
@@ -179,11 +250,13 @@ export type OAuthSignIn = {
   store: OAuthLinkStore;
   /**
    * Called before an account row is deleted. For a Google account, returns what to run once the row is gone:
-   * revoke the grant at Google, unless another account (any user) still signs in with the same Google
-   * address (revoking one token of a grant ends them all). Microsoft has no revocation endpoint for a
-   * refresh token: deleting the row drops it.
+   * revoke the grant at Google, unless another account (any user) may still hold it (`grantShared`:
+   * revoking one token of a grant ends them all). Microsoft has no revocation endpoint for a refresh token:
+   * deleting the row drops it.
    */
   prepareRevoke(accountId: string): Promise<(() => Promise<void>) | null>;
+  /** The same for every Google account of a user about to be deleted. */
+  prepareRevokeUser(userId: string): Promise<(() => Promise<void>) | null>;
 };
 
 export function createOAuthSignIn(opts: {
@@ -209,6 +282,18 @@ export function createOAuthSignIn(opts: {
         ...(opts.fetch ? { fetch: opts.fetch } : {}),
         ...(opts.now ? { now: opts.now } : {}),
       }),
+    async prepareRevokeUser(userId) {
+      const runs: Array<() => Promise<void>> = [];
+      for (const id of await store.googleAccountsOf(userId)) {
+        const run = await this.prepareRevoke(id);
+        if (run) runs.push(run);
+      }
+      if (runs.length === 0) return null;
+      // One after the other: two accounts of the user on one grant must not both decide it is unshared.
+      return async () => {
+        for (const run of runs) await run();
+      };
+    },
     async prepareRevoke(accountId) {
       const grant = await store.grantOf(accountId);
       if (grant?.provider !== 'google') return null;
@@ -218,7 +303,7 @@ export function createOAuthSignIn(opts: {
         // The shadow run never contacts Google, a revocation included.
         if (oauthRefreshDisabled(opts.env ?? process.env)) return;
         try {
-          if ((await store.countGrants('google', grant.email)) > 0) {
+          if (await store.grantShared(grant)) {
             log.info({ accountId }, 'Google grant kept: another account still uses it');
             return;
           }

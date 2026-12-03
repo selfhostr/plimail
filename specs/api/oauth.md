@@ -45,7 +45,8 @@ engine and SMTP log in with SASL XOAUTH2 through the same TokenProvider.
    named by `state` is removed from the session first, whatever happens next (one use: a replayed callback
    finds nothing). No signed-in user: redirect `/?oauth_error=session`, nothing stored. No such flow, an
    expired one, one of the other provider, or one started by another user than the session's: `state`, and
-   the provider is not called. `error=access_denied`: `denied`; any other `error`, or no `code`: `provider`.
+   the provider is not called (the lookup is an own-property one: `__proto__` names nothing). A session
+   locked since the start (idle lock): `locked`, nothing exchanged or linked. `error=access_denied`: `denied`; any other `error`, or no `code`: `provider`.
 3. **Exchange**: `POST` to the token endpoint (`https://oauth2.googleapis.com/token`,
    `https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token`) with `grant_type=authorization_code`,
    `code`, the same `redirect_uri`, `client_id`, `code_verifier`, the secret when there is one (Microsoft:
@@ -57,16 +58,25 @@ engine and SMTP log in with SASL XOAUTH2 through the same TokenProvider.
    signature is not checked (OpenID Connect Core 3.1.3.7, item 6); these are, else `identity`: `aud` is the
    client id (several audiences: `azp` too), `exp` not past and `iat` not ahead (5 min skew), `nonce` is the
    flow's. Google: `iss` `https://accounts.google.com` (or without scheme), `email_verified` true, `email` an
-   address. Microsoft: `iss` `https://login.microsoftonline.com/<tid>/v2.0` with `tid` equal to the claim
-   `tid`; a GUID tenant must be that `tid`; `consumers` only the personal-accounts tenant
-   `9188040d-6c67-4c5b-b112-36a304b66dad`, `organizations` anything but it; the address is `email`, else
-   `preferred_username`, whichever is an address.
-5. **Link**, in one transaction under an advisory lock on (user, lowercased address):
+   address, `sub` present (the subject). Microsoft: `iss` `https://login.microsoftonline.com/<tid>/v2.0` with
+   `tid` equal to the claim `tid`; a GUID tenant must be that `tid`; `consumers` only the personal-accounts
+   tenant `9188040d-6c67-4c5b-b112-36a304b66dad`, `organizations` anything but it; `oid` a GUID (the subject
+   is `<tid>:<oid>`). The address: in a multi-tenant app `email` and the domain of `preferred_username` are
+   whatever the signing tenant's admin wrote, so a work account needs the optional claim `xms_edov` true (its
+   email domain is verified by the tenant that owns it), then `email`, else `preferred_username`; a personal
+   account (the consumers tenant) uses its Microsoft sign-in name `preferred_username`, else `email`.
+5. **Link**, in one transaction under an advisory lock per user (the account checks and the cap see a
+   settled list; concurrent sign-ins of one user cannot pass the cap together):
    - Repair (`accountId` at the start): the account must still be the user's with this provider
-     (`account_not_found`), and the signed-in address must be its address, compared without case, else
-     `wrong_account` with `signedInAs` and `expected` (nothing changes).
+     (`account_not_found`), and the signed-in address must be its address, compared without case, and the
+     subject the recorded one when there is one, else `wrong_account` with `signedInAs` and `expected`
+     (nothing changes).
    - Else the user's account with that address (without case). Another provider or a password account:
-     `exists` (switching it to XOAUTH2 behind the user's back could break it). Same provider: signed in again.
+     `exists` (switching it to XOAUTH2 behind the user's back could break it); same provider but another
+     recorded subject (another person at the provider claiming that address): `exists`. Same provider and
+     subject (or none recorded): signed in again.
+   - The subject is recorded in `oauth_account_identities` (migration `0019_oauth_identities`, one row per
+     account, cascade on delete). Accounts the old backend linked have none until signed in again.
    - Signed in again: access and refresh token (encrypted `enc:v1` with `ENCRYPTION_KEY`, as passwords),
      expiry (now + `expires_in`, at most 1 day), `oauth_public_client`, `oauth_client_id`, `oauth_tenant_id`
      replaced; `sync_error` and `sync_error_code` cleared.
@@ -95,10 +105,13 @@ before expiry (5 minutes), as before.
 
 ## Removal
 
-`accounts.delete` of a Google account reads its refresh token before deleting the row, then revokes it at
-`https://oauth2.googleapis.com/revoke` (form `token`), in the background, unless another account of any user
-still signs in with the same Google address (revoking one token ends the whole grant of that Google user and
-client) or `OAUTH_REFRESH_DISABLED` is on (shadow run: Google is never contacted). The outcome is only logged.
+`accounts.delete` of a Google account, and `admin.deleteUser` for each Google account of the user, read the
+refresh token and the recorded subject before the delete, then revoke the token at
+`https://oauth2.googleapis.com/revoke` (form `token`), in the background, unless `OAUTH_REFRESH_DISABLED` is on
+(shadow run: Google is never contacted) or another Google account of any user may hold the same grant
+(revoking one token ends the whole grant of that Google user and client): with a recorded subject, another
+account with that subject, or one of the same address with no subject recorded; without a recorded subject
+(an account the old backend linked), any other Google account at all. The outcome is only logged.
 Microsoft has no endpoint to revoke one refresh token: deleting the row drops it.
 
 ## integrations.status
@@ -119,7 +132,8 @@ Source: `backend/src/routes/integrations.js` l. 130-160 (shape).
 
 `200` `{ "result": null }`, or once after a callback `{ "result": { "ok": true, "provider", "accountId",
 "email", "created" } }` / `{ "result": { "ok": false, "provider", "error", "signedInAs"?, "expected"? } }`;
-read and forgotten. `Cache-Control: no-store`. `error` is one of `not_configured`, `user_switched`, `locked`,
+read and forgotten. `Cache-Control: no-store`. A locked session: `423 { "error": "Locked", "locked": true }`
+and the outcome stays for after the unlock. `error` is one of `not_configured`, `user_switched`, `locked`,
 `account_not_found`, `session`, `state`, `denied`, `provider`, `exchange`, `identity`, `no_refresh_token`,
 `scope`, `wrong_account`, `exists`, `limit`, `failed`.
 

@@ -68,7 +68,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 function flowsOf(session: Session, now: number): Record<string, PendingFlow> {
   const raw = session.data.oauthFlows;
-  const out: Record<string, PendingFlow> = {};
+  // No prototype: a `state` such as `__proto__` or `constructor` names nothing.
+  const out: Record<string, PendingFlow> = Object.create(null);
   if (!raw || typeof raw !== 'object') return out;
   for (const [state, flow] of Object.entries(raw as Record<string, PendingFlow>)) {
     if (flow && typeof flow === 'object' && now - flow.at < FLOW_TTL_MS && now >= flow.at) out[state] = flow;
@@ -116,6 +117,8 @@ export function registerOAuthRoutes(api: Api): void {
 
   api.route(result, (c) => {
     const session = c.get('session');
+    // Locked: the outcome (addresses) waits for the unlock, as every /api read would.
+    if (session.data.locked === true) return c.json({ error: 'Locked', locked: true }, 423);
     const value = (session.data.oauthResult as Outcome | undefined) ?? null;
     delete session.data.oauthResult;
     c.header('Cache-Control', 'no-store');
@@ -186,10 +189,11 @@ export function registerOAuthRoutes(api: Api): void {
       const session = c.get('session');
       const t = now();
       const flows = flowsOf(session, t);
-      const flow = query.state ? flows[query.state] : undefined;
+      const state = query.state;
+      const flow = state && Object.hasOwn(flows, state) ? flows[state] : undefined;
       // One use: the flow leaves the session before anything else, whatever happens next.
-      if (query.state && flow) delete flows[query.state];
-      storeFlows(session, flows);
+      if (state && flow) delete flows[state];
+      storeFlows(session, { ...flows });
       const user = await sessionUser(deps.users, session);
       if (!user) return finish(c, 'app', null);
       if (!flow || flow.provider !== provider || flow.userId !== user.id) {
@@ -197,6 +201,8 @@ export function registerOAuthRoutes(api: Api): void {
       }
       const fail = (error: ErrorCode, extra: Partial<Outcome> = {}) =>
         finish(c, flow.from, { ok: false, provider, error, ...extra } as Outcome);
+      // Locked since the start (idle lock): someone else may be at the keyboard. Nothing is linked.
+      if (session.data.locked === true) return fail('locked');
       if (query.error) {
         deps.log.info({ provider, error: query.error.slice(0, 64) }, 'OAuth sign-in not granted');
         return fail(query.error === 'access_denied' ? 'denied' : 'provider');

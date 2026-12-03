@@ -1,7 +1,7 @@
 // The OAuth sign-in end to end on a real schema (PGlite): start, the provider (a fake token endpoint, never
 // the network), callback, the linked account, then the token refresh on the same row.
 import { decrypt, encrypt } from '@plimail/core';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeIdp, googleClaims, idToken, microsoftClaims, TEST_MS_TENANT } from '../oauth/idp.testkit.ts';
 import { createOAuthSignIn, PgOAuthLinkStore } from '../oauth/service.ts';
 import { signInConfig } from '../oauth/signin.ts';
@@ -537,5 +537,178 @@ describe('revocation on delete', () => {
     });
     expect(res.status).toBe(200);
     expect(order).toEqual([`prepare:${acc.id}`, 'run:gone']);
+  });
+});
+
+describe('review follow-ups', () => {
+  const identities = async () =>
+    (await t.pool.query('SELECT account_id, provider, subject FROM oauth_account_identities')).rows;
+
+  it('records the provider subject of the account', async () => {
+    const ctx = build();
+    const { cookie } = await session(ctx, ann);
+    await signIn(ctx, cookie, 'google');
+    await signIn(ctx, cookie, 'microsoft');
+    const rows = await accounts();
+    const ids = await identities();
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        { account_id: rows[0].id, provider: 'google', subject: '1234' },
+        {
+          account_id: rows[1].id,
+          provider: 'microsoft',
+          subject: `${TEST_MS_TENANT}:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee`,
+        },
+      ]),
+    );
+  });
+
+  it('refuses another person at the provider claiming the address of a linked account', async () => {
+    const ctx = build();
+    const { cookie } = await session(ctx, ann);
+    await signIn(ctx, cookie, 'google');
+    const [row] = await accounts();
+    const again = await signIn(ctx, cookie, 'google', '', { sub: 'someone-else' });
+    expect(again.location).toContain('oauth_error=exists');
+    const repair = await signIn(ctx, cookie, 'google', `?accountId=${row.id}`, { sub: 'someone-else' });
+    expect(repair.location).toContain('oauth_error=wrong_account');
+    expect(decrypt((await accounts())[0].oauth_refresh_token, KEY)).toBe('google-refresh');
+  });
+
+  it('refuses a Microsoft work account whose email domain is not verified (xms_edov)', async () => {
+    const ctx = build();
+    const { cookie } = await session(ctx, ann);
+    const { location } = await signIn(ctx, cookie, 'microsoft', '', { xms_edov: undefined });
+    expect(location).toContain('oauth_error=identity');
+    expect(await accounts()).toHaveLength(0);
+  });
+
+  it('links nothing when the session was locked during the consent, and keeps the outcome until unlock', async () => {
+    const ctx = build();
+    const { id, cookie } = await session(ctx, ann);
+    const auth = await start(ctx, cookie, 'google');
+    grant(ctx, 'google', auth.searchParams.get('nonce') as string);
+    const stored = ctx.deps.sessions.sessions.get(id);
+    if (stored) stored.data.locked = true;
+    const location = await callback(ctx, cookie, 'google', {
+      code: 'c',
+      state: auth.searchParams.get('state') as string,
+    });
+    expect(location).toContain('oauth_error=locked');
+    expect(ctx.idp.calls).toHaveLength(0);
+    expect(await accounts()).toHaveLength(0);
+    const locked = await get(ctx, '/oauth/result', cookie);
+    expect(locked.status).toBe(423);
+    const s2 = ctx.deps.sessions.sessions.get(id);
+    if (s2) s2.data.locked = false;
+    expect((await jsonOf(await get(ctx, '/oauth/result', cookie))).result).toMatchObject({ error: 'locked' });
+    ctx.idp.answers.length = 0;
+  });
+
+  it('names nothing with a state such as __proto__ or constructor', async () => {
+    const ctx = build();
+    const { cookie } = await session(ctx, ann);
+    await start(ctx, cookie, 'google');
+    for (const state of ['__proto__', 'constructor', 'toString']) {
+      expect(await callback(ctx, cookie, 'google', { code: 'c', state })).toContain('oauth_error=state');
+    }
+    expect(ctx.idp.calls).toHaveLength(0);
+  });
+
+  it('holds the account cap under concurrent links', async () => {
+    const store = new PgOAuthLinkStore(t.db, KEY);
+    const base = {
+      provider: 'google' as const,
+      name: null,
+      accessToken: 'a',
+      refreshToken: 'r',
+      expiresIn: 3600,
+      clientId: 'g-id',
+      tenantId: null,
+      publicClient: false,
+    };
+    const results = await Promise.all(
+      Array.from({ length: 6 }, (_, i) =>
+        store.link(ann, { ...base, subject: `s${i}`, email: `n${i}@gmail.com` }, null, 3),
+      ),
+    );
+    expect(results.filter((r) => r.ok)).toHaveLength(3);
+    expect(results.filter((r) => !r.ok && r.error === 'limit')).toHaveLength(3);
+    expect(await accounts()).toHaveLength(3);
+  });
+
+  it('revokes by subject: another user’s account with the same address but another Google user does not block', async () => {
+    const ctx = build();
+    const a = await session(ctx, ann);
+    const b = await session(ctx, bob);
+    await signIn(ctx, a.cookie, 'google');
+    await signIn(ctx, b.cookie, 'google', '', { sub: 'other-google-user' });
+    const mine = (await accounts()).find((r) => r.user_id === ann);
+    const run = await ctx.deps.oauth?.prepareRevoke(mine.id);
+    await t.pool.query('DELETE FROM email_accounts WHERE id = $1', [mine.id]);
+    ctx.idp.answers.push({ body: {} });
+    await run?.();
+    expect(ctx.idp.calls.at(-1)?.url).toBe('https://oauth2.googleapis.com/revoke');
+  });
+
+  it('never revokes an account without a recorded subject while any other Google account exists', async () => {
+    const ctx = build();
+    const a = await session(ctx, ann);
+    const b = await session(ctx, bob);
+    await signIn(ctx, a.cookie, 'google');
+    await signIn(ctx, b.cookie, 'google', '', { sub: 'x', email: 'unrelated@gmail.com' });
+    const mine = (await accounts()).find((r) => r.user_id === ann);
+    // as the old backend left it: no identity row
+    await t.pool.query('DELETE FROM oauth_account_identities WHERE account_id = $1', [mine.id]);
+    const run = await ctx.deps.oauth?.prepareRevoke(mine.id);
+    await t.pool.query('DELETE FROM email_accounts WHERE id = $1', [mine.id]);
+    const calls = ctx.idp.calls.length;
+    await run?.();
+    expect(ctx.idp.calls.length).toBe(calls);
+  });
+
+  it('a legacy account of the same address (no subject) keeps the grant of a recorded one', async () => {
+    const ctx = build();
+    const a = await session(ctx, ann);
+    const b = await session(ctx, bob);
+    await signIn(ctx, a.cookie, 'google');
+    await signIn(ctx, b.cookie, 'google', '', { sub: 'y' });
+    const bobs = (await accounts()).find((r) => r.user_id === bob);
+    const mine = (await accounts()).find((r) => r.user_id === ann);
+    await t.pool.query('DELETE FROM oauth_account_identities WHERE account_id = $1', [bobs.id]);
+    const run = await ctx.deps.oauth?.prepareRevoke(mine.id);
+    await t.pool.query('DELETE FROM email_accounts WHERE id = $1', [mine.id]);
+    const calls = ctx.idp.calls.length;
+    await run?.();
+    expect(ctx.idp.calls.length).toBe(calls);
+  });
+
+  it('admin.deleteUser revokes the user’s Google grants after the delete', async () => {
+    const ctx = build();
+    const victim = (
+      await t.pool.query(`INSERT INTO users (username, password_hash) VALUES ('gone', 'x') RETURNING id`)
+    ).rows[0].id;
+    ctx.deps.users.add(victim);
+    const v = await session(ctx, victim);
+    await signIn(ctx, v.cookie, 'google', '', { sub: 'victim-sub', email: 'gone@gmail.com' });
+    const admin = (
+      await t.pool.query(
+        `INSERT INTO users (username, password_hash, is_admin) VALUES ('adm', 'x', true) RETURNING id`,
+      )
+    ).rows[0].id;
+    ctx.deps.users.add(admin, true);
+    const adm = await session(ctx, admin);
+    ctx.idp.answers.push({ body: {} });
+    const res = await ctx.app.request(`/api/admin/users/${victim}`, {
+      method: 'DELETE',
+      headers: { cookie: adm.cookie, 'X-Requested-With': 'Plimail' },
+    });
+    expect(res.status).toBe(200);
+    expect(await accounts()).toHaveLength(0);
+    await vi.waitFor(() => expect(ctx.idp.calls.at(-1)?.url).toBe('https://oauth2.googleapis.com/revoke'));
+    expect(ctx.idp.calls.at(-1)).toEqual({
+      url: 'https://oauth2.googleapis.com/revoke',
+      form: { token: 'google-refresh' },
+    });
   });
 });

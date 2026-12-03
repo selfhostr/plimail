@@ -34,6 +34,9 @@ export function microsoftClaims(
     iss: `https://login.microsoftonline.com/${tid}/v2.0`,
     aud: 'ms-id',
     tid,
+    oid: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+    // the app registration emits the optional claim: the email domain is verified by its tenant
+    xms_edov: true,
     preferred_username: 'bob@contoso.example',
     name: 'Bob',
     iat: Math.floor(nowMs / 1000),

@@ -249,6 +249,46 @@ describe('code exchange', () => {
     await refuses(microsoft, ok(claims), 'identity');
   });
 
+  it('takes a work address only when its domain is verified by its tenant (xms_edov)', () => {
+    const t = (over: Record<string, unknown>) => idToken(microsoftClaims({ nonce: 'n', ...over }, now));
+    const common = { ...microsoft, tenantId: 'common' };
+    expect(() => checkIdToken(common, t({ xms_edov: undefined }), 'n', now)).toThrow(/xms_edov/);
+    expect(() => checkIdToken(common, t({ xms_edov: false }), 'n', now)).toThrow(SignInError);
+    // with it, `email` first
+    expect(checkIdToken(common, t({ email: 'b@verified.example' }), 'n', now).email).toBe(
+      'b@verified.example',
+    );
+  });
+
+  it('takes a personal account’s Microsoft sign-in name, not its `email` claim', () => {
+    const claims = microsoftClaims(
+      {
+        nonce: 'n',
+        xms_edov: undefined,
+        email: 'other@elsewhere.example',
+        preferred_username: 'me@outlook.com',
+      },
+      now,
+      MS_CONSUMERS_TENANT,
+    );
+    const got = checkIdToken({ ...microsoft, tenantId: 'common' }, idToken(claims), 'n', now);
+    expect(got.email).toBe('me@outlook.com');
+    expect(got.subject).toBe(`${MS_CONSUMERS_TENANT}:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee`);
+  });
+
+  it('needs the provider subject: Google sub, Microsoft oid', () => {
+    expect(() =>
+      checkIdToken(google, idToken(googleClaims({ nonce: 'n', sub: undefined }, now)), 'n', now),
+    ).toThrow(/subject/);
+    expect(() =>
+      checkIdToken(microsoft, idToken(microsoftClaims({ nonce: 'n', oid: 'not-a-guid' }, now)), 'n', now),
+    ).toThrow(/subject/);
+    expect(checkIdToken(google, idToken(googleClaims({ nonce: 'n' }, now)), 'n', now).subject).toBe('1234');
+    expect(checkIdToken(microsoft, idToken(microsoftClaims({ nonce: 'n' }, now)), 'n', now).subject).toBe(
+      `${TEST_MS_TENANT}:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee`,
+    );
+  });
+
   it('checks the tenant family of consumers and organizations', () => {
     const consumers = { ...microsoft, tenantId: 'consumers' };
     const orgs = { ...microsoft, tenantId: 'organizations' };

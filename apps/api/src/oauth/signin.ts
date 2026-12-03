@@ -7,7 +7,9 @@
 //   account is recorded `oauth_public_client`); Google needs its secret (Google web clients require it).
 // - The id_token comes straight from the token endpoint over TLS (fixed hosts, no redirect followed), so
 //   its signature is not checked (OpenID Connect Core 3.1.3.7, item 6); its issuer, audience, expiry and
-//   nonce are. Google's address must be verified.
+//   nonce are. Google's address must be verified; a Microsoft work address needs `xms_edov` (its domain is
+//   verified by its tenant), a personal one is its Microsoft sign-in name. The provider subject (Google `sub`,
+//   Microsoft `<tid>:<oid>`) is returned so the account records who signed in.
 // - The token endpoint answer is read with the same 64 KB ceiling and 10 s deadline as a refresh.
 
 import { createHash, randomBytes } from 'node:crypto';
@@ -166,6 +168,8 @@ export class SignInError extends Error {
 
 export type SignedIn = {
   provider: Provider;
+  /** Who signed in at the provider: Google `sub`, Microsoft `<tid>:<oid>`. */
+  subject: string;
   email: string;
   name: string | null;
   accessToken: string;
@@ -220,7 +224,7 @@ export function checkIdToken(
   idToken: unknown,
   nonce: string,
   nowMs: number,
-): { email: string; name: string | null } {
+): { email: string; name: string | null; subject: string } {
   const fail = (why: string): never => {
     throw new SignInError('identity', `id_token refused: ${why}`);
   };
@@ -241,7 +245,9 @@ export function checkIdToken(
     if (c.email_verified !== true && c.email_verified !== 'true') fail('address not verified');
     const email = str(c.email);
     if (!email || !EMAIL_RE.test(email)) fail('no address');
-    return { email: email as string, name: str(c.name) };
+    const sub = str(c.sub);
+    if (!sub || sub.length > 255) fail('no subject');
+    return { email: email as string, name: str(c.name), subject: sub as string };
   }
 
   // Microsoft: the issuer names the tenant that signed the user in, and must agree with `tid`.
@@ -251,9 +257,25 @@ export function checkIdToken(
   if (GUID_RE.test(tenant) && tid.toLowerCase() !== tenant.toLowerCase()) fail('tenant');
   if (tenant === 'consumers' && tid !== MS_CONSUMERS_TENANT) fail('tenant');
   if (tenant === 'organizations' && tid === MS_CONSUMERS_TENANT) fail('tenant');
-  const email = [str(c.email), str(c.preferred_username)].find((v) => v !== null && EMAIL_RE.test(v));
+  // The stable identity of the user: the object id within the tenant that signed them in.
+  const oid = str(c.oid);
+  if (!oid || !GUID_RE.test(oid)) fail('no subject');
+  // The address. In a multi-tenant app, `email` (and the domain of `preferred_username`) is whatever the
+  // signing tenant's admin wrote. A personal account (consumers tenant) is Microsoft's own sign-in name,
+  // verified by Microsoft. A work account is taken only when the token says its email domain is verified by
+  // the tenant that owns it (`xms_edov`, an optional claim the app registration must emit).
+  const personal = tid === MS_CONSUMERS_TENANT;
+  const verifiedDomain =
+    c.xms_edov === true || c.xms_edov === 'true' || c.xms_edov === 1 || c.xms_edov === '1';
+  if (!personal && !verifiedDomain) fail('email domain not verified by its tenant (xms_edov)');
+  const order = personal ? [c.preferred_username, c.email] : [c.email, c.preferred_username];
+  const email = order.map(str).find((v) => v !== null && EMAIL_RE.test(v));
   if (!email) fail('no address');
-  return { email: email as string, name: str(c.name) };
+  return {
+    email: email as string,
+    name: str(c.name),
+    subject: `${tid.toLowerCase()}:${(oid as string).toLowerCase()}`,
+  };
 }
 
 const describeAnswer = (a: TokenAnswer, status: number) => {
@@ -308,10 +330,11 @@ export async function exchangeCode(opts: {
   if (!refreshToken) {
     throw new SignInError('no_refresh_token', 'the provider sent no refresh token');
   }
-  const { email, name } = checkIdToken(client, a.id_token, opts.nonce, now());
+  const { email, name, subject } = checkIdToken(client, a.id_token, opts.nonce, now());
   const expiresIn = Number(a.expires_in);
   return {
     provider: client.provider,
+    subject,
     email,
     name,
     accessToken: a.access_token,

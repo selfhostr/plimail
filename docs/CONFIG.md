@@ -260,7 +260,10 @@ console, "Web application" client) and `<APP_URL origin>/oauth/microsoft/callbac
 for a confidential client, "Mobile and desktop applications" for a public one). Scopes asked: Google
 `https://mail.google.com/ openid email profile`; Microsoft `openid email profile offline_access
 https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send` (add the two Office 365
-Exchange Online delegated permissions to the app). `MS_TENANT_ID` decides who may sign in: `common` (work and
+Exchange Online delegated permissions to the app). For work accounts, add the optional ID token claims
+`email` and `xms_edov` to the Entra app (Token configuration): without `xms_edov` true a work account is
+refused, because in a multi-tenant app the address is otherwise whatever the signing tenant wrote. Personal
+accounts need nothing more. `MS_TENANT_ID` decides who may sign in: `common` (work and
 personal accounts), `organizations`, `consumers` or one tenant. The boot log says which sign-ins are offered,
 and warns when a client is set but none is.
 

@@ -106,7 +106,7 @@ export const oauthRoutes = defineRoutes([
     method: 'GET',
     path: '/oauth/result',
     auth: 'session',
-    responses: { 401: ErrorBody, 200: OAuthSignInResult },
+    responses: { 401: ErrorBody, 423: ErrorBody, 200: OAuthSignInResult },
     spec: 'specs/api/oauth.md#oauthresult',
   },
   {

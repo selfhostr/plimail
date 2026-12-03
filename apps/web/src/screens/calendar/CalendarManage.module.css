@@ -434,3 +434,9 @@
   height: 10px;
   border-radius: var(--radius-round);
 }
+
+.popover:focus-visible,
+.menu:focus-visible,
+.item:focus-visible {
+  outline: none;
+}

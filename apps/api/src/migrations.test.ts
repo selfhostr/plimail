@@ -365,6 +365,7 @@ describe('applying to a database in each state', () => {
       'carddav_cards',
       'folder_sync_exclusions',
       'instance_keys',
+      'mail_attachment_uploads',
       'pending_flag_pushes',
       'recovery_email_changes',
       'sessions',

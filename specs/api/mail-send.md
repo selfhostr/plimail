@@ -943,6 +943,41 @@ signature uses are deleted after 7 days (kept while the user has an unsettled sc
 Source: `backend/src/routes/signatureImages.js` l. 15-44; `backend/src/services/signatureImages.js`
 l. 12-88, 133-167.
 
+## mailSend.uploadAttachment
+
+`POST /api/mail/attachments`, session required. New in the rewrite (asked on issue #49). Uploads one file so
+the composer sends it once, then names it by id (`uploadedAttachments`) in every autosave and in the send. The
+body is the file itself; `Content-Type` is the file's type (anything that is not `type/subtype` is kept as
+`application/octet-stream`), `X-Filename` its name, `encodeURIComponent` encoded, at most 200 characters, with no
+`/`, `\` or control character. The type is never trusted for serving: the file is only ever attached to a
+message, never served back.
+
+The file is kept in Postgres, owner only, for 24 hours after it was last used by a draft, a send or a scheduled
+send; the next upload sweeps what expired. A user keeps at most 100 MB at once.
+
+**201**: `{ "id": uuid, "filename", "contentType", "size": number, "expiresAt": iso }`.
+**Errors**: `400 Invalid attachment filename`; `413 { error: "Attachment too large", maxBytes: 26214400 }`, or
+`code: "attachment_storage_full"` when the user already keeps 100 MB; `415` for an empty body; `429
+{ code: "rate_limited" }` (60 a minute, `Retry-After`).
+
+## mailSend.deleteAttachment
+
+`DELETE /api/mail/attachments/:id`, session required. Cancels an upload or removes a chip. **200** `{ "ok": true }`;
+**404** `Attachment not found` for an id that is not the user's, expired, or malformed.
+
+### `uploadedAttachments` and `forwardedAttachments` in drafts
+
+`mailSend.send`, `mailSend.createScheduled`, `mailSend.updateScheduled` and `mailSend.saveDraft` accept
+`uploadedAttachments: uuid[]` (at most 100): the files are attached like the ones in `attachments`, count in
+the same 25 MB (`400 Total attachment size exceeds 25 MB`), and an id that is not the user's, expired or
+unknown is `404 { error: "Attachment not found" }` with nothing sent or saved. Using a file keeps it another
+24 hours. A draft that names uploads is held to 100 files and 25 MB together instead of 5 files and 15 MB.
+
+`mailSend.saveDraft` also accepts `forwardedAttachments: { messageId, part }[]` (at most 100), as `SendInput`
+does: the parts are fetched from the mail server and kept in the saved draft, so a forward saved as a draft
+does not lose the files of the original (`404 Forwarded message not found`, `502 Could not fetch attachment: <name>`,
+within the same 25 MB).
+
 ## mailSend.getSignatureImage
 
 `GET /api/signature-images/:id`, session required. The owner's image only.

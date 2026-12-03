@@ -75,7 +75,10 @@ also makes the keys saved for the previous address unreadable: those users enter
   deletes that row; users then generate new codes.
 - Values without the `enc:v1:` prefix are legacy plaintext and are returned unchanged.
 - `SESSION_SECRET` (32 characters or more) only signs session cookies. Changing it signs everyone out.
-- Logs are JSON on stdout; secrets and passwords are not logged.
+- Logs are JSON on stdout; secrets and passwords are not logged. Email addresses are masked (`[email]`) in
+  error objects and in the IMAP and OAuth error texts (the server's login answer often repeats the address);
+  CalDAV hrefs and URLs in calendar log lines keep the host and a 12-character hash of the whole value, never
+  the path (`/calendars/<address>/...`). Errors stored on the account and shown to the user keep their words.
 
 ## Reporting a vulnerability
 

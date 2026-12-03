@@ -1,14 +1,20 @@
 // Owns every IMAP connection of the process (SPEC.md sections 1-4): one persistent IDLE connection
 // per account (or a poll-only timer past the per-host budget), a bounded command pool, the ticks
 // that run the sync layer, the backoff ladders and the health checks.
-import type { Logger } from '@plimail/core';
+import { type Logger, scrubEmails } from '@plimail/core';
 import { type ExistsEvent, ImapFlow } from 'imapflow';
 import { readOnlyClient } from '../readonly.ts';
 import { AccountErrors } from './accountErrors.ts';
 import { Cooldowns, reconnectDelayMs } from './backoff.ts';
 import { Connector, forceClose, type Lookup } from './connect.ts';
 import { defaultTimings, type Timings } from './constants.ts';
-import { extractImapError, failureClass, isThrottled, ProviderRefusingError } from './errors.ts';
+import {
+  extractImapError,
+  failureClass,
+  imapErrorForLog,
+  isThrottled,
+  ProviderRefusingError,
+} from './errors.ts';
 import {
   emptyIdleProbeHealth,
   type IdleBaseline,
@@ -614,7 +620,7 @@ export class ConnectionManager {
           a.pool
             .prewarm()
             .catch((err) =>
-              this.log?.debug({ accountId: a.id, err: extractImapError(err) }, 'pool prewarm failed'),
+              this.log?.debug({ accountId: a.id, err: imapErrorForLog(err) }, 'pool prewarm failed'),
             );
         });
       }
@@ -905,7 +911,7 @@ export class ConnectionManager {
     const cls = failureClass(text);
     if (cls === 'auth') this.cooldowns.auth(a.id);
     if (cls === 'refusal') this.cooldowns.refusal(a.id);
-    this.log?.warn({ accountId: a.id, err: text }, 'IMAP connect failed');
+    this.log?.warn({ accountId: a.id, err: scrubEmails(text) }, 'IMAP connect failed');
     this.recordError(a, text, err);
   }
 

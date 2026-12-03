@@ -201,4 +201,75 @@ describe.skipIf(!url)('address books and tasks against Radicale', () => {
     const url = Buffer.from(list.id.slice(list.id.indexOf('.') + 1), 'base64url').toString('utf8');
     expect(await dav('DELETE', url)).toBeLessThan(300);
   });
+
+  it('tasks: repeat, reminder and order round-trip through Radicale', async () => {
+    const { lists } = await jsonOf(await call('GET', '/api/tasks/lists'));
+    const list = lists.find((l: { name: string }) => l.name === `Tasks ${run}`);
+    const created = await call('POST', `/api/tasks/lists/${list.id}/tasks`, {
+      summary: 'Lab repeat',
+      due: { value: '2026-12-24', dateOnly: true },
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=24',
+      reminderMinutes: 15,
+      sortOrder: 2048,
+    });
+    expect(created.status).toBe(201);
+    const { tasks } = await jsonOf(await call('GET', `/api/tasks/lists/${list.id}/tasks`));
+    const task = tasks.find((t: { summary: string }) => t.summary === 'Lab repeat');
+    expect(task).toMatchObject({ rrule: 'FREQ=MONTHLY;BYMONTHDAY=24', reminderMinutes: 15, sortOrder: 2048 });
+    const updated = await jsonOf(
+      await call('PUT', `/api/tasks/items/${task.id}`, {
+        etag: task.etag,
+        reminderMinutes: 60,
+        sortOrder: 1024,
+      }),
+    );
+    expect(updated).toMatchObject({
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=24',
+      reminderMinutes: 60,
+      sortOrder: 1024,
+    });
+    const { tasks: again } = await jsonOf(await call('GET', `/api/tasks/lists/${list.id}/tasks`));
+    const fresh = again.find((t: { id: string }) => t.id === task.id);
+    expect(fresh).toMatchObject({ reminderMinutes: 60, sortOrder: 1024 });
+    const done = await jsonOf(
+      await call('POST', `/api/tasks/items/${task.id}/complete`, { etag: fresh.etag }),
+    );
+    expect(done).toMatchObject({ advanced: true, due: { value: '2027-01-24' }, reminderMinutes: 60 });
+  });
+
+  it('tasks: rename then delete a list; a calendar that takes events is not deleted', async () => {
+    const made = await jsonOf(await call('POST', '/api/tasks/lists', { name: `Doomed ${run}` }));
+    const renamed = await call('PUT', `/api/tasks/lists/${made.id}`, {
+      name: `Renamed ${run}`,
+      color: '#112233',
+    });
+    expect(renamed.status).toBe(200);
+    expect(await jsonOf(renamed)).toMatchObject({ id: made.id, name: `Renamed ${run}`, color: '#112233' });
+    expect(
+      (await call('POST', `/api/tasks/lists/${made.id}/tasks`, { summary: 'Goes with it' })).status,
+    ).toBe(201);
+    const del = await call('DELETE', `/api/tasks/lists/${made.id}`);
+    expect(del.status).toBe(200);
+    const { lists } = await jsonOf(await call('GET', '/api/tasks/lists'));
+    expect(lists.map((l: { id: string }) => l.id)).not.toContain(made.id);
+    expect((await call('GET', `/api/tasks/lists/${made.id}/tasks`)).status).toBe(404);
+
+    const mixedUrl = new URL(`/${USER}/mixed-${run}/`, SERVER).href;
+    expect(
+      await dav(
+        'MKCALENDAR',
+        mixedUrl,
+        `<?xml version="1.0"?><c:mkcalendar xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:set><d:prop><d:displayname>Mixed ${run}</d:displayname><c:supported-calendar-component-set><c:comp name="VEVENT"/><c:comp name="VTODO"/></c:supported-calendar-component-set></d:prop></d:set></c:mkcalendar>`,
+      ),
+    ).toBe(201);
+    try {
+      const { lists: withMixed } = await jsonOf(await call('GET', '/api/tasks/lists'));
+      const mixed = withMixed.find((l: { name: string }) => l.name === `Mixed ${run}`);
+      const refused = await call('DELETE', `/api/tasks/lists/${mixed.id}`);
+      expect(refused.status).toBe(409);
+      expect((await jsonOf(refused)).code).toBe('calendar_list');
+    } finally {
+      await dav('DELETE', mixedUrl);
+    }
+  });
 });

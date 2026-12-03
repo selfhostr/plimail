@@ -147,6 +147,11 @@ export const a = {
     on: (host: string) => `sur ${host}`,
     suggested: (host: string) =>
       `Le DNS de ton domaine indique ce serveur, hors de ton domaine : ${host}. Plimail ne l'a pas contacté. Coche seulement si c'est bien ton fournisseur, ton mot de passe mail lui sera envoyé.`,
+    passwordLabel: 'Mot de passe du compte mail',
+    passwordHint:
+      'Pour confirmer ce serveur hors de ton domaine. Il est vérifié par Plimail, pas envoyé ailleurs.',
+    wrongPassword: "Ce n'est pas le mot de passe du compte mail.",
+    tooMany: 'Trop d’essais. Réessaie dans une minute.',
     none: 'Aucun agenda ni carnet de contacts trouvé pour ce compte.',
     refused:
       "Le serveur de l'agenda ou des contacts a refusé le mot de passe du compte mail. Tu peux les ajouter à la main dans Réglages > Comptes.",

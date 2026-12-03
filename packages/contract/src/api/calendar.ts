@@ -287,8 +287,13 @@ export const calendarRoutes = defineRoutes([
       name: z.string().optional(),
       intervalMin: z.number().optional(),
       mailAccountId: Uuid.optional(),
+      /**
+       * The mail account's password typed again: needed (code `mail_password_confirm`) when the server is an SRV
+       * target outside the mail domain. Checked against the stored one, never sent anywhere.
+       */
+      confirmPassword: z.string().max(1000).optional(),
     }),
-    responses: { 200: CalendarAccount, 400: CodedError, 401: ErrorBody, 404: NotFound },
+    responses: { 200: CalendarAccount, 400: CodedError, 401: ErrorBody, 404: NotFound, 429: ErrorBody },
     spec: `${SPEC}#calendaraddaccount`,
   },
   {
@@ -304,8 +309,13 @@ export const calendarRoutes = defineRoutes([
     method: 'POST',
     path: '/api/calendar/accounts/from-mail',
     auth: 'session',
-    body: z.object({ accountId: Uuid, serverUrl: z.string().optional() }),
-    responses: { 200: CalendarAccount, 400: CodedError, 401: ErrorBody, 404: NotFound },
+    body: z.object({
+      accountId: Uuid,
+      serverUrl: z.string().optional(),
+      /** As in `calendar.addAccount`. */
+      confirmPassword: z.string().max(1000).optional(),
+    }),
+    responses: { 200: CalendarAccount, 400: CodedError, 401: ErrorBody, 404: NotFound, 429: ErrorBody },
     spec: `${SPEC}#calendaraddaccountfrommail`,
   },
   {

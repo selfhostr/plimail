@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { fakeRemoteDav } from '../addressBooks/fakeRemoteDav.ts';
 import { createKit, type Kit } from '../calendar/testKit.ts';
 import type { DavDiscovery, DavDiscoveryInput } from '../davDiscovery/discover.ts';
+import { CONFIRMATIONS_PER_MINUTE } from '../davDiscovery/mailPassword.ts';
 import { FoundOrigins } from '../davDiscovery/services.ts';
 import { addressBookRuntime } from './addressBooks.ts';
 import { DISCOVERIES_PER_MINUTE } from './davDiscovery.ts';
@@ -164,7 +165,10 @@ describe('dav.discover', () => {
     expect((await json(res)).suggestions).toEqual([
       { kind: 'caldav', serverUrl: 'https://dav.hoster.net/dav/', host: 'dav.hoster.net' },
     ]);
-    expect(kit.deps.davDiscovery?.found.confirmed(kit.userId, id, 'https://dav.hoster.net/dav/')).toBe(true);
+    expect(kit.deps.davDiscovery?.found.status(kit.userId, id, 'https://dav.hoster.net/dav/')).toBe(
+      'suggested',
+    );
+    expect(kit.deps.davDiscovery?.found.confirmed(kit.userId, id, 'https://dav.hoster.net/dav/')).toBe(false);
   });
 });
 
@@ -245,6 +249,93 @@ describe('creating the accounts after a discovery', () => {
       mailAccountId: '5b0b8f0e-1111-4222-8333-444455556666',
     });
     expect(none.status).toBe(404);
+  });
+});
+
+describe('an SRV target outside the domain needs the mail password typed again', () => {
+  const SUGGESTED: DavDiscovery = {
+    caldav: null,
+    carddav: null,
+    suggestions: [
+      { kind: 'caldav', serverUrl: 'https://dav.example.org/dav/', host: 'dav.example.org' },
+      { kind: 'carddav', serverUrl: 'https://dav.example.org/dav/', host: 'dav.example.org' },
+    ],
+    authFailed: false,
+  };
+
+  it('for a calendar from a suggestion: refused without it or with a wrong one, nothing sent', async () => {
+    const { mail } = await setup(SUGGESTED);
+    kit.dav.addCalendar('Work');
+    const id = await mail();
+    await kit.call('POST', '/api/dav-discovery', { accountId: id });
+    const body = { accountId: id, serverUrl: 'https://dav.example.org/dav/' };
+    const none = await kit.call('POST', '/api/calendar/accounts/from-mail', body);
+    expect(none.status).toBe(400);
+    expect((await json(none)).code).toBe('mail_password_confirm');
+    const wrong = await kit.call('POST', '/api/calendar/accounts/from-mail', {
+      ...body,
+      confirmPassword: 'nope',
+    });
+    expect((await json(wrong)).code).toBe('mail_password_confirm');
+    expect(kit.deps.calendar.seen).toHaveLength(0);
+    const ok = await kit.call('POST', '/api/calendar/accounts/from-mail', {
+      ...body,
+      confirmPassword: 'mailpw',
+    });
+    expect(ok.status).toBe(200);
+    expect(await json(ok)).toMatchObject({ serverUrl: 'https://dav.example.org/dav/' });
+    // The typed password is never what is sent: the server gets the stored one, through its own challenge.
+    expect(kit.deps.calendar.seen.every((r) => r.url.startsWith('https://dav.example.org/'))).toBe(true);
+  });
+
+  it('for an address book from a suggestion', async () => {
+    const { mail, remote } = await setup(SUGGESTED);
+    remote.addBook('Friends');
+    const id = await mail();
+    await kit.call('POST', '/api/dav-discovery', { accountId: id });
+    const body = { serverUrl: 'https://dav.example.org/dav/', mailAccountId: id };
+    const none = await kit.call('POST', '/api/address-books/accounts', body);
+    expect((await json(none)).code).toBe('mail_password_confirm');
+    expect(remote.calls).toHaveLength(0);
+    const ok = await kit.call('POST', '/api/address-books/accounts', { ...body, confirmPassword: 'mailpw' });
+    expect(ok.status).toBe(200);
+  });
+
+  it('limits the guesses', async () => {
+    const { mail } = await setup(SUGGESTED);
+    const id = await mail();
+    await kit.call('POST', '/api/dav-discovery', { accountId: id });
+    const body = { accountId: id, serverUrl: 'https://dav.example.org/dav/', confirmPassword: 'guess' };
+    for (let i = 0; i < CONFIRMATIONS_PER_MINUTE; i++) {
+      expect((await kit.call('POST', '/api/calendar/accounts/from-mail', body)).status).toBe(400);
+    }
+    const res = await kit.call('POST', '/api/calendar/accounts/from-mail', {
+      ...body,
+      confirmPassword: 'mailpw',
+    });
+    expect(res.status).toBe(429);
+    expect(kit.deps.calendar.seen).toHaveLength(0);
+  });
+
+  it('for the CalDAV URL autodiscovery read from SRV, only outside the mail domain', async () => {
+    const { mail } = await setup();
+    kit.dav.addCalendar('Work');
+    kit.deps.calendar.caldavUrlFor = async () => ({ url: 'https://dav.example.org/dav/', fromSrv: true });
+    const outside = await mail({ email_address: 'ann@elsewhere.net' });
+    const body = (accountId: string) => ({
+      serverUrl: 'https://dav.example.org/dav/',
+      mailAccountId: accountId,
+    });
+    const refused = await kit.call('POST', '/api/calendar/accounts', body(outside));
+    expect((await json(refused)).code).toBe('mail_password_confirm');
+    expect(kit.deps.calendar.seen).toHaveLength(0);
+    const confirmed = await kit.call('POST', '/api/calendar/accounts', {
+      ...body(outside),
+      confirmPassword: 'mailpw',
+    });
+    expect(confirmed.status).toBe(200);
+    const inside = await mail({ email_address: 'ann2@example.org' });
+    expect((await kit.call('POST', '/api/calendar/accounts', body(inside))).status).toBe(200);
   });
 });
 

@@ -6,8 +6,9 @@ import { type CallResult, type RouteById, route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../../app/api.ts';
-import { Check, Status } from '../kit/Kit.tsx';
+import { Check, Field, Status } from '../kit/Kit.tsx';
 import s from './Accounts.module.css';
+import { codeOf, statusOf } from './errors.ts';
 import { a } from './strings.ts';
 
 export type DavDiscovery = CallResult<RouteById<'dav.discover'>>;
@@ -41,31 +42,48 @@ export function useDavOffer(accountId: string) {
   });
   const [calendar, setCalendar] = useState(false);
   const [contacts, setContacts] = useState(false);
+  /** The mail password typed again, for a suggested server (checked by the server, sent nowhere). */
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
+  /** Kinds already created: a retry after a wrong password does not create them twice. */
+  const [created, setCreated] = useState<ReadonlySet<'caldav' | 'carddav'>>(new Set());
   const found = discovery.data;
   const calTarget = targetOf(found, 'caldav');
   const cardTarget = targetOf(found, 'carddav');
-  const wantCalendar = calendar && !!calTarget;
-  const wantContacts = contacts && !!cardTarget;
+  const wantCalendar = calendar && !!calTarget && !created.has('caldav');
+  const wantContacts = contacts && !!cardTarget && !created.has('carddav');
+  const needsPassword =
+    (wantCalendar && calTarget?.suggested === true) || (wantContacts && cardTarget?.suggested === true);
 
   const enable = useMutation({
     mutationFn: async () => {
       const failed: string[] = [];
+      const done = new Set(created);
+      const why = (err: unknown, fallback: string) =>
+        codeOf(err) === 'mail_password_confirm'
+          ? a.davOffer.wrongPassword
+          : statusOf(err) === 429
+            ? a.davOffer.tooMany
+            : fallback;
+      const confirm = (t: DavTarget) => (t.suggested ? { confirmPassword } : {});
       if (wantCalendar && calTarget) {
         await api
           .call(route('calendar.addAccountFromMail'), {
-            body: { accountId, serverUrl: calTarget.serverUrl },
+            body: { accountId, serverUrl: calTarget.serverUrl, ...confirm(calTarget) },
           })
-          .catch(() => failed.push(a.davOffer.calendarError));
+          .then(() => done.add('caldav'))
+          .catch((err) => failed.push(why(err, a.davOffer.calendarError)));
       }
       if (wantContacts && cardTarget) {
         await api
           .call(route('addressBooks.addAccount'), {
-            body: { serverUrl: cardTarget.serverUrl, mailAccountId: accountId },
+            body: { serverUrl: cardTarget.serverUrl, mailAccountId: accountId, ...confirm(cardTarget) },
           })
-          .catch(() => failed.push(a.davOffer.contactsError));
+          .then(() => done.add('carddav'))
+          .catch((err) => failed.push(why(err, a.davOffer.contactsError)));
       }
-      return failed;
+      setCreated(done);
+      return [...new Set(failed)];
     },
     onSuccess: (failed) => {
       setErrors(failed);
@@ -76,6 +94,7 @@ export function useDavOffer(accountId: string) {
 
   /** Nothing to offer: the lookup failed, or found neither server. */
   const nothing = discovery.isError || (found !== undefined && !calTarget && !cardTarget);
+  const ticked = wantCalendar || wantContacts;
   return {
     discovery,
     found,
@@ -86,7 +105,12 @@ export function useDavOffer(accountId: string) {
     setCalendar,
     contacts,
     setContacts,
-    ticked: wantCalendar || wantContacts,
+    confirmPassword,
+    setConfirmPassword,
+    needsPassword,
+    ticked,
+    /** Something to create, with the password when a suggested server needs it. */
+    ready: ticked && (!needsPassword || confirmPassword !== ''),
     enable,
     errors,
   };
@@ -126,6 +150,16 @@ export function DavOfferFields({ offer }: { offer: DavOfferState }) {
           target={offer.cardTarget}
           checked={offer.contacts}
           onChange={offer.setContacts}
+        />
+      )}
+      {offer.needsPassword && (
+        <Field
+          label={a.davOffer.passwordLabel}
+          type="password"
+          value={offer.confirmPassword}
+          onChange={offer.setConfirmPassword}
+          hint={a.davOffer.passwordHint}
+          autoComplete="current-password"
         />
       )}
       {done && (

@@ -343,10 +343,14 @@ export const accountsHandlers: RequestHandler[] = [
     return acc;
   }),
   mockRoute(route('calendar.addAccountFromMail'), async ({ request }) => {
-    const b = await body<{ accountId: string; serverUrl?: string }>(request);
+    const b = await body<{ accountId: string; serverUrl?: string; confirmPassword?: string }>(request);
     accountCalls.push({ route: 'calendar.addAccountFromMail', body: b });
     const m = find(b.accountId);
     if (!m) return fail(404, 'Account not found');
+    // A server outside the domain (the srv.test suggestion) needs the mail password typed again.
+    if (b.serverUrl?.startsWith('https://dav.hoster.test/') && b.confirmPassword !== passwords[m.id]) {
+      return fail(400, "This is not the mail account's password", { code: 'mail_password_confirm' });
+    }
     const acc: Cal = {
       id: uid(320 + next++),
       name: m.email_address,

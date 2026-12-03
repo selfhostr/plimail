@@ -171,9 +171,9 @@ function DavOfferSection({ accountId }: { accountId: string }) {
   return (
     <section className={s.form} aria-label={a.davOffer.title}>
       <DavOfferFields offer={offer} />
-      {offer.ticked && !offer.enable.isSuccess && (
+      {offer.ticked && (
         <div className={s.actions}>
-          <Button onPress={() => offer.enable.mutate()} isDisabled={offer.enable.isPending}>
+          <Button onPress={() => offer.enable.mutate()} isDisabled={offer.enable.isPending || !offer.ready}>
             {a.davOffer.enable}
           </Button>
         </div>

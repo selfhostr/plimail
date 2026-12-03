@@ -235,7 +235,13 @@ describe('discoverDav', () => {
   });
 
   it('sends nothing on a 401 without a challenge, or with a scheme it does not know', async () => {
-    for (const headers of [{}, { 'www-authenticate': 'Bearer realm="x"' }] as Record<string, string>[]) {
+    for (const headers of [
+      {},
+      { 'www-authenticate': 'Bearer realm="x"' },
+      { 'www-authenticate': 'Bearer realm="Basic"' },
+      { 'www-authenticate': 'Bearer error="x, Basic realm=y"' },
+      { 'www-authenticate': 'Bearer realm="Digest nonce=abc"' },
+    ] as Record<string, string>[]) {
       const { outbound, seen } = fakeNet({ handlers: [() => ({ status: 401, headers })] });
       const r = await discoverDav(input, deps(outbound));
       expect(seen.filter(authOf)).toEqual([]);

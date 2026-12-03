@@ -39,7 +39,8 @@ function DavOfferDialog({ accountId, onClose }: { accountId: string; onClose: ()
     if (offer.nothing && !refused) onClose();
   }, [offer.nothing, refused, onClose]);
   const submit = () => {
-    if (!offer.ticked || offer.enable.isSuccess) return onClose();
+    // Every ticked server created (a retry after a wrong password skips those already made).
+    if (!offer.ticked) return onClose();
     offer.enable.mutate(undefined, {
       onSuccess: (failed) => {
         if (failed.length === 0) onClose();
@@ -50,9 +51,9 @@ function DavOfferDialog({ accountId, onClose }: { accountId: string; onClose: ()
     <FormDialog
       open
       title={a.davOffer.title}
-      submitLabel={offer.ticked && !offer.enable.isSuccess ? a.davOffer.enableFinish : a.davOffer.finish}
+      submitLabel={offer.ticked ? a.davOffer.enableFinish : a.davOffer.finish}
       pending={offer.enable.isPending}
-      canSubmit={!offer.discovery.isPending}
+      canSubmit={!offer.discovery.isPending && (!offer.ticked || offer.ready)}
       onSubmit={submit}
       onClose={onClose}
     >

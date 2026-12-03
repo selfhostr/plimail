@@ -30,6 +30,7 @@ import { isIP } from 'node:net';
 import { digestHeader, parseHref } from '@plimail/calendar';
 import { normalizeDomain, splitAddress } from '../accounts/autodiscover.ts';
 import { type GuardedResponse, guardedFetch, type Outbound } from '../mail/outbound.ts';
+import { parseChallenges } from './challenges.ts';
 import { DAV_PATHS, providersFor } from './providers.ts';
 
 export const DISCOVERY_BUDGET_MS = 8000;
@@ -131,7 +132,6 @@ const HOMES_BODY =
   '<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="urn:ietf:params:xml:ns:carddav"><d:prop><c:calendar-home-set/><a:addressbook-home-set/></d:prop></d:propfind>';
 
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
-const BASIC_RE = /(^|[\s,])basic(\s|,|$)/i;
 
 /** The SRV target of `_<kind>s._tcp.<domain>` as a URL (RFC 6764 section 3 and 4), or null. */
 export async function srvCandidate(domain: string, kind: DavKind, dns: SrvDns): Promise<URL | null> {
@@ -266,14 +266,19 @@ export async function discoverDav(input: DavDiscoveryInput, deps: DavDiscoveryDe
   const request = async (url: URL, body: string): Promise<{ res: GuardedResponse; refused: boolean }> => {
     const first = await send(url, body, null);
     if (first.status !== 401) return { res: first, refused: false };
-    const challenge = first.headers.get('www-authenticate') ?? '';
-    const digest = digestHeader(challenge, {
-      username: input.username,
-      password: input.password,
-      method: 'PROPFIND',
-      url: url.href,
-    });
-    const authorization = digest ?? (BASIC_RE.test(challenge) ? basic : null);
+    const challenges = parseChallenges(first.headers.get('www-authenticate') ?? '');
+    let authorization: string | null = null;
+    for (const c of challenges) {
+      if (c.scheme !== 'digest') continue;
+      authorization = digestHeader(c.raw, {
+        username: input.username,
+        password: input.password,
+        method: 'PROPFIND',
+        url: url.href,
+      });
+      if (authorization) break;
+    }
+    if (!authorization && challenges.some((c) => c.scheme === 'basic')) authorization = basic;
     if (!authorization) return { res: first, refused: false };
     first.cancel();
     const res = await send(url, body, authorization);

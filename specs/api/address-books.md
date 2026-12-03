@@ -135,7 +135,8 @@ not both" }`; an id that is not the user's mail account is `404 { "error": "Not 
 without a password is `400 { "error": "This mail account has no password to connect with" }`; a `serverUrl`
 whose host is not one the mail password may go to (specs/api/dav-discovery.md#davdiscover, last points) is
 `400 { "error": "The mail account's password is only sent to its own servers; type the password for this one",
-"code": "mail_password_host" }`, nothing sent.
+"code": "mail_password_host" }`, nothing sent. An SRV target outside the mail domain also needs `confirmPassword`, as in
+`calendar.addAccount` (400 `mail_password_confirm`, 429 past 5 tries a minute).
 
 - Any of the three missing or empty: `400 { "error": "Server URL, username, and password are required" }`.
 - Server URL refused by the host policy: `400` with the reason (`Invalid server URL`, `Server URL must use

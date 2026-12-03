@@ -204,10 +204,20 @@ describe('add an account', () => {
     expect(within(offer).getByText(/Plimail ne l'a pas contacté/)).toBeTruthy();
     expect(within(offer).queryByRole('checkbox', { name: /Activer les contacts/ })).toBeNull();
     await user.click(cal);
-    await user.click(within(offer).getByRole('button', { name: 'Activer et terminer' }));
+    // A server outside the domain: the mail password is asked again before anything is sent.
+    const submit = within(offer).getByRole('button', { name: 'Activer et terminer' });
+    expect(submit).toHaveProperty('disabled', true);
+    const pw = within(offer).getByLabelText('Mot de passe du compte mail');
+    await user.type(pw, 'wrong');
+    await user.click(submit);
+    expect(await within(offer).findByText("Ce n'est pas le mot de passe du compte mail.")).toBeTruthy();
+    await user.clear(pw);
+    await user.type(pw, 'secret');
+    await user.click(submit);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(calls('calendar.addAccountFromMail')[0]?.body).toMatchObject({
+    expect(calls('calendar.addAccountFromMail').at(-1)?.body).toMatchObject({
       serverUrl: 'https://dav.hoster.test/dav/',
+      confirmPassword: 'secret',
     });
   });
 

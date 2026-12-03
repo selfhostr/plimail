@@ -204,6 +204,11 @@ export const addressBooksRoutes = defineRoutes([
       name: lineText(1000).optional(),
       /** Use this mail account's stored password (and its username when none is given) instead of a typed one. */
       mailAccountId: z.string().max(100).optional(),
+      /**
+       * The mail account's password typed again: needed (code `mail_password_confirm`) when the server is an SRV
+       * target outside the mail domain. Checked against the stored one, never sent anywhere.
+       */
+      confirmPassword: z.string().max(1000).optional(),
     }),
     responses: { 200: CarddavAccount, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 429: ErrorBody },
     spec: anchor('addressBooks.addAccount'),

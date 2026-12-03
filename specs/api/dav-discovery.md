@@ -66,7 +66,11 @@ Security (the password is the mail account's):
   / `calendar.addAccountFromMail` with a mail account and `addressBooks.addAccount` with `mailAccountId` send
   the stored password to a `serverUrl` only when its host is the account's IMAP or SMTP host, the CalDAV URL
   its address publishes (autoconfig), or one of these remembered origins. A URL the client sends is never
-  trusted by itself. Those clients are challenge-first too.
+  trusted by itself. Those clients are challenge-first too. A suggestion (and the autodiscovery's CalDAV URL
+  read from SRV outside the mail domain) is created only with `confirmPassword`, the mail password typed
+  again and checked against the stored one (calendar.md#calendaraddaccount).
+- `WWW-Authenticate` is parsed into its challenges (quoted parameters honoured), so `Bearer realm="Basic"`
+  offers nothing.
 
 Sharp edges: a server on a private address is not found (add it by hand in Réglages). A well-known URL that
 redirects to another host of the same organisation (`example.org` to `cloud.example.org`) is dropped, by

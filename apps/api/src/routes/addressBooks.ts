@@ -46,7 +46,7 @@ import {
 import { AddressBookSync } from '../addressBooks/sync.ts';
 import { exportBook, importCards } from '../addressBooks/vcf.ts';
 import { findOwnedMailAccount, type OwnedMailAccount } from '../calendar/store.ts';
-import { mailPasswordMayGoTo } from '../davDiscovery/mailPassword.ts';
+import { mailPasswordGate } from '../davDiscovery/mailPassword.ts';
 import type { AppDeps } from '../env.ts';
 import { unreachableAnswer } from '../remoteDavErrors.ts';
 import type { Api, RouteModule } from '../route.ts';
@@ -233,16 +233,13 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
     const allowPrivate = await services.allowPrivateHosts();
     const urlErr = await serverUrlError(serverUrl, allowPrivate, services.transport.validateHost);
     if (urlErr) return bad(c, urlErr);
-    if (
-      fromMail &&
-      mailAccountId != null &&
-      !(await mailPasswordMayGoTo(deps, { userId, mailAccountId }, fromMail, serverUrl, allowPrivate))
-    ) {
-      return bad(
-        c,
-        "The mail account's password is only sent to its own servers; type the password for this one",
-        'mail_password_host',
-      );
+    if (fromMail && mailAccountId != null) {
+      const { refusal } = await mailPasswordGate(deps, { userId, mailAccountId }, fromMail, serverUrl, {
+        allowPrivate,
+        storedPassword: password,
+        confirmPassword: body.confirmPassword,
+      });
+      if (refusal) return c.json(refusal.body, refusal.status);
     }
     // The server must answer as CardDAV with these credentials before anything is stored.
     try {

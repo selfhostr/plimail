@@ -58,7 +58,7 @@ import {
   zoneName,
 } from '../calendar/validation.ts';
 import { EventWrites, type Failure, mailOptions, readOnly, writeFailure } from '../calendar/writes.ts';
-import { mailPasswordMayGoTo } from '../davDiscovery/mailPassword.ts';
+import { mailPasswordGate } from '../davDiscovery/mailPassword.ts';
 import type { AppEnv } from '../env.ts';
 import { unreachableAnswer } from '../remoteDavErrors.ts';
 import type { Api, RouteModule } from '../route.ts';
@@ -196,19 +196,13 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       const allowPrivate = await services.allowPrivateHosts();
       const urlErr = await serverUrlError(serverUrl, allowPrivate);
       if (urlErr) return bad(c, urlErr);
-      if (
-        fromMail &&
-        mailAccountId != null &&
-        !(await mailPasswordMayGoTo(deps, { userId, mailAccountId }, fromMail, serverUrl, allowPrivate))
-      ) {
-        return c.json(
-          {
-            error:
-              "The mail account's password is only sent to its own servers; type the password for this one",
-            code: 'mail_password_host',
-          },
-          400,
-        );
+      if (fromMail && mailAccountId != null) {
+        const { refusal } = await mailPasswordGate(deps, { userId, mailAccountId }, fromMail, serverUrl, {
+          allowPrivate,
+          storedPassword: password,
+          confirmPassword: body.confirmPassword,
+        });
+        if (refusal) return c.json(refusal.body, refusal.status);
       }
       try {
         await rt.client.discoverCalendars({ serverUrl, username, password, allowPrivate });
@@ -272,18 +266,21 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       }
       // The URL comes from the client, which says it is what Add account found: the password goes there only
       // if a lookup here finds the same host. Otherwise the mail hosts are still tried.
-      if (
-        serverUrl !== undefined &&
-        !(await mailPasswordMayGoTo(
+      if (serverUrl !== undefined) {
+        const { verdict, refusal } = await mailPasswordGate(
           deps,
           { userId, mailAccountId: body.accountId },
           mail,
           serverUrl,
-          allowPrivate,
-        ))
-      ) {
-        deps.log.warn({}, 'calendar from mail: the offered CalDAV server is not one the address names');
-        serverUrl = undefined;
+          { allowPrivate, storedPassword: password, confirmPassword: body.confirmPassword },
+        );
+        if (verdict === 'no') {
+          deps.log.warn({}, 'calendar from mail: the offered CalDAV server is not one the address names');
+          serverUrl = undefined;
+        } else if (refusal) {
+          // An SRV target outside the domain: the user must confirm with the password, not be silently moved.
+          return c.json(refusal.body, refusal.status);
+        }
       }
       let found: { serverUrl: string } | null = null;
       try {

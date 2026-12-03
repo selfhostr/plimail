@@ -53,6 +53,7 @@ import p from './Popover.module.css';
 import {
   type MailActions,
   remoteImagesMode,
+  requireNetwork,
   SNOOZED,
   useBody,
   useMessage,
@@ -228,6 +229,7 @@ function Toolbar({
         setPopover(key);
         return;
       case 'unsnooze':
+        if (!requireNetwork()) return;
         onLeave(entry);
         actions.unsnooze(entry);
         return;
@@ -323,6 +325,7 @@ function Toolbar({
         isOpen={popover === 'snooze'}
         onOpenChange={(open) => setPopover(open ? 'snooze' : null)}
         onSnooze={(until, label) => {
+          if (!requireNetwork()) return;
           onLeave(entry);
           actions.snooze(entry, until, label);
         }}

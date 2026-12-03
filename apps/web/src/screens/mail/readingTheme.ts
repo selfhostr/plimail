@@ -19,3 +19,12 @@ export function saveReadingTheme(theme: BodyTheme): void {
     // Private mode or blocked storage: the choice then holds for this message only.
   }
 }
+
+/** What a message opens in when nobody chose: the theme the app itself shows, so that light text never lands on a light page. */
+export function appBodyTheme(): BodyTheme {
+  const t = document.documentElement.dataset.theme;
+  if (t === 'light') return 'light';
+  if (t === 'system' && typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches)
+    return 'light';
+  return 'dark';
+}

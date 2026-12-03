@@ -72,7 +72,7 @@ import {
 } from './queries.ts';
 import s from './ReadingPane.module.css';
 import { ReadReceipt } from './Receipt.tsx';
-import { readReadingTheme, saveReadingTheme } from './readingTheme.ts';
+import { appBodyTheme, readReadingTheme, saveReadingTheme } from './readingTheme.ts';
 import { attachmentRisk, plainName, saveFile } from './safety/attachments.ts';
 import { IconAlert } from './safety/icons.tsx';
 import type { LinkInfo } from './safety/links.ts';
@@ -546,7 +546,7 @@ function MessageContent({
   const patchPrefs = usePatchPreferences();
   // The server keeps the choice for every device; this browser's copy only fills in until the preferences load.
   const kept = prefs.data?.readingTheme ?? readReadingTheme();
-  const theme: BodyTheme = chosenTheme ?? kept ?? (loaded?.lightOnly ? 'light' : 'dark');
+  const theme: BodyTheme = chosenTheme ?? kept ?? (loaded?.lightOnly ? 'light' : appBodyTheme());
   const from = senderLabel({ name: m.from_name, email: m.from_email }, ownAddresses);
   const to = recipients([m.to_addresses, m.cc_addresses], ownAddresses);
   const meta = [to ? `${t.messages.to} ${to}` : '', count > 1 ? t.messages.count(count) : '']

@@ -355,6 +355,26 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // specs/api/mail-send.md#mailsenduploadattachment: files the compose form uploaded once and names by id in
+    // its drafts and sends. A new table; the old backend ignores it after a rollback. They go with the user, and
+    // `expires_at` (24 h after the last use) lets the next upload sweep what nobody used.
+    name: '0017_mail_attachment_uploads',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS mail_attachment_uploads (
+        id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        filename      TEXT NOT NULL,
+        content_type  TEXT NOT NULL,
+        size          INTEGER NOT NULL,
+        data          BYTEA NOT NULL,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        expires_at    TIMESTAMPTZ NOT NULL
+      )`,
+      'CREATE INDEX IF NOT EXISTS mail_attachment_uploads_user_idx ON mail_attachment_uploads (user_id)',
+      'CREATE INDEX IF NOT EXISTS mail_attachment_uploads_expires_idx ON mail_attachment_uploads (expires_at)',
+    ],
+  },
 ];
 
 /**

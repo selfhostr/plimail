@@ -165,6 +165,49 @@ export default defineFixtures({
       ctx.store.set('signatureImage', (body as { id: string }).id);
     },
   },
+  'mailSend.uploadAttachment': [
+    {
+      name: 'ok',
+      phase: 'write',
+      raw: { bytes: PIXEL, type: 'image/png' },
+      headers: { 'x-filename': 'pixel.png' },
+      expectStatus: 201,
+      after: (ctx, body) => {
+        ctx.store.set('attachmentUpload', (body as { id: string }).id);
+      },
+      legacySkip: 'new route (#49, attachments): the old backend has none',
+    },
+    {
+      name: 'no file name',
+      phase: 'write',
+      raw: { bytes: PIXEL, type: 'image/png' },
+      expectStatus: 400,
+      legacySkip: 'new route (#49, attachments): the old backend has none',
+    },
+    {
+      name: 'empty body',
+      phase: 'write',
+      raw: { bytes: new Uint8Array(0), type: 'text/plain' },
+      headers: { 'x-filename': 'empty.txt' },
+      expectStatus: 415,
+      legacySkip: 'new route (#49, attachments): the old backend has none',
+    },
+  ],
+  'mailSend.deleteAttachment': [
+    {
+      name: 'unknown',
+      phase: 'write',
+      params: { id: NO_ID },
+      expectStatus: 404,
+      legacySkip: 'new route (#49, attachments): the old backend has none',
+    },
+    {
+      name: 'uploaded',
+      phase: 'write',
+      params: (ctx) => ({ id: stored<string>(ctx, 'attachmentUpload') }),
+      legacySkip: 'new route (#49, attachments): the old backend has none',
+    },
+  ],
   'mailSend.getSignatureImage': [
     { name: 'unknown', params: { id: NO_ID }, expectStatus: 404 },
     // After the upload: in the write phase, behind it.

@@ -58,6 +58,7 @@ const examples: Record<string, [number, unknown][]> = {
       },
     ],
     [403, { error: 'Set up two-factor authentication before pairing a device', code: 'mfa_required' }],
+    [403, { error: 'Enter your current password to pair a device.', code: 'reauth_required' }],
     [423, { error: 'Locked', locked: true }],
   ],
   'auth.qrPairStatus': [

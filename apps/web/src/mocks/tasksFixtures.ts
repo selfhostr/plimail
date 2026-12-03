@@ -5,6 +5,7 @@
 import type { z } from 'zod';
 import type { messageByMessageId, Task, TaskList } from '../screens/tasks/contract.ts';
 import { id } from './fixtures.ts';
+import { findBySubject } from './mailFixtures.ts';
 
 export const lists: TaskList[] = [
   { id: id(7001), accountId: id(4000), accountName: 'Radicale', name: 'Perso', color: null, readOnly: false },
@@ -187,5 +188,13 @@ export function addTask(listId: string, summary: string, due: Task['due']): Task
 
 export function mailLookup(messageId: string): z.output<(typeof messageByMessageId.responses)[200]> | null {
   const subject = mailSubjects[messageId];
-  return subject === undefined ? null : { id: id(9000), accountId: id(101), folder: 'INBOX', subject };
+  if (subject === undefined) return null;
+  // The mail of the mail fixtures with that subject, so that opening it from a task shows it.
+  const mail = findBySubject(subject);
+  return {
+    id: mail?.id ?? id(9000),
+    accountId: mail?.accountId ?? id(101),
+    folder: mail?.folder ?? 'INBOX',
+    subject,
+  };
 }

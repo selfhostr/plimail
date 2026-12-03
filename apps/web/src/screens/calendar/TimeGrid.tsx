@@ -37,6 +37,9 @@ type Props = {
 };
 
 /** The days as columns over a one-hour grid (1 px a minute), scrolled to the morning. */
+/** The current-time line, which « Aujourd'hui » brings into view when the period shown holds today. */
+export const NOW_LINE = 'agenda-now';
+
 export function TimeGrid({ days, now, zone, events, calendars, ghost }: Props) {
   const { create } = useActions();
   const [gesture, setGesture] = useState<{
@@ -201,6 +204,7 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost }: Props) {
           })}
           {todayIndex >= 0 && (
             <div
+              id={NOW_LINE}
               role="img"
               aria-label={t.agenda.now(timeLabel(now, zone))}
               className={s.now}

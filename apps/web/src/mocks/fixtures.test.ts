@@ -53,3 +53,16 @@ describe('mock fixtures', () => {
     expect(c?.getDate()).toBe(10); // not tomorrow: a week later
   });
 });
+
+describe('a task linked to a mail', () => {
+  it('opens a mail the mail fixtures hold, in its account and folder', async () => {
+    const tasks = await import('./tasksFixtures.ts');
+    for (const messageId of Object.keys(tasks.mailSubjects)) {
+      const found = tasks.mailLookup(messageId);
+      const m = found ? mail.findMail(found.id) : undefined;
+      expect(m, messageId).toBeDefined();
+      expect(m?.account.id).toBe(found?.accountId);
+      expect(m?.folder).toBe(found?.folder);
+    }
+  });
+});

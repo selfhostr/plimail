@@ -39,8 +39,11 @@ describe('settings advanced', () => {
     await renderApp('/settings/advanced');
     await screen.findByText('À jour');
     const before = advancedMock.updateChecks;
+    expect(screen.queryByText(/^Vérifié à /)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Vérifier' }));
     await waitFor(() => expect(advancedMock.updateChecks).toBe(before + 1));
+    // The same answer as before, so the time of the check is what shows it ran.
+    expect(await screen.findByText(/^Vérifié à \d{2}:\d{2}:\d{2}$/)).toBeTruthy();
   });
 
   it('syncs all the accounts now', async () => {

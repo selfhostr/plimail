@@ -14,13 +14,7 @@ const EMPTY_POLLS = 10;
  * The folders of the new account, all ticked. The account's first folder sync runs while the user reads
  * this page, so an empty list is polled for a while instead of being taken as final.
  */
-export function FoldersStep({
-  accountId,
-  onDone,
-}: {
-  accountId: string;
-  onDone: () => void;
-}) {
+export function FoldersStep({ accountId, onDone }: { accountId: string; onDone: () => void }) {
   const key = ['mail.listFolders', { id: accountId }];
   const queryClient = useQueryClient();
   const folders = useQuery({

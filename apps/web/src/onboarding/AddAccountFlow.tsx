@@ -150,17 +150,10 @@ export function AddAccountFlow({ onDone }: { onDone: () => void }) {
           />
         )}
         {step === 'folders' && accountId && (
-          <FoldersStep
-            accountId={accountId}
-            onDone={() => setStep('sync')}
-          />
+          <FoldersStep accountId={accountId} onDone={() => setStep('sync')} />
         )}
         {step === 'sync' && accountId && (
-          <SyncStep
-            accountId={accountId}
-            onOpen={onDone}
-            onRestart={restart}
-          />
+          <SyncStep accountId={accountId} onOpen={onDone} onRestart={restart} />
         )}
       </main>
     </div>

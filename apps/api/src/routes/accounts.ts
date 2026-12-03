@@ -532,8 +532,18 @@ export const registerAccountRoutes: RouteModule = (api) => {
     remove,
     async (c, { params }) => {
       try {
+        // An OAuth account's grant is read before the row goes, and revoked after (oauth/service.ts).
+        const owned = await store.find(ownerId(c), params.id);
+        if (!owned) return notFound(c);
+        const revoke = owned.oauth_provider
+          ? await deps.oauth?.prepareRevoke(owned.id).catch((err) => {
+              log.warn({ err, accountId: owned.id }, 'OAuth grant not read before delete');
+              return null;
+            })
+          : null;
         // The row goes first (messages and folders with it); the slow logout must not block the answer.
         if (!(await store.delete(ownerId(c), params.id))) return notFound(c);
+        if (revoke) void revoke();
         engine
           .stop(params.id)
           .catch((err) => log.warn({ err, accountId: params.id }, 'disconnect after delete failed'));

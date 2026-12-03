@@ -20,6 +20,7 @@ import {
   Row,
   Status,
 } from '../kit/Kit.tsx';
+import { InfoLabel } from '../kit/InfoTip.tsx';
 import { k } from '../kit/strings.ts';
 import s from './Autoreply.module.css';
 import { at } from './strings.ts';
@@ -94,7 +95,7 @@ export function AutoreplySection() {
   return (
     <div className={f.page}>
       <Grid>
-        <Group title={at.reply} hint={at.replyHint} wide>
+        <Group title={at.reply} info={at.replyHint} wide>
           {list.length > 1 && (
             <Row label={at.account}>
               <Select
@@ -171,7 +172,7 @@ function AutoreplyForm({ accountId, value }: { accountId: string; value: Autorep
 
   return (
     <>
-      <Row label={at.on} hint={at.onHint}>
+      <Row label={at.on} info={at.onHint}>
         {state}
         <Toggle aria-label={at.on} checked={enabled} onChange={setEnabled} />
       </Row>
@@ -203,7 +204,6 @@ function AutoreplyForm({ accountId, value }: { accountId: string; value: Autorep
             <input className={kit.input} type="date" value={end} onChange={(e) => setEnd(e.target.value)} />
           </label>
         </div>
-        <p className={s.hint}>{at.datesHint}</p>
         <div className={kit.field}>
           <span className={kit.fieldLabel}>{at.timeZone}</span>
           <Select aria-label={at.timeZone} value={timeZone} options={zoneOptions} onChange={setTimeZone} />
@@ -232,10 +232,10 @@ function AutoreplyForm({ accountId, value }: { accountId: string; value: Autorep
           rows={6}
           placeholder={at.bodyPlaceholder}
         />
-        <AreaField label={at.html} hint={at.htmlHint} value={bodyHtml} onChange={setBodyHtml} rows={4} mono />
+        <AreaField label={at.html} info={at.htmlHint} value={bodyHtml} onChange={setBodyHtml} rows={4} mono />
         <Field label={at.days} type="number" inputMode="numeric" value={days} onChange={setDays} />
         <div className={kit.field}>
-          <span className={kit.fieldLabel}>{at.engine}</span>
+          <InfoLabel label={<span className={kit.fieldLabel}>{at.engine}</span>} info={at.engineHint} />
           <Select
             aria-label={at.engine}
             value={mode}
@@ -246,7 +246,6 @@ function AutoreplyForm({ accountId, value }: { accountId: string; value: Autorep
             ]}
             onChange={setMode}
           />
-          <span className={s.hint}>{at.engineHint}</span>
         </div>
       </div>
       <div className={s.actions}>

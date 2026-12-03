@@ -213,7 +213,6 @@ export function PasskeysGroup({ hasPassword }: { hasPassword: boolean }) {
   return (
     <Group
       title={t.title}
-      hint={t.hint}
       action={
         <TextButton
           isDisabled={!available || !browserOk || !hasPassword}

@@ -316,6 +316,15 @@ export const handlers = [
     preferences = applyPreferencesPatch(preferences, patch);
     return HttpResponse.json({ ok: true });
   }),
+  // The trusted-sender lists live in the preferences, as `imageWhitelist: { addresses, domains }`.
+  http.post(`*${contractRoute('auth.whitelistAdd').path}`, async ({ request }) => {
+    const { type, value } = (await request.json()) as { type: 'address' | 'domain'; value: string };
+    const key = type === 'address' ? 'addresses' : 'domains';
+    const list = (preferences.imageWhitelist ?? {}) as { addresses?: string[]; domains?: string[] };
+    const next = [...new Set([...(list[key] ?? []), value.trim().toLowerCase()])];
+    preferences = { ...preferences, imageWhitelist: { ...list, [key]: next } };
+    return HttpResponse.json({ ok: true });
+  }),
   ...onboardingHandlers,
   ...notifyRulesHandlers,
   mock('accounts.list', () => withNotificationFolders(listAccounts())),

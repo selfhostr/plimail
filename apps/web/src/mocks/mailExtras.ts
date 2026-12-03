@@ -18,7 +18,6 @@ const notFound = () => HttpResponse.json({ error: 'Message not found' }, { statu
 
 const extras = {
   folders: new Map<string, In<typeof MailFolder>[]>(),
-  whitelist: [] as string[],
   scheduled: [] as In<typeof ScheduledMessage>[],
 };
 
@@ -84,7 +83,6 @@ const undoTokens = new Map<string, In<typeof ScheduledMessage>>();
 
 export function resetMailExtras() {
   extras.folders.clear();
-  extras.whitelist = [];
   extras.scheduled = [];
   seeded = false;
   undoTokens.clear();
@@ -212,11 +210,6 @@ export const mailExtraHandlers = [
     if (!m.unsubscribe) return HttpResponse.json({ error: 'No unsubscribe header' }, { status: 400 });
     mail.unsubscribeMail(id);
     return HttpResponse.json({ ok: true, type: 'one-click' });
-  }),
-  http.post(path('auth.whitelistAdd'), async ({ request }) => {
-    const { value } = await json<{ value: string }>(request);
-    extras.whitelist.push(value);
-    return HttpResponse.json({ ok: true });
   }),
   // A tiny PNG and PDF, so that the preview has something to show.
   http.get(path('mail.getAttachment'), ({ params, request }) => {

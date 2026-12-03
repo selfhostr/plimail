@@ -296,15 +296,14 @@
   outline-offset: 2px;
 }
 
-/* Remote images blocked: a quiet line above the body, with its two choices. */
+/* Remote images blocked: a quiet band above the message, with its three choices. */
 .images {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-  min-height: 34px;
-  margin-top: -8px;
-  padding: 0 var(--space-6);
+  min-height: 38px;
+  padding: var(--space-2) var(--space-6);
   border-radius: var(--radius-control);
   background: var(--c-surface-2);
   color: var(--c-ink-2);
@@ -315,8 +314,12 @@
   color: var(--c-ink);
 }
 
-.imagesDot {
-  color: var(--c-ink-3);
+.imagesActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin-left: calc(var(--space-2) * -1);
 }
 
 .imagesAction {

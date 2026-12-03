@@ -1,7 +1,9 @@
+import { route } from '@plimail/client';
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { api } from '../app/api.ts';
 import { preferencePatches, resetPreferences } from '../mocks/handlers.ts';
 import { server } from '../mocks/server.ts';
 import { shortcutsEnabled } from '../shortcuts/enabled.ts';
@@ -52,6 +54,39 @@ describe('settings saving', () => {
       { markReadBehavior: 'manual' },
     ]);
     expect(screen.getByRole('combobox', { name: 'Images distantes' })).toHaveProperty('value', 'never');
+  });
+
+  it('lists the trusted senders MailFlow saved, and removes one entry at a time', async () => {
+    // The shape the old backend wrote: as typed, `@domain` included.
+    await api.call(route('auth.patchPreferences'), {
+      body: {
+        imageWhitelist: { addresses: ['Bob@News.example'], domains: ['@shop.example', 'cdn.example'] },
+      },
+    });
+    preferencePatches.length = 0;
+    const { user } = await openGeneral();
+    const box = await screen.findByRole('region', { name: 'Expéditeurs de confiance' });
+    expect(
+      within(box)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['Adressebob@news.example', 'Domaineshop.example', 'Domainecdn.example']);
+    await user.click(within(box).getByRole('button', { name: 'Retirer shop.example' }));
+    await waitFor(() => expect(preferencePatches).toHaveLength(1));
+    expect(preferencePatches[0]).toEqual({
+      imageWhitelist: { addresses: ['bob@news.example'], domains: ['cdn.example'] },
+    });
+    await waitFor(() => expect(within(box).queryByText('shop.example')).toBeNull());
+    await user.click(within(box).getByRole('button', { name: 'Retirer bob@news.example' }));
+    await waitFor(() => expect(preferencePatches).toHaveLength(2));
+    expect(preferencePatches[1]).toEqual({ imageWhitelist: { addresses: [], domains: ['cdn.example'] } });
+  });
+
+  it('says so when no sender is trusted yet', async () => {
+    await openGeneral();
+    const box = await screen.findByRole('region', { name: 'Expéditeurs de confiance' });
+    expect(within(box).queryAllByRole('listitem')).toHaveLength(0);
+    expect(within(box).getByText(/Aucun expéditeur de confiance/)).toBeTruthy();
   });
 
   it('turns the keyboard shortcuts off for real, and back on', async () => {

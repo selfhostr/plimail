@@ -11,7 +11,6 @@ export const at = {
   onHint: 'Désactivé, il garde son texte pour la prochaine fois.',
   start: 'Du',
   end: 'Au',
-  datesHint: 'Jours entiers, inclus. Vide : sans limite.',
   timeZone: 'Fuseau horaire',
   subjectMode: 'Objet de la réponse',
   subjectCustom: 'Objet personnalisé',

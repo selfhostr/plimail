@@ -109,6 +109,7 @@ export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine 
     store: createEngineStore(opts.db, opts.config.encryptionKey, opts.log),
     pending: createPendingPushStore(opts.db, { log: opts.log }),
     readOnly,
+    bodyBackfill: env.PLIMAIL_BODY_BACKFILL === '1' || env.PLIMAIL_BODY_BACKFILL === 'true',
     // The staleness probe logs in afresh each time: below the floor it would log in more often than the
     // floor allows the sync itself, on the servers the floor is there to spare.
     stalenessCheckMs: Math.max(STALENESS_CHECK_MS, syncIntervalFloorMs),

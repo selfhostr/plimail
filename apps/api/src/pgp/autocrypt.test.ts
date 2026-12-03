@@ -79,6 +79,22 @@ describe('minimalAutocryptKey', () => {
     expect(new Set(tags)).toEqual(new Set([6, 13, 2, 14]));
   });
 
+  it('keeps the direct-key self-signature of a v6 key, named by its fingerprint', async () => {
+    const k = await generateKey({
+      type: 'curve25519',
+      userIDs: [{ email: ANN }],
+      format: 'armored',
+      config: { v6Keys: true },
+    });
+    const bytes = await minimalAutocryptKey(k.publicKey, ANN);
+    expect(bytes).not.toBeNull();
+    const back = await readKey({ binaryKey: bytes as Uint8Array });
+    expect(back.keyPacket.version).toBe(6);
+    const direct = (back as unknown as { directSignatures: unknown[] }).directSignatures;
+    expect(direct.length).toBeGreaterThan(0);
+    expect(await back.getEncryptionKey()).toBeTruthy();
+  });
+
   it('gives nothing for another address, a revoked key or an expired one', async () => {
     const k = await keyFor([{ email: ANN }]);
     expect(await minimalAutocryptKey(k.publicKey, 'bob@example.org')).toBeNull();
@@ -210,6 +226,19 @@ describe('on a sent message', () => {
     const plain = buildMessage(input, identity('ann@other.example'), html as never);
     await addAutocrypt(svcFor(), userId, plain);
     expect(readAutocrypt(await renderRaw(plain.mail))).toEqual({ ok: false, reason: 'noHeader' });
+  });
+
+  it('still sends, without the header, when the preferences cannot be read', async () => {
+    const k = await keyFor([{ email: ANN }]);
+    const { userId } = await userWithKey(k.privateKey);
+    const failing = {
+      db: t.db,
+      store: { preferences: () => Promise.reject(new Error('db down')) },
+      deliver: {},
+    } as unknown as SendServices;
+    const built = buildMessage(input, identity(ANN), html as never);
+    await expect(addAutocrypt(failing, userId, built)).resolves.toBeUndefined();
+    expect(readAutocrypt(await renderRaw(built.mail))).toEqual({ ok: false, reason: 'noHeader' });
   });
 
   it('keeps the header in the outer headers of an encrypted message', async () => {

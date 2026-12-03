@@ -61,12 +61,21 @@ export async function minimalAutocryptKey(
     const encryption = await key.getEncryptionKey(undefined, now);
     const primaryId = key.getKeyID();
     // openpgp keeps the signatures on the primary key itself here; only the key's own direct-key ones go.
+    const primaryFingerprint = key.getFingerprint().toLowerCase();
+    // By key ID (v4) or by issuer fingerprint (v6 keys name their issuer that way).
+    const bySelf = (s: {
+      issuerKeyID: { equals(k: unknown): boolean };
+      issuerFingerprint: Uint8Array | null;
+    }) =>
+      s.issuerKeyID.equals(primaryId) ||
+      (s.issuerFingerprint !== null &&
+        Buffer.from(s.issuerFingerprint).toString('hex').toLowerCase() === primaryFingerprint);
     const direct = ((key as unknown as { directSignatures?: unknown[] }).directSignatures ?? []).filter(
       (s): s is (typeof user.selfCertifications)[number] =>
         typeof s === 'object' &&
         s !== null &&
         (s as { signatureType?: unknown }).signatureType === enums.signature.key &&
-        (s as { issuerKeyID: { equals(k: unknown): boolean } }).issuerKeyID.equals(primaryId),
+        bySelf(s as (typeof user.selfCertifications)[number]),
     );
     const list = new PacketList();
     list.push(key.keyPacket, ...direct, user.userID, ...user.selfCertifications);

@@ -492,7 +492,12 @@ export const googleImap = (a: AccountRow & { imap_host?: string | null }) =>
 export async function addAutocrypt(svc: SendServices, userId: string, built: BuiltMessage): Promise<void> {
   if (!svc.db) return;
   const from = built.envelope.from;
-  const value = await autocryptHeaderFor(svc.db, userId, from, await svc.store.preferences(userId), {
+  // Preferences that cannot be read leave the header out, never the message.
+  const prefs = await svc.store.preferences(userId).catch((err: unknown) => {
+    svc.deliver.log?.warn({ err: scrubEmails(String(err)) }, 'autocrypt: preferences not read');
+    return { pgpAutoKeys: false };
+  });
+  const value = await autocryptHeaderFor(svc.db, userId, from, prefs, {
     onError: (err) => svc.deliver.log?.warn({ err: scrubEmails(String(err)) }, 'autocrypt: header left out'),
   });
   if (value === null) return;

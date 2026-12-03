@@ -57,7 +57,11 @@ export type RuleMessage = {
   headers: Readonly<Record<string, string>>;
 };
 
-export type Destination = { kind: 'move'; folder: string } | { kind: 'archive' } | { kind: 'trash' };
+/** `ruleId`: the rule that asked for it (absent for the block list's trash). */
+export type Destination =
+  | { kind: 'move'; folder: string; ruleId?: string }
+  | { kind: 'archive'; ruleId?: string }
+  | { kind: 'trash'; ruleId?: string };
 
 export type MessagePlan = {
   blocked: boolean;
@@ -229,7 +233,7 @@ export function planMessage(
         if (destinationTaken) continue;
         destinationTaken = true;
         const dest = destinationOf(action);
-        if (dest) plan.destinations.push(dest);
+        if (dest) plan.destinations.push({ ...dest, ruleId: rule.id });
         continue;
       }
       switch (action.type) {

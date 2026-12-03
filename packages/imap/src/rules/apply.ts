@@ -48,7 +48,29 @@ export type RulesDeps = {
   moveGuard?: Pick<MoveGuards, 'hold'>;
   /** Keeps the state of a row dropped by a move whose new UID is unknown, for the destination's sync. */
   carry?: Pick<MovedRowCarry, 'remember'>;
+  /**
+   * A stored rule could not do its work: shown to the user (notifications). Called once per rule, pattern and
+   * reason for a refused regex, at each failed run otherwise. Never awaited; must not throw.
+   */
+  onRuleProblem?: (problem: RuleProblem) => void;
 };
+
+/** Why a rule did not act: a regex it may not run, a move the server refused, a forward with no sender. */
+export type RuleProblem = {
+  accountId: string;
+  ruleId: string;
+  kind: 'unsafe_regex' | 'too_many_regex' | 'move_failed' | 'forward_unavailable';
+  /** The pattern refused, or the destination folder. */
+  detail: string | null;
+};
+
+function tell(deps: RulesDeps, problem: RuleProblem): void {
+  try {
+    deps.onRuleProblem?.(problem);
+  } catch (err) {
+    deps.log.warn({ err, accountId: problem.accountId }, 'inbox rules: problem hook failed');
+  }
+}
 
 /** A row the sync just inserted; `headers` (lower-cased names) adds to what the row itself holds. */
 export type RulesOptions = {
@@ -97,12 +119,13 @@ function reportSkipped(
   ruleId: string,
   skipped: { pattern: string; reason: UnsafeReason | SkipReason | 'too_many' },
   message: string,
-) {
+): boolean {
   const key = `${ruleId}\u0000${skipped.reason}\u0000${skipped.pattern}`;
-  if (reported.has(key)) return;
+  if (reported.has(key)) return false;
   if (reported.size >= 10_000) reported.clear();
   reported.add(key);
   log.warn({ accountId, ruleId, pattern: skipped.pattern, reason: skipped.reason }, message);
+  return true;
 }
 
 // Rows being handled by a run in this process: a second run for the same rows leaves them alone.
@@ -186,7 +209,14 @@ async function run(
       refused.reason === 'too_many'
         ? 'inbox rules: rule skipped, too many regex patterns'
         : 'inbox rules: rule skipped, its regex is unsafe';
-    reportSkipped(deps.log, accountId, rule.id, refused, why);
+    if (reportSkipped(deps.log, accountId, rule.id, refused, why)) {
+      tell(deps, {
+        accountId,
+        ruleId: rule.id,
+        kind: refused.reason === 'too_many' ? 'too_many_regex' : 'unsafe_regex',
+        detail: refused.pattern,
+      });
+    }
   }
   if (rules.length === 0 && blocked.size === 0) return;
 
@@ -341,6 +371,17 @@ class Applier {
     return dest.kind === 'archive' ? this.roles.archive : this.roles.trash;
   }
 
+  private moveFailed(dest: Destination, target: string): void {
+    if (dest.ruleId) {
+      tell(this.deps, {
+        accountId: this.accountId,
+        ruleId: dest.ruleId,
+        kind: 'move_failed',
+        detail: target,
+      });
+    }
+  }
+
   /** Moves the message; the folder it went to, or null when it stayed. */
   private async relocate(c: CandidateRow, dest: Destination): Promise<string | null> {
     const target = await this.target(dest);
@@ -358,6 +399,7 @@ class Applier {
           'inbox rules: move refused or failed, message left in place',
         );
         if (out.staleUids.length > 0) changed([c.folder]);
+        this.moveFailed(dest, target);
         return null;
       }
       const keep = !(dest.kind === 'archive' && (await this.store.isAllMail(this.accountId, target)));
@@ -370,6 +412,7 @@ class Applier {
       // Unknown outcome: let a sync of both folders say where the message is.
       this.deps.log.warn({ err, accountId: this.accountId, messageRowId: c.id }, 'inbox rules: move failed');
       changed([c.folder, target]);
+      this.moveFailed(dest, target);
       return null;
     } finally {
       hold?.release();
@@ -382,6 +425,7 @@ class Applier {
     const fields = { accountId: this.accountId, messageRowId: c.id, ruleId };
     if (!this.deps.forward) {
       this.deps.log.warn(fields, 'inbox rules: no forward sender, destinations suppressed');
+      tell(this.deps, { accountId: this.accountId, ruleId, kind: 'forward_unavailable', detail: null });
       return false;
     }
     const reservation = await this.store.reserveForward(ruleId, c.id);

@@ -49,6 +49,21 @@ const ListSortEntry = z.object({
   starredFirst: z.boolean(),
 });
 
+/** A thread whose new mail never notifies: its key (`thread_id` of the list rows) and a label for Settings. */
+export const MutedThread = z.object({ id: z.string().min(1).max(998), subject: z.string().max(200) });
+
+/**
+ * When push stays silent: `start` to `end` (`HH:MM`, 24 h) on the wall clock of `timezone` (IANA), across
+ * midnight when `start` is later than `end`, on the `days` (0 Sunday) the range starts on.
+ */
+export const QuietHours = z.object({
+  enabled: z.boolean(),
+  start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  days: z.array(z.int().min(0).max(6)).max(7),
+  timezone: z.string(),
+});
+
 /**
  * `users.preferences` as stored. Several numbers are stored as strings (`pageSize`, `syncInterval`,
  * `fontSize`, `sidebarWidth`, `markReadDelay`, `autoLockMinutes`, `folderSyncInterval`), so those
@@ -97,10 +112,29 @@ export const Preferences = z.object({
   weekStart: z.enum(['monday', 'sunday', 'saturday']).optional(),
   /** New key: the user's saved searches ("smart folders"), replaced as a whole. Absent: none. */
   savedSearches: z.array(z.object({ id: z.string(), name: z.string(), q: z.string() })).optional(),
+  /**
+   * New key: important senders (addresses, trimmed, lower case, at most 500). Their new mail pushes even in
+   * quiet hours and from a folder that is not notified. Absent: none.
+   */
+  notifyVips: z.array(z.string()).max(500).optional(),
+  /** New key: threads whose new mail never notifies, not even from an important sender. At most 1000. Absent: none. */
+  mutedThreads: z.array(MutedThread).max(1000).optional(),
+  /** New key: when push stays silent (the unread counts and the open app still update). Absent: never. */
+  quietHours: QuietHours.optional(),
 });
 
 /** `PATCH /api/auth/preferences`: any subset; the server checks and normalizes each key. */
 export const PreferencesPatch = z.record(z.string(), z.unknown());
+
+/**
+ * The notification keys of a `PreferencesPatch`, typed for clients. Each key replaces the stored value as a
+ * whole; `null` or absent leaves it unchanged.
+ */
+export const NotifyRulesPatch = z.object({
+  notifyVips: z.array(z.string()).max(500).nullable().optional(),
+  mutedThreads: z.array(MutedThread).max(1000).nullable().optional(),
+  quietHours: QuietHours.nullable().optional(),
+});
 
 /** A passkey as Settings lists it. */
 export const Passkey = z.object({

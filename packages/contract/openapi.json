@@ -29505,6 +29505,24 @@
           "ios"
         ]
       },
+      "MutedThread": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 998
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "id",
+          "subject"
+        ]
+      },
       "NextCursor": {
         "type": [
           "string",
@@ -30255,6 +30273,23 @@
                 "q"
               ]
             }
+          },
+          "notifyVips": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mutedThreads": {
+            "maxItems": 1000,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MutedThread"
+            }
+          },
+          "quietHours": {
+            "$ref": "#/components/schemas/QuietHours"
           }
         }
       },
@@ -30364,6 +30399,41 @@
           "createdAt",
           "updatedAt",
           "lastPushAt"
+        ]
+      },
+      "QuietHours": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "start": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "end": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "days": {
+            "maxItems": 7,
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            }
+          },
+          "timezone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "start",
+          "end",
+          "days",
+          "timezone"
         ]
       },
       "Reaction": {

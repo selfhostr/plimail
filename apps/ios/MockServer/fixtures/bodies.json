@@ -45,5 +45,29 @@
     "forwardedFromName": null,
     "forwardedVia": null,
     "bccAddresses": []
+  },
+  "c1a20009-3b4c-4d5e-9f6a-7b8c9d0e1f2a": {
+    "html": null,
+    "darkCss": null,
+    "lightOnly": false,
+    "inlineImagesFitted": false,
+    "text": "Salut Jonas,\n\nDépart 9 h devant la gare, on prend le col si le temps le permet.\n\nAlex",
+    "attachments": [],
+    "pgp": null,
+    "hasBlockedRemoteImages": false,
+    "remoteImagesBlocked": false,
+    "remoteImagesProxied": false,
+    "trackersBlocked": 0,
+    "senderEmail": null,
+    "senderName": null,
+    "forwardedFromEmail": null,
+    "forwardedFromName": null,
+    "forwardedVia": null,
+    "bccAddresses": [
+      {
+        "name": "",
+        "email": "lea.rossi@example.net"
+      }
+    ]
   }
 }

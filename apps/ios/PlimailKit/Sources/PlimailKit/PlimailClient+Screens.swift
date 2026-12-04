@@ -139,11 +139,13 @@ extension PlimailClient {
             body: message.body,
             bodyIsHtml: false,
             quotedBody: message.quotedBody,
+            editedSignature: message.bodyHasSignature ? "" : nil,
             inReplyTo: message.inReplyTo,
             references: message.references,
             priority: message.priority == .normal ? nil : .init(rawValue: message.priority.rawValue),
             readReceipt: message.readReceipt ? true : nil,
-            attachments: files.isEmpty ? nil : files
+            attachments: files.isEmpty ? nil : files,
+            draft: message.draft.map { .init(uid: Double($0.uid), folder: $0.folder, accountId: $0.accountId) }
         )
         return try await signedIn {
             switch try await client.mailSendSend(body: .json(body)) {
@@ -174,6 +176,73 @@ extension PlimailClient {
             case .ok(let ok):
                 let result = try ok.body.json
                 return result.value1?.cancelled ?? result.value2?.cancelled ?? false
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// Saves the composer as a draft in the account's Drafts folder, replacing `replacing` once the new copy is
+    /// stored. Returns where the new copy is, or nil when the server could not tell its uid. The files are not
+    /// sent: like the web composer, autosave waits while files are attached.
+    public func saveDraft(_ message: OutgoingMessage, replacing previous: DraftPointer?) async throws -> DraftPointer? {
+        let body = Components.Schemas.SaveDraftBody(
+            accountId: message.from.accountId,
+            aliasId: message.from.aliasId,
+            to: .init(value2: message.to),
+            cc: message.cc,
+            bcc: message.bcc,
+            subject: message.subject,
+            body: message.body,
+            bodyIsHtml: false,
+            quotedBody: message.quotedBody,
+            editedSignature: message.bodyHasSignature ? "" : nil,
+            inReplyTo: message.inReplyTo,
+            references: message.references,
+            existingUid: previous.map { Double($0.uid) },
+            existingFolder: previous?.folder,
+            existingAccountId: previous?.accountId
+        )
+        return try await signedIn {
+            switch try await client.mailSendSaveDraft(body: .json(body)) {
+            case .ok(let ok):
+                let saved = try ok.body.json
+                guard let uid = saved.uid, uid > 0, uid == uid.rounded() else { return nil }
+                return DraftPointer(uid: Int(uid), folder: saved.folder, accountId: message.from.accountId)
+            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case .notFound(let r): throw PlimailError.rejected("notFound", message: try? r.body.json.error)
+            case .unprocessableContent(let r):
+                throw PlimailError.rejected("unprocessableContent", message: try? r.body.json.error)
+            case .internalServerError(let r):
+                throw PlimailError.rejected("internalServerError", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// Deletes a saved draft (permanently: it is in the Drafts folder).
+    public func deleteDraft(_ draft: DraftPointer) async throws {
+        try await signedIn {
+            let query = Operations.MailSendDeleteDraft.Input.Query(accountId: draft.accountId, folder: draft.folder)
+            switch try await client.mailSendDeleteDraft(path: .init(uid: String(draft.uid)), query: query) {
+            case .ok: return
+            case .conflict(let r): throw PlimailError.rejected("conflict", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// The server's search (`search.messages`): every account, or one account, or one mailbox. Newest first.
+    public func search(_ text: String, accountId: String? = nil, mailboxPath: String? = nil, limit: Int = 50)
+        async throws -> [MessageSummary]
+    {
+        let query = Operations.SearchMessages.Input.Query(
+            q: text, accountId: accountId, folder: mailboxPath, limit: limit)
+        return try await signedIn {
+            switch try await client.searchMessages(query: query) {
+            case .ok(let ok): return try ok.body.json.messages.map(MessageSummary.init)
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case .tooManyRequests(let r): throw PlimailError.rejected("tooManyRequests", message: try? r.body.json.error)
             case let other: throw Self.rejection(other)
             }
         }
@@ -339,8 +408,8 @@ extension MessageDetail {
             (list ?? []).map { MailAddress(name: $0.name, email: $0.email) }
         }
         self.init(
-            id: row.id, accountId: row.accountId, accountEmail: row.accountEmail, folder: row.folder,
-            messageId: row.messageId, references: row.threadReferences, subject: row.subject,
+            id: row.id, accountId: row.accountId, accountEmail: row.accountEmail, folder: row.folder, uid: row.uid,
+            messageId: row.messageId, inReplyTo: row.inReplyTo, references: row.threadReferences, subject: row.subject,
             from: row.fromEmail.map { MailAddress(name: row.fromName ?? "", email: $0) },
             to: addresses(row.toAddresses), cc: addresses(row.ccAddresses), replyTo: addresses(row.replyTo),
             date: row.date, isRead: row.isRead, isStarred: row.isStarred)
@@ -354,7 +423,8 @@ extension MessageBody {
             attachments: body.attachments.map {
                 Attachment(part: $0.part, filename: $0.filename, type: $0._type, size: Int($0.size))
             },
-            remoteImagesBlocked: body.hasBlockedRemoteImages && body.remoteImagesBlocked)
+            remoteImagesBlocked: body.hasBlockedRemoteImages && body.remoteImagesBlocked,
+            bcc: body.bccAddresses.map { MailAddress(name: $0.name, email: $0.email) })
     }
 }
 
@@ -391,5 +461,14 @@ extension Contact {
         self.init(
             id: row.id, name: name, email: email, otherEmails: emails.filter { $0 != email },
             phones: row.phones.map(\.value), organization: row.organization?.nilIfEmpty, isCollected: row.isAuto)
+    }
+}
+
+extension MessageSummary {
+    init(_ row: Components.Schemas.SearchResult) {
+        self.init(
+            id: row.id, accountId: row.accountId, subject: row.subject, fromName: row.fromName, fromEmail: row.fromEmail,
+            date: row.date, snippet: row.snippet, isRead: row.isRead, isStarred: row.isStarred,
+            hasAttachments: row.hasAttachments)
     }
 }

@@ -41,7 +41,8 @@ struct MainView: View {
         .overlay(alignment: .bottom) {
             if let toast = store.toast {
                 ToastView(toast: toast) { store.undoToast() }
-                    .padding(.bottom, 56)
+                    // Above the tab bar (the floating one of iOS 26 stands about 62 pt high), never over it.
+                    .padding(.bottom, 76)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .id(toast.id)
             }

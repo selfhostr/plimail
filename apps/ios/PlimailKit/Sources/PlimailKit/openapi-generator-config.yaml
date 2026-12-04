@@ -26,6 +26,9 @@ filter:
     - mail_bulkMove
     - mailSend_send
     - mailSend_cancelSend
+    - mailSend_saveDraft
+    - mailSend_deleteDraft
+    - search_messages
     - calendar_listAccounts
     - calendar_syncAccount
     - calendar_listCalendars

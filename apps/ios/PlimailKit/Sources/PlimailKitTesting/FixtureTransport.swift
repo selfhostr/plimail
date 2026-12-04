@@ -20,6 +20,7 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var recorded: [HTTPRequest] = []
     private var recordedBodies: [Data] = []
+    private var draftUid = 100
     public var requests: [HTTPRequest] { lock.withLock { recorded } }
     /// The JSON body of the last request that had one.
     public var lastBody: [String: Any]? {
@@ -82,9 +83,33 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
         case "GET /api/accounts":
             return try reply(200, try Self.fixture("accounts"))
         case "GET /api/mail/messages":
-            let lists = try Self.fixture("messages") as? [String: Any] ?? [:]
+            let lists = try Self.fixture("messages") as? [String: [String: Any]] ?? [:]
             let key = "\(query["accountId"] ?? "")/\(query["folder"] ?? "")"
-            return try reply(200, lists[key] ?? ["messages": [], "total": 0, "nextCursor": NSNull()])
+            // `limit` and `cursor` (the offset as text), as the server pages.
+            let all = lists[key]?["messages"] as? [Any] ?? []
+            let start = min(all.count, Int(query["cursor"] ?? "") ?? 0)
+            let end = min(all.count, start + (Int(query["limit"] ?? "") ?? 50))
+            return try reply(200, [
+                "messages": Array(all[start..<end]), "total": all.count,
+                "nextCursor": end < all.count ? String(end) as Any : NSNull(),
+            ])
+        case "GET /api/search":
+            let lists = try Self.fixture("messages") as? [String: [String: Any]] ?? [:]
+            let text = (query["q"] ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+            let found = lists.keys.sorted().flatMap { lists[$0]?["messages"] as? [[String: Any]] ?? [] }.filter { m in
+                let words = ["subject", "from_name", "from_email", "snippet"].compactMap { m[$0] as? String }
+                return !text.isEmpty && m["folder"] as? String != "Trash"
+                    && (query["accountId"] == nil || m["account_id"] as? String == query["accountId"])
+                    && words.joined(separator: " ").lowercased().contains(text)
+            }.map { m in m.merging(["thread_id": NSNull()]) { _, new in new } }
+            return try reply(200, ["messages": found, "query": query["q"] ?? ""])
+        case "POST /api/mail/draft":
+            guard json["accountId"] is String else { return try reply(400, ["error": "accountId required"]) }
+            let uid = lock.withLock { () -> Int in
+                draftUid += 1
+                return draftUid
+            }
+            return try reply(200, ["uid": uid, "folder": "Drafts"])
         case "POST /api/mail/sync":
             return try reply(200, ["ok": true])
         case "POST /api/mail/messages/bulk-archive":
@@ -139,6 +164,9 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
         }
         if parts.count == 5, parts[1] == "calendar", parts[2] == "events", parts[4] == "reply" {
             return try reply(200, ["ok": true, "invitesSent": 1])
+        }
+        if request.method == .delete, parts.count == 4, parts[1] == "mail", parts[2] == "draft" {
+            return try reply(200, ["ok": true])
         }
         if parts.count >= 4, parts[1] == "mail", parts[2] == "messages" {
             return try message(parts[3], action: parts.dropFirst(4).joined(separator: "/"), method: request.method, json)

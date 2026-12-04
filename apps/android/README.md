@@ -28,11 +28,11 @@ JDK 17 and the Android SDK (platform 35). From this folder:
 | --- | --- |
 | `app` | `MainActivity`, `PlimailNavHost` (one NavHost, the auth state picks the graph), Hilt application |
 | `core/network` | the generated client (`io.selfhostr.plimail.api.endpoints.<Tag>Api`, `...api.models`), OkHttp, `CurrentServer`, `bodyOrThrow` |
-| `core/auth` | `SessionRepository` (signed in or not), `KeystoreSessionStore` (device token sealed with a Keystore key), `DeviceSignIn`, `DeviceTokenRefresher`, `AppLock` |
+| `core/auth` | `SessionRepository` (signed in or not), `KeystoreSessionStore` (device token sealed with a Keystore key), `DeviceSignIn`, `DeviceTokenRefresher`, `AppLock`, `QrPairing` and `QrApproval` (QR sign-in) |
 | `core/designsystem` | `PlimailTheme` (light and dark, colours of `packages/tokens`), `Space`, `Radius`, `FontSize`, buttons |
 | `core/testing` | `MainDispatcherExtension` (JUnit 5), `MockServer` (MockWebServer wired like the app) |
 | `feature/lock` | the lock screen (PIN pad, biometric prompt), drawn over the app by `MainActivity` while locked |
-| `feature/login` | sign-in with password and second factor (TOTP, recovery code, email code), QR entry (stub) |
+| `feature/login` | sign-in with password and second factor (TOTP, recovery code, email code); the QR scan (CameraX and ZXing): pair this phone (flow A) or approve a browser (flow B) |
 
 A screen is a `feature/<name>` module with `plugins { id("plimail.android.feature") }`: Compose, Hilt,
 navigation, the core modules and the test stack come with it (`build-logic/`). It exposes a

@@ -1,7 +1,7 @@
 // Server notifications: what the browser cannot see by itself (an inbox rule that failed during a sync,
 // an AI quota reached), kept per user. Behaviour: specs/api/notifications.md.
 import { z } from 'zod';
-import { ErrorBody, OkBody } from '../common.ts';
+import { ErrorBody, OkBody, queryInt } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/notifications.md';
@@ -26,7 +26,7 @@ export const notificationsRoutes = defineRoutes([
     method: 'GET',
     path: '/api/notifications',
     auth: 'session',
-    query: z.object({ limit: z.string().optional() }),
+    query: z.object({ limit: queryInt(z.string()).optional() }),
     responses: {
       200: z.object({ notifications: z.array(ServerNotification), unread: z.number().int().nonnegative() }),
       400: ErrorBody,

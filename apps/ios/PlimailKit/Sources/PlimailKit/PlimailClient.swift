@@ -135,7 +135,7 @@ public final class PlimailClient: Sendable {
     public func messages(accountId: String, mailboxPath: String, limit: Int = 50) async throws -> [MessageSummary] {
         try await signedIn {
             let query = Operations.MailListMessages.Input.Query(
-                accountId: accountId, folder: mailboxPath, limit: String(limit))
+                accountId: accountId, folder: mailboxPath, limit: limit)
             switch try await client.mailListMessages(query: query) {
             case .ok(let ok):
                 let list = try ok.body.json

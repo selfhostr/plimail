@@ -82,8 +82,7 @@ test('calls of the page to the real API', async ({ page, mailbox }) => {
 
   const r = row(page, 'Sujet 06');
   await r.hover();
-  // The hover actions of the row sit over the star: click through the DOM.
-  await r.getByRole('button', { name: 'Suivre ce mail' }).evaluate((el) => (el as HTMLElement).click());
+  await r.getByRole('button', { name: 'Ajouter aux favoris' }).click();
   await page.waitForTimeout(4_000);
   result.star = t.take();
 

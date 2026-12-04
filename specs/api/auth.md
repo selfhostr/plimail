@@ -979,8 +979,43 @@ New keys (new backend only; the old backend ignores them and keeps them in the J
   the stored array as a whole (`[]` empties it), else `400 "savedSearches must be an array of { id, name, q }"`.
   Other fields of an entry are dropped. Absent: no saved search. Requested by the new frontend (#49,
   2026-12-02 18:56), no old key; returned by `auth.getPreferences` as stored.
-- `null` counts as absent for these five keys and `savedSearches`. Both calendar keys are returned by `auth.getPreferences`
+- `notifyVips`: an array of at most 500 addresses, each trimmed, stripped of `<` `>`, put in lower case,
+  at most 320 characters, of the form `local@domain` (no space or `<>()",;`); repeats dropped, order kept,
+  else `400 "notifyVips must be a list of addresses"`. Important senders: see "Notification rules" below.
+- `mutedThreads`: an array of at most 1000 `{ id, subject }`: `id` the thread key (`thread_id` of the list
+  rows, a Message-ID or a row id; 1 to 998 characters, no control characters), `subject` a string, cut to
+  200 characters (a label for Settings only). Other fields dropped; for an `id` given twice the last entry
+  wins. Else `400 "mutedThreads must be a list of { id, subject }"`.
+- `quietHours`: `{ enabled: boolean, start: "HH:MM", end: "HH:MM", days: number[], timezone: string }`,
+  `days` 0 (Sunday) to 6 without repeats (at most 7, may be empty), `timezone` an IANA name the server knows.
+  Other fields dropped. Else `400 "quietHours must be { enabled, start, end, days, timezone }"`.
+- The three notification keys were requested by the new frontend (#49, Réglages > Notifications), no old
+  key; each replaces the stored value as a whole (`[]` empties a list) and is returned by
+  `auth.getPreferences` as stored, without a default. Checked in this order, after `savedSearches`.
+- `null` counts as absent for these five keys, `savedSearches` and the three notification keys. Both calendar keys are returned by `auth.getPreferences`
   as stored, without a default.
+
+Notification rules (applied by the push notifier, `packages/push/src/rules.ts`, read fresh on every new
+message; `push.md#payload`). For a new message, after `PUSH_DISABLED`/`IMAP_READ_ONLY`, a disabled
+account or another user's account:
+
+1. Account muted (`notifications_muted`): no push.
+2. Thread in `mutedThreads` (the message's `thread_key`, `thread_id` or `Message-ID` equals an `id`): no
+   push, even from an important sender. Also taken out of the WebSocket `alertMessages`/`alertCount`
+   (no toast, no sound); `messages` and `count` are unchanged.
+3. Sender (`From` address, case ignored) in `notifyVips`: push, even in quiet hours and even from a folder
+   the account does not notify about (`accounts.updateNotificationFolders`).
+4. Quiet hours on: no push. They are on when `enabled`, `start` differs from `end`, and the wall clock in
+   `timezone` (DST included) is in `[start, end)`, across midnight when `start` is later than `end`, on a
+   day of `days` counted from the day the range started (Friday 22:00 to Saturday 07:00 is Friday's). A
+   wall-clock time skipped by a DST change is never reached that night; one repeated is quiet twice.
+   The WebSocket events and the unread counts are not affected: the open app and the badge still update.
+5. Folder not notified: no push.
+6. Otherwise: push.
+
+Only pushes actually sent use the per-user rate budget (10 a minute). When some messages of an event are
+dropped, the push names the rest; its `count` loses the dropped ones (only important senders left: their
+number). Rules that cannot be read (database error) are logged and the push goes out without them.
 
 Normalized, silently dropped when invalid:
 

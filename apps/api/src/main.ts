@@ -177,7 +177,8 @@ const hub = createWsHub({
   production: api.production,
   log,
   mail: auth.mail,
-  mapEvent: muteAwareMapper(mailAccounts.store),
+  // Account mute and muted threads take a new message out of the in-app alerts (toast, sound).
+  mapEvent: muteAwareMapper(mailAccounts.store, new PushStore(db)),
 });
 hub.relay(bus);
 const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));

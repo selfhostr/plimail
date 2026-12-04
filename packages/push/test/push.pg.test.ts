@@ -75,6 +75,39 @@ describe.skipIf(!url)('push store (postgres)', () => {
     expect(await store.accountState(randomUUID())).toBeNull();
   });
 
+  it('reads the notification rules from the preferences and the thread ids of messages', async () => {
+    expect((await store.notifyRules(userId)).vips.size).toBe(0);
+    await db
+      .updateTable('users')
+      .set({
+        preferences: JSON.stringify({
+          notifyVips: ['boss@example.org'],
+          mutedThreads: [{ id: `<${stamp}-0@x>`, subject: 's' }],
+          quietHours: { enabled: true, start: '22:00', end: '07:00', days: [5], timezone: 'Europe/Zurich' },
+        }),
+      } as never)
+      .where('id', '=', userId)
+      .execute();
+    const rules = await store.notifyRules(userId);
+    expect([...rules.vips]).toEqual(['boss@example.org']);
+    expect([...rules.mutedThreads]).toEqual([`<${stamp}-0@x>`]);
+    expect(rules.quietHours?.timezone).toBe('Europe/Zurich');
+    const row = await db
+      .selectFrom('messages')
+      .select('id')
+      .where('message_id', '=', `<${stamp}-0@x>`)
+      .executeTakeFirstOrThrow();
+    const ids = await store.threadIds([row.id, randomUUID(), 'not-a-uuid']);
+    expect([...ids.keys()]).toEqual([row.id]);
+    expect(ids.get(row.id)?.messageId).toBe(`<${stamp}-0@x>`);
+    expect(ids.get(row.id)?.threadKey).toBeTruthy();
+    await db
+      .updateTable('users')
+      .set({ preferences: '{}' } as never)
+      .where('id', '=', userId)
+      .execute();
+  });
+
   it('prunes an expired subscription after a 410 and sends nothing while muted', async () => {
     await store.upsert(userId, 'https://push.test/gone', 'k', 'a');
     const sent: string[] = [];

@@ -18,7 +18,8 @@ export type BusPushDeps = {
 const USERS_CAP = 10_000;
 
 /**
- * Sends a Web Push for new INBOX mail announced on the bus, and for the other folders the account notifies about. Nothing goes out while `pushDisabled`
+ * Sends a Web Push for new INBOX mail announced on the bus, for the other folders the account notifies about, and
+ * for important senders in any folder, after the user's notification rules (`select`). Nothing goes out while `pushDisabled`
  * (read on every event). Returns the unsubscribe function. Never throws into the bus.
  */
 export function startBusPush(deps: BusPushDeps): () => void {
@@ -56,23 +57,20 @@ export function startBusPush(deps: BusPushDeps): () => void {
   function push(userId: string, event: Extract<EngineEvent, { type: 'new_messages' }>) {
     const what = pushableOf(event);
     if (!what) return;
-    if (!allowed(userId)) return;
+    // The account and the user's rules (muted threads, important senders, quiet hours, folders) decide
+    // first, so a message that will not push never uses the user's rate budget.
     notifier
-      .notifyNewMail(userId, event.accountId, what.messages, what.count, event.folder)
+      .select(userId, event.accountId, what.messages, what.count, event.folder)
+      .then((selection) => {
+        if (!selection || !allowed(userId)) return;
+        return notifier.deliver(userId, event.accountId, event.folder, selection);
+      })
       .catch((err) => log.error({ err, userId }, 'push: notification failed'));
   }
 
   return deps.bus.subscribe((userId: string, event: EngineEvent) => {
     if (event.type !== 'new_messages') return;
     if (pushDisabled(env)) return;
-    // Any folder, INBOX included (an account may notify for other folders only): only when the account
-    // notifies for it, asked first so a folder that is not notified cannot use up the user's rate budget.
-    if (event.folder !== 'INBOX' && event.messages.length === 0) return;
-    notifier
-      .wants(event.accountId, event.folder)
-      .then((yes) => {
-        if (yes) push(userId, event);
-      })
-      .catch((err) => log.error({ err, userId }, 'push: notification failed'));
+    push(userId, event);
   });
 }

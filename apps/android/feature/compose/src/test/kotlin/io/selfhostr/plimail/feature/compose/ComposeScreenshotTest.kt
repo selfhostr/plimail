@@ -8,7 +8,9 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.TextFieldValue
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -67,7 +69,11 @@ class ComposeScreenshotTest {
             showCcBcc = true,
             inputs = mapOf(RecipientField.Cc to "cam"),
             activeField = RecipientField.Cc,
-            suggestions = listOf(Recipient("camille@exemple.ch", "Camille Rochat"), Recipient("camille.r@exemple.org")),
+            suggestions = listOf(
+                Recipient("camille@exemple.ch", "Camille Rochat"),
+                Recipient("camille.rochat@association-des-parents.exemple.org", "Camille Rochat-Vuilleumier, comité"),
+                Recipient("camille.r@exemple.org"),
+            ),
         ),
     )
 
@@ -106,7 +112,14 @@ class ComposeScreenshotTest {
                 )
             }
         }
-        compose.onNodeWithContentDescription("Retirer Camille Rochat").assertWidthIsAtLeast(44.dp).assertHeightIsAtLeast(44.dp).performClick()
+        val cross = compose.onNodeWithContentDescription("Retirer Camille Rochat")
+        cross.assertWidthIsAtLeast(44.dp).assertHeightIsAtLeast(44.dp)
+        // A tap 3 dp inside the target's top left corner: outside the 12 dp icon, the 26 dp slot and the 30 dp chip,
+        // so it only lands if the whole 44 dp square really takes touches.
+        cross.performTouchInput { click(Offset(3.dp.toPx(), 3.dp.toPx())) }
+        org.junit.Assert.assertEquals(Recipient("camille@exemple.ch", "Camille Rochat"), removed)
+        removed = null
+        cross.performTouchInput { click(Offset(width - 3.dp.toPx(), height - 3.dp.toPx())) }
         org.junit.Assert.assertEquals(Recipient("camille@exemple.ch", "Camille Rochat"), removed)
     }
 

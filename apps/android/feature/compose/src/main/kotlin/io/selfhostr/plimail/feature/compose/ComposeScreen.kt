@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -466,13 +467,35 @@ private fun Suggestions(field: RecipientField, suggestions: List<Recipient>, act
             .border(1.dp, colors.lineStrong, RoundedCornerShape(Radius.field)).semantics { contentDescription = title },
     ) {
         suggestions.forEach { s ->
-            Column(
+            // The name, then the address on the same line. The address keeps up to two thirds of the row, so a
+            // long name never pushes it out: two contacts with the same name stay apart.
+            BoxWithConstraints(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { actions.pickSuggestion(field, s) }
                     .padding(horizontal = Space.s6, vertical = Space.s3),
-                verticalArrangement = Arrangement.Center,
+                contentAlignment = Alignment.CenterStart,
             ) {
-                if (s.name != null) Text(s.name, color = colors.ink, style = TextStyle(fontSize = FontSize.lg), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(s.email, color = colors.ink2, style = TextStyle(fontSize = FontSize.md), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val full = maxWidth
+                val emailMax = full * 2 / 3
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
+                    if (s.name != null) {
+                        Text(
+                            s.name,
+                            color = colors.ink,
+                            style = TextStyle(fontSize = FontSize.lg),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
+                    Text(
+                        s.email,
+                        color = colors.ink2,
+                        style = TextStyle(fontSize = FontSize.md),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = if (s.name != null) emailMax else full),
+                    )
+                }
             }
         }
     }

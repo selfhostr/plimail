@@ -34,12 +34,11 @@ import { equalizeTiming, verifyPassword } from '../auth/password.ts';
 import { normalizeRecoveryCode, recoveryCodesStatus, useRecoveryCode } from '../auth/recoveryCodes.ts';
 import { sessionEpochSql } from '../auth/sessionEpoch.ts';
 import { passwordLoginDisabled, readSettings } from '../auth/settings.ts';
-import { decryptTotpSecret, normalizeCode, verifyTotp } from '../auth/totp.ts';
+import { decryptTotpSecret, normalizeCode, useTotpCode } from '../auth/totp.ts';
 import type { Api } from '../route.ts';
 import {
   EMAIL_CODE_MS,
   maskEmail,
-  REPLAY_MS,
   SECOND_FACTOR_MS,
   secondFactorHit,
   selectUser,
@@ -213,9 +212,8 @@ export function registerAuthDeviceRoutes(api: Api): void {
       const { remaining } = await recoveryCodesStatus(deps.db, encKey, deps.log, user.id, secret);
       return done({ recoveryCodesRemaining: remaining });
     }
-    if (!(await verifyTotp(secret, code, deps.auth.now()))) return fail('totp_fail', 'Invalid code');
     // The same replay guard as the web sign-in: one TOTP code signs in once, browser or device.
-    if (!deps.auth.once.first(`totp_used:${user.id}:${code}`, REPLAY_MS))
+    if (!(await useTotpCode(deps.db, user.id, secret, code, deps.auth.now())))
       return fail('totp_fail', 'Invalid code');
     return done();
   }

@@ -407,6 +407,20 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // auth/totp.ts: the time step of the last TOTP code accepted for each user, so each code is used once now
+    // that the steps either side of the current one are accepted too. No row until the first one. A table
+    // beside `users`, like user_session_epochs: `users` keeps the old backend's shape, and the old backend
+    // ignores the table after a rollback.
+    name: '0023_user_totp_steps',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS user_totp_steps (
+        user_id     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        last_step   BIGINT NOT NULL,
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    ],
+  },
+  {
     // specs/api/accounts.md#address-verification: proof that the user receives mail at an account's address,
     // by a code the system email sends there, and the codes sent lately (for the send limits, which must
     // outlive an account that is removed and added again). Two new tables, nothing existing touched: the old

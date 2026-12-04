@@ -1,13 +1,6 @@
 import { decrypt, encrypt } from '@plimail/core';
 import { describe, expect, it } from 'vitest';
-import {
-  decryptTotpSecret,
-  encryptTotpSecret,
-  newTotpSecret,
-  totpSetup,
-  totpUri,
-  verifyTotp,
-} from './totp.ts';
+import { decryptTotpSecret, encryptTotpSecret, newTotpSecret, totpSetup, totpStep, totpUri } from './totp.ts';
 
 const KEY = '0123456789abcdef'.repeat(4);
 const silent = { error: () => {} };
@@ -29,14 +22,9 @@ describe('TOTP compatibility with the old backend', () => {
     expect(decryptTotpSecret(OLD.stored, KEY, silent)).toBe(OLD.secret);
   });
 
-  it('accepts the code the old library computed for that secret and time', async () => {
-    expect(await verifyTotp(OLD.secret, OLD.token, OLD.epochMs)).toBe(true);
-    expect(await verifyTotp(OLD.shortSecret, OLD.shortToken, OLD.epochMs)).toBe(true);
-  });
-
-  it('has no tolerance window, as otplib 12 by default', async () => {
-    expect(await verifyTotp(OLD.secret, OLD.token, OLD.epochMs + 30_000)).toBe(false);
-    expect(await verifyTotp(OLD.secret, OLD.token, OLD.epochMs - 30_000)).toBe(false);
+  it('accepts the code the old library computed for that secret and time, and gives its step', async () => {
+    expect(await totpStep(OLD.secret, OLD.token, OLD.epochMs)).toBe(OLD.epochMs / 30_000);
+    expect(await totpStep(OLD.shortSecret, OLD.shortToken, OLD.epochMs)).toBe(OLD.epochMs / 30_000);
   });
 
   it('writes the same otpauth URI', () => {
@@ -62,13 +50,33 @@ describe('TOTP compatibility with the old backend', () => {
     const tampered = sealed.slice(0, -1) + (sealed.endsWith('0') ? '1' : '0');
     expect(decryptTotpSecret(tampered, KEY, silent)).toBeNull();
     expect(decryptTotpSecret(null, KEY, silent)).toBeNull();
-    expect(await verifyTotp(OLD.secret, 'abcdef', OLD.epochMs)).toBe(false);
-    expect(await verifyTotp('!!', '123456', OLD.epochMs)).toBe(false);
+    expect(await totpStep(OLD.secret, 'abcdef', OLD.epochMs)).toBeNull();
+    expect(await totpStep('!!', '123456', OLD.epochMs)).toBeNull();
   });
 
   it('answers the setup with a PNG QR code', async () => {
     const setup = await totpSetup('alice');
     expect(setup.secret).toMatch(/^[A-Z2-7]{32}$/);
     expect(setup.qrCode).toMatch(/^data:image\/png;base64,/);
+  });
+});
+
+describe('TOTP tolerance window (RFC 6238 §5.2)', () => {
+  // OLD.epochMs is the first millisecond of its step.
+  const step = OLD.epochMs / 30_000;
+
+  it('accepts the code of the previous and of the next step, with the step it belongs to', async () => {
+    // Server ahead of the phone: the code typed is one step old.
+    expect(await totpStep(OLD.secret, OLD.token, OLD.epochMs + 30_000)).toBe(step);
+    expect(await totpStep(OLD.secret, OLD.token, OLD.epochMs + 59_999)).toBe(step);
+    // Server behind the phone: the code typed is one step ahead.
+    expect(await totpStep(OLD.secret, OLD.token, OLD.epochMs - 1)).toBe(step);
+    expect(await totpStep(OLD.secret, OLD.token, OLD.epochMs - 30_000)).toBe(step);
+  });
+
+  it('refuses a code two steps away either side', async () => {
+    expect(await totpStep(OLD.secret, OLD.token, OLD.epochMs + 60_000)).toBeNull();
+    expect(await totpStep(OLD.secret, OLD.token, OLD.epochMs - 30_001)).toBeNull();
+    expect(await totpStep(OLD.secret, OLD.token, OLD.epochMs - 60_000)).toBeNull();
   });
 });

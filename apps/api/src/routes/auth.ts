@@ -64,7 +64,15 @@ import {
   sessionEpochSql,
 } from '../auth/sessionEpoch.ts';
 import { deviceTrustMs, passwordLoginDisabled, readSetting, readSettings } from '../auth/settings.ts';
-import { decryptTotpSecret, encryptTotpSecret, normalizeCode, totpSetup, verifyTotp } from '../auth/totp.ts';
+import {
+  decryptTotpSecret,
+  encryptTotpSecret,
+  normalizeCode,
+  setTotpLastStep,
+  totpSetup,
+  totpStep,
+  useTotpCode,
+} from '../auth/totp.ts';
 import { background } from '../background.ts';
 import { retimeScheduler, syncIntervalChanged } from '../mail/syncInterval.ts';
 import { requestIsSecure } from '../middleware.ts';
@@ -79,7 +87,6 @@ const SETUP_MS = 10 * 60 * 1000;
 const RESET_LINK_MS = 60 * 60 * 1000;
 const UNLOCK_FAILS = 5;
 const UNLOCK_WINDOW_MS = 15 * 60 * 1000;
-export const REPLAY_MS = 90 * 1000;
 const LOCK_PIN_RE = /^\d{4,6}$/;
 const AVATAR_RE = /^data:image\/(jpeg|png|gif|webp);base64,/;
 const REGISTRATION_LOCK = 7936352;
@@ -512,8 +519,8 @@ export function registerAuthRoutes(api: Api): void {
       deps.auth.limiter.reset(`totp:${pending.userId}`);
       return c.json({ ...answer, recoveryCodesRemaining: remaining });
     }
-    if (!(await verifyTotp(secret, code, deps.auth.now()))) return fail('Invalid code');
-    if (!deps.auth.once.first(`totp_used:${user.id}:${code}`, REPLAY_MS)) return fail('Invalid code');
+    // A code already used (here or by a device sign-in) is refused like a wrong one.
+    if (!(await useTotpCode(deps.db, user.id, secret, code, deps.auth.now()))) return fail('Invalid code');
 
     const answer = await completeSignIn(c, user, 'totp_success', pendingEpoch(c, user));
     if (body.rememberDevice === true) await rememberDevice(c, user.id);
@@ -595,7 +602,8 @@ export function registerAuthRoutes(api: Api): void {
     }
     const limited = secondFactorHit(c, pending.userId);
     if (limited) return limited;
-    if (!(await verifyTotp(secret, normalizeCode(body.code), deps.auth.now()))) {
+    const step = await totpStep(secret, normalizeCode(body.code), deps.auth.now());
+    if (step === null) {
       return c.json({ error: 'Invalid code, check your device clock and try again.' }, 400);
     }
     await deps.db.transaction().execute(async (trx) => {
@@ -604,6 +612,8 @@ export function registerAuthRoutes(api: Api): void {
         .set({ totp_secret: encryptTotpSecret(secret, deps.config.encryptionKey), totp_enabled: true })
         .where('id', '=', pending.userId)
         .execute();
+      // The code just typed cannot sign in again.
+      await setTotpLastStep(trx, pending.userId, step);
       // Codes of an earlier secret would no longer match anyway; they go.
       await deleteRecoveryCodes(trx, pending.userId);
     });

@@ -55,6 +55,7 @@ import io.selfhostr.plimail.core.auth.BiometricSupport
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Space
+import javax.crypto.Cipher
 
 interface LockActions {
     fun digit(d: Int) {}
@@ -73,7 +74,8 @@ fun LockRoute(viewModel: LockViewModel = hiltViewModel()) {
     val title = stringResource(R.string.lock_biometric_title)
     val negative = stringResource(R.string.lock_biometric_negative)
     val prompt: () -> Unit = {
-        if (canBiometric && activity != null) showBiometricPrompt(activity, title, negative, viewModel::biometricSucceeded)
+        val cipher = if (canBiometric) viewModel.biometricCipher() else null
+        if (cipher != null && activity != null) showBiometricPrompt(activity, title, negative, cipher, viewModel::biometricSucceeded)
     }
     BackHandler { activity?.moveTaskToBack(true) }
     // Offered once when the lock shows; the button asks again.
@@ -90,12 +92,19 @@ fun LockRoute(viewModel: LockViewModel = hiltViewModel()) {
     )
 }
 
-private fun showBiometricPrompt(activity: FragmentActivity, title: String, negative: String, onSuccess: () -> Unit) {
+private fun showBiometricPrompt(
+    activity: FragmentActivity,
+    title: String,
+    negative: String,
+    cipher: Cipher,
+    onSuccess: (Cipher?) -> Unit,
+) {
     val prompt = BiometricPrompt(
         activity,
         ContextCompat.getMainExecutor(activity),
         object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onSuccess()
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) =
+                onSuccess(result.cryptoObject?.cipher)
         },
     )
     prompt.authenticate(
@@ -104,6 +113,7 @@ private fun showBiometricPrompt(activity: FragmentActivity, title: String, negat
             .setNegativeButtonText(negative)
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
             .build(),
+        BiometricPrompt.CryptoObject(cipher),
     )
 }
 

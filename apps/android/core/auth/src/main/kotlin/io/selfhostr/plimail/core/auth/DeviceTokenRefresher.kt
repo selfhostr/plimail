@@ -32,8 +32,9 @@ enum class RefreshOutcome {
  *
  * One refresh at a time ([mutex]): a second caller waits, then finds the token fresh. The new token is written
  * to the encrypted store before the client stops sending the old one. An answer lost on the way (network cut)
- * is sent again once with the old token, still inside the server's 5 minutes of grace, so the device keeps a
- * token that works; past that the old token would revoke the device.
+ * is asked again with the old token, backing off (3 s, 12 s, 48 s, 2 min) but only while the server's 5 minutes
+ * of grace leave room for the call itself: once they are over, every request still carrying the old token
+ * would revoke the device, so a short network cut must not be enough to lose it.
  */
 @Singleton
 class DeviceTokenRefresher @Inject constructor(
@@ -43,7 +44,7 @@ class DeviceTokenRefresher @Inject constructor(
 ) {
     private val mutex = Mutex()
 
-    /** Waited before the one retry of a lost answer; well inside the 5 minutes of grace. */
+    /** The first wait before asking again after a lost answer; the next ones are [BACKOFF] times longer. */
     internal var retryDelayMillis: Long = 3_000
 
     fun isDue(session: StoredSession, now: Long = clock.millis()): Boolean {
@@ -57,7 +58,7 @@ class DeviceTokenRefresher @Inject constructor(
         val session = sessions.session ?: return@withLock RefreshOutcome.NotDue
         if (!isDue(session)) return@withLock RefreshOutcome.NotDue
         val sentAt = clock.millis()
-        var retried = false
+        var attempt = 0
         while (true) {
             try {
                 val body = api.authDeviceRefresh().bodyOrThrow()
@@ -74,9 +75,10 @@ class DeviceTokenRefresher @Inject constructor(
                 return@withLock RefreshOutcome.Failed
             } catch (e: IOException) {
                 // The answer may have been lost after the server swapped the token: the old one has 5 minutes.
-                if (retried || clock.millis() - sentAt + retryDelayMillis >= GRACE) return@withLock RefreshOutcome.Failed
-                retried = true
-                delay(retryDelayMillis)
+                val wait = BACKOFF.getOrNull(attempt)?.let { it * retryDelayMillis } ?: return@withLock RefreshOutcome.Failed
+                if (clock.millis() - sentAt + wait >= GRACE - CALL_MARGIN) return@withLock RefreshOutcome.Failed
+                attempt++
+                delay(wait)
             } catch (e: kotlinx.serialization.SerializationException) {
                 return@withLock RefreshOutcome.Failed
             }
@@ -89,5 +91,9 @@ class DeviceTokenRefresher @Inject constructor(
         const val DAY = 24L * 60 * 60 * 1000
         const val EARLY = 7 * DAY
         const val GRACE = 5L * 60 * 1000
+
+        /** Room left in the grace for the retried call itself (connect and read timeouts). */
+        const val CALL_MARGIN = 60L * 1000
+        private val BACKOFF = listOf(1L, 4L, 16L, 40L)
     }
 }

@@ -22,6 +22,18 @@ object AuthModule {
 
     @Provides
     fun clock(): Clock = Clock.systemUTC()
+
+    @Provides
+    fun uptime(): Uptime = Uptime { android.os.SystemClock.elapsedRealtime() }
+
+    @Provides
+    @Singleton
+    fun biometricKeys(): BiometricKeys = KeystoreBiometricKeys()
+}
+
+/** Milliseconds since boot (`SystemClock.elapsedRealtime`): only goes forward, restarts at a reboot. */
+fun interface Uptime {
+    fun millis(): Long
 }
 
 /** The name the device is listed under in Réglages > Sécurité ("Google Pixel 8"). */

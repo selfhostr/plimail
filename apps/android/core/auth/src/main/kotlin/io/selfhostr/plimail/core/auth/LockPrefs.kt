@@ -23,6 +23,9 @@ interface LockPrefs {
     /** When the app went to the background (epoch ms), to lock on its return even after the process died. */
     var backgroundAt: Long?
 
+    /** The time since boot when it went to the background, against a wall clock set back by hand. */
+    var backgroundUptime: Long?
+
     /** Locked and not unlocked yet: a restart does not open the app. */
     var locked: Boolean
 
@@ -35,6 +38,7 @@ class InMemoryLockPrefs : LockPrefs {
     override var pinLength: Int? = null
     override var biometric = false
     override var backgroundAt: Long? = null
+    override var backgroundUptime: Long? = null
     override var locked = false
     override fun clear() {
         hasPin = false
@@ -42,6 +46,7 @@ class InMemoryLockPrefs : LockPrefs {
         pinLength = null
         biometric = false
         backgroundAt = null
+        backgroundUptime = null
         locked = false
     }
 }
@@ -63,7 +68,11 @@ class SharedPreferencesLockPrefs(context: Context) : LockPrefs {
         set(v) = prefs.edit { putBoolean("biometric", v) }
     override var backgroundAt: Long?
         get() = prefs.getLong("backgroundAt", 0).takeIf { it > 0 }
-        set(v) = prefs.edit { if (v == null) remove("backgroundAt") else putLong("backgroundAt", v) }
+        // Committed at once, as [locked]: the process may be killed right after it goes to the background.
+        set(v) = prefs.edit(commit = true) { if (v == null) remove("backgroundAt") else putLong("backgroundAt", v) }
+    override var backgroundUptime: Long?
+        get() = prefs.getLong("backgroundUptime", -1).takeIf { it >= 0 }
+        set(v) = prefs.edit(commit = true) { if (v == null) remove("backgroundUptime") else putLong("backgroundUptime", v) }
     override var locked: Boolean
         get() = prefs.getBoolean("locked", false)
         // Committed at once: the process may die right after the app goes to the background.

@@ -689,7 +689,7 @@ export const authRoutes = defineRoutes([
     method: 'GET',
     path: '/api/totp/setup',
     auth: 'session',
-    responses: { 200: TotpSetupBody, 401: ErrorBody, 429: ErrorBody },
+    responses: { 200: TotpSetupBody, 400: CodedErrorBody, 401: ErrorBody, 429: ErrorBody },
     spec: `${SPEC}#totpsetup`,
   },
   {
@@ -698,7 +698,7 @@ export const authRoutes = defineRoutes([
     path: '/api/totp/enable',
     auth: 'session',
     body: z.object({ code: z.string() }),
-    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody },
+    responses: { 200: OkBody, 400: z.union([CodedErrorBody, ErrorBody]), 401: ErrorBody, 429: ErrorBody },
     spec: `${SPEC}#totpenable`,
   },
   {
@@ -789,7 +789,7 @@ export const authRoutes = defineRoutes([
     body: PasswordConfirm,
     responses: {
       200: WebAuthnOptions,
-      400: ReauthErrorBody,
+      400: z.union([CodedErrorBody, ReauthErrorBody]),
       401: ErrorBody,
       403: CodedErrorBody,
       404: ErrorBody,

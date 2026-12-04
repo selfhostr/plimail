@@ -17,6 +17,21 @@ export function formatIssues(error: z.ZodError, label: string): string[] {
   return lines;
 }
 
+/**
+ * Header names are case-insensitive: the fixtures and `fetch` use lowercase names, the contract the usual
+ * spelling (`ETag`, `X-Filename`). Each name the schema declares gets the value of any spelling of it.
+ */
+export function headersFor(schema: z.ZodType, headers: Record<string, string>): Record<string, string> {
+  const lower = new Map(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
+  const out: Record<string, string> = { ...headers };
+  const shape = (schema as { shape?: Record<string, unknown> }).shape;
+  for (const name of Object.keys(shape ?? {})) {
+    const value = lower.get(name.toLowerCase());
+    if (value !== undefined) out[name] = value;
+  }
+  return out;
+}
+
 /** Checks the request a fixture is about to send against the route's input schemas. */
 export function checkInput(
   route: AnyRoute,
@@ -44,7 +59,9 @@ export function checkInput(
   for (const [label, schema, value] of pairs) {
     if (!schema) continue;
     if (label === 'body' && value === undefined) continue;
-    const result = schema.safeParse(value);
+    const result = schema.safeParse(
+      label === 'headers' ? headersFor(schema, value as Record<string, string>) : value,
+    );
     if (!result.success) problems.push(...formatIssues(result.error, `request ${label}`));
   }
   return problems.length ? { ok: false, problems } : { ok: true };
@@ -80,12 +97,12 @@ export function checkResponse(route: AnyRoute, response: HttpResponse, expectSta
   return problems.length ? { ok: false, problems } : { ok: true };
 }
 
-/** The response headers a DAV route documents for that status, by lowercase name. */
+/** The response headers a route documents for that status (any spelling of each name). */
 export function checkResponseHeaders(route: AnyRoute, response: HttpResponse): Check {
   const schema = 'responseHeaders' in route ? route.responseHeaders?.[response.status] : undefined;
   if (!schema) return { ok: true };
   const headers = Object.fromEntries([...response.headers].map(([k, v]) => [k.toLowerCase(), v]));
-  const result = schema.safeParse(headers);
+  const result = schema.safeParse(headersFor(schema, headers));
   return result.success
     ? { ok: true }
     : { ok: false, problems: formatIssues(result.error, 'response headers') };

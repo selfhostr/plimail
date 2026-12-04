@@ -66,7 +66,12 @@ exactly as `forwardedMessages` does; the browser never downloads and re-uploads 
 be a row of an account of the session user (any of the user's accounts, not only the sending one), else
 `404 Forwarded message not found`, with nothing fetched. The same message named twice (in either field) is
 attached once; more than 20 distinct whole messages in all is `400 Too many forwarded messages (max 20)`. The raw
-source has no declared size: it counts in the 25 MB as it arrives (`400 Total attachment size exceeds 25 MB`).
+source has no declared size (no `messages.size` column, and the engine gives no RFC822.SIZE): before any fetch,
+the decoded sizes of its stored attachments count as a floor in the 25 MB with everything else, and a message
+whose floor no longer fits is not fetched; the source then counts in the 25 MB as it arrives
+(`400 Total attachment size exceeds 25 MB` either way). Whole messages are fetched one after the other, and one
+at a time per user across that user's parallel sends and draft saves (in memory, per process): a few parallel
+forwards of a large message wait for each other instead of loading together.
 Works the same for `mailSend.send`, the scheduled routes (the source is fetched when the message is scheduled and
 stored with it, like the other forwarded parts) and `mailSend.saveDraft`. Not stored as an upload: the upload quota
 (100 MB kept per user) does not apply.
@@ -227,12 +232,21 @@ Source: `routes/send.js` l. 21-35, 112-124, 221-238; `backend/src/services/sendH
 
 The composer sends a stable `X-Idempotency-Key` header (cut to 128 chars) per logical send, scoped to
 the user. A retry with a key whose send finished gets the cached answer (24 h). A held send's cached
-answer is returned with a fresh `remainingMs`, unless its status is `lost`, in which case the key is
-freed and the request sends anew. A concurrent request with the same key while delivery runs (an
+answer is returned with a fresh `remainingMs` while its job is known to this process. When it is not
+(another replica, or a process that stopped): once the job had started delivering (a `started` mark is
+written under the key before SMTP) the answer is
+`409 { "error": "This message may already have been sent. Check the Sent folder before sending it again.", "code": "check_sent" }`
+and nothing is sent; if it never started, the pending answer is replayed until 60 s past `sendAt` (a live
+replica starts it at `sendAt`), then the send is taken as lost: the key is freed and the request sends anew. A concurrent request with the same key while delivery runs (an
 in-flight marker, 5 min TTL, taken just before delivery) gets `409`. A failure before delivery frees
-the key. The new backend keeps the keys and the held-send status in process memory (decided in #52:
-one process serves an instance); the old backend's `503` when its Redis store was down cannot happen
-any more. After a crash a held send that was still pending reads `unknown`, not `lost`.
+the key. The new backend keeps the keys in Postgres (table `send_idempotency`, migration 0062): a
+deploy or a restart between two retries of the native app replays the answer instead of sending again,
+and two replicas share them (the reservation is one atomic statement). A held send delivered by a
+stopping process (graceful stop) is replayed as its result. The held-send status stays in process memory
+(decided in #52); the old backend's `503` when its Redis store was down cannot happen any more: a database
+error before delivery is a `500`, and one after delivery is logged without changing the answer (that send
+is then not replayed). After a crash a held send that was still pending reads `unknown`, not `lost`; a retry
+sends it once it is 60 s past its time (above), and a marker left in flight by a crash lapses after 5 min.
 Source: `routes/send.js` l. 43-67, 85-110, 127-139.
 
 ### PGP fields (V1.1)
@@ -622,7 +636,11 @@ draft on IMAP, replacing the previous copy.
 `messageId` only with `includeIdentity: true`; `scheduledRemoved` only with `fromScheduled`. The
 composer keeps `{ uid, folder, accountId }` as the pointer to replace next time.
 
-**Errors**: as above; `500 { error }` with the error message for IMAP failures.
+**Errors**: as above; `500 { error }` with the error message for IMAP failures. New: at most 60 saves per
+minute per user (in memory, per process), checked first:
+`429 { "error": "Too many draft saves in a short time. Try again in a minute.", "code": "rate_limited" }`
+with `Retry-After` (seconds). A forwarded whole message (`part: "rfc822"`) is fetched as on a send
+(see "Forward as attachment" above).
 
 **Side effects**: IMAP APPEND and expunge; `messages` row upsert and delete; `drafts_changed`.
 

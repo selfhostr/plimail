@@ -7,7 +7,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import org.junit.Rule
@@ -89,6 +95,22 @@ class AgendaScreenshotTest {
                 ),
             ),
         )
+    }
+
+    @Test
+    fun touchTargetsAreAtLeast44() {
+        compose.setContent { PlimailTheme { AgendaScreen(base.copy(view = AgendaView.Month), actions) } }
+        listOf("Accepter", "Peut-être", "Refuser", "Aujourd'hui").forEach {
+            compose.onNodeWithText(it).assertHeightIsAtLeast(44.dp).assertHasClickAction()
+        }
+        // A day of the month grid (no letter above) and of the week strip.
+        compose.onNodeWithContentDescription("Mercredi 16 décembre").assertHeightIsAtLeast(44.dp).assertWidthIsAtLeast(44.dp)
+    }
+
+    @Test
+    fun weekDayTouchTarget() {
+        compose.setContent { PlimailTheme { AgendaScreen(base, actions) } }
+        compose.onNodeWithContentDescription("Vendredi 4 décembre").assertHeightIsAtLeast(44.dp).assertWidthIsAtLeast(44.dp)
     }
 
     @Test

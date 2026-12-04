@@ -1,7 +1,6 @@
 package io.selfhostr.plimail.feature.agenda
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -34,7 +34,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -202,13 +201,19 @@ private fun Header(state: AgendaUiState, actions: AgendaActions) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ViewMenu(state, actions, Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(
-                    onClick = actions::today,
-                    modifier = Modifier.height(36.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, colors.lineStrong),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Space.s6),
-                ) { Text(stringResource(R.string.agenda_today), color = colors.ink, fontSize = FontSize.base, fontWeight = FontWeight.Medium) }
+                // 36 high as in the mockup, inside a 44 high touch target.
+                Box(
+                    modifier = Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { actions.today() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .height(36.dp)
+                            .border(1.dp, colors.lineStrong, RoundedCornerShape(10.dp))
+                            .padding(horizontal = Space.s6),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(stringResource(R.string.agenda_today), color = colors.ink, fontSize = FontSize.base, fontWeight = FontWeight.Medium) }
+                }
                 HeaderIcon(AgendaIcons.Calendars, stringResource(R.string.agenda_calendars)) { actions.showCalendars(true) }
                 HeaderIcon(AgendaIcons.Sync, stringResource(R.string.agenda_sync), actions::sync)
             }
@@ -300,8 +305,10 @@ private fun DayCell(state: AgendaUiState, day: LocalDate, actions: AgendaActions
     val selected = day == state.selected
     val today = day == state.today
     val description = dayTitle(day, state.today)
+    // A touch target of at least 44 by 44, with or without the day letter (week strip or month grid).
     Column(
         modifier = Modifier
+            .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
             .clickable(role = Role.Tab) { actions.select(day) }
             .semantics(mergeDescendants = true) {
                 contentDescription = description
@@ -477,11 +484,11 @@ internal fun AnswerButtons(selected: Answer?, enabled: Boolean, modifier: Modifi
             }
             Box(
                 modifier = Modifier
-                    .heightIn(min = 32.dp)
+                    .heightIn(min = 44.dp)
                     .background(if (filled) colors.primary else Color.Transparent, RoundedCornerShape(8.dp))
                     .then(if (filled) Modifier else Modifier.border(1.dp, colors.lineStrong, RoundedCornerShape(8.dp)))
                     .clickable(enabled = enabled, role = Role.Button) { onAnswer(answer) }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                    .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,
             ) { Text(stringResource(text), fontSize = FontSize.md, fontWeight = FontWeight.Medium, color = fg) }
         }

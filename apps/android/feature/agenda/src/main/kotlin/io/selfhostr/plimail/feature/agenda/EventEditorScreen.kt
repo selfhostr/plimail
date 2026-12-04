@@ -95,7 +95,7 @@ fun EventEditorScreen(state: AgendaUiState, editor: EditorState, actions: Agenda
                 )
                 Box(
                     modifier = Modifier
-                        .heightIn(min = 36.dp)
+                        .heightIn(min = 44.dp)
                         .background(colors.primary, RoundedCornerShape(10.dp))
                         .clickable(enabled = !editor.saving && editor.calendarId.isNotEmpty(), role = Role.Button) { actions.save() }
                         .padding(horizontal = Space.s7, vertical = Space.s4),

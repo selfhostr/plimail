@@ -36,8 +36,12 @@ data object LockSettingsDestination
 @Serializable
 data class PinEditDestination(val mode: String)
 
+/**
+ * Sessions et appareils. [afterRefusal]: opened by "Ce n'était pas moi" on the approval screen of a browser
+ * sign-in (the app navigates here from the QR scan), which adds a line on what to do next.
+ */
 @Serializable
-data object DevicesDestination
+data class DevicesDestination(val afterRefusal: Boolean = false)
 
 @Serializable
 data object AboutDestination
@@ -59,7 +63,7 @@ fun NavGraphBuilder.settingsGraph(navController: NavController, appVersion: Stri
                         SettingsEntry.Notifications -> NotificationsDestination
                         SettingsEntry.Appearance -> AppearanceDestination
                         SettingsEntry.Lock -> LockSettingsDestination
-                        SettingsEntry.Devices -> DevicesDestination
+                        SettingsEntry.Devices -> DevicesDestination()
                         SettingsEntry.ScanQr -> null
                         SettingsEntry.About -> AboutDestination
                     }

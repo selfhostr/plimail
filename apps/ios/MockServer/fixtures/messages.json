@@ -290,5 +290,46 @@
     ],
     "total": 2,
     "nextCursor": null
+  },
+  "3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11/Drafts": {
+    "messages": [
+      {
+        "id": "c1a20009-3b4c-4d5e-9f6a-7b8c9d0e1f2a",
+        "uid": "31",
+        "folder": "Drafts",
+        "message_id": "<draft31@example.org>",
+        "subject": "Sortie vélo dimanche",
+        "from_name": "Alex Martin",
+        "from_email": "alex@example.org",
+        "to_addresses": [
+          {
+            "name": "Jonas Weber",
+            "email": "jonas@example.com"
+          }
+        ],
+        "cc_addresses": null,
+        "reply_to": null,
+        "in_reply_to": null,
+        "thread_references": null,
+        "date": "2026-12-02T20:10:00.000Z",
+        "snippet": "Départ 9 h devant la gare, on prend le col si le temps le permet.",
+        "is_read": true,
+        "is_starred": false,
+        "has_attachments": false,
+        "account_id": "3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11",
+        "account_name": "Personnel",
+        "account_email": "alex@example.org",
+        "account_color": "#7da9ff",
+        "delivery_addresses": null,
+        "category": null,
+        "list_unsubscribe": null,
+        "list_unsubscribe_post": null,
+        "is_bulk": false,
+        "reaction_emoji": null,
+        "has_contact_photo": false
+      }
+    ],
+    "total": 1,
+    "nextCursor": null
   }
 }

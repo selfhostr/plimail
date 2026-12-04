@@ -582,8 +582,9 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       `0011_totp_recovery_codes` (#283), `0012_messages_read_indexes` (#289), `0013_user_notifications` (#310),
       `0014_user_ai_settings` (#244), `0015_search_functions` (#358, core), `0016_calendar_shares` (#409),
       `0017_mail_attachment_uploads` (#410), `0053_device_tokens` (native app tokens), `0054_push_installs` (native
-      app push, specs/api/push.md), `0056_sync_changes` and `0059_sync_truncate` (the change feed of the mobile
-      clients, see below), `0062_send_idempotency` (the idempotency keys of sends, a new table only). There is no 0007 on `main` (the number was held for the search
+      app push, specs/api/push.md), `0056_sync_changes`, `0059_sync_truncate` and `0061_sync_more_kinds` (the change
+      feed of the mobile clients, see below), `0062_send_idempotency` (the idempotency keys of sends, a new table
+      only). There is no 0007 on `main` (the number was held for the search
       functions, which landed as 0015). The old backend ignores the new tables after a rollback. All are idempotent
       (no migrations table) and run in one transaction at start, before the server listens, so their time
       counts against `HEALTH_TIMEOUT`.
@@ -608,18 +609,23 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
   - [ ] **0056 adds triggers to existing tables.** `0056_sync_changes` (specs/api/sync.md#syncchanges) creates
         `sync_changes`, `sync_change_horizons`, the sequence `plimail_sync_seq`, the functions
         `public.plimail_sync_*` and AFTER triggers `plimail_sync_*` on `messages`, `folders`, `email_accounts`
-        (statement level, with transition tables), `account_aliases`, `account_notification_folders`,
+        (INSERT and DELETE at statement level with transition tables, UPDATE at row level with a WHEN clause on
+        the columns the client sees), `account_aliases`, `account_notification_folders`,
         `folder_sync_exclusions` and `users` (row level). No column changes, no data is rewritten, nothing is
         backfilled (a client starts with a reset), so it is quick. It needs PostgreSQL 14+ (`CREATE OR REPLACE
         TRIGGER`, `xid8`) and a role that owns those tables (like 0012). From then on every write to them, the
         old backend's too after a rollback, also writes `sync_changes`: one `INSERT ... ON CONFLICT` per
-        statement. After a rollback nobody prunes the table; to remove the feature by hand:
-        `DROP TRIGGER plimail_sync_messages_ins ON messages;` (and `_upd`, `_del`, the same for `folders` and
-        `email_accounts`, then `plimail_sync_account_aliases`, `plimail_sync_account_notification_folders`,
-        `plimail_sync_folder_sync_exclusions`, `plimail_sync_forget_user`), then
-        `DROP FUNCTION public.plimail_sync_messages, public.plimail_sync_folders, public.plimail_sync_accounts,
-        public.plimail_sync_account_parts, public.plimail_sync_folder_exclusions, public.plimail_sync_forget_user;
-        DROP TABLE sync_changes, sync_change_horizons; DROP SEQUENCE plimail_sync_seq;`. The next start of the
+        INSERT or DELETE statement, and one per row an UPDATE changes visibly (an UPDATE of the body cache,
+        `read_changed_at` or `synced_at` only evaluates the WHEN clause). Measured on PostgreSQL 16 with 50 000
+        messages (#429 follow-up): a bulk `read_changed_at` update spent 136 to 158 ms in the statement trigger
+        and 0 in the row trigger, a 10 000 row body-cache update 32 ms and 0; marking 50 000 messages read costs
+        1.06 to 1.16 s in the row trigger against 0.51 to 0.62 s in the statement one (half a second more on a
+        statement of about 20 s): the frequent writes the client does not see became free, the rare bulk visible
+        change costs a little more. After a
+        rollback nobody prunes the table; to remove the feature by hand, drop every trigger of ours
+        (`SELECT format('DROP TRIGGER %I ON %I;', tgname, tgrelid::regclass) FROM pg_trigger WHERE tgname LIKE
+        'plimail_sync_%'`, run its output), then every function `public.plimail_sync_*`,
+        `DROP TABLE sync_changes, sync_change_horizons; DROP SEQUENCE plimail_sync_seq;`. The next start of the
         new backend creates them again. Time a bulk write (the first sync of a large account) on the shadow
         copy with and without the triggers.
         **Measured on the lab (2026-12-04, main 55416f9f, G2 run 15).** 5 000-row statements on a copy of the
@@ -644,6 +650,12 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
         down by 13 autovacuums. Verdict PASS: heap after GC +1.95 MB/h, RSS +9.1 MB/h over 20 min after warm-up
         (268.7 to 272.4 MB), 0 persistent UID gap, every account idling, p95 list 17 ms, body 30 ms, search 25 to
         59 ms by class.
+  - [ ] **0061 adds the calendars, events, address books and contacts to the feed.** `0061_sync_more_kinds`
+        adds functions `public.plimail_sync_*` and AFTER triggers `plimail_sync_*` (same rule as 0056) on
+        `calendars`, `calendar_events`, `caldav_accounts` and `carddav_accounts` (the name only), `carddav_books`,
+        `carddav_cards`, `contacts` and `email_account_verifications` (an address proof made, dropped or moved
+        changes `verified` of its account), plus AFTER TRUNCATE triggers on them. Nothing is altered or
+        backfilled. Same removal as 0056.
   - [ ] **0059 resets every client on a TRUNCATE.** `0059_sync_truncate` adds `public.plimail_sync_reset_all()`,
         `public.plimail_sync_truncated()` and AFTER TRUNCATE statement triggers `plimail_sync_<table>_truncate` on
         the seven tracked tables: a TRUNCATE (the old backend's backup restore, `TRUNCATE ... CASCADE` then
@@ -662,6 +674,26 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
         table from disk. Time them on a restored, production-sized copy of the dump; if 0003 and 0012 together
         come close to `HEALTH_TIMEOUT` (120 s), raise it, or create both indexes by hand beforehand with
         `CREATE INDEX CONCURRENTLY` and the same names and definitions (0012 is then a no-op).
+  - [ ] **Lock waits at boot are bounded.** A trigger the same statement created (its comment
+        `plimail:<sha256 of the statement>:<sha256 of its pg_get_triggerdef>`; without one, a
+        `pg_get_triggerdef` identical to the statement) and an index that already exists are skipped without a
+        lock on their table, so a
+        start on an up-to-date database takes no lock on the old backend's tables. Whatever still runs (the
+        first start: 0003, 0004, 0012, 0056, 0059) waits at most 3 s per lock (`lock_timeout`; writes to that
+        table queue behind the wait); the whole transaction is then rolled back and tried again after 5, 5, 10,
+        10, 15, 15 and 15 s, at most 99 s in all, inside `HEALTH_TIMEOUT`. The fatal line `database migrations
+        failed: migration <name> waited more than 3 s for a lock on <table>, 8 times; held by pid <n> (idle in
+        transaction for <s> s, ...)` names the sessions holding a lock, and the process exits with code 75
+        (`docker inspect -f '{{.State.ExitCode}}'`). With `restart: unless-stopped` the container starts again
+        and repeats this as long as the session stays: act on the named pid, check it is the stuck one (a reader
+        idle in its transaction is listed too), then `SELECT pg_terminate_backend(<n>);`. A second replica
+        still waits for the first one's migrations (advisory lock, no timeout).
+  - [ ] Right before the cutover, find the sessions left idle in a transaction and end them (or the client
+        that opened them): `SELECT pid, application_name, now() - xact_start FROM pg_stat_activity WHERE state
+        LIKE 'idle in transaction%';`, then `SELECT pg_terminate_backend(<pid>);`.
+  - [ ] An index skipped by name may be INVALID (a manual `CREATE INDEX CONCURRENTLY` that failed, see 0012):
+        `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;` must return no row of ours; drop and
+        rebuild one that does.
   - [ ] Count, read-only, on the shadow copy and again on production the day before:
         `SELECT count(*) FILTER (WHERE is_deleted IS NULL), count(*) FROM messages;` and
         `SELECT lower(recovery_email), array_agg(username ORDER BY created_at NULLS LAST, id) FROM users
@@ -810,12 +842,12 @@ the dump loses everything written since the cutover and is a decision, not a scr
   `PATCH /profile/recovery-email`, 409 "Username already taken" on the admin user edit, and the same 409 on a
   registration through an invite whose address is taken. The restore query for the displaced addresses is in
   `apps/api/src/migrations.ts` (0004).
-- **The sync feed keeps filling.** The triggers of 0056 and 0059 stay: every write of the old backend also writes
+- **The sync feed keeps filling.** The triggers of 0056, 0059 and 0061 stay: every write of the old backend also writes
   `sync_changes` (one row per entity), and nothing prunes it until the new backend runs again. They run as the
   writing role with its `search_path` (not `SECURITY DEFINER`, unqualified table names), so the old backend must
   use the same role and schema as the new one (true in the cutover: one database, one role); otherwise its
   writes to the tracked tables fail. The old backend's backup restore (TRUNCATE then INSERT) resets every
-  mobile client (0059). To stop it after a rollback meant to last, run the removal SQL of 0056 and 0059 above.
+  mobile client (0059). To stop it after a rollback meant to last, run the removal SQL of 0056 and 0059 above (it covers 0061).
 - **Lost:** flag changes queued in `pending_flag_pushes` that were not yet sent are never replayed by the old
   backend. Mail sent between the cutover and the rollback is not undone; scheduled sends the new backend created
   are sent by the old one. Users are signed out again.

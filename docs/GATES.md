@@ -553,10 +553,11 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
      shows that the step itself added, removed or moved no row and lowered no sequence; it does not compare with
      anything outside. `--counts` after the start of the new image (compare with the step's report) differs by
      design: the new image's migrations add tables (`sessions`, `user_session_epochs`, `recovery_email_*`,
-     `pending_flag_pushes`, `carddav_*`, `user_notifications`, `calendar_shares` and the others listed under
-     Migrations, plus 0018 `mail_autoreply_*` and 0019 `calendar_share_recipients` with its backfill rows once
-     #437 is on `main`) and `system_settings` defaults (0002); messages and folders move with the sync, and
-     `auth_events` with each sign-in. A table of the old backend that lost rows right after the start is the
+     `pending_flag_pushes`, `carddav_*`, `user_notifications`, `calendar_shares`, 0019
+     `calendar_share_recipients` with its backfill rows, 0050 `email_account_verifications`, 0056
+     `sync_changes` and the others listed under Migrations) and `system_settings` defaults (0002); messages and
+     folders move with the sync, `sync_changes` with every write to them (0056 triggers), and `auth_events`
+     with each sign-in. A table of the old backend that lost rows right after the start is the
      only thing to look at.
   - [ ] **On a copy of production first** (the night before, never on the production volume): restore the
         latest dump into a throwaway PostgreSQL (`pg_restore` of the full dump: the sequences come with it), then
@@ -565,7 +566,7 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
         moved`). Read the `preferences to convert` and `preferences converted` lines (the count per key) and keep the reports. Start the new
         image on that copy, sign in as a test user restored there if one exists, and check Réglages and the
         hidden folders. Time that start: it runs the new migrations, among them the plain `CREATE INDEX` on
-        `messages` of 0012 (and 0020 once #437 is on `main`), in the start-up transaction before the server
+        `messages` of 0012 (the only one on `main` on 2026-12-04), in the start-up transaction before the server
         listens, so on the production-sized copy it shows how much of `HEALTH_TIMEOUT` (120 s) they take; above
         about 60 s, raise `HEALTH_TIMEOUT` or create the indexes beforehand with `CREATE INDEX CONCURRENTLY`
         (see Migrations below), or the automatic rollback fires. Any `FAILED` line: do not cut over, post it
@@ -573,7 +574,7 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
   - [ ] On production, the day before: `deploy/cutover/migrate-data.sh --dry-run` (read the same counts).
 - [ ] **Graceful stop.** `stop_grace_period: 30s` on the `plimail` service. On SIGTERM the backend delivers held
       ("undo send") messages and forces the exit at `FORCE_EXIT_MS` (28 s, `packages/smtp/src/shutdown.ts`).
-- [ ] **Migrations.** On `main` (2026-12-03, `apps/api/src/migrations.ts` and `packages/core/src/migrations.ts`),
+- [ ] **Migrations.** On `main` (2026-12-04, `apps/api/src/migrations.ts` and `packages/core/src/migrations.ts`),
       run in name order: `0001_sessions` (#64), `0002_default_system_settings` (#96, inserts missing defaults),
       `0003_messages_is_deleted_not_null` and `0004_users_recovery_email_unique` (#208, the only two that change
       data, see below), `0005_recovery_email_changes` (#153), `0005_user_session_epochs` (#227),
@@ -581,12 +582,19 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       `0009_folder_sync_exclusions` (#260, core), `0010_account_notification_folders` (#275),
       `0011_totp_recovery_codes` (#283), `0012_messages_read_indexes` (#289), `0013_user_notifications` (#310),
       `0014_user_ai_settings` (#244), `0015_search_functions` (#358, core), `0016_calendar_shares` (#409),
-      `0017_mail_attachment_uploads` (#410), `0053_device_tokens` (native app tokens), `0054_push_installs` (native
-      app push, specs/api/push.md), `0056_sync_changes`, `0059_sync_truncate` and `0061_sync_more_kinds` (the change
-      feed of the mobile clients, see below), `0062_send_idempotency` (the idempotency keys of sends, a new table
-      only). There is no 0007 on `main` (the number was held for the search
-      functions, which landed as 0015). The old backend ignores the new tables after a rollback. All are idempotent
-      (no migrations table) and run in one transaction at start, before the server listens, so their time
+      `0017_mail_attachment_uploads` (#410), `0019_calendar_share_recipients` (#443, the verified recipient of
+      each share, backfilled once, flag table `calendar_share_recipients_backfill`), `0023_user_totp_steps`
+      (#479, the last TOTP step used), `0050_account_address_verifications` (`email_account_verifications` and
+      `address_verification_sends`), `0053_device_tokens` (native app tokens), `0054_push_installs` (native
+      app push, `push_devices`, specs/api/push.md), `0056_sync_changes` (`sync_changes`,
+      `sync_change_horizons` and the triggers), `0059_sync_truncate` and `0061_sync_more_kinds` (#477, triggers
+      only, on `calendars`, `calendar_events`, `caldav_accounts`, `carddav_*`, `contacts` and
+      `email_account_verifications`) (the change feed of the mobile clients, see below),
+      `0060_device_token_rotation` (`device_token_history`), `0062_send_idempotency` (#482, `send_idempotency`,
+      the idempotency keys of sends, a new table only). There is no 0007 on `main` (the number was held for
+      the search functions, which landed as 0015), and no 0018 or 0020 yet. The old backend ignores the new
+      tables after a rollback. All are idempotent (no migrations table) and run in one transaction at start,
+      before the server listens, so their time
       counts against `HEALTH_TIMEOUT`.
       `0015_search_functions` (the search takeover #358: laupernoe's search batch from #204 with the API part
       of #187) creates `unaccent` and `pg_trgm` `WITH SCHEMA public`
@@ -801,16 +809,25 @@ new    user_ai_settings            0014
 new    calendar_shares             0016
 new    calendar_public_links       0016
 new    mail_attachment_uploads     0017
-new    mail_autoreply_*            0018
 new    calendar_share_recipients   0019
+new    calendar_share_recipients_backfill 0019 (one flag row once the backfill ran)
+new    user_totp_steps             0023
+new    email_account_verifications 0050
+new    address_verification_sends  0050
 new    device_tokens               0053
 new    push_devices                0054
+new    sync_changes                0056 (one row per entity written since)
+new    sync_change_horizons        0056 (pruning and TRUNCATE horizons)
 new    device_token_history        0060
 new    send_idempotency            0062
 new    cutover_preferences_backup  data step (originals of the converted preferences)
 grow   system_settings             0002 inserts the missing defaults
 grow   recovery_email_displaced    0004 (one row per displaced address)
 grow   calendar_share_recipients   0019 backfill
+grow   sync_changes                0056/0061 triggers: every write to mail, calendar or contact rows, by either backend
+grow   sync_change_horizons        0059 a TRUNCATE of a tracked table, pruning
+grow   user_totp_steps             TOTP sign-ins on the new backend
+grow   send_idempotency            sends on the new backend
 grow   auth_events                 sign-ins
 grow   sessions                    sign-ins on the new backend
 shrink sessions                    TRUNCATE before the roll forward
@@ -819,8 +836,12 @@ shrink sessions                    TRUNCATE before the roll forward
 
 ### Rollback
 
-`rollback.sh` restores the saved override (old image, same database). The data is **not** restored; a restore from
-the dump loses everything written since the cutover and is a decision, not a script. What stays after a rollback:
+`cutover.sh` runs it by itself, preferences included, on a health timeout and on any failure or interrupt
+(a failing command, the data step, Ctrl-C, SIGTERM, SIGHUP) once the old backend is stopped: production is never
+left stopped (`CUTOVER FAILED after the point of no return (<stage>): <why>`, then rollback.sh in its own session,
+logged to `backups/rollback-<stamp>.log`; `deploy/cutover/test.sh` injects one at each step, a second Ctrl-C and a
+dead terminal included). Run the cutover inside tmux or screen. `rollback.sh` restores the saved override (old
+image, same database). The data is **not** restored; a restore from the dump loses everything written since the cutover and is a decision, not a script. What stays after a rollback:
 
 - Data written by the new backend stays, and is read by the old one (`cutover-check` reverse proves it).
 - Preferences: `rollback.sh` stops the new backend and runs `migrate-data.sh --revert` before it starts the old
@@ -834,7 +855,14 @@ the dump loses everything written since the cutover and is a decision, not a scr
   backend wrote again meanwhile.
 - Added tables: `sessions` (0001), `recovery_email_displaced` (0004), `recovery_email_changes` and
   `user_session_epochs` (0005), `pending_flag_pushes` (0006), `carddav_accounts`, `carddav_books` and
-  `carddav_cards` (0008), `folder_sync_exclusions` (0009), with their indexes; the `mail_invites` markers the new backend writes in the old
+  `carddav_cards` (0008), `folder_sync_exclusions` (0009), `account_notification_folders` (0010),
+  `totp_recovery_codes` and `instance_keys` (0011), `user_notifications` (0013), `user_ai_settings` (0014),
+  `calendar_shares` and `calendar_public_links` (0016), `mail_attachment_uploads` (0017),
+  `calendar_share_recipients` and `calendar_share_recipients_backfill` (0019), `user_totp_steps` (0023),
+  `email_account_verifications` and `address_verification_sends` (0050), `device_tokens` (0053),
+  `push_devices` (0054), `sync_changes` and `sync_change_horizons` (0056), `device_token_history` (0060),
+  `send_idempotency` (0062),
+  with their indexes; the `mail_invites` markers the new backend writes in the old
   table; the read indexes of 0012 and the search functions (0015) and indexes stay and are harmless to
   the old backend (the old search indexes were kept). To get the disk back after a rollback that is meant to last:
   `DROP INDEX CONCURRENTLY IF EXISTS idx_messages_search_trgm;` then the same for `idx_messages_search_order`,
@@ -871,14 +899,15 @@ a login, a send and a receive by hand, logs quiet for an hour.
 
 ## Status at a glance
 
-| Gate | Command (short)                                    | Last known result                                                                                      | Blocking                               |
-| ---- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------- |
-| G0   | `pnpm test:contract`, CI `contract`                | 2026-12-01: 222 pass, 0 fail on the old backend (#57); new backend in CI since 2026-12-02 (#113, #147) | none, done                             |
-| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; 2026-12-01: load 0 lost, 0 errors (#128); 2026-12-02: read indexes (#254, #289)          | per PR                                 |
-| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | 2026-12-04, run 15 (main 55416f9f): HAR 0, contract 0, render 0                                        | a run after the next API merges        |
-| G3   | `deploy/shadow`, `e2e/api-soak`                    | 2026-12-02: soak 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap; lab rehearsal 2 h PASS (#315)                  | #351, prerequisites above, a night     |
-| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: fwd 37/0/1, rev 18/0, roll fwd 4/0/1                                                       | check-list above (0012 timing), G2, G3 |
+| Gate | Command (short)                                    | Last known result                                                                                      | Blocking                        |
+| ---- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------- |
+| G0   | `pnpm test:contract`, CI `contract`                | 2026-12-01: 222 pass, 0 fail on the old backend (#57); new backend in CI since 2026-12-02 (#113, #147) | none, done                      |
+| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; 2026-12-01: load 0 lost, 0 errors (#128); 2026-12-02: read indexes (#254, #289)          | per PR                          |
+| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | 2026-12-04, run 15 (main 55416f9f): HAR 0, contract 0, render 0                                        | a run after the next API merges |
+| G3   | `deploy/shadow`, `e2e/api-soak`                    | 2026-12-02: soak 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap; lab rehearsal 2 h PASS (#315)                  | prerequisites above, a night    |
+| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-04 (d82bcbcd): fwd 41/0/1, rev 18/0, roll fwd 4/0/1; rehearsal PASS, 0 WARN (synthetic)        | 0012 timing, prod copy, G2, G3  |
 
-G2 row and the 0056 measures updated on 2026-12-04 (main 55416f9f).
-Rest updated on 2026-12-02 at 23:00 (open and merged states of every PR cited checked on GitHub that day, against
-`main` at 14376309). Update the date and the results when a gate moves.
+G2 row and the 0056 measures updated on 2026-12-04 (main 55416f9f). G3 and G4 updated on 2026-12-04 (#351 merged
+on 2026-12-03; G4 run against `main` at d82bcbcd with the real old image `ghcr.io/laupernoe/plimail:latest`, the
+rehearsal on `rehearsal/sample-dump.sh` data, no real data). G0 and G1 as of 2026-12-02. Update the date and the
+results when a gate moves.

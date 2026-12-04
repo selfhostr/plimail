@@ -102,6 +102,57 @@ else
 fi
 run cp -p "$OVERRIDE" "$SAVED"
 
+# Point of no return: from the stop of the old backend below (from the switch with --skip-data-step), a
+# failure must not leave production down. Under `set -e` a failing step (the stop, the data step, mktemp, awk,
+# the switch) would end the script with plimail stopped and nothing started; Ctrl-C, a TERM or a hangup (an SSH
+# session that drops) would do the same. So a failure, a signal or a health timeout from here on runs
+# rollback.sh: the data revert (migrate-data.sh --revert, a no-op when nothing was converted), the saved
+# override back and the old backend started again. Once only: the traps are cleared first, and INT, TERM and
+# HUP are ignored meanwhile. rollback.sh runs in its own session (setsid), so that a second Ctrl-C or the
+# hangup of the terminal never reaches it or its docker commands (the docker CLI takes SIGINT back even when
+# it is ignored), with its output in backups/rollback-<stamp>.log: the terminal may be gone. Logging is best
+# effort and `set -e` is off in there, so that a dead terminal cannot stop the rollback.
+ROLLED_BACK=0
+STAGE="old backend stopped"
+ROLLBACK_LOG=$BACKUPS/rollback-$STAMP.log
+note() { say "$*" >&2 2>/dev/null || true; say "$*" >> "$ROLLBACK_LOG" 2>/dev/null || true; }
+roll_back() {
+  set +e
+  local why=$1 code=$2
+  # errtrace also runs the trap in a command substitution: there it only fails, so that its caller rolls back.
+  [ "$BASHPID" = "$$" ] || exit "$code"
+  [ "$ROLLED_BACK" = 0 ] || return 0
+  ROLLED_BACK=1
+  trap - ERR
+  trap '' INT TERM HUP
+  note "CUTOVER FAILED after the point of no return ($STAGE): $why"
+  note "rolling back to $CURRENT with $here/rollback.sh $SAVED (data revert included); log: $ROLLBACK_LOG"
+  local rc from
+  from=$(wc -l < "$ROLLBACK_LOG" 2>/dev/null || echo 0)
+  if command -v setsid >/dev/null 2>&1; then
+    setsid -w "$here/rollback.sh" "$SAVED" >> "$ROLLBACK_LOG" 2>&1 < /dev/null; rc=$?
+  else
+    "$here/rollback.sh" "$SAVED" >> "$ROLLBACK_LOG" 2>&1 < /dev/null; rc=$?
+  fi
+  tail -n "+$((from + 1))" "$ROLLBACK_LOG" >&2 2>/dev/null
+  if [ "$rc" = 0 ]; then
+    note "rolled back: $CURRENT is running again (dump: $DUMP)"
+    note "error: cutover to $IMAGE failed ($why), rolled back to $CURRENT"
+  else
+    note "error: ROLLBACK FAILED too: act by hand (saved override: $SAVED, dump: $DUMP, then $here/migrate-data.sh --revert)"
+  fi
+  exit "$code"
+}
+arm_rollback() {
+  [ "$DRY" = 0 ] || return 0
+  # errtrace (-E): a failure inside a function, such as `run docker compose stop`, runs the trap too.
+  set -E
+  trap 'roll_back "exit $? from: $BASH_COMMAND" 1' ERR
+  trap 'roll_back "interrupted (SIGINT)" 130' INT
+  trap 'roll_back "terminated (SIGTERM)" 143' TERM
+  trap 'roll_back "hangup (SIGHUP: the terminal or the SSH session went away)" 129' HUP
+}
+
 # Data step (migrate-data.sh, docs/GATES.md G4): with the old backend stopped, so that nothing writes
 # meanwhile and the old frontend never reads a converted preference, convert the preferences (originals kept in
 # cutover_preferences_backup), move every sequence past its rows and check the volumes before and after, in one
@@ -110,20 +161,21 @@ run cp -p "$OVERRIDE" "$SAVED"
 if [ "$SKIP_DATA" = 1 ]; then
   say "data step skipped (--skip-data-step)"
 else
+  arm_rollback
   run docker compose --project-directory "$DIR" stop plimail
   if [ "$DRY" = 1 ]; then
     printf '+ %s/migrate-data.sh --report %s\n' "$here" "$BACKUPS/migrate-data-$STAMP.tsv"
   elif ! "$here/migrate-data.sh" --report "$BACKUPS/migrate-data-$STAMP.tsv"; then
-    say "data step failed: starting the old backend again on $CURRENT" >&2
-    docker compose --project-directory "$DIR" start plimail || true
-    wait_health || say "the old backend is not healthy either: act by hand" >&2
-    die "cutover to $IMAGE stopped at the data step, nothing converted, still on $CURRENT (dump: $DUMP)"
+    # Its transaction rolled back as a rule; the revert of the rollback also covers a failure after its COMMIT.
+    roll_back "the data step failed" 1
   fi
+  STAGE="data step done"
 fi
 
 if [ "$DRY" = 1 ]; then
   printf '+ set services.plimail.image: %s -> %s in %s\n' "$CURRENT" "$IMAGE" "$OVERRIDE"
 else
+  [ "$SKIP_DATA" = 0 ] || { arm_rollback; STAGE="switch (--skip-data-step)"; }
   tmp=$(mktemp "$DIR/.override.XXXXXX")
   awk -v img="$IMAGE" '
     /^services:/ {s=1}
@@ -133,13 +185,16 @@ else
     {print}
   ' "$OVERRIDE" > "$tmp"
   cat "$tmp" > "$OVERRIDE"; rm -f "$tmp"
+  STAGE="override set to $IMAGE"
 fi
 # --no-deps: postgres and redis stay as they run, even when their definition drifted from the file.
 say "switching plimail to $IMAGE"
 run docker compose --project-directory "$DIR" up -d --no-deps plimail
+STAGE="$IMAGE started"
 say "started, waiting for $HEALTH_URL"
 
 if wait_health; then
+  trap - ERR INT TERM HUP
   say "healthy on $IMAGE"
   say "next: log in, open a mailbox, send and receive a test mail, watch the logs"
   say "  (docker compose logs -f plimail) for an hour. Dump: $DUMP"
@@ -147,6 +202,4 @@ if wait_health; then
   exit 0
 fi
 
-say "NOT healthy after ${HEALTH_TIMEOUT}s: rolling back" >&2
-"$here/rollback.sh" "$SAVED" || die "ROLLBACK FAILED too: act by hand (saved override: $SAVED, dump: $DUMP)"
-die "cutover to $IMAGE failed, rolled back to $CURRENT"
+roll_back "$IMAGE NOT healthy after ${HEALTH_TIMEOUT}s" 1

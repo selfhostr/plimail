@@ -25,6 +25,7 @@ export const a = {
   notice: {
     expired: 'Votre session a expiré. Reconnectez-vous pour reprendre où vous en étiez.',
     lockedOut: 'Trop de codes PIN faux : la session a été fermée. Reconnectez-vous.',
+    pinForgotten: 'Session fermée. Reconnectez-vous avec votre mot de passe.',
     reset: 'Mot de passe changé. Connectez-vous avec le nouveau.',
     signedOut: 'Vous êtes déconnecté.',
     sso: "La connexion unique n'est pas disponible sur ce serveur.",
@@ -85,10 +86,13 @@ export const a = {
 
   lock: {
     title: 'Session verrouillée',
-    hint: 'Saisissez votre code PIN pour reprendre.',
-    who: (name: string) => `Connecté en tant que ${name}.`,
     pin: 'Code PIN',
-    submit: 'Déverrouiller',
+    help: 'Le 6e chiffre déverrouille. Entrée valide un code plus court.',
+    unlocking: 'Déverrouillage…',
+    wrong: 'Code incorrect.',
+    triesLeft: (n: number) =>
+      `Code incorrect. Encore ${n} ${n === 1 ? 'essai' : 'essais'}, puis la session se ferme.`,
+    forgot: 'Code oublié ?',
     signOut: 'Se déconnecter',
     noPin: "Aucun code PIN n'est défini pour ce compte : déconnectez-vous, puis reconnectez-vous.",
   },
@@ -114,7 +118,6 @@ export const a = {
     registerClosed: 'Les inscriptions se font sur invitation.',
     email: "Cette adresse n'est pas valable.",
     resetLink: 'Ce lien a expiré ou a déjà servi.',
-    pin: 'Code PIN incorrect.',
     passkeyCancelled: "Connexion par clé d'accès annulée.",
     passkeyRefused: "Cette clé d'accès ne permet pas de vous connecter.",
     passkeyExpired: 'La demande a expiré. Réessayez.',

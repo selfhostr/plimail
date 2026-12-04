@@ -25,10 +25,12 @@ function initial(): SessionState {
 }
 
 let state: SessionState = initial();
+let wrongPins = 0;
 
 /** Tests start each case signed in. */
 export function resetMockSession(next: SessionState = 'signedIn') {
   state = next;
+  wrongPins = 0;
 }
 
 const CODE = '123456';
@@ -115,7 +117,17 @@ export function authHandlers() {
       return json({ ok: true });
     }),
     on('auth.unlock', async (request) => {
-      if ((await body(request)).pin !== '1234') return err(401, 'Incorrect PIN');
+      if ((await body(request)).pin !== '1234') {
+        // As the server: five wrong PINs end the session, each earlier one says how many tries are left.
+        wrongPins += 1;
+        if (wrongPins >= 5) {
+          wrongPins = 0;
+          state = 'signedOut';
+          return json({ error: 'Too many attempts', signedOut: true }, 401);
+        }
+        return json({ error: 'Incorrect PIN', attemptsLeft: 5 - wrongPins }, 401);
+      }
+      wrongPins = 0;
       state = 'signedIn';
       return json({ ok: true });
     }),

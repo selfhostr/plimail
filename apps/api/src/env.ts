@@ -45,6 +45,8 @@ export type ApiConfig = {
    * the defaults.
    */
   deviceLifetimes?: DeviceLifetimes;
+  /** `BACKUP_MAX_BYTES`: the largest backup upload a restore reads. Left out: 50 MiB. */
+  backupMaxBytes?: number;
 };
 
 /** One row of `users` as the guards need it. */
@@ -102,6 +104,8 @@ export type AppDeps = {
    * built from `calendar.transport` and `mailAccounts.resolveHost` (addressBooks/clients.ts). Tests set doubles.
    */
   remoteDav?: RemoteDavClients;
+  /** Backup settings for tests: a cheaper passphrase derivation (scrypt N = 2^kdfLogN). Default 2^17. */
+  backup?: { kdfLogN?: number };
 };
 
 export type AppEnv = {

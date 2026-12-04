@@ -148,7 +148,9 @@ async function checkResponse(contract: RouteContract, res: Response): Promise<Re
   if (!schema) {
     throw new InvalidResponseError(`${contract.id}: status ${res.status} is not documented`);
   }
-  if (!(res.headers.get('content-type') ?? '').includes('json')) return res;
+  const type = res.headers.get('content-type') ?? '';
+  // NDJSON (a restore's progress lines) is one JSON value per line, not one body to check.
+  if (!type.includes('json') || type.includes('ndjson')) return res;
   const text = await res.text();
   const parsed = schema.safeParse(JSON.parse(text));
   if (!parsed.success) {

@@ -78,6 +78,8 @@ export const VCF_IMPORT_BYTES = 6 * MB;
  * Removed upload routes (specs/api/v1-1-empty.md) answer `not_available` without reading the body, so
  * no limit applies: a large import file reads that answer, not a misleading 413 about attachments.
  */
+/** A backup restore reads its own upload with its own limit (`BACKUP_MAX_BYTES`, routes/adminBackup.ts). */
+const BACKUP_UPLOAD = /^\/api\/admin\/backup\/restore\/?$/;
 const UNREAD_UPLOAD = /^\/api\/(?:mail-transfer\/import|secure-messages|s\/[^/]+\/reply)\/?$/;
 
 /**
@@ -116,6 +118,10 @@ export function bodyLimits(): MiddlewareHandler<AppEnv> {
     }
     if (IMAGE_UPLOAD.test(c.req.path) && c.req.method === 'POST') return image(c, next);
     if (UNREAD_UPLOAD.test(c.req.path) && c.req.method === 'POST') return next();
+    if (BACKUP_UPLOAD.test(c.req.path) && c.req.method === 'POST') {
+      if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
+      return next();
+    }
     return small(c, next);
   };
 }

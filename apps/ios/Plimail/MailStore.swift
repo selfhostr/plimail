@@ -26,6 +26,8 @@ final class MailStore {
     }
 
     static let toastSeconds = 4.0
+    /// Longer when the toast offers "Annuler".
+    static let undoSeconds = 6.0
 
     let client: PlimailClient
     let user: User
@@ -69,8 +71,9 @@ final class MailStore {
         }
         let next = Toast(text: text, isError: isError, undo: undo, commit: commit)
         toast = next
+        let seconds = undo == nil ? Self.toastSeconds : Self.undoSeconds
         Task {
-            try? await Task.sleep(for: .seconds(Self.toastSeconds))
+            try? await Task.sleep(for: .seconds(seconds))
             guard toast?.id == next.id else { return }
             toast = nil
             await next.commit?()

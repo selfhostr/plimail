@@ -175,14 +175,25 @@ final class BodyCoordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler 
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        Task { await measure(webView) }
+        // The layout can settle after the load: measure again a little later.
+        Task {
+            for delay in [0, 150, 500, 1500] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                await measure(webView)
+            }
+        }
     }
 
-    /// The height of the document, once its images are in.
+    /// The height of the document: what the page reports, else the scroll view's content.
     private func measure(_ webView: WKWebView) async {
-        guard let value = try? await webView.evaluateJavaScript("document.documentElement.scrollHeight"),
-            let height = (value as? NSNumber)?.doubleValue, height > 0
-        else { return }
+        var height = webView.scrollView.contentSize.height
+        if let value = try? await webView.evaluateJavaScript(
+            "document.documentElement.scrollHeight", in: nil, contentWorld: .defaultClient),
+            let reported = (value as? NSNumber)?.doubleValue
+        {
+            height = max(height, reported)
+        }
+        guard height > 1 else { return }
         onHeight(ceil(height))
     }
 

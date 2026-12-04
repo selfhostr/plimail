@@ -86,6 +86,9 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertEqual(email.label, "camille@example.net")
         XCTAssertEqual(app.staticTexts["senderName"].label, "Camille Durand")
         XCTAssertTrue(app.buttons["showImagesButton"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.webViews.firstMatch.waitForHeight(above: 40), "the body is drawn, not collapsed")
+        let greeting = NSPredicate(format: "label CONTAINS %@", "Bonjour Alex")
+        XCTAssertTrue(app.webViews.staticTexts.matching(greeting).firstMatch.exists, "the body's text")
         screenshot("8-lecture")
         app.buttons["showImagesButton"].tap()
         XCTAssertTrue(app.buttons["showImagesButton"].waitForDisappearance())
@@ -93,8 +96,7 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["listTitle"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForDisappearance(timeout: 5))
         let undo = app.buttons["toastUndo"]
-        XCTAssertTrue(undo.exists)
-        screenshot("9-archive-annuler")
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
         undo.tap()
         XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForExistence(timeout: 5))
 
@@ -196,6 +198,16 @@ extension XCUIElement {
         let predicate = NSPredicate(format: "exists == false")
         return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout)
             == .completed
+    }
+
+    /// Polls the frame: a web view that never measured its page stays 1 pt tall.
+    func waitForHeight(above minimum: CGFloat, timeout: TimeInterval = 15) -> Bool {
+        let end = Date.now.addingTimeInterval(timeout)
+        while Date.now < end {
+            if exists, frame.height > minimum { return true }
+            usleep(250_000)
+        }
+        return false
     }
 
     func waitForEnabled(timeout: TimeInterval = 15) -> Bool {

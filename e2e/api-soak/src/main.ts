@@ -77,6 +77,9 @@ const opt = {
   mailpit: str('mailpit', 'http://127.0.0.1:8025'),
   restartAtMs: num('restart-at-minutes', 0) * 60_000,
   heldSends: num('held-sends', 4),
+  // Bulk flag and move rounds through the API, with the change feed's write cost measured (off by default).
+  bulkEveryMs: num('bulk-every-minutes', 0) * 60_000,
+  bulkSettleMs: num('bulk-settle-seconds', 15) * 1000,
   out: resolve(
     str('out', join(tmpdir(), 'plimail-api-soak', new Date().toISOString().replace(/[:.]/g, '-'))),
   ),
@@ -652,6 +655,146 @@ async function actor(s: Session): Promise<void> {
   }
 }
 
+// ---------- bulk rounds and the change feed's write cost ----------
+type FeedStats = {
+  rows: number;
+  live: number;
+  dead: number;
+  bytes: number;
+  vacuums: number;
+  lastVacuum: string | null;
+};
+async function feedStats(): Promise<FeedStats | null> {
+  if (!readPool) return null;
+  try {
+    const r = await readPool.query<FeedStats>(
+      `SELECT (SELECT count(*) FROM sync_changes)::int AS rows, n_live_tup::int AS live, n_dead_tup::int AS dead,
+              pg_total_relation_size('sync_changes')::bigint::float8 AS bytes,
+              (vacuum_count + autovacuum_count)::int AS vacuums,
+              greatest(last_vacuum, last_autovacuum)::text AS "lastVacuum"
+       FROM pg_stat_user_tables WHERE relname = 'sync_changes'`,
+    );
+    return r.rows[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+type Tuples = { ins: number; upd: number; del: number };
+type WriteCounters = { messages: Tuples; folders: Tuples; feedSeq: number; wal: string };
+async function writeCounters(): Promise<WriteCounters | null> {
+  if (!readPool) return null;
+  try {
+    const r = await readPool.query<{ relname: string; ins: number; upd: number; del: number }>(
+      `SELECT relname, n_tup_ins::int AS ins, n_tup_upd::int AS upd, n_tup_del::int AS del
+       FROM pg_stat_user_tables WHERE relname IN ('messages', 'folders')`,
+    );
+    // Every feed write (a new row or an upsert of one) takes a number of the sequence: an exact count, with
+    // no stats flush delay.
+    const q = await readPool.query<{ seq: string; wal: string }>(
+      `SELECT last_value::text AS seq, pg_current_wal_lsn()::text AS wal FROM plimail_sync_seq`,
+    );
+    const row = (n: string): Tuples => {
+      const x = r.rows.find((y) => y.relname === n);
+      return { ins: x?.ins ?? 0, upd: x?.upd ?? 0, del: x?.del ?? 0 };
+    };
+    return {
+      messages: row('messages'),
+      folders: row('folders'),
+      feedSeq: Number(q.rows[0]?.seq ?? 0),
+      wal: q.rows[0]?.wal ?? '0/0',
+    };
+  } catch {
+    return null;
+  }
+}
+const lsn = (v: string) => {
+  const [hi, lo] = v.split('/');
+  return Number.parseInt(hi ?? '0', 16) * 2 ** 32 + Number.parseInt(lo ?? '0', 16);
+};
+
+type BulkStep = {
+  min: number;
+  step: string;
+  ids: number;
+  status: number;
+  ms: number;
+  /** Tuple counters of pg_stat_user_tables over the step and its settle window (flushed by then). */
+  messages: Tuples;
+  folders: Tuples;
+  /** Feed rows written (inserted or upserted), from the feed's sequence. */
+  feedWrites: number;
+  /** Cluster-wide WAL written over the step and its settle window (other databases included). */
+  walBytes: number;
+};
+const bulkSteps: BulkStep[] = [];
+async function bulkStep(
+  s: Session,
+  step: string,
+  path: string,
+  body: { ids: string[]; [k: string]: unknown },
+) {
+  const before = await writeCounters();
+  const t0 = Date.now();
+  const r = await call(s, `bulk.${step}`, () => s.http.post(path, body));
+  const ms = Date.now() - t0;
+  // The engine's follow-up (the moved rows synced in their new folder) and the stats flush of the pool.
+  await sleep(opt.bulkSettleMs);
+  const after = await writeCounters();
+  if (!before || !after) return r;
+  const d = (k: 'messages' | 'folders'): Tuples => ({
+    ins: after[k].ins - before[k].ins,
+    upd: after[k].upd - before[k].upd,
+    del: after[k].del - before[k].del,
+  });
+  const res: BulkStep = {
+    min: Number(mins()),
+    step,
+    ids: body.ids.length,
+    status: r?.status ?? 0,
+    ms,
+    messages: d('messages'),
+    folders: d('folders'),
+    feedWrites: after.feedSeq - before.feedSeq,
+    walBytes: lsn(after.wal) - lsn(before.wal),
+  };
+  bulkSteps.push(res);
+  note('bulk-step', res);
+  return r;
+}
+
+async function listIds(s: Session, a: Account, folder: string): Promise<string[]> {
+  const r = await call(s, 'mail.listMessages', () =>
+    s.http.get('/api/mail/messages', { query: { accountId: a.id, folder, limit: 500 } }),
+  );
+  return (((r?.body as { messages?: ListedMessage[] } | undefined)?.messages ?? []) as ListedMessage[]).map(
+    (m) => String(m.id),
+  );
+}
+
+async function bulkDriver(): Promise<void> {
+  if (!opt.bulkEveryMs) return;
+  for (let k = 1; !stopping; k++) {
+    const at = started + opt.bulkEveryMs * k;
+    while (Date.now() < at && !stopping) await sleep(1_000);
+    if (stopping || Date.now() + 4 * opt.bulkSettleMs + 30_000 > deadline) return;
+    const s = sessions[0] as Session;
+    const a = s.accounts[pick(s.accounts.length)] as Account;
+    await locked(a.user, async () => {
+      const ids = (await listIds(s, a, 'INBOX')).slice(0, 500);
+      if (ids.length === 0) return;
+      await bulkStep(s, 'read', '/api/mail/messages/bulk-read', { ids, read: true });
+      await bulkStep(s, 'unread', '/api/mail/messages/bulk-read', { ids, read: false });
+      await bulkStep(s, 'star', '/api/mail/messages/bulk-star', { ids, starred: true });
+      await bulkStep(s, 'unstar', '/api/mail/messages/bulk-star', { ids, starred: false });
+      await bulkStep(s, 'move', '/api/mail/messages/bulk-move', { ids, folder: 'Archive' });
+      const back = (await listIds(s, a, 'Archive')).slice(0, ids.length);
+      if (back.length)
+        await bulkStep(s, 'move-back', '/api/mail/messages/bulk-move', { ids: back, folder: 'INBOX' });
+    });
+  }
+}
+
 // ---------- health ----------
 type Health = { status: string; accounts: HealthAccount[] };
 async function health(): Promise<Health | null> {
@@ -870,6 +1013,8 @@ type Sample = {
   loop: LoopDelay | null;
   /** Server connections to the soak database (pg_stat_activity), the API's pool and the soak's reader. */
   dbConnections: number | null;
+  /** The change feed table (`sync_changes`): rows, dead tuples, size, vacuums. */
+  syncChanges: FeedStats | null;
   notIdling: string[];
   problems: Record<string, string>;
   underFault: string[];
@@ -901,6 +1046,7 @@ async function sampleOnce(): Promise<void> {
     .query<{ n: number }>('SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1', [dbName])
     .then((r) => r.rows[0]?.n ?? null)
     .catch(() => null);
+  const syncChanges = await feedStats();
   const byAccount: Record<string, number> = {};
   if (socks && opt.faults)
     for (const a of accounts) byAccount[a.user] = socks.byPort.get(proxyPort(a.index)) ?? 0;
@@ -917,6 +1063,7 @@ async function sampleOnce(): Promise<void> {
     status: h?.status ?? null,
     loop,
     dbConnections,
+    syncChanges,
     notIdling: (h?.accounts ?? []).filter((a) => !a.idling).map((a) => accountName(a.accountId)),
     problems: Object.fromEntries(
       (h?.accounts ?? [])
@@ -932,6 +1079,9 @@ async function sampleOnce(): Promise<void> {
   console.log(
     `[${s.min} min] rss=${mb(s.rss)}MB heap=${mb(s.heapUsed)}MB imap=${s.imapSockets} status=${s.status}` +
       ` lag p99/max=${s.loop?.p99 ?? '?'}/${s.loop?.max ?? '?'}ms db=${s.dbConnections ?? '?'}` +
+      (s.syncChanges
+        ? ` feed=${s.syncChanges.rows}/${s.syncChanges.dead}dead/${(s.syncChanges.bytes / 1024).toFixed(0)}KB`
+        : '') +
       ` notIdling=[${s.notIdling.join(',')}] ws=${s.wsOpen}/${sessions.length}` +
       (Object.keys(s.problems).length ? ` problems=${JSON.stringify(s.problems)}` : ''),
   );
@@ -1042,6 +1192,36 @@ function summarize(): { text: string; ok: boolean; json: unknown } {
       `  ${r.messagesInDb} messages in DB, dropped ${r.droppedIndexes.join(',')}; errors in the restart window ${restartWindowErrors}`,
     );
   }
+  const feed = samples.map((s) => s.syncChanges).filter((x): x is FeedStats => x !== null);
+  if (feed.length) {
+    const f0 = feed[0] as FeedStats;
+    const f1 = feed.at(-1) as FeedStats;
+    lines.push(
+      `Change feed (sync_changes): rows ${f0.rows} -> ${f1.rows}, max dead ${Math.max(...feed.map((f) => f.dead))}, last dead ${f1.dead}, size ${(f0.bytes / 1024).toFixed(0)} -> ${(f1.bytes / 1024).toFixed(0)} KB (max ${(Math.max(...feed.map((f) => f.bytes)) / 1024).toFixed(0)}), vacuums ${f1.vacuums}`,
+    );
+  }
+  if (bulkSteps.length) {
+    lines.push(
+      'Bulk steps: step n ids status p50/max ms | messages ins/upd/del | folders upd | feed writes | per id: messages writes, feed writes, WAL KB',
+    );
+    const by = new Map<string, BulkStep[]>();
+    for (const b of bulkSteps) by.set(b.step, [...(by.get(b.step) ?? []), b]);
+    const sum = (xs: BulkStep[], f: (b: BulkStep) => number) => xs.reduce((x, b) => x + f(b), 0);
+    for (const [step, xs] of by) {
+      const ids = Math.max(
+        sum(xs, (b) => b.ids),
+        1,
+      );
+      const mw = sum(xs, (b) => b.messages.ins + b.messages.upd + b.messages.del);
+      const fw = sum(xs, (b) => b.feedWrites);
+      lines.push(
+        `  ${step} ${xs.length} ${ids} ${[...new Set(xs.map((b) => b.status))].join(',')} ${percentile(
+          xs.map((b) => b.ms),
+          50,
+        )}/${Math.max(...xs.map((b) => b.ms))} | ${sum(xs, (b) => b.messages.ins)}/${sum(xs, (b) => b.messages.upd)}/${sum(xs, (b) => b.messages.del)} | ${sum(xs, (b) => b.folders.upd)} | ${fw} | ${(mw / ids).toFixed(2)}, ${(fw / ids).toFixed(2)}, ${(sum(xs, (b) => b.walBytes) / 1024 / ids).toFixed(1)}`,
+      );
+    }
+  }
   lines.push(`API log: ${apiLog.fatal} fatal, ${apiLog.error} error, ${apiLog.warn} warn`);
   for (const [m, n] of [...apiLog.byMsg].sort((a, b) => b[1] - a[1]).slice(0, 15))
     lines.push(`  ${n} x ${m}`);
@@ -1070,6 +1250,7 @@ function summarize(): { text: string; ok: boolean; json: unknown } {
       rssSlope,
       faults,
       uidChecks,
+      bulkSteps,
       violations,
       apiLog: { ...apiLog, byMsg: Object.fromEntries(apiLog.byMsg) },
       tallies: Object.fromEntries(
@@ -1137,6 +1318,7 @@ async function main(): Promise<number> {
     faultDriver(),
     uidChecker(),
     restartDriver(),
+    bulkDriver(),
   ]);
   if (!stopping) {
     // Quiet phase: the last mail settles, then the final comparison.

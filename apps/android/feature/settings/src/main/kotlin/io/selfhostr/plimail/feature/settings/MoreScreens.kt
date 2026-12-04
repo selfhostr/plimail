@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.settings
 
+import io.selfhostr.plimail.api.models.PushDevice
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -132,6 +133,22 @@ fun DevicesScreen(state: DevicesUiState, actions: DevicesActions) {
                     }
                 }
             }
+            if (state.pushDevices.isNotEmpty()) {
+                Section(stringResource(R.string.settings_sessions_push)) {
+                    state.pushDevices.forEachIndexed { i, d ->
+                        val own = d.id == state.ownPushId
+                        if (i > 0) GroupDivider()
+                        RevocableRow(
+                            label = pushLabel(d),
+                            supporting = if (own) stringResource(R.string.settings_device_current) else pushSeenLine(d),
+                            current = own,
+                            revoking = state.revoking == d.id,
+                            onRevoke = { actions.askRevoke(RevokeTarget.Push(d)) },
+                            action = stringResource(R.string.settings_push_remove),
+                        )
+                    }
+                }
+            }
             SettingsGroup {
                 SettingsRow(
                     stringResource(R.string.settings_sessions_revoke_others),
@@ -149,6 +166,7 @@ fun DevicesScreen(state: DevicesUiState, actions: DevicesActions) {
     state.confirm?.let { target ->
         val (title, body) = when (target) {
             is RevokeTarget.Device -> stringResource(R.string.settings_device_revoke_title) to stringResource(R.string.settings_device_revoke_body, target.device.name)
+            is RevokeTarget.Push -> stringResource(R.string.settings_push_remove_title) to stringResource(R.string.settings_push_remove_body, pushLabel(target.device))
             is RevokeTarget.Session -> stringResource(R.string.settings_session_revoke_title) to
                 stringResource(R.string.settings_device_revoke_body, browserLabel(target.session.userAgent))
             RevokeTarget.Others -> stringResource(R.string.settings_sessions_revoke_others_title) to stringResource(R.string.settings_sessions_revoke_others_body)
@@ -178,7 +196,14 @@ internal fun Section(title: String, content: @Composable androidx.compose.founda
 }
 
 @Composable
-private fun RevocableRow(label: String, supporting: String?, current: Boolean, revoking: Boolean, onRevoke: () -> Unit) {
+private fun RevocableRow(
+    label: String,
+    supporting: String?,
+    current: Boolean,
+    revoking: Boolean,
+    onRevoke: () -> Unit,
+    action: String = stringResource(R.string.settings_device_revoke),
+) {
     val colors = PlimailTheme.colors
     SettingsRow(
         label,
@@ -188,7 +213,7 @@ private fun RevocableRow(label: String, supporting: String?, current: Boolean, r
         trailing = {
             when {
                 revoking -> CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                !current -> Text(stringResource(R.string.settings_device_revoke), color = colors.warningInk)
+                !current -> Text(action, color = colors.warningInk)
             }
         },
     )
@@ -214,6 +239,21 @@ private fun Notice(text: String) {
 private fun seenLine(at: String?, ip: String?): String? {
     val seen = at?.let { stringResource(R.string.settings_device_seen, formatDate(it)) }
     return listOfNotNull(seen, ip).joinToString(" · ").ifEmpty { null }
+}
+
+/** "Android · 1.4.0": the platform and the app version of a push install. */
+@Composable
+private fun pushLabel(d: PushDevice): String = listOf(platformName(d.platform.value), d.appVersion.takeIf { it.isNotBlank() }).filterNotNull().joinToString(" · ")
+
+@Composable
+private fun pushSeenLine(d: PushDevice): String? =
+    d.lastPushAt?.let { stringResource(R.string.settings_push_last, formatDate(it)) }
+        ?: stringResource(R.string.settings_push_added, formatDate(d.createdAt))
+
+internal fun platformName(platform: String): String = when (platform) {
+    "android" -> "Android"
+    "ios" -> "iOS"
+    else -> platform
 }
 
 @Composable

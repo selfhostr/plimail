@@ -174,6 +174,58 @@ describe('creating', () => {
     expect((await t.pool.query('SELECT 1 FROM scheduled_messages')).rows).toHaveLength(0);
   });
 
+  it('forwards a whole message as message/rfc822, fetched now and stored, and 404s one that is not the user’s', async () => {
+    const raw = new TextEncoder().encode('Message-ID: <old@x>\r\nSubject: Old news\r\n\r\nbody\r\n');
+    const uid = deps.engine.seed(accountId, 'INBOX', { messageId: '<old@x>', raw });
+    const [mine] = (
+      await t.pool.query(
+        `INSERT INTO messages (account_id, folder, uid, message_id, subject) VALUES ($1, 'INBOX', $2, '<old@x>', 'Old news') RETURNING id`,
+        [accountId, uid],
+      )
+    ).rows as Array<{ id: string }>;
+    const id = await schedule({ forwardedAttachments: [{ messageId: mine?.id, part: 'rfc822' }] });
+    const detail = await json(a('GET', `/api/mail/scheduled/${id}`));
+    expect(detail.summary).toMatchObject({ attachmentCount: 1 });
+    const file = await a('GET', `/api/mail/scheduled/${id}/attachments/0`);
+    expect(file.headers.get('content-type')).toMatch(/^message\/rfc822/);
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(raw);
+    // User B, from an account of B's own, names A's message: 404, nothing fetched or stored.
+    const accB = await accounts.insert(userB, {
+      name: 'B',
+      sender_name: null,
+      email_address: 'b@example.test',
+      color: '#000000',
+      icon: null,
+      protocol: 'imap',
+      imap_host: 'imap.example.test',
+      imap_port: 993,
+      imap_tls: true,
+      imap_skip_tls_verify: false,
+      smtp_host: 'smtp.example.test',
+      smtp_port: 587,
+      smtp_tls: 'STARTTLS',
+      auth_user: 'b',
+      auth_pass: encrypt('pw', TEST_ENCRYPTION_KEY) as string,
+      smtp_auth_user: null,
+      smtp_auth_pass: null,
+      signature: null,
+      signature_enabled: false,
+    });
+    const before = deps.engine.calls.filter((c) => c.method === 'fetchRaw').length;
+    const other = await call(cookieB, 'POST', '/api/mail/scheduled', {
+      accountId: accB.id,
+      to: ['r@example.test'],
+      sendAt: inAnHour(),
+      clientKey: randomUUID(),
+      forwardedAttachments: [{ messageId: mine?.id, part: 'rfc822' }],
+    });
+    expect([other.status, await other.json()]).toEqual([404, { error: 'Forwarded message not found' }]);
+    expect(deps.engine.calls.filter((c) => c.method === 'fetchRaw')).toHaveLength(before);
+    expect((await t.pool.query('SELECT 1 FROM scheduled_messages')).rows).toHaveLength(1);
+    await t.pool.query('DELETE FROM messages WHERE id = $1', [mine?.id]);
+    await t.pool.query('DELETE FROM email_accounts WHERE id = $1', [accB.id]);
+  });
+
   it('answers the same clientKey with the same message instead of storing a second one', async () => {
     const clientKey = randomUUID();
     const id = await schedule({ clientKey });

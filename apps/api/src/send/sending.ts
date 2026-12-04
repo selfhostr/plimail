@@ -204,9 +204,16 @@ async function inBatches<T, R>(items: T[], size: number, fn: (item: T) => Promis
   return out;
 }
 
+/** The `part` of a forwarded attachment that names the whole original, attached as message/rfc822. */
+export const WHOLE_MESSAGE_PART = 'rfc822';
+
+/** At most this many whole messages per send or draft, `forwardedMessages` and `part: 'rfc822'` together. */
+const MAX_FORWARDED_MESSAGES = 20;
+
 /**
  * Forwarded parts (four at a time) and whole messages, fetched from the mail server, within 25 MB
- * together with the uploads. Parts are checked against their declared size before any fetch.
+ * together with the uploads. Parts are checked against their declared size before any fetch. A
+ * forwarded attachment with `part: 'rfc822'` is the whole message, as in `forwardedMessages`.
  */
 export async function resolveForwarded(
   svc: SendServices,
@@ -220,8 +227,18 @@ export async function resolveForwarded(
     throw new SendError(502, what);
   };
 
+  const whole = new Set(input.forwardedMessages);
+  const partRefs = input.forwardedAttachments.filter((f) => {
+    if (f.part !== WHOLE_MESSAGE_PART) return true;
+    whole.add(f.messageId);
+    return false;
+  });
+  if (whole.size > MAX_FORWARDED_MESSAGES) {
+    throw new SendError(400, `Too many forwarded messages (max ${MAX_FORWARDED_MESSAGES})`);
+  }
+
   const wanted = await Promise.all(
-    input.forwardedAttachments.map(async (f) => {
+    partRefs.map(async (f) => {
       const row = await svc.store.message(userId, f.messageId);
       if (!row) throw new SendError(404, 'Forwarded message not found');
       const meta = row.attachments.find((a) => (a.partId ?? a.part) === f.part);
@@ -252,7 +269,7 @@ export async function resolveForwarded(
 
   const messages: OutgoingAttachment[] = [];
   // The same message asked twice is attached once.
-  for (const id of new Set(input.forwardedMessages)) {
+  for (const id of whole) {
     const row = await svc.store.message(userId, id);
     if (!row) throw new SendError(404, 'Forwarded message not found');
     const raw = await svc.mailbox

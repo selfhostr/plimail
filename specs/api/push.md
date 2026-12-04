@@ -78,7 +78,10 @@ The decrypted JSON an app gets for new mail, at most 2897 bytes:
   INBOX by default), INBOX alerts as the engine filtered them (rules that mark read, INV-23), the same
   10-minute dedup of message ids and the same per-user budget (10 pushes a minute). The user's
   notification rules (muted threads, important senders, quiet hours, `auth.md#authpatchpreferences`) apply
-  to native and browser pushes alike; the apps may add the system's do-not-disturb. `PUSH_DISABLED` and `IMAP_READ_ONLY`
+  to native and browser pushes alike. The important-sender override (past quiet hours or a folder that is
+  not notified) never applies in a folder whose special use is `\Junk` or `\Trash`, so a spoofed
+  important sender in spam or deleted mail does not push; a Junk folder the account notifies about still
+  pushes like any notified folder outside quiet hours; the apps may add the system's do-not-disturb. `PUSH_DISABLED` and `IMAP_READ_ONLY`
   stop native pushes too.
 - Delivery: a send whose connection to the relay failed (ECONNRESET, ETIMEDOUT, ENOTFOUND, EAI_AGAIN,
   ECONNREFUSED, EPIPE, socket timeout) or that the relay answered 503 or 504 is tried once more after 2 s

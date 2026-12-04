@@ -1,0 +1,49 @@
+package io.selfhostr.plimail.feature.lock
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import com.github.takahirom.roborazzi.captureRoboImage
+import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** JVM screenshots of the lock screen (docs/design/mobile/Lock.dc.html), light and dark. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+class LockScreenshotTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private fun shot(name: String, content: @Composable () -> Unit) {
+        var dark by mutableStateOf(false)
+        compose.setContent { PlimailTheme(dark = dark) { content() } }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/lock_${name}_light.png")
+        dark = true
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/lock_${name}_dark.png")
+    }
+
+    @Test
+    fun mockup() = shot("main") {
+        LockScreen(LockUiState(initial = "N", pinLength = 4, entered = 2, biometric = true), object : LockActions {})
+    }
+
+    @Test
+    fun wrongPin() = shot("wrong") {
+        LockScreen(LockUiState(initial = "N", pinLength = 4, error = LockError.WrongPin), object : LockActions {})
+    }
+
+    @Test
+    fun unknownLength() = shot("open_length") {
+        LockScreen(LockUiState(initial = "N", entered = 5), object : LockActions {})
+    }
+}

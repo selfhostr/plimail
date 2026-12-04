@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.models.AuthLogoutRequest
+import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
@@ -19,13 +20,24 @@ class AppViewModel @Inject constructor(
     private val sessions: SessionRepository,
     private val authApi: AuthApi,
     private val mail: MailRepository,
+    private val appLock: AppLock,
 ) : ViewModel() {
     val auth: StateFlow<AuthState> = sessions.state
 
+    /** The lock screen covers the app (PlimailApplication locks it after `autoLockMinutes` away). */
+    val locked: StateFlow<Boolean> = appLock.locked
+
     init {
-        sessions.restore()
-        // Signed out (here or elsewhere): the next user must not see this one's mail, even for a frame.
-        viewModelScope.launch { auth.collect { if (it !is AuthState.SignedIn) mail.clear() } }
+        // The session was read in PlimailApplication.onCreate, before the first frame.
+        // Signed out (here or elsewhere): the next user must not see this one's mail or lock, even for a frame.
+        viewModelScope.launch {
+            auth.collect {
+                if (it !is AuthState.SignedIn) {
+                    mail.clear()
+                    appLock.reset()
+                }
+            }
+        }
     }
 
     /** `auth.logout` with the token revokes the device on the server; the local copy goes either way. */

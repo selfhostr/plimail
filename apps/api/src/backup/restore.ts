@@ -1,0 +1,521 @@
+// Reads, checks and restores a `plimail-backup` archive (specs/api/admin.md#adminbackuprestore). Every
+// check runs before the first write: the archive, each checksum, the passphrase, the manifest's MAC, each
+// sealed secret and each record. The write is one transaction: everything or nothing.
+import { BACKUP_FORMAT, BackupManifest, BackupRecord } from '@plimail/contract';
+import { type Database, encrypt, encryptBytes } from '@plimail/core';
+import { PURPOSE as SCHEDULED_PURPOSE } from '@plimail/smtp';
+import { type RawBuilder, sql } from 'kysely';
+import type { z } from 'zod';
+import { type ArchiveLimits, BackupFileError, sha256Hex, unpackArchive } from './archive.ts';
+import { checkPassphrase, deriveKeys, macMatches, type Sealed, unseal } from './crypto.ts';
+import {
+  BACKUP_LOCK_KEY,
+  BackupJobBusy,
+  FILE_MAX_BYTES,
+  LINE_MAX_BYTES,
+  RESTORED_MARKER,
+  SECRETS_FILE,
+  type SecretValue,
+  SYSTEM_EMAIL_KEY,
+  type Warning,
+} from './export.ts';
+import {
+  type ColumnSpec,
+  columnTypes,
+  ENTITIES,
+  RECORD_BY_KIND,
+  RECORDS,
+  type RecordSpec,
+  type Row,
+} from './tables.ts';
+
+type Manifest = z.output<typeof BackupManifest>;
+
+export type ParsedBackup = {
+  manifest: Manifest;
+  /** sha256 of the uploaded bytes: part of the plan hash. */
+  fileSha256: string;
+  records: Map<string, Row[]>;
+  files: Map<string, Buffer>;
+  secrets: Map<string, SecretValue> | null;
+  counts: Record<string, number>;
+};
+
+const tampered = (what: string) =>
+  new BackupFileError('tampered', `${what} does not match its checksum: the backup was changed or damaged.`);
+
+/** Checks and decodes an uploaded archive. Throws BackupFileError for anything wrong with it. */
+export async function readBackup(
+  upload: Buffer,
+  passphrase: string | undefined,
+  limits?: ArchiveLimits,
+): Promise<ParsedBackup> {
+  const entries = await unpackArchive(upload, limits);
+  const manifestBytes = entries.get('manifest.json');
+  if (!manifestBytes)
+    throw new BackupFileError('invalid_backup', 'The file is not a Plimail backup (no manifest).');
+  let raw: unknown;
+  try {
+    raw = JSON.parse(manifestBytes.toString('utf8'));
+  } catch {
+    throw new BackupFileError('invalid_backup', 'The backup manifest is not valid JSON.');
+  }
+  const head = raw as { kind?: unknown; format?: unknown };
+  if (head?.kind !== 'plimail-backup') {
+    throw new BackupFileError('invalid_backup', 'The file is not a Plimail backup.');
+  }
+  if (typeof head.format === 'number' && head.format > BACKUP_FORMAT) {
+    throw new BackupFileError(
+      'unsupported_format',
+      `This backup was made by a newer Plimail (format ${head.format}); this server reads format ${BACKUP_FORMAT}.`,
+    );
+  }
+  const parsed = BackupManifest.safeParse(raw);
+  if (!parsed.success) throw new BackupFileError('invalid_backup', 'The backup manifest is not valid.');
+  const manifest = parsed.data;
+
+  // Every entry is named by the manifest, and every named entry is there with its checksum.
+  const known = new Set<string>(['manifest.json']);
+  for (const [entity, e] of Object.entries(manifest.entities)) {
+    if (!ENTITIES.includes(entity) || e.file !== `data/${entity}.jsonl`) {
+      throw new BackupFileError('invalid_backup', `The backup holds an unknown part: ${entity}.`);
+    }
+    const bytes = entries.get(e.file);
+    if (!bytes) throw new BackupFileError('invalid_backup', `The backup has no ${e.file}.`);
+    if (sha256Hex(bytes) !== e.sha256) throw tampered(e.file);
+    known.add(e.file);
+  }
+  const files = new Map<string, Buffer>();
+  for (const f of manifest.files) {
+    const bytes = entries.get(f.path);
+    if (!f.path.startsWith('files/') || !bytes)
+      throw new BackupFileError('invalid_backup', `The backup has no ${f.path}.`);
+    if (bytes.length > FILE_MAX_BYTES) throw new BackupFileError('too_large', `${f.path} is too large.`);
+    if (sha256Hex(bytes) !== f.sha256) throw tampered(f.path);
+    files.set(f.path, bytes);
+    known.add(f.path);
+  }
+
+  let secrets: Map<string, SecretValue> | null = null;
+  if (manifest.secrets) {
+    const block = manifest.secrets;
+    if (!passphrase) {
+      throw new BackupFileError('passphrase_required', 'This backup is encrypted: enter its passphrase.');
+    }
+    const keys = await deriveKeys(passphrase, block.kdf);
+    if (!checkPassphrase(keys, manifest.backupId, block.check)) {
+      throw new BackupFileError('wrong_passphrase', 'The passphrase is wrong.');
+    }
+    const unsigned = structuredClone(raw) as { secrets: { mac: string } };
+    unsigned.secrets.mac = '';
+    if (!macMatches(keys, Buffer.from(JSON.stringify(unsigned), 'utf8'), block.mac)) {
+      throw new BackupFileError('tampered', 'The backup manifest was changed: its signature does not match.');
+    }
+    const bytes = entries.get(block.file);
+    if (block.file !== SECRETS_FILE || !bytes)
+      throw new BackupFileError('invalid_backup', 'The backup has no secrets file.');
+    if (sha256Hex(bytes) !== block.sha256) throw tampered(block.file);
+    known.add(block.file);
+    secrets = new Map();
+    for (const line of lines(bytes, block.file)) {
+      const rec = line as Partial<Sealed> & { id?: unknown };
+      if (
+        typeof rec.id !== 'string' ||
+        typeof rec.iv !== 'string' ||
+        typeof rec.ct !== 'string' ||
+        typeof rec.tag !== 'string'
+      ) {
+        throw new BackupFileError('invalid_backup', 'A sealed secret of the backup is malformed.');
+      }
+      const clear = unseal(keys, manifest.backupId, rec.id, rec as Sealed);
+      if (!clear)
+        throw new BackupFileError('tampered', 'A sealed secret of the backup does not open: it was changed.');
+      let value: unknown;
+      try {
+        value = JSON.parse(clear.toString('utf8'));
+      } catch {
+        value = null;
+      }
+      const v = value as { s?: unknown; b?: unknown } | null;
+      if (!v || (typeof v.s !== 'string' && typeof v.b !== 'string')) {
+        throw new BackupFileError('invalid_backup', 'A sealed secret of the backup is malformed.');
+      }
+      secrets.set(rec.id, v as SecretValue);
+    }
+    if (secrets.size !== block.count)
+      throw new BackupFileError('invalid_backup', 'The backup secrets are incomplete.');
+  }
+  for (const path of entries.keys()) {
+    if (!known.has(path))
+      throw new BackupFileError('invalid_backup', `The backup holds an unexpected file: ${path}.`);
+  }
+
+  const records = new Map<string, Row[]>();
+  const counts: Record<string, number> = {};
+  for (const [entity, e] of Object.entries(manifest.entities)) {
+    let n = 0;
+    for (const line of lines(entries.get(e.file) as Buffer, e.file)) {
+      const rec = BackupRecord.safeParse(line);
+      if (!rec.success)
+        throw new BackupFileError('invalid_backup', `A line of ${e.file} is not a backup record.`);
+      const spec = RECORD_BY_KIND.get(rec.data.kind);
+      if (!spec || spec.entity !== entity) {
+        throw new BackupFileError(
+          'invalid_backup',
+          `${e.file} holds an unknown record kind: ${rec.data.kind}.`,
+        );
+      }
+      if (rec.data.v > spec.v) {
+        throw new BackupFileError(
+          'unsupported_format',
+          `A ${spec.kind} record is newer than this server reads.`,
+        );
+      }
+      for (const col of Object.keys(rec.data.data)) {
+        if (!(col in spec.columns)) {
+          throw new BackupFileError('invalid_backup', `A ${spec.kind} record has an unknown field: ${col}.`);
+        }
+      }
+      const list = records.get(spec.kind) ?? [];
+      list.push(rec.data.data);
+      records.set(spec.kind, list);
+      counts[spec.kind] = (counts[spec.kind] ?? 0) + 1;
+      n++;
+    }
+    if (n !== e.count)
+      throw new BackupFileError('invalid_backup', `${e.file} does not hold the records its manifest counts.`);
+  }
+  return { manifest, fileSha256: sha256Hex(upload), records, files, secrets, counts };
+}
+
+function* lines(bytes: Buffer, file: string): Generator<unknown> {
+  const text = bytes.toString('utf8');
+  let start = 0;
+  while (start < text.length) {
+    let end = text.indexOf('\n', start);
+    if (end === -1) end = text.length;
+    const line = text.slice(start, end);
+    start = end + 1;
+    if (!line.trim()) continue;
+    if (Buffer.byteLength(line) > LINE_MAX_BYTES)
+      throw new BackupFileError('too_large', `A line of ${file} is too long.`);
+    try {
+      yield JSON.parse(line);
+    } catch {
+      throw new BackupFileError('invalid_backup', `A line of ${file} is not valid JSON.`);
+    }
+  }
+}
+
+// ── State of the instance, plan ───────────────────────────────────────────
+
+export type RestoreMarker = { backupId: string; fingerprint: string; at: string };
+
+export type InstanceState = {
+  counts: Record<string, number>;
+  users: Array<{ id: string; username: string; is_admin: boolean }>;
+  marker: RestoreMarker | null;
+  fingerprint: string;
+};
+
+/** What a restore would replace, and a hash of it: the plan hash changes when any of it does. */
+export async function instanceState(db: Database): Promise<InstanceState> {
+  const counts: Record<string, number> = {};
+  for (const r of RECORDS) {
+    const where = r.where ? sql` WHERE ${sql.raw(r.where)}` : sql``;
+    const { rows } = await sql<{
+      n: string | number;
+    }>`SELECT count(*) AS n FROM ${sql.table(r.table)}${where}`.execute(db);
+    counts[r.table] = Number(rows[0]?.n ?? 0);
+  }
+  const users = await db.selectFrom('users').select(['id', 'username', 'is_admin']).orderBy('id').execute();
+  const markerRow = await db
+    .selectFrom('system_settings')
+    .select('value')
+    .where('key', '=', RESTORED_MARKER)
+    .executeTakeFirst();
+  let marker: RestoreMarker | null = null;
+  try {
+    marker = markerRow ? (JSON.parse(markerRow.value) as RestoreMarker) : null;
+  } catch {
+    marker = null;
+  }
+  const fingerprint = sha256Hex(JSON.stringify({ counts, users }));
+  return { counts, users, marker, fingerprint };
+}
+
+export type RestorePlan = {
+  dryRun: true;
+  mode: 'replace';
+  backupId: string;
+  createdAt: string;
+  app: { name: string; version: string };
+  includesSecrets: boolean;
+  counts: Record<string, number>;
+  existing: Record<string, number>;
+  needsWipeConfirm: boolean;
+  alreadyRestored: boolean;
+  staysSignedIn: boolean;
+  warnings: Warning[];
+  planHash: string;
+};
+
+export const planHashOf = (backup: ParsedBackup, state: InstanceState) =>
+  sha256Hex(`${backup.fileSha256}:replace:${state.fingerprint}:${state.marker?.backupId ?? ''}`);
+
+/** The user of the backup the restoring admin's session moves to, if any. */
+export function restoredAdmin(backup: ParsedBackup, username: string): Row | undefined {
+  const name = username.toLowerCase();
+  return (backup.records.get('user') ?? []).find(
+    (u) => String(u.username).toLowerCase() === name && u.is_admin === true,
+  );
+}
+
+export function planRestore(
+  backup: ParsedBackup,
+  state: InstanceState,
+  admin: { id: string; username: string },
+  appVersion: string,
+): RestorePlan {
+  const existing = Object.fromEntries(Object.entries(state.counts).filter(([, n]) => n > 0));
+  const staysSignedIn = Boolean(restoredAdmin(backup, admin.username));
+  const warnings: Warning[] = [];
+  if (!backup.secrets) {
+    warnings.push({
+      code: 'no_secrets',
+      message:
+        'This backup holds no secrets: users set a new password (reset link), mail and calendar passwords are entered again, two-factor and private PGP keys are gone.',
+    });
+  }
+  warnings.push({
+    code: 'passkeys_excluded',
+    message: 'Passkeys are not in backups: users sign in with their password and add their passkeys again.',
+  });
+  if (!staysSignedIn) {
+    warnings.push({
+      code: 'signed_out',
+      message: `The backup has no admin named ${admin.username}: you will be signed out after the restore.`,
+    });
+  }
+  if (backup.manifest.app.version !== appVersion) {
+    warnings.push({
+      code: 'other_version',
+      message: `The backup was made by Plimail ${backup.manifest.app.version}; this server runs ${appVersion}.`,
+    });
+  }
+  return {
+    dryRun: true,
+    mode: 'replace',
+    backupId: backup.manifest.backupId,
+    createdAt: backup.manifest.createdAt,
+    app: backup.manifest.app,
+    includesSecrets: Boolean(backup.secrets),
+    counts: backup.counts,
+    existing,
+    needsWipeConfirm: state.users.some((u) => u.id !== admin.id),
+    alreadyRestored:
+      state.marker?.backupId === backup.manifest.backupId && state.marker.fingerprint === state.fingerprint,
+    staysSignedIn,
+    warnings,
+    planHash: planHashOf(backup, state),
+  };
+}
+
+// ── Execution ─────────────────────────────────────────────────────────────
+
+export class PlanChanged extends Error {}
+
+/** Mail cache tables emptied first with TRUNCATE: deleting them row by row through the cascade is slow. */
+const CACHE_TABLES = [
+  'messages',
+  'folders',
+  'mail_invites',
+  'pending_flag_pushes',
+  'unfetchable_uids',
+  'inbox_rule_forwards',
+];
+
+const ARRAY_ITEM = (v: unknown) =>
+  v === null ? 'NULL' : `"${String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+
+class Unfit extends BackupFileError {
+  constructor(message: string) {
+    super('invalid_backup', message);
+  }
+}
+
+type Resolver = {
+  secret(id: unknown, kind: string): SecretValue;
+  file(path: unknown): Buffer;
+};
+
+function columnValue(
+  r: RecordSpec,
+  col: string,
+  value: unknown,
+  type: string,
+  row: Row,
+  key: string,
+  res: Resolver,
+  versionOf: (id: string) => number | undefined,
+): unknown {
+  const c: ColumnSpec = r.columns[col] === true ? {} : (r.columns[col] as ColumnSpec);
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'object' && !Array.isArray(value)) {
+    const marker = value as { $secret?: unknown; $file?: unknown; $bytes?: unknown };
+    if ('$secret' in marker) {
+      if (!c.secret) throw new Unfit(`${r.kind}.${col} is not a secret field.`);
+      const s = res.secret(marker.$secret, r.kind);
+      if (c.secret === 'sealed') {
+        if (!('b' in s)) throw new Unfit(`${r.kind}.${col} holds the wrong kind of secret.`);
+        const aad = r.aad?.[col]?.(row, { versionOf });
+        if (!aad) throw new Unfit(`${r.kind}.${col} cannot be sealed.`);
+        return encryptBytes(Buffer.from(s.b, 'base64'), key, SCHEDULED_PURPOSE, aad);
+      }
+      if (!('s' in s)) throw new Unfit(`${r.kind}.${col} holds the wrong kind of secret.`);
+      return c.secret === 'enc' ? encrypt(s.s, key) : s.s;
+    }
+    if ('$file' in marker) {
+      if (!c.file) throw new Unfit(`${r.kind}.${col} is not a file field.`);
+      return res.file(marker.$file);
+    }
+    if ('$bytes' in marker && type === 'bytea') return Buffer.from(String(marker.$bytes), 'base64');
+  }
+  if (type === 'jsonb' || type === 'json') return JSON.stringify(value);
+  if (type === 'ARRAY') {
+    if (!Array.isArray(value)) throw new Unfit(`${r.kind}.${col} must be a list.`);
+    return `{${value.map(ARRAY_ITEM).join(',')}}`;
+  }
+  if (type === 'bytea') throw new Unfit(`${r.kind}.${col} must be bytes.`);
+  if (typeof value === 'object') {
+    // The system email settings: a JSON text whose password went to the secrets.
+    if (
+      r.kind === 'systemSetting' &&
+      col === 'value' &&
+      row.key === SYSTEM_EMAIL_KEY &&
+      !Array.isArray(value)
+    ) {
+      const cfg = { ...(value as Record<string, unknown>) };
+      const pass = cfg.pass as { $secret?: unknown } | null | undefined;
+      if (pass && typeof pass === 'object') {
+        const s = res.secret(pass.$secret, r.kind);
+        if (!('s' in s)) throw new Unfit('The system email password is malformed.');
+        cfg.pass = encrypt(s.s, key);
+      }
+      return JSON.stringify(cfg);
+    }
+    throw new Unfit(`${r.kind}.${col} has a value of the wrong type.`);
+  }
+  return value;
+}
+
+export type ExecuteOptions = {
+  encryptionKey: string;
+  planHash: string;
+  onProgress?: (kind: string, rows: number) => void;
+  now?: () => number;
+};
+
+export type ExecuteResult = { rows: number; counts: Record<string, number>; alreadyRestored: boolean };
+
+/**
+ * Replaces the instance's setup with the backup's, in one transaction under the backup lock. Refuses
+ * (PlanChanged) when the file or the instance is not what the dry run saw; writes nothing when this backup
+ * was already restored and nothing changed since.
+ */
+export async function executeRestore(
+  db: Database,
+  backup: ParsedBackup,
+  opts: ExecuteOptions,
+): Promise<ExecuteResult> {
+  const now = opts.now ?? Date.now;
+  try {
+    return await db.transaction().execute(async (trx) => {
+      const { rows: lock } = await sql<{
+        ok: boolean;
+      }>`SELECT pg_try_advisory_xact_lock(${BACKUP_LOCK_KEY}) AS ok`.execute(trx);
+      if (!lock[0]?.ok) throw new BackupJobBusy();
+      await sql`SET LOCAL lock_timeout = '30s'`.execute(trx);
+      const state = await instanceState(trx);
+      if (planHashOf(backup, state) !== opts.planHash) throw new PlanChanged();
+      if (
+        state.marker?.backupId === backup.manifest.backupId &&
+        state.marker.fingerprint === state.fingerprint
+      ) {
+        return { rows: 0, counts: backup.counts, alreadyRestored: true };
+      }
+
+      await sql`TRUNCATE ${sql.join(CACHE_TABLES.map((t) => sql.table(t)))} CASCADE`.execute(trx);
+      // Cascades to every table that hangs from a user (accounts, calendars, contacts, sessions...).
+      await sql`DELETE FROM users`.execute(trx);
+      await sql`DELETE FROM oidc_providers`.execute(trx);
+      await sql`DELETE FROM system_settings`.execute(trx);
+      // Without secrets the backup has no instance key: this instance keeps its own.
+      if (backup.secrets) await sql`DELETE FROM instance_keys`.execute(trx);
+
+      const types = await columnTypes(trx);
+      const versions = new Map<string, number>();
+      for (const s of backup.records.get('scheduledMessage') ?? [])
+        versions.set(String(s.id), Number(s.version));
+      const res: Resolver = {
+        secret: (id, kind) => {
+          const v = typeof id === 'string' ? backup.secrets?.get(id) : undefined;
+          if (!v) throw new Unfit(`A ${kind} record points at a secret the backup does not hold.`);
+          return v;
+        },
+        file: (path) => {
+          const f = typeof path === 'string' ? backup.files.get(path) : undefined;
+          if (!f) throw new Unfit('A record points at a file the backup does not hold.');
+          return f;
+        },
+      };
+      let total = 0;
+      for (const r of RECORDS) {
+        const records = backup.records.get(r.kind) ?? [];
+        const tableTypes = types.get(r.table);
+        if (!records.length || !tableTypes) continue;
+        const cols = Object.keys(r.columns).filter((c) => tableTypes.has(c));
+        for (let i = 0; i < records.length; i += 100) {
+          const batch = records.slice(i, i + 100);
+          const values: RawBuilder<unknown>[] = batch.map(
+            (row) =>
+              sql`(${sql.join(
+                cols.map((c) =>
+                  c in row
+                    ? sql`${columnValue(r, c, row[c], tableTypes.get(c) as string, row, opts.encryptionKey, res, (id) => versions.get(id))}`
+                    : sql`DEFAULT`,
+                ),
+              )})`,
+          );
+          await sql`INSERT INTO ${sql.table(r.table)} (${sql.join(cols.map((c) => sql.ref(c)))}) VALUES ${sql.join(values)}`.execute(
+            trx,
+          );
+        }
+        total += records.length;
+        opts.onProgress?.(r.kind, total);
+      }
+      const after = await instanceState(trx);
+      const marker: RestoreMarker = {
+        backupId: backup.manifest.backupId,
+        fingerprint: after.fingerprint,
+        at: new Date(now()).toISOString(),
+      };
+      await trx
+        .insertInto('system_settings')
+        .values({ key: RESTORED_MARKER, value: JSON.stringify(marker), updated_at: new Date(now()) })
+        .execute();
+      return { rows: total, counts: backup.counts, alreadyRestored: false };
+    });
+  } catch (err) {
+    const code = String((err as { code?: unknown }).code ?? '');
+    // Data errors (22xxx) and constraint violations (23xxx): the backup does not hold together.
+    if (/^2[23]/.test(code)) {
+      throw new BackupFileError(
+        'invalid_backup',
+        `The backup does not fit this server: ${(err as Error).message}`,
+      );
+    }
+    if (code === '55P03') throw new BackupJobBusy();
+    throw err;
+  }
+}

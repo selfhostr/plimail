@@ -300,35 +300,189 @@ Source: `backend/src/routes/admin.js:912-919`
 
 ## admin.backupReauth
 
-`GET /api/admin/backup/reauth`. **V1.1-empty** (backup is not in V1).
+`GET /api/admin/backup/reauth`, admin. A backup holds every account's credentials and a restore replaces the
+whole instance, so an unlocked admin browser is not enough for either: the admin confirms who they are
+first, and the confirmation lasts **5 minutes, in this session only** (`session.data.backupConfirmation =
+{ userId, until }`).
 
-The backup screen calls this route and the three below only when the admin clicks a backup or restore
-button. V1 answers every backup route with
-`404 { "error": "Backups are not available in this version.", "code": "unavailable" }`; the screen
-shows the message as an error notification.
+`200 { "reauth": "password" | "totp" | "totpSetup" | "oidc", "confirmedUntil": string | null }`:
 
-Source: `backend/src/routes/backup.js:28-37`, `frontend/src/components/BackupSettings.jsx:120-160`
+- `oidc`: the admin has no password, or password sign-in is turned off. V1 has no single sign-on, so such an
+  admin cannot back up or restore (confirm answers 400).
+- `totp`: two-factor is on: the code confirms, not the password.
+- `totpSetup`: `mfa_enforcement` is `required` and the admin has no authenticator yet.
+- `password` otherwise.
+
+`confirmedUntil`: ISO time until which the last confirmation counts, or null.
+
+Source: `backend/src/routes/backup.js:28-37`, `backend/src/services/apiTokenReauth.js` (`reauthFor`),
+`frontend/src/components/BackupSettings.jsx:120-160`
 
 ## admin.backupConfirm
 
-`POST /api/admin/backup/confirm`. **V1.1-empty**. Same answer as [admin.backupReauth](#adminbackupreauth).
+`POST /api/admin/backup/confirm`, admin. Body `{ "password"?: string, "totpCode"?: string | number }`, the
+field `reauth` asks for.
 
-Source: `backend/src/routes/backup.js:39-51`
+- `200 { "confirmedUntil": string }`: five minutes from now. A checked password also counts as a fresh
+  re-authentication for `requireReauth` (specs/api/auth.md).
+- `400 { "error": "Incorrect password", "reauth": "password" }` (an `auth_events` row `login_fail`), or
+  `400 { "error": "Confirm with your current two-factor code", "reauth": "totp" }` (wrong, missing or replayed
+  code: each code confirms once), `400` with `reauth: "totpSetup"` or `"oidc"` (cannot confirm here).
+- `429 { "error": "Too many attempts. Try again later.", "reauth" }` with `Retry-After`: the sign-in budget
+  for a password (per username and address), 5 per 15 minutes per user for a code.
+
+Source: `backend/src/routes/backup.js:39-51`, `backend/src/services/backupConfirmation.js`
 
 ## admin.backupCheck
 
-`GET /api/admin/backup/check?scope=`. **V1.1-empty**. Same answer as [admin.backupReauth](#adminbackupreauth).
+`GET /api/admin/backup/check?scope=`, admin. Asked before a download or a restore so a problem shows on the
+page. `scope` is read and ignored: there is only one scope, the setup (no mail: it syncs again from IMAP).
+
+- `200 { "ok": true }`.
+- `403 { "error": "Confirm it is you before a backup or a restore.", "code": "reauth_required" }`.
+- `409 { "error", "code": "job_running" }`: an export or a restore is running.
+- `500 { "error": "Tables not classified for backup: <names>", "code": "unclassified" }`: a migration added a
+  table or a column with no backup decision (see [Backup content](#backup-content)); no backup until fixed.
 
 Source: `backend/src/routes/backup.js:53-59`
 
+## admin.backupPrepare
+
+`POST /api/admin/backup/prepare`, admin, confirmed. New: the download is a browser navigation, which cannot
+carry a passphrase, so the archive is built here and handed out by a one-time link.
+
+Body `{ "includeSecrets"?: boolean (default true), "passphrase"?: string }`. With secrets, the passphrase is
+required, 12 to 1024 characters (counted in code points). It is never stored or logged.
+
+- `200 { "token", "expiresAt", "filename", "backupId", "size", "includesSecrets", "counts": { <kind>: n },
+  "warnings": [{ "code", "message" }] }`. The front then navigates to `GET /api/admin/backup?token=<token>`
+  within 60 seconds. Warning codes: `no_secrets`, `undecryptable_secrets` (stored values that do not decrypt
+  with `ENCRYPTION_KEY` were left out, the backup is still made), `passkeys_excluded` (always).
+- `400 { "code": "weak_passphrase" }`, `403 reauth_required`, `409 job_running`, `500 unclassified` or
+  `500 { "code": "backup_failed" }`.
+
+Effects: one snapshot in a `REPEATABLE READ` transaction holding the backup advisory lock; the archive stays
+in memory until downloaded or replaced by the next prepare (one at a time); `auth_events` row
+`backup_export`; an info log line with `backupId`, `includeSecrets` and the counts (never a secret).
+
+## admin.backupDownload
+
+`GET /api/admin/backup?token=`, admin. Replaces the V1.1-empty `backup.download`.
+
+- `200` `application/gzip`, `Content-Disposition: attachment; filename="plimail-backup-<time>.tar.gz"`,
+  `Cache-Control: no-store`. The token works once, for the admin who prepared it, for 60 seconds.
+- `403 { "error": "Start a backup from Plimail settings." }` when `Sec-Fetch-Site` is `cross-site` or
+  `same-site` (a navigation the CSRF header cannot guard).
+- `404 { "code": "prepare_first" }` without a token (the old front's `?scope=` link), `404 { "code":
+  "token_unknown" }` for an unknown, used or expired one.
+
+Source: `backend/src/routes/backup.js:61-96`
+
 ## admin.backupRestore
 
-`POST /api/admin/backup/restore`. **V1.1-empty**. Same answer as [admin.backupReauth](#adminbackupreauth).
-The download itself (`GET /api/admin/backup?scope=`) is a plain link answered as
-[backup.download](v1-1-empty.md#backupdownload) (admin only, `404 not_available`): the JSON shows as a
-failed download.
+`POST /api/admin/backup/restore?mode=replace&dryRun=1|planHash=<hex>&confirm=wipe`, admin, confirmed, CSRF
+header. Body: the archive, `Content-Type: application/gzip` (or `application/x-gzip`), at most
+`BACKUP_MAX_BYTES` (default 50 MiB). Header `X-Backup-Passphrase`: the passphrase, percent-encoded
+(`encodeURIComponent`), required when the backup holds secrets.
 
-Source: `backend/src/routes/backup.js:61-120`
+Two calls, the same file each time:
+
+1. **Dry run** (`dryRun=1`): every check, nothing written. `200` plan: `{ "dryRun": true, "mode": "replace",
+   "backupId", "createdAt", "app", "includesSecrets", "counts": { <kind>: n }, "existing": { <table>: n },
+   "needsWipeConfirm", "alreadyRestored", "staysSignedIn", "warnings": [{ "code", "message" }], "planHash" }`.
+   Warning codes: `no_secrets`, `passkeys_excluded`, `signed_out` (no admin of the same username in the
+   backup: the restoring admin is signed out after), `other_version`.
+2. **Execution** (`planHash` of the dry run): `200` `application/x-ndjson`, one progress line per record kind
+   `{ "kind", "rows" }` (rows so far), then the result line `{ "ok": true, "mode": "replace", "backupId",
+   "rows", "counts", "alreadyRestored", "signedOut" }`. The whole restore is done when the answer is sent.
+
+Refusals, all before any write (`{ "error", "code" }`):
+
+- `400`: `unsupported_mode` (`mode=merge`: not in this version), `invalid_passphrase` (header not
+  percent-encoded), `invalid_backup`, `unsupported_format` (newer format or record version), `tampered` (a
+  sha256 or the manifest signature does not match, or a sealed secret does not open), `passphrase_required`,
+  `wrong_passphrase`, `too_large` (unpacks past the limits below), `plan_required`.
+- `403 reauth_required` (body not read), `409 job_running`, `409 plan_changed` (the file or the instance is
+  not what the dry run saw), `409 wipe_required` (users other than the restoring admin exist and `confirm=wipe`
+  is missing), `413 { "code": "too_large", "maxBytes" }`, `415 unsupported_type`, `500` unexpected
+  (nothing changed).
+
+Execution, `replace`:
+
+- One transaction holding the backup advisory lock (`pg_try_advisory_xact_lock`, also taken by an export) and
+  `lock_timeout` 30 s. The plan hash is checked again inside it.
+- The mail cache tables are truncated, then every user is deleted (cascading to everything that hangs from
+  a user: accounts, calendars, contacts, sessions...), then the OIDC providers, the system settings, and the
+  instance keys when the backup has secrets. `auth_events` stays (its `user_id` becomes null).
+- Records are inserted with their **original ids** (the instance was emptied, and ids are referenced from
+  preferences, signature HTML and the sealed scheduled messages). Secrets are re-encrypted with this
+  instance's `ENCRYPTION_KEY`, so a backup moves between instances. A record that does not fit the schema
+  rolls everything back (`400 invalid_backup`).
+- Idempotent: the setting `backup_restored` keeps `{ backupId, fingerprint, at }`. The same backup sent again
+  while nothing changed answers `alreadyRestored: true` and writes nothing.
+- Around the write: the scheduled sender stops, the mail connections of the previous users close; after the
+  commit (or a failure) they start again, for the restored users. No process restart.
+- Every other session ends with its user. The restoring admin moves to a new session of the backup's admin of
+  the same username (case-insensitive), or is signed out (`signedOut: true`).
+- `auth_events` row `backup_restore` (actor = the restoring admin), an info log line with `backupId`, mode,
+  counts. Never a secret.
+
+Not in V1: `merge` mode (add to an instance, conflicts by natural key), the import of the old backend's
+`mailflow` format 2.
+
+Source: `backend/src/routes/backup.js:98-200`, `backend/src/services/backup.js`
+
+## Backup format
+
+`plimail-backup-<time>.tar.gz`: a gzip-compressed ustar archive of regular files.
+
+| Entry                 | Content                                                                                                                                                                                                                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `manifest.json`       | `{ "kind": "plimail-backup", "format": 1, "backupId", "createdAt", "app": { "name", "version" }, "scope": "setup", "entities": { <entity>: { "file", "count", "sha256" } }, "files": [{ "path", "size", "sha256" }], "secrets": null \| { ... }, "excluded": [<table>] }` (`BackupManifest` in the contract) |
+| `data/<entity>.jsonl` | one record per line, `{ "kind", "v": 1, "data": { <field>: value } }` (`BackupRecord`); entities `users`, `system`, `signatures`, `accounts`, `rules`, `calendars`, `contacts`, `pgp`, `scheduled`, `snoozed`                                                                                                |
+| `secrets.jsonl.enc`   | one sealed secret per line, `{ "id", "iv", "ct", "tag" }`                                                                                                                                                                                                                                                    |
+| `files/<kind>/<id>`   | bytes moved out of the records (signature images)                                                                                                                                                                                                                                                            |
+
+In `data`: dates are ISO text, a secret field is `{ "$secret": "<id>" }`, a file field `{ "$file": "<path>" }`,
+other bytes `{ "$bytes": base64 }`. A reader accepts `format` and record versions up to its own and refuses
+newer ones, unknown kinds, unknown fields and entries the manifest does not list. Limits: 4 MiB per line,
+8 MiB per file, 20 000 entries, unpacked size at most 256 MiB and at most 100 times the upload (a
+decompression bomb is refused while unzipping), paths of lower-case segments only (no `..`, no absolute
+path, no link or device entry).
+
+## Backup secrets
+
+Never in the clear and never under `ENCRYPTION_KEY`: decrypted from it on export, sealed with a key derived
+from the admin's passphrase: scrypt (`N` 2^17, `r` 8, `p` 1, 16-byte salt, 64 bytes out: AES key then HMAC
+key), AES-256-GCM with a random 12-byte nonce per value and additional data `plimail-backup:1:<backupId>:<id>`.
+The `secrets` block of the manifest holds `kdf`, `aead`, `file`, `count`, `sha256`, `check` (a fixed text
+sealed with the key: a wrong passphrase is told apart from a damaged file) and `mac` (HMAC-SHA256 of the
+manifest serialized with `mac` empty), which makes every checksum of the archive authentic. A reader refuses
+scrypt costs above 2^20. Without secrets (`includeSecrets: false`) the checksums only detect damage.
+
+Secret fields: `users.password_hash`, `totp_secret`, `lock_pin_hash`; mail account passwords and OAuth
+tokens; CalDAV and CardDAV passwords; OIDC client secrets; the system email password; `instance_keys`; private
+PGP keys; TOTP recovery code hashes; the sealed parts of scheduled messages. Without secrets: users have no
+password (reset link) and no two-factor, accounts are restored with `sync_error_code: "auth_failed"`, OIDC
+providers disabled, and private PGP keys, recovery codes and scheduled messages are left out.
+
+## Backup content
+
+Carried (`apps/api/src/backup/tables.ts`, insert order): users, OIDC providers and identities, TOTP recovery
+codes, instance keys, system settings, signatures and their images, mail accounts, aliases, notification
+folders, folder sync exclusions, inbox rules, block list, CalDAV accounts, calendars, events, invitation
+replies, shares, address books, contacts, groups and members, CardDAV accounts and books (sync state reset),
+PGP keys, scheduled messages still waiting (`scheduled`, `paused`, `editing` restored as waiting) with their
+attachment chunks, snoozed messages. Left out of carried tables: last activity, AI columns, sync bookkeeping,
+send claims and edit leases.
+
+Excluded, with the reason in `EXCLUDED`: sessions and epochs, trusted devices, device tokens, push
+subscriptions and devices, **passkeys** (bound to the domain: users re-enrol), API, reset, OTP and recovery
+tokens, invites, `auth_events`, notifications, the mail cache (folders, messages, invitations, unfetchable
+UIDs, pending flags, rule forwards), attachment uploads, cached CardDAV cards, calendar public links, removed
+features (secure messages, AI), V1.1 integrations and category lists, `schema_migrations`. The `.env` is never
+included. A test fails, and `admin.backupCheck` answers 500, when a table or a column of the schema is
+neither carried nor excluded.
 
 ## Not covered here
 

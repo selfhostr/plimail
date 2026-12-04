@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
-import { adminRoutes } from './admin.ts';
+import { adminRoutes, BackupManifest, BackupRestoreResult } from './admin.ts';
 
 const ROOT = new URL('../../../../', import.meta.url);
 
@@ -24,7 +24,8 @@ function anchors(specPath: string): Set<string> {
 }
 
 const OK = { ok: true };
-const NOT_IN_V1 = { error: 'Backups are not available in this version.', code: 'unavailable' };
+const BACKUP_ID = '3f2b8c1e-7a4d-4e9b-9c1f-2d3e4f5a6b7c';
+const HASH = 'a'.repeat(64);
 
 /** One realistic answer per route, taken from what the old backend sends. */
 const examples: Record<string, [number, unknown]> = {
@@ -139,10 +140,41 @@ const examples: Record<string, [number, unknown]> = {
   'admin.createOidcProvider': [400, { error: 'Single sign-on is not available on this server.' }],
   'admin.updateOidcProvider': [404, { error: 'Provider not found' }],
   'admin.deleteOidcProvider': [404, { error: 'Provider not found' }],
-  'admin.backupReauth': [404, NOT_IN_V1],
-  'admin.backupConfirm': [404, NOT_IN_V1],
-  'admin.backupCheck': [404, NOT_IN_V1],
-  'admin.backupRestore': [404, NOT_IN_V1],
+  'admin.backupReauth': [200, { reauth: 'password', confirmedUntil: null }],
+  'admin.backupConfirm': [200, { confirmedUntil: '2026-12-04T10:05:00.000Z' }],
+  'admin.backupCheck': [200, OK],
+  'admin.backupPrepare': [
+    200,
+    {
+      token: 'Zq3x5b1JrVb7w0yF4cX2aQ8m9dTn6sKpLhE1uGvRj0o',
+      expiresAt: '2026-12-04T10:01:00.000Z',
+      filename: 'plimail-backup-2026-12-04T10-00-00.tar.gz',
+      backupId: BACKUP_ID,
+      size: 48211,
+      includesSecrets: true,
+      counts: { user: 2, account: 3 },
+      warnings: [{ code: 'passkeys_excluded', message: 'Passkeys are not in backups.' }],
+    },
+  ],
+  'admin.backupDownload': [404, { error: 'This download link expired or was used.', code: 'token_unknown' }],
+  'admin.backupRestore': [
+    200,
+    {
+      dryRun: true,
+      mode: 'replace',
+      backupId: BACKUP_ID,
+      createdAt: '2026-12-04T10:00:00.000Z',
+      app: { name: 'plimail', version: '0.4.0' },
+      includesSecrets: true,
+      counts: { user: 2, account: 3 },
+      existing: { users: 1 },
+      needsWipeConfirm: false,
+      alreadyRestored: false,
+      staysSignedIn: true,
+      warnings: [],
+      planHash: HASH,
+    },
+  ],
 };
 
 describe('adminRoutes', () => {
@@ -177,6 +209,34 @@ describe('adminRoutes', () => {
       expect(route.auth, route.id).toBe('session');
       expect(route.responses[403], route.id).toBeDefined();
     }
+  });
+
+  it('describes a restore result line and the manifest', () => {
+    expect(
+      BackupRestoreResult.safeParse({
+        ok: true,
+        mode: 'replace',
+        backupId: BACKUP_ID,
+        rows: 42,
+        counts: { user: 2 },
+        alreadyRestored: false,
+        signedOut: false,
+      }).success,
+    ).toBe(true);
+    const manifest = {
+      kind: 'plimail-backup',
+      format: 1,
+      backupId: BACKUP_ID,
+      createdAt: '2026-12-04T10:00:00.000Z',
+      app: { name: 'plimail', version: '0.4.0' },
+      scope: 'setup',
+      entities: { users: { file: 'data/users.jsonl', count: 2, sha256: HASH } },
+      files: [],
+      secrets: null,
+      excluded: ['sessions'],
+    };
+    expect(BackupManifest.safeParse(manifest).success).toBe(true);
+    expect(BackupManifest.safeParse({ ...manifest, kind: 'mailflow' }).success).toBe(false);
   });
 
   it('lets a repeated paging key through, as the old backend read parseInt of its text', () => {

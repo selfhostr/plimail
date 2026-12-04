@@ -4,6 +4,7 @@ import { MailRuntime } from '../mail/context.ts';
 import type { RouteModule } from '../route.ts';
 import { registerAccountRoutes } from './accounts.ts';
 import { registerAddressBookRoutes } from './addressBooks.ts';
+import { registerAdminBackupRoutes } from './adminBackup.ts';
 import { registerAdminSettingsRoutes } from './adminSettings.ts';
 import { registerAdminUserRoutes } from './adminUsers.ts';
 import { registerAiRoutes } from './ai.ts';
@@ -52,6 +53,7 @@ export const routeModules: RouteModule[] = [
   registerMailAttachmentRoutes,
   registerMailSendRoutes,
   registerAdminSettingsRoutes,
+  registerAdminBackupRoutes,
   registerAdminUserRoutes,
   registerAiRoutes,
   registerAuthRoutes,

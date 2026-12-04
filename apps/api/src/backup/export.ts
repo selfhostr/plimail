@@ -1,0 +1,292 @@
+// Builds a `plimail-backup` archive (specs/api/admin.md#backup-format) from one consistent snapshot of the
+// database: a REPEATABLE READ transaction, so the rows of every table belong to the same moment.
+import { randomUUID } from 'node:crypto';
+import { BACKUP_FORMAT } from '@plimail/contract';
+import { type Database, decrypt, decryptBytes, type Logger } from '@plimail/core';
+import { PURPOSE as SCHEDULED_PURPOSE } from '@plimail/smtp';
+import { sql } from 'kysely';
+import { packArchive, sha256Hex } from './archive.ts';
+import { deriveKeys, manifestMac, newKdf, seal, sealCheck } from './crypto.ts';
+import {
+  type ColumnSpec,
+  DROP_ROW,
+  ENTITIES,
+  EXCLUDED,
+  RECORDS,
+  type RecordSpec,
+  type Row,
+} from './tables.ts';
+
+/** The longest JSONL line, and the largest file, a backup writes or reads. */
+export const LINE_MAX_BYTES = 4 * 1024 * 1024;
+export const FILE_MAX_BYTES = 8 * 1024 * 1024;
+/** The setting a restore leaves behind (backup/restore.ts); never exported. */
+export const RESTORED_MARKER = 'backup_restored';
+export const SYSTEM_EMAIL_KEY = 'system_email_config';
+export const SECRETS_FILE = 'secrets.jsonl.enc';
+
+/** The advisory lock every backup job holds in its transaction ('plim' in ASCII). */
+export const BACKUP_LOCK_KEY = 0x706c696d;
+
+/** Another export or restore holds the backup lock. */
+export class BackupJobBusy extends Error {}
+
+export type Warning = { code: string; message: string };
+
+/** A secret in clear inside the archive's sealed file: text (`s`) or bytes in base64 (`b`). */
+export type SecretValue = { s: string } | { b: string };
+
+export type ExportOptions = {
+  encryptionKey: string;
+  includeSecrets: boolean;
+  passphrase?: string;
+  appVersion: string;
+  log: Logger;
+  kdfLogN?: number;
+  now?: () => number;
+};
+
+export type BuiltBackup = {
+  archive: Buffer;
+  backupId: string;
+  createdAt: string;
+  counts: Record<string, number>;
+  warnings: Warning[];
+};
+
+/** A value as JSON: dates as ISO text, bytes as `{ "$bytes": base64 }`. */
+export function toJson(v: unknown): unknown {
+  if (v instanceof Date) return v.toISOString();
+  if (Buffer.isBuffer(v) || v instanceof Uint8Array) return { $bytes: Buffer.from(v).toString('base64') };
+  return v;
+}
+
+const spec = (c: ColumnSpec | true): ColumnSpec => (c === true ? {} : c);
+
+export type Collected = {
+  lines: Map<string, string[]>;
+  files: Array<{ path: string; data: Buffer }>;
+  secrets: Array<{ id: string; value: SecretValue }>;
+  counts: Record<string, number>;
+  warnings: Warning[];
+};
+
+/** Reads every carried row into records, secrets out of the lines. Exported for the round-trip test. */
+export async function collect(
+  db: Database,
+  opts: { encryptionKey: string; includeSecrets: boolean; log: Logger },
+): Promise<Collected> {
+  const out: Collected = { lines: new Map(), files: [], secrets: [], counts: {}, warnings: [] };
+  const undecryptable = new Set<string>();
+  const versions = new Map<string, number>();
+  const ctx = { versionOf: (id: string) => versions.get(id) };
+  const addSecret = (value: SecretValue) => {
+    const id = `s${out.secrets.length + 1}`;
+    out.secrets.push({ id, value });
+    return { $secret: id };
+  };
+  // A secret that does not decrypt under ENCRYPTION_KEY: never a reason to fail the whole backup.
+  const quiet = { error: () => {} };
+
+  for (const r of RECORDS) {
+    const rows = await selectRows(db, r);
+    const lines: string[] = out.lines.get(r.entity) ?? [];
+    out.lines.set(r.entity, lines);
+    let count = 0;
+    rowLoop: for (const row of rows) {
+      if (r.kind === 'scheduledMessage') versions.set(String(row.id), Number(row.version));
+      const data: Row = {};
+      for (const [col, raw] of Object.entries(r.columns)) {
+        const c = spec(raw);
+        const v = row[col];
+        if (c.file) {
+          if (v === null || v === undefined) {
+            data[col] = null;
+            continue;
+          }
+          const path = `files/${r.kind.toLowerCase()}/${String(row.id)}`;
+          out.files.push({ path, data: Buffer.from(v as Uint8Array) });
+          data[col] = { $file: path };
+          continue;
+        }
+        if (c.secret) {
+          if (v === null || v === undefined || v === '') {
+            data[col] = v ?? null;
+            continue;
+          }
+          let clear: SecretValue | null = null;
+          if (opts.includeSecrets) {
+            if (c.secret === 'plain') clear = { s: String(v) };
+            else if (c.secret === 'enc') {
+              const s = decrypt(String(v), opts.encryptionKey, quiet);
+              clear = s === null ? null : { s };
+            } else {
+              const aad = r.aad?.[col]?.(row, ctx);
+              const bytes = aad
+                ? decryptBytes(v as Uint8Array, opts.encryptionKey, SCHEDULED_PURPOSE, aad)
+                : null;
+              clear = bytes ? { b: bytes.toString('base64') } : null;
+            }
+            if (!clear) undecryptable.add(`${r.table}.${col}`);
+          }
+          if (clear) {
+            data[col] = addSecret(clear);
+            continue;
+          }
+          if (c.without === DROP_ROW) continue rowLoop;
+          data[col] = c.without ?? null;
+          continue;
+        }
+        data[col] = toJson(v);
+      }
+      if (r.kind === 'systemSetting' && data.key === SYSTEM_EMAIL_KEY && typeof data.value === 'string') {
+        data.value = systemEmailOut(data.value, opts, addSecret, undecryptable);
+      }
+      r.onExport?.(data, opts.includeSecrets);
+      const line = JSON.stringify({ kind: r.kind, v: r.v, data });
+      if (Buffer.byteLength(line) > LINE_MAX_BYTES) {
+        throw new Error(`a ${r.kind} row is larger than a backup line may be (${LINE_MAX_BYTES} bytes)`);
+      }
+      lines.push(line);
+      count++;
+    }
+    out.counts[r.kind] = count;
+  }
+  for (const f of out.files) {
+    if (f.data.length > FILE_MAX_BYTES) throw new Error(`${f.path} is larger than a backup file may be`);
+  }
+  if (!opts.includeSecrets) {
+    out.warnings.push({
+      code: 'no_secrets',
+      message:
+        'Without secrets: passwords, two-factor, mail and calendar passwords, private PGP keys and scheduled messages are not in the backup.',
+    });
+  }
+  if (undecryptable.size) {
+    opts.log.warn(
+      { columns: [...undecryptable] },
+      'backup: stored secrets that do not decrypt were left out',
+    );
+    out.warnings.push({
+      code: 'undecryptable_secrets',
+      message: `Some stored secrets do not decrypt with ENCRYPTION_KEY and were left out (${[...undecryptable].join(', ')}).`,
+    });
+  }
+  out.warnings.push({
+    code: 'passkeys_excluded',
+    message:
+      'Passkeys are not in backups: after a restore, users sign in with their password and add them again.',
+  });
+  return out;
+}
+
+/** The system email settings with the SMTP password moved to the secrets (or dropped). */
+function systemEmailOut(
+  value: string,
+  opts: { encryptionKey: string; includeSecrets: boolean },
+  addSecret: (v: SecretValue) => unknown,
+  undecryptable: Set<string>,
+): unknown {
+  let cfg: unknown;
+  try {
+    cfg = JSON.parse(value);
+  } catch {
+    return value;
+  }
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return value;
+  const obj = { ...(cfg as Record<string, unknown>) };
+  if (typeof obj.pass === 'string' && obj.pass) {
+    const clear = opts.includeSecrets ? decrypt(obj.pass, opts.encryptionKey, { error: () => {} }) : null;
+    if (opts.includeSecrets && clear === null) undecryptable.add(`system_settings.${SYSTEM_EMAIL_KEY}`);
+    obj.pass = clear === null ? null : addSecret({ s: clear });
+  }
+  return obj;
+}
+
+async function selectRows(db: Database, r: RecordSpec): Promise<Row[]> {
+  const cols = sql.join(Object.keys(r.columns).map((c) => sql.ref(c)));
+  const where = r.where ? sql` WHERE ${sql.raw(r.where)}` : sql``;
+  const order = sql.join(r.key.map((c) => sql.ref(c)));
+  const { rows } =
+    await sql<Row>`SELECT ${cols} FROM ${sql.table(r.table)}${where} ORDER BY ${order}`.execute(db);
+  return rows;
+}
+
+export const backupFilename = (createdAt: string) =>
+  `plimail-backup-${createdAt.slice(0, 19).replace(/:/g, '-')}.tar.gz`;
+
+/** Reads the database and returns the archive. The passphrase is required with the secrets. */
+export async function buildBackup(db: Database, opts: ExportOptions): Promise<BuiltBackup> {
+  const now = opts.now ?? Date.now;
+  const collected = await db
+    .transaction()
+    .setIsolationLevel('repeatable read')
+    .execute(async (trx) => {
+      // The same lock as a restore (backup/restore.ts): never both at once, even across processes.
+      const { rows } = await sql<{
+        ok: boolean;
+      }>`SELECT pg_try_advisory_xact_lock(${BACKUP_LOCK_KEY}) AS ok`.execute(trx);
+      if (!rows[0]?.ok) throw new BackupJobBusy();
+      return collect(trx, opts);
+    });
+  const backupId = randomUUID();
+  const createdAt = new Date(now()).toISOString();
+
+  const entries: Array<{ path: string; data: Buffer }> = [];
+  const entities: Record<string, { file: string; count: number; sha256: string }> = {};
+  for (const entity of ENTITIES) {
+    const lines = collected.lines.get(entity) ?? [];
+    const data = Buffer.from(lines.length ? `${lines.join('\n')}\n` : '', 'utf8');
+    const file = `data/${entity}.jsonl`;
+    entities[entity] = { file, count: lines.length, sha256: sha256Hex(data) };
+    entries.push({ path: file, data });
+  }
+  const files = collected.files.map((f) => ({
+    path: f.path,
+    size: f.data.length,
+    sha256: sha256Hex(f.data),
+  }));
+
+  const manifest: Record<string, unknown> = {
+    kind: 'plimail-backup',
+    format: BACKUP_FORMAT,
+    backupId,
+    createdAt,
+    app: { name: 'plimail', version: opts.appVersion },
+    scope: 'setup',
+    entities,
+    files,
+    secrets: null,
+    excluded: Object.keys(EXCLUDED).sort(),
+  };
+  if (opts.includeSecrets) {
+    if (!opts.passphrase) throw new Error('a backup with secrets needs a passphrase');
+    const kdf = newKdf(opts.kdfLogN);
+    const keys = await deriveKeys(opts.passphrase, kdf);
+    const sealedLines = collected.secrets.map(({ id, value }) =>
+      JSON.stringify({ id, ...seal(keys, backupId, id, Buffer.from(JSON.stringify(value), 'utf8')) }),
+    );
+    const secretsData = Buffer.from(sealedLines.length ? `${sealedLines.join('\n')}\n` : '', 'utf8');
+    entries.push({ path: SECRETS_FILE, data: secretsData });
+    const block = {
+      kdf,
+      aead: 'aes-256-gcm',
+      file: SECRETS_FILE,
+      count: sealedLines.length,
+      sha256: sha256Hex(secretsData),
+      check: sealCheck(keys, backupId),
+      mac: '',
+    };
+    manifest.secrets = block;
+    block.mac = manifestMac(keys, Buffer.from(JSON.stringify(manifest), 'utf8'));
+  }
+  entries.unshift({ path: 'manifest.json', data: Buffer.from(JSON.stringify(manifest), 'utf8') });
+  entries.push(...collected.files);
+  return {
+    archive: await packArchive(entries, now()),
+    backupId,
+    createdAt,
+    counts: collected.counts,
+    warnings: collected.warnings,
+  };
+}

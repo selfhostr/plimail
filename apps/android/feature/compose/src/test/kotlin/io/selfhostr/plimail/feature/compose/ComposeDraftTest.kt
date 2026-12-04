@@ -43,6 +43,10 @@ internal fun message(
     date = "2026-12-01T13:05:00Z",
     snippet = "Bonjour",
     deliveryAddresses = delivery,
+    inReplyTo = null,
+    listUnsubscribe = null,
+    listUnsubscribePost = null,
+    unsubscribedAt = null,
 )
 
 internal fun body(text: String = "Bonjour,\n\nOn se voit jeudi ?") = MessageBody(
@@ -58,6 +62,14 @@ internal fun body(text: String = "Bonjour,\n\nOn se voit jeudi ?") = MessageBody
     trackersBlocked = 0,
     bccAddresses = emptyList(),
     text = text,
+    html = null,
+    darkCss = null,
+    pgp = null,
+    senderEmail = null,
+    senderName = null,
+    forwardedFromEmail = null,
+    forwardedFromName = null,
+    forwardedVia = null,
 )
 
 private val identities = listOf(

@@ -15,8 +15,6 @@ import io.selfhostr.plimail.api.models.SaveDraftBody
 import io.selfhostr.plimail.api.models.SaveDraftResult
 import io.selfhostr.plimail.api.models.SendBody
 import io.selfhostr.plimail.core.network.bodyOrThrow
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.intOrNull
 import javax.inject.Inject
 
 /** Where a saved draft is, to replace it on the next save and to delete it once sent (`DraftPointer`). */
@@ -39,8 +37,7 @@ class ComposeRepository @Inject constructor(
     suspend fun undoSeconds(): Int {
         val prefs = auth.authGetPreferences().bodyOrThrow()
         if (prefs.undoSend == false) return 0
-        val delay = (prefs.undoSendDelay as? JsonPrimitive)?.let { it.intOrNull ?: it.content.toDoubleOrNull()?.toInt() }
-        return (delay ?: DEFAULT_UNDO_SECONDS).coerceIn(0, 30)
+        return (prefs.undoSendDelay?.value ?: DEFAULT_UNDO_SECONDS).coerceIn(0, 30)
     }
 
     suspend fun message(id: String): MessageDetail = mail.mailGetMessage(id).bodyOrThrow()

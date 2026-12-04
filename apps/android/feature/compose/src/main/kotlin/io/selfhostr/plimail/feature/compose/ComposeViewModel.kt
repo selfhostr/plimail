@@ -7,7 +7,12 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.api.models.DraftPointer
 import io.selfhostr.plimail.api.models.ForwardedAttachment
 import io.selfhostr.plimail.api.models.HeldSendStatusName
+import io.selfhostr.plimail.api.models.MailSendCancelSend200Response
+import io.selfhostr.plimail.api.models.MailSendGetReplyDraft200ResponseDraftUidValidity
+import io.selfhostr.plimail.api.models.MailSendRescheduleScheduledRequestSendAt
+import io.selfhostr.plimail.api.models.MailSendSend200Response
 import io.selfhostr.plimail.api.models.SaveDraftBody
+import io.selfhostr.plimail.api.models.SaveDraftBodyTo
 import io.selfhostr.plimail.api.models.SendBody
 import io.selfhostr.plimail.core.network.ApiException
 import kotlinx.coroutines.CancellationException
@@ -20,8 +25,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
 import java.io.IOException
 import java.math.BigDecimal
 import java.time.LocalTime
@@ -325,7 +328,7 @@ class ComposeViewModel @Inject constructor(
                 SaveDraftBody(
                     accountId = from.accountId,
                     aliasId = from.aliasId,
-                    to = JsonArray(s.allRecipients(RecipientField.To).map { JsonPrimitive(it.email) }),
+                    to = SaveDraftBodyTo.ListStringValue(s.allRecipients(RecipientField.To).map { it.email }),
                     cc = s.allRecipients(RecipientField.Cc).map { it.email },
                     bcc = s.allRecipients(RecipientField.Bcc).map { it.email },
                     subject = s.subject,
@@ -336,7 +339,7 @@ class ComposeViewModel @Inject constructor(
                     editedSignature = if (s.signatureRemoved) "" else null,
                     inReplyTo = s.quote?.inReplyTo,
                     references = s.quote?.references,
-                    existingUid = ref?.let { JsonPrimitive(it.uid) },
+                    existingUid = ref?.let { MailSendRescheduleScheduledRequestSendAt.BigDecimalValue(BigDecimal(it.uid)) },
                     existingFolder = ref?.folder,
                     existingAccountId = ref?.accountId,
                     uploadedAttachments = s.uploadIds().ifEmpty { null },
@@ -441,13 +444,10 @@ class ComposeViewModel @Inject constructor(
             try {
                 // A save in flight would replace the draft under the send: wait for it.
                 val s = saveLock.withLock { _state.value }
-                val result = repo.send(s.sendBody(undoSeconds))
-                val pendingId = result.pendingId
-                if (result.pending == true && pendingId != null) {
-                    val remaining = result.remainingMs?.toLong() ?: (undoSeconds * 1000L)
-                    hold(pendingId, minOf(remaining, undoSeconds * 1000L))
-                } else {
-                    _state.update { it.copy(phase = SendPhase.Sent, closed = true) }
+                when (val result = repo.send(s.sendBody(undoSeconds))) {
+                    is MailSendSend200Response.HeldSendResultValue ->
+                        hold(result.value.pendingId, minOf(result.value.remainingMs.toLong(), undoSeconds * 1000L))
+                    is MailSendSend200Response.SendResultValue -> _state.update { it.copy(phase = SendPhase.Sent, closed = true) }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -511,7 +511,11 @@ class ComposeViewModel @Inject constructor(
                 _state.update { it.copy(error = ComposeError.UndoFailed) }
                 return@launch watch(held.pendingId)
             }
-            if (answer.cancelled == true) {
+            val cancelled = when (answer) {
+                is MailSendCancelSend200Response.MailSendCancelSend200ResponseAnyOfValue -> answer.value.cancelled
+                is MailSendCancelSend200Response.MailSendCancelSend200ResponseAnyOf1Value -> answer.value.cancelled
+            }
+            if (cancelled) {
                 _state.update { it.copy(phase = SendPhase.Editing) }
             } else {
                 _state.update { it.copy(error = ComposeError.UndoTooLate) }
@@ -553,7 +557,9 @@ class ComposeViewModel @Inject constructor(
             uploadedAttachments = uploadIds().ifEmpty { null },
             forwardedAttachments = forwardedParts().ifEmpty { null },
             undoSeconds = if (undo > 0) BigDecimal(undo) else null,
-            draft = draft?.let { DraftPointer(uid = JsonPrimitive(it.uid), folder = it.folder, accountId = it.accountId) },
+            draft = draft?.let {
+                DraftPointer(uid = MailSendGetReplyDraft200ResponseDraftUidValidity.BigDecimalValue(BigDecimal(it.uid)), folder = it.folder, accountId = it.accountId)
+            },
         )
     }
 

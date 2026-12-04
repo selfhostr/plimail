@@ -100,7 +100,7 @@ class ComposeViewModelTest {
 
     private fun sent(route: String): List<RecordedRequest> = requests.filter { "${it.method} ${it.requestUrl!!.encodedPath}" == route }
 
-    private fun baseRoutes(prefs: String = """{"undoSend":true,"undoSendDelay":10}""") {
+    private fun baseRoutes(prefs: String = """{"undoSend":true,"undoSendDelay":5}""") {
         on("GET /api/accounts", 200, ACCOUNTS)
         on("GET /api/auth/preferences", 200, prefs)
     }
@@ -155,14 +155,15 @@ class ComposeViewModelTest {
         on("POST /api/mail/send/$PENDING_ID/cancel", 200, """{"cancelled":true}""")
         vm.send()
         until("held") { it.phase is SendPhase.Held }
-        assertEquals(SendPhase.Held(PENDING_ID, 10), vm.state.value.phase)
+        // The user's 5 s window, shorter than the server's 10 s remainingMs.
+        assertEquals(SendPhase.Held(PENDING_ID, 5), vm.state.value.phase)
         val body = json(sent("POST /api/mail/send").single())
-        assertEquals("10", body["undoSeconds"]!!.jsonPrimitive.content)
+        assertEquals("5", body["undoSeconds"]!!.jsonPrimitive.content)
         assertEquals("42", body["draft"]!!.jsonObject["uid"]!!.jsonPrimitive.content)
         assertEquals("C'est noté pour jeudi.", body["body"]!!.jsonPrimitive.content)
         assertEquals(false, body["bodyIsHtml"]!!.jsonPrimitive.content.toBoolean())
         advance(3_000)
-        assertEquals(SendPhase.Held(PENDING_ID, 7), vm.state.value.phase)
+        assertEquals(SendPhase.Held(PENDING_ID, 2), vm.state.value.phase)
         vm.undo()
         until("undone") { it.phase == SendPhase.Editing }
         assertEquals("C'est noté pour jeudi.", vm.state.value.body.text)
@@ -172,7 +173,7 @@ class ComposeViewModelTest {
         on("GET /api/mail/send/$PENDING_ID", 200, """{"status":"sent","result":{"ok":true}}""")
         vm.send()
         until("held again") { it.phase is SendPhase.Held }
-        advance(10_000)
+        advance(5_000)
         assertEquals(SendPhase.Delivering, vm.state.value.phase)
         advance(1_000)
         until("sent") { it.closed }

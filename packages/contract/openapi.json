@@ -8280,7 +8280,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/PinRefusedBody"
                 }
               }
             }
@@ -8342,7 +8342,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/PinRefusedBody"
                 }
               }
             }
@@ -35217,6 +35217,21 @@
         "required": [
           "error",
           "code"
+        ]
+      },
+      "PinRefusedBody": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "const": "reauth_required"
+          }
+        },
+        "required": [
+          "error"
         ]
       },
       "PortInput": {

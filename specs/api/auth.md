@@ -171,7 +171,7 @@ the switch (trusted devices survive, they are in Postgres).
 | `passkeyChallenge`                            | passkey options routes                        | `{ purpose: 'login' or 'register', challenge, userId, until }`, 5 min                                                                 |
 | `sessionEpoch`                                | any completed sign-in                         | new: the user's epoch when this session signed in, see [Session epoch](#session-epoch)                                                |
 | `pendingSessionEpoch`                         | login with a second factor due                | new: the epoch when the password was checked; the completed sign-in keeps it                                                          |
-| `reauthAt`                                    | completed sign-in, password checked           | new: epoch ms of the last authentication, for [auth.updateRecoveryEmail](#authupdaterecoveryemail)                                    |
+| `reauthAt`                                    | completed sign-in, password checked           | new: epoch ms of the last authentication, for [auth.updateRecoveryEmail](#authupdaterecoveryemail) and a PIN change without the PIN. Dropped by [auth.lock](#authlock) |
 | `signInIp`, `signInUserAgent`                 | any completed sign-in                         | new: client address and `User-Agent` (512 characters at most) of the sign-in, shown by [auth.sessions](#authsessions)                 |
 
 Every completed sign-in **regenerates** the session id before storing `userId` (no session fixation),
@@ -1052,7 +1052,9 @@ Source: new.
 
 `POST /api/auth/lock`. Auth: session. No body.
 
-Sets `locked = true`, saves the session, then closes the sockets of this session with reason `Locked`.
+Sets `locked = true`, drops `reauthAt` (whoever unlocks types the PIN, which is not a sign-in: a sensitive
+change after the unlock asks for the password, or the PIN, again), saves the session, then closes the sockets
+of this session with reason `Locked`.
 New: with a [device token](#device-tokens), `400 { "error": "The screen lock is for browser sessions",
 "code": "device_session" }` (a device session is never stored, so it could not stay locked).
 A request of this session already in flight keeps the lock when it saves later (see
@@ -1084,8 +1086,17 @@ Source: `backend/src/routes/auth.js:662-689`, `frontend/src/utils/api.js:302-322
 `POST /api/auth/lock-pin`. Auth: session.
 
 Body: `{ pin: string, currentPin?: string }`. `pin` must be 4 to 6 digits
-(`400 "PIN must be 4 to 6 digits"`). When a PIN exists, `currentPin` must match
-(`403 "Current PIN is incorrect"`). Stores bcrypt (cost 10). `200 { "ok": true }`.
+(`400 "PIN must be 4 to 6 digits"`). When a PIN exists:
+
+- `currentPin` given (not empty): it must match (`403 "Current PIN is incorrect"`).
+- `currentPin` missing or empty (new, the forgotten PIN): allowed only when the session completed a sign-in
+  (password, and the second factor when on; a passkey) or checked the password in the last 10 minutes
+  (`reauthAt`, as `requireReauth`). A PIN unlock does not count ([auth.lock](#authlock) drops `reauthAt`), nor
+  does a QR sign-in, and a device token never has it. Else `403 { "error": "Enter your current PIN, or sign
+  in again to choose a new one.", "code": "reauth_required" }`. A locked session gets `423` first.
+
+Stores bcrypt (cost 10). `200 { "ok": true }`. The web app's "Code oublié ?" signs out, and after the
+sign-in offers to choose a new PIN without the old one.
 
 Source: `backend/src/routes/auth.js:691-707`
 
@@ -1093,8 +1104,9 @@ Source: `backend/src/routes/auth.js:691-707`
 
 `DELETE /api/auth/lock-pin`. Auth: session.
 
-Body: `{ currentPin: string }`. No PIN set: `200 { "ok": true }` without checking. Wrong or missing
-`currentPin`: `403 "Current PIN is incorrect"`. Else clears it, `200 { "ok": true }`.
+Body: `{ currentPin?: string }`. No PIN set: `200 { "ok": true }` without checking. Otherwise `currentPin`
+is checked as in [auth.setLockPin](#authsetlockpin): wrong, `403 "Current PIN is incorrect"`; missing outside
+the 10 minutes after a sign-in, `403 { "code": "reauth_required" }`. Else clears it, `200 { "ok": true }`.
 
 Source: `backend/src/routes/auth.js:709-720`
 

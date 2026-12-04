@@ -704,6 +704,8 @@ export function registerAuthRoutes(api: Api): void {
       return c.json({ error: 'The screen lock is for browser sessions', code: 'device_session' }, 400);
     }
     session.data.locked = true;
+    // Whoever unlocks has typed the PIN, not signed in: the 10-minute grace of `requireReauth` ends here.
+    delete session.data.reauthAt;
     const id = session.id;
     // After the save: a socket that reconnects at once is then refused as locked.
     if (id) session.afterSave.push(() => deps.hub.closeSession(id, 'Locked'));
@@ -741,24 +743,38 @@ export function registerAuthRoutes(api: Api): void {
     return c.json({ ok: true as const });
   });
 
-  async function currentPinOk(userId: string, given: unknown): Promise<boolean | null> {
+  /**
+   * Whether the PIN may be changed or removed: no PIN yet; the current PIN, when given, right; without it, a
+   * full sign-in (password, and the second factor when on) of the last REAUTH_FRESH_MS in this session, so a
+   * forgotten PIN is replaced by signing in again. A PIN unlock is not a sign-in: the lock drops `reauthAt`.
+   * `null` when there is no PIN; else the 403 to answer, or `undefined` when it may.
+   */
+  async function pinChangeRefusal(c: Ctx, given: unknown): Promise<Response | null | undefined> {
     const row = await deps.db
       .selectFrom('users')
       .select('lock_pin_hash')
-      .where('id', '=', userId)
+      .where('id', '=', c.get('userId'))
       .executeTakeFirst();
     if (!row?.lock_pin_hash) return null;
     const pin = str(given);
-    return !!pin && (await verifyPassword(pin, row.lock_pin_hash));
+    if (pin) {
+      return (await verifyPassword(pin, row.lock_pin_hash))
+        ? undefined
+        : c.json({ error: 'Current PIN is incorrect' }, 403);
+    }
+    if (reauthenticatedRecently(c.get('session').data, deps.auth.now())) return undefined;
+    return c.json(
+      { error: 'Enter your current PIN, or sign in again to choose a new one.', code: 'reauth_required' },
+      403,
+    );
   }
 
   api.route(loose(R['auth.setLockPin']), async (c, { body }) => {
     const userId = c.get('userId');
     const pin = str(body.pin);
     if (!LOCK_PIN_RE.test(pin)) return c.json({ error: 'PIN must be 4 to 6 digits' }, 400);
-    if ((await currentPinOk(userId, body.currentPin)) === false) {
-      return c.json({ error: 'Current PIN is incorrect' }, 403);
-    }
+    const refused = await pinChangeRefusal(c, body.currentPin);
+    if (refused) return refused;
     const hash = await hashPassword(pin, PIN_COST);
     await deps.db.updateTable('users').set({ lock_pin_hash: hash }).where('id', '=', userId).execute();
     return c.json({ ok: true as const });
@@ -766,9 +782,9 @@ export function registerAuthRoutes(api: Api): void {
 
   api.route(loose(R['auth.removeLockPin']), async (c, { body }) => {
     const userId = c.get('userId');
-    const ok = await currentPinOk(userId, body.currentPin);
-    if (ok === null) return c.json({ ok: true as const });
-    if (!ok) return c.json({ error: 'Current PIN is incorrect' }, 403);
+    const refused = await pinChangeRefusal(c, body.currentPin);
+    if (refused === null) return c.json({ ok: true as const });
+    if (refused) return refused;
     await deps.db.updateTable('users').set({ lock_pin_hash: null }).where('id', '=', userId).execute();
     return c.json({ ok: true as const });
   });

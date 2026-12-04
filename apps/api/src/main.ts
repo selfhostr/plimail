@@ -9,7 +9,7 @@ import { createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
 import { createAiServices } from './ai/services.ts';
 import { createApp } from './app.ts';
-import { deviceVerifier, pruneDeviceTokens } from './auth/deviceTokens.ts';
+import { deviceReuseHandler, deviceVerifier, pruneDeviceTokens } from './auth/deviceTokens.ts';
 import { pruneAuthEvents } from './auth/events.ts';
 import { SettingsMailer } from './auth/mailer.ts';
 import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
@@ -171,7 +171,17 @@ const users = new PgUserDirectory(db, log);
 const hub = createWsHub({
   sessions,
   users,
-  devices: deviceVerifier(() => db, Date.now, api.deviceLifetimes),
+  // A reuse seen on /ws closes the device's other sockets at once and is logged, as on /api.
+  devices: deviceVerifier(
+    () => db,
+    Date.now,
+    api.deviceLifetimes,
+    deviceReuseHandler(
+      () => db,
+      log,
+      (id) => hub.closeSession(id, 'Unauthorized'),
+    ),
+  ),
   sessionSecret: api.sessionSecret,
   appUrl: api.appUrl,
   production: api.production,

@@ -2,9 +2,12 @@
 // the real schema (PGlite, or the lab Postgres with PLIMAIL_TEST_DATABASE_URL): the absolute lifetimes (shorter
 // for admins), auth.deviceRefresh with its grace, reuse detection, parallel refreshes, and the explicit sign out
 // that revokes a token whatever its epoch did meanwhile.
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { createLogger } from '@plimail/core';
 import { sql } from 'kysely';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { WebSocket } from 'ws';
 import { z } from 'zod';
 import {
   checkDevice,
@@ -410,5 +413,90 @@ describe('explicit sign out', () => {
     }).app;
     expect((await call('POST', '/api/test/race-guard', { token }, raced)).status).toBe(401);
     expect(await revokedAt()).toBeNull();
+  });
+});
+
+describe('replaced tokens and the epoch', () => {
+  it('a password change made with the new token ends the grace of the replaced one (its use is then a reuse)', async () => {
+    await user('ann');
+    const t0 = await signIn();
+    const t1 = (await refresh(t0.token)).body.token as string;
+    const pw = await call('POST', '/api/auth/password', {
+      token: t1,
+      body: { currentPassword: PASSWORD, newPassword: 'another-password-456' },
+    });
+    expect(pw.status).toBe(200);
+    expect(await me(t1)).toBe(200);
+    // T0 was still in its grace: it no longer gets a fresh token, it revokes the device.
+    expect((await refresh(t0.token)).status).toBe(401);
+    expect(await revokedAt()).not.toBeNull();
+    expect(await me(t1)).toBe(401);
+    await backgroundIdle();
+    expect(await events()).toContain('device_token_reuse:false');
+  });
+
+  it('any epoch bump ends the grace of the replaced tokens of every device of the user, not of others', async () => {
+    const ann = await user('ann');
+    await user('bob');
+    const a1 = await signIn('ann');
+    const a2 = await signIn('ann');
+    const b1 = await signIn('bob');
+    for (const d of [a1, a2, b1]) expect((await refresh(d.token)).status).toBe(200);
+    await t.db.transaction().execute((trx) => bumpSessionEpoch(trx, ann));
+    const rows = (
+      await t.pool.query(
+        'SELECT d.id, h.grace_until <= NOW() AS ended FROM device_token_history h JOIN device_tokens d ON d.id = h.device_id',
+      )
+    ).rows;
+    expect(Object.fromEntries(rows.map((r) => [r.id, r.ended]))).toEqual({
+      [a1.id]: true,
+      [a2.id]: true,
+      [b1.id]: false,
+    });
+  });
+});
+
+describe('a reuse on /ws', () => {
+  const servers: Server[] = [];
+  afterEach(async () => {
+    for (const ws of deps.hub.wss.clients) ws.terminate();
+    for (const s of servers.splice(0)) {
+      s.closeAllConnections();
+      await new Promise((r) => s.close(r));
+    }
+  });
+
+  function open(url: string, token: string) {
+    const ws = new WebSocket(url, [], { headers: { Authorization: `Bearer ${token}` } });
+    const frames: unknown[] = [];
+    ws.on('message', (d) => frames.push(JSON.parse(d.toString())));
+    ws.on('error', () => {});
+    const closed = new Promise<{ code: number; reason: string }>((r) =>
+      ws.on('close', (code, reason) => r({ code, reason: reason.toString() })),
+    );
+    return { frames, closed };
+  }
+
+  it('revokes the device, logs it and closes its open sockets at once (no wait for the re-check)', async () => {
+    await user('ann');
+    const t0 = await signIn();
+    const t1 = (await refresh(t0.token)).body.token as string;
+    const server = createServer((_req, res) => res.end());
+    servers.push(server);
+    deps.hub.attach(server);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}/ws`;
+    const live = open(url, t1);
+    const end = Date.now() + 2000;
+    while (live.frames.length === 0 && Date.now() < end) await new Promise((r) => setTimeout(r, 5));
+    expect(live.frames[0]).toEqual({ type: 'connected' });
+
+    await t.pool.query("UPDATE device_token_history SET grace_until = NOW() - interval '1 second'");
+    const stolen = open(url, t0.token);
+    expect(await stolen.closed).toEqual({ code: 1008, reason: 'Unauthorized' });
+    expect(await live.closed).toEqual({ code: 1008, reason: 'Unauthorized' });
+    expect(await revokedAt()).not.toBeNull();
+    await backgroundIdle();
+    expect(await events()).toContain('device_token_reuse:false');
   });
 });

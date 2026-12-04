@@ -300,16 +300,21 @@ New (native apps, Android and iOS): a long-lived, revocable credential per devic
     (docs/CONFIG.md). The token's end, `min(issued + token TTL, created_at + max age)`, is the `expiresAt` of
     [auth.deviceLogin](#authdevicelogin) and [auth.deviceRefresh](#authdevicerefresh). A token past it answers
     `401 invalid_token` like any dead token.
-- **Rotation.** [auth.deviceRefresh](#authdevicerefresh) swaps the token for a new one. The replaced token
+- **Rotation.** [auth.deviceRefresh](#authdevicerefresh) swaps the token for a new one. Any epoch bump
+  (password change, also the one made with a token, reset, admin revocation) ends the grace of every token
+  the user's devices replaced: a later use of one is a reuse. The replaced token
   stays accepted for 5 minutes (requests in flight, an answer lost on the way); its hash is kept in
   `device_token_history`. A replaced token used after its 5 minutes means two holders: the device is revoked
   at once (`revoked_at`, sockets closed, `device_token_reuse` logged with `success: false`), and that request,
-  like every later one with any of its tokens, answers `401 invalid_token`. History rows retired more than 90
+  like every later one with any of its tokens, answers `401 invalid_token`. The same holds on `/ws`: the
+  device's open sockets close at once. History rows retired more than 90
   days ago are pruned with the devices, except the newest of each device (it dates the current token); a
   pruned token answers `401` without revoking.
 - **What the apps do.** Call [auth.deviceRefresh](#authdevicerefresh) at start and on coming to the
   foreground when the last refresh is more than a day old (or less than half of the lifetime is left), one
-  refresh at a time. Store the new token durably (Keychain, Keystore) before dropping the old one. When the
+  refresh at a time (single flight: never two in parallel) and always keep the token of the newest answer
+  (every earlier answer's token is a replaced one: used after its 5 minutes, it revokes the device). Store the
+  new token durably (Keychain, Keystore) before dropping the old one. When the
   answer is lost (network cut), send the refresh again with the old token within 5 minutes: the server answers
   with a new token, and the token of the lost answer becomes the replaced one (5 minutes of grace too). Past
   that, the old token revokes the device and the user signs in again. A `401 invalid_token` on any request:

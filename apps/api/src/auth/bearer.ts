@@ -11,13 +11,13 @@ import { readCookie, SESSION_COOKIE, Session } from '../session.ts';
 import {
   bearerToken,
   DEFAULT_DEVICE_LIFETIMES,
+  deviceReuseHandler,
   deviceSessionId,
   isBearerHeader,
   moveDeviceEpoch,
   revokeDevice,
   verifyDeviceToken,
 } from './deviceTokens.ts';
-import { logAuthEvent } from './events.ts';
 import { clientIp } from './http.ts';
 import { sessionEpochOf } from './sessionEpoch.ts';
 
@@ -57,14 +57,12 @@ export function sessionOrBearer(
           ip,
           lifetimes: deps.config.deviceLifetimes ?? DEFAULT_DEVICE_LIFETIMES,
           // A replaced token used after its grace: it was copied, so the device was revoked. Its sockets close.
-          onReuse: (reused) => {
-            deps.hub.closeSession(deviceSessionId(reused.id), 'Unauthorized');
-            void logAuthEvent(deps.db, deps.log, 'device_token_reuse', {
-              userId: reused.userId,
-              ip,
-              success: false,
-            });
-          },
+          onReuse: (reused) =>
+            deviceReuseHandler(
+              () => deps.db,
+              deps.log,
+              (id) => deps.hub.closeSession(id, 'Unauthorized'),
+            )(reused, ip),
         })
       : null;
     const user = device

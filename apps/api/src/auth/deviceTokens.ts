@@ -7,9 +7,10 @@
 // auth.deviceRefresh swaps the token for a new one (migration 0060): the old one stays accepted for
 // DEVICE_ROTATION_GRACE_MS, and a retired token used after that revokes the device (it was copied).
 import { createHash, randomBytes } from 'node:crypto';
-import type { Database } from '@plimail/core';
+import type { Database, Logger } from '@plimail/core';
 import { type Generated, sql } from 'kysely';
 import { background } from '../background.ts';
+import { logAuthEvent } from './events.ts';
 
 export type DeviceTokensTable = {
   id: Generated<string>;
@@ -494,14 +495,57 @@ export async function moveDeviceEpoch(db: Database, id: string, epoch: number): 
     .execute();
 }
 
+/**
+ * What follows a reuse (a replaced token used after its grace; the device is already revoked): the device's
+ * sockets close at once and `device_token_reuse` is logged. Shared by the bearer check and the WebSocket.
+ */
+export function deviceReuseHandler(
+  db: () => Database,
+  log: Logger,
+  closeSession: (sessionId: string) => void,
+): (device: { id: string; userId: string }, ip?: string | null) => void {
+  return (device, ip) => {
+    closeSession(deviceSessionId(device.id));
+    void logAuthEvent(db(), log, 'device_token_reuse', {
+      userId: device.userId,
+      ip: ip ?? null,
+      success: false,
+    });
+  };
+}
+
+/**
+ * Ends the grace of every token the user's devices replaced, in the caller's transaction: any epoch bump (a
+ * password change, a reset, a revocation of every session). The device that changed its own password keeps
+ * only its current token; a later use of a replaced one is a reuse and revokes it.
+ */
+export async function endReplacedTokenGraces(
+  db: Database,
+  userId: string,
+  now: number = Date.now(),
+): Promise<void> {
+  const at = new Date(now);
+  await tables(db)
+    .updateTable('device_token_history')
+    .set({ grace_until: at })
+    .where('grace_until', '>', at)
+    .where(
+      'device_id',
+      'in',
+      tables(db).selectFrom('device_tokens').select('id').where('user_id', '=', userId),
+    )
+    .execute();
+}
+
 /** The WebSocket hub's view of the device tokens (ws/hub.ts `devices`). `db` is read at each call. */
 export function deviceVerifier(
   db: () => Database,
   now: () => number = Date.now,
   lifetimes: DeviceLifetimes = DEFAULT_DEVICE_LIFETIMES,
+  onReuse?: (device: { id: string; userId: string }) => void,
 ) {
   return {
-    verify: (token: string) => verifyDeviceToken(db(), token, { now: now(), lifetimes }),
+    verify: (token: string) => verifyDeviceToken(db(), token, { now: now(), lifetimes, onReuse }),
     check: (id: string) => checkDevice(db(), id, now(), lifetimes),
   };
 }

@@ -47,13 +47,15 @@ export function authUser(u: UserRow) {
  * and the time of this authentication, the user's mail accounts started, the event logged. Returns the
  * `{ user }` body. `epoch` is the one read with the credential that was just checked (the same SELECT as
  * the password hash or the passkey's user, or the pending sign-in's for a second factor), never re-read
- * here: a password change committed meanwhile must leave this session revoked.
+ * here: a password change committed meanwhile must leave this session revoked. `reauthenticated: false`
+ * (QR sign-in) leaves `reauthAt` unset, so the sensitive changes of `requireReauth` still ask for the password.
  */
 export async function completeSignIn(
   c: Ctx,
   user: UserRow,
   event: 'login_success' | 'totp_success' | null,
   epoch: number,
+  opts: { reauthenticated?: boolean } = {},
 ) {
   const { db, log, auth } = c.get('deps');
   const session = c.get('session');
@@ -65,7 +67,8 @@ export async function completeSignIn(
   // What auth.sessions shows of this sign-in, to tell one's sessions apart.
   session.data.signInIp = clientIp(c).slice(0, 45) || null;
   session.data.signInUserAgent = c.req.header('user-agent')?.slice(0, SIGN_IN_UA_MAX) || null;
-  markReauthenticated(session.data, auth.now());
+  // A sign-in where no credential was typed in this browser (QR approval) is not a fresh re-authentication.
+  if (opts.reauthenticated !== false) markReauthenticated(session.data, auth.now());
   auth.mail.connectUser(user.id);
   if (event) {
     void logAuthEvent(db, log, event, {

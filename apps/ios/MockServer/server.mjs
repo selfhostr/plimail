@@ -31,6 +31,19 @@ for (const e of calendar.events) {
   e.end = move(e.end);
   e.id = `${e.eventId}:${e.start}`;
 }
+let draftUid = 100;
+// `limit` and `cursor` (the offset as text) over a fixture list, as the server pages.
+function page(list, params) {
+  const all = list?.messages ?? [];
+  const start = Number(params.get('cursor') ?? 0) || 0;
+  const limit = Number(params.get('limit') ?? 50) || 50;
+  const end = Math.min(all.length, start + limit);
+  return {
+    messages: all.slice(start, end),
+    total: all.length,
+    nextCursor: end < all.length ? String(end) : null,
+  };
+}
 const findMessage = (id) =>
   Object.values(messages)
     .flatMap((list) => list.messages)
@@ -121,8 +134,25 @@ createServer(async (req, res) => {
   if (folderList) return send(res, 200, folders[folderList[1]] ?? []);
   if (route === 'GET /api/mail/messages') {
     const key = `${url.searchParams.get('accountId')}/${url.searchParams.get('folder')}`;
-    return send(res, 200, messages[key] ?? { messages: [], total: 0, nextCursor: null });
+    return send(res, 200, page(messages[key], url.searchParams));
   }
+  if (route === 'GET /api/search') {
+    const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
+    const account = url.searchParams.get('accountId');
+    const found = Object.values(messages)
+      .flatMap((list) => list.messages)
+      .filter((m) => q && (!account || m.account_id === account) && m.folder !== 'Trash')
+      .filter((m) => `${m.subject} ${m.from_name} ${m.from_email} ${m.snippet}`.toLowerCase().includes(q))
+      .map((m) => ({ ...m, thread_id: null }));
+    return send(res, 200, { messages: found, query: url.searchParams.get('q') ?? '' });
+  }
+  if (route === 'POST /api/mail/draft') {
+    const { accountId } = await readJson(req);
+    if (!accountId) return send(res, 400, { error: 'accountId required' });
+    draftUid += 1;
+    return send(res, 200, { uid: draftUid, folder: 'Drafts' });
+  }
+  if (/^DELETE \/api\/mail\/draft\/\d+$/.test(route)) return send(res, 200, { ok: true });
   const one = /^(GET|DELETE) \/api\/mail\/messages\/([0-9a-f-]{36})$/.exec(route);
   if (one) {
     const m = findMessage(one[2]);

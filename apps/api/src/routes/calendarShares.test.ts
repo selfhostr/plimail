@@ -508,22 +508,28 @@ describe('share targets', () => {
     expect(over.headers.get('retry-after')).toBeTruthy();
   });
 
-  it('suggests accounts of the instance by address or name, not the asker', async () => {
+  it('finds a verified address by its whole address only, never the asker', async () => {
     const { asBob } = await setup();
-    const hit = await json(await kit.call('GET', '/api/calendar/share-targets?q=bob'));
+    const hit = await json(await kit.call('GET', '/api/calendar/share-targets?q=Bob%40example.org'));
     expect(hit).toEqual({ users: [{ name: 'Bob B.', email: 'bob@example.org' }] });
-    expect((await json(await kit.call('GET', '/api/calendar/share-targets?q=B.'))).users).toHaveLength(1);
-    expect((await kit.call('GET', '/api/calendar/share-targets?q=b')).status).toBe(400);
-    expect((await json(await kit.call('GET', '/api/calendar/share-targets?q=ann'))).users).toEqual([]);
-    expect((await json(await asBob('GET', '/api/calendar/share-targets?q=ann'))).users).toEqual([
-      { name: null, email: 'ann@example.org' },
-    ]);
+    // A fragment of an address or of a name lists nobody.
+    for (const q of ['bob', 'B.', 'example.org', '%40example.org', 'bob%40example']) {
+      expect((await json(await kit.call('GET', `/api/calendar/share-targets?q=${q}`))).users).toEqual([]);
+    }
+    expect(
+      (await json(await kit.call('GET', '/api/calendar/share-targets?q=ann%40example.org'))).users,
+    ).toEqual([]);
+    expect((await json(await asBob('GET', '/api/calendar/share-targets?q=ann%40example.org'))).users).toEqual(
+      [{ name: null, email: 'ann@example.org' }],
+    );
   });
 
   it('never suggests an address nobody proved', async () => {
     await setup();
     const typed = await addUser(kit.pg.db, 'typed');
     await mailAccount(typed, 'ceo@example.org', false);
-    expect((await json(await kit.call('GET', '/api/calendar/share-targets?q=ceo'))).users).toEqual([]);
+    expect(
+      (await json(await kit.call('GET', '/api/calendar/share-targets?q=ceo%40example.org'))).users,
+    ).toEqual([]);
   });
 });

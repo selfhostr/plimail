@@ -635,12 +635,4 @@ export const v11EmptyRoutes = defineRoutes([
     responses: { 401: ErrorBody, 404: V11NotAvailable },
     spec: 'specs/api/v1-1-empty.md#diagnosticsreport',
   },
-  {
-    id: 'backup.download',
-    method: 'GET',
-    path: '/api/admin/backup',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#backupdownload',
-  },
 ]);

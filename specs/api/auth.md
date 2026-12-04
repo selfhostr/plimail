@@ -262,10 +262,10 @@ Closing sockets (Source: `backend/src/services/imapManager.js:8254-8265`), alway
   sockets of the user (except the admin's own current session when the admin targets themselves).
 
 New: a native app authenticates its socket with its [device token](#device-tokens) instead of the cookie,
-either as `Authorization: Bearer <token>` on the upgrade request, or, for a client that cannot set headers, by
-offering the subprotocols `plimail.bearer` and `plimail.token.<token>`; the server then selects
-`plimail.bearer` and never echoes the one that carries the token. The token is never accepted in the URL
-(query strings end up in proxy logs). A bearer upgrade that also carries `connect.sid`, or whose token is
+as `Authorization: Bearer <token>` on the upgrade request. The token is never accepted in the URL (query
+strings end up in proxy logs) nor in a subprotocol (`Sec-WebSocket-Protocol` is logged by proxies too): an
+upgrade that offers a `plimail.token.<token>` subprotocol is closed `1008 "Unauthorized"`, even with a valid
+session cookie. The server only ever echoes the `plimail.bearer` subprotocol, never another one. A bearer upgrade that also carries `connect.sid`, or whose token is
 not valid, is closed `1008 "Unauthorized"`. A device socket is tagged with `sessionId = device:<device id>`;
 the 60-second re-check reads the device row (revoked, idle, epoch) instead of the session. Revoking a device,
 signing it out, or any epoch bump closes its sockets like a session's.
@@ -802,7 +802,8 @@ again."`. `code` missing: `400 "Code required"`. Then the per-user second factor
 `auth.sendEmailOtp` (`503 smtp_disabled`, `429 "Too many code requests..."`, `500` when the mail fails),
 `200 { "ok": true, "emailHint": string }`.
 
-**Signed in.** A user may hold at most 50 active devices: past that,
+**Signed in.** A user may hold at most 50 active devices (counted and written under a per-user advisory
+lock, so parallel sign-ins cannot go past it together): past that,
 `409 { "error": "Too many devices are signed in. Sign one out in Settings > Security.", "code":
 "too_many_devices" }`. Otherwise a `device_tokens` row is written, the user's mail connections start,
 `device_login` is logged, and the answer is
@@ -1806,7 +1807,8 @@ shows the QR needs no polling (the long-poll of [auth.qrPairStatus](#authqrpairs
 | sign-in request creation | client address (IPv6 /48)   | 30 per 15 min                                                         | `auth.qrLoginCreate` (a sign-in page left open makes 8 in 15 min)                                                                      |
 | scans                    | user id                     | 20 per 15 min                                                         | `auth.qrLoginScan`                                                                                                                     |
 | PIN failures             | user id (`unlock:<userId>`) | 5 per 15 min, shared with `auth.unlock`; the 5th cancels the request  | `auth.qrLoginApprove`                                                                                                                  |
-| open requests            | each flow, whole server     | 10 000 per flow                                                       | `auth.qrPairCreate`, `auth.qrLoginCreate`: `503 { "error": "Too many pending QR sign-ins, try again in a minute", "code": "qr_busy" }` |
+| open sign-in requests    | client address (IPv6 /48)   | 10 open (or ended less than 30 s ago), `429` with `Retry-After: 150`  | `auth.qrLoginCreate`                                                                                                                   |
+| open requests            | each flow, whole server     | 50 000 per flow                                                       | `auth.qrPairCreate`, `auth.qrLoginCreate`: `503 { "error": "Too many pending QR sign-ins, try again in a minute", "code": "qr_busy" }` |
 | waiting long-polls       | request                     | 1 (a new one answers the previous one with the current state at once) | `auth.qrPairStatus`, `auth.qrPairExchange`, `auth.qrLoginPoll`                                                                         |
 
 A limited request answers `429` with `Retry-After`, `{ "error": "Too many attempts. Please try again later." }`.
@@ -1949,7 +1951,7 @@ Source: new.
 
 Body `{ "codeChallenge": string, "codeChallengeMethod"?: "S256" }`: the browser draws a verifier, keeps it,
 and sends its S256. Order: creation limit of the address `429`; malformed challenge or method `400`; open
-requests `503 qr_busy`. The request records the browser's address, `User-Agent` and time (the approval
+requests of the address (10) `429`; open requests of the server `503 qr_busy`. The request records the browser's address, `User-Agent` and time (the approval
 screen data).
 
 `200 { "id": string, "qrPayload": string, "expiresAt": ISO, "expiresIn": 120 }`. The page shows the QR,

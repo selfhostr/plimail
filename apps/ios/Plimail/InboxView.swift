@@ -105,10 +105,9 @@ struct InboxView: View {
                     .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(Color.ink)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("listTitle")
+                Spacer(minLength: 0)
             }
             chips
             SearchField(text: $query, prompt: String(localized: "Rechercher"))

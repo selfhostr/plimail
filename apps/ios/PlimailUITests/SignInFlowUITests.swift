@@ -81,9 +81,8 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].exists)
 
         // The mailboxes, then one of them.
-        tap(app.buttons["mailboxesButton"], in: app)
         let inbox = app.buttons["mailbox-Personnel-INBOX"]
-        XCTAssertTrue(inbox.waitForExistence(timeout: 15))
+        XCTAssertTrue(tap(app.buttons["mailboxesButton"], in: app, until: inbox))
         XCTAssertTrue(app.buttons["mailbox-Travail-INBOX"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.descendants(matching: .any)["accountError-CO"].exists, "the account whose sync failed")
         screenshot("5-boites")
@@ -157,9 +156,8 @@ final class SignInFlowUITests: XCTestCase {
         tap(app.buttons["Effacer"], in: app)
 
         // A draft opens in the composer, saves itself as it changes, and is kept on closing.
-        tap(app.buttons["mailboxesButton"], in: app)
         let drafts = app.buttons["mailbox-Personnel-Drafts"]
-        XCTAssertTrue(drafts.waitForExistence(timeout: 15))
+        XCTAssertTrue(tap(app.buttons["mailboxesButton"], in: app, until: drafts))
         tap(drafts, in: app)
         XCTAssertTrue(app.staticTexts["listTitle"].waitForLabel("Brouillons"))
         let draft = app.staticTexts["Sortie vélo dimanche"]

@@ -5830,6 +5830,65 @@
         }
       }
     },
+    "/api/auth/device-refresh": {
+      "post": {
+        "operationId": "auth_deviceRefresh",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authdevicerefresh",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceRefreshedBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/devices": {
       "get": {
         "operationId": "auth_listDevices",
@@ -27688,10 +27747,32 @@
           "expiresIn"
         ]
       },
+      "DeviceRefreshedBody": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "device": {
+            "$ref": "#/components/schemas/AuthDevice"
+          }
+        },
+        "required": [
+          "token",
+          "expiresAt",
+          "device"
+        ]
+      },
       "DeviceSignedInBody": {
         "type": "object",
         "properties": {
           "token": {
+            "type": "string"
+          },
+          "expiresAt": {
             "type": "string"
           },
           "device": {

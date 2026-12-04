@@ -38,3 +38,16 @@ filter:
     - contacts_list
     - contacts_create
     - auth_sessions
+    - signatures_list
+    - signatures_create
+    - signatures_update
+    - signatures_delete
+    - signatures_assign
+    - auth_getPreferences
+    - auth_patchPreferences
+    - auth_setLockPin
+    - auth_removeLockPin
+    - auth_lock
+    - auth_unlock
+    - calendar_updateEvent
+    - calendar_deleteEvent

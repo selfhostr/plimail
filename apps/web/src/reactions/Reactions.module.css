@@ -1,13 +1,7 @@
 /* The picker uses the mail menus' surface (docs/design/Main.dc.html, the AI menu); the chips, the attachment chips'. */
 
-.trigger {
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
-}
-
 .popover {
-  width: 288px;
+  width: max-content;
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-card);
   background: var(--c-surface-2);
@@ -17,8 +11,7 @@
 .dialog {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3);
+  padding: 0;
   outline: none;
 }
 

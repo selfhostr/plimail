@@ -24,7 +24,13 @@ import { discoverAccountSettings } from '../accounts/autodiscover.ts';
 import { classifyAccountError } from '../accounts/errorCodes.ts';
 import { IMAP_PORTS, SMTP_PORTS, validateHost, validatePort } from '../accounts/hosts.ts';
 import type { ProbeResult } from '../accounts/probe.ts';
-import type { AccountPatch, AccountRow, AliasRow, NewAccount } from '../accounts/store.ts';
+import {
+  AccountLimitError,
+  type AccountPatch,
+  type AccountRow,
+  type AliasRow,
+  type NewAccount,
+} from '../accounts/store.ts';
 import { createKeyedSerializer, ReconnectQueue } from '../accounts/support.ts';
 import { setSyncedFolders } from '../accounts/syncedFolders.ts';
 import {
@@ -252,9 +258,8 @@ export const registerAccountRoutes: RouteModule = (api) => {
         c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
         return c.json({ error: 'Too many accounts added, try again in a minute' }, 429);
       }
-      if ((await store.list(userId)).length >= MAX_ACCOUNTS_PER_USER) {
+      if ((await store.list(userId)).length >= MAX_ACCOUNTS_PER_USER)
         return c.json({ error: `Too many accounts (max ${MAX_ACCOUNTS_PER_USER})` }, 400);
-      }
       const icon = normalizeAccountIcon(body.icon);
       if (icon.error !== undefined) return c.json({ error: icon.error }, 400);
       if (hasHeaderInjectionChars(body.name) || hasHeaderInjectionChars(body.email_address)) {
@@ -307,7 +312,14 @@ export const registerAccountRoutes: RouteModule = (api) => {
           signature: clean(body.signature),
           signature_enabled: body.signature_enabled ?? true,
         };
-        account = await store.insert(userId, values);
+        try {
+          account = await store.insert(userId, values, { max: MAX_ACCOUNTS_PER_USER });
+        } catch (err) {
+          // A concurrent create took the last slot after the early check above.
+          if (err instanceof AccountLimitError)
+            return c.json({ error: `Too many accounts (max ${MAX_ACCOUNTS_PER_USER})` }, 400);
+          throw err;
+        }
         // A library name is at most 200 characters: past that the old library refused the entry and the
         // account kept its own copy, unadopted.
         if (account.signature && nameOf(account.name, account.email_address).length <= SIGNATURE_NAME_MAX) {
@@ -383,7 +395,8 @@ export const registerAccountRoutes: RouteModule = (api) => {
           fetchText: acc.fetchText,
         });
         if (!found) return c.json({ error: BAD_ADDRESS }, 400);
-        return c.json(found, 200);
+        const { caldavFromSrv: _internal, ...answer } = found;
+        return c.json(answer, 200);
       } catch (err) {
         log.warn({ err }, 'autodiscovery failed');
         return c.json({ error: 'Could not look up the settings for this address' }, 502);
@@ -549,8 +562,18 @@ export const registerAccountRoutes: RouteModule = (api) => {
     remove,
     async (c, { params }) => {
       try {
+        // An OAuth account's grant is read before the row goes, and revoked after (oauth/service.ts).
+        const owned = await store.find(ownerId(c), params.id);
+        if (!owned) return notFound(c);
+        const revoke = owned.oauth_provider
+          ? await deps.oauth?.prepareRevoke(owned.id).catch((err) => {
+              log.warn({ err, accountId: owned.id }, 'OAuth grant not read before delete');
+              return null;
+            })
+          : null;
         // The row goes first (messages and folders with it); the slow logout must not block the answer.
         if (!(await store.delete(ownerId(c), params.id))) return notFound(c);
+        if (revoke) void revoke();
         engine
           .stop(params.id)
           .catch((err) => log.warn({ err, accountId: params.id }, 'disconnect after delete failed'));

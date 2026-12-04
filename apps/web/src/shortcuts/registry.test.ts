@@ -1,8 +1,10 @@
 import { renderHook } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAgendaKeys } from '../screens/calendar/keys.ts';
 import { shortcutOf } from '../screens/mail/keyboard.ts';
-import { defs, defsFor, lookup, type Scope, scopeOf } from './registry.ts';
+import { setCustomKeys } from './custom.ts';
+import { setTasksEnabled } from './enabled.ts';
+import { allDefs, defs, defsFor, lookup, type Scope, scopeOf } from './registry.ts';
 
 const key = (k: string) => ({
   key: k,
@@ -16,6 +18,19 @@ const key = (k: string) => ({
 
 const press = (k: string) =>
   document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+
+beforeEach(() => setTasksEnabled(true));
+afterEach(() => setTasksEnabled(false));
+
+describe('the Tâches shortcuts', () => {
+  it('are not there while the screen is off', () => {
+    setTasksEnabled(false);
+    expect(lookup('mail', ['g', 't'])).toEqual({ exact: null, prefix: false });
+    expect(lookup('tasks', ['j']).exact).toBeNull();
+    expect(defsFor('mail').flatMap((g) => g.defs.map((d) => d.id))).not.toContain('go.tasks');
+    expect(allDefs().find((g) => g.scope === 'tasks')?.defs).toEqual([]);
+  });
+});
 
 describe('the registry', () => {
   it('has one entry per id', () => {
@@ -72,12 +87,24 @@ describe('the registry and the screens that bind their own keys agree', () => {
       'mail.reply': 'reply',
       'mail.replyAll': 'replyAll',
       'mail.forward': 'forward',
+      'mail.back': 'back',
+      'mail.markRead': 'markRead',
+      'mail.markUnread': 'markUnread',
+      'mail.junk': 'junk',
+      'mail.move': 'move',
     };
     const mail = defs.filter((d) => d.scope === 'mail');
     expect(mail.map((d) => d.id).sort()).toEqual(Object.keys(answers).sort());
     for (const d of mail) {
       for (const seq of d.keys) {
-        const pressed = seq[0] === 'Entrée' ? 'Enter' : (seq[0] as string);
+        const pressed =
+          seq[0] === 'Entrée'
+            ? 'Enter'
+            : seq[0] === 'Suppr'
+              ? 'Delete'
+              : seq[0] === 'Maj'
+                ? (seq[1] as string)
+                : (seq[0] as string);
         expect(shortcutOf(key(pressed)), d.id).toBe(answers[d.id]);
       }
     }
@@ -107,5 +134,35 @@ describe('the registry and the screens that bind their own keys agree', () => {
     expect(today).not.toHaveBeenCalled();
     press('t');
     expect(today).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the keys the user chose', () => {
+  afterEach(() => setCustomKeys(undefined));
+
+  it('answer for the action, and the letter they replace stops answering', () => {
+    setCustomKeys({ reply: 'p', delete: 'd' });
+    expect(shortcutOf(key('p'))).toBe('reply');
+    expect(shortcutOf(key('r'))).toBeNull();
+    expect(shortcutOf(key('d'))).toBe('delete');
+    // The other ways to delete stay.
+    expect(shortcutOf(key('Delete'))).toBe('delete');
+    expect(shortcutOf(key('#'))).toBeNull();
+    // What was not changed still works.
+    expect(shortcutOf(key('e'))).toBe('archive');
+  });
+
+  it('show in the help window in place of the default letter', () => {
+    setCustomKeys({ reply: 'p', delete: 'd' });
+    const mail = allDefs().find((g) => g.scope === 'mail')?.defs ?? [];
+    expect(mail.find((d) => d.id === 'mail.reply')?.keys).toEqual([['p']]);
+    expect(mail.find((d) => d.id === 'mail.delete')?.keys).toEqual([['Suppr'], ['d']]);
+  });
+
+  it('ignore what cannot be a key: more than a character, or one the app keeps', () => {
+    setCustomKeys({ reply: 'Enter', archive: 'c', forward: '' });
+    expect(shortcutOf(key('r'))).toBe('reply');
+    expect(shortcutOf(key('c'))).toBeNull();
+    expect(shortcutOf(key('e'))).toBe('archive');
   });
 });

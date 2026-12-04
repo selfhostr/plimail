@@ -54,7 +54,7 @@ export const QrPairingStatus = z.enum(['waiting', 'claimed', 'approved', 'comple
 export const QrPairing = z.object({
   id: QrRandom,
   status: QrPairingStatus,
-  reason: z.enum(['denied', 'contested', 'too_many_attempts', 'replaced']).nullable(),
+  reason: z.enum(['denied', 'contested', 'too_many_attempts', 'replaced', 'signed_out']).nullable(),
   createdAt: Iso,
   expiresAt: Iso,
   device: z

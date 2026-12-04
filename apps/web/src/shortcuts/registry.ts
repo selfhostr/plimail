@@ -7,6 +7,8 @@
 // (`shortcuts/enabled.ts`), except the palette key which is not a single-key shortcut.
 import { m as acct } from '../accounts/strings.ts';
 import { t } from '../strings.ts';
+import { keysFor } from './custom.ts';
+import { tasksEnabled } from './enabled.ts';
 
 export type Scope = 'global' | 'mail' | 'calendar' | 'contacts' | 'tasks';
 
@@ -25,6 +27,8 @@ const k = t.help.keys;
 export const defs: readonly Def[] = [
   // Everywhere
   { id: 'palette', scope: 'global', keys: [['mod', 'K']], label: k.palette, by: 'app' },
+  // shell/sidebar.ts
+  { id: 'sidebar', scope: 'global', keys: [['mod', 'B']], label: k.sidebar, by: 'screen' },
   { id: 'help', scope: 'global', keys: [['?']], label: k.help, by: 'app' },
   { id: 'search', scope: 'global', keys: [['/']], label: k.search, by: 'app' },
   { id: 'create', scope: 'global', keys: [['c']], label: k.create, by: 'app' },
@@ -41,11 +45,18 @@ export const defs: readonly Def[] = [
   { id: 'mail.previous', scope: 'mail', keys: [['k']], label: k.previous, by: 'screen' },
   { id: 'mail.open', scope: 'mail', keys: [['Entrée'], ['o']], label: k.open, by: 'screen' },
   { id: 'mail.archive', scope: 'mail', keys: [['e']], label: k.archive, by: 'screen' },
-  { id: 'mail.delete', scope: 'mail', keys: [['#']], label: k.delete, by: 'screen' },
-  { id: 'mail.star', scope: 'mail', keys: [['s']], label: k.star, by: 'screen' },
+  { id: 'mail.delete', scope: 'mail', keys: [['Suppr'], ['#']], label: k.delete, by: 'screen' },
+  { id: 'mail.star', scope: 'mail', keys: [['s'], ['*']], label: k.star, by: 'screen' },
   { id: 'mail.reply', scope: 'mail', keys: [['r']], label: k.reply, by: 'screen' },
   { id: 'mail.replyAll', scope: 'mail', keys: [['a']], label: k.replyAll, by: 'screen' },
   { id: 'mail.forward', scope: 'mail', keys: [['f']], label: k.forward, by: 'screen' },
+  { id: 'mail.back', scope: 'mail', keys: [['u']], label: k.back, by: 'screen' },
+  { id: 'mail.markRead', scope: 'mail', keys: [['Maj', 'I']], label: k.markRead, by: 'screen' },
+  { id: 'mail.markUnread', scope: 'mail', keys: [['Maj', 'U']], label: k.markUnread, by: 'screen' },
+  { id: 'mail.junk', scope: 'mail', keys: [['!']], label: k.junk, by: 'screen' },
+  { id: 'mail.move', scope: 'mail', keys: [['v']], label: k.move, by: 'screen' },
+  // screens/compose/ComposePane.tsx
+  { id: 'send', scope: 'global', keys: [['mod', 'Entrée']], label: k.send, by: 'screen' },
   // Agenda (screens/calendar/keys.ts)
   { id: 'calendar.today', scope: 'calendar', keys: [['t']], label: k.today, by: 'screen' },
   { id: 'calendar.next', scope: 'calendar', keys: [['j']], label: k.nextPeriod, by: 'screen' },
@@ -61,6 +72,12 @@ export const defs: readonly Def[] = [
   { id: 'tasks.previous', scope: 'tasks', keys: [['k']], label: k.previousTask, by: 'app' },
 ];
 
+/** The shortcuts in force: the ones of the Tâches screen go while it is off. */
+function active(): readonly Def[] {
+  const on = tasksEnabled() ? defs : defs.filter((d) => d.scope !== 'tasks' && d.id !== 'go.tasks');
+  return on.map((d) => (d.scope === 'mail' ? { ...d, keys: keysFor(d.id, d.keys) } : d));
+}
+
 export function scopeOf(pathname: string): Scope {
   const first = pathname.split('/')[1];
   return first === 'calendar' || first === 'contacts' || first === 'tasks'
@@ -72,8 +89,8 @@ export function scopeOf(pathname: string): Scope {
 
 /** What the help window shows for a screen: its own shortcuts, then the ones that hold everywhere. */
 export function defsFor(scope: Scope): { scope: Scope; defs: Def[] }[] {
-  const own = defs.filter((d) => d.scope === scope && scope !== 'global');
-  const global = defs.filter((d) => d.scope === 'global');
+  const own = active().filter((d) => d.scope === scope && scope !== 'global');
+  const global = active().filter((d) => d.scope === 'global');
   return [...(own.length ? [{ scope, defs: own }] : []), { scope: 'global', defs: global }];
 }
 
@@ -81,10 +98,17 @@ export function defsFor(scope: Scope): { scope: Scope; defs: Def[] }[] {
 export function lookup(scope: Scope, typed: readonly string[]): { exact: Def | null; prefix: boolean } {
   let exact: Def | null = null;
   let prefix = false;
-  for (const d of defs) {
+  for (const d of active()) {
     if (d.scope !== 'global' && d.scope !== scope) continue;
     for (const seq of d.keys) {
-      if (seq[0] === 'mod' || seq[0] === 'Entrée' || seq[0] === 'Échap') continue;
+      if (
+        seq[0] === 'mod' ||
+        seq[0] === 'Entrée' ||
+        seq[0] === 'Échap' ||
+        seq[0] === 'Maj' ||
+        seq[0] === 'Suppr'
+      )
+        continue;
       if (seq.length === typed.length && seq.every((key, i) => key === typed[i])) exact = exact ?? d;
       else if (seq.length > typed.length && typed.every((key, i) => key === seq[i])) prefix = true;
     }
@@ -96,6 +120,6 @@ export function lookup(scope: Scope, typed: readonly string[]): { exact: Def | n
 export function allDefs(): { scope: Scope; defs: Def[] }[] {
   return (['mail', 'calendar', 'contacts', 'tasks', 'global'] as const).map((scope) => ({
     scope,
-    defs: defs.filter((d) => d.scope === scope),
+    defs: active().filter((d) => d.scope === scope),
   }));
 }

@@ -82,6 +82,7 @@ function setup(
     inboxReader?: InboxReader;
     statusStore?: StatusStore;
     prefetchBodies?: boolean;
+    bodyBackfill?: boolean;
     logger?: Logger;
     lease?: <T>(run: () => Promise<T>) => Promise<T>;
     shutdownSettleMs?: number;
@@ -214,6 +215,7 @@ function setup(
     syncSelection: { excluded: async (id) => exclusions.get(id) ?? [] },
     readOnly: opts.readOnly ?? false,
     prefetchBodies: opts.prefetchBodies ?? false,
+    ...(opts.bodyBackfill ? { bodyBackfill: true } : {}),
     ...(opts.shutdownSettleMs !== undefined ? { shutdownSettleMs: opts.shutdownSettleMs } : {}),
     ...(opts.snippets ? { snippets: opts.snippets } : {}),
     ...(opts.bodies ? { bodies: opts.bodies } : {}),
@@ -648,6 +650,28 @@ describe('ImapMailEngine on-demand sync', () => {
     await t.tick('a', 'initial');
     await t.engine.syncFolder('a', 'Sent');
     expect(onDemand).toEqual(['INBOX:false', 'Sent:true']);
+    await t.engine.shutdown();
+  });
+});
+
+describe('ImapMailEngine syncNow (the sync button)', () => {
+  it('wakes the cycle of a connected account, and opens nothing for one that is not connected', async () => {
+    const t = setup();
+    const woken: string[] = [];
+    t.conn.syncNow = async (id) => {
+      woken.push(id);
+    };
+    await t.engine.syncNow('a'); // not started
+    await t.engine.start('a');
+    t.healthOf.set('a', health({ connected: false, idling: false }));
+    await t.engine.syncNow('a'); // its reconnect ladder owns it
+    expect(woken).toEqual([]);
+    t.healthOf.set('a', health());
+    await t.engine.syncNow('a');
+    t.healthOf.set('a', health({ mode: 'poll-only', connected: false }));
+    await t.engine.syncNow('a'); // a poll-only tick opens its own connection, inside the host's budget
+    expect(woken).toEqual(['a', 'a']);
+    expect(t.syncs).toEqual([]); // never a sync of its own, never the pool
     await t.engine.shutdown();
   });
 });
@@ -1618,6 +1642,30 @@ describe('ImapMailEngine hardening', () => {
     await flush();
     expect(warmed).toEqual([]);
     await t.engine.shutdown();
+  });
+});
+
+describe('ImapMailEngine body backfill', () => {
+  const started = async (bodyBackfill: boolean) => {
+    const infos: string[] = [];
+    const logger = {
+      ...silent,
+      info: (_o: unknown, msg?: string) => void infos.push(String(msg)),
+      child: () => logger,
+    } as unknown as Logger;
+    const t = setup({ logger, bodyBackfill });
+    await t.engine.start('a');
+    await flush();
+    await t.engine.shutdown();
+    return infos;
+  };
+
+  it('stays off unless asked for', async () => {
+    expect(await started(false)).not.toContain('body backfill started');
+  });
+
+  it('starts when the account starts, once enabled', async () => {
+    expect(await started(true)).toContain('body backfill started');
   });
 });
 

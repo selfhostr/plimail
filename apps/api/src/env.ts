@@ -8,6 +8,8 @@ import type { DeviceLifetimes } from './auth/deviceTokens.ts';
 import type { AuthServices } from './auth/services.ts';
 import type { CalendarServices } from './calendar/services.ts';
 import type { CategoryListDeps } from './categories/sources.ts';
+import type { DavDiscoveryServices } from './davDiscovery/services.ts';
+import type { OAuthSignIn } from './oauth/service.ts';
 import type { PasswordVerifier, PgpDirectory } from './pgpDirectory.ts';
 import type { RulesRunner } from './rules/runner.ts';
 import type { SendServices } from './send/sending.ts';
@@ -28,6 +30,8 @@ export type ApiConfig = {
   trustProxy: boolean;
   /** `TRUST_PROXY_HOPS`: how many `X-Forwarded-For` entries, from the right, are proxies we run. */
   trustProxyHops: number;
+  /** `TRUST_PROXY_FROM`: `X-Forwarded-For` is read only from a socket in these addresses or ranges (all if empty). */
+  trustProxyFrom?: readonly string[];
   production: boolean;
   /** `FRONTEND_URL` as given (the Vite dev server); passkeys also accept its origin on the same host. */
   frontendUrl: string | null;
@@ -95,6 +99,11 @@ export type AppDeps = {
    * dry run then answer 503 `rules_unavailable`; the lists work without it.
    */
   rules?: RulesRunner;
+  /**
+   * Linking Google and Microsoft accounts with OAuth (routes/oauth.ts). Absent, or a provider missing from its
+   * `config`: that sign-in is not offered (`integrations.status` says so, the start routes refuse).
+   */
+  oauth?: OAuthSignIn;
   /** The AI assistant (routes/ai.ts). Absent: off, as with an empty `AI_PROVIDERS`. */
   ai?: AiServices;
   /** ManageSieve port, deadline and extra CA for the server filters routes (tests). Default: port 4190. */
@@ -104,6 +113,11 @@ export type AppDeps = {
    * built from `calendar.transport` and `mailAccounts.resolveHost` (addressBooks/clients.ts). Tests set doubles.
    */
   remoteDav?: RemoteDavClients;
+  /**
+   * The CalDAV/CardDAV discovery of a mail account (routes/davDiscovery.ts). Absent in production: built
+   * on the guarded outbound fetch and `mailAccounts.discoveryDns` (davDiscovery/services.ts). Tests set doubles.
+   */
+  davDiscovery?: DavDiscoveryServices;
   /** Backup settings for tests: a cheaper passphrase derivation (scrypt N = 2^kdfLogN). Default 2^17. */
   backup?: { kdfLogN?: number };
 };

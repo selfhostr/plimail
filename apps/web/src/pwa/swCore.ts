@@ -59,7 +59,7 @@ export function offlineRenderKey(
 export function offlineRenderHeaders(csp: string | undefined): Record<string, string> {
   return {
     'Content-Type': 'text/html; charset=utf-8',
-    'Content-Security-Policy': csp || "sandbox; default-src 'none'",
+    'Content-Security-Policy': csp || "sandbox; default-src 'none'; base-uri 'none'",
     'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'private, no-store',
   };
@@ -76,6 +76,21 @@ export function strategyFor(
   if (IMMUTABLE_PATH.test(url.pathname)) return 'immutable';
   if (SHELL_FILES.has(url.pathname)) return 'shell-file';
   return 'network';
+}
+
+/**
+ * The answer to a navigation: the network's page, so that the page never names chunks of a build the server
+ * no longer serves (each deploy removes them, and the first lazy chunk then fails). The cached page only
+ * stands in when the network fails (offline) or answers an error (the server restarting).
+ */
+export async function shellPage(fresh: Promise<Response>, cached: Response | undefined): Promise<Response> {
+  try {
+    const response = await fresh;
+    if (response.ok || !cached) return response;
+  } catch (err) {
+    if (!cached) throw err;
+  }
+  return cached as Response;
 }
 
 /** What the server sends: packages/push/src/payload.ts. */

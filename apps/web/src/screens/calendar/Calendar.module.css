@@ -10,7 +10,7 @@
   flex-shrink: 0;
   align-items: center;
   gap: var(--space-4);
-  height: 56px;
+  height: 70px;
   padding: 0 var(--space-8) 0 var(--space-12);
   border-bottom: 1px solid var(--c-line);
 }
@@ -140,4 +140,12 @@
 .dismiss[data-focus-visible] {
   outline: 2px solid var(--c-ink);
   outline-offset: 2px;
+}
+
+/* The wrapper of the view being shown: the same column as the view's own page, so that it changes nothing. */
+.view {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
 }

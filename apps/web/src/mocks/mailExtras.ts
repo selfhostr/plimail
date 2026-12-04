@@ -7,6 +7,7 @@ import { HttpResponse, http } from 'msw';
 import type { z } from 'zod';
 import * as fx from './fixtures.ts';
 import * as mail from './mailFixtures.ts';
+import { echoFlags } from './onboardingMock.ts';
 
 type In<S extends z.ZodType> = z.input<S>;
 
@@ -18,7 +19,6 @@ const notFound = () => HttpResponse.json({ error: 'Message not found' }, { statu
 
 const extras = {
   folders: new Map<string, In<typeof MailFolder>[]>(),
-  whitelist: [] as string[],
   scheduled: [] as In<typeof ScheduledMessage>[],
 };
 
@@ -84,7 +84,6 @@ const undoTokens = new Map<string, In<typeof ScheduledMessage>>();
 
 export function resetMailExtras() {
   extras.folders.clear();
-  extras.whitelist = [];
   extras.scheduled = [];
   seeded = false;
   undoTokens.clear();
@@ -103,17 +102,21 @@ async function json<T>(request: Request): Promise<T> {
 }
 
 export const mailExtraHandlers = [
+  // No message of the mock mailbox asks for a read receipt.
+  http.get(path('mailSend.getReadReceipt'), () => HttpResponse.json({ status: 'none', mode: 'ask' })),
   http.get(path('mail.listFolders'), ({ params }) => HttpResponse.json(foldersOf(String(params.id)))),
   http.post(path('mail.bulkRead'), async ({ request }) => {
     const { ids, read } = await json<{ ids: string[]; read: boolean }>(request);
     const updated = ids.filter((id) => mail.findMail(id));
     for (const id of updated) mail.setRead(id, read);
+    echoFlags(updated, { is_read: read }, false, (m) => mail.findMail(m)?.account.id);
     return HttpResponse.json({ ok: true, updated });
   }),
   http.post(path('mail.bulkStar'), async ({ request }) => {
     const { ids, starred } = await json<{ ids: string[]; starred: boolean }>(request);
     const updated = ids.filter((id) => mail.findMail(id));
     for (const id of updated) mail.setStarred(id, starred);
+    echoFlags(updated, { is_starred: starred }, false, (m) => mail.findMail(m)?.account.id);
     return HttpResponse.json({ ok: true, updated });
   }),
   http.post(path('mail.bulkDelete'), async ({ request }) => {
@@ -213,11 +216,6 @@ export const mailExtraHandlers = [
     mail.unsubscribeMail(id);
     return HttpResponse.json({ ok: true, type: 'one-click' });
   }),
-  http.post(path('auth.whitelistAdd'), async ({ request }) => {
-    const { value } = await json<{ value: string }>(request);
-    extras.whitelist.push(value);
-    return HttpResponse.json({ ok: true });
-  }),
   // A tiny PNG and PDF, so that the preview has something to show.
   http.get(path('mail.getAttachment'), ({ params, request }) => {
     const m = mail.findMail(String(params.id));
@@ -229,7 +227,7 @@ export const mailExtraHandlers = [
       headers: {
         'Content-Type': a.type,
         'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${a.filename}"`,
-        'Content-Security-Policy': "sandbox; default-src 'none'",
+        'Content-Security-Policy': "sandbox; default-src 'none'; base-uri 'none'",
       },
     });
   }),

@@ -3,10 +3,12 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { chatRequests } from '../../mocks/aiChat.ts';
 import { resetAiMock } from '../../mocks/aiFixtures.ts';
 import { composeState, message, resetComposeMock } from '../../mocks/compose.ts';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
+import { currentFrom, findFromPicker, pickFrom, sendLater } from '../../test/fromPicker.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { AUTOSAVE_MS } from './ComposePane.tsx';
 import { useCompose } from './store.ts';
@@ -63,7 +65,7 @@ async function openNew() {
   const view = await renderApp('/mail');
   await userEvent.click(screen.getByRole('button', { name: 'Écrire' }));
   const pane = await screen.findByRole('region', { name: 'Nouveau message' });
-  await within(pane).findByRole('combobox', { name: 'De' });
+  await findFromPicker(pane);
   return { ...view, pane };
 }
 
@@ -82,11 +84,9 @@ async function addSubject(text = 'Point') {
 }
 
 describe('compose', () => {
-  it('opens in place of the reading pane, from the default sender, with the mockup fields', async () => {
+  it('opens as a floating window, from the default sender, with the mockup fields', async () => {
     const { pane } = await openNew();
-    const from = within(pane).getByRole('combobox', { name: 'De' }) as HTMLSelectElement;
-    expect(from.value).toBe(`account:${selfhostr?.id}`);
-    expect(from.selectedOptions[0]?.textContent).toBe('selfhostr · noe@selfhostr.test');
+    expect(await currentFrom(pane)).toBe('selfhostr · noe@selfhostr.test');
     expect(within(pane).getByRole('combobox', { name: 'À' })).toBe(document.activeElement);
     expect(within(pane).getByRole('textbox', { name: 'Objet' })).toBeTruthy();
     expect(within(pane).getByRole('toolbar', { name: 'Mise en forme' })).toBeTruthy();
@@ -94,13 +94,11 @@ describe('compose', () => {
       expect(within(pane).getByRole('button', { name })).toBeTruthy();
     }
     expect(within(pane).queryByRole('combobox', { name: 'Cc' })).toBeNull();
-    // The "own window" button is shown but inert; the assistant is live.
+    // The assistant is live; the own-window entry is in the chevron menu (ComposeWindow.test).
     expect(
       within(pane).getByRole('button', { name: "Rédiger avec l'IA" }).getAttribute('aria-disabled'),
     ).toBeNull();
-    expect(
-      within(pane).getByRole('button', { name: 'Ouvrir dans une fenêtre' }).getAttribute('aria-disabled'),
-    ).toBe('true');
+    expect(within(pane).getByRole('button', { name: 'Ouvrir dans une nouvelle fenêtre' })).toBeTruthy();
   });
 
   it('suggests contacts and turns typed addresses into chips', async () => {
@@ -190,7 +188,7 @@ describe('compose', () => {
   it('refuses to send without a recipient', async () => {
     const { pane } = await openNew();
     await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
-    expect(within(pane).getByRole('alert').textContent).toBe('Ajoute au moins un destinataire.');
+    expect(within(pane).getByRole('alert').textContent).toBe('Ajoutez au moins un destinataire.');
     expect(composeState.sends).toHaveLength(0);
   });
 
@@ -267,12 +265,11 @@ describe('compose', () => {
     expect(screen.queryByRole('button', { name: 'Annuler' })).toBeNull();
   });
 
-  it('Plus tard schedules the send', async () => {
+  it('Envoyer plus tard schedules the send', async () => {
     const { pane } = await openNew();
     await addTo('mathieu@selfhostr.test');
     await addSubject();
-    await userEvent.click(within(pane).getByRole('button', { name: "Plus tard, programmer l'envoi" }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Demain, 08:00' }));
+    await sendLater(pane, 'Demain matin');
     await waitFor(() => expect(composeState.scheduled).toHaveLength(1));
     const body = composeState.scheduled[0] as { sendAt: string; clientKey: string; to: string[] };
     expect(new Date(body.sendAt).getTime()).toBe(new Date(2026, 11, 1, 8, 0).getTime());
@@ -342,13 +339,164 @@ describe('the assistant in compose', () => {
       expect(bodyEditor().textContent).toBe('Bonjour,Merci pour les photos.Belle journée,Noé'),
     );
   });
+
+  it('has no line about the provider under the menu', async () => {
+    const { pane } = await openNew();
+    const dialog = await openAssistant(pane);
+    expect(within(dialog).queryByText(/Le texte (part chez|reste sur)/)).toBeNull();
+    expect(within(dialog).queryByText(/OpenAI/)).toBeNull();
+  });
+
+  describe('Discuter', () => {
+    beforeEach(() => {
+      chatRequests.length = 0;
+    });
+
+    async function openChat(pane: HTMLElement) {
+      const dialog = await openAssistant(pane);
+      await userEvent.click(within(dialog).getByRole('menuitem', { name: /Discuter/ }));
+      return screen.findByRole('region', { name: 'Discuter avec l’IA' });
+    }
+
+    it('sends the draft with each message, streams the answer, and inserts it only when asked', async () => {
+      const { pane } = await openNew();
+      await userEvent.type(within(pane).getByRole('textbox', { name: 'Objet' }), 'Devis');
+      await userEvent.click(bodyEditor());
+      await userEvent.keyboard('Bonjour Mathieu');
+      const chat = await openChat(pane);
+      const field = within(chat).getByRole('textbox', { name: 'Votre message à l’IA' });
+      await userEvent.type(field, 'Propose une suite{Enter}');
+      await within(chat).findByRole('button', { name: 'Insérer dans le brouillon' });
+      expect(chatRequests).toHaveLength(1);
+      expect(chatRequests[0]).toEqual({
+        messages: [{ role: 'user', content: 'Propose une suite' }],
+        context: { draft: { subject: 'Devis', text: 'Bonjour Mathieu', to: [] }, replyTo: null },
+      });
+      // Entrée in the chat is not Entrée in the message: nothing left, nothing inserted.
+      expect(composeState.sends).toHaveLength(0);
+      expect(bodyEditor().textContent).toBe('Bonjour Mathieu');
+      // The draft changes, and the next message carries the whole conversation and the new text.
+      await userEvent.click(bodyEditor());
+      await userEvent.keyboard(' !');
+      await userEvent.type(field, 'Plus court{Control>}{Enter}{/Control}');
+      await waitFor(() => expect(chatRequests).toHaveLength(2));
+      expect(chatRequests[1]?.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
+      expect(chatRequests[1]?.context.draft.text).toMatch(/Bonjour Mathieu/);
+      expect(chatRequests[1]?.context.draft.text).toContain('!');
+      expect(composeState.sends).toHaveLength(0);
+      await waitFor(() =>
+        expect(within(chat).getAllByRole('button', { name: 'Insérer dans le brouillon' })).toHaveLength(2),
+      );
+      await userEvent.click(
+        within(chat).getAllByRole('button', { name: 'Insérer dans le brouillon' })[1] as HTMLElement,
+      );
+      await waitFor(() => expect(bodyEditor().textContent).toMatch(/Voici une proposition/));
+    });
+
+    it('gives the message being answered with the draft', async () => {
+      await renderApp('/mail');
+      act(() => useCompose.getState().openCompose({ mode: 'reply', messageId: message.id }));
+      await findFromPicker(document.body, 3000);
+      const pane = screen.getByRole('region', { name: 'Réponse' });
+      const chat = await openChat(pane);
+      await userEvent.type(
+        within(chat).getByRole('textbox', { name: 'Votre message à l’IA' }),
+        'Réponds{Enter}',
+      );
+      await within(chat).findByRole('button', { name: 'Insérer dans le brouillon' });
+      expect(within(chat).getByText(/Je lis aussi le message/)).toBeTruthy();
+      expect(chatRequests[0]?.context.replyTo).toEqual({ messageId: message.id });
+    });
+
+    it('says when the assistant is unreachable and asks again on Réessayer', async () => {
+      const { pane } = await openNew();
+      const chat = await openChat(pane);
+      await userEvent.type(
+        within(chat).getByRole('textbox', { name: 'Votre message à l’IA' }),
+        'panne{Enter}',
+      );
+      expect(await within(chat).findByRole('alert')).toBeTruthy();
+      expect(within(chat).getByRole('button', { name: 'Réessayer' })).toBeTruthy();
+    });
+
+    it('closes with Échap without closing the message', async () => {
+      const { pane } = await openNew();
+      const chat = await openChat(pane);
+      await userEvent.type(within(chat).getByRole('textbox', { name: 'Votre message à l’IA' }), 'x{Escape}');
+      expect(screen.queryByRole('region', { name: 'Discuter avec l’IA' })).toBeNull();
+      expect(screen.getByRole('region', { name: 'Nouveau message' })).toBeTruthy();
+    });
+  });
+});
+
+describe('Envoyer and its menu', () => {
+  it('shows a plain Envoyer, without the keyboard hint, and a chevron with the other ways', async () => {
+    const { pane } = await openNew();
+    expect(within(pane).getByRole('button', { name: 'Envoyer' }).textContent).toBe('Envoyer');
+    await userEvent.click(within(pane).getByRole('button', { name: 'Autres façons d’envoyer' }));
+    expect(await screen.findByRole('menuitem', { name: 'Envoyer plus tard' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: /^Envoyer chiffré/ })).toBeTruthy();
+    // « Signer » is an option of the message, not a button of the bar.
+    expect(within(pane).queryByRole('button', { name: /Signer|Chiffrer/ })).toBeNull();
+  });
+
+  it('Dans 1 heure schedules one hour from now', async () => {
+    const { pane } = await openNew();
+    await addTo('mathieu@selfhostr.test');
+    await addSubject();
+    await sendLater(pane, 'Dans 1 heure');
+    await waitFor(() => expect(composeState.scheduled).toHaveLength(1));
+    const body = composeState.scheduled[0] as { sendAt: string };
+    expect(new Date(body.sendAt).getTime()).toBe(new Date(2026, 10, 30, 10, 0).getTime());
+  });
+
+  it('Choisir une date et une heure schedules the moment typed', async () => {
+    const { pane } = await openNew();
+    await addTo('mathieu@selfhostr.test');
+    await addSubject();
+    await userEvent.click(within(pane).getByRole('button', { name: 'Autres façons d’envoyer' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Envoyer plus tard' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Choisir une date et une heure' }));
+    const dialog = await screen.findByRole('dialog', { name: "Programmer l'envoi" });
+    const field = within(dialog).getByLabelText('Date et heure');
+    fireEvent.change(field, { target: { value: '2026-12-24T17:30' } });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Programmer' }));
+    await waitFor(() => expect(composeState.scheduled).toHaveLength(1));
+    expect(new Date((composeState.scheduled[0] as { sendAt: string }).sendAt).getTime()).toBe(
+      new Date(2026, 11, 24, 17, 30).getTime(),
+    );
+  });
+});
+
+describe('the sender picker', () => {
+  it('is the app’s own list, and a choice changes the sender', async () => {
+    const { pane } = await openNew();
+    expect(within(pane).queryByRole('combobox', { name: 'De' })).toBeNull();
+    const other = fx.accounts[0];
+    await pickFrom(`${other?.name} · ${other?.email_address}`);
+    expect(await currentFrom(pane)).toBe(`${other?.name} · ${other?.email_address}`);
+  });
+});
+
+describe('Écrire in a window of its own', () => {
+  it('the chevron of Écrire offers it, and opens an empty message there', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue({} as Window);
+    await renderApp('/mail');
+    await userEvent.click(screen.getByRole('button', { name: 'Options du nouveau message' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Écrire dans une nouvelle fenêtre' }));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(String(open.mock.calls[0]?.[0])).toBe('/compose?new=1');
+    // the floating window did not open here
+    expect(useCompose.getState().session).toBeNull();
+    open.mockRestore();
+  });
 });
 
 describe('reply and forward', () => {
   async function openWith(mode: 'reply' | 'replyAll' | 'forward', title: string) {
     await renderApp('/mail');
     act(() => useCompose.getState().openCompose({ mode, messageId: message.id }));
-    await screen.findByRole('combobox', { name: 'De' }, { timeout: 3000 });
+    await findFromPicker(document.body, 3000);
     return screen.getByRole('region', { name: title });
   }
 

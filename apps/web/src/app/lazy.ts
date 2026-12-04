@@ -5,6 +5,14 @@
 // waits on its code after the first seconds.
 import { lazyRouteComponent } from '@tanstack/react-router';
 
+// The sign-in pages: a signed-in user's first load does not need them.
+export const LoginPage = lazyRouteComponent(() => import('../screens/auth/LoginPage.tsx'), 'LoginPage');
+export const RegisterPage = lazyRouteComponent(
+  () => import('../screens/auth/RegisterPage.tsx'),
+  'RegisterPage',
+);
+export const ForgotPage = lazyRouteComponent(() => import('../screens/auth/RecoveryPages.tsx'), 'ForgotPage');
+export const ResetPage = lazyRouteComponent(() => import('../screens/auth/RecoveryPages.tsx'), 'ResetPage');
 export const CalendarScreen = lazyRouteComponent(
   () => import('../screens/calendar/Calendar.tsx'),
   'CalendarScreen',
@@ -29,7 +37,6 @@ export const AdminPage = lazyRouteComponent(() => import('../admin/AdminPage.tsx
 export const AdminNav = lazyRouteComponent(() => import('../admin/AdminNav.tsx'), 'AdminNav');
 export const StatusPage = lazyRouteComponent(() => import('../syncstatus/StatusPage.tsx'), 'StatusPage');
 export const HelpPage = lazyRouteComponent(() => import('../pages/HelpPage.tsx'), 'HelpPage');
-export const AboutPage = lazyRouteComponent(() => import('../pages/AboutPage.tsx'), 'AboutPage');
 export const ScheduledScreen = lazyRouteComponent(
   () => import('../screens/mail/ScheduledScreen.tsx'),
   'ScheduledScreen',
@@ -41,6 +48,19 @@ export const AttachmentsScreen = lazyRouteComponent(
 export const InvitationCard = lazyRouteComponent(
   () => import('../screens/calendar/InvitationCard.tsx'),
   'InvitationCard',
+);
+export const OAuthResultNotice = lazyRouteComponent(
+  () => import('../settings/accounts/oauth.tsx'),
+  'OAuthResultNotice',
+);
+export const PgpHost = lazyRouteComponent(() => import('../pgp/PgpReader.tsx'), 'PgpHost');
+export const ReadAssistantHost = lazyRouteComponent(
+  () => import('../screens/ai/ReadAssistant.tsx'),
+  'ReadAssistantHost',
+);
+export const IcsAttachmentButton = lazyRouteComponent(
+  () => import('../screens/calendar/IcsAttachment.tsx'),
+  'IcsAttachmentButton',
 );
 export const AddAccountFlow = lazyRouteComponent(
   () => import('../onboarding/AddAccountFlow.tsx'),
@@ -56,12 +76,24 @@ export const ShortcutsHelp = lazyRouteComponent(() => import('../help/ShortcutsH
 export const TasksProposal = lazyRouteComponent(() => import('../screens/ai/Proposals.tsx'), 'TasksProposal');
 export const EventProposal = lazyRouteComponent(() => import('../screens/ai/Proposals.tsx'), 'EventProposal');
 
+// Écrire is in the preload too: a tab opened before a deploy then still has it, though the server no longer
+// serves the chunk its build names. A chunk that is gone when first needed reloads the page once.
+export const ComposeWindow = lazyRouteComponent(
+  () => import('../screens/compose/ComposeWindow.tsx'),
+  'ComposeWindow',
+);
+export const ComposePopup = lazyRouteComponent(
+  () => import('../screens/compose/ComposePopup.tsx'),
+  'ComposePopup',
+);
+
 export const ReminderToasts = lazyRouteComponent(
   () => import('../screens/calendar/ReminderToasts.tsx'),
   'ReminderToasts',
 );
 
 const all = [
+  ComposeWindow,
   ReminderToasts,
   TasksProposal,
   CommandPalette,
@@ -78,10 +110,16 @@ const all = [
   AdminNav,
   StatusPage,
   HelpPage,
-  AboutPage,
   ScheduledScreen,
   AttachmentsScreen,
   InvitationCard,
+  LoginPage,
+  RegisterPage,
+  ForgotPage,
+  ResetPage,
+  IcsAttachmentButton,
+  ReadAssistantHost,
+  PgpHost,
   AddAccountFlow,
 ];
 

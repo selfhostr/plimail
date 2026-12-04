@@ -1,13 +1,17 @@
 // CSS text passes: style element text and style attribute values. None of them parses CSS; each
 // is a forward scan that edits only what it recognizes and copies the rest as it was.
 import { rewriteEscapedCssUrls } from './cssTokens.ts';
+import { remoteUrl } from './remoteUrl.ts';
 import { indexOfCi, replaceElements } from './text.ts';
 
 // `</style` and `<style` inside CSS text turned into `<\/style` and `<\style`: the same text to
 // CSS, but no tag to the HTML parser. Deleting part of the CSS joins the text on either side, and
 // `</` before the deletion with `style` after it would close the element early, letting whatever
-// followed in the CSS reach the document as markup.
-export const sealStyleText = (css: string): string => css.replace(/<(\/?)(style)/gi, '<\\$1$2');
+// followed in the CSS reach the document as markup. `<!--` (a CDO token, which CSS skips like
+// white space) becomes a space, so no stored body holds a comment, and no comment-shaped storage
+// marker (<!--mf-…-->), outside the places Plimail writes one.
+export const sealStyleText = (css: string): string =>
+  css.replace(/<!--/g, ' ').replace(/<(\/?)(style)/gi, '<\\$1$2');
 
 // Every <style> element's text rewritten, then sealed.
 export const mapStyleBlocks = (html: string, rewrite: (css: string) => string): string =>
@@ -16,33 +20,6 @@ export const mapStyleBlocks = (html: string, rewrite: (css: string) => string): 
 // http:// inside url( upgraded to https:// (mixed content on an https host never loads).
 export const upgradeCssHttp = (css: string): string =>
   css.replace(/url\(\s*(['"]?)http:\/\//gi, (_m, quote: string) => `url(${quote}https://`);
-
-// Store time: every url() that loads over http(s) becomes an empty url(), so a stylesheet never
-// fetches a beacon or a font from the sender, whatever the reader's image setting. A quoted URL
-// counts only when its closing quote sits right before the `)` (spaces aside). data:, cid: and
-// protocol-relative URLs stay (the last are handled by serve-time blocking).
-export function emptyRemoteCssUrls(css: string): string {
-  const start = /url\s*\(\s*(['"]?)https?:\/\//gi;
-  let out = '';
-  let pos = 0;
-  let close = -1;
-  let lastSolid = -1;
-  for (let m = start.exec(css); m; m = start.exec(css)) {
-    const valueAt = start.lastIndex;
-    if (close < valueAt) {
-      close = css.indexOf(')', valueAt);
-      if (close === -1) break;
-      lastSolid = close - 1;
-      while (lastSolid >= valueAt && /\s/.test(css[lastSolid] ?? '')) lastSolid -= 1;
-    }
-    const quote = m[1];
-    if (quote && (lastSolid < valueAt || css[lastSolid] !== quote)) continue;
-    out += `${css.slice(pos, m.index)}url()`;
-    pos = close + 1;
-    start.lastIndex = pos;
-  }
-  return out + css.slice(pos);
-}
 
 // Script that only old engines ran from CSS (IE's expression() and behavior, Firefox's
 // -moz-binding, javascript: URLs) renamed so no engine reads it. No current browser runs any of
@@ -186,15 +163,60 @@ function forwardSearch(text: string): (needle: string, from: number) => number {
   };
 }
 
+// --- Parked remote URLs ------------------------------------------------------------------------
+
+// A remote URL of a <style> text as stored: kept, but inside a data: URL, which the browser reads
+// without any request, so the stored body loads nothing from the sender wherever it is shown. Its
+// characters are letters, digits and `%-._~`: nothing that ends a url(), a string or an attribute.
+// Serve time reads it back (rewriteCssUrls reports it as the remote URL it holds), so blocking
+// counts it for the reader's banner and the image proxy can load it once images are allowed. One
+// that a sender writes himself is no more than the remote URL inside it, written plainly.
+const PARKED = 'data:,plimail-remote,';
+
+export const parkRemoteUrl = (url: string): string =>
+  PARKED +
+  encodeURIComponent(url).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+
+// The remote URL a parked value holds (as written there), or null when it is not one: anything
+// else, including a parked value whose content is not an absolute http(s) or protocol-relative URL,
+// stays the inert data: URL it is.
+export function parkedRemoteUrl(value: string): string | null {
+  const v = value.trim();
+  if (!v.startsWith(PARKED)) return null;
+  let url: string;
+  try {
+    url = decodeURIComponent(v.slice(PARKED.length));
+  } catch {
+    return null;
+  }
+  return REMOTE_URL.test(url) && remoteUrl(url) !== null ? url.trim() : null;
+}
+
+// The remote URL a url() or image-set() value loads, written plainly or parked, else null.
+const literalRemote = (value: string): string | null =>
+  REMOTE_URL.test(value) ? value.trim() : parkedRemoteUrl(value);
+
 // Every remote URL loaded by CSS text, replaced by `rewrite`: url(…) tokens ('url'), quoted URLs
 // inside image-set() ('string') and @import rules through their `;` ('import'). Two passes, each
 // linear in the length of the CSS. The first matches the URLs as written, as the old backend did,
 // so ordinary mail comes out exactly as before. The second reads what is left the way the
 // browser's tokenizer does (./cssTokens.ts: escapes decoded, comments skipped, URLs parsed as
 // WHATWG URLs) and catches every remote URL the first could not see, including any that the
-// first pass's removals brought together.
+// first pass's removals brought together. The first pass also reads parked URLs (above) as the
+// remote URLs they hold; the second, which decodes escapes, leaves them as the data: URLs they are.
 export const rewriteCssUrls = (css: string, rewrite: CssUrlRewrite): string =>
   rewriteEscapedCssUrls(rewriteLiteralCssUrls(css, rewrite), rewrite);
+
+// <style> text at store time: every remote url() and image-set() URL written plainly is parked,
+// remote @imports are dropped, and a URL that is remote only once escapes are decoded or the URL is
+// parsed (`\75rl(https://…)`, `url(\68ttps://…)`, `https:\\host`) is emptied for good.
+export const parkRemoteCssUrls = (css: string): string =>
+  rewriteEscapedCssUrls(
+    rewriteLiteralCssUrls(css, (kind, url, token) =>
+      kind === 'import' ? '' : token.before + parkRemoteUrl(url) + token.after,
+    ),
+    (kind, _url, token) => (kind === 'import' ? '' : token.before + token.after),
+  );
 
 function rewriteLiteralCssUrls(css: string, rewrite: CssUrlRewrite): string {
   const n = css.length;
@@ -256,8 +278,9 @@ function rewriteLiteralCssUrls(css: string, rewrite: CssUrlRewrite): string {
 
     if (kind === 'url') {
       const t = urlToken(at);
-      if (t && REMOTE_URL.test(t.value)) {
-        out += rewrite('url', t.value.trim(), t.token);
+      const remote = t && literalRemote(t.value);
+      if (t && remote) {
+        out += rewrite('url', remote, t.token);
         i = t.end;
       } else {
         out += css.slice(at, at + 4);
@@ -278,9 +301,10 @@ function rewriteLiteralCssUrls(css: string, rewrite: CssUrlRewrite): string {
         const closing = find(quote, j + 1);
         target = closing === -1 ? '' : css.slice(j + 1, closing);
       }
-      if (REMOTE_URL.test(target)) {
+      const remote = literalRemote(target);
+      if (remote) {
         const text = css.slice(at, end);
-        out += rewrite('import', target.trim(), { text, before: text, value: '', after: '' });
+        out += rewrite('import', remote, { text, before: text, value: '', after: '' });
         i = end;
       } else {
         out += css.slice(at, at + 7);
@@ -300,8 +324,9 @@ function rewriteLiteralCssUrls(css: string, rewrite: CssUrlRewrite): string {
         const valueEnd = closing === -1 ? n : closing;
         const stop = closing === -1 ? n : closing + 1;
         const value = css.slice(k + 1, valueEnd);
-        out += REMOTE_URL.test(value)
-          ? rewrite('string', value.trim(), {
+        const remote = literalRemote(value);
+        out += remote
+          ? rewrite('string', remote, {
               text: css.slice(k, stop),
               before: c,
               value,
@@ -311,8 +336,9 @@ function rewriteLiteralCssUrls(css: string, rewrite: CssUrlRewrite): string {
         k = stop;
       } else if (css.slice(k, k + 4).toLowerCase() === 'url(') {
         const t = urlToken(k);
-        if (t && REMOTE_URL.test(t.value)) {
-          out += rewrite('url', t.value.trim(), t.token);
+        const remote = t && literalRemote(t.value);
+        if (t && remote) {
+          out += rewrite('url', remote, t.token);
           k = t.end;
         } else {
           out += css.slice(k, k + 4);

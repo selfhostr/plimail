@@ -11,11 +11,6 @@ const EXPECTED_STATUS: Record<string, number> = {
   'ai.status': 200,
   'apiTokens.self': 401,
   'apiTokens.create': 403,
-  'pgp.addKey': 409,
-  'oauth.microsoftStart': 302,
-  'oauth.googleStart': 302,
-  'oauth.microsoftCallback': 302,
-  'oauth.googleCallback': 302,
   'oidc.start': 302,
   'oidc.callback': 302,
 };
@@ -44,7 +39,7 @@ describe('every route of v11EmptyRoutes', () => {
       const headers: Record<string, string> = { ...H };
       if (route.auth === 'session') headers.cookie = cookie;
       const withBody = route.method !== 'GET';
-      const body = route.id === 'pgp.lookup' ? { emails: ['A@b.c'] } : {};
+      const body = {};
       const res = await app.request(concrete(route.path), {
         method: route.method,
         headers,
@@ -87,8 +82,6 @@ describe('every route of v11EmptyRoutes', () => {
 
   it('points the browser navigations at the pages that read the error', async () => {
     const { app, cookie } = await build();
-    const oauth = await app.request('/oauth/google', { headers: { cookie }, redirect: 'manual' });
-    expect(oauth.headers.get('location')).toBe('/?oauth_error=not_available');
     // The front's raw fetch of the device flow sends no X-Requested-With: /oauth is not behind the CSRF guard.
     const device = await app.request('/oauth/microsoft/device', {
       method: 'POST',
@@ -118,46 +111,6 @@ describe('every route of v11EmptyRoutes', () => {
     }
     const oidc = await app.request('/auth/oidc/acme/start', { redirect: 'manual' });
     expect(oidc.headers.get('location')).toBe('/login?oidc_error=Single%20sign-on%20is%20not%20available');
-  });
-
-  it('answers one lookup entry per address as sent and lowercased, never an error', async () => {
-    const { app, cookie } = await build();
-    const res = await app.request('/api/pgp/lookup', {
-      method: 'POST',
-      headers: { ...H, cookie },
-      body: JSON.stringify({ emails: ['Ann@Example.org'] }),
-    });
-    expect(await res.json()).toEqual({
-      results: {
-        'Ann@Example.org': { source: null, keys: [] },
-        'ann@example.org': { source: null, keys: [] },
-      },
-    });
-  });
-
-  it('answers a bad lookup body with the old 400 text and ignores `local` unless it is true', async () => {
-    const { app, cookie } = await build();
-    const post = (body: unknown) =>
-      app.request('/api/pgp/lookup', {
-        method: 'POST',
-        headers: { ...H, cookie },
-        body: JSON.stringify(body),
-      });
-    const bad: unknown[] = [
-      {},
-      { emails: 'a@b.c' },
-      { emails: [5] },
-      { emails: ['a'.repeat(321)] },
-      { emails: Array.from({ length: 51 }, (_, i) => `u${i}@b.c`) },
-    ];
-    for (const body of bad) {
-      const res = await post(body);
-      expect(res.status, JSON.stringify(body).slice(0, 40)).toBe(400);
-      expect(await res.json()).toEqual({ error: 'emails must be an array of at most 50 addresses' });
-    }
-    for (const local of [false, 'yes', 1, null]) {
-      expect((await post({ emails: ['a@b.c'], local })).status, String(local)).toBe(200);
-    }
   });
 
   it('keeps integrations.list for admins', async () => {

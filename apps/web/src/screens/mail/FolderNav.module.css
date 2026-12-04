@@ -31,3 +31,9 @@
   background: var(--c-selected);
   box-shadow: inset 0 0 0 1px var(--c-selected-line);
 }
+
+/* "· Compte" after a favourite's name: the same folder name can exist in two mailboxes. */
+.account {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}

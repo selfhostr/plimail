@@ -3,10 +3,11 @@ import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { accounts, id, preferences } from '../../mocks/fixtures.ts';
+import { preferencePatches, resetPreferences } from '../../mocks/handlers.ts';
 import * as mail from '../../mocks/mailFixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
-import { resetFaviconCache } from './Favicon.tsx';
+import { avatarHue, resetFaviconCache } from './Favicon.tsx';
 import { flushHeld } from './undo.ts';
 
 /** Archive, move and delete wait for the undo bar; this lets them go now. */
@@ -40,6 +41,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  resetPreferences();
   server.events.removeAllListeners();
   resetFaviconCache();
   vi.useRealTimers();
@@ -73,7 +75,7 @@ describe('message list', () => {
       'Mathieu (3), Re: shadow run G3, 09:52, non lu, selfhostr', // the unified list says the account
     );
     expect(within(list()).getByText("Aujourd'hui")).toBeTruthy();
-    expect(within(list()).getByText('Hier')).toBeTruthy();
+    expect(within(list()).getByText('Plus anciens')).toBeTruthy();
     expect(within(list()).getByText('Distribution effectuée : colis de Digitec')).toBeTruthy();
     expect(within(list()).queryByText(/Votre envoi a été distribué/)).toBeNull();
     expect(rowOf(await link(bankRow)).hasAttribute('data-unread')).toBe(true);
@@ -81,20 +83,24 @@ describe('message list', () => {
     expect(calls).toContain('GET /api/mail/messages');
   });
 
-  it('shows the sender’s favicon, or a person when there is none', async () => {
+  it('shows the sender’s favicon, or an initial on a stable color when there is none', async () => {
     await renderApp('/mail');
     const bankImg = rowOf(await link(bankRow)).querySelector('img');
     expect(bankImg?.getAttribute('src')).toBe('/api/sender-favicons/raiffeisen.ch');
     // A person on a mail provider: no favicon asked.
     const sophie = rowOf(await link(/^Sophie Martin,/));
     expect(sophie.querySelector('img')).toBeNull();
-    expect(sophie.querySelector('svg circle')).toBeTruthy();
+    expect(sophie.querySelector('[data-avatar-person] svg')).toBeTruthy();
+    expect(sophie.querySelector('[data-avatar-initial]')).toBeNull();
+    expect(avatarHue('a@b.ch')).toBe(avatarHue(' A@B.ch '));
+    expect(avatarHue('a@b.ch')).not.toBe(avatarHue('zz@other.org'));
     // A reserved domain (.test): the server would answer 400, so nothing is asked.
     expect(rowOf(await link(threadRow)).querySelector('img')).toBeNull();
     // A domain without favicon: the person once the image fails.
     const img = rowOf(await link(bankRow)).querySelector('img');
     fireEvent.error(img as HTMLImageElement);
     expect(rowOf(await link(bankRow)).querySelector('img')).toBeNull();
+    expect(rowOf(await link(bankRow)).querySelector('[data-avatar-person]')).toBeTruthy();
   });
 
   it('opens a thread under its row, newest first', async () => {
@@ -131,6 +137,20 @@ describe('message list', () => {
     ).toBeTruthy();
     expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toContain(thread);
     expect(calls).not.toContain('GET /api/mail/thread');
+  });
+
+  it('shows the display name alone, and the address on hover and on keyboard focus', async () => {
+    await renderApp(`/mail?m=${thread}`);
+    const name = await within(reading()).findByText('Mathieu', { selector: '[data-sender-name]' });
+    expect(name.closest('[class*="name"]')?.textContent).not.toMatch(/@/);
+    expect(document.querySelector('[data-sender-address]')).toBeNull();
+    await userEvent.hover(name);
+    expect((await screen.findByRole('tooltip')).textContent).toMatch(/^\S+@\S+$/);
+    await userEvent.unhover(name);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    await userEvent.tab();
+    name.focus();
+    expect((await screen.findByRole('tooltip')).textContent).toMatch(/^\S+@\S+$/);
   });
 
   it('says when the list cannot be loaded, and loads it again on demand', async () => {
@@ -229,6 +249,23 @@ describe('reading', () => {
     expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toBe(
       `/api/mail/messages/${thread}/render?theme=light`,
     );
+  });
+
+  it('keeps the light or dark choice for the next messages', async () => {
+    await renderApp(`/mail?m=${thread}`);
+    await within(reading()).findByTitle('Contenu du mail');
+    await userEvent.click(
+      within(reading()).getByRole('button', { name: 'Afficher ce mail en clair ou en sombre' }),
+    );
+    await userEvent.click(await link(bankRow));
+    await waitFor(() =>
+      expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toBe(
+        `/api/mail/messages/${bank}/render?theme=light`,
+      ),
+    );
+    expect(localStorage.getItem('plimail.mail.readingTheme')).toBe('light');
+    // On the server too, so that the other devices follow.
+    expect(preferencePatches).toContainEqual({ readingTheme: 'light' });
   });
 
   it('puts the message back to unread and says so when marking it read fails', async () => {
@@ -331,6 +368,19 @@ describe('actions', () => {
     expect(mail.findMail(bank)).toBeUndefined();
   });
 
+  it('opens the next message after archiving when the setting says so', async () => {
+    server.use(
+      http.get('*/api/auth/preferences', () => HttpResponse.json({ ...preferences, afterRemove: 'next' })),
+    );
+    const { router } = await renderApp(`/mail?m=${bank}`);
+    await userEvent.click(await within(reading()).findByRole('button', { name: 'Archiver' }));
+    await waitFor(() => expect(within(list()).queryByRole('link', { name: bankRow })).toBeNull());
+    const open = (router.state.location.search as { m?: string }).m;
+    expect(open).toBeTruthy();
+    expect(open).not.toBe(bank);
+    expect(within(reading()).queryByText('Aucun mail ouvert')).toBeNull();
+  });
+
   it('brings the message back and says why when the account has no archive folder', async () => {
     server.use(
       http.post('*/api/mail/messages/bulk-archive', () =>
@@ -394,6 +444,19 @@ describe('keyboard', () => {
     await user.keyboard('#');
     send();
     await waitFor(() => expect(calls).toContain(`DELETE /api/mail/messages/${id(7102)}`));
+  });
+
+  it('sends the message under the cursor to the trash with Delete, and marks it read with Shift+I', async () => {
+    await renderApp('/mail');
+    await link(threadRow);
+    const user = userEvent.setup();
+    await user.keyboard('j');
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(threadRow));
+    await user.keyboard('{Shift>}I{/Shift}');
+    await waitFor(() => expect(calls).toContain(`PATCH /api/mail/messages/${thread}/read`));
+    await user.keyboard('{Delete}');
+    send();
+    await waitFor(() => expect(calls).toContain(`DELETE /api/mail/messages/${thread}`));
   });
 
   it('ignores the shortcuts while typing in the search field', async () => {

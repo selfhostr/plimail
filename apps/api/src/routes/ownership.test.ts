@@ -492,6 +492,14 @@ const CASES: Record<string, Case> = {
     error: ACCOUNT,
     req: (v) => put(`/api/accounts/${v.accountId}/synced-folders`, { paths: ['INBOX'] }),
   },
+  'accounts.sendVerification': {
+    error: ACCOUNT,
+    req: (v) => post(`/api/accounts/${v.accountId}/verification`),
+  },
+  'accounts.confirmVerification': {
+    error: ACCOUNT,
+    req: (v) => post(`/api/accounts/${v.accountId}/verification/confirm`, { code: '12345678' }),
+  },
   'accounts.listAliases': { error: ACCOUNT, req: (v) => get(`/api/accounts/${v.accountId}/aliases`) },
   'accounts.createAlias': {
     error: ACCOUNT,

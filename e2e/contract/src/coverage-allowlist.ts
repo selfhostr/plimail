@@ -12,6 +12,17 @@ import { baseline } from './coverage-baseline.ts';
  * 401 is not listed per route: the unauthenticated probe of the run covers it for every session route.
  */
 const justified: readonly Exemption[] = [
+  ...(['success', 400, 409, 429] as const).map((want) => ({
+    route: 'accounts.sendVerification',
+    want,
+    reason:
+      'each of these sends a code, or needs one sent, through the system email: the contract run must not mail anyone (apps/api unit tests cover them)',
+  })),
+  ...(['success', 429] as const).map((want) => ({
+    route: 'accounts.confirmVerification',
+    want,
+    reason: 'needs a code that was sent by mail: the run sends none (apps/api unit tests cover it)',
+  })),
   // Statuses no healthy lab backend answers on demand.
   {
     route: '*',

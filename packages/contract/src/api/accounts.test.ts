@@ -14,6 +14,9 @@ import {
   TestAccountBody,
   TestAccountResult,
   UpdateAccountBody,
+  VerificationCodeError,
+  VerificationConfirmed,
+  VerificationSent,
 } from './accounts.ts';
 
 const specFile = readFileSync(new URL('../../../../specs/api/accounts.md', import.meta.url), 'utf8');
@@ -222,5 +225,33 @@ describe('accounts contract', () => {
       TestAccountBody.parse({ accountId: ACCOUNT_ID, imap_host: 'imap.example.org', imap_port: '993' }),
     ).toEqual({ accountId: ACCOUNT_ID, imap_host: 'imap.example.org', imap_port: 993 });
     expect(TestAccountBody.safeParse({ accountId: 'nope' }).success).toBe(false);
+  });
+});
+
+describe('address verification', () => {
+  it('reads `verified` when present and tolerates the old backend without it', () => {
+    expect(Account.parse({ ...account, verified: true }).verified).toBe(true);
+    expect(Account.safeParse(account).success).toBe(true);
+    expect(Account.safeParse({ ...account, verified: 'yes' }).success).toBe(false);
+  });
+
+  it('documents the two routes with realistic answers', () => {
+    const byId = new Map(accountsRoutes.map((r) => [r.id, r]));
+    const send = byId.get('accounts.sendVerification');
+    const confirm = byId.get('accounts.confirmVerification');
+    expect(send?.path).toBe('/api/accounts/:id/verification');
+    expect(confirm?.path).toBe('/api/accounts/:id/verification/confirm');
+    expect(VerificationSent.safeParse({ sent: true, expires_at: '2026-12-03T10:30:00.000Z' }).success).toBe(
+      true,
+    );
+    expect(VerificationConfirmed.safeParse({ verified: true }).success).toBe(true);
+    expect(
+      VerificationCodeError.safeParse({
+        error: 'This code is not the right one',
+        code: 'verification_code_invalid',
+        attempts_left: 4,
+      }).success,
+    ).toBe(true);
+    for (const r of [send, confirm]) expect(anchors.has(String(r?.spec.split('#')[1]))).toBe(true);
   });
 });

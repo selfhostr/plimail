@@ -1,8 +1,23 @@
 // Calendar sharing (specs/api/calendar.md#sharing): shares and public links live in Postgres, because CalDAV has
-// no sharing standard. A share names an address; its recipient is whoever owns that address as a mail account of
-// theirs (never an address a CalDAV server merely lists, which a remote server could claim).
+// no sharing standard. A share names an address and is bound (`calendar_share_recipients`) to the one other user
+// of the instance who has **verified** that address (accounts/addressVerification.ts): a code sent there and typed
+// back. A typed `email_address` alone, an alias, or an address a CalDAV server lists never counts.
+// - At creation, the share is bound when exactly one other user holds a proof for the address.
+// - A share nobody could be bound to is bound when a proof appears (`syncSharesFor`, run when the user verifies
+//   an address and when they list the shares made to them, best effort: the calendar reads never run it).
+// - A bound user sees the share only while they hold the proof; a binding to a user without one (the 0019
+//   backfill bound shares to holders of unproven addresses) gives way to the one user who proves the address,
+//   and the share is pending again for that user.
 import type { Database } from '@plimail/core';
 import { type ColumnType, type Generated, sql } from 'kysely';
+import {
+  firstVerifiedAddressSql,
+  isVerifiedAddressOf,
+  normalizeAddress,
+  provenAddressSql,
+  verifiedAddressesOf,
+  verifiedAddressHolders,
+} from '../accounts/addressVerification.ts';
 import { FALLBACK_COLOR } from './store.ts';
 
 type SharesTable = {
@@ -14,7 +29,12 @@ type SharesTable = {
   created_at: Generated<Date>;
 };
 type LinksTable = { calendar_id: string; token: string; created_at: Generated<Date> };
-type Tables = { calendar_shares: SharesTable; calendar_public_links: LinksTable };
+type RecipientsTable = { share_id: string; user_id: string };
+type Tables = {
+  calendar_shares: SharesTable;
+  calendar_public_links: LinksTable;
+  calendar_share_recipients: RecipientsTable;
+};
 
 export const sharing = (db: Database) => db.withTables<Tables>();
 
@@ -41,38 +61,121 @@ export async function ownedCalendar(db: Database, userId: string, calendarId: st
   );
 }
 
-/** Who owns each address, from the mail accounts of this instance (the one used to tell `user` from `email`). */
-async function accountHolders(db: Database, emails: string[]) {
-  if (!emails.length) return new Map<string, { userId: string; name: string | null }>();
-  const rows = await db
-    .selectFrom('email_accounts as e')
-    .innerJoin('users as u', 'u.id', 'e.user_id')
-    .select([sql<string>`lower(e.email_address)`.as('email'), 'u.id as user_id', 'u.display_name'])
-    .where(sql<boolean>`lower(e.email_address) = ANY(${emails}::text[])`)
+/**
+ * The user a new share to `email` is for: the one user other than the owner who verified that address, or null
+ * when there is none or more than one.
+ */
+export async function recipientFor(db: Database, ownerId: string, email: string): Promise<string | null> {
+  const address = normalizeAddress(email);
+  if (!address) return null;
+  const holders = ((await verifiedAddressHolders(db, [address])).get(address) ?? []).filter(
+    (u) => u !== ownerId,
+  );
+  return holders.length === 1 ? (holders[0] ?? null) : null;
+}
+
+/** The form a share's address is stored in: normalized when it can be, else as typed in lower case. */
+export const shareAddress = (email: string): string => normalizeAddress(email) ?? email.trim().toLowerCase();
+
+/**
+ * Brings the bindings of the shares made to these addresses in line with the proofs: a share whose bound user no
+ * longer proves its address, or that nobody was bound to, goes to the one other user who proves it now (pending
+ * again), or to nobody. A binding to a user who still proves the address is kept.
+ */
+export async function syncShareBindings(db: Database, addresses: string[]): Promise<void> {
+  const wanted = [...new Set(addresses.map(shareAddress))];
+  if (!wanted.length) return;
+  await normalizeStoredShareAddresses(db);
+  const holders = await verifiedAddressHolders(db, wanted);
+  const shares = await sharing(db)
+    .selectFrom('calendar_shares as s')
+    .innerJoin('calendars as c', 'c.id', 's.calendar_id')
+    .leftJoin('calendar_share_recipients as r', 'r.share_id', 's.id')
+    .select(['s.id', 's.email', 'c.user_id as owner_id', 'r.user_id as bound'])
+    .where('s.email', 'in', wanted)
     .execute();
-  const out = new Map<string, { userId: string; name: string | null }>();
-  for (const r of rows) if (!out.has(r.email)) out.set(r.email, { userId: r.user_id, name: r.display_name });
-  return out;
+  for (const sh of shares) {
+    const proven = (holders.get(sh.email) ?? []).filter((u) => u !== sh.owner_id);
+    if (sh.bound && proven.includes(sh.bound)) continue;
+    const next = proven.length === 1 ? (proven[0] as string) : null;
+    if (next === sh.bound) continue;
+    await db.transaction().execute(async (trx) => {
+      // Only if the binding is still the one read: two syncs at once do not undo each other.
+      const gone = sh.bound
+        ? await sharing(trx)
+            .deleteFrom('calendar_share_recipients')
+            .where('share_id', '=', sh.id)
+            .where('user_id', '=', sh.bound)
+            .executeTakeFirst()
+        : null;
+      if (sh.bound && Number(gone?.numDeletedRows ?? 0) === 0) return;
+      if (next) {
+        const added = await sharing(trx)
+          .insertInto('calendar_share_recipients')
+          .values({ share_id: sh.id, user_id: next })
+          .onConflict((oc) => oc.column('share_id').doNothing())
+          .executeTakeFirst();
+        if (Number(added?.numInsertedOrUpdatedRows ?? 0) === 0) return;
+      }
+      // Whoever accepted before was someone else: the new recipient answers for themselves.
+      await sharing(trx)
+        .updateTable('calendar_shares')
+        .set({ status: 'pending' })
+        .where('id', '=', sh.id)
+        .execute();
+    });
+  }
+}
+
+/**
+ * Shares stored before addresses were normalized kept a non-ASCII domain as typed: rewritten once in the form the
+ * proofs use (IDNA), so they can match. Idempotent; a row whose normalized form is already shared on the same
+ * calendar is left as it is (that share exists under the new form).
+ */
+export async function normalizeStoredShareAddresses(db: Database): Promise<void> {
+  const rows = await sharing(db)
+    .selectFrom('calendar_shares')
+    .select(['id', 'email'])
+    .where(sql<boolean>`email !~ '^[ -~]*$'`)
+    .execute();
+  for (const r of rows) {
+    const next = normalizeAddress(r.email);
+    if (!next || next === r.email) continue;
+    await sql`
+      UPDATE calendar_shares s SET email = ${next}
+      WHERE s.id = ${r.id} AND s.email = ${r.email}
+        AND NOT EXISTS (
+          SELECT 1 FROM calendar_shares o WHERE o.calendar_id = s.calendar_id AND o.email = ${next}
+        )`.execute(db);
+  }
+}
+
+/** syncShareBindings for the addresses the user proves now. */
+export async function syncSharesFor(db: Database, userId: string): Promise<void> {
+  await syncShareBindings(db, await verifiedAddressesOf(db, userId));
 }
 
 type ShareRow = { id: string; email: string; permission: string; status: string };
 
 export async function viewShares(db: Database, rows: ShareRow[]): Promise<ShareView[]> {
-  const holders = await accountHolders(
-    db,
-    rows.map((r) => r.email),
-  );
-  return rows.map((r) => {
-    const holder = holders.get(r.email);
-    return {
-      id: r.id,
-      kind: holder ? 'user' : 'email',
-      email: r.email,
-      name: holder?.name ?? null,
-      permission: r.permission === 'write' ? 'write' : 'read',
-      status: r.status === 'active' ? 'active' : 'pending',
-    };
-  });
+  const ids = rows.map((r) => r.id);
+  const bound = ids.length
+    ? await sharing(db)
+        .selectFrom('calendar_share_recipients as r')
+        .innerJoin('users as u', 'u.id', 'r.user_id')
+        .select(['r.share_id', 'u.display_name'])
+        .where('r.share_id', 'in', ids)
+        .execute()
+    : [];
+  const names = new Map(bound.map((b) => [b.share_id, b.display_name]));
+  return rows.map((r) => ({
+    id: r.id,
+    kind: names.has(r.id) ? 'user' : 'email',
+    email: r.email,
+    name: names.get(r.id) ?? null,
+    permission: r.permission === 'write' ? 'write' : 'read',
+    status: r.status === 'active' ? 'active' : 'pending',
+  }));
 }
 
 export async function sharesOf(db: Database, calendarId: string): Promise<ShareView[]> {
@@ -85,15 +188,43 @@ export async function sharesOf(db: Database, calendarId: string): Promise<ShareV
   return viewShares(db, rows);
 }
 
-/** The addresses of the user's own mail accounts, lower case. */
-export async function ownMailAddresses(db: Database, userId: string): Promise<string[]> {
-  const rows = await db
-    .selectFrom('email_accounts')
-    .select(sql<string>`lower(email_address)`.as('email'))
-    .where('user_id', '=', userId)
-    .execute();
-  return [...new Set(rows.map((r) => r.email))];
+/** A new share, bound to its recipient (recipientFor) in the same transaction; undefined when it exists. */
+export async function insertShare(
+  db: Database,
+  ownerId: string,
+  share: { calendarId: string; email: string; permission: string },
+): Promise<ShareRow | undefined> {
+  return db.transaction().execute(async (trx) => {
+    const row = await sharing(trx)
+      .insertInto('calendar_shares')
+      .values({
+        calendar_id: share.calendarId,
+        email: shareAddress(share.email),
+        permission: share.permission,
+      })
+      .onConflict((oc) => oc.columns(['calendar_id', 'email']).doNothing())
+      .returning(['id', 'email', 'permission', 'status'])
+      .executeTakeFirst();
+    if (!row) return undefined;
+    const recipient = await recipientFor(trx, ownerId, share.email);
+    if (recipient) {
+      await sharing(trx)
+        .insertInto('calendar_share_recipients')
+        .values({ share_id: row.id, user_id: recipient })
+        .execute();
+    }
+    return row;
+  });
 }
+
+/** The addresses the user proved, normalized: only those make a share theirs. */
+export async function ownMailAddresses(db: Database, userId: string): Promise<string[]> {
+  return verifiedAddressesOf(db, userId);
+}
+
+/** True when the user proved this address (sharing with it would be sharing with themselves). */
+export const isOwnAddress = (db: Database, userId: string, email: string): Promise<boolean> =>
+  isVerifiedAddressOf(db, userId, email);
 
 export type SharedCalendarRow = {
   share_id: string;
@@ -106,27 +237,29 @@ export type SharedCalendarRow = {
   status: string;
 };
 
-/** The shares addressed to the user (pending and active) on calendars that are still there. */
+/**
+ * The shares addressed to the user (pending and active) on calendars that are still there: bound to the user,
+ * and only while the user proves the share's address.
+ */
 export async function sharedWithUser(db: Database, userId: string): Promise<SharedCalendarRow[]> {
-  const addresses = await ownMailAddresses(db, userId);
-  if (!addresses.length) return [];
   const rows = await sharing(db)
     .selectFrom('calendar_shares as s')
     .innerJoin('calendars as c', 'c.id', 's.calendar_id')
     .innerJoin('users as o', 'o.id', 'c.user_id')
+    .innerJoin('calendar_share_recipients as r', 'r.share_id', 's.id')
     .select([
       's.id as share_id',
       'c.id as calendar_id',
       sql<string>`COALESCE(c.display_name, c.name)`.as('name'),
       sql<string>`COALESCE(c.color, c.server_color, ${FALLBACK_COLOR})`.as('color'),
       'o.display_name as owner_name',
-      sql<string>`COALESCE(
-        (SELECT lower(e.email_address) FROM email_accounts e WHERE e.user_id = o.id ORDER BY e.created_at LIMIT 1),
-        o.username)`.as('owner_email'),
+      // Only an address the owner proved is shown as theirs.
+      sql<string>`COALESCE(${firstVerifiedAddressSql('o.id')}, o.username)`.as('owner_email'),
       's.permission',
       's.status',
     ])
-    .where(sql<boolean>`s.email = ANY(${addresses}::text[])`)
+    .where('r.user_id', '=', userId)
+    .where(provenAddressSql('r.user_id', 's.email'))
     .where('c.ignored', '=', false)
     .where('c.user_id', '<>', userId)
     .orderBy('s.created_at')
@@ -147,15 +280,15 @@ export const publicShared = (r: SharedCalendarRow) => ({
 
 /** One share addressed to the user, by the share's id: absent when it is someone else's. */
 export async function shareForUser(db: Database, userId: string, shareId: string) {
-  const addresses = await ownMailAddresses(db, userId);
-  if (!addresses.length) return null;
   return (
     (await sharing(db)
       .selectFrom('calendar_shares as s')
       .innerJoin('calendars as c', 'c.id', 's.calendar_id')
+      .innerJoin('calendar_share_recipients as r', 'r.share_id', 's.id')
       .select(['s.id', 's.status'])
       .where('s.id', '=', shareId)
-      .where(sql<boolean>`s.email = ANY(${addresses}::text[])`)
+      .where('r.user_id', '=', userId)
+      .where(provenAddressSql('r.user_id', 's.email'))
       .where('c.user_id', '<>', userId)
       .executeTakeFirst()) ?? null
   );

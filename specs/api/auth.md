@@ -1930,7 +1930,9 @@ pairing (`too_many_attempts`); then by status:
   the epoch of the approval, mail connections started), atomically with the pairing becoming `completed`
   (a second exchange finds nothing to issue), `device_login` logged, the `new_sign_in` notification added,
   `qr_pairing` sent, and
-  `200 { "status": "completed", "token": string, "device": Device, "user": AuthUser }`, the token shown once.
+  `200 { "status": "completed", "token": string, "expiresAt": string, "device": Device, "user": AuthUser }`,
+  the token shown once, `expiresAt` its end under the [lifetimes](#device-tokens) as in
+  [auth.deviceLogin](#authdevicelogin) (an admin's device gets the admin lifetimes).
   The approval's epoch is no longer the user's (password changed meanwhile): `404 expired`. 50 devices
   already: `409 too_many_devices`.
 - `denied`: `403 { "error": "The pairing was refused on the computer", "code": "denied" }`.

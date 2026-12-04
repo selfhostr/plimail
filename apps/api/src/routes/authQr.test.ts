@@ -173,6 +173,8 @@ describe('A: pairing a phone from a signed-in browser', () => {
     expect(done.status).toBe(200);
     expect(done.body).toMatchObject({ status: 'completed', device: { name: 'Pixel 9' }, user: { id: ann } });
     expect(done.body.token).toMatch(/^plmd_/);
+    // The token's end, as auth.deviceLogin answers it: 90 days for a user under the default lifetimes.
+    expect(done.body.expiresAt).toBe(new Date(clock + 90 * 24 * 3600 * 1000).toISOString());
     expect(done.res.headers.getSetCookie()).toEqual([]);
 
     const me = await call('GET', '/api/auth/me', { token: done.body.token });

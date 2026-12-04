@@ -104,7 +104,10 @@ for (const path of ['/mail', '/calendar', '/contacts', '/tasks', '/settings/gene
   test(`axe finds no violation on ${path}`, async ({ page }) => {
     await openApp(page, path);
     if (path === '/mail') await shellReady(page);
-    else await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    else
+      await expect(
+        page.getByRole('heading', { level: 1, name: path.startsWith('/settings') ? 'Général' : undefined }),
+      ).toBeVisible();
     await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
     const violations = await page.evaluate(async () => {
       const axe = (

@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Button as AriaButton, Link } from 'react-aria-components';
 import { type Account, type Folder, useFolders } from '../app/api.ts';
 import { oauthStartHref } from '../settings/accounts/oauth.tsx';
-import page from '../settings/SettingsPage.module.css';
+import page from '../settings/FullPage.module.css';
 import { folderLabel, sidebarFolders } from '../shell/folders.ts';
 import {
   type AccountHealth,

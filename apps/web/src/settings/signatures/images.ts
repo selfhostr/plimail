@@ -78,6 +78,25 @@ export function uploadedImages(html: string): Array<{ src: string; alt: string }
     .filter((img) => isUploadedImage(img.src));
 }
 
+/** A `data:` picture of a kind a browser draws as an inert image (never SVG, which can carry script). */
+const DATA_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i;
+
+/**
+ * What the preview may draw: this server's uploaded images, and the `data:` and `https:` ones a signature kept
+ * from elsewhere (an import, a paste). The server lets all three through and sends them in the message; a
+ * preview that showed only the first left the others as a note while they went out. The page's CSP
+ * (`img-src 'self' data: https:`) is what bounds them, and no referrer goes with the request.
+ */
+export function shownImages(html: string): Array<{ src: string; alt: string }> {
+  if (!/<img\b/i.test(html)) return [];
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  return [...doc.body.querySelectorAll('img')]
+    .map((img) => ({ src: (img.getAttribute('src') ?? '').trim(), alt: img.getAttribute('alt') ?? '' }))
+    .filter(
+      (img) => isUploadedImage(img.src) || DATA_IMAGE.test(img.src) || /^https:\/\/[^\s]+$/i.test(img.src),
+    );
+}
+
 /** The image files of a paste or a drop. */
 export function imageFiles(data: DataTransfer | null): File[] {
   return [...(data?.files ?? [])].filter((f) => f.type.startsWith('image/'));

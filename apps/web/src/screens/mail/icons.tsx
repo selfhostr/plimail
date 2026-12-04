@@ -200,6 +200,26 @@ export function IconScheduled() {
   );
 }
 
+/** "Always for this sender": an at sign. */
+export function IconAt({ size = 'md' }: Props) {
+  return (
+    <Svg size={size}>
+      <circle cx="12" cy="12" r="3.6" />
+      <path d="M15.6 12v1.5a2.5 2.5 0 0 0 5 0V12a8.6 8.6 0 1 0-3.4 6.9" />
+    </Svg>
+  );
+}
+
+/** "Always for this domain": a globe. */
+export function IconGlobe({ size = 'md' }: Props) {
+  return (
+    <Svg size={size}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18M12 3c2.4 2.4 3.6 5.4 3.6 9s-1.2 6.6-3.6 9c-2.4-2.4-3.6-5.4-3.6-9S9.6 5.4 12 3Z" />
+    </Svg>
+  );
+}
+
 /** The image of an attachment preview, and "show images". */
 export function IconImage({ size = 'md' }: Props) {
   return (

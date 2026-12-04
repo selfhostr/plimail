@@ -8,9 +8,12 @@ export type RenderTheme = 'dark' | 'light';
 /** What the page needs from `serveBody`. */
 export type RenderInput = { html: string | null; text: string | null; darkCss: string | null };
 
+// Neither page paints a canvas of its own: the reading pane shows through, in its own theme tokens (the frame
+// and the pane share one `color-scheme`, which is what keeps a browser from adding an opaque canvas of its own).
+// The body is the app's background exactly, never a near-match grey.
 const PALETTE: Record<RenderTheme, { background: string; color: string }> = {
   dark: { background: 'transparent', color: '#d4d7dc' },
-  light: { background: '#ffffff', color: '#1f2329' },
+  light: { background: 'transparent', color: '#1f2329' },
 };
 
 const FONT_STACK =
@@ -37,11 +40,17 @@ export function paintsItsOwnColors(html: string): boolean {
   return /\bcolor\s*[:=]|\bbgcolor\s*=|\bbackground(?:-color|-image)?\s*[:=]/i.test(html);
 }
 
-function baseStyle(theme: RenderTheme): string {
+/**
+ * `scheme` is what the page declares to the browser; it is `dark` for the inverted page too, drawn light and then
+ * inverted: its canvas must match the dark pane around it, or the browser paints an opaque white one that the
+ * inversion turns into a grey of its own.
+ */
+function baseStyle(theme: RenderTheme, scheme: RenderTheme, forceTransparent: boolean): string {
   const { background, color } = PALETTE[theme];
   return [
     `@font-face{font-family:"Inter Variable";font-style:normal;font-weight:100 900;font-display:swap;src:url(${RENDER_BODY_FONT_PATH}) format("woff2-variations"),url(${RENDER_BODY_FONT_PATH}) format("woff2")}`,
-    `html{color-scheme:${theme};background:${background}}`,
+    `html{color-scheme:${scheme};background:${background}}`,
+    ...(forceTransparent ? ['html,body{background:transparent!important}'] : []),
     `body{margin:0;font:15px/1.65 ${FONT_STACK};color:${color};-webkit-font-smoothing:antialiased;overflow-wrap:break-word}`,
     '.plimail-text{white-space:pre-wrap}',
   ].join('\n');
@@ -75,8 +84,8 @@ export function renderDocument(body: RenderInput, requested: RenderTheme): strin
         : '';
   return [
     '<!doctype html><html><head><meta charset="utf-8">',
-    `<meta name="color-scheme" content="${theme}"><meta name="referrer" content="no-referrer">`,
-    `<style>${baseStyle(theme)}${inverts ? `\n${INVERTED_PAGE}` : ''}</style>`,
+    `<meta name="color-scheme" content="${requested}"><meta name="referrer" content="no-referrer">`,
+    `<style>${baseStyle(theme, requested, theme === 'dark')}${inverts ? `\n${INVERTED_PAGE}` : ''}</style>`,
     darkCss ? `<style>${darkCss}</style>` : '',
     `</head><body>${content}</body></html>`,
   ].join('');

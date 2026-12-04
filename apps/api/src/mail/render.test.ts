@@ -22,14 +22,18 @@ describe('renderDocument', () => {
     for (const html of [fixtures.inline, fixtures.styled]) {
       const dark = renderDocument({ html, text: null, darkCss: null }, 'dark');
       expect(dark, html).toContain(invert);
-      // The inversion starts from the light page: dark text on white becomes light text on dark.
-      expect(dark).toContain('background:#ffffff');
+      // The inversion starts from the light page (dark text becomes light) but, like every dark page, leaves the
+      // canvas to the pane: its colour is the app's own, never a grey made by inverting white.
+      expect(dark).toContain('html{color-scheme:dark;background:transparent}');
+      expect(dark).toContain('color:#1f2329');
       const light = renderDocument({ html, text: null, darkCss: null }, 'light');
       expect(light, html).not.toContain('filter:invert');
     }
     const plain = renderDocument({ html: fixtures.plain, text: null, darkCss: null }, 'dark');
     expect(plain).toContain('background:transparent');
     expect(plain).not.toContain('filter:invert');
+    // Whatever a dark design asks for, the body keeps the pane's background.
+    expect(plain).toContain('html,body{background:transparent!important}');
     // With a dark design of its own, the email is not inverted.
     expect(
       renderDocument({ html: fixtures.inline, text: null, darkCss: 'p{color:#eee}' }, 'dark'),

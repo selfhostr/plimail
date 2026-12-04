@@ -1,4 +1,4 @@
-import { Button, EmptyState, IconArchive, IconStar, IconTrash, Skeleton } from '@plimail/ui';
+import { Button, EmptyState, IconStar, Skeleton } from '@plimail/ui';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { type DragEvent, type MouseEvent, useEffect, useMemo, useRef } from 'react';
 import { AccountDot, type AccountMark } from '../../accounts/AccountDot.tsx';
@@ -41,10 +41,6 @@ export type ListProps = {
   hrefFor: (id: string) => string;
   onCursor: (id: string) => void;
   onStar: (entry: Entry) => void;
-  /** The quiet buttons of a hovered row. */
-  onArchive: (entry: Entry) => void;
-  onDelete: (entry: Entry) => void;
-  onToggleRead: (entry: Entry) => void;
   /** Messages picked for a bulk action. */
   checked: ReadonlySet<string>;
   /** Ctrl/Cmd click or the square: `toggle`; Shift click: `range`. */
@@ -362,45 +358,6 @@ function MessageRow(
           <Favicon email={props.email} />
         )}
       </button>
-      <span className={s.hoverActions}>
-        <button
-          type="button"
-          className={s.hoverBtn}
-          aria-label={entry.isStarred ? t.messages.unfavorite : t.messages.favorite}
-          aria-pressed={entry.isStarred}
-          title={entry.isStarred ? t.messages.unfavorite : t.messages.favorite}
-          onClick={() => props.onStar(entry)}
-        >
-          <IconStar size="sm" />
-        </button>
-        <button
-          type="button"
-          className={s.hoverBtn}
-          aria-label={unread ? t.messages.markRead : t.messages.markUnread}
-          title={unread ? t.messages.markRead : t.messages.markUnread}
-          onClick={() => props.onToggleRead(entry)}
-        >
-          <span className={s.readDot} data-unread={unread || undefined} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className={s.hoverBtn}
-          aria-label={t.messages.archive}
-          title={t.messages.archive}
-          onClick={() => props.onArchive(entry)}
-        >
-          <IconArchive size="sm" />
-        </button>
-        <button
-          type="button"
-          className={s.hoverBtn}
-          aria-label={t.messages.delete}
-          title={t.messages.delete}
-          onClick={() => props.onDelete(entry)}
-        >
-          <IconTrash size="sm" />
-        </button>
-      </span>
       <span className={s.text}>
         <span className={s.fromLine}>
           <a

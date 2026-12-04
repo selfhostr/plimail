@@ -5,6 +5,7 @@ import { generateKey } from 'openpgp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '../../mocks/server.ts';
 import { pgpHandlers, resetPgpMocks } from '../../mocks/settings/pgp.ts';
+import { findNestedDialog } from '../../test/dialogs.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 beforeEach(() => {
@@ -73,7 +74,7 @@ describe('Sécurité > PGP', () => {
       format: 'armored',
     });
     await user.click(screen.getByRole('button', { name: 'Importer une clé publique…' }));
-    const dlg = await screen.findByRole('dialog');
+    const dlg = await findNestedDialog();
     await user.click(within(dlg).getByRole('textbox', { name: 'Clé armorée (texte)' }));
     await user.paste(publicKey);
     expect(await within(dlg).findByText('Clé publique de claire@example.net.')).toBeTruthy();
@@ -97,7 +98,7 @@ describe('Sécurité > PGP', () => {
       format: 'armored',
     });
     await user.click(screen.getByRole('button', { name: 'Importer une clé publique…' }));
-    const dlg = await screen.findByRole('dialog');
+    const dlg = await findNestedDialog();
     await user.click(within(dlg).getByRole('textbox', { name: 'Clé armorée (texte)' }));
     await user.paste(privateKey);
     expect(await within(dlg).findByText('C’est une clé privée : importez-la dans Mes clés.')).toBeTruthy();
@@ -114,7 +115,7 @@ describe('Sécurité > PGP', () => {
     });
     await user.click(screen.getByRole('button', { name: 'Ajouter une clé PGP' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Importer une clé…' }));
-    const dlg = await screen.findByRole('dialog');
+    const dlg = await findNestedDialog();
     await user.click(within(dlg).getByRole('textbox', { name: 'Clé armorée (texte)' }));
     await user.paste(privateKey);
     expect(await within(dlg).findByText(/n’a pas de phrase de passe/)).toBeTruthy();

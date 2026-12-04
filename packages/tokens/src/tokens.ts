@@ -240,6 +240,12 @@ export function lightEntries(): [string, string][] {
   ];
 }
 
+/** The same variables in their dark values, to put them back under a light page (see `[data-scheme]`). */
+export function darkEntries(): [string, string][] {
+  const dark = new Set(lightEntries().map(([name]) => name));
+  return cssEntries().filter(([name]) => dark.has(name));
+}
+
 /**
  * The content of `tokens.css`. Dark is the default (no attribute). `data-theme` on `<html>` is `dark`,
  * `light` or `system`; `system` follows `prefers-color-scheme` here in CSS, so it needs no script.
@@ -254,6 +260,16 @@ export function renderCss(): string {
       ...light.map((l) => `${indent}${l.slice(2)}`),
       `${indent}}`,
     ].join('\n');
+  // `data-scheme` on any element sets one theme for what is inside it, whatever the page's: the reading pane
+  // follows the theme of the open mail, so that a light mail is light all over (header, margins) and a dark
+  // one is exactly the page's own dark.
+  const scoped = (scheme: 'dark' | 'light', entries: [string, string][]) =>
+    [
+      `[data-scheme="${scheme}"] {`,
+      `  color-scheme: ${scheme};`,
+      ...entries.map(([name, value]) => `  ${name}: ${value};`),
+      '}',
+    ].join('\n');
   return [
     '/* Generated from tokens.ts by `pnpm --filter @plimail/tokens gen`. Do not edit. */',
     ':root {',
@@ -264,6 +280,8 @@ export function renderCss(): string {
     '@media (prefers-color-scheme: light) {',
     lightBlock(':root[data-theme="system"]', '  '),
     '}',
+    scoped('dark', darkEntries()),
+    scoped('light', lightEntries()),
     '',
   ].join('\n');
 }

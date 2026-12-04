@@ -569,6 +569,10 @@ export class FakeMailEngine implements MailEngine {
     this.record('renameFolder', [accountId, oldPath, newPath]);
     this.folder(accountId, oldPath, false);
     const account = this.accounts.get(accountId) as Map<string, FakeFolder>;
+    // As packages/imap checks against the server's LIST before its RENAME.
+    if (newPath.startsWith(`${oldPath}/`))
+      throw Object.assign(new Error('a folder cannot be moved into itself'), { code: 'into_itself' });
+    if (account.has(newPath)) throw Object.assign(new Error(`${newPath} already exists`), { code: 'exists' });
     for (const [path, f] of [...account]) {
       if (path !== oldPath && !path.startsWith(`${oldPath}/`)) continue;
       account.delete(path);

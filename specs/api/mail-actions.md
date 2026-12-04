@@ -521,13 +521,38 @@ stopped on shutdown before the pool closes). The old backend ran it in the IMAP 
   selected first, because CLOSE would expunge messages another client only flagged `\Deleted`. Then, for
   the folder **and its whole subtree**: rows a racing sync already created at the new paths win (old
   ones deleted), folders and messages repathed, `snoozed_messages.snoozed_folder` and `original_folder`
-  repathed (else a wake-up strands the message), folder name updated. No event.
+  repathed (else a wake-up strands the message), folder name updated, and the owner's `favoriteFolders`
+  and `hiddenFolders` preferences follow (Plimail; the old backend left them pointing at the old path). No
+  event.
 - Sharp edges: the database work is not in a transaction; a failure halfway after a good IMAP RENAME
   answers 500 with the server already renamed (the next folder sync converges). The engine's folder sync
   sees the RENAME too and files the new path in its own transaction, so the repath can deadlock with it or
   meet its new row (seen on the lab, #25): on a deadlock, serialization failure or unique violation the
   whole repath runs again (3 tries in all), each pass starting from what the sync committed.
 - Source: `mail.js` l. 1275-1355; `imapManager.js` l. 7448-7461.
+
+## mail.moveFolder
+
+`POST /api/mail/folders/move`, session. New in Plimail (the old backend had no such route).
+
+- Body: `{ "accountId": string, "path": string, "parentPath": string | null }`. `parentPath: null` is the
+  top of the account's hierarchy (`INBOX` plus the delimiter on a server that keeps every folder under
+  INBOX, as Courier does).
+- 200 `{ "ok": true, "newPath": string }`: the new parent's path, the server's delimiter, then the folder's
+  last segment. A folder already under that parent answers its own path and nothing is sent.
+- 400 `{ error, code }`: `protected` (INBOX; a folder with a special-use attribute, a stock name at the top
+  level, the account's trash, drafts, spam or archive folder, or one named in `folder_mappings`; or a folder
+  holding one of these), `into_itself` (the new parent is the folder or one of its subfolders),
+  `no_hierarchy` (the server has no delimiter). 404 `Account not found`, or `{ code: "not_found" }` for an
+  unknown folder or parent. 409 `{ code: "exists" }`: the parent already holds a folder of that name
+  (INBOX counts, whatever its case). 502 `Failed to move folder`: the server refused or failed.
+- Effects: one IMAP RENAME; the server moves the subfolders with it. The engine checks again against the
+  server's own LIST (into itself, name taken) before it sends anything. Then the database follows as for
+  `mail.renameFolder` (folder and subtree, their cached messages, the sync choice, the notified folders,
+  snoozes), and the owner's `favoriteFolders` and `hiddenFolders` preferences are repathed the same way (a
+  rename does that too). No event; the client refetches the folder list.
+- Sharp edges: as `mail.renameFolder`, the database work runs after a good RENAME and is retried on a
+  conflict with the engine's folder sync. A move is undone by moving the folder back to its old parent.
 
 ## mail.emptyFolder
 

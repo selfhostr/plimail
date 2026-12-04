@@ -7,7 +7,7 @@ import { type AfterRemove, useGeneral } from './prefs.ts';
 export function BehaviourPart() {
   const h = useGeneral();
   return (
-    <div className={s.page}>
+    <div className={`${s.page} ${s.card}`}>
       <Row label={t.general.undoNotices} info={t.general.undoNoticesHint}>
         {(aria) => (
           <Toggle

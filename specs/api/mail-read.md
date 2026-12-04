@@ -789,7 +789,9 @@ server never sees the reader.
   writes it. `w` (optional): shown width, used only when an integer 1..4000. `s`: the signature the body
   route wrote with the URL (an HMAC of user, message and reference under a key derived from
   `ENCRYPTION_KEY`, new backend); a reference without the right one answers `404` and nothing is fetched,
-  so only a URL the server served with the images allowed loads.
+  so only a URL the server served with the images allowed loads. `s` is declared in openapi.json (at most
+  64 chars) so that the apps' generated clients send it back: an app that loads the image itself, with its
+  device token, passes `u`, `w` and `s` exactly as the body wrote them.
 - **Rules.** Only a reference present in that message's stored HTML (or in the HTML as served) is
   fetched; it is not an open proxy. The fetch refuses private and reserved addresses on every redirect
   and plain HTTP, sends no cookie and no referrer, must start answering within 8 s and finish within

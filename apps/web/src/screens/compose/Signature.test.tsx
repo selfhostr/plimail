@@ -20,10 +20,26 @@ describe('SignatureBlock', () => {
     expect(imgs[0]?.getAttribute('alt')).toBe('logo');
   });
 
-  it('only notes an image it does not load (remote or pasted)', () => {
+  it('shows the data: and https images a signature kept from elsewhere, as they go out', () => {
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
     const { container } = render(
       <SignatureBlock
-        html={'<p>Noé</p><img src="https://cdn.x.test/l.png">'}
+        html={`<p>Noé</p><img src="${png}" alt="pasted"><img src="https://cdn.x.test/l.png" alt="remote">`}
+        off={false}
+        onToggle={() => {}}
+      />,
+    );
+    const srcs = [...container.querySelectorAll('img')].map((i) => i.getAttribute('src'));
+    expect(srcs).toEqual([png, 'https://cdn.x.test/l.png']);
+    expect(container.textContent).not.toContain('+ image');
+  });
+
+  it('only notes an image it does not load (SVG, cid or another scheme)', () => {
+    const { container } = render(
+      <SignatureBlock
+        html={
+          '<p>Noé</p><img src="data:image/svg+xml;base64,PHN2Zz4="><img src="cid:logo@x"><img src="http://x.test/l.png">'
+        }
         off={false}
         onToggle={() => {}}
       />,

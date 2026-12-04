@@ -312,6 +312,20 @@ describe('auth.deviceLogin with a second factor', () => {
     expect(await events()).toContain('totp_fail:false');
   });
 
+  it('a TOTP code that signed in cannot turn two-factor off, the next one can', async () => {
+    const { secret } = await totpUser();
+    const now = Math.floor(Date.now() / 1000);
+    const used = await generate({ secret, epoch: now });
+    const signedIn = await webCode(await webPending(), used);
+    expect(signedIn.status).toBe(200);
+    const cookie = (signedIn.res.headers.getSetCookie()[0] ?? '').split(';')[0] as string;
+    const disable = (code: string) =>
+      call('POST', '/api/totp/disable', { cookie, body: { password: PASSWORD, code }, headers: XRW });
+    expect(await disable(used)).toMatchObject({ status: 403, body: { error: 'Invalid code' } });
+    expect((await disable(await generate({ secret, epoch: now + 30 }))).status).toBe(200);
+    expect((await t.pool.query('SELECT totp_enabled FROM users')).rows[0].totp_enabled).toBe(false);
+  });
+
   it('the code that turned two-factor on cannot sign in again', async () => {
     await user('ann');
     const web = await call('POST', '/api/auth/login', {

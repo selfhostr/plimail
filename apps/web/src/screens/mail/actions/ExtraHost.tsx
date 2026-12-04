@@ -96,14 +96,14 @@ export function extraItems(
   isJunk: boolean,
   onAction: (key: ExtraKey) => void,
   /**
-   * The right click leaves out what the "…" menu of the open message keeps: rule, download, source. The "…" menu
-   * draws an icon on each entry and takes its print entries from `printItems`, higher up.
+   * The right click leaves out what the "…" menu of the open message keeps: rule, download, source. Both menus draw
+   * an icon on each entry and take their print entries from `printItems`, higher up.
    */
   scope: 'menu' | 'context' = 'menu',
 ): ReactElement[] {
   const current = categoryOf(target.category);
   const menu = scope === 'menu';
-  const icon = (name: MenuIconName) => (menu ? <MenuIcon name={name} /> : null);
+  const icon = (name: MenuIconName) => <MenuIcon name={name} />;
   const items: ReactElement[] = [
     <Separator key="sep-1" className={p.separator} />,
     <MenuItem key="pin" id="pin" className={p.item}>
@@ -160,7 +160,6 @@ export function extraItems(
       {isJunk ? xt.notJunk : xt.junk}
     </MenuItem>,
     <Separator key="sep-3" className={p.separator} />,
-    ...(menu ? [] : printItems(target)),
     <MenuItem key="copyAddress" id="copyAddress" className={p.item} isDisabled={!target.fromEmail}>
       {icon('copyAddress')}
       {xt.copyAddress}
@@ -274,10 +273,11 @@ export function ExtraProvider({
               : undefined;
           case 'download':
             return download(target.entry.id);
-          case 'reply':
-          case 'replyAll':
           case 'toggleRead':
             return mail.setRead([target.entry], !target.entry.isRead, { undo: true });
+          // Each opens Écrire and nothing else: a Répondre that fell into 'toggleRead' flipped the read state.
+          case 'reply':
+          case 'replyAll':
           case 'forward':
             return openCompose({ mode: key, messageId: target.entry.id });
           case 'forwardEml':
@@ -388,20 +388,26 @@ function ContextMenu({
             onAction={(k) => act(k as ExtraKey)}
           >
             <MenuItem id="reply" className={p.item}>
+              <MenuIcon name="reply" />
               {t.messages.reply}
             </MenuItem>
             <MenuItem id="replyAll" className={p.item}>
+              <MenuIcon name="replyAll" />
               {t.messages.replyAll}
             </MenuItem>
             <MenuItem id="forward" className={p.item}>
+              <MenuIcon name="forward" />
               {t.messages.forward}
             </MenuItem>
             <MenuItem id="forwardEml" className={p.item}>
+              <MenuIcon name="forwardEml" />
               {xt.forwardEml}
             </MenuItem>
             <MenuItem id="toggleRead" className={p.item}>
+              <MenuIcon name={target.entry.isRead ? 'unread' : 'read'} />
               {target.entry.isRead ? t.messages.markUnread : t.messages.markRead}
             </MenuItem>
+            {printItems(target)}
             {extraItems(target, isJunk, act, 'context')}
           </Menu>
         </Popover>

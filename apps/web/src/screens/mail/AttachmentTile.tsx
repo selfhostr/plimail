@@ -1,4 +1,7 @@
 // The square in front of an attachment: a small picture of an image, else an icon for its kind of file.
+// A picture that does not load (a 404, a type the browser cannot draw) falls back on the icon: never the
+// browser's broken-image square.
+import { useState } from 'react';
 import { type FileKind, fileKind } from './attachmentKind.ts';
 import s from './ReadingPane.module.css';
 
@@ -33,10 +36,20 @@ export function AttachmentTile({
   thumb?: string | null;
 }) {
   const kind = fileKind(filename, type);
+  const [broken, setBroken] = useState<string | null>(null);
+  const showThumb = !!thumb && kind === 'image' && broken !== thumb;
   return (
     <span aria-hidden="true" className={s.tile} data-kind={kind} data-ext>
-      {thumb && kind === 'image' ? (
-        <img className={s.thumb} src={thumb} alt="" loading="lazy" decoding="async" draggable={false} />
+      {showThumb ? (
+        <img
+          className={s.thumb}
+          src={thumb}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          onError={() => setBroken(thumb)}
+        />
       ) : (
         <svg
           viewBox="0 0 24 24"

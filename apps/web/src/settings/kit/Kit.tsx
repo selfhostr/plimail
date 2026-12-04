@@ -69,7 +69,7 @@ export function Group({
         {action}
       </div>
       {hint && <p className={s.groupHint}>{hint}</p>}
-      {children}
+      <div className={s.card}>{children}</div>
     </section>
   );
 }

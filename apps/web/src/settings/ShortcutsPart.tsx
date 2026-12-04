@@ -32,7 +32,7 @@ export function ShortcutsPart() {
   const changed = customizable.filter((x) => x.id in stored);
 
   return (
-    <div className={s.page}>
+    <div className={`${s.page} ${s.card}`}>
       {customizable.map((x) => {
         const label = c.actions[x.id] ?? x.id;
         const key = keyOf(x.id);

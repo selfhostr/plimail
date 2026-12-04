@@ -289,24 +289,34 @@ describe('context menu', () => {
       .getAllByRole('menuitem')
       .map((i) => i.textContent);
     expect(names.slice(0, 3)).toEqual(['Répondre', 'Répondre à tous', 'Transférer']);
+    // An icon on every entry, and Imprimer among the first.
+    const items = within(menu).getAllByRole('menuitem');
+    expect(items.every((item) => item.querySelector('svg[data-menu-icon]'))).toBe(true);
+    expect(names.findIndex((n) => /^Imprimer$/.test(n ?? ''))).toBeLessThan(7);
     for (const gone of [/Créer une règle/, /Afficher la source/, /Télécharger/])
       expect(within(menu).queryByRole('menuitem', { name: gone })).toBeNull();
   });
 });
 
-describe('hover actions of a row', () => {
-  it('archives and marks read from the row itself', async () => {
+describe('a row has no hover actions of its own', () => {
+  it('keeps only the favourite star, so nothing sits under the context menu', async () => {
+    await renderApp('/mail');
+    const row = (await link(bankRow)).closest('[data-row]') as HTMLElement;
+    for (const name of ['Archiver', 'Supprimer', 'Marquer comme lu', 'Marquer comme non lu'])
+      expect(within(row).queryByRole('button', { name })).toBeNull();
+    expect(within(row).getByRole('button', { name: 'Suivre ce mail' })).toBeTruthy();
+  });
+
+  it('answers from the right click without touching the read state', async () => {
     const user = userEvent.setup();
     await renderApp('/mail');
     const row = (await link(bankRow)).closest('[data-row]') as HTMLElement;
     const wasUnread = row.hasAttribute('data-unread');
-    await user.click(
-      within(row).getByRole('button', { name: wasUnread ? 'Marquer comme lu' : 'Marquer comme non lu' }),
-    );
-    await waitFor(() => expect(row.hasAttribute('data-unread')).toBe(!wasUnread));
-    await user.click(within(row).getByRole('button', { name: 'Archiver' }));
-    await waitFor(() => expect(within(list()).queryByRole('link', { name: bankRow })).toBeNull());
-    expect(await screen.findByText('Mail archivé.')).toBeTruthy();
+    const menu = await contextMenuOn(bankRow);
+    await user.click(within(menu).getByRole('menuitem', { name: 'Répondre' }));
+    expect(await screen.findByRole('region', { name: 'Réponse' })).toBeTruthy();
+    expect(row.hasAttribute('data-unread')).toBe(wasUnread);
+    expect(calls.some((c) => c.startsWith('PATCH') && /read|flags/.test(c))).toBe(false);
   });
 });
 
@@ -321,6 +331,26 @@ describe('copy actions', () => {
     const again = await contextMenuOn(bankRow);
     await user.click(within(again).getByRole('menuitem', { name: /Copier l.adresse/ }));
     expect(await navigator.clipboard.readText()).toMatch(/@/);
+  });
+});
+
+describe('reading pane reply button', () => {
+  it('is one Répondre button whose menu offers reply, reply all and forward', async () => {
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    await user.click(await link(bankRow));
+    const reading = await screen.findByRole('article');
+    expect(within(reading).queryByRole('button', { name: 'Répondre à tous' })).toBeNull();
+    expect(within(reading).queryByRole('button', { name: 'Transférer' })).toBeNull();
+    await user.click(await within(reading).findByRole('button', { name: 'Répondre' }));
+    const menu = await screen.findByRole('menu', { name: 'Répondre' });
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((i) => i.textContent),
+    ).toEqual(['Répondre', 'Répondre à tous', 'Transférer']);
+    await user.click(within(menu).getByRole('menuitem', { name: 'Transférer' }));
+    expect(await screen.findByDisplayValue("Fwd: Calendrier de l'Avent")).toBeTruthy();
   });
 });
 

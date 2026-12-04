@@ -22,7 +22,7 @@ import {
   TextButton,
 } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
-import { uploadedImages } from './images.ts';
+import { shownImages } from './images.ts';
 import { hasUneditableContent, plainPreview } from './preview.ts';
 import { SignatureEditor } from './SignatureEditor.tsx';
 import s from './Signatures.module.css';
@@ -88,7 +88,7 @@ export function SignaturesSection() {
                       label={sig.name}
                       hint={
                         <>
-                          {plainPreview(sig.html) || (uploadedImages(sig.html).length ? '' : sg.emptyPreview)}{' '}
+                          {plainPreview(sig.html) || (shownImages(sig.html).length ? '' : sg.emptyPreview)}{' '}
                           <SignatureThumbs html={sig.html} />
                         </>
                       }

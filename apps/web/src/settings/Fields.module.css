@@ -1,16 +1,16 @@
 /* The rows of a settings list, from docs/design/Reglages.dc.html. */
 .page {
-  --row-gap: 24px;
+  --row-gap: 16px;
   --row-min: 56px;
   --row-pad: 10px;
   --lbl-fs: var(--fs-base);
   --lbl-gap: 3px;
   --hint-lh: 1.45;
   --ctl-bg: var(--c-surface-2);
-  --seg-h: 30px;
+  --seg-h: 28px;
   --seg-pad: 12px;
   --seg-fs: var(--fs-md);
-  --sel-h: 34px;
+  --sel-h: 32px;
   --sel-pad: 10px;
 }
 
@@ -20,22 +20,30 @@
   align-items: center;
   gap: var(--row-gap);
   min-height: var(--row-min);
-  padding: var(--row-pad) 0;
+  padding: var(--row-pad) 16px;
 }
 
 .page .row {
   border-bottom: 1px solid var(--c-line);
 }
 
-.page .section:last-child .row:last-child {
+/* The rounded card of a group (Réglages en fenêtre): its rows are separated by a line, the last has none. */
+.card {
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-raised);
+  overflow: hidden;
+}
+
+.card > .row:last-child {
   border-bottom: 0;
 }
 
 /* The groups one under the other (side by side they left gaps). */
 .grid {
   display: grid;
-  grid-template-columns: minmax(0, 760px);
-  gap: 12px 48px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-12);
   align-items: start;
 }
 
@@ -59,7 +67,7 @@
 }
 
 .group {
-  margin: var(--space-4) 0 0;
+  margin: 0 0 var(--space-4) var(--space-2);
   color: var(--c-ink-2);
   font-size: var(--fs-md);
   font-weight: var(--fw-medium);
@@ -67,7 +75,7 @@
 
 .seg {
   display: inline-flex;
-  gap: var(--space-2);
+  gap: 2px;
   margin: 0;
   padding: 3px;
   border: 0;
@@ -94,6 +102,13 @@
   cursor: pointer;
 }
 
+/* The label is 28 px as drawn; its hit area reaches the 32 px a finger or a pointer needs. */
+.seg label::before {
+  content: "";
+  position: absolute;
+  inset: -2px 0;
+}
+
 .seg label:has(input:checked) {
   background: var(--c-line-strong);
   color: var(--c-ink);
@@ -115,7 +130,7 @@
   height: var(--sel-h, 34px);
   padding: 0 var(--sel-pad, 10px);
   border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-item);
+  border-radius: var(--radius-control);
   background: var(--ctl-bg, var(--c-surface-2));
   color: var(--c-ink);
   font: var(--fs-md) var(--font-ui);
@@ -129,7 +144,9 @@
 
 .tog input {
   position: absolute;
-  inset: 0;
+  inset: -5px 0;
+  width: 100%;
+  height: calc(100% + 10px);
   margin: 0;
   opacity: 0;
   cursor: pointer;
@@ -146,10 +163,10 @@
 .tog span::after {
   content: "";
   position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 16px;
-  height: 16px;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   background: var(--c-ink-2);
 }
@@ -159,7 +176,7 @@
 }
 
 .tog:has(input:checked) span::after {
-  left: 19px;
+  left: 18px;
   background: var(--c-canvas);
 }
 

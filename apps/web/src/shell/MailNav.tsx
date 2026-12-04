@@ -16,7 +16,16 @@ import {
   Skeleton,
 } from '@plimail/ui';
 import { useParams, useRouterState } from '@tanstack/react-router';
-import { type DragEvent, type KeyboardEvent, type ReactNode, useId, useState } from 'react';
+import {
+  type CSSProperties,
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { Button as AriaButton, Link } from 'react-aria-components';
 import { AccountDot } from '../accounts/AccountDot.tsx';
 import acc from '../accounts/Accounts.module.css';
@@ -35,8 +44,20 @@ import { useReorderAccounts } from '../accounts/useOrder.ts';
 import { type Account, type Folder, useAccounts, useFolders, useUnreadCounts } from '../app/api.ts';
 import { NewButton } from '../screens/compose/NewButton.tsx';
 import { openCompose } from '../screens/compose/store.ts';
-import { AccountRow, FolderNavItem, MailViewsNav } from '../screens/mail/FolderNav.tsx';
+import { DRAG_TYPE as MESSAGES_DRAG, setFolderDragImage } from '../screens/mail/dnd.ts';
+import { AccountRow, FolderNavItem, MailViewsNav, useFolderActions } from '../screens/mail/FolderNav.tsx';
 import { splitKey, useFavoriteFolders } from '../screens/mail/favoriteFolders.ts';
+import {
+  draggedFolder,
+  dropCheck,
+  endFolderDrag,
+  FOLDER_DRAG,
+  isFixed,
+  type MoveTarget,
+  startFolderDrag,
+  subfolderCount,
+  useDraggedFolder,
+} from '../screens/mail/folderMove.ts';
 import { useHiddenFolders } from '../screens/mail/hiddenFolders.ts';
 import { SmartFolders } from '../search/SmartFolders.tsx';
 import { LoadError } from '../status/StateViews.tsx';
@@ -417,18 +438,20 @@ function AccountFolders(props: {
       onDragLeave={() => setDrag((d) => (d === 'dragging' ? d : null))}
       onDrop={onDrop}
     >
-      <AccountRow accountId={account.id} accountName={account.name}>
-        {health ? (
-          <>
-            <HealthTooltip health={health}>{button}</HealthTooltip>
-            <span id={stateId} className="sr-only">
-              {health.label}
-            </span>
-          </>
-        ) : (
-          button
-        )}
-      </AccountRow>
+      <FolderDropZone accountId={account.id} target={null} label={account.name}>
+        <AccountRow accountId={account.id} accountName={account.name}>
+          {health ? (
+            <>
+              <HealthTooltip health={health}>{button}</HealthTooltip>
+              <span id={stateId} className="sr-only">
+                {health.label}
+              </span>
+            </>
+          ) : (
+            button
+          )}
+        </AccountRow>
+      </FolderDropZone>
       {isOpen && (
         <div id={panelId} className={s.folders}>
           {folders.isPending ? (
@@ -468,7 +491,16 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
   const treeRows = rows.map(({ folder: f, depth, expandable }) => {
     const folded = expandable && collapsed.has(key(f.path)) && !open.has(f.path);
     return (
-      <div key={f.id} className={s.folderRow} style={{ paddingLeft: depth * 14 }}>
+      <FolderDropZone
+        key={f.id}
+        accountId={accountId}
+        target={f.path}
+        label={folderLabel(f)}
+        source={isFixed(f) ? undefined : { folder: f, list: folders }}
+        onLinger={folded ? () => toggle(key(f.path)) : undefined}
+        className={s.folderRow}
+        style={{ paddingLeft: depth * 14 }}
+      >
         {expandable ? (
           <AriaButton
             className={s.fold}
@@ -499,7 +531,7 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
             className={s.folderLink}
           />
         )}
-      </div>
+      </FolderDropZone>
     );
   });
   return (
@@ -535,6 +567,117 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
         </div>
       )}
     </>
+  );
+}
+
+/** How long a dragged folder or message hovers a folded folder before it opens. */
+export const LINGER_OPEN_MS = 600;
+
+/**
+ * A place a dragged folder can be dropped: a folder row (the folder goes under it) or an account's header
+ * (`target` null: the top of the account). While a folder is dragged, the places that would refuse it are
+ * greyed and the one under the pointer is lit. A folder row is also what is dragged (`source`). Hovering a
+ * folded folder for LINGER_OPEN_MS opens it (`onLinger`), for folders and messages alike.
+ */
+function FolderDropZone(props: {
+  accountId: string;
+  target: MoveTarget;
+  label: string;
+  source?: { folder: Folder; list: Folder[] } | undefined;
+  onLinger?: (() => void) | undefined;
+  className?: string;
+  style?: CSSProperties;
+  children: ReactNode;
+}) {
+  const { accountId, target, label, source, onLinger } = props;
+  const drag = useDraggedFolder();
+  const actions = useFolderActions(accountId);
+  const [over, setOver] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const disarm = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+  const check = dropCheck(drag, accountId, target);
+  const isSource = !!drag && drag.accountId === accountId && drag.folder.path === source?.folder.path;
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: dragging is a mouse shortcut for the menu's "Déplacer vers…"
+    <div
+      className={cx(
+        props.className,
+        drag && check !== 'ok' && s.dropNo,
+        over && s.dropOver,
+        isSource && s.dragSource,
+      )}
+      style={props.style}
+      data-folder-drop={target ?? ''}
+      data-drop-refused={(drag && check !== 'ok') || undefined}
+      draggable={source ? true : undefined}
+      onDragStart={
+        source
+          ? (e) => {
+              // Not the account row around it, which drags to reorder the accounts.
+              e.stopPropagation();
+              // The link's URL the browser put there would let the folder drop as a link (and show as one).
+              e.dataTransfer.clearData();
+              const subs = subfolderCount(source.list, source.folder);
+              setFolderDragImage(e, label, subs > 0 ? t.folderActions.dragSubfolders(subs) : null);
+              e.dataTransfer.setData(FOLDER_DRAG, source.folder.path);
+              e.dataTransfer.setData('text/plain', label);
+              e.dataTransfer.effectAllowed = 'move';
+              startFolderDrag({ accountId, folder: source.folder, list: source.list });
+            }
+          : undefined
+      }
+      onDragEnd={
+        source
+          ? (e) => {
+              e.stopPropagation();
+              endFolderDrag();
+            }
+          : undefined
+      }
+      onDragOver={(e) => {
+        const types = e.dataTransfer.types;
+        const folderDrag = types.includes(FOLDER_DRAG);
+        if (onLinger && !timer.current && (folderDrag || types.includes(MESSAGES_DRAG))) {
+          timer.current = setTimeout(() => {
+            timer.current = null;
+            onLinger();
+          }, LINGER_OPEN_MS);
+        }
+        if (!folderDrag) return;
+        e.stopPropagation();
+        if (dropCheck(draggedFolder(), accountId, target) !== 'ok') return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        if (!over) setOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+        disarm();
+        setOver(false);
+      }}
+      onDrop={(e) => {
+        disarm();
+        setOver(false);
+        if (!e.dataTransfer.types.includes(FOLDER_DRAG)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const d = draggedFolder();
+        endFolderDrag();
+        if (!d || dropCheck(d, accountId, target) !== 'ok') return;
+        void actions.move(d.folder, target, `« ${label} »`, d.list);
+      }}
+    >
+      {props.children}
+    </div>
   );
 }
 

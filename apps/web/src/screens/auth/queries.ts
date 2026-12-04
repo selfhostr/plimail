@@ -4,7 +4,7 @@ import { useRouter } from '@tanstack/react-router';
 import { setExpectedUser } from '../../app/activeUser.ts';
 import { api } from '../../app/api.ts';
 import { forgetUnlockedKeys } from '../../pgp/session.ts';
-import { safeRedirect } from './session.ts';
+import { type Notice, safeRedirect } from './session.ts';
 
 export function useRegistrationStatus() {
   return useQuery({
@@ -49,7 +49,7 @@ export function useFinishSignIn() {
 export function useSignOut() {
   const queryClient = useQueryClient();
   const router = useRouter();
-  return async () => {
+  return async (notice: Notice = 'signedOut') => {
     let endSessionUrl: string | null = null;
     try {
       ({ endSessionUrl } = await api.call(route('auth.logout'), { body: {} }));
@@ -62,6 +62,6 @@ export function useSignOut() {
       window.location.assign(endSessionUrl);
       return;
     }
-    await router.navigate({ to: '/login', search: { notice: 'signedOut' }, replace: true });
+    await router.navigate({ to: '/login', search: { notice }, replace: true });
   };
 }

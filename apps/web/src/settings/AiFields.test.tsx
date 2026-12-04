@@ -22,7 +22,7 @@ beforeEach(() => {
 
 async function open() {
   await renderApp('/settings/ai');
-  const main = screen.getByRole('main');
+  const main = screen.getByRole('dialog', { name: 'Assistant IA' });
   await within(main).findByRole('switch', { name: "Activer l'assistant IA" });
   return { main, user: userEvent.setup() };
 }
@@ -129,7 +129,7 @@ describe('Réglages › Assistant IA', () => {
   it('says the administrator turned the assistant off when no provider is offered', async () => {
     resetAiMock({ enabled: false, providers: [] }, 0);
     await renderApp('/settings/ai');
-    const main = screen.getByRole('main');
+    const main = screen.getByRole('dialog', { name: 'Assistant IA' });
     expect(await within(main).findByText("Désactivé par l'administrateur")).toBeTruthy();
     expect(within(main).queryByRole('switch')).toBeNull();
   });

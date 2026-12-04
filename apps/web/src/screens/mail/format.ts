@@ -121,11 +121,18 @@ export function recipients(
   lists: ({ name: string; email: string }[] | null)[],
   own: ReadonlySet<string> = new Set(),
 ): string {
+  return recipientList(lists, own).join(', ');
+}
+
+/** The same labels as `recipients`, one per person: the reading header shows the first and counts the rest. */
+export function recipientList(
+  lists: ({ name: string; email: string }[] | null)[],
+  own: ReadonlySet<string> = new Set(),
+): string[] {
   return lists
     .flatMap((l) => l ?? [])
     .map((a) => (own.has(a.email.trim().toLowerCase()) ? a.email : cleanName(a.name) || a.email))
-    .filter(Boolean)
-    .join(', ');
+    .filter(Boolean);
 }
 
 /** "240 Ko", "1,2 Mo": binary units under French names, as file managers print them. */

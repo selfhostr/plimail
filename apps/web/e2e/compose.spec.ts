@@ -279,8 +279,9 @@ test.describe('compose', () => {
       .getByRole('link', { name: /shadow run G3/ })
       .first()
       .click();
-    // The actions sit in the mail's own header (retour 7), no longer behind one menu.
+    // One Répondre button in the mail's own header (retours 7 and 81); its menu offers the three answers.
     await page.getByRole('button', { name: 'Répondre', exact: true }).first().click();
+    await page.getByRole('menuitem', { name: 'Répondre', exact: true }).click();
     const reply = page.getByRole('region', { name: 'Réponse' });
     await expect(reply.getByRole('button', { name: 'Retirer Mathieu' })).toBeVisible();
     await reply.getByRole('button', { name: "Afficher le message d'origine" }).click();
@@ -290,7 +291,8 @@ test.describe('compose', () => {
     expect(await violations(page)).toEqual([]);
 
     await reply.getByRole('button', { name: 'Fermer, le brouillon est gardé' }).click();
-    await page.getByRole('button', { name: 'Transférer', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Répondre', exact: true }).first().click();
+    await page.getByRole('menuitem', { name: 'Transférer', exact: true }).click();
     const forward = page.getByRole('region', { name: 'Transfert' });
     await expect(forward.getByRole('list', { name: 'Pièces jointes' })).toContainText(
       'rapport-shadow-run.pdf',

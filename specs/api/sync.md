@@ -68,3 +68,131 @@ often as the user clicks, the server decides what happens.
   is left to its reconnect ladder.
 - Without `accountId`, every enabled account of the user of that kind.
 - Tasks have no local copy and no route: the web refetches them.
+
+## sync.changes
+
+`GET /api/sync/changes?cursor=<cursor>&limit=<n>`. Session required (401 without one). New in the rewrite, for
+the offline (mobile) clients: what changed in the user's mail since a cursor, so a client keeps a local copy
+without listing everything again. Contract: `SyncChangesBody` in `packages/contract/src/api/sync.ts`.
+
+Query:
+
+| Field    | Type                               | Meaning                                                                         |
+| -------- | ---------------------------------- | ------------------------------------------------------------------------------- |
+| `cursor` | string, optional                   | `cursor` of the previous answer. Opaque: store it, send it back, never parse it |
+| `limit`  | decimal string, optional, 1 to 500 | changes per page, default 200                                                   |
+
+`200 { reset, cursor, hasMore, changes }`:
+
+- `reset: true`: the client drops its copy and loads everything again with the list routes, then asks for changes
+  from the `cursor` of this answer; `changes` is empty. Answered when `cursor` is absent (first start), when it is
+  older than the oldest change still kept (see Pruning), or when it names a transaction this database has not
+  reached (a database restored or replaced). The cursor of a reset is taken before the client's list calls, so a
+  change made while it lists comes again in the feed: applying a change twice is harmless.
+- `reset: false`: `changes` holds the next page, oldest first. `hasMore: true` means more are ready now: call again
+  at once with the new `cursor`. `hasMore: false` and `pending: false`: the client is up to date; it calls again on a
+  WebSocket event (`new_message`, `folders_synced`, `sync_complete`, ...), on resume, or on a timer.
+  `pending: true` (only with `hasMore: false`): changes of the user are committed but held back by an older write
+  transaction still open (see Ordering); the client calls again without waiting for an event, since the event
+  of that change may already have been sent, backing off while `pending` stays true: 1 s, 2 s, 4 s, ... capped at
+  30 s, back to 1 s once an answer has `pending: false` (a transaction left open can hold the feed for minutes).
+  `pending` is false on a reset.
+
+A change is `{ kind, op, id, seq }`, plus `payload` when `op` is `upsert`:
+
+| `kind`    | `id`               | `payload` (upsert)                                                                                                                                                             |
+| --------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `account` | the account id     | an `accounts.list` item (`AccountWithAliases`: no password, no token)                                                                                                          |
+| `folder`  | the folder row id  | a `mail.listFolders` item (`MailFolder`)                                                                                                                                       |
+| `message` | the message row id | a flat `mail.listMessages` row (`MessageListItem` without the Snoozed fields) plus `thread_id`: the message's `thread_id`, else its own id (the key `threaded=true` groups on) |
+
+`op: "delete"`: the entity is gone for the client, no payload. A message is deleted when its row is deleted,
+marked deleted (`is_deleted`), or not listed (a placeholder row without Message-ID, subject or snippet). A
+deleted account is one `account` delete: its folders and messages are not sent one by one, the client drops
+them with the account. A deleted user's feed goes with the user. A move within an account updates the row's
+`folder` (an `upsert`), or comes as a delete plus an upsert when the engine replaces the row.
+
+Each entity appears at most once per answer and once in the kept window: the feed keeps the latest change per
+entity, so a message read then starred comes once, with both flags. The payload is read when the page is served,
+not when the change was made: it is the current state. Messages of a disabled account are in the feed too (the
+account payload says `enabled: false`); the web lists leave them out. `seq` is a decimal string that grows along
+the feed (for logs; page with `cursor`).
+
+What makes a change (written by triggers on the tables, so the API, the mail engine and the old backend after a
+rollback all feed it, in the same transaction as the write):
+
+- message: insert, delete, and an update of a column of the list row (folder, uid, flags read/starred, deleted,
+  subject, sender, recipients, date, snippet, attachments flag, category, unsubscribe headers, bulk, reaction,
+  thread fields). Not the body cache, `synced_at`, `flags` beyond read and starred, or the search columns.
+- folder: insert, delete, rename, and a change of the cached or server counts, of `special_use`, `no_select`,
+  whether the counts are known, whether the last STATUS failed, or of the synced choice
+  (`accounts.setSyncedFolders`). A STATUS answer that only moves `server_counts_at` is not a change, so
+  `counts_stale` of a stored folder can go out of date: the client treats counts older than a few minutes as stale.
+- account: insert, delete, any change of the account but `last_sync`, the passwords and the OAuth tokens, and a
+  change of its aliases or push folders. `last_sync` and the live state are in `sync.status`.
+- `has_contact_photo` of a message follows the contacts table and is not a change.
+
+### Ordering
+
+Rows sit in `sync_changes`, one per (user, kind, entity), each with its position: the top-level transaction that
+wrote it (`xid8`) and a number from a sequence. A sequence alone is not safe: a transaction can take number 10,
+another take 11 and commit first, and a client that read 11 would move past 10 before it commits. So a page only
+returns rows whose transaction is below the xmin of the reader's snapshot (every transaction below it has ended,
+and every transaction that has not is at or above it), ordered by (transaction, number); the cursor is that
+position. A page runs in one `REPEATABLE READ READ ONLY` transaction, so the rows and their payloads come from one
+snapshot. When nothing more is ready, the cursor moves up to (xmin, 0).
+
+The cost: a change shows only once every write transaction that started before it has ended. Writes are short
+(milliseconds); a long one (an index build at startup, a bulk import, a session left open in another database of
+the same Postgres server, since transaction ids are server wide) holds the feed back until it ends. Nothing is
+lost meanwhile: the client sees `pending: true` and calls again soon. The server samples xmin every minute and logs
+one warning (`sync feed held back`, with the oldest open write transaction its role may see) when it stays on one
+transaction for 5 minutes (`HELD_WARN_MS`), then `sync feed flows again`; `FeedHorizonWatch.heldSinceMs` is
+there for a health check.
+
+### Resets
+
+A horizon counts once its transaction is below the reader's xmin: while an older transaction is still open, a
+cursor from before it is answered normally, and gets its reset when that transaction ends (a fresh cursor never
+sits below a counted horizon, so a reset is never repeated call after call).
+
+Besides a missing, pruned or foreign cursor, every client gets a reset after a TRUNCATE of a tracked table
+(`messages`, `folders`, `email_accounts`, `account_aliases`, `account_notification_folders`,
+`folder_sync_exclusions`, `users`), such as the old backend's backup restore (TRUNCATE then INSERT, which fires
+no row trigger and would leave entities the client keeps forever): a trigger moves a horizon that holds for every
+user, present or restored later with the same id, to the truncating transaction (migration
+`0059_sync_truncate`). `public.plimail_sync_reset_all()` does the same by hand, after a restore that drops and
+recreates the tables (docs/GATES.md).
+
+A logical restore (`pg_dump` then restore, the usual way to move to a new major Postgres) keeps the old cluster's
+transaction ids in `sync_changes` and `sync_change_horizons` while the new cluster counts from lower. Positions at
+or above the current xmax are foreign: the reader ignores such a horizon (else every fresh cursor would sit below
+it and reset again, call after call), and at start (`rebaseForeignPositions`, after the migrations) the server
+deletes those rows and horizons and resets every client once, with a warning in the log. Old cursors name
+transactions this cluster has not reached and get a reset. A point-in-time recovery to before cursors that were
+already handed out cannot be told from the inside once the counter has passed them: after one, run
+`SELECT public.plimail_sync_reset_all();` before the backend serves again.
+
+A message payload carries the account's `account_name`, `account_email` and `account_color` as they were when the
+message last changed: an account rename comes as an `account` change only, so the client shows those fields from
+its account, not from the stored message.
+
+### Pruning
+
+An hourly job deletes the rows older than 30 days (`KEEP_DAYS`), 5 000 at a time, and keeps per user the newest
+position it deleted (`sync_change_horizons`). A cursor before it gets a reset; a client that calls at least every
+30 days never does. A cursor is not tied to a device: two devices of a user each keep their own.
+
+Cost: `sync_changes` holds one small row per entity changed in the last 30 days (not one per write). A page is a
+range scan of the index `(user_id, tx, seq)` plus one read of the page's messages by id, one per account for
+folders, and one for accounts. Writes pay one `INSERT ... ON CONFLICT` per statement on messages, folders and
+accounts (statement triggers with transition tables), whatever the number of rows.
+
+Only the session user's rows are read (INV-24): the feed is filtered by `user_id`, and the payloads are read
+through the user's accounts.
+
+Errors: 400 `{ "error": "Invalid cursor" }` for a cursor this server did not issue, 400
+`{ "error": "limit must be 1 to 500" }`; 401; any other failure is the generic 500.
+
+Source: none in the old backend (new route, asked on #49 for the mobile apps). Code: `apps/api/src/sync/` (schema
+and triggers: migration `0056_sync_changes`), `apps/api/src/routes/syncChanges.ts`.

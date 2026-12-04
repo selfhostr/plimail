@@ -126,7 +126,6 @@ describe('every route of v11EmptyRoutes', () => {
       ['PUT', '/api/integrations/microsoft/builtin-app'],
       ['GET', '/api/admin/ai'],
       ['POST', '/api/admin/ai/codex/device'],
-      ['GET', '/api/admin/backup'],
     ] as const) {
       const r = await app.request(path, { method, headers: { ...H, cookie } });
       expect(r.status, path).toBe(403);

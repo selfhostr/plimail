@@ -49,6 +49,8 @@ export type ApiConfig = {
    * the defaults.
    */
   deviceLifetimes?: DeviceLifetimes;
+  /** `BACKUP_MAX_BYTES`: the largest backup upload a restore reads. Left out: 50 MiB. */
+  backupMaxBytes?: number;
 };
 
 /** One row of `users` as the guards need it. */
@@ -116,6 +118,8 @@ export type AppDeps = {
    * on the guarded outbound fetch and `mailAccounts.discoveryDns` (davDiscovery/services.ts). Tests set doubles.
    */
   davDiscovery?: DavDiscoveryServices;
+  /** Backup settings for tests: a cheaper passphrase derivation (scrypt N = 2^kdfLogN). Default 2^17. */
+  backup?: { kdfLogN?: number };
 };
 
 export type AppEnv = {

@@ -22,7 +22,7 @@ android {
  */
 val apiTags = listOf(
     "auth", "accounts", "mail", "mailSend", "search", "sync", "notifications",
-    "calendar", "contacts", "addressBooks", "tasks", "signatures", "senderFavicons", "system",
+    "calendar", "contacts", "addressBooks", "tasks", "signatures", "senderFavicons", "system", "ai",
 )
 
 /**
@@ -83,6 +83,16 @@ val generateApiClient = tasks.register<GenerateTask>("generateApiClient") {
         ),
     )
     logToStderr.set(false)
+    // A free-form object body (`auth.patchPreferences`) is a `Map<String, JsonElement?>`, which Kotlin compiles
+    // to `Map<String, ? extends JsonElement>`: Retrofit refuses a wildcard. `@JvmSuppressWildcards` keeps it out.
+    val apiDir = generatedDir.map { it.dir("src/main/kotlin/io/selfhostr/plimail/api/endpoints") }
+    doLast {
+        apiDir.get().asFile.listFiles { f -> f.extension == "kt" }?.forEach { f ->
+            val text = f.readText()
+            val fixed = text.replace("@Body requestBody: kotlin.collections.Map<", "@Body requestBody: @JvmSuppressWildcards kotlin.collections.Map<")
+            if (fixed != text) f.writeText(fixed)
+        }
+    }
 }
 
 android.sourceSets["main"].java.srcDir(generatedDir.map { it.dir("src/main/kotlin") })

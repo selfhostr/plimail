@@ -59,6 +59,7 @@ import { createShutdown } from './shutdown.ts';
 import { appSieve } from './sieve/accountSieve.ts';
 import { sanitizeSignatureHtml } from './signatureHtml.ts';
 import { PgSignatureStore } from './signatureStore.ts';
+import { FeedHorizonWatch, pruneSyncChanges, rebaseForeignPositions } from './sync/changes.ts';
 import { PgUserDirectory } from './users.ts';
 import { muteAwareMapper } from './ws/mapEvent.ts';
 
@@ -117,6 +118,9 @@ try {
 await logDisplacedRecoveryEmails(db, log).catch((err) =>
   log.error({ err }, 'could not read recovery_email_displaced'),
 );
+// specs/api/sync.md#syncchanges (Resets): feed positions a logical restore brought from another cluster.
+await rebaseForeignPositions(db, log).catch((err) => log.error({ err }, 'sync feed positions not checked'));
+const feedWatch = new FeedHorizonWatch();
 // Not awaited: the server answers while the search indexes are built. The stop cancels it.
 const indexBuild = startIndexBuild(db, log);
 const bus = new EventBus((err, userId, event) =>
@@ -344,6 +348,16 @@ const housekeeping = [
   setInterval(
     () => pruneAuthEvents(db).catch((err) => log.error({ err }, 'auth events not pruned')),
     60 * 60 * 1000,
+  ),
+  // specs/api/sync.md#syncchanges: rows of the change feed older than KEEP_DAYS.
+  setInterval(
+    () => pruneSyncChanges(db).catch((err) => log.error({ err }, 'sync changes not pruned')),
+    60 * 60 * 1000,
+  ),
+  // specs/api/sync.md#syncchanges (Ordering): a write transaction left open holds the feed back for everyone.
+  setInterval(
+    () => feedWatch.sample(db, log).catch((err) => log.error({ err }, 'sync feed horizon not sampled')),
+    60 * 1000,
   ),
   setInterval(
     () => pruneDeviceTokens(db).catch((err) => log.error({ err }, 'device tokens not pruned')),

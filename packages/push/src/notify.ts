@@ -1,17 +1,18 @@
 import type { Logger } from '@plimail/core';
 import { fanOutToDevices, type MobileFanoutDeps, mobileNewMailPayload, type RetryOptions } from './mobile.ts';
 import { type AlertMessage, newMailPayload } from './payload.ts';
-import { applyNotifyRules, NO_RULES, type NotifyRules, type ThreadIds } from './rules.ts';
+import { applyNotifyRules, inQuietHours, NO_RULES, type NotifyRules, type ThreadIds } from './rules.ts';
 import type { PushSender } from './sender.ts';
 import type { PushStore } from './store.ts';
 
 export type NotifierDeps = {
   /**
    * `notifyRules` and `threadIds` apply the user's notification rules (important senders, muted threads,
-   * quiet hours); without them no rule applies beyond the account mute and its folders.
+   * quiet hours); without them no rule applies beyond the account mute and its folders. `folderSpecialUse`
+   * keeps the important-sender override out of Junk and Trash.
    */
   store: Pick<PushStore, 'list' | 'removeIds' | 'accountState' | 'unreadCount'> &
-    Partial<Pick<PushStore, 'notifyRules' | 'threadIds'>>;
+    Partial<Pick<PushStore, 'notifyRules' | 'threadIds' | 'folderSpecialUse'>>;
   send: PushSender;
   log: Pick<Logger, 'warn' | 'error'>;
   /**
@@ -47,7 +48,8 @@ export type NewMailNotifier = {
   wants(accountId: string, folder: string): Promise<boolean>;
   /**
    * The messages that would push, after the account (mute, disabled, owner) and the user's rules: muted
-   * threads dropped, then only important senders when the folder is not notified or quiet hours are on.
+   * threads dropped, then only important senders when the folder is not notified or quiet hours are on
+   * (never in Junk or Trash).
    * Null when nothing pushes, also on a database error of the account read. Never throws.
    */
   select(
@@ -124,6 +126,21 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
     }
   }
 
+  /**
+   * The folder's special use, for the important-sender override. Fails closed: on a database error the
+   * folder counts as Junk unless it is INBOX, so a spoofed important sender in spam never pushes because
+   * of a read error.
+   */
+  async function specialUseOf(accountId: string, folder: string): Promise<string | null> {
+    if (folder === 'INBOX' || !store.folderSpecialUse) return null;
+    try {
+      return await store.folderSpecialUse(accountId, folder);
+    } catch (err) {
+      log.warn({ err, accountId }, 'push: folder special use unavailable, no important-sender override');
+      return '\\Junk';
+    }
+  }
+
   async function threadsOf(
     userId: string,
     rules: NotifyRules,
@@ -154,12 +171,16 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
       const rules = await rulesOf(userId);
       // A folder that is not notified pushes only for important senders: none, no further read.
       if (!folderNotified && rules.vips.size === 0) return null;
+      const at = new Date(now());
+      const vipOnly = rules.vips.size > 0 && (!folderNotified || inQuietHours(rules.quietHours, at));
       return applyNotifyRules({
         rules,
         messages,
         count: alertCount ?? messages.length,
         folderNotified,
-        now: new Date(now()),
+        // Read only when the important-sender override decides.
+        folderSpecialUse: vipOnly ? await specialUseOf(accountId, folder) : null,
+        now: at,
         threads: await threadsOf(userId, rules, messages),
       });
     } catch (err) {

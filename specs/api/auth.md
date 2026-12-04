@@ -1199,7 +1199,11 @@ account or another user's account:
    push, even from an important sender. Also taken out of the WebSocket `alertMessages`/`alertCount`
    (no toast, no sound); `messages` and `count` are unchanged.
 3. Sender (`From` address, case ignored) in `notifyVips`: push, even in quiet hours and even from a folder
-   the account does not notify about (`accounts.updateNotificationFolders`).
+   the account does not notify about (`accounts.updateNotificationFolders`), except from a folder whose
+   special use is `\Junk` or `\Trash` (the flag, case ignored, not the folder name): a `From` address is
+   trivially spoofed, so there the important sender is treated like anyone else (rules 4 and 5 apply).
+   Archive and the other folders keep the override. A folder special use that cannot be read (database
+   error) counts as Junk, except for INBOX.
 4. Quiet hours on: no push. They are on when `enabled`, `start` differs from `end`, and the wall clock in
    `timezone` (DST included) is in `[start, end)`, across midnight when `start` is later than `end`, on a
    day of `days` counted from the day the range started (Friday 22:00 to Saturday 07:00 is Friday's). A
@@ -1921,8 +1925,8 @@ shows the QR needs no polling (the long-poll of [auth.qrPairStatus](#authqrpairs
   [auth.revokeDevice](#authrevokedevice), ended by any epoch bump.
 - A browser signed in by B is a normal session: listed by [auth.sessions](#authsessions), ended by
   [auth.revokeSession](#authrevokesession) or `auth.revokeOtherSessions`.
-- Pending requests: the user denies them; only the session that created a pairing (A) or that scanned a
-  request (B) can decide it, so once that session is signed out the request can only expire; an epoch bump (password change, reset, admin) between approval and
+- Pending requests: the user denies them; logging out the session that created a pairing (A) or that
+  scanned a request (B) cancels it; an epoch bump (password change, reset, admin) between approval and
   completion makes the completion fail (`404`): the token or session is never issued under an old epoch.
 
 ### Rate limits
@@ -1983,7 +1987,7 @@ forgotten id: `404 "Pairing not found"`. `after`, when given, is one of the stat
 {
   "id": "…",
   "status": "waiting" | "claimed" | "approved" | "completed" | "denied" | "expired",
-  "reason": null | "denied" | "contested" | "too_many_attempts" | "replaced",
+  "reason": null | "denied" | "contested" | "too_many_attempts" | "replaced" | "signed_out",
   "createdAt": "ISO",
   "expiresAt": "ISO",
   "device": null | { "name": string, "platform": "android" | "ios" | "other", "claimedAt": "ISO", "requester": QrRequester }
@@ -1996,7 +2000,7 @@ forgotten id: `404 "Pairing not found"`. `after`, when given, is one of the stat
   the web shows "<device name> connected" and reloads `auth.listDevices`.
 - `denied` with `reason`: `denied` (by the user), `contested` (scanned by two phones, cancelled: the web
   says the code may have been seen by someone else), `too_many_attempts` (wrong verifiers), `replaced` (a
-  newer pairing of this session).
+  newer pairing of this session), `signed_out`.
 - `expired`: not claimed in 60 s, or not finished within 120 s of the claim.
 
 Source: new.
@@ -2062,7 +2066,9 @@ pairing (`too_many_attempts`); then by status:
   the epoch of the approval, mail connections started), atomically with the pairing becoming `completed`
   (a second exchange finds nothing to issue), `device_login` logged, the `new_sign_in` notification added,
   `qr_pairing` sent, and
-  `200 { "status": "completed", "token": string, "device": Device, "user": AuthUser }`, the token shown once.
+  `200 { "status": "completed", "token": string, "expiresAt": string, "device": Device, "user": AuthUser }`,
+  the token shown once, `expiresAt` its end under the [lifetimes](#device-tokens) as in
+  [auth.deviceLogin](#authdevicelogin) (an admin's device gets the admin lifetimes).
   The approval's epoch is no longer the user's (password changed meanwhile): `404 expired`. 50 devices
   already: `409 too_many_devices`.
 - `denied`: `403 { "error": "The pairing was refused on the computer", "code": "denied" }`.

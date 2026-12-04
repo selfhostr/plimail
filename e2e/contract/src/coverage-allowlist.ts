@@ -109,6 +109,21 @@ const justified: readonly Exemption[] = [
     reason: 'the run has no web push key; the 503 case checks the unconfigured answer',
   },
   {
+    route: 'push.registerDevice',
+    want: 'success',
+    reason: 'the run has no VAPID key nor push relay; the 503 case checks the unconfigured answer',
+  },
+  {
+    route: 'push.registerDevice',
+    want: 409,
+    reason: 'needs 20 installs registered first, which needs a relay (apps/api unit tests cover it)',
+  },
+  {
+    route: 'push.unregisterDevice',
+    want: 'success',
+    reason: 'needs a registered install, which needs a relay (apps/api unit tests cover it)',
+  },
+  {
     route: 'auth.sendEmailOtp',
     want: 'success',
     reason: 'sends an e-mail code through the admin SMTP settings of the user: no mailbox to read it from',

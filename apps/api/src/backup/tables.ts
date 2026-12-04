@@ -734,6 +734,7 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   trusted_devices: 'tied to a browser',
   device_tokens: 'tied to a device',
   device_token_history: 'tied to a device',
+  send_idempotency: 'retry guard of the sends of this instance (24 h)',
   push_subscriptions: 'tied to a browser and to the VAPID key of the .env',
   push_devices: 'tied to a device and to the push relay',
   passkeys: 'bound to the domain: users sign in with their password and add their passkeys again',

@@ -349,6 +349,8 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
           ...(cursor ? { offset: 0, cursor } : {}),
           unreadOnly: query.unreadOnly === 'true',
           starredOnly: query.starredOnly === 'true',
+          // No folder named: the Suivis list of the apps, every folder but Trash and Junk.
+          allFolders: query.starredOnly === 'true' && query.folder === undefined,
           ...order,
           ...(category.success ? { category: category.data } : {}),
         }),
@@ -706,6 +708,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
           key: attachmentKey(row, att.part),
           kind,
           size: Number(query.size ?? '256') as ThumbnailSize,
+          owner: c.get('userId'),
           header: (name) => c.req.header(name),
         });
         if (res instanceof Response) return res;

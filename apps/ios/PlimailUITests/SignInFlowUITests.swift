@@ -11,23 +11,39 @@ final class SignInFlowUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// A Plimail QR as the browser shows it: a pairing code (flow A) or a sign-in request (flow B) of the mock API.
+    private func qr(_ kind: String, _ secret: String) -> String { "\(mockURL)/qr#\(kind)=\(secret)" }
+
+    private var pairingCode: String { "pair" + String(repeating: "A", count: 39) }
+    private var loginRequest: String { "login" + String(repeating: "B", count: 38) }
+
+    @MainActor
+    private func launch(scanning payload: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        // Three messages a page: the fixtures then take several pages, as a real mailbox does. The simulator has no
+        // camera: the scanner reads `-qrPayload` instead. A tap can take five seconds here, longer than a toast.
+        app.launchArguments += [
+            "-reset", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-pageSize", "3", "-qrPayload", payload,
+            "-toastSeconds", "10",
+        ]
+        app.launch()
+        return app
+    }
+
     @MainActor
     private func launchAtCredentials(_ shot: String? = nil) -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchArguments += ["-reset", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
-        app.launch()
+        let app = launch(scanning: qr("login", loginRequest))
 
         let server = app.textFields["serverField"]
         XCTAssertTrue(server.waitForExistence(timeout: 15))
-        XCTAssertFalse(app.buttons["scanQRButton"].isEnabled, "pairing waits for the device-token routes")
-        server.tap()
+        XCTAssertTrue(app.buttons["scanQRButton"].isEnabled)
+        tap(server, in: app)
         server.typeText(mockURL)
         if let shot {
-            app.staticTexts["Plimail"].tap()  // closes the keyboard, as in the mockup
+            tap(app.staticTexts["Plimail"], in: app)  // closes the keyboard, as in the mockup
             screenshot(shot)
         }
-        app.buttons["credentialsButton"].tap()
-        XCTAssertTrue(app.textFields["usernameField"].waitForExistence(timeout: 15))
+        XCTAssertTrue(tap(app.buttons["credentialsButton"], in: app, until: app.textFields["usernameField"]))
         return app
     }
 
@@ -36,20 +52,18 @@ final class SignInFlowUITests: XCTestCase {
         let app = launchAtCredentials("1-serveur")
 
         let username = app.textFields["usernameField"]
-        username.tap()
+        tap(username, in: app)
         username.typeText("alex")
         let password = app.secureTextFields["passwordField"]
-        password.tap()
+        tap(password, in: app)
         password.typeText("demo-password")
         screenshot("2-identifiant")
-        app.buttons["signInButton"].tap()
-
         let code = app.textFields["totpField"]
-        XCTAssertTrue(code.waitForExistence(timeout: 15))
-        code.tap()
+        XCTAssertTrue(tap(app.buttons["signInButton"], in: app, until: code))
+        tap(code, in: app)
         code.typeText("123456")
         screenshot("3-double-authentification")
-        app.buttons["verifyButton"].tap()
+        _ = tap(app.buttons["verifyButton"], in: app, until: app.staticTexts["Dîner samedi ?"])
 
         // Every account's inbox, newest first, split into today and older.
         XCTAssertTrue(waitPastSavePasswordPrompt(app, until: app.staticTexts["Dîner samedi ?"]))
@@ -61,26 +75,33 @@ final class SignInFlowUITests: XCTestCase {
         screenshot("4-courrier")
 
         // One account through its chip.
-        app.buttons["chip-CO"].tap()
-        XCTAssertTrue(app.staticTexts["listTitle"].waitForLabel("Travail"))
+        // The offer to save the password can close just as the chip is tapped and take the tap with it: once more.
+        let work = app.staticTexts.matching(NSPredicate(format: "identifier == 'listTitle' AND label == 'Travail'"))
+            .firstMatch
+        XCTAssertTrue(tap(app.buttons["chip-CO"], in: app, until: work))
         XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForDisappearance())
         XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].exists)
 
         // The mailboxes, then one of them.
-        app.buttons["mailboxesButton"].tap()
         let inbox = app.buttons["mailbox-Personnel-INBOX"]
-        XCTAssertTrue(inbox.waitForExistence(timeout: 15))
+        XCTAssertTrue(tap(app.buttons["mailboxesButton"], in: app, until: inbox))
         XCTAssertTrue(app.buttons["mailbox-Travail-INBOX"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.descendants(matching: .any)["accountError-CO"].exists, "the account whose sync failed")
         screenshot("5-boites")
-        inbox.tap()
+        tap(inbox, in: app)
         XCTAssertTrue(app.staticTexts["listTitle"].waitForLabel("Boîte de réception"))
         XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].waitForDisappearance())
         XCTAssertTrue(app.staticTexts["Photos de la randonnée"].waitForExistence(timeout: 15))
         screenshot("6-boite-de-reception")
+        // The sixth message is on the second page: scrolling down reads it.
+        let lastOfPageTwo = app.staticTexts["Votre vélo est prêt"]
+        for _ in 0..<4 where !lastOfPageTwo.exists { app.swipeUp() }
+        XCTAssertTrue(lastOfPageTwo.waitForExistence(timeout: 15), "the next page, read while scrolling")
+        app.swipeDown()
+        app.swipeDown()
 
         // Reading: the sender's address under the name, the hidden images, then archive and "Annuler".
-        app.staticTexts["Dîner samedi ?"].tap()
+        tap(app.staticTexts["Dîner samedi ?"], in: app)
         let email = app.staticTexts["senderEmail"]
         XCTAssertTrue(email.waitForExistence(timeout: 15))
         XCTAssertEqual(email.label, "camille@example.net")
@@ -90,78 +111,188 @@ final class SignInFlowUITests: XCTestCase {
         let greeting = NSPredicate(format: "label CONTAINS %@", "Bonjour Alex")
         XCTAssertTrue(app.webViews.staticTexts.matching(greeting).firstMatch.exists, "the body's text")
         screenshot("8-lecture")
-        app.buttons["showImagesButton"].tap()
+        tap(app.buttons["showImagesButton"], in: app)
         XCTAssertTrue(app.buttons["showImagesButton"].waitForDisappearance())
-        app.buttons["archiveButton"].tap()
+        tap(app.buttons["archiveButton"], in: app)
         XCTAssertTrue(app.staticTexts["listTitle"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForDisappearance(timeout: 5))
         let undo = app.buttons["toastUndo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 5))
-        undo.tap()
+        undo.tap()  // at once: the toast goes after a few seconds
         XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForExistence(timeout: 5))
 
         // Writing: a reply from the reader, to the sender, in the thread, sent.
-        app.staticTexts["Dîner samedi ?"].tap()
+        tap(app.staticTexts["Dîner samedi ?"], in: app)
         let reply = app.buttons["replyButton"]
         XCTAssertTrue(reply.waitForExistence(timeout: 15))
         XCTAssertTrue(reply.waitForEnabled())
-        reply.tap()
+        tap(reply, in: app)
+        // One "Répondre" opens the three answers.
+        let replyToSender = app.buttons["replyMenuReply"]
+        XCTAssertTrue(replyToSender.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["replyMenuAll"].exists)
+        XCTAssertTrue(app.buttons["replyMenuForward"].exists)
+        tap(replyToSender, in: app)
         let subject = app.textFields["subjectField"]
         XCTAssertTrue(subject.waitForExistence(timeout: 15))
         XCTAssertEqual(subject.value as? String, "Re: Dîner samedi ?")
         XCTAssertTrue(app.buttons["camille@example.net"].exists, "the sender as a chip")
         let text = app.descendants(matching: .any)["bodyField"]
-        text.tap()
+        tap(text, in: app)
         text.typeText("Avec plaisir, à samedi !")
         screenshot("10-ecrire")
-        app.buttons["sendButton"].tap()
+        tap(app.buttons["sendButton"], in: app)
         XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Message envoyé"))
         XCTAssertTrue(subject.waitForDisappearance())
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tap(app.navigationBars.buttons.element(boundBy: 0), in: app)
+
+        // The server's search: it finds a draft, which no loaded list holds.
+        tap(app.buttons["chip-all"], in: app)
+        let search = app.textFields["searchField"]
+        XCTAssertTrue(search.waitForExistence(timeout: 15))
+        tap(search, in: app)
+        search.typeText("vélo\n")  // Return closes the keyboard, which would cover the tab bar later
+        XCTAssertTrue(app.staticTexts["Sortie vélo dimanche"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Résultats"].exists)
+        screenshot("15-recherche")
+        tap(app.buttons["Effacer"], in: app)
+
+        // A draft opens in the composer, saves itself as it changes, and is kept on closing.
+        let drafts = app.buttons["mailbox-Personnel-Drafts"]
+        XCTAssertTrue(tap(app.buttons["mailboxesButton"], in: app, until: drafts))
+        tap(drafts, in: app)
+        XCTAssertTrue(app.staticTexts["listTitle"].waitForLabel("Brouillons"))
+        let draft = app.staticTexts["Sortie vélo dimanche"]
+        XCTAssertTrue(draft.waitForExistence(timeout: 15))
+        tap(draft, in: app)
+        let draftSubject = app.textFields["subjectField"]
+        XCTAssertTrue(draftSubject.waitForExistence(timeout: 15))
+        XCTAssertEqual(draftSubject.value as? String, "Sortie vélo dimanche")
+        XCTAssertTrue(app.buttons["jonas@example.com"].exists, "its recipient")
+        XCTAssertTrue(app.buttons["lea.rossi@example.net"].exists, "its Bcc")
+        tap(draftSubject, in: app)
+        draftSubject.typeText(" matin")
+        XCTAssertTrue(app.staticTexts["draftStatus"].waitForLabel("Brouillon enregistré", timeout: 20))
+        screenshot("16-brouillon")
+        tap(app.buttons["cancelComposeButton"], in: app)
+        let keep = app.buttons["Enregistrer le brouillon"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 5))
+        tap(keep, in: app)
+        XCTAssertTrue(draftSubject.waitForDisappearance())
 
         // The agenda: today's events, and the answer to an invitation.
-        app.tabBars.buttons["Agenda"].tap()
+        tap(app.tabBars.buttons["Agenda"], in: app)
         XCTAssertTrue(app.staticTexts["Point hebdo"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Réunion de jeudi (déplacée)"].exists)
         let accept = app.buttons["Accepter"]
         XCTAssertTrue(accept.exists)
         screenshot("11-agenda")
-        accept.tap()
+        tap(accept, in: app)
         XCTAssertTrue(accept.waitForDisappearance())
 
         // Contacts: the list by letter, then the collected ones only.
-        app.tabBars.buttons["Contacts"].tap()
+        tap(app.tabBars.buttons["Contacts"], in: app)
         XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Claire Dubois"].exists, "a name made of first and last name")
         screenshot("12-contacts")
-        app.buttons["filter-collected"].tap()
+        tap(app.buttons["filter-collected"], in: app)
         XCTAssertTrue(app.staticTexts["Camille Durand"].waitForDisappearance())
         XCTAssertTrue(app.staticTexts["Jonas Weber"].exists)
 
         // Settings: the user, the accounts, the signed-in devices.
-        app.tabBars.buttons["Réglages"].tap()
+        tap(app.tabBars.buttons["Réglages"], in: app)
         XCTAssertTrue(app.buttons["devicesRow"].waitForExistence(timeout: 15))
         screenshot("13-reglages")
-        app.buttons["devicesRow"].tap()
+        tap(app.buttons["devicesRow"], in: app)
         XCTAssertTrue(app.staticTexts["Firefox · Linux"].waitForExistence(timeout: 15))
         screenshot("14-appareils")
+        tap(app.navigationBars.buttons.element(boundBy: 0), in: app)
+
+        // Approving a browser's sign-in (flow B): who asks, the PIN, then the answer.
+        tap(app.buttons["connectComputerRow"], in: app)
+        let address = app.staticTexts["approveAddress"]
+        XCTAssertTrue(address.waitForExistence(timeout: 15))
+        XCTAssertEqual(address.label, "198.51.100.7")
+        XCTAssertTrue(app.staticTexts["Lausanne, Suisse"].exists)
+        XCTAssertFalse(app.buttons["approveButton"].isEnabled, "the PIN comes first")
+        let approvePin = app.secureTextFields["approvePinField"]
+        tap(approvePin, in: app)
+        approvePin.typeText("1234")
+        screenshot("17-approuver")
+        tap(app.buttons["approveButton"], in: app)
+        XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Ordinateur connecté"))
+
+        // The lock: a minute away (the account's delay), then the PIN.
+        XCUIDevice.shared.press(.home)
+        sleep(65)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["lockTitle"].waitForExistence(timeout: 15))
+        screenshot("18-verrouillage")
+        for digit in ["1", "2", "3", "4"] { tap(app.buttons["key-\(digit)"], in: app) }
+        tap(app.buttons["lockSubmit"], in: app)
+        XCTAssertTrue(app.staticTexts["lockTitle"].waitForDisappearance())
+        XCTAssertTrue(app.buttons["devicesRow"].exists)
+    }
+
+    /// Flow A: the phone scans the QR a signed-in browser shows, waits for the confirmation there, and is signed
+    /// in with a device token, without a password.
+    @MainActor
+    func testPairingByQR() throws {
+        let app = launch(scanning: qr("pair", pairingCode))
+        let scan = app.buttons["scanQRButton"]
+        XCTAssertTrue(scan.waitForExistence(timeout: 15))
+        tap(scan, in: app)
+        XCTAssertTrue(app.staticTexts["pairingTitle"].waitForExistence(timeout: 15))
+        screenshot("19-appairage")
+        XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForExistence(timeout: 30), "signed in once confirmed")
     }
 
     @MainActor
     func testWrongPasswordShowsAnError() throws {
         let app = launchAtCredentials()
         let username = app.textFields["usernameField"]
-        username.tap()
+        tap(username, in: app)
         username.typeText("alex")
         let password = app.secureTextFields["passwordField"]
-        password.tap()
+        tap(password, in: app)
         password.typeText("wrong")
-        app.buttons["signInButton"].tap()
+        tap(app.buttons["signInButton"], in: app)
 
         let error = app.staticTexts["errorMessage"]
         XCTAssertTrue(error.waitForExistence(timeout: 15))
         XCTAssertEqual(error.label, "Identifiant ou mot de passe incorrect.")
         screenshot("7-erreur-connexion")
+    }
+
+    /// Taps `element`, first closing the offer to save the password that iOS may show over the screen at any
+    /// moment after the sign-in, long after the first screen of mail.
+    @MainActor
+    private func tap(_ element: XCUIElement, in app: XCUIApplication) {
+        let offers = ["Not Now", "Plus tard", "Pas maintenant"].map { app.buttons[$0] }
+        // The offer can slide in at any moment: wait until the element can be touched, closing the offer meanwhile.
+        for _ in 0..<30 {
+            if let offer = offers.first(where: \.exists) {
+                offer.tap()
+                sleep(1)
+            } else if element.exists, element.isHittable {
+                break
+            } else {
+                usleep(500_000)
+            }
+        }
+        element.tap()
+    }
+
+    /// Taps `element` until `target` shows: once more when the first tap was lost (it can land while the keyboard
+    /// still moves), never when the screen already changed.
+    @MainActor
+    private func tap(_ element: XCUIElement, in app: XCUIApplication, until target: XCUIElement) -> Bool {
+        for _ in 0..<2 {
+            tap(element, in: app)
+            if target.waitForExistence(timeout: 15) { return true }
+            guard element.exists, element.isHittable else { return target.exists }
+        }
+        return target.exists
     }
 
     /// Waits for `element` while closing the offer to save the password that iOS may show after a sign-in,

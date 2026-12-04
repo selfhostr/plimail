@@ -205,7 +205,12 @@ thread.
   - `starredOnly`: new backend only (the apps' "flagged" list). `"true"` keeps starred messages only
     (`is_starred = true`); combines with every other filter, flat or threaded (a thread row is then its
     newest starred message), offset or cursor pages. `total` is then the number of matching rows
-    (threaded: threads), since the folder counters have no starred count.
+    (threaded: threads), since the folder counters have no starred count. Without `folder` (the apps'
+    Suivis list), the starred mail of **every folder** of the account, or of every account in the
+    unified scope, except Trash and Junk (found as the folder roles find them). Gmail's copies are
+    listed once: a copy in All Mail (`\All`) or Starred (`\Flagged`) is left out when a starred copy
+    of the same Message-ID is in another folder, and the Starred one when one is in All Mail. With
+    `folder` (Snoozed included) the list stays that folder, as without `starredOnly`.
   - `threaded`: `"true"` groups by thread (ignored in the Snoozed view).
   - `sort`: `date` (default), `from` or `subject`; anything else is 400.
   - `dir`: `desc` (default) or `asc`; anything else is 400.
@@ -739,7 +744,9 @@ attachment.
 - **415.** `{ "error": "Not thumbnailable" }` (type, magic bytes, or an image the decoder refuses).
 - **500.** `{ "error": "Failed to make the thumbnail" }` (IMAP failure).
 - **503.** `{ "error": "Thumbnails are busy, try again shortly" }` with `Retry-After: 5`, when 16 jobs
-  already wait.
+  already wait, or when this user already has 4 jobs running or waiting (the queue is shared by the
+  instance: one user cannot make everyone else get 503). A request for a thumbnail already being made
+  joins that job and does not count.
 
 Source: none (new route).
 

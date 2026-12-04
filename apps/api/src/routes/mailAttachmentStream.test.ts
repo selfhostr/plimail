@@ -336,6 +336,23 @@ describe('mail.getAttachmentThumbnail', () => {
     await first;
   });
 
+  it('caps the jobs of one user, so the others keep their place in the shared queue', async () => {
+    const shared = new Thumbnails({ dir, concurrency: 1, maxQueue: 16, maxPerOwner: 2 });
+    const mine = [
+      shared.make('m1', png(300, 300), 'png', 128, 'u1'),
+      shared.make('m2', png(300, 300), 'png', 128, 'u1'),
+    ];
+    await expect(shared.make('m3', png(300, 300), 'png', 128, 'u1')).rejects.toMatchObject({
+      reason: 'busy',
+    });
+    // the same thumbnail joins the running job and costs nothing
+    const again = shared.make('m1', png(300, 300), 'png', 128, 'u1');
+    const theirs = shared.make('o1', png(300, 300), 'png', 128, 'u2');
+    await Promise.all([...mine, again, theirs]);
+    // finished jobs give their place back
+    await shared.make('m4', png(300, 300), 'png', 128, 'u1');
+  });
+
   it('keeps thumbnails in memory when the cache directory cannot be used', async () => {
     const blocked = join(dir, 'file');
     await writeFile(blocked, 'not a directory');

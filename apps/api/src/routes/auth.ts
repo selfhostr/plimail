@@ -666,9 +666,9 @@ export function registerAuthRoutes(api: Api): void {
     const device = session.deviceId !== null;
     session.signOut();
     if (userId && sessionId) session.afterSave.push(() => deps.hub.closeSession(sessionId, 'Unauthorized'));
-    // The other users signed in on this browser stay signed in (multi-session).
-    if (sessionId) dropFromBundle(c, sessionId);
     if (!device) {
+      // The other users signed in on this browser stay signed in (multi-session).
+      if (sessionId) dropFromBundle(c, sessionId);
       c.header('Set-Cookie', clearSessionCookie(requestIsSecure(c, deps.config.trustProxy)), {
         append: true,
       });
@@ -728,7 +728,7 @@ export function registerAuthRoutes(api: Api): void {
       if (deps.auth.limiter.consume(failKey, UNLOCK_FAILS - 1, UNLOCK_WINDOW_MS).limited) {
         deps.auth.limiter.reset(failKey);
         // Everyone signed in on this browser goes, or a switch would step around the lock.
-        await endBundle(c);
+        if (c.get('session').deviceId === null) await endBundle(c);
         c.get('session').signOut();
         return c.json({ error: 'Too many attempts', signedOut: true as const }, 401);
       }

@@ -463,3 +463,23 @@ describe('WsHub error listeners (INV-21)', () => {
     expect(survivor.ws.readyState).toBe(survivor.ws.OPEN);
   });
 });
+
+describe('WsHub socket cap', () => {
+  it('closes a user past 10 sockets with 1008 Too many connections, and leaves others alone', async () => {
+    const { url, deps } = await start();
+    const cookie = await loginCookie(deps, { userId: 'a' });
+    const held: Opened[] = [];
+    for (let i = 0; i < 10; i++) held.push(await connected(url, cookie));
+    expect(await open(`${url}/ws`, { cookie }).closed).toEqual({
+      code: 1008,
+      reason: 'Too many connections',
+    });
+    const b = await connected(url, await loginCookie(deps, { userId: 'b' }));
+    // a socket that closes gives its place back
+    held[0]?.ws.close();
+    await held[0]?.closed;
+    await until(() => [...deps.hub.wss.clients].length === 10);
+    held.push(await connected(url, cookie));
+    for (const o of [...held, b]) o.ws.close();
+  });
+});

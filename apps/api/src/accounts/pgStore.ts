@@ -393,16 +393,17 @@ export class PgAccountStore implements AccountStore {
         count(*) FILTER (WHERE user_id = ${userId} AND address = ${address} AND sent_at > ${ago(60_000)}) AS "pairMinute",
         count(*) FILTER (WHERE user_id = ${userId} AND sent_at > ${ago(3_600_000)}) AS "userHour",
         count(*) FILTER (WHERE user_id = ${userId} AND sent_at > ${ago(86_400_000)}) AS "userDay",
-        count(*) FILTER (WHERE address = ${address} AND sent_at > ${ago(3_600_000)}) AS "addressHour"
+        count(*) FILTER (WHERE address = ${address} AND sent_at > ${ago(3_600_000)}) AS "addressHour",
+        count(*) FILTER (WHERE sent_at > ${ago(3_600_000)}) AS "instanceHour"
       FROM address_verification_sends
-      WHERE (user_id = ${userId} OR address = ${address}) AND sent_at > ${ago(86_400_000)}
-        AND sent_at <= ${now}`.execute(this.db);
+      WHERE sent_at > ${ago(86_400_000)} AND sent_at <= ${now}`.execute(this.db);
     const r = rows[0];
     return {
       pairMinute: Number(r?.pairMinute ?? 0),
       userHour: Number(r?.userHour ?? 0),
       userDay: Number(r?.userDay ?? 0),
       addressHour: Number(r?.addressHour ?? 0),
+      instanceHour: Number(r?.instanceHour ?? 0),
     };
   }
 }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The bottom bar, shared by the four top-level screens. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <string name="tab_mail">Courrier</string>
+    <string name="tab_agenda">Agenda</string>
+    <string name="tab_contacts">Contacts</string>
+    <string name="tab_settings">Réglages</string>
+</resources>

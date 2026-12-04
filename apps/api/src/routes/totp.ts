@@ -27,6 +27,8 @@ import { byId, type Ctx, loose } from './helpers.ts';
 
 const SETUP_MS = 10 * 60 * 1000;
 
+const DEVICE_SESSION_TEXT = 'Set up two-step sign-in from the web app; it cannot be set up from a device.';
+
 export function registerTotpRoutes(api: Api): void {
   const R = byId(authRoutes);
   const { deps } = api;
@@ -38,6 +40,13 @@ export function registerTotpRoutes(api: Api): void {
     return r.limited ? tooMany(c, r.resetMs, { error: 'Too many attempts. Try again later.' }) : null;
   };
 
+  /**
+   * The pending secret lives in the session, and a device-token session is never stored: a native app
+   * could set up but never enable. It is told so up front (specs/api/auth.md#totpsetup).
+   */
+  const deviceSession = (c: Ctx) =>
+    c.get('session').deviceId ? c.json({ error: DEVICE_SESSION_TEXT, code: 'device_session' }, 400) : null;
+
   const clearPending = (c: Ctx) => {
     const d = c.get('session').data;
     delete d.pendingTOTPSecret;
@@ -45,6 +54,8 @@ export function registerTotpRoutes(api: Api): void {
   };
 
   api.route(R['totp.setup'], async (c) => {
+    const device = deviceSession(c);
+    if (device) return device;
     const { max, windowMs } = TOTP_SETUP_LIMIT;
     const limit = deps.auth.limiter.consume(`totp-setup:${c.get('userId')}`, max, windowMs);
     if (limit.limited) return tooMany(c, limit.resetMs, { error: 'Too many attempts. Try again later.' });
@@ -61,6 +72,8 @@ export function registerTotpRoutes(api: Api): void {
   });
 
   api.route(loose(R['totp.enable']), async (c, { body }) => {
+    const device = deviceSession(c);
+    if (device) return device;
     const limited = settingsHit(c);
     if (limited) return limited;
     if (!body.code) return c.json({ error: 'Code required' }, 400);

@@ -79,7 +79,7 @@ sealed interface DownloadState {
 enum class ReadError { NotFound, Network, ServerBusy, Unknown }
 
 /** A short message in the snackbar. */
-enum class ReadNotice { NoArchiveFolder, NoTrash, ActionFailed, MoveFailed, DownloadFailed, NoApp }
+enum class ReadNotice { ActionFailed, DownloadFailed, NoApp }
 
 data class FolderChoice(val path: String, val name: String)
 

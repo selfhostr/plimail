@@ -151,6 +151,7 @@ describe('the Postgres store', () => {
       userHour: 1,
       userDay: 2,
       addressHour: 2,
+      instanceHour: 2,
     });
     await store.releaseVerificationSend(id);
     expect((await store.verificationSendCounts(mallory, 'x@example.org', now)).pairMinute).toBe(0);
@@ -217,11 +218,12 @@ describe('pure parts', () => {
   });
 
   it('applies each send limit', () => {
-    const ok = { pairMinute: 1, userHour: 10, userDay: 20, addressHour: 5 };
+    const ok = { pairMinute: 1, userHour: 10, userDay: 20, addressHour: 5, instanceHour: 200 };
     expect(sendLimitHit(ok)).toBeNull();
     expect(sendLimitHit({ ...ok, pairMinute: 2 })).toEqual({ windowMs: 60_000 });
     expect(sendLimitHit({ ...ok, userHour: 11 })).toEqual({ windowMs: HOUR });
     expect(sendLimitHit({ ...ok, addressHour: 6 })).toEqual({ windowMs: HOUR });
     expect(sendLimitHit({ ...ok, userDay: 21 })).toEqual({ windowMs: 24 * HOUR });
+    expect(sendLimitHit({ ...ok, instanceHour: 201 })).toEqual({ windowMs: HOUR });
   });
 });

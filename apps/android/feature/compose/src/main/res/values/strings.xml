@@ -5,7 +5,6 @@
     <string name="compose_title_new">Nouveau message</string>
     <string name="compose_title_reply">Réponse</string>
     <string name="compose_title_forward">Transfert</string>
-    <string name="compose_cancel">Annuler</string>
     <string name="compose_send">Envoyer</string>
     <string name="compose_from">De</string>
     <string name="compose_to">À</string>

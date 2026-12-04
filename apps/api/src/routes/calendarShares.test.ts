@@ -496,6 +496,52 @@ describe('public feed hardening', () => {
     expect((await from('203.0.113.7', feedPath)).status).toBe(429);
     expect((await from('203.0.113.8', feedPath)).status).toBe(200);
   });
+
+  it('counts only misses per address: one address polling many known feeds is never throttled', async () => {
+    const { feedPath } = await feedLink();
+    const paths = [feedPath];
+    for (const name of ['Work', 'Club']) {
+      const cal = await kit.seedCalendar({ name, username: `${name}@example.org` });
+      const made = await json(await kit.call('PUT', `/api/calendar/calendars/${cal.calendarId}/public-link`));
+      paths.push(new URL(made.url).pathname);
+    }
+    // 75 fetches from one address (Google, Outlook), 25 per link
+    for (let i = 0; i < 25; i++) {
+      for (const p of paths) expect((await from('192.0.2.50', p)).status).toBe(200);
+    }
+  });
+
+  it('answers 304 from the rows and the name, before loading the events', async () => {
+    const { cal, feedPath } = await feedLink();
+    const etag = (await kit.app.request(feedPath)).headers.get('etag') as string;
+    const loads: string[] = [];
+    const spy = vi.spyOn(shares, 'mergeIcs').mockImplementation(async (name) => {
+      loads.push(name);
+      return 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n';
+    });
+    try {
+      expect((await kit.app.request(feedPath, { headers: { 'if-none-match': etag } })).status).toBe(304);
+      expect(loads).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+    // a renamed calendar, a changed event or a removed one is a new feed
+    await kit.pg.pool.query("UPDATE calendars SET display_name = 'Family 2' WHERE id = $1", [cal.calendarId]);
+    const renamed = await kit.app.request(feedPath, { headers: { 'if-none-match': etag } });
+    expect(renamed.status).toBe(200);
+    const etag2 = renamed.headers.get('etag') as string;
+    await kit.pg.pool.query(
+      "UPDATE calendar_events SET updated_at = now() + interval '1 second' WHERE calendar_id = $1 AND href LIKE '%a.ics'",
+      [cal.calendarId],
+    );
+    const edited = await kit.app.request(feedPath, { headers: { 'if-none-match': etag2 } });
+    expect(edited.status).toBe(200);
+    const etag3 = edited.headers.get('etag') as string;
+    await kit.pg.pool.query("DELETE FROM calendar_events WHERE calendar_id = $1 AND href LIKE '%b.ics'", [
+      cal.calendarId,
+    ]);
+    expect((await kit.app.request(feedPath, { headers: { 'if-none-match': etag3 } })).status).toBe(200);
+  });
 });
 
 describe('share targets', () => {

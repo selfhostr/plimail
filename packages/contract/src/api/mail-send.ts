@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BinaryBody, ErrorBody, NoBody, SmtpDisabledBody } from '../common.ts';
+import { BinaryBody, CodedErrorBody, ErrorBody, NoBody, SmtpDisabledBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 // Compose and send: immediate and held sends, reactions, read receipts, drafts, scheduled send and
@@ -387,6 +387,15 @@ export const SendHeaders = z.object({
     }),
 });
 
+/** The upload's file name, which the raw body cannot carry. */
+const UploadHeaders = z.object({
+  'X-Filename': z.string().meta({
+    description:
+      'The file name, `encodeURIComponent`-encoded (at most 200 characters decoded, no path separator or ' +
+      'control character): 400 when missing or unsafe.',
+  }),
+});
+
 export const mailSendRoutes = defineRoutes([
   {
     id: 'mailSend.send',
@@ -540,7 +549,14 @@ export const mailSendRoutes = defineRoutes([
     path: '/api/mail/draft',
     auth: 'session',
     body: SaveDraftBody,
-    responses: { 200: SaveDraftResult, 400: ErrorBody, 404: ErrorBody, 422: ErrorBody, 500: ErrorBody },
+    responses: {
+      200: SaveDraftResult,
+      400: ErrorBody,
+      404: ErrorBody,
+      422: ErrorBody,
+      429: CodedErrorBody,
+      500: ErrorBody,
+    },
     spec: `${SPEC}#mailsendsavedraft`,
   },
   {
@@ -782,6 +798,7 @@ export const mailSendRoutes = defineRoutes([
     method: 'POST',
     path: '/api/mail/attachments',
     auth: 'session',
+    headers: UploadHeaders,
     body: BinaryBody,
     responses: {
       201: AttachmentUpload,

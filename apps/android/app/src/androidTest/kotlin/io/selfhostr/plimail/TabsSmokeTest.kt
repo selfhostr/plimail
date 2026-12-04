@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -83,13 +84,13 @@ class TabsSmokeTest {
 
         // 95: the agenda opens.
         compose.onAllNodesWithText("Agenda").onFirst().performClick()
-        waitForText("Aujourd'hui")
+        waitForText("Semaine")
         assertTabBar()
         shot("2-agenda")
 
         // 96: the contacts keep the bottom bar.
         compose.onAllNodesWithText("Contacts").onFirst().performClick()
-        waitForText("Rechercher")
+        waitForText("Collectés")
         assertTabBar()
         shot("3-contacts")
 
@@ -111,7 +112,7 @@ class TabsSmokeTest {
         waitForText("Toutes les boîtes")
         compose.onAllNodesWithText("Réglages").onFirst().performClick()
         waitForText("Se déconnecter")
-        compose.onAllNodesWithText("Se déconnecter").onFirst().performClick()
+        compose.onAllNodesWithText("Se déconnecter").onFirst().performScrollTo().performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Se déconnecter").fetchSemanticsNodes().size > 1 }
         compose.onAllNodesWithText("Se déconnecter").onLast().performClick()
         waitForText("Identifiant et mot de passe")

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -446,10 +447,13 @@ private fun Chip(recipient: Recipient, enabled: Boolean, onRemove: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = 220.dp),
         )
-        Box(
-            modifier = Modifier.size(26.dp).clickable(enabled = enabled, onClick = onRemove).semantics { contentDescription = remove },
-            contentAlignment = Alignment.Center,
-        ) { Icon(ComposeIcons.Close, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(12.dp)) }
+        // A 26 dp slot in the 30 dp chip of the mockup, with a 44 dp touch target centred on it.
+        Box(modifier = Modifier.size(26.dp), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier.requiredSize(44.dp).clickable(enabled = enabled, onClick = onRemove).semantics { contentDescription = remove },
+                contentAlignment = Alignment.Center,
+            ) { Icon(ComposeIcons.Close, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(12.dp)) }
+        }
     }
 }
 

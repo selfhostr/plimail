@@ -4,7 +4,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.TextFieldValue
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
@@ -85,6 +90,25 @@ class ComposeScreenshotTest {
             error = ComposeError.BadRecipient("pas-une-adresse"),
         ),
     )
+
+    @Test
+    fun `a recipient's remove cross is a 44 dp target`() {
+        var removed: Recipient? = null
+        compose.setContent {
+            PlimailTheme {
+                ComposeScreen(
+                    reply,
+                    object : ComposeActions {
+                        override fun removeRecipient(field: RecipientField, recipient: Recipient) {
+                            removed = recipient
+                        }
+                    },
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("Retirer Camille Rochat").assertWidthIsAtLeast(44.dp).assertHeightIsAtLeast(44.dp).performClick()
+        org.junit.Assert.assertEquals(Recipient("camille@exemple.ch", "Camille Rochat"), removed)
+    }
 
     @Test
     fun held() = shot("held", reply.copy(phase = SendPhase.Held("p", 8)))

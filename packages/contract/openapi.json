@@ -32047,6 +32047,9 @@
           "token": {
             "type": "string"
           },
+          "expiresAt": {
+            "type": "string"
+          },
           "device": {
             "$ref": "#/components/schemas/QrPairedDevice"
           },

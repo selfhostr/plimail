@@ -125,7 +125,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -294,7 +294,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -584,7 +584,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -1161,7 +1161,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -1342,7 +1342,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -1473,7 +1473,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -1614,7 +1614,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -1866,7 +1866,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -2765,7 +2765,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -5165,7 +5165,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -5296,7 +5296,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -5416,7 +5416,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -5615,7 +5615,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -5896,7 +5896,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -5959,7 +5959,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -6098,7 +6098,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -6188,7 +6188,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -6313,7 +6313,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -6490,7 +6490,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -6595,7 +6595,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -6702,7 +6702,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -6768,7 +6768,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -6872,7 +6872,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -6985,7 +6985,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -7425,7 +7425,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -7515,7 +7515,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -8522,7 +8522,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -8757,7 +8757,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -8838,7 +8838,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -8923,7 +8923,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -9202,6 +9202,16 @@
               }
             }
           },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Unauthorized",
             "content": {
@@ -9220,7 +9230,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -9285,7 +9295,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    }
+                  ]
                 }
               }
             }
@@ -9308,7 +9325,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -9445,7 +9462,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -9584,7 +9601,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -9708,7 +9725,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -9840,7 +9857,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -9971,7 +9988,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ReauthErrorBody"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReauthErrorBody"
+                    }
+                  ]
                 }
               }
             }
@@ -10024,7 +10048,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -10331,7 +10355,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -11919,7 +11943,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -14523,7 +14547,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -14816,7 +14840,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -14951,7 +14975,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -15185,7 +15209,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -17842,7 +17866,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -17947,7 +17971,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -18052,7 +18076,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -18164,7 +18188,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -19788,7 +19812,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -20011,7 +20035,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -20128,7 +20152,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -20227,7 +20251,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -20358,7 +20382,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -21309,6 +21333,27 @@
               }
             }
           },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again, when the server knows it.",
+                "schema": {
+                  "description": "Seconds to wait before trying again, when the server knows it.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal Server Error",
             "content": {
@@ -21520,7 +21565,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -22989,7 +23034,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -23148,7 +23193,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -24370,7 +24415,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -24463,7 +24508,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -24581,7 +24626,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -24717,7 +24762,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -24847,7 +24892,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -24977,7 +25022,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -25117,7 +25162,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -25257,7 +25302,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -25760,6 +25805,27 @@
               }
             }
           },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again, when the server knows it.",
+                "schema": {
+                  "description": "Seconds to wait before trying again, when the server knows it.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal Server Error",
             "content": {
@@ -25947,7 +26013,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }
@@ -26327,7 +26393,7 @@
                 "schema": {
                   "description": "Seconds to wait before trying again, when the server knows it.",
                   "type": "integer",
-                  "minimum": -9007199254740991,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 }
               }

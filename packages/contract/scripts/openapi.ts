@@ -92,6 +92,7 @@ function checkPathParams(route: RouteContract) {
 const RETRY_AFTER = z.object({
   'Retry-After': z
     .int()
+    .nonnegative()
     .optional()
     .meta({ description: 'Seconds to wait before trying again, when the server knows it.' }),
 });

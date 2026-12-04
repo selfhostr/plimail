@@ -21,13 +21,13 @@ final class SignInFlowUITests: XCTestCase {
         let server = app.textFields["serverField"]
         XCTAssertTrue(server.waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["scanQRButton"].isEnabled, "pairing waits for the device-token routes")
-        server.tap()
+        tap(server, in: app)
         server.typeText(mockURL)
         if let shot {
-            app.staticTexts["Plimail"].tap()  // closes the keyboard, as in the mockup
+            tap(app.staticTexts["Plimail"], in: app)  // closes the keyboard, as in the mockup
             screenshot(shot)
         }
-        app.buttons["credentialsButton"].tap()
+        tap(app.buttons["credentialsButton"], in: app)
         XCTAssertTrue(app.textFields["usernameField"].waitForExistence(timeout: 15))
         return app
     }
@@ -37,20 +37,20 @@ final class SignInFlowUITests: XCTestCase {
         let app = launchAtCredentials("1-serveur")
 
         let username = app.textFields["usernameField"]
-        username.tap()
+        tap(username, in: app)
         username.typeText("alex")
         let password = app.secureTextFields["passwordField"]
-        password.tap()
+        tap(password, in: app)
         password.typeText("demo-password")
         screenshot("2-identifiant")
-        app.buttons["signInButton"].tap()
+        tap(app.buttons["signInButton"], in: app)
 
         let code = app.textFields["totpField"]
         XCTAssertTrue(code.waitForExistence(timeout: 15))
-        code.tap()
+        tap(code, in: app)
         code.typeText("123456")
         screenshot("3-double-authentification")
-        app.buttons["verifyButton"].tap()
+        tap(app.buttons["verifyButton"], in: app)
 
         // Every account's inbox, newest first, split into today and older.
         XCTAssertTrue(waitPastSavePasswordPrompt(app, until: app.staticTexts["Dîner samedi ?"]))
@@ -193,12 +193,12 @@ final class SignInFlowUITests: XCTestCase {
     func testWrongPasswordShowsAnError() throws {
         let app = launchAtCredentials()
         let username = app.textFields["usernameField"]
-        username.tap()
+        tap(username, in: app)
         username.typeText("alex")
         let password = app.secureTextFields["passwordField"]
-        password.tap()
+        tap(password, in: app)
         password.typeText("wrong")
-        app.buttons["signInButton"].tap()
+        tap(app.buttons["signInButton"], in: app)
 
         let error = app.staticTexts["errorMessage"]
         XCTAssertTrue(error.waitForExistence(timeout: 15))

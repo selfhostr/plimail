@@ -78,6 +78,20 @@ export class PushStore {
     return notifyRulesOf(row?.preferences);
   }
 
+  /**
+   * The folder's `special_use` (`\\Junk`, `\\Trash`...), null when it has none or is not synced yet. The
+   * important-sender override never applies in Junk or Trash (`rules.ts#vipOverrideApplies`).
+   */
+  async folderSpecialUse(accountId: string, path: string): Promise<string | null> {
+    const row = await this.db
+      .selectFrom('folders')
+      .select('special_use')
+      .where('account_id', '=', accountId)
+      .where('path', '=', path)
+      .executeTakeFirst();
+    return row?.special_use ?? null;
+  }
+
   /** The thread ids of messages (`messages.id`), to match them against muted threads. Unknown ids are left out. */
   async threadIds(ids: string[]): Promise<Map<string, ThreadIds>> {
     const out = new Map<string, ThreadIds>();

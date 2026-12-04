@@ -307,7 +307,13 @@ describe('notification rules (notifyVips, mutedThreads, quietHours)', () => {
   const UTC_NOON = Date.parse('2026-12-04T12:00:00Z');
   function ruled(
     prefs: Record<string, unknown>,
-    opts: { folders?: string[]; at?: number; rulesFail?: boolean } = {},
+    opts: {
+      folders?: string[];
+      at?: number;
+      rulesFail?: boolean;
+      specialUse?: Record<string, string>;
+      specialUseFails?: boolean;
+    } = {},
   ) {
     const sent: string[] = [];
     const appBodies: Record<string, unknown>[] = [];
@@ -328,6 +334,10 @@ describe('notification rules (notifyVips, mutedThreads, quietHours)', () => {
       },
       threadIds: async (ids: string[]) =>
         new Map(ids.map((id) => [id, { threadKey: `t-${id}`, threadId: `t-${id}`, messageId: `<${id}@x>` }])),
+      folderSpecialUse: async (_accountId: string, path: string) => {
+        if (opts.specialUseFails) throw new Error('db down');
+        return opts.specialUse?.[path] ?? null;
+      },
     };
     const notifier = createNewMailNotifier({
       store,
@@ -386,6 +396,33 @@ describe('notification rules (notifyVips, mutedThreads, quietHours)', () => {
     expect(s.sent).toEqual(['f2']);
     expect(s.appBodies.map((b) => b.folder)).toEqual(['Work']);
     expect(await s.notifier.select('u1', 'acc', [from('f3', 'ann@example.org')], 1, 'Work')).toBeNull();
+  });
+
+  it('a spoofed important sender in Junk or Trash never pushes, in INBOX during quiet hours it does', async () => {
+    const specialUse = { Junk: '\\Junk', Trash: '\\Trash', Archive: '\\Archive' };
+    const s = ruled({ quietHours: quietNoon, notifyVips: ['boss@example.org'] }, { specialUse });
+    await s.notifier.notifyNewMail('u1', 'acc', [from('j1', 'boss@example.org')], 1, 'Junk');
+    await s.notifier.notifyNewMail('u1', 'acc', [from('t1', 'boss@example.org')], 1, 'Trash');
+    expect(s.sent).toEqual([]);
+    expect(s.appBodies).toEqual([]);
+    await s.notifier.notifyNewMail('u1', 'acc', [from('i1', 'boss@example.org')]);
+    await s.notifier.notifyNewMail('u1', 'acc', [from('a1', 'boss@example.org')], 1, 'Archive');
+    expect(s.sent).toEqual(['i1', 'a1']);
+    // A notified Junk folder still pushes normally outside the quiet hours.
+    const open = ruled(
+      { notifyVips: ['boss@example.org'] },
+      { specialUse, folders: ['INBOX', 'Junk'], at: Date.parse('2026-12-05T12:00:00Z') },
+    );
+    await open.notifier.notifyNewMail('u1', 'acc', [from('j2', 'ann@example.org')], 1, 'Junk');
+    expect(open.sent).toEqual(['j2']);
+  });
+
+  it('an unreadable folder special use keeps the override in INBOX only', async () => {
+    const s = ruled({ quietHours: quietNoon, notifyVips: ['boss@example.org'] }, { specialUseFails: true });
+    await s.notifier.notifyNewMail('u1', 'acc', [from('w1', 'boss@example.org')], 1, 'Work');
+    await s.notifier.notifyNewMail('u1', 'acc', [from('i2', 'boss@example.org')]);
+    expect(s.sent).toEqual(['i2']);
+    expect(s.logs).toContain('push: folder special use unavailable, no important-sender override');
   });
 
   it('pushes without the rules when they cannot be read, and says so', async () => {

@@ -1066,7 +1066,11 @@ account or another user's account:
    push, even from an important sender. Also taken out of the WebSocket `alertMessages`/`alertCount`
    (no toast, no sound); `messages` and `count` are unchanged.
 3. Sender (`From` address, case ignored) in `notifyVips`: push, even in quiet hours and even from a folder
-   the account does not notify about (`accounts.updateNotificationFolders`).
+   the account does not notify about (`accounts.updateNotificationFolders`), except from a folder whose
+   special use is `\Junk` or `\Trash` (the flag, case ignored, not the folder name): a `From` address is
+   trivially spoofed, so there the important sender is treated like anyone else (rules 4 and 5 apply).
+   Archive and the other folders keep the override. A folder special use that cannot be read (database
+   error) counts as Junk, except for INBOX.
 4. Quiet hours on: no push. They are on when `enabled`, `start` differs from `end`, and the wall clock in
    `timezone` (DST included) is in `[start, end)`, across midnight when `start` is later than `end`, on a
    day of `days` counted from the day the range started (Friday 22:00 to Saturday 07:00 is Friday's). A

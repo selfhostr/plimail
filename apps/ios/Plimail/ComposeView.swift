@@ -29,7 +29,7 @@ struct ComposeView: View {
     @State private var subject: String
     @State private var text: String
     @State private var files: [OutgoingMessage.File]
-    @State private var priority = OutgoingMessage.Priority.normal
+    @State private var highPriority = false
     @State private var readReceipt = false
     @State private var sending = false
     @State private var failure: String?
@@ -59,56 +59,7 @@ struct ComposeView: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 8)
             }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    fromRow
-                    RecipientField(
-                        label: String(localized: "À"), addresses: $to, text: $toText, focus: $focus, field: .to,
-                        identifier: "toField"
-                    ) {
-                        if !showsCopies {
-                            Button("Cc, Cci") { showsCopies = true }
-                                .font(.system(size: 15))
-                                .foregroundStyle(Color.ink3)
-                                .frame(minHeight: 44)
-                                .accessibilityIdentifier("showCopiesButton")
-                        }
-                    }
-                    if showsCopies {
-                        RecipientField(
-                            label: String(localized: "Cc"), addresses: $cc, text: $ccText, focus: $focus, field: .cc,
-                            identifier: "ccField")
-                        RecipientField(
-                            label: String(localized: "Cci"), addresses: $bcc, text: $bccText, focus: $focus,
-                            field: .bcc, identifier: "bccField")
-                    }
-                    if !suggestions.isEmpty, focus == .to || focus == .cc || focus == .bcc {
-                        suggestionList
-                    }
-                    subjectRow
-                    if !files.isEmpty { fileList }
-                    TextField("", text: $text, prompt: Text("Votre message").foregroundStyle(Color.ink3), axis: .vertical)
-                        .font(.system(size: 16))
-                        .lineSpacing(5)
-                        .foregroundStyle(Color.inkBody)
-                        .lineLimit(10...)
-                        .focused($focus, equals: .body)
-                        .padding(.vertical, 16)
-                        .accessibilityLabel("Message")
-                        .accessibilityIdentifier("bodyField")
-                    if let quoted = draft.quotedBody {
-                        Text(quoted)
-                            .font(.system(size: 14))
-                            .foregroundStyle(Color.ink2)
-                            .lineSpacing(3)
-                            .padding(.leading, 10)
-                            .overlay(alignment: .leading) { Rectangle().fill(Color.lineStrong).frame(width: 2) }
-                            .padding(.bottom, 24)
-                            .accessibilityLabel("Message cité")
-                    }
-                }
-                .padding(.horizontal, 16)
-            }
+            ScrollView { form }
             .scrollDismissesKeyboard(.interactively)
             toolbar
         }
@@ -131,6 +82,57 @@ struct ComposeView: View {
             Button("Abandonner", role: .destructive) { dismiss() }
             Button("Continuer l'écriture", role: .cancel) {}
         }
+    }
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            fromRow
+            RecipientField(
+                label: String(localized: "À"), addresses: $to, text: $toText, focus: $focus, field: .to,
+                identifier: "toField"
+            ) {
+                if !showsCopies {
+                    Button("Cc, Cci") { showsCopies = true }
+                        .font(.system(size: 15))
+                        .foregroundStyle(Color.ink3)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("showCopiesButton")
+                }
+            }
+            if showsCopies {
+                RecipientField(
+                    label: String(localized: "Cc"), addresses: $cc, text: $ccText, focus: $focus, field: .cc,
+                    identifier: "ccField")
+                RecipientField(
+                    label: String(localized: "Cci"), addresses: $bcc, text: $bccText, focus: $focus,
+                    field: .bcc, identifier: "bccField")
+            }
+            if !suggestions.isEmpty, focus == .to || focus == .cc || focus == .bcc {
+                suggestionList
+            }
+            subjectRow
+            if !files.isEmpty { fileList }
+            TextField("", text: $text, prompt: Text("Votre message").foregroundStyle(Color.ink3), axis: .vertical)
+                .font(.system(size: 16))
+                .lineSpacing(5)
+                .foregroundStyle(Color.inkBody)
+                .lineLimit(10...)
+                .focused($focus, equals: .body)
+                .padding(.vertical, 16)
+                .accessibilityLabel("Message")
+                .accessibilityIdentifier("bodyField")
+            if let quoted = draft.quotedBody {
+                Text(quoted)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Color.ink2)
+                    .lineSpacing(3)
+                    .padding(.leading, 10)
+                    .overlay(alignment: .leading) { Rectangle().fill(Color.lineStrong).frame(width: 2) }
+                    .padding(.bottom, 24)
+                    .accessibilityLabel("Message cité")
+            }
+        }
+        .padding(.horizontal, 16)
     }
 
     private var header: some View {
@@ -285,9 +287,7 @@ struct ComposeView: View {
             .accessibilityLabel("Photo")
             Spacer()
             Menu {
-                Toggle(
-                    "Priorité haute",
-                    isOn: Binding(get: { priority == .high }, set: { priority = $0 ? .high : .normal }))
+                Toggle("Priorité haute", isOn: $highPriority)
                 Toggle("Demander un accusé de lecture", isOn: $readReceipt)
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 19))
@@ -458,7 +458,7 @@ struct ComposeView: View {
         }
         let message = OutgoingMessage(
             from: sender, to: to, cc: cc, bcc: bcc, subject: subject, body: text, quotedBody: draft.quotedBody,
-            inReplyTo: draft.inReplyTo, references: draft.references, priority: priority, readReceipt: readReceipt,
+            inReplyTo: draft.inReplyTo, references: draft.references, priority: highPriority ? .high : .normal, readReceipt: readReceipt,
             files: files)
         if store.sample != nil {
             dismiss()
@@ -520,7 +520,8 @@ private struct RecipientField<Accessory: View>: View {
             Text(label)
                 .font(.system(size: 15))
                 .foregroundStyle(Color.ink2)
-                .frame(width: 44, minHeight: 48, alignment: .leading)
+                .frame(width: 44, alignment: .leading)
+                .frame(minHeight: 48)
             FlowLayout(spacing: 6) {
                 ForEach(addresses, id: \.self) { address in
                     Button {

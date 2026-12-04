@@ -12,7 +12,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.selfhostr.plimail.core.auth.QrError
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
@@ -93,6 +97,29 @@ class QrScreenshotTest {
                 object : QrActions {},
             )
         }
+    }
+
+    @Test
+    fun `the keyboard key of the PIN never approves, Refuser comes first`() {
+        val other = info.copy(pinRequired = true)
+        var approved = 0
+        var denied = 0
+        val actions = object : QrActions {
+            override fun approve() { approved++ }
+            override fun deny() { denied++ }
+        }
+        compose.setContent {
+            PlimailTheme { QrApproveScreen(other, QrUiState(step = QrStep.Approve("id", other), pin = "1234"), requestedAt, actions) }
+        }
+        compose.onNode(hasSetTextAction()).performImeAction()
+        compose.waitForIdle()
+        assertEquals(0, approved)
+        val deny = compose.onNodeWithText("Refuser").fetchSemanticsNode().boundsInRoot.top
+        val approve = compose.onNodeWithText("Approuver").fetchSemanticsNode().boundsInRoot.top
+        assertTrue(deny < approve)
+        compose.onNodeWithText("Approuver").performClick()
+        assertEquals(1, approved)
+        assertEquals(0, denied)
     }
 
     @Test

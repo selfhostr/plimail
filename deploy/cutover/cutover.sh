@@ -5,16 +5,18 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 
 ALLOW_DIRTY=0
+SKIP_DATA=0
 IMAGE=
 for a in "$@"; do
   case $a in
     --dry-run) DRY=1 ;;
     --allow-dirty) ALLOW_DIRTY=1 ;;
+    --skip-data-step) SKIP_DATA=1 ;;
     -*) die "unknown flag $a" ;;
     *) [ -z "$IMAGE" ] || die "one image only"; IMAGE=$a ;;
   esac
 done
-[ -n "$IMAGE" ] || die "usage: cutover.sh [--dry-run] [--allow-dirty] <new-image>"
+[ -n "$IMAGE" ] || die "usage: cutover.sh [--dry-run] [--allow-dirty] [--skip-data-step] <new-image>"
 
 OVERRIDE=$DIR/docker-compose.override.yml
 [ -f "$DIR/docker-compose.yml" ] || die "no docker-compose.yml in $DIR"
@@ -100,6 +102,25 @@ else
 fi
 run cp -p "$OVERRIDE" "$SAVED"
 
+# Data step (migrate-data.sh, docs/GATES.md G4): with the old backend stopped, so that nothing writes
+# meanwhile and the old frontend never reads a converted preference, convert the preferences (originals kept in
+# cutover_preferences_backup), move every sequence past its rows and check the volumes before and after, in one
+# transaction. Any difference rolls it back: the old backend is started again on its unchanged image.
+# --skip-data-step leaves it out (a database the step already ran on is fine too: it is idempotent).
+if [ "$SKIP_DATA" = 1 ]; then
+  say "data step skipped (--skip-data-step)"
+else
+  run docker compose --project-directory "$DIR" stop plimail
+  if [ "$DRY" = 1 ]; then
+    printf '+ %s/migrate-data.sh --report %s\n' "$here" "$BACKUPS/migrate-data-$STAMP.tsv"
+  elif ! "$here/migrate-data.sh" --report "$BACKUPS/migrate-data-$STAMP.tsv"; then
+    say "data step failed: starting the old backend again on $CURRENT" >&2
+    docker compose --project-directory "$DIR" start plimail || true
+    wait_health || say "the old backend is not healthy either: act by hand" >&2
+    die "cutover to $IMAGE stopped at the data step, nothing converted, still on $CURRENT (dump: $DUMP)"
+  fi
+fi
+
 if [ "$DRY" = 1 ]; then
   printf '+ set services.plimail.image: %s -> %s in %s\n' "$CURRENT" "$IMAGE" "$OVERRIDE"
 else
@@ -122,7 +143,7 @@ if wait_health; then
   say "healthy on $IMAGE"
   say "next: log in, open a mailbox, send and receive a test mail, watch the logs"
   say "  (docker compose logs -f plimail) for an hour. Dump: $DUMP"
-  say "rollback: $here/rollback.sh $SAVED"
+  say "rollback: $here/rollback.sh $SAVED (puts the original preferences back too)"
   exit 0
 fi
 

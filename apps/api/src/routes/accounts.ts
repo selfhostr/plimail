@@ -66,7 +66,7 @@ const nameOf = (name: string, email: string): string => {
 };
 
 /** What the API returns of an account: no password, no token; the signature sanitized on every read. */
-function publicAccount(a: AccountRow) {
+export function publicAccount(a: AccountRow) {
   return {
     id: a.id,
     name: a.name,
@@ -105,7 +105,7 @@ function publicAccount(a: AccountRow) {
   };
 }
 
-const publicAlias = (a: AliasRow) => ({
+export const publicAlias = (a: AliasRow) => ({
   id: a.id,
   account_id: a.account_id,
   name: a.name,

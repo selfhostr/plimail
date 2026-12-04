@@ -508,10 +508,26 @@ describe('share targets', () => {
     expect(over.headers.get('retry-after')).toBeTruthy();
   });
 
+  it('finds a verified address by its whole address only, never the asker', async () => {
+    const { asBob } = await setup();
+    const hit = await json(await kit.call('GET', '/api/calendar/share-targets?q=Bob%40example.org'));
+    expect(hit).toEqual({ users: [{ name: 'Bob B.', email: 'bob@example.org' }] });
+    // A fragment of an address or of a name lists nobody.
+    for (const q of ['bob', 'B.', 'example.org', '%40example.org', 'bob%40example']) {
+      expect((await json(await kit.call('GET', `/api/calendar/share-targets?q=${q}`))).users).toEqual([]);
+    }
+    expect(
+      (await json(await kit.call('GET', '/api/calendar/share-targets?q=ann%40example.org'))).users,
+    ).toEqual([]);
+    expect((await json(await asBob('GET', '/api/calendar/share-targets?q=ann%40example.org'))).users).toEqual(
+      [{ name: null, email: 'ann@example.org' }],
+    );
+  });
+
   it('never suggests an address nobody proved', async () => {
     await setup();
     const typed = await addUser(kit.pg.db, 'typed');
     await mailAccount(typed, 'ceo@example.org', false);
-    expect((await json(await kit.call('GET', '/api/calendar/share-targets?q=ceo'))).users).toEqual([]);
+    expect((await json(await kit.call('GET', '/api/calendar/share-targets?q=ceo%40example.org'))).users).toEqual([]);
   });
 });

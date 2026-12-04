@@ -6,14 +6,18 @@ import { createHash, randomBytes } from 'node:crypto';
 import { authRoutes } from '@plimail/contract';
 import { BcryptBusyError } from '../auth/bcryptPool.ts';
 import {
+  bearerToken,
   createDevice,
+  DEFAULT_DEVICE_LIFETIMES,
   DEVICE_NAME_MAX,
   DEVICE_PLATFORMS,
+  DEVICE_REFRESH_LIMIT,
   type DevicePlatform,
   type DeviceRow,
   deviceSessionId,
   listActiveDevices,
   revokeDevice,
+  rotateDeviceToken,
 } from '../auth/deviceTokens.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import {
@@ -81,6 +85,7 @@ function deviceName(v: unknown): string | null {
 export function registerAuthDeviceRoutes(api: Api): void {
   const R = byId(authRoutes);
   const { deps } = api;
+  const lifetimes = () => deps.config.deviceLifetimes ?? DEFAULT_DEVICE_LIFETIMES;
 
   /** Stores the device, logs `device_login`, starts the mail connections; the 200 or 409 to answer. */
   async function signInDevice(
@@ -97,6 +102,8 @@ export function registerAuthDeviceRoutes(api: Api): void {
       epoch: pending.epoch,
       ip,
       now: deps.auth.now(),
+      isAdmin: user.is_admin,
+      lifetimes: lifetimes(),
     });
     if (!created) {
       return c.json(
@@ -115,7 +122,13 @@ export function registerAuthDeviceRoutes(api: Api): void {
       success: true,
     });
     return c.json(
-      { token: created.token, device: deviceView(created.device, null), user: authUser(user), ...extra },
+      {
+        token: created.token,
+        expiresAt: new Date(created.expiresAt).toISOString(),
+        device: deviceView(created.device, null),
+        user: authUser(user),
+        ...extra,
+      },
       200,
     );
   }
@@ -298,10 +311,45 @@ export function registerAuthDeviceRoutes(api: Api): void {
 
   api.route(R['auth.listDevices'], async (c) => {
     const current = c.get('session').deviceId;
-    const rows = await listActiveDevices(deps.db, c.get('userId'), deps.auth.now());
+    const rows = await listActiveDevices(deps.db, c.get('userId'), deps.auth.now(), lifetimes());
     const devices = rows.map((d) => deviceView(d, current));
     devices.sort((a, b) => Number(b.current) - Number(a.current));
     return c.json({ devices }, 200);
+  });
+
+  api.route(R['auth.deviceRefresh'], async (c) => {
+    const session = c.get('session');
+    const deviceId = session.deviceId;
+    // The token is the request's own (auth/bearer.ts checked it): the current one, or the one it replaced
+    // while that one's grace lasts.
+    const token = deviceId ? bearerToken(c.req.header('authorization')) : null;
+    if (!deviceId || !token) {
+      return c.json(
+        { error: 'Only a device token can be refreshed', code: 'device_token_required' as const },
+        400,
+      );
+    }
+    const { max, windowMs } = DEVICE_REFRESH_LIMIT;
+    const hit = deps.auth.limiter.consume(`device-refresh:${deviceId}`, max, windowMs);
+    if (hit.limited) return tooMany(c, hit.resetMs, { error: 'Too many refreshes. Please wait.' });
+    const rotated = await rotateDeviceToken(deps.db, {
+      deviceId,
+      token,
+      now: deps.auth.now(),
+      lifetimes: lifetimes(),
+    });
+    if (!rotated) {
+      c.header('WWW-Authenticate', 'Bearer error="invalid_token"');
+      return c.json({ error: 'Not authenticated', code: 'invalid_token' as const }, 401);
+    }
+    return c.json(
+      {
+        token: rotated.token,
+        expiresAt: new Date(rotated.expiresAt).toISOString(),
+        device: deviceView(rotated.device, deviceId),
+      },
+      200,
+    );
   });
 
   api.route(R['auth.revokeDevice'], async (c, { params }) => {

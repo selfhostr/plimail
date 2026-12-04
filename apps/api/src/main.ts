@@ -171,7 +171,7 @@ const users = new PgUserDirectory(db, log);
 const hub = createWsHub({
   sessions,
   users,
-  devices: deviceVerifier(() => db),
+  devices: deviceVerifier(() => db, Date.now, api.deviceLifetimes),
   sessionSecret: api.sessionSecret,
   appUrl: api.appUrl,
   production: api.production,

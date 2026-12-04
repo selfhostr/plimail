@@ -189,12 +189,25 @@ export const DeviceLoginBody = z.object({
   resend: z.boolean().optional(),
 });
 
-/** A device signed in: its bearer token, shown once and never again. */
+/**
+ * A device signed in: its bearer token, shown once and never again, and when that token stops being accepted
+ * unless [auth.deviceRefresh] swaps it before (ISO 8601).
+ */
 export const DeviceSignedInBody = z.object({
   token: z.string(),
+  /** Always sent by this server; optional so that an app still decodes the answer of a server before #436. */
+  expiresAt: z.string().optional(),
   device: AuthDevice,
   user: AuthUser,
   recoveryCodesRemaining: z.number().int().optional(),
+});
+
+/** `auth.deviceRefresh`: the device's new token, shown once; the one sent stays accepted for 5 minutes. */
+export const DeviceRefreshedBody = z.object({
+  token: z.string(),
+  expiresAt: z.string(),
+  /** The device, `current: true`. */
+  device: AuthDevice,
 });
 
 /** The second step of a device sign-in; `challenge` goes back with the code. */
@@ -371,6 +384,19 @@ export const authRoutes = defineRoutes([
       503: SmtpDisabledBody,
     },
     spec: `${SPEC}#authdevicelogin`,
+  },
+  {
+    id: 'auth.deviceRefresh',
+    method: 'POST',
+    path: '/api/auth/device-refresh',
+    auth: 'session',
+    responses: {
+      200: DeviceRefreshedBody,
+      400: CodedErrorBody,
+      401: ErrorBody,
+      429: ErrorBody,
+    },
+    spec: `${SPEC}#authdevicerefresh`,
   },
   {
     id: 'auth.listDevices',

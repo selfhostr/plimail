@@ -10,12 +10,14 @@ import { NOT_AUTHENTICATED } from '../guards.ts';
 import { readCookie, SESSION_COOKIE, Session } from '../session.ts';
 import {
   bearerToken,
+  DEFAULT_DEVICE_LIFETIMES,
   deviceSessionId,
   isBearerHeader,
   moveDeviceEpoch,
   revokeDevice,
   verifyDeviceToken,
 } from './deviceTokens.ts';
+import { logAuthEvent } from './events.ts';
 import { clientIp } from './http.ts';
 import { sessionEpochOf } from './sessionEpoch.ts';
 
@@ -48,8 +50,22 @@ export function sessionOrBearer(
       return c.json({ error: 'Already signed in with a device token', code: BEARER_NOT_ALLOWED }, 400);
     }
     const token = bearerToken(header);
+    const ip = clientIp(c);
     const device = token
-      ? await verifyDeviceToken(deps.db, token, { now: deps.auth.now(), ip: clientIp(c) })
+      ? await verifyDeviceToken(deps.db, token, {
+          now: deps.auth.now(),
+          ip,
+          lifetimes: deps.config.deviceLifetimes ?? DEFAULT_DEVICE_LIFETIMES,
+          // A replaced token used after its grace: it was copied, so the device was revoked. Its sockets close.
+          onReuse: (reused) => {
+            deps.hub.closeSession(deviceSessionId(reused.id), 'Unauthorized');
+            void logAuthEvent(deps.db, deps.log, 'device_token_reuse', {
+              userId: reused.userId,
+              ip,
+              success: false,
+            });
+          },
+        })
       : null;
     const user = device
       ? await deps.db
@@ -75,13 +91,10 @@ export function sessionOrBearer(
 
     try {
       if (session.destroyed) {
-        // Sign out (auth.logout): the token ends with it. A guard that destroyed the session because the epoch
-        // moved meanwhile is not a sign out: the token is already dead by its epoch, and revoking it here would
-        // also end the device whose own concurrent request changed the password (and moves it to the new epoch).
-        const user = await deps.users.find(device.userId);
-        if (user && user.sessionEpoch === device.epoch) {
-          await revokeDevice(deps.db, device.userId, device.id);
-        }
+        // A sign out (auth.logout, the PIN failure that signs out) says so explicitly: the token ends with it,
+        // whatever happened to the epoch meanwhile. A guard that destroyed the session because the epoch moved
+        // is not a sign out: the token is already dead by its epoch, unless its own password change moved it.
+        if (session.signedOut) await revokeDevice(deps.db, device.userId, device.id);
         deps.hub.closeSession(sessionId, 'Unauthorized');
       } else if (session.data.userId === device.userId && sessionEpochOf(session.data) > device.epoch) {
         // This request changed the user's own password: the device stays signed in, as a cookie session does.

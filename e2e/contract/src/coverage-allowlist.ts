@@ -71,6 +71,12 @@ const justified: readonly Exemption[] = [
     reason:
       'needs the assistant on (AI_PROVIDERS and a provider): the run never sends mail to a provider; routes/ai.test.ts covers it with a fake provider',
   })),
+  ...(['success', 404, 409] as const).map((want) => ({
+    route: 'ai.chat',
+    want,
+    reason:
+      'needs the assistant on (AI_PROVIDERS and a provider): the chat never sends mail to a provider; routes/aiChat.test.ts covers it with a fake provider',
+  })),
   {
     route: 'categories.refreshSource',
     want: 'success',

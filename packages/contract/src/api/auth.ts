@@ -561,7 +561,11 @@ export const authRoutes = defineRoutes([
     responses: {
       200: OkBody,
       400: ErrorBody,
-      401: z.union([ErrorBody.extend({ signedOut: z.literal(true) }), ErrorBody]),
+      401: z.union([
+        ErrorBody.extend({ signedOut: z.literal(true) }),
+        // Wrong PIN: the tries left before the session is closed.
+        ErrorBody.extend({ attemptsLeft: z.number().int().min(0).optional() }),
+      ]),
     },
     spec: `${SPEC}#authunlock`,
   },

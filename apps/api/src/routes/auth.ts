@@ -725,14 +725,15 @@ export function registerAuthRoutes(api: Api): void {
     const failKey = `unlock:${userId}`;
     if (!(await verifyPassword(pin, row.lock_pin_hash))) {
       // Only failures count, so a right PIN is never throttled; the 5th failure signs out.
-      if (deps.auth.limiter.consume(failKey, UNLOCK_FAILS - 1, UNLOCK_WINDOW_MS).limited) {
+      const fail = deps.auth.limiter.consume(failKey, UNLOCK_FAILS - 1, UNLOCK_WINDOW_MS);
+      if (fail.limited) {
         deps.auth.limiter.reset(failKey);
         // Everyone signed in on this browser goes, or a switch would step around the lock.
         await endBundle(c);
         c.get('session').signOut();
         return c.json({ error: 'Too many attempts', signedOut: true as const }, 401);
       }
-      return c.json({ error: 'Incorrect PIN' }, 401);
+      return c.json({ error: 'Incorrect PIN', attemptsLeft: Math.max(0, UNLOCK_FAILS - fail.count) }, 401);
     }
     deps.auth.limiter.reset(failKey);
     // The dedicated path: a plain `locked = false` is not saved over a stored lock.

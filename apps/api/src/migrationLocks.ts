@@ -8,6 +8,7 @@
 // A new migration that adds a trigger or an index to an existing table needs nothing more: write it as a plain
 // `CREATE OR REPLACE TRIGGER` or `CREATE [UNIQUE] INDEX IF NOT EXISTS` statement (not inside a DO block) and
 // the runner skips it once it is in place.
+import { createHash } from 'node:crypto';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
 
@@ -45,10 +46,34 @@ const EVENT_ORDER = ['INSERT', 'DELETE', 'UPDATE', 'TRUNCATE'];
 const EVENTS =
   / (BEFORE|AFTER|INSTEAD OF) ((?:INSERT|DELETE|UPDATE|TRUNCATE)(?: OR (?:INSERT|DELETE|UPDATE|TRUNCATE))*) ON /;
 
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+
+/**
+ * The comment `recordStatement` puts on a trigger it created: the hash of the statement (normalized) and the
+ * hash of what Postgres stored for it (pg_get_triggerdef). Postgres rewrites a WHEN clause (a ROW() IS
+ * DISTINCT FROM becomes a chain of ORs with casts), so the stored text alone cannot be compared with the
+ * statement; the second hash catches a trigger replaced by hand since (CREATE OR REPLACE keeps the comment).
+ */
+const fingerprint = (statement: string, storedDef: string) =>
+  `plimail:${sha256(normalizeTriggerDef(statement))}:${sha256(storedDef)}`;
+
+type FoundTrigger = { def: string; enabled: string; comment: string | null };
+
+async function findTrigger(db: Database, name: string, table: string): Promise<FoundTrigger | undefined> {
+  const { rows } = await sql<FoundTrigger>`
+    SELECT pg_get_triggerdef(t.oid) AS def, t.tgenabled AS enabled,
+      obj_description(t.oid, 'pg_trigger') AS comment
+    FROM pg_trigger t
+    WHERE t.tgname = ${name} AND t.tgrelid = to_regclass(${table}) AND NOT t.tgisinternal`.execute(db);
+  return rows[0];
+}
+
 /**
  * False when running `statement` would change nothing, read from the catalogs without a lock on the table:
- * - `CREATE OR REPLACE TRIGGER`: a trigger of that name on that table, enabled, with the same definition
- *   (pg_get_triggerdef). Without this check it takes SHARE ROW EXCLUSIVE on the table at every start.
+ * - `CREATE OR REPLACE TRIGGER`: a trigger of that name on that table, enabled, and either carrying the
+ *   fingerprint of this very statement and of its current definition (`recordStatement`), or, without a
+ *   fingerprint, with the same definition (pg_get_triggerdef, `normalizeTriggerDef`). Without this check it
+ *   takes SHARE ROW EXCLUSIVE on the table at every start.
  * - `CREATE [UNIQUE] INDEX IF NOT EXISTS`: a relation of that name exists. Postgres checks that only after it
  *   has taken SHARE on the table.
  * Every other statement is needed (CREATE TABLE IF NOT EXISTS skips before it locks anything).
@@ -56,17 +81,10 @@ const EVENTS =
 export async function statementNeeded(db: Database, statement: string): Promise<boolean> {
   const trigger = TRIGGER.exec(statement);
   if (trigger) {
-    const [, name, table] = trigger;
-    const { rows } = await sql<{ def: string; enabled: string }>`
-      SELECT pg_get_triggerdef(t.oid) AS def, t.tgenabled AS enabled
-      FROM pg_trigger t
-      WHERE t.tgname = ${name} AND t.tgrelid = to_regclass(${table}) AND NOT t.tgisinternal`.execute(db);
-    const found = rows[0];
-    return !(
-      found &&
-      found.enabled === 'O' &&
-      normalizeTriggerDef(found.def) === normalizeTriggerDef(statement)
-    );
+    const found = await findTrigger(db, trigger[1] as string, trigger[2] as string);
+    if (found?.enabled !== 'O') return true;
+    if (found.comment?.startsWith('plimail:')) return found.comment !== fingerprint(statement, found.def);
+    return normalizeTriggerDef(found.def) !== normalizeTriggerDef(statement);
   }
   const index = INDEX.exec(statement);
   if (index) {
@@ -74,6 +92,23 @@ export async function statementNeeded(db: Database, statement: string): Promise<
     return !rows[0]?.r;
   }
   return true;
+}
+
+/**
+ * After `statement` ran: a trigger gets its fingerprint as comment, for `statementNeeded` at the next start.
+ * COMMENT ON TRIGGER takes SHARE UPDATE EXCLUSIVE on the table, which writers do not conflict with, and the
+ * transaction already holds SHARE ROW EXCLUSIVE from the CREATE TRIGGER: no new wait.
+ */
+export async function recordStatement(db: Database, statement: string): Promise<void> {
+  const trigger = TRIGGER.exec(statement);
+  if (!trigger) return;
+  const name = trigger[1] as string;
+  const table = trigger[2] as string;
+  const found = await findTrigger(db, name, table);
+  if (!found) return;
+  const text = fingerprint(statement, found.def);
+  // name and table are plain identifiers (TRIGGER), the text is hex: nothing to quote.
+  await sql.raw(`COMMENT ON TRIGGER ${name} ON ${table} IS '${text}'`).execute(db);
 }
 
 /** The table a statement locks first, when it can be read from it (for the error message). */

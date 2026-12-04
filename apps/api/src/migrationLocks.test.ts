@@ -53,6 +53,42 @@ describe('statementNeeded', () => {
     ).not.toBeNull();
   });
 
+  it('every trigger of the migrations carries its fingerprint', async () => {
+    const { rows } = await t.pool.query(
+      `SELECT t.tgname, obj_description(t.oid, 'pg_trigger') AS c FROM pg_trigger t WHERE t.tgname LIKE 'plimail_%'`,
+    );
+    expect(rows.length).toBe(triggers.length);
+    for (const r of rows) expect(r.c, r.tgname).toMatch(/^plimail:[0-9a-f]{64}:[0-9a-f]{64}$/);
+  });
+
+  it('skips a WHEN trigger Postgres rewrote, by its fingerprint, and nothing else', async () => {
+    const when = `CREATE OR REPLACE TRIGGER plimail_test_when AFTER UPDATE ON messages FOR EACH ROW
+      WHEN (ROW(NEW.is_read, NEW.is_starred) IS DISTINCT FROM ROW(OLD.is_read, OLD.is_starred))
+      EXECUTE FUNCTION public.plimail_sync_account_parts()`;
+    const migrations = [...MIGRATIONS, { name: '9999_when', statements: [when] }];
+    await applyMigrations(t.db, { migrations });
+    expect(await statementNeeded(t.db, when)).toBe(false);
+    // The stored text is not the statement's: without the fingerprint it would run at every start.
+    await t.pool.query('COMMENT ON TRIGGER plimail_test_when ON messages IS NULL');
+    expect(await statementNeeded(t.db, when)).toBe(true);
+    await applyMigrations(t.db, { migrations });
+    expect(await statementNeeded(t.db, when)).toBe(false);
+    // Another statement under the same name.
+    expect(await statementNeeded(t.db, when.replace('NEW.is_starred', 'NEW.is_deleted'))).toBe(true);
+    // Replaced by hand: CREATE OR REPLACE keeps the comment, the stored definition no longer matches it.
+    await t.pool.query(`CREATE OR REPLACE TRIGGER plimail_test_when AFTER UPDATE ON messages FOR EACH ROW
+      WHEN (NEW.is_read IS DISTINCT FROM OLD.is_read) EXECUTE FUNCTION public.plimail_sync_account_parts()`);
+    expect(
+      (
+        await t.pool.query(
+          `SELECT obj_description(oid, 'pg_trigger') AS c FROM pg_trigger WHERE tgname = 'plimail_test_when'`,
+        )
+      ).rows[0].c,
+    ).toMatch(/^plimail:/);
+    expect(await statementNeeded(t.db, when)).toBe(true);
+    await t.pool.query('DROP TRIGGER plimail_test_when ON messages');
+  });
+
   it('runs every other statement', async () => {
     expect(await statementNeeded(t.db, 'CREATE TABLE IF NOT EXISTS sessions (id text)')).toBe(true);
   });

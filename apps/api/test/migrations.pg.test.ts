@@ -5,7 +5,7 @@ import { createDb, createLogger } from '@plimail/core';
 import pg from 'pg';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { ensureBaseSchema, loadBaselineSchema } from '../src/baseline.ts';
-import { applyMigrations, MigrationLockTimeoutError } from '../src/migrations.ts';
+import { applyMigrations, MIGRATIONS, MigrationLockTimeoutError } from '../src/migrations.ts';
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 
 const url = testDatabaseUrl();
@@ -77,12 +77,27 @@ describe.skipIf(!url)('applyMigrations on PostgreSQL', () => {
       return client;
     };
 
+    // A WHEN clause Postgres stores rewritten (pg_get_triggerdef differs from the statement): skipped by its
+    // fingerprint comment.
+    const migrations = [
+      ...MIGRATIONS,
+      {
+        name: '9999_when',
+        statements: [
+          `CREATE OR REPLACE TRIGGER plimail_test_when AFTER UPDATE ON messages FOR EACH ROW
+            WHEN (ROW(NEW.is_read, NEW.is_starred) IS DISTINCT FROM ROW(OLD.is_read, OLD.is_starred))
+            EXECUTE FUNCTION public.plimail_sync_account_parts()`,
+        ],
+      },
+    ];
+
     it('a second start with everything in place takes no lock on the tracked tables', async () => {
+      await applyMigrations(testDb.db, { migrations });
       // EXCLUSIVE lets only plain reads through: a CREATE TRIGGER or CREATE INDEX on them would wait.
       const client = await holder(`LOCK TABLE ${TRACKED.join(', ')} IN EXCLUSIVE MODE`);
       try {
         const started = Date.now();
-        await applyMigrations(testDb.db, { lockTimeoutMs: 2_000, retryDelaysMs: [] });
+        await applyMigrations(testDb.db, { migrations, lockTimeoutMs: 2_000, retryDelaysMs: [] });
         expect(Date.now() - started).toBeLessThan(2_000);
       } finally {
         await client.query('ROLLBACK');

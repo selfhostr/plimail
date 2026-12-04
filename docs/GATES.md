@@ -662,8 +662,10 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
         table from disk. Time them on a restored, production-sized copy of the dump; if 0003 and 0012 together
         come close to `HEALTH_TIMEOUT` (120 s), raise it, or create both indexes by hand beforehand with
         `CREATE INDEX CONCURRENTLY` and the same names and definitions (0012 is then a no-op).
-  - [ ] **Lock waits at boot are bounded.** A trigger whose definition is already identical
-        (`pg_get_triggerdef`) and an index that already exists are skipped without a lock on their table, so a
+  - [ ] **Lock waits at boot are bounded.** A trigger the same statement created (its comment
+        `plimail:<sha256 of the statement>:<sha256 of its pg_get_triggerdef>`; without one, a
+        `pg_get_triggerdef` identical to the statement) and an index that already exists are skipped without a
+        lock on their table, so a
         start on an up-to-date database takes no lock on the old backend's tables. Whatever still runs (the
         first start: 0003, 0004, 0012, 0056, 0059) waits at most 3 s per lock (`lock_timeout`; writes to that
         table queue behind the wait); the whole transaction is then rolled back and tried again after 5, 5, 10,

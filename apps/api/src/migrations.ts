@@ -19,6 +19,7 @@ import {
   lockHolders,
   lockTimeoutMessage,
   MigrationLockTimeoutError,
+  recordStatement,
   statementNeeded,
 } from './migrationLocks.ts';
 import { SYNC_CHANGES_STATEMENTS, SYNC_TRUNCATE_STATEMENTS } from './sync/schema.ts';
@@ -640,6 +641,7 @@ async function applyOnce(db: Database, migrations: Migration[], lockTimeoutMs: n
         if (!(await statementNeeded(trx, statement))) continue;
         try {
           await sql.raw(statement).execute(trx);
+          await recordStatement(trx, statement);
         } catch (err) {
           if (isLockTimeout(err)) throw new StatementLockTimeout(err, m.name, statement);
           throw err;

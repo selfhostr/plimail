@@ -4,6 +4,7 @@ import type { Database, EventBus, Logger } from '@plimail/core';
 import type { AccountsDeps } from './accounts/deps.ts';
 import type { RemoteDavClients } from './addressBooks/clients.ts';
 import type { AiServices } from './ai/services.ts';
+import type { DeviceLifetimes } from './auth/deviceTokens.ts';
 import type { AuthServices } from './auth/services.ts';
 import type { CalendarServices } from './calendar/services.ts';
 import type { CategoryListDeps } from './categories/sources.ts';
@@ -39,6 +40,11 @@ export type ApiConfig = {
    * no relay. Validated with `PUSH_RELAY_TOKEN` at boot (`loadPushRelay`).
    */
   pushRelayOrigin?: string | null;
+  /**
+   * The absolute lifetimes of device tokens (`DEVICE_TOKEN_TTL_DAYS` and co, auth/deviceTokens.ts). Left out:
+   * the defaults.
+   */
+  deviceLifetimes?: DeviceLifetimes;
 };
 
 /** One row of `users` as the guards need it. */

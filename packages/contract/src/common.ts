@@ -46,3 +46,17 @@ export const multilineText = (max: number) =>
     .max(max)
     .transform((s) => s.replace(/\r\n/g, '\n'))
     .pipe(z.string().regex(NO_CONTROL_BUT_LF, 'must not contain control characters other than line breaks'));
+
+/**
+ * A paging number of the query string (`limit`, `offset`). The server reads it from the text as it always
+ * did (`parseInt`, a repeated key arrives as an array and passes), so the validation is unchanged; the
+ * OpenAPI document (scripts/openapi.ts) shows it as a plain integer, which is what a client sends and what
+ * the Swift and Kotlin generators need instead of a string-or-array type.
+ */
+export const queryInt = <T extends z.ZodType>(schema: T) =>
+  schema.meta({
+    override: ({ jsonSchema }: { jsonSchema: Record<string, unknown> }) => {
+      for (const key of Object.keys(jsonSchema)) delete jsonSchema[key];
+      jsonSchema.type = 'integer';
+    },
+  });

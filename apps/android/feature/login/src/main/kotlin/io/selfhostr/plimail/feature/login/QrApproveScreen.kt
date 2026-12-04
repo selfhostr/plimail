@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -59,7 +60,6 @@ import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.FootNote
 import io.selfhostr.plimail.core.designsystem.PlimailTextField
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
-import io.selfhostr.plimail.core.designsystem.PrimaryButton
 import io.selfhostr.plimail.core.designsystem.Radius
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
@@ -82,10 +82,11 @@ fun QrApproveScreen(info: ApprovalInfo, state: QrUiState, now: Instant, actions:
                     .border(1.dp, colors.line, RoundedCornerShape(16.dp))
                     .background(colors.surfaceRaised, RoundedCornerShape(16.dp)),
             ) {
+                // specs/api/auth.md#approval-screen-data: the address and the place in large text, first.
+                Address(info)
+                HorizontalDivider(color = colors.line)
                 val rows = buildList {
                     add(R.string.qr_approve_browser to browserLine(info))
-                    add(R.string.qr_approve_ip to (info.ip ?: stringResource(R.string.qr_approve_ip_unknown)))
-                    place(info)?.let { add(R.string.qr_approve_place to it) }
                     add(R.string.qr_approve_account to info.account)
                     info.requestedAt?.let { add(R.string.qr_approve_requested to ago(it, now)) }
                 }
@@ -108,17 +109,20 @@ fun QrApproveScreen(info: ApprovalInfo, state: QrUiState, now: Instant, actions:
         }
         Column(modifier = Modifier.padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(Space.s6)) {
             if (info.pinRequired) {
+                val focus = LocalFocusManager.current
                 PlimailTextField(
                     value = state.pin,
                     onValueChange = actions::onPin,
                     label = stringResource(R.string.qr_approve_pin),
                     error = state.pinError?.let { stringResource(it.message()) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { actions.approve() }),
+                    // The keyboard's key never approves (specs/api/auth.md: nothing is approved without a tap on
+                    // Approuver); it only closes the keyboard.
+                    keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
                     visualTransformation = PasswordVisualTransformation(),
                 )
             }
-            PrimaryButton(stringResource(R.string.qr_approve), onClick = actions::approve, loading = state.busy)
+            // Refuser is the default (the spec wins over the mockup): first, and Approuver has no more weight.
             OutlinedButton(
                 onClick = actions::deny,
                 enabled = !state.busy,
@@ -127,12 +131,48 @@ fun QrApproveScreen(info: ApprovalInfo, state: QrUiState, now: Instant, actions:
                 border = BorderStroke(1.dp, colors.lineStrong),
                 colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = colors.warningInk),
             ) { Text(stringResource(R.string.qr_deny), style = TextStyle(fontSize = FontSize.input, fontWeight = FontWeight.Medium)) }
+            OutlinedButton(
+                onClick = actions::approve,
+                enabled = !state.busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = Size.button),
+                shape = RoundedCornerShape(Radius.button),
+                border = BorderStroke(1.dp, colors.lineStrong),
+                colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = colors.ink),
+            ) {
+                if (state.busy) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = colors.ink, strokeWidth = 2.dp)
+                } else {
+                    Text(stringResource(R.string.qr_approve), style = TextStyle(fontSize = FontSize.input, fontWeight = FontWeight.Medium))
+                }
+            }
             TextButton(
                 onClick = actions::notMe,
                 enabled = !state.busy,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
             ) { Text(stringResource(R.string.qr_not_me), style = TextStyle(fontSize = FontSize.md), color = colors.ink2) }
         }
+    }
+}
+
+/** The requesting address in large text, the approximate place under it. */
+@Composable
+private fun Address(info: ApprovalInfo) {
+    val colors = PlimailTheme.colors
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.s8, vertical = Space.s8),
+        verticalArrangement = Arrangement.spacedBy(Space.s2),
+    ) {
+        Text(stringResource(R.string.qr_approve_ip), style = TextStyle(fontSize = FontSize.md), color = colors.ink2)
+        Text(
+            info.ip ?: stringResource(R.string.qr_approve_ip_unknown),
+            style = TextStyle(fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold),
+            color = colors.ink,
+        )
+        Text(
+            place(info) ?: stringResource(R.string.qr_approve_place_unknown),
+            style = TextStyle(fontSize = FontSize.xl, fontWeight = FontWeight.Medium),
+            color = if (place(info) != null) colors.ink else colors.ink2,
+        )
     }
 }
 

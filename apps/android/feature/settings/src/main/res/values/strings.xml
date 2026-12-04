@@ -68,4 +68,27 @@
     <string name="settings_error_delete">Impossible de supprimer.</string>
     <string name="settings_error_name_required">Indiquez un nom.</string>
     <string name="settings_error_not_found">Cet élément n’existe plus.</string>
+
+    <string name="settings_lock">Verrouillage</string>
+    <string name="settings_lock_minutes">%d min</string>
+    <string name="settings_lock_off">Désactivé</string>
+    <string name="settings_lock_never">Jamais</string>
+    <string name="settings_lock_pin">Code PIN</string>
+    <string name="settings_lock_pin_on">Défini</string>
+    <string name="settings_lock_pin_none">Aucun</string>
+    <string name="settings_lock_pin_set">Définir un code PIN</string>
+    <string name="settings_lock_pin_change">Modifier le code PIN</string>
+    <string name="settings_lock_pin_remove">Supprimer le code PIN</string>
+    <string name="settings_lock_after">Verrouiller après</string>
+    <string name="settings_lock_after_note">Plimail se verrouille quand il reste en arrière-plan au moins ce temps. Ce délai est le même sur le web.</string>
+    <string name="settings_lock_no_pin_note">Définissez un code PIN pour verrouiller Plimail. Il sert aussi sur le web.</string>
+    <string name="settings_lock_biometric">Empreinte ou visage</string>
+    <string name="settings_lock_biometric_note">Déverrouiller sans saisir le code PIN, sur ce téléphone.</string>
+    <string name="settings_pin_current">Code PIN actuel</string>
+    <string name="settings_pin_new">Nouveau code PIN</string>
+    <string name="settings_pin_confirm">Confirmer le nouveau code PIN</string>
+    <string name="settings_pin_note">4 à 6 chiffres. Après 5 erreurs sur l’écran de verrouillage, Plimail vous déconnecte.</string>
+    <string name="settings_pin_error_format">Le code PIN doit compter 4 à 6 chiffres.</string>
+    <string name="settings_pin_error_mismatch">Les deux codes PIN ne correspondent pas.</string>
+    <string name="settings_pin_error_current">Code PIN actuel incorrect.</string>
 </resources>

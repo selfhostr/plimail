@@ -49,7 +49,7 @@ import io.selfhostr.plimail.core.designsystem.Space
 import java.util.Locale
 
 /** The rows of Réglages that open a screen. */
-enum class SettingsEntry { Accounts, Signatures, Notifications, Appearance, Devices, About }
+enum class SettingsEntry { Accounts, Signatures, Notifications, Appearance, Lock, Devices, About }
 
 interface SettingsActions {
     fun open(entry: SettingsEntry) {}
@@ -118,6 +118,14 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions) {
                 )
             }
             SettingsGroup {
+                SettingsRow(
+                    stringResource(R.string.settings_lock),
+                    icon = SettingsIcons.Lock,
+                    value = lockValue(state.lock),
+                    chevron = true,
+                    onClick = { actions.open(SettingsEntry.Lock) },
+                )
+                GroupDivider()
                 SettingsRow(
                     stringResource(R.string.settings_devices),
                     icon = SettingsIcons.Devices,
@@ -207,6 +215,11 @@ private fun notificationsValue(state: SettingsUiState): String? {
         else -> stringResource(R.string.settings_notifications_some, on, total)
     }
 }
+
+/** "30 min" as in the mockup, "Désactivé" without a PIN or a delay. */
+@Composable
+internal fun lockValue(lock: io.selfhostr.plimail.core.auth.LockSettings): String =
+    if (lock.enabled) stringResource(R.string.settings_lock_minutes, lock.autoLockMinutes) else stringResource(R.string.settings_lock_off)
 
 @Composable
 internal fun themeLabel(mode: ThemeMode): String = stringResource(

@@ -1,0 +1,121 @@
+package io.selfhostr.plimail.feature.lock
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import io.selfhostr.plimail.api.endpoints.AuthApi
+import io.selfhostr.plimail.api.models.AuthLogoutRequest
+import io.selfhostr.plimail.core.auth.AppLock
+import io.selfhostr.plimail.core.auth.SessionRepository
+import io.selfhostr.plimail.core.auth.UnlockResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+enum class LockError { WrongPin, Network, Failed }
+
+data class LockUiState(
+    /** The first letter of the user name, in the round avatar. */
+    val initial: String = "",
+    /** The PIN's length when this phone knows it (set or typed here); else the dots grow up to 6. */
+    val pinLength: Int? = null,
+    val entered: Int = 0,
+    val busy: Boolean = false,
+    val error: LockError? = null,
+    val biometric: Boolean = false,
+    val signingOut: Boolean = false,
+) {
+    /** The dots shown: the known length, else 4 growing with the digits typed, up to 6. */
+    val dots: Int get() = pinLength ?: entered.coerceIn(MIN, MAX)
+
+    /** A PIN of unknown length is sent with "Déverrouiller" once 4 digits are in (the 6th sends it). */
+    val canSubmit: Boolean get() = pinLength == null && entered >= MIN && !busy
+
+    companion object {
+        const val MIN = 4
+        const val MAX = 6
+    }
+}
+
+/**
+ * The lock screen (docs/design/mobile/Lock.dc.html): the PIN pad sends the PIN to `auth.unlock` at its last
+ * digit. The digits stay in this view model, never in the state the screen draws.
+ */
+@HiltViewModel
+class LockViewModel @Inject constructor(
+    private val appLock: AppLock,
+    private val sessions: SessionRepository,
+    private val authApi: AuthApi,
+) : ViewModel() {
+    private val digits = StringBuilder()
+    private val _state = MutableStateFlow(LockUiState())
+    val state: StateFlow<LockUiState> = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            appLock.settings.collect { s ->
+                _state.update { it.copy(pinLength = s.pinLength, biometric = s.biometric && s.hasPin) }
+            }
+        }
+        _state.update { it.copy(initial = sessions.session?.username?.firstOrNull()?.uppercase().orEmpty()) }
+    }
+
+    fun digit(d: Int) {
+        val s = _state.value
+        if (s.busy || digits.length >= (s.pinLength ?: LockUiState.MAX)) return
+        digits.append(d)
+        _state.update { it.copy(entered = digits.length, error = null) }
+        if (digits.length == (s.pinLength ?: LockUiState.MAX)) submit()
+    }
+
+    fun delete() {
+        if (_state.value.busy || digits.isEmpty()) return
+        digits.setLength(digits.length - 1)
+        _state.update { it.copy(entered = digits.length) }
+    }
+
+    fun submit() {
+        if (_state.value.busy || digits.length < LockUiState.MIN) return
+        val pin = digits.toString()
+        _state.update { it.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            val result = appLock.unlock(pin)
+            digits.setLength(0)
+            _state.update {
+                it.copy(
+                    busy = false,
+                    entered = 0,
+                    error = when (result) {
+                        UnlockResult.WrongPin -> LockError.WrongPin
+                        UnlockResult.Network -> LockError.Network
+                        UnlockResult.Failed -> LockError.Failed
+                        UnlockResult.Unlocked, UnlockResult.SignedOut -> null
+                    },
+                )
+            }
+        }
+    }
+
+    fun biometricSucceeded() = appLock.unlockWithBiometric()
+
+    /** "Se déconnecter": revokes the device token when the server answers, then forgets it either way. */
+    fun signOut() {
+        if (_state.value.signingOut) return
+        _state.update { it.copy(signingOut = true) }
+        viewModelScope.launch {
+            try {
+                authApi.authLogout(AuthLogoutRequest())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Offline: the token idles out on the server.
+            }
+            appLock.signedOut()
+            _state.update { it.copy(signingOut = false) }
+        }
+    }
+}

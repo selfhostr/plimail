@@ -1,0 +1,112 @@
+package io.selfhostr.plimail.feature.lock
+
+import app.cash.turbine.test
+import io.selfhostr.plimail.api.endpoints.AuthApi
+import io.selfhostr.plimail.core.auth.AppLock
+import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.core.auth.InMemoryLockPrefs
+import io.selfhostr.plimail.core.auth.InMemorySessionStore
+import io.selfhostr.plimail.core.auth.SessionRepository
+import io.selfhostr.plimail.core.auth.StoredSession
+import io.selfhostr.plimail.core.testing.MainDispatcherExtension
+import io.selfhostr.plimail.core.testing.MockServer
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.RegisterExtension
+import java.time.Clock
+import java.util.concurrent.TimeUnit
+
+class LockViewModelTest {
+    @JvmField
+    @RegisterExtension
+    val main = MainDispatcherExtension()
+
+    private val mock = MockServer(token = "plmd_t")
+    private val sessions = SessionRepository(InMemorySessionStore(), mock.current).apply {
+        signedIn(StoredSession(mock.server.url("/").toString(), "plmd_t", "d1", "noe"))
+    }
+    private val prefs = InMemoryLockPrefs().apply {
+        hasPin = true
+        autoLockMinutes = 5
+        locked = true
+    }
+    private val appLock = AppLock(prefs, sessions, mock.api<AuthApi>(), Clock.systemUTC()).apply { onForeground() }
+    private val vm = LockViewModel(appLock, sessions, mock.api<AuthApi>())
+
+    @AfterEach
+    fun close() = mock.close()
+
+    private fun type(pin: String) = pin.forEach { vm.digit(it.digitToInt()) }
+
+    @Test
+    fun `a known length sends the PIN at its last digit, and unlocks`() = runTest {
+        prefs.pinLength = 4
+        appLock.setBiometric(false) // publishes the settings again
+        assertEquals("N", vm.state.value.initial)
+        mock.enqueueJson(200, """{"ok":true}""")
+        vm.state.test {
+            assertEquals(4, awaitItem().dots)
+            type("1234")
+            val sent = mock.server.takeRequest(5, TimeUnit.SECONDS)!!
+            assertEquals("/api/auth/unlock", sent.path)
+            assertEquals("""{"pin":"1234"}""", sent.body.readUtf8())
+            cancelAndIgnoreRemainingEvents()
+        }
+        appLock.locked.test {
+            assertTrue(awaitItem())
+            assertFalse(awaitItem())
+        }
+    }
+
+    @Test
+    fun `an unknown length grows the dots and waits for Deverrouiller`() = runTest {
+        type("12345")
+        val s = vm.state.value
+        assertEquals(5, s.dots)
+        assertTrue(s.canSubmit)
+        assertEquals(0, mock.server.requestCount)
+        vm.delete()
+        assertEquals(4, vm.state.value.entered)
+        assertEquals(4, vm.state.value.dots)
+    }
+
+    @Test
+    fun `a wrong PIN clears the digits and says so, the 5th signs out`() = runTest {
+        prefs.pinLength = 4
+        appLock.setBiometric(false)
+        mock.enqueueJson(401, """{"error":"Incorrect PIN"}""")
+        vm.state.test {
+            skipItems(1)
+            type("0000")
+            var s = awaitItem()
+            while (s.error == null) s = awaitItem()
+            assertEquals(LockError.WrongPin, s.error)
+            assertEquals(0, s.entered)
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertTrue(appLock.locked.value)
+
+        mock.enqueueJson(401, """{"error":"Too many attempts","signedOut":true}""")
+        sessions.state.test {
+            assertTrue(awaitItem() is AuthState.SignedIn)
+            type("0000")
+            assertEquals(AuthState.SignedOut, awaitItem())
+        }
+        assertFalse(appLock.locked.value)
+    }
+
+    @Test
+    fun `Se deconnecter revokes the token then signs out, even offline`() = runTest {
+        mock.enqueueJson(500, """{"error":"boom"}""")
+        sessions.state.test {
+            skipItems(1)
+            vm.signOut()
+            assertEquals(AuthState.SignedOut, awaitItem())
+        }
+        assertEquals("/api/auth/logout", mock.server.takeRequest().path)
+    }
+}

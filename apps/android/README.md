@@ -28,9 +28,10 @@ JDK 17 and the Android SDK (platform 35). From this folder:
 | --- | --- |
 | `app` | `MainActivity`, `PlimailNavHost` (one NavHost, the auth state picks the graph), Hilt application |
 | `core/network` | the generated client (`io.selfhostr.plimail.api.endpoints.<Tag>Api`, `...api.models`), OkHttp, `CurrentServer`, `bodyOrThrow` |
-| `core/auth` | `SessionRepository` (signed in or not), `KeystoreSessionStore` (device token sealed with a Keystore key), `DeviceSignIn` |
+| `core/auth` | `SessionRepository` (signed in or not), `KeystoreSessionStore` (device token sealed with a Keystore key), `DeviceSignIn`, `DeviceTokenRefresher`, `AppLock` |
 | `core/designsystem` | `PlimailTheme` (light and dark, colours of `packages/tokens`), `Space`, `Radius`, `FontSize`, buttons |
 | `core/testing` | `MainDispatcherExtension` (JUnit 5), `MockServer` (MockWebServer wired like the app) |
+| `feature/lock` | the lock screen (PIN pad, biometric prompt), drawn over the app by `MainActivity` while locked |
 | `feature/login` | sign-in with password and second factor (TOTP, recovery code, email code), QR entry (stub) |
 
 A screen is a `feature/<name>` module with `plugins { id("plimail.android.feature") }`: Compose, Hilt,
@@ -60,6 +61,19 @@ clears a field needs an explicit `null`: every optional nullable property of a P
 is null, `Patch.ofNotNull(v)` leaves the field out. Example:
 `calendarApi.calendarUpdateEvent(id, UpdateEventBody(location = Patch.Null, reminderMinutes = Patch.Value(15)))`.
 Every other property and request is unchanged.
+
+## Session
+
+- **Token refresh.** `PlimailApplication` watches the process lifecycle: at start and on each return to the
+  foreground, `DeviceTokenRefresher` calls `auth.deviceRefresh` when the token is a day old or ends in less than
+  7 days (`expiresAt`, never shown). One refresh at a time; the new token is stored before the old one is
+  dropped; an answer lost on the way is asked again once with the old token, inside the server's 5 minutes.
+- **Dead token.** `InvalidTokenInterceptor` sees a `401 invalid_token` to the current token on any call:
+  `SessionRepository` forgets it and the app shows the sign-in.
+- **Lock.** `auth.lock` is for browser sessions (`400 device_session` with a token): `AppLock` locks the app
+  after `autoLockMinutes` (a server preference, shared with the web) in the background, when the user has a
+  PIN. `auth.unlock` checks the PIN; its 5th failure signs the device out. Réglages > Verrouillage sets,
+  changes and removes the PIN, the delay, and the biometric unlock (a convenience of the phone over the PIN).
 
 ## Tests
 

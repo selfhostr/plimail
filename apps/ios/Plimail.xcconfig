@@ -1,0 +1,7 @@
+// The app's signing and identity. A machine's own values (an Apple team, another bundle identifier) go in
+// Local.xcconfig, which is not committed (see Local.xcconfig.example): it is read last, so it wins, and
+// without it nothing changes.
+PRODUCT_BUNDLE_IDENTIFIER = com.example.plimail
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"

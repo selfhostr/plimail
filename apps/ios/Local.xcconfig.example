@@ -1,0 +1,4 @@
+// Copy to Local.xcconfig (ignored by git) to install the app on your own iPhone: your team ID (Xcode >
+// Settings > Accounts, or a free Personal Team) and a bundle identifier of your own.
+DEVELOPMENT_TEAM =
+PRODUCT_BUNDLE_IDENTIFIER = ch.kxn.plimail.noe

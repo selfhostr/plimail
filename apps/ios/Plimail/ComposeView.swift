@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 /// docs/design/mobile/Compose.dc.html: De, À (Cc, Cci on demand), Objet, the text, and the bar at the bottom
 /// (attach a file, a photo, the options). Addresses become chips when a separator or Return is typed, with the
 /// contacts suggested as you type. The body is sent as plain text, the original of a reply quoted after it.
+/// The message is saved as a draft a few seconds after each change (not while files are attached, as on the
+/// web), each save replacing the previous copy; sending deletes the saved copy once delivered.
 struct ComposeView: View {
     enum Field: Hashable {
         case to, cc, bcc, subject, body
@@ -37,6 +39,11 @@ struct ComposeView: View {
     @State private var photos: [PhotosPickerItem] = []
     @State private var confirmingDiscard = false
     @State private var suggestions: [Contact] = []
+    /// The copy on the server: the one the draft was opened from, then each save.
+    @State private var saved: DraftPointer?
+    /// What `saved` holds, to know whether there is anything new to save.
+    @State private var savedContent: String?
+    @State private var saving = false
     @FocusState private var focus: Field?
 
     init(draft: Draft, files: [OutgoingMessage.File] = []) {
@@ -48,7 +55,11 @@ struct ComposeView: View {
         _subject = State(initialValue: draft.subject)
         _text = State(initialValue: draft.body)
         _files = State(initialValue: files)
+        _saved = State(initialValue: draft.saved)
     }
+
+    /// Seconds without a change before the draft is saved.
+    static let autosaveDelay = 3.0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -68,6 +79,7 @@ struct ComposeView: View {
         .interactiveDismissDisabled(hasContent)
         .onAppear(perform: chooseSender)
         .task(id: suggestionQuery) { await suggest() }
+        .task(id: content) { await autosave() }
         .onChange(of: focus) { previous, _ in
             // Leaving a recipient field turns what was typed into chips.
             if let previous { commit(previous) }
@@ -78,8 +90,13 @@ struct ComposeView: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             addFiles(result)
         }
-        .confirmationDialog("Abandonner ce message ?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
-            Button("Abandonner", role: .destructive) { dismiss() }
+        .confirmationDialog("Fermer ce message ?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
+            Button("Enregistrer le brouillon") { Task { await saveAndClose() } }
+            if saved != nil {
+                Button("Supprimer le brouillon", role: .destructive) { Task { await deleteAndClose() } }
+            } else {
+                Button("Abandonner", role: .destructive) { dismiss() }
+            }
             Button("Continuer l'écriture", role: .cancel) {}
         }
     }
@@ -145,9 +162,17 @@ struct ComposeView: View {
             .frame(minWidth: 44, minHeight: 44)
             .accessibilityIdentifier("cancelComposeButton")
             Spacer()
-            Text(draft.inReplyTo == nil ? "Nouveau message" : "Réponse")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Color.ink)
+            VStack(spacing: 1) {
+                Text(draft.inReplyTo == nil ? "Nouveau message" : "Réponse")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Color.ink)
+                if saving || (saved != nil && savedContent == content) {
+                    Text(saving ? "Enregistrement…" : "Brouillon enregistré")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.ink3)
+                        .accessibilityIdentifier("draftStatus")
+                }
+            }
             Spacer()
             Button {
                 Task { await send() }
@@ -316,7 +341,13 @@ struct ComposeView: View {
     /// Something the user would lose by closing.
     private var hasContent: Bool {
         to != draft.to || cc != draft.cc || subject != draft.subject || text != draft.body || !files.isEmpty
-            || !(toText + ccText + bccText).isEmpty || !bcc.isEmpty
+            || !(toText + ccText + bccText).isEmpty || bcc != draft.bcc
+    }
+
+    /// Everything a draft saves, to tell when it changed.
+    private var content: String {
+        [fromId ?? "", to.joined(separator: ","), cc.joined(separator: ","), bcc.joined(separator: ","), subject, text]
+            .joined(separator: "\u{1F}")
     }
 
     /// What is being typed in the recipient field that has the focus.
@@ -432,7 +463,79 @@ struct ComposeView: View {
         next.body = text
         next.accountId = sender?.accountId
         next.aliasId = sender?.aliasId
+        next.saved = saved
         return next
+    }
+
+    /// The composer as it would be sent, without its files.
+    private func outgoing(_ sender: SenderIdentity) -> OutgoingMessage {
+        OutgoingMessage(
+            from: sender, to: to + Recipients.split(toText), cc: cc + Recipients.split(ccText),
+            bcc: bcc + Recipients.split(bccText), subject: subject, body: text, quotedBody: draft.quotedBody,
+            inReplyTo: draft.inReplyTo, references: draft.references, bodyHasSignature: draft.bodyHasSignature)
+    }
+
+    private func autosave() async {
+        guard hasContent, files.isEmpty, savedContent != content, store.sample == nil else { return }
+        do {
+            try await Task.sleep(for: .seconds(Self.autosaveDelay))
+        } catch {
+            return
+        }
+        guard !sending else { return }
+        _ = await saveDraft()
+    }
+
+    /// Saves now, replacing the previous copy. False when it failed (the reason is shown).
+    private func saveDraft() async -> Bool {
+        let store = self.store
+        let model = self.model
+        guard let sender else { return false }
+        // One save at a time: a second one waits, so that it replaces the copy the first one made.
+        while saving, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
+        let snapshot = content
+        guard savedContent != snapshot || saved == nil else { return true }
+        saving = true
+        defer { saving = false }
+        do {
+            saved = try await store.client.saveDraft(outgoing(sender), replacing: saved)
+            savedContent = snapshot
+            store.mailChanged()
+            return true
+        } catch {
+            failure = model.failure(error).map { String(localized: "Brouillon non enregistré : \($0)") }
+            return false
+        }
+    }
+
+    private func saveAndClose() async {
+        let store = self.store
+        if store.sample == nil {
+            guard files.isEmpty else {
+                failure = String(localized: "Un brouillon ne garde pas les pièces jointes : retirez-les ou envoyez.")
+                return
+            }
+            guard await saveDraft() else { return }
+        }
+        dismiss()
+        store.show(String(localized: "Brouillon enregistré"))
+    }
+
+    private func deleteAndClose() async {
+        let store = self.store
+        let model = self.model
+        while saving, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
+        if let saved, store.sample == nil {
+            do {
+                try await store.client.deleteDraft(saved)
+                store.mailChanged()
+            } catch {
+                failure = model.failure(error).map { String(localized: "Brouillon non supprimé : \($0)") }
+                return
+            }
+        }
+        dismiss()
+        store.show(String(localized: "Brouillon supprimé"))
     }
 
     private func send() async {
@@ -456,7 +559,7 @@ struct ComposeView: View {
             failure = String(localized: "Aucun compte ne peut envoyer ce message.")
             return
         }
-        let message = OutgoingMessage(
+        var message = OutgoingMessage(
             from: sender, to: to, cc: cc, bcc: bcc, subject: subject, body: text, quotedBody: draft.quotedBody,
             inReplyTo: draft.inReplyTo, references: draft.references, priority: highPriority ? .high : .normal, readReceipt: readReceipt,
             files: files)
@@ -466,9 +569,14 @@ struct ComposeView: View {
         }
         sending = true
         defer { sending = false }
+        // A save under way makes the copy that the send must delete: wait for its pointer.
+        while saving, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
+        message.draft = saved
+        message.bodyHasSignature = draft.bodyHasSignature
         do {
             let outcome = try await store.client.send(message)
             dismiss()
+            store.mailChanged()
             switch outcome {
             case .sent(let rejected) where rejected.isEmpty:
                 store.show(String(localized: "Message envoyé"))

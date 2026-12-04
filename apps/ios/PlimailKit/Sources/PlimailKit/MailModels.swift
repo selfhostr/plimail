@@ -62,8 +62,12 @@ public struct MessageDetail: Sendable, Hashable, Identifiable {
     public var accountEmail: String
     /// The IMAP path of the folder that holds it.
     public var folder: String
+    /// The IMAP uid in `folder` (a draft is replaced by it).
+    public var uid: String
     /// The RFC 5322 `Message-ID`, for a reply's `In-Reply-To`.
     public var messageId: String?
+    /// The message this one answers (a draft keeps it when resumed).
+    public var inReplyTo: String?
     public var references: String?
     public var subject: String?
     public var from: MailAddress?
@@ -75,15 +79,17 @@ public struct MessageDetail: Sendable, Hashable, Identifiable {
     public var isStarred: Bool
 
     public init(
-        id: String, accountId: String, accountEmail: String, folder: String, messageId: String? = nil,
-        references: String? = nil, subject: String?, from: MailAddress?, to: [MailAddress], cc: [MailAddress] = [],
-        replyTo: [MailAddress] = [], date: Date?, isRead: Bool, isStarred: Bool = false
+        id: String, accountId: String, accountEmail: String, folder: String, uid: String = "", messageId: String? = nil,
+        inReplyTo: String? = nil, references: String? = nil, subject: String?, from: MailAddress?, to: [MailAddress],
+        cc: [MailAddress] = [], replyTo: [MailAddress] = [], date: Date?, isRead: Bool, isStarred: Bool = false
     ) {
         self.id = id
         self.accountId = accountId
         self.accountEmail = accountEmail
         self.folder = folder
+        self.uid = uid
         self.messageId = messageId
+        self.inReplyTo = inReplyTo
         self.references = references
         self.subject = subject
         self.from = from
@@ -131,11 +137,14 @@ public struct MessageBody: Sendable, Hashable {
     public var attachments: [Attachment]
     /// Remote images were removed from this answer (the "Images masquées" banner).
     public var remoteImagesBlocked: Bool
+    /// The Bcc of a message the user sent or drafted.
+    public var bcc: [MailAddress]
 
     public init(
         html: String?, text: String?, darkCss: String? = nil, lightOnly: Bool = false, attachments: [Attachment] = [],
-        remoteImagesBlocked: Bool = false
+        remoteImagesBlocked: Bool = false, bcc: [MailAddress] = []
     ) {
+        self.bcc = bcc
         self.html = html
         self.text = text
         self.darkCss = darkCss
@@ -201,12 +210,18 @@ public struct OutgoingMessage: Sendable, Hashable {
     public var priority: Priority
     public var readReceipt: Bool
     public var files: [File]
+    /// The saved copy this message replaces: deleted by the server once sent, replaced by the next save.
+    public var draft: DraftPointer?
+    /// The body already ends with the signature (a resumed draft): the server must not add it again.
+    public var bodyHasSignature: Bool
 
     public init(
         from: SenderIdentity, to: [String], cc: [String] = [], bcc: [String] = [], subject: String, body: String,
         quotedBody: String? = nil, inReplyTo: String? = nil, references: String? = nil, priority: Priority = .normal,
-        readReceipt: Bool = false, files: [File] = []
+        readReceipt: Bool = false, files: [File] = [], draft: DraftPointer? = nil, bodyHasSignature: Bool = false
     ) {
+        self.draft = draft
+        self.bodyHasSignature = bodyHasSignature
         self.from = from
         self.to = to
         self.cc = cc
@@ -219,6 +234,19 @@ public struct OutgoingMessage: Sendable, Hashable {
         self.priority = priority
         self.readReceipt = readReceipt
         self.files = files
+    }
+}
+
+/// Where a saved draft is: what the next save replaces and what a send deletes.
+public struct DraftPointer: Sendable, Hashable {
+    public var uid: Int
+    public var folder: String
+    public var accountId: String
+
+    public init(uid: Int, folder: String, accountId: String) {
+        self.uid = uid
+        self.folder = folder
+        self.accountId = accountId
     }
 }
 
@@ -247,12 +275,18 @@ public struct Draft: Sendable, Hashable {
     public var accountId: String?
     /// The alias it leaves from, when not the account's own address.
     public var aliasId: String?
+    /// The copy on the server this draft was opened from, or last saved to.
+    public var saved: DraftPointer?
+    /// The body already holds the signature (a draft opened again).
+    public var bodyHasSignature = false
 
     public init(
         to: [String] = [], cc: [String] = [], bcc: [String] = [], subject: String = "", body: String = "",
         quotedBody: String? = nil, inReplyTo: String? = nil, references: String? = nil, accountId: String? = nil,
-        aliasId: String? = nil
+        aliasId: String? = nil, saved: DraftPointer? = nil, bodyHasSignature: Bool = false
     ) {
+        self.saved = saved
+        self.bodyHasSignature = bodyHasSignature
         self.to = to
         self.cc = cc
         self.bcc = bcc
@@ -263,6 +297,18 @@ public struct Draft: Sendable, Hashable {
         self.references = references
         self.accountId = accountId
         self.aliasId = aliasId
+    }
+
+    /// A draft from the Drafts folder, opened again: its recipients, subject and text as saved, the signature
+    /// included, and its uid so that the next save replaces it. Nil when the server gave no uid to replace.
+    public static func resuming(_ message: MessageDetail, body: MessageBody?) -> Draft? {
+        guard let uid = Int(message.uid), uid > 0 else { return nil }
+        return Draft(
+            to: message.to.map(\.email), cc: message.cc.map(\.email), bcc: (body?.bcc ?? []).map(\.email),
+            subject: message.subject ?? "", body: body?.plainText ?? "", inReplyTo: message.inReplyTo,
+            references: message.references, accountId: message.accountId,
+            saved: DraftPointer(uid: uid, folder: message.folder, accountId: message.accountId),
+            bodyHasSignature: true)
     }
 
     /// A `mailto:` link: its addresses, and the subject, body and copies it names.

@@ -33,7 +33,7 @@ const LEGACY_U1 = {
   autoLockMinutes: 5,
   imageWhitelist: {
     addresses: [' Bob@Example.COM ', 'bob@example.com', 3],
-    domains: ['.News.example.org', '@shop.example', ''],
+    domains: ['.News.example.org', '@shop.example', '', '@ spaced.example'],
   },
   aiActions: [
     { id: 'a1', label: 'Summarize', prompt: 'Summarize this' },
@@ -62,7 +62,10 @@ const CONVERTED_U1 = {
   theme: 'selfhostr',
   hiddenFolders: [`${ACC}:Junk`, `${ACC}:Archive/2020`, `${ACC2}:Spam`],
   autoLockMinutes: '5',
-  imageWhitelist: { addresses: ['bob@example.com'], domains: ['news.example.org', 'shop.example'] },
+  imageWhitelist: {
+    addresses: ['bob@example.com'],
+    domains: ['news.example.org', 'shop.example', 'spaced.example'],
+  },
   aiActions: [{ id: 'a1', label: 'Summarize', prompt: 'Summarize this' }],
   pageSize: '50',
   sidebarWidth: '240',

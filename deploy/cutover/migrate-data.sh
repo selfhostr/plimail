@@ -19,13 +19,15 @@ here=$(cd "$(dirname "$0")" && pwd)
 SQL_DIR=${MIGRATE_SQL_DIR:-$here/../../apps/api/scripts}
 MODE=apply
 REPORT=
+FORCE=0
 while [ $# -gt 0 ]; do
   case $1 in
     --dry-run) DRY=1 ;;
     --revert) MODE=revert ;;
     --counts) MODE=counts ;;
+    --force) FORCE=1 ;;
     --report) [ $# -ge 2 ] || die "--report needs a file"; REPORT=$2; shift ;;
-    *) die "unknown argument $1 (usage: migrate-data.sh [--dry-run] [--revert|--counts] [--report FILE])" ;;
+    *) die "unknown argument $1 (usage: migrate-data.sh [--dry-run] [--revert|--counts] [--force] [--report FILE])" ;;
   esac
   shift
 done
@@ -49,6 +51,20 @@ psql_run() {
       -X -q -At -F "$(printf '\t')" -v ON_ERROR_STOP=1
   fi
 }
+
+# A write (apply or --revert) only with no backend on the database: the old frontend would read converted
+# values meanwhile, and the old backend's writes would race the step. cutover.sh and rollback.sh stop plimail
+# first. --dry-run and --counts write nothing and run beside it. --force skips the check.
+if [ "$DRY" = 0 ] && [ "$MODE" != counts ] && [ "$FORCE" = 0 ]; then
+  if [ -n "${MIGRATE_PSQL:-}" ]; then
+    # shellcheck disable=SC2086
+    others=$(printf '%s\n' "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend';" \
+      | $MIGRATE_PSQL -X -q -At -v ON_ERROR_STOP=1) || die "could not read pg_stat_activity"
+    [ "$others" = 0 ] || die "$others other connection(s) to this database: stop the backend first (or --force)"
+  elif compose ps --status running --services 2>/dev/null | grep -qx plimail; then
+    die "the plimail service is running: stop it first (docker compose stop plimail), or pass --force"
+  fi
+fi
 
 {
   echo 'BEGIN ISOLATION LEVEL REPEATABLE READ;'

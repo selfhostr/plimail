@@ -121,6 +121,15 @@ wait $writer
 [ "$(prefs)" = "$ORIG" ] || fail "dry run beside a writer changed the preferences"
 ok data step dry run beside a concurrent write
 
+# apply and --revert refuse to run while the plimail service runs (cutover.sh and rollback.sh stop it first)
+for m in "" --revert; do
+  if "$here/migrate-data.sh" $m --report "$W/run.tsv" >"$W/out" 2>&1; then fail "data step $m ran beside plimail"; fi
+  grep -q 'plimail service is running' "$W/out" || fail "data step $m refusal: $(cat "$W/out")"
+done
+[ "$(prefs)" = "$ORIG" ] && [ -z "$(sql "SELECT to_regclass('cutover_preferences_backup')")" ] \
+  || fail "a refused data step wrote"
+ok data step refuses apply and revert while plimail runs
+
 # an image that refuses the configuration is stopped by the preflight, before the dump and the switch
 app=$(docker compose ps -q plimail)
 if "$here/cutover.sh" $F:badenv >"$W/out" 2>&1; then fail "badenv cutover returned 0"; fi

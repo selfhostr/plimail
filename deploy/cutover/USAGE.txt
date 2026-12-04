@@ -45,6 +45,13 @@ service "postgres" (user/db mailflow), health at http://127.0.0.1:8097/api/healt
     production beside the old backend. --revert puts the originals
     back. --counts only writes the volumes. Report: backups/migrate-data-*.tsv (mode 600). Needs the checkout:
     it reads apps/api/scripts. MIGRATE_PSQL='<psql command line>' runs it on another database (a copy).
+    Apply and --revert refuse to run while the plimail service runs (with MIGRATE_PSQL: while another client
+    is connected to the database); cutover.sh and rollback.sh stop it first; --force skips the check.
+    A dry run takes no row lock and writes nothing (since #432's review: an earlier version took FOR UPDATE and
+    could fail with "could not serialize access" beside the live old backend; harmless, a rerun was enough).
+    Known limit: after a --revert, if the old frontend writes a converted key again (in practice hiddenFolders)
+    and the step is applied again, that key's backup now holds the value written after the revert, not the
+    first original; only the earlier hidden-folder list is lost, never a message or an account.
     Run it on a restored copy of the production dump first, then --dry-run on production the day before:
       MIGRATE_PSQL='docker exec -i <copy-container> psql -U mailflow -d mailflow' $C/migrate-data.sh --dry-run
       (then without --dry-run, then once more: "0 user(s), 0 value(s)", "0 sequence(s) moved")

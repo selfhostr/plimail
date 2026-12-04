@@ -68,7 +68,7 @@ LANGUAGE sql IMMUTABLE AS $f$
   FROM (
     SELECT s, min(i) AS first
     FROM (
-      SELECT CASE WHEN bare THEN regexp_replace(lower(pg_temp.plimail_trim(e #>> '{}')), '^[@.]+', '')
+      SELECT CASE WHEN bare THEN pg_temp.plimail_trim(regexp_replace(lower(pg_temp.plimail_trim(e #>> '{}')), '^[@.]+', ''))
                   ELSE lower(pg_temp.plimail_trim(e #>> '{}')) END AS s, i
       FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v) = 'array' THEN v ELSE '[]'::jsonb END)
            WITH ORDINALITY AS x(e, i)

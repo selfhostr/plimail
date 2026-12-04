@@ -293,3 +293,91 @@ private func signedInWithToken() async throws -> (PlimailClient, FixtureTranspor
         #expect(!PushConfig(vapidPublicKey: "k", relayURL: nil).isAvailable)
     }
 }
+
+@Suite struct DeviceEnrollment {
+    private func enrolling() async throws -> (PlimailClient, FixtureTransport, InMemoryCredentialStore, String) {
+        let store = InMemoryCredentialStore()
+        let (client, transport) = client(store)
+        let step = try await client.deviceLogin(
+            username: FixtureTransport.enrollingUsername, password: FixtureTransport.password, deviceName: "iPhone")
+        guard case .enrollmentRequired(let token) = step else {
+            Issue.record("expected an enrolment token, got \(step)")
+            throw PlimailError.rejected("test", message: nil)
+        }
+        return (client, transport, store, token)
+    }
+
+    @Test func theSignInHandsOverTheEnrollmentToken() async throws {
+        let (_, _, store, token) = try await enrolling()
+        #expect(token == FixtureTransport.enrollmentToken)
+        #expect(store.load() == nil, "nothing is signed in yet")
+    }
+
+    @Test func anOldServerSendsTheUserToTheWebApp() async throws {
+        let (client, _) = client()
+        let step = try await client.deviceLogin(
+            username: FixtureTransport.oldServerUsername, password: FixtureTransport.password, deviceName: "iPhone")
+        #expect(step == .enrollmentRequiredOnWeb)
+    }
+
+    @Test func aCodeThatCouldNotBeSentIsNamed() async throws {
+        let (client, _) = client()
+        await #expect(throws: PlimailError.rejected("code_not_sent", message: "The sign-in code could not be sent, try again in a few minutes")) {
+            try await client.deviceLogin(
+                username: FixtureTransport.unsendableUsername, password: FixtureTransport.password, deviceName: "iPhone")
+        }
+    }
+
+    @Test func setupGivesTheSecretTheQrAndAnOtpauthLink() async throws {
+        let (client, transport, _, token) = try await enrolling()
+        let setup = try await client.enrollmentSetup(token: token, username: "sam smith")
+        #expect(setup.secret == FixtureTransport.enrollmentSecret)
+        #expect(setup.groupedSecret == "HEIU OGRT DRKE AFYM K5ST IUKG NUWU ETT7")
+        #expect(setup.qrImageData == FixtureTransport.pixel)
+        #expect(
+            setup.otpauthURL?.absoluteString
+                == "otpauth://totp/Plimail:sam%20smith?secret=\(FixtureTransport.enrollmentSecret)&period=30&digits=6&algorithm=SHA1&issuer=Plimail")
+        #expect(transport.lastBody?["enrollmentToken"] as? String == token)
+    }
+
+    @Test func enablingStoresTheDeviceTokenAndReturnsTheRecoveryCodes() async throws {
+        let (client, transport, store, token) = try await enrolling()
+        _ = try await client.enrollmentSetup(token: token, username: "sam")
+        let enrolled = try await client.enrollmentEnable(token: token, code: " 123 456 ")
+        #expect(enrolled.recoveryCodes == FixtureTransport.recoveryCodes)
+        #expect(transport.lastBody?["code"] as? String == "123456")
+        guard case .deviceToken(let stored, .signIn)? = store.load() else {
+            Issue.record("no device token stored")
+            return
+        }
+        _ = try await client.accounts()
+        #expect(transport.requests.last?.headerFields[.authorization] == "Bearer \(stored)")
+    }
+
+    @Test func aWrongCodeKeepsTheEnrollmentOpenAndStoresNothing() async throws {
+        let (client, _, store, token) = try await enrolling()
+        do {
+            _ = try await client.enrollmentEnable(token: token, code: "000000")
+            Issue.record("should have failed")
+        } catch PlimailError.rejected(let reason, _) {
+            #expect(reason == "invalidCode")
+        }
+        #expect(store.load() == nil)
+    }
+
+    @Test func anExpiredTokenSendsTheUserBackToThePassword() async throws {
+        let (client, _) = client()
+        do {
+            _ = try await client.enrollmentEnable(token: "stale", code: "123456")
+            Issue.record("should have failed")
+        } catch PlimailError.rejected(let reason, _) {
+            #expect(reason == "expired")
+        }
+        do {
+            _ = try await client.enrollmentSetup(token: "stale", username: "sam")
+            Issue.record("should have failed")
+        } catch PlimailError.rejected(let reason, _) {
+            #expect(reason == "expired")
+        }
+    }
+}

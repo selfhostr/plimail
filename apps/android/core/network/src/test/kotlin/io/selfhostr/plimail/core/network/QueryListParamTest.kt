@@ -10,10 +10,10 @@ import org.junit.jupiter.api.Test
 /** A query parameter that is one value or a list of them is generated as a list (`PrepareOpenApiSpec`). */
 class QueryListParamTest {
     @Test
-    fun `one value goes on the wire as a plain parameter`() = runTest {
+    fun `a paging number goes on the wire as a plain parameter`() = runTest {
         MockServer().use { mock ->
             mock.enqueueJson(500, """{"error":"boom"}""")
-            mock.api<ContactsApi>().contactsList(limit = listOf("500"))
+            mock.api<ContactsApi>().contactsList(limit = 500)
             assertEquals("/api/contacts?limit=500", mock.server.takeRequest().path)
         }
     }

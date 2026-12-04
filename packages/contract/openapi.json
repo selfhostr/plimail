@@ -2519,7 +2519,7 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           },
           {
@@ -2595,34 +2595,14 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "offset",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           }
         ],
@@ -3578,34 +3558,14 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "offset",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           }
         ],
@@ -3678,34 +3638,14 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "offset",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           }
         ],
@@ -5732,7 +5672,7 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           },
           {
@@ -5812,30 +5752,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/DeviceSignedInBody"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "ok": {
-                          "type": "boolean",
-                          "description": "Always `true`."
-                        },
-                        "emailHint": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "ok",
-                        "emailHint"
-                      ]
-                    },
-                    {
-                      "$ref": "#/components/schemas/DeviceLoginChallenge"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/DeviceLoginResponse"
                 }
               }
             }
@@ -11097,16 +11014,12 @@
                             "type": "object",
                             "properties": {
                               "n": {
-                                "anyOf": [
-                                  {
-                                    "type": "integer",
-                                    "minimum": -9007199254740991,
-                                    "maximum": 9007199254740991
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
-                                ]
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ],
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
                               },
                               "day": {
                                 "$ref": "#/components/schemas/WeekDay"
@@ -11127,16 +11040,12 @@
                           }
                         },
                         "count": {
-                          "anyOf": [
-                            {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 10000
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1,
+                          "maximum": 10000
                         },
                         "until": {
                           "type": [
@@ -11244,16 +11153,12 @@
                           "type": "object",
                           "properties": {
                             "n": {
-                              "anyOf": [
-                                {
-                                  "type": "integer",
-                                  "minimum": -9007199254740991,
-                                  "maximum": 9007199254740991
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
+                              "type": [
+                                "integer",
+                                "null"
+                              ],
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
                             },
                             "day": {
                               "$ref": "#/components/schemas/WeekDay"
@@ -11274,16 +11179,12 @@
                         }
                       },
                       "count": {
-                        "anyOf": [
-                          {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 10000
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 1,
+                        "maximum": 10000
                       },
                       "until": {
                         "type": [
@@ -11827,32 +11728,28 @@
                           ]
                         },
                         "replier": {
-                          "anyOf": [
-                            {
-                              "type": "object",
-                              "properties": {
-                                "name": {
-                                  "type": [
-                                    "string",
-                                    "null"
-                                  ]
-                                },
-                                "email": {
-                                  "type": "string"
-                                },
-                                "status": {
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "name",
-                                "email",
-                                "status"
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "name": {
+                              "type": [
+                                "string",
+                                "null"
                               ]
                             },
-                            {
-                              "type": "null"
+                            "email": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
                             }
+                          },
+                          "required": [
+                            "name",
+                            "email",
+                            "status"
                           ]
                         }
                       },
@@ -13536,34 +13433,14 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "offset",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           },
           {
@@ -16601,19 +16478,26 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "offset",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "unreadOnly",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "starredOnly",
             "schema": {
               "type": "string"
             }
@@ -18133,14 +18017,14 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "offset",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           }
         ],
@@ -18317,14 +18201,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/HeldSendResult"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SendResult"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/SendOutcome"
                 }
               }
             }
@@ -18650,45 +18527,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "status": {
-                          "$ref": "#/components/schemas/HeldSendStatusName"
-                        },
-                        "result": {
-                          "$ref": "#/components/schemas/SendResult"
-                        },
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string"
-                        },
-                        "cancelled": {
-                          "type": "boolean",
-                          "description": "Always `false`."
-                        }
-                      },
-                      "required": [
-                        "status",
-                        "cancelled"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "cancelled": {
-                          "type": "boolean",
-                          "description": "Always `true`."
-                        }
-                      },
-                      "required": [
-                        "cancelled"
-                      ]
-                    }
-                  ]
+                  "$ref": "#/components/schemas/CancelSendResult"
                 }
               }
             }
@@ -21238,7 +21077,7 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           }
         ],
@@ -26588,6 +26427,16 @@
           "eventCount"
         ]
       },
+      "CancelSendResult": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SendNotCancelled"
+          },
+          {
+            "$ref": "#/components/schemas/SendCancelled"
+          }
+        ]
+      },
       "CarddavAccount": {
         "type": "object",
         "properties": {
@@ -27541,16 +27390,12 @@
                 ]
               },
               "interval": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 1000
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 1000
               },
               "until": {
                 "type": [
@@ -27559,16 +27404,12 @@
                 ]
               },
               "count": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 10000
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 10000
               }
             },
             "required": [
@@ -27807,65 +27648,103 @@
       "DeviceLoginChallenge": {
         "anyOf": [
           {
-            "type": "object",
-            "properties": {
-              "requiresEmailOTP": {
-                "type": "boolean",
-                "description": "Always `true`."
-              },
-              "emailHint": {
-                "type": "string"
-              },
-              "challenge": {
-                "type": "string"
-              },
-              "expiresIn": {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              }
-            },
-            "required": [
-              "requiresEmailOTP",
-              "emailHint",
-              "challenge",
-              "expiresIn"
-            ]
+            "$ref": "#/components/schemas/DeviceLoginEmailCode"
           },
           {
-            "type": "object",
-            "properties": {
-              "requiresTOTP": {
-                "type": "boolean",
-                "description": "Always `true`."
-              },
-              "challenge": {
-                "type": "string"
-              },
-              "expiresIn": {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              }
-            },
-            "required": [
-              "requiresTOTP",
-              "challenge",
-              "expiresIn"
-            ]
+            "$ref": "#/components/schemas/DeviceLoginTotp"
           },
           {
-            "type": "object",
-            "properties": {
-              "requiresMFAEnrollment": {
-                "type": "boolean",
-                "description": "Always `true`."
-              }
-            },
-            "required": [
-              "requiresMFAEnrollment"
-            ]
+            "$ref": "#/components/schemas/DeviceLoginEnrol"
           }
+        ]
+      },
+      "DeviceLoginCodeResent": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Always `true`."
+          },
+          "emailHint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "emailHint"
+        ]
+      },
+      "DeviceLoginEmailCode": {
+        "type": "object",
+        "properties": {
+          "requiresEmailOTP": {
+            "type": "boolean",
+            "description": "Always `true`."
+          },
+          "emailHint": {
+            "type": "string"
+          },
+          "challenge": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "requiresEmailOTP",
+          "emailHint",
+          "challenge",
+          "expiresIn"
+        ]
+      },
+      "DeviceLoginEnrol": {
+        "type": "object",
+        "properties": {
+          "requiresMFAEnrollment": {
+            "type": "boolean",
+            "description": "Always `true`."
+          }
+        },
+        "required": [
+          "requiresMFAEnrollment"
+        ]
+      },
+      "DeviceLoginResponse": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/DeviceSignedInBody"
+          },
+          {
+            "$ref": "#/components/schemas/DeviceLoginCodeResent"
+          },
+          {
+            "$ref": "#/components/schemas/DeviceLoginChallenge"
+          }
+        ]
+      },
+      "DeviceLoginTotp": {
+        "type": "object",
+        "properties": {
+          "requiresTOTP": {
+            "type": "boolean",
+            "description": "Always `true`."
+          },
+          "challenge": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "requiresTOTP",
+          "challenge",
+          "expiresIn"
         ]
       },
       "DeviceRefreshedBody": {
@@ -29747,16 +29626,12 @@
                 ]
               },
               "count": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
               }
             },
             "required": [
@@ -32698,16 +32573,12 @@
                 ]
               },
               "count": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
               }
             },
             "required": [
@@ -33042,6 +32913,18 @@
           "to"
         ]
       },
+      "SendCancelled": {
+        "type": "object",
+        "properties": {
+          "cancelled": {
+            "type": "boolean",
+            "description": "Always `true`."
+          }
+        },
+        "required": [
+          "cancelled"
+        ]
+      },
       "SenderCategoryBody": {
         "type": "object",
         "properties": {
@@ -33132,6 +33015,31 @@
           "error"
         ]
       },
+      "SendNotCancelled": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/HeldSendStatusName"
+          },
+          "result": {
+            "$ref": "#/components/schemas/SendResult"
+          },
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "cancelled": {
+            "type": "boolean",
+            "description": "Always `false`."
+          }
+        },
+        "required": [
+          "status",
+          "cancelled"
+        ]
+      },
       "SendNowAnswer": {
         "type": "object",
         "properties": {
@@ -33154,6 +33062,16 @@
           "sendAt",
           "undoToken",
           "undoUntil"
+        ]
+      },
+      "SendOutcome": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/HeldSendResult"
+          },
+          {
+            "$ref": "#/components/schemas/SendResult"
+          }
         ]
       },
       "SendResult": {
@@ -35502,16 +35420,12 @@
                 ]
               },
               "interval": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 1000
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 1000
               },
               "until": {
                 "type": [
@@ -35520,16 +35434,12 @@
                 ]
               },
               "count": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 10000
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 10000
               }
             },
             "required": [

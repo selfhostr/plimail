@@ -168,6 +168,55 @@ describe.skipIf(!url)('mail-send on Postgres and Mailpit', () => {
     expect(contact.rows[0]?.send_count).toBe(1);
   });
 
+  it('sends the stored signature image as an inline cid: part of a multipart/related', async () => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const up = await app.request('/api/signature-images', {
+      method: 'POST',
+      headers: { cookie, ...XRW, 'content-type': 'image/png' },
+      body: png,
+    });
+    expect(up.status).toBe(201);
+    const { url } = (await up.json()) as { url: string };
+    await pool.query('UPDATE email_accounts SET signature = $1, signature_enabled = true WHERE id = $2', [
+      `<p>Lab Sender</p><p><img src="${url}" alt="logo" width="120"></p>`,
+      accountId,
+    ]);
+    try {
+      const subject = `api-send signature image ${randomUUID()}`;
+      const res = await call('POST', '/api/mail/send', {
+        accountId,
+        to: ['rcpt@lab.test'],
+        subject,
+        body: '<p>Hello with a logo</p>',
+        bodyIsHtml: true,
+      });
+      expect(res.status).toBe(200);
+      const [found] = await inMailpit(subject);
+      const msg = (await (await fetch(`${MAILPIT}/api/v1/message/${found?.ID}`)).json()) as {
+        HTML: string;
+        Inline: Array<{ ContentID: string; ContentType: string }>;
+        Attachments: unknown[];
+      };
+      expect(msg.Inline).toHaveLength(1);
+      expect(msg.Attachments).toHaveLength(0);
+      const part = msg.Inline[0] as { ContentID: string; ContentType: string };
+      expect(part.ContentType).toBe('image/png');
+      expect(msg.HTML).toContain(`src="cid:${part.ContentID}"`);
+      expect(msg.HTML).not.toContain('/api/signature-images');
+      const raw = await (await fetch(`${MAILPIT}/api/v1/message/${found?.ID}/raw`)).text();
+      expect(raw).toMatch(/Content-Type: multipart\/related/i);
+      expect(raw).toMatch(/^Content-Disposition: inline/im);
+    } finally {
+      await pool.query(
+        'UPDATE email_accounts SET signature = NULL, signature_enabled = false WHERE id = $1',
+        [accountId],
+      );
+    }
+  });
+
   it('schedules, edits under a hold, undoes Send now, and the sender delivers once', async () => {
     const subject = `api-send scheduled ${randomUUID()}`;
     const clientKey = randomUUID();

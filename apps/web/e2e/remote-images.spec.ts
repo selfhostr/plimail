@@ -1,0 +1,44 @@
+// Remote images: the band above the open mail with its three choices, then the trusted senders it fills in
+// Réglages > Général, in dark and light. Captures for the PR.
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, type Page, test } from '@playwright/test';
+
+const outDir = join(import.meta.dirname, '..', 'test-results', 'remote-images');
+const NOW = new Date('2026-11-30T12:00:00+01:00');
+const RECRAFT = '00000000-0000-4000-8000-000000007103';
+
+test.beforeAll(() => mkdirSync(outDir, { recursive: true }));
+
+async function goTo(page: Page, path: string) {
+  await page.evaluate((to) => {
+    history.pushState({}, '', to);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, path);
+}
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`band and trusted senders, ${theme}`, async ({ page }) => {
+    await page.clock.setFixedTime(NOW);
+    await page.goto('/settings/general');
+    if (theme === 'light') {
+      await page.getByText('Clair', { exact: true }).click();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+      await page.waitForLoadState('networkidle');
+    }
+    await goTo(page, `/mail?m=${RECRAFT}`);
+    const reading = page.getByRole('region', { name: 'Lecture' });
+    const band = reading.getByRole('region', { name: 'Images masquées pour protéger votre vie privée' });
+    await expect(band).toBeVisible();
+    await page.mouse.move(1430, 890);
+    await page.screenshot({ path: join(outDir, `band-${theme}.png`) });
+    await band.getByRole('button', { name: 'Toujours pour recraft.ai' }).click();
+    await expect(band).toBeHidden();
+    await goTo(page, '/settings/general');
+    const box = page.getByRole('region', { name: 'Expéditeurs de confiance' });
+    await expect(box.getByText('recraft.ai')).toBeVisible();
+    await page.screenshot({ path: join(outDir, `settings-${theme}.png`) });
+    await box.getByRole('button', { name: 'Retirer recraft.ai' }).click();
+    await expect(box.getByText(/Aucun expéditeur de confiance/)).toBeVisible();
+  });
+}

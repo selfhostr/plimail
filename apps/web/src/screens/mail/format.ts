@@ -4,19 +4,12 @@ import { t } from '../../strings.ts';
 
 const LOCALE = 'fr';
 
-function capitalize(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
 /**
  * The formatters, made once: `toLocaleDateString` builds a new one on each call, which costs tens of
  * microseconds, and the list formats several dates per row over thousands of rows.
  */
 const formats = {
   time: { hour: '2-digit', minute: '2-digit' },
-  weekday: { weekday: 'long' },
-  month: { month: 'long' },
-  monthYear: { month: 'long', year: 'numeric' },
   dayMonth: { day: 'numeric', month: 'short' },
   dayMonthYear: { day: 'numeric', month: 'short', year: 'numeric' },
   full: { dateStyle: 'full', timeStyle: 'short' },
@@ -37,16 +30,13 @@ function hhmm(date: Date): string {
   return format(date, 'time');
 }
 
-/** The heading of the day group a message falls in. */
+/** The heading of the group a message falls in: today, then everything older (the row carries its own date). */
 export function groupLabel(iso: string | null, now: Date): string {
   if (!iso) return t.messages.noDate;
   const date = new Date(iso);
   const diff = dayDiff(date, now);
   if (diff >= 0) return t.today;
-  if (diff === -1) return t.messages.yesterday;
-  if (diff > -7) return capitalize(format(date, 'weekday'));
-  const sameYear = date.getFullYear() === now.getFullYear();
-  return capitalize(format(date, sameYear ? 'month' : 'monthYear'));
+  return t.messages.older;
 }
 
 /** The time column of a row under its day heading: the hour today and yesterday, the day before that. */
@@ -54,7 +44,8 @@ export function rowTime(iso: string | null, now: Date): string {
   if (!iso) return '';
   const date = new Date(iso);
   const diff = dayDiff(date, now);
-  if (diff >= -1) return hhmm(date);
+  if (diff >= 0) return hhmm(date);
+  if (diff === -1) return t.messages.yesterday;
   return format(date, 'dayMonth');
 }
 

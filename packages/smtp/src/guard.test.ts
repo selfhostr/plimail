@@ -1,3 +1,4 @@
+import { netMeter } from '@plimail/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildMessage, type HtmlTools, renderRaw } from './compose.ts';
 import { type Delivery, deliverAndRecord, sentRowMeta } from './deliver.ts';
@@ -149,5 +150,16 @@ describe('sending paths', () => {
       });
     }
     expect(t.calls).toEqual([]);
+  });
+});
+
+describe('net meter', () => {
+  it('counts one SMTP session per send or verify, even a refused one', async () => {
+    netMeter.summary(true);
+    const t = createSmtpTransport({ host: '127.0.0.1', port: 1, connectionTimeout: 500 });
+    await expect(t.verify()).rejects.toThrow();
+    await expect(t.sendMail({ from: 'a@example.test', to: 'b@example.test', text: 'x' })).rejects.toThrow();
+    t.close();
+    expect(netMeter.summary(true).scopes.smtp).toEqual({ '127.0.0.1': { verify: 1, session: 1 } });
   });
 });

@@ -1,6 +1,7 @@
+import { davDiscoveryRoutes, davRoutes } from '@plimail/contract';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { collectRoutes, domainOf, fillPath, pathParams } from './routes.ts';
+import { collectRoutes, domainOf, fillPath, isDav, pathParams } from './routes.ts';
 
 const route = (id: string, path = '/api/x') =>
   ({ id, method: 'GET', path, auth: 'session', responses: { 200: z.object({}) }, spec: 's' }) as const;
@@ -37,5 +38,14 @@ describe('paths', () => {
     expect(fillPath('/api/a/:id/att/:part', { id: 'x y', part: 2 })).toBe('/api/a/x%20y/att/2');
     expect(fillPath('/api/thread/:id?')).toBe('/api/thread/');
     expect(() => fillPath('/api/a/:id')).toThrow(/:id/);
+  });
+});
+
+describe('isDav', () => {
+  it('is true for the CardDAV routes only, not for a JSON route whose id starts with dav.', () => {
+    for (const r of davRoutes) expect(isDav(r)).toBe(true);
+    const discover = davDiscoveryRoutes.find((r) => r.id === 'dav.discover');
+    expect(discover).toBeDefined();
+    expect(isDav(discover as NonNullable<typeof discover>)).toBe(false);
   });
 });

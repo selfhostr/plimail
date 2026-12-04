@@ -7,7 +7,6 @@ export const m = {
     unreadStale: 'dernier relevé, pas à jour',
   },
   unread: (n: number) => (n === 1 ? '1 non lu' : `${n} non lus`),
-  unreadStale: (n: number) => `environ ${n} non lus (dernier relevé du serveur, peut-être pas à jour)`,
   unreadUnknown: 'Non lus inconnus pour le moment',
   reorder: {
     handle: (name: string) => `Déplacer le compte ${name}`,

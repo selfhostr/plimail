@@ -1,3 +1,4 @@
+import { Preferences } from '@plimail/contract';
 import { describe, expect, it } from 'vitest';
 import { effectivePreferences, normalizePreferencesPatch } from './preferences.ts';
 
@@ -10,6 +11,12 @@ describe('normalizePreferencesPatch', () => {
     ).toEqual({
       set: { pageSize: '50', syncInterval: '30', fontSize: '14', language: 'fr' },
     });
+  });
+
+  it('keeps tasksEnabled as a boolean, and reads it as off until it is set', () => {
+    expect(normalizePreferencesPatch({ tasksEnabled: true })).toEqual({ set: { tasksEnabled: true } });
+    expect(normalizePreferencesPatch({ tasksEnabled: 'false' })).toEqual({ set: { tasksEnabled: false } });
+    expect(effectivePreferences({}).tasksEnabled).toBeUndefined();
   });
 
   it('ignores unknown keys and null values', () => {
@@ -161,6 +168,7 @@ describe('frontend preference keys (#49)', () => {
       undoSend: true,
       undoSendDelay: 10,
       shortcutsEnabled: true,
+      undoNotices: true,
       replyDefault: 'reply',
       markReadBehavior: 'immediate',
       markReadDelay: '1',
@@ -173,6 +181,7 @@ describe('frontend preference keys (#49)', () => {
       remoteImages: 'always',
       undoSendDelay: 0,
       shortcutsEnabled: true,
+      undoNotices: true,
     });
   });
 
@@ -235,6 +244,10 @@ describe('frontend preference keys (#49)', () => {
     expect(normalizePreferencesPatch({ undoSendDelay: '10' })).toEqual({
       error: 'undoSendDelay must be 0, 5, 10 or 30',
     });
+    expect(normalizePreferencesPatch({ undoNotices: 'no' })).toEqual({
+      error: 'undoNotices must be a boolean',
+    });
+    expect(normalizePreferencesPatch({ undoNotices: false })).toEqual({ set: { undoNotices: false } });
     expect(normalizePreferencesPatch({ shortcutsEnabled: 'yes' })).toEqual({
       error: 'shortcutsEnabled must be a boolean',
     });
@@ -275,6 +288,15 @@ describe('calendar preferences', () => {
     expect(normalizePreferencesPatch({ weekStart: 'friday' })).toEqual({
       error: 'weekStart must be monday, sunday or saturday',
     });
+  });
+});
+
+describe('default calendar', () => {
+  it('stores the id of the calendar a new event goes to, and an empty one to clear it', () => {
+    expect(normalizePreferencesPatch({ defaultCalendarId: 'cal-1' })).toEqual({
+      set: { defaultCalendarId: 'cal-1' },
+    });
+    expect(normalizePreferencesPatch({ defaultCalendarId: '' })).toEqual({ set: { defaultCalendarId: '' } });
   });
 });
 
@@ -321,6 +343,123 @@ describe('saved searches', () => {
   });
 });
 
+describe('reply templates', () => {
+  const id = '5B0D3C3E-2F43-4F6B-9A8E-0C1D2E3F4A5B';
+  const ERROR = { error: 'replyTemplates must be an array of { id, name, html }' };
+
+  it('stores trimmed names and sanitized html, with lower-case ids', () => {
+    const out = normalizePreferencesPatch({
+      replyTemplates: [{ id, name: ' Merci ', html: '<p>Bonjour</p><script>alert(1)</script>', x: 1 }],
+    });
+    expect(out).toEqual({
+      set: { replyTemplates: [{ id: id.toLowerCase(), name: 'Merci', html: '<p>Bonjour</p>' }] },
+    });
+    expect(normalizePreferencesPatch({ replyTemplates: [] })).toEqual({ set: { replyTemplates: [] } });
+  });
+
+  it('refuses a malformed list', () => {
+    const ok = { id, name: 'n', html: '<p>x</p>' };
+    const bad: unknown[] = [
+      'x',
+      [{ ...ok, id: 'nope' }],
+      [ok, { ...ok, id: id.toLowerCase() }],
+      [{ ...ok, name: ' ' }],
+      [{ ...ok, name: 'n'.repeat(81) }],
+      [{ ...ok, html: 3 }],
+      [{ ...ok, html: 'x'.repeat(20_001) }],
+      Array.from({ length: 51 }, (_, i) => ({
+        ...ok,
+        id: `${id.slice(0, -3)}${String(i).padStart(3, '0')}`,
+      })),
+    ];
+    for (const replyTemplates of bad) {
+      expect(
+        normalizePreferencesPatch({ replyTemplates }),
+        JSON.stringify(replyTemplates).slice(0, 60),
+      ).toEqual(ERROR);
+    }
+  });
+});
+
+describe('hiddenFolders', () => {
+  it('is kept as given and returned as stored', () => {
+    const hiddenFolders = ['4b0f0d0e-0000-4000-8000-000000000001:Junk'];
+    expect(normalizePreferencesPatch({ hiddenFolders })).toEqual({ set: { hiddenFolders } });
+    expect(normalizePreferencesPatch({ hiddenFolders: [] })).toEqual({ set: { hiddenFolders: [] } });
+    expect(effectivePreferences({ hiddenFolders })).toMatchObject({ hiddenFolders });
+  });
+});
+
+describe('preferences imported from MailFlow, read in the contract shape', () => {
+  const A = '4b0f0d0e-0000-4000-8000-000000000001';
+  const B = '4b0f0d0e-0000-4000-8000-000000000002';
+  // The shapes a MailFlow user brings, with made-up values.
+  const mailflow = {
+    theme: 'selfhostr',
+    layout: 'comfortable',
+    language: 'fr',
+    aiActions: [{ id: 'a1', label: 'Résumer', prompt: 'Résume ce mail' }],
+    folderOrder: { [A]: ['INBOX', 'Sent'] },
+    showAppBadge: true,
+    sidebarWidth: '280',
+    syncInterval: 120,
+    threadedView: false,
+    hiddenFolders: { [A]: ['Junk', 'Newsletters/Old'], [B]: ['Spam'] },
+    recentFolders: [{ path: 'INBOX', accountId: A }],
+    imageWhitelist: { domains: ['example.test'], addresses: ['someone@example.test'] },
+    lastCalendarId: 'cal-1',
+    senderFavicons: true,
+    autoLockMinutes: '15',
+    darkEmailBodies: true,
+    collapsedFolders: [`${A}:Archive`],
+    conversationMode: 'off',
+    expandedAccounts: { [A]: true, [B]: false },
+    showFaviconBadge: false,
+    blockRemoteImages: false,
+    notificationSound: 'tritone',
+  };
+
+  it('answers what the contract says, so the frontend does not take the whole answer as broken', () => {
+    expect(Preferences.safeParse(effectivePreferences(mailflow)).success).toBe(true);
+  });
+
+  it('reads hiddenFolders { accountId: paths[] } as the accountId:path list', () => {
+    expect(effectivePreferences({ hiddenFolders: { [A]: ['Junk', 3], [B]: 'oops' } }).hiddenFolders).toEqual([
+      `${A}:Junk`,
+    ]);
+  });
+
+  it.each([
+    ['hiddenFolders', 'Junk'],
+    ['imageWhitelist', ['example.test']],
+    ['favoriteFolders', { [A]: ['INBOX'] }],
+    ['listSort', [{ sort: 'date' }]],
+    ['savedSearches', { a: 'from:x' }],
+    ['weekStart', 'tuesday'],
+    ['theme', 3],
+    ['threadedView', 'yes'],
+    ['sidebarWidth', { px: 280 }],
+    ['defaultSender', ['account:x']],
+    ['calendarTimezone', 120],
+  ])('leaves %s out when its shape is not the contract one, and keeps it stored', (key, value) => {
+    const stored = { [key]: value };
+    expect(effectivePreferences(stored)).not.toHaveProperty(key);
+    expect(stored).toEqual({ [key]: value });
+  });
+
+  it('returns the keys the contract does not know as stored, numbers kept as strings', () => {
+    expect(effectivePreferences(mailflow)).toMatchObject({
+      aiActions: mailflow.aiActions,
+      folderOrder: mailflow.folderOrder,
+      expandedAccounts: mailflow.expandedAccounts,
+      recentFolders: mailflow.recentFolders,
+      collapsedFolders: mailflow.collapsedFolders,
+      sidebarWidth: '280',
+      autoLockMinutes: '15',
+      imageWhitelist: mailflow.imageWhitelist,
+    });
+  });
+});
 describe('notification rules (notifyVips, mutedThreads, quietHours)', () => {
   const VIPS = { error: 'notifyVips must be a list of addresses' };
   const THREADS = { error: 'mutedThreads must be a list of { id, subject }' };

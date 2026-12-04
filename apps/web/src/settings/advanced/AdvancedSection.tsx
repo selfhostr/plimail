@@ -32,7 +32,7 @@ function Version() {
   const safeUrl = u?.url?.startsWith('https://') ? u.url : null;
   return (
     <Group title={a.versionTitle}>
-      <Row label={a.version} hint={a.versionHint}>
+      <Row label={a.version}>
         <span className={s.mono}>
           {version.data
             ? `${version.data.version} (${version.data.sha})`
@@ -41,7 +41,7 @@ function Version() {
               : k.loading}
         </span>
       </Row>
-      <Row label={a.update} hint={a.updateHint}>
+      <Row label={a.update}>
         {u && (
           <Status tone={u.updateAvailable ? 'warn' : u.disabled || u.latest === null ? 'muted' : 'ok'}>
             {u.disabled
@@ -81,7 +81,7 @@ function SyncNow() {
   const folders = useMutation({ mutationFn: () => api.call(route('mail.syncFolders'), { body: {} }) });
   return (
     <Group title={a.syncTitle}>
-      <Row label={a.syncAll} hint={a.syncAllHint}>
+      <Row label={a.syncAll}>
         {all.isSuccess && (
           <Status tone="ok" live>
             {a.started}
@@ -91,7 +91,7 @@ function SyncNow() {
           {all.isPending ? k.pending : a.syncAllAction}
         </TextButton>
       </Row>
-      <Row label={a.syncFolders} hint={a.syncFoldersHint}>
+      <Row label={a.syncFolders}>
         {folders.isSuccess && (
           <Status tone="ok" live>
             {a.started}
@@ -124,7 +124,7 @@ function SearchIndex() {
   });
 
   return (
-    <Group title={a.indexTitle} hint={a.indexHint} wide>
+    <Group title={a.indexTitle} wide>
       {accounts.isPending && <Loading />}
       {accounts.isError && <ErrorText>{k.loadError}</ErrorText>}
       {accounts.data?.length === 0 && <Empty>{a.indexEmpty}</Empty>}

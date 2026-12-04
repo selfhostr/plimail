@@ -14,6 +14,8 @@ export const advancedMock = {
   },
   updateChecks: 0,
   syncNow: [] as unknown[],
+  /** Bodies of `sync.now` (the list-header button). */
+  syncNowButton: [] as unknown[],
   syncFolders: [] as unknown[],
   reindexes: [] as string[],
   /** Ids of accounts whose reindex is already running. */
@@ -39,6 +41,13 @@ export const advancedHandlers: RequestHandler[] = [
     advancedMock.syncNow.push(await body(request));
     return { ok: true };
   }),
+  mockRoute(route('sync.now'), async ({ request }) => {
+    advancedMock.syncNowButton.push(await body(request));
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 202,
+      headers: { 'content-type': 'application/json' },
+    });
+  }),
   mockRoute(route('mail.syncFolders'), async ({ request }) => {
     advancedMock.syncFolders.push(await body(request));
     return { ok: true };
@@ -60,6 +69,7 @@ export function resetAdvancedMocks() {
   delete advancedMock.update.url;
   advancedMock.updateChecks = 0;
   advancedMock.syncNow.length = 0;
+  advancedMock.syncNowButton.length = 0;
   advancedMock.syncFolders.length = 0;
   advancedMock.reindexes.length = 0;
   advancedMock.reindexRunning.clear();

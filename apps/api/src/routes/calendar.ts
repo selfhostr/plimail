@@ -58,6 +58,7 @@ import {
   zoneName,
 } from '../calendar/validation.ts';
 import { EventWrites, type Failure, mailOptions, readOnly, writeFailure } from '../calendar/writes.ts';
+import { mailPasswordGate } from '../davDiscovery/mailPassword.ts';
 import type { AppEnv } from '../env.ts';
 import { unreachableAnswer } from '../remoteDavErrors.ts';
 import type { Api, RouteModule } from '../route.ts';
@@ -137,31 +138,6 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     return services.transport.validateHost(parsed.hostname, { allowPrivate });
   }
 
-  // A mail account's password may go only to its own IMAP or SMTP host, or to the CalDAV host its address
-  // publishes (looked up here, not taken from the client): else a session alone could send it anywhere.
-  async function mailPasswordMayGoTo(
-    mail: OwnedMailAccount,
-    serverUrl: string,
-    allowPrivate: boolean,
-  ): Promise<boolean> {
-    let target: URL;
-    try {
-      target = new URL(serverUrl);
-    } catch {
-      return false;
-    }
-    const norm = (h: string) => h.trim().toLowerCase().replace(/\.+$/, '');
-    const host = norm(target.hostname);
-    if ([mail.imap_host, mail.smtp_host].some((h) => h && norm(h) === host)) return true;
-    const found = await services.caldavUrlFor?.(mail.email_address, { allowPrivate }).catch(() => null);
-    if (!found) return false;
-    try {
-      return new URL(found).host === target.host;
-    } catch {
-      return false;
-    }
-  }
-
   /** The mail account's stored password stands in for a typed one; it never leaves the server. */
   async function mailPassword(userId: string, mailAccountId: string) {
     const mail = await findOwnedMailAccount(db, userId, mailAccountId);
@@ -220,15 +196,13 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       const allowPrivate = await services.allowPrivateHosts();
       const urlErr = await serverUrlError(serverUrl, allowPrivate);
       if (urlErr) return bad(c, urlErr);
-      if (fromMail && !(await mailPasswordMayGoTo(fromMail, serverUrl, allowPrivate))) {
-        return c.json(
-          {
-            error:
-              "The mail account's password is only sent to its own servers; type the password for this one",
-            code: 'mail_password_host',
-          },
-          400,
-        );
+      if (fromMail && mailAccountId != null) {
+        const { refusal } = await mailPasswordGate(deps, { userId, mailAccountId }, fromMail, serverUrl, {
+          allowPrivate,
+          storedPassword: password,
+          confirmPassword: body.confirmPassword,
+        });
+        if (refusal) return c.json(refusal.body, refusal.status);
       }
       try {
         await rt.client.discoverCalendars({ serverUrl, username, password, allowPrivate });
@@ -292,9 +266,21 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       }
       // The URL comes from the client, which says it is what Add account found: the password goes there only
       // if a lookup here finds the same host. Otherwise the mail hosts are still tried.
-      if (serverUrl !== undefined && !(await mailPasswordMayGoTo(mail, serverUrl, allowPrivate))) {
-        deps.log.warn({}, 'calendar from mail: the offered CalDAV server is not one the address names');
-        serverUrl = undefined;
+      if (serverUrl !== undefined) {
+        const { verdict, refusal } = await mailPasswordGate(
+          deps,
+          { userId, mailAccountId: body.accountId },
+          mail,
+          serverUrl,
+          { allowPrivate, storedPassword: password, confirmPassword: body.confirmPassword },
+        );
+        if (verdict === 'no') {
+          deps.log.warn({}, 'calendar from mail: the offered CalDAV server is not one the address names');
+          serverUrl = undefined;
+        } else if (refusal) {
+          // An SRV target outside the domain: the user must confirm with the password, not be silently moved.
+          return c.json(refusal.body, refusal.status);
+        }
       }
       let found: { serverUrl: string } | null = null;
       try {

@@ -8,8 +8,15 @@ import { useAllContacts, useLocalGroups } from './queries.ts';
 
 const c = t.contactsPage;
 
-export function contactsHref(search: { group?: string; c?: string; new?: true; import?: true }): string {
+export function contactsHref(search: {
+  group?: string;
+  book?: string;
+  c?: string;
+  new?: true;
+  import?: true;
+}): string {
   const q = new URLSearchParams();
+  if (search.book) q.set('book', search.book);
   if (search.group) q.set('group', search.group);
   if (search.c) q.set('c', search.c);
   if (search.new) q.set('new', '1');
@@ -20,7 +27,7 @@ export function contactsHref(search: { group?: string; c?: string; new?: true; i
 
 /** The groups column of the contacts app: all cards, then the groups (the categories of the cards). */
 export function ContactsNav() {
-  const search = useRouterState({ select: (st) => st.location.search }) as { group?: string };
+  const search = useRouterState({ select: (st) => st.location.search }) as { group?: string; book?: string };
   const router = useRouter();
   const { contacts, books } = useAllContacts();
   const local = useLocalGroups();
@@ -30,6 +37,8 @@ export function ContactsNav() {
   const all = groupsOf(contacts, local.groups);
   const groups = userGroups(all);
   const favorites = all.find((g) => g.name === FAVORITES)?.count ?? 0;
+  // An empty book has nothing to filter; it stays in the creation form.
+  const shownBooks = (books ?? []).filter((b) => b.contactCount > 0);
   const total = books?.reduce((n, b) => n + b.contactCount, 0);
 
   const commit = () => {
@@ -44,7 +53,12 @@ export function ContactsNav() {
 
   return (
     <nav aria-label={c.groupsNav} className={s.nav}>
-      <NavItem href="/contacts" icon={<IconContacts />} isActive={!search.group} count={total}>
+      <NavItem
+        href="/contacts"
+        icon={<IconContacts />}
+        isActive={!search.group && !search.book}
+        count={total}
+      >
         {c.all}
       </NavItem>
       <NavItem
@@ -55,6 +69,24 @@ export function ContactsNav() {
       >
         {c.favorites}
       </NavItem>
+      {shownBooks.length > 0 && (
+        <>
+          <div className={s.head}>
+            <span className={s.title}>{c.books}</span>
+          </div>
+          {shownBooks.map((b) => (
+            <NavItem
+              key={b.id}
+              href={contactsHref({ book: b.id })}
+              icon={<GroupIcon />}
+              isActive={search.book === b.id && !search.group}
+              count={b.contactCount}
+            >
+              {b.name}
+            </NavItem>
+          ))}
+        </>
+      )}
       <div className={s.head}>
         <span className={s.title}>{c.groups}</span>
         <IconButton

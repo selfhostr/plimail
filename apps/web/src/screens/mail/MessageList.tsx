@@ -350,6 +350,7 @@ function MessageRow(
       <span className={s.text}>
         <span className={s.fromLine}>
           <a
+            draggable={false}
             className={s.link}
             href={props.hrefFor(entry.id)}
             data-msg-link={entry.id}

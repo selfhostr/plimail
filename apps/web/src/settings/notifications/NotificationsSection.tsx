@@ -71,8 +71,8 @@ function BrowserPush() {
   const word = state.kind === 'loading' ? k.loading : n.states[state.kind];
 
   return (
-    <Group title={n.browserTitle} hint={n.browserHint}>
-      <Row label={n.pushLabel} hint={n.pushHint}>
+    <Group title={n.browserTitle}>
+      <Row label={n.pushLabel}>
         <Status tone={tone}>{word}</Status>
         {(state.kind === 'ask' || state.kind === 'off') && (
           <PrimaryButton onPress={() => enable.mutate()} isDisabled={enable.isPending}>

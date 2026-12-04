@@ -28,7 +28,11 @@ async function open(page: Page, section: string, title: string, theme: string) {
   if (theme === 'light') {
     await page.goto('/settings/general');
     await page.getByText('Clair', { exact: true }).click();
-    await page.getByRole('link', { name: 'Administration' }).click();
+    await page
+      .getByRole('navigation', { name: 'Sections des réglages' })
+      .getByRole('link', { name: 'Système' })
+      .click();
+    await page.getByRole('link', { name: "Ouvrir l'administration" }).click();
     await page
       .getByRole('navigation', { name: "Sections de l'administration" })
       .getByRole('link', { name: title })
@@ -73,7 +77,7 @@ for (const theme of themes) {
     const d = page.getByRole('alertdialog', { name: 'Supprimer claire ?' });
     await expect(d).toBeVisible();
     await expect(d.getByRole('button', { name: 'Supprimer définitivement' })).toBeDisabled();
-    await d.getByLabel('Tape « claire » pour confirmer').fill('claire');
+    await d.getByLabel('Tapez « claire » pour confirmer').fill('claire');
     await expect(d.getByRole('button', { name: 'Supprimer définitivement' })).toBeEnabled();
     await page.screenshot({ path: join(outDir, `dialog-delete-${theme}.png`) });
     expect(await violations(page)).toEqual([]);
@@ -93,9 +97,13 @@ for (const theme of themes) {
     mkdirSync(outDir, { recursive: true });
     await open(page, 'users', 'Utilisateurs', theme);
     await page.getByRole('link', { name: 'Retour : Administration' }).click();
-    await expect(page.getByRole('link', { name: 'Administration', exact: true })).toBeVisible();
+    await page
+      .getByRole('navigation', { name: 'Sections des réglages' })
+      .getByRole('link', { name: 'Système' })
+      .click();
+    await expect(page.getByRole('link', { name: "Ouvrir l'administration" })).toBeVisible();
     await page.screenshot({ path: join(outDir, `settings-link-${theme}.png`) });
-    await page.getByRole('link', { name: 'Administration', exact: true }).click();
+    await page.getByRole('link', { name: "Ouvrir l'administration" }).click();
     await expect(page).toHaveURL(/\/admin\/users$/);
   });
 }

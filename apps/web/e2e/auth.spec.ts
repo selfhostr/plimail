@@ -71,7 +71,7 @@ const screens: { name: string; session?: 'signedOut' | 'locked'; open: (page: Pa
     name: 'session-expired',
     open: async (page) => {
       await page.goto('/login?redirect=%2Fcalendar&notice=expired');
-      await expect(page.getByRole('status')).toContainText('Ta session a expiré');
+      await expect(page.getByRole('status')).toContainText('Votre session a expiré');
     },
   },
   {

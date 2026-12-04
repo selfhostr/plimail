@@ -120,7 +120,7 @@ function Invites() {
     <>
       <Group
         title={g.invitesTitle}
-        hint={g.invitesHint}
+        info={g.invitesHint}
         action={<TextButton onPress={() => setInviting(true)}>{g.newInvite}</TextButton>}
         wide
       >

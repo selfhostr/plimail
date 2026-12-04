@@ -1,11 +1,14 @@
 // The signature editor: the one of the Écrire screen (screens/compose/Editor.tsx, Tiptap 3 with
 // StarterKit) without headings, code and rule, and without the send shortcut. Its output is the HTML the
-// library takes as is; the server sanitizes it.
+// library takes as is; the server sanitizes it. Images (button, paste, drop) are uploaded at once and
+// named by their server path (./images.ts); a pasted data: image is not kept.
+import Image from '@tiptap/extension-image';
 import { type Editor, EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Button, Dialog, DialogTrigger, Input, Popover } from 'react-aria-components';
-import { IconButton, kit } from '../kit/Kit.tsx';
+import { ErrorText, IconButton, kit } from '../kit/Kit.tsx';
+import { imageFiles, insertWidth, SIGNATURE_IMAGE_TYPES, uploadSignatureImage } from './images.ts';
 import s from './SignatureEditor.module.css';
 import { sg } from './strings.ts';
 
@@ -43,6 +46,13 @@ const IconLink = (
     <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
   </Svg>
 );
+const IconImage = (
+  <Svg>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+    <circle cx="9" cy="10" r="1.6" />
+    <path d="m20.5 16-5-5-8.5 8.5" />
+  </Svg>
+);
 const IconList = (
   <Svg>
     <path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" />
@@ -54,6 +64,39 @@ export function SignatureEditor({ html, onChange }: { html: string; onChange: (h
   useLayoutEffect(() => {
     latest.current = onChange;
   });
+  const [uploading, setUploading] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const editorRef = useRef<Editor | null>(null);
+
+  /** Uploads each image in turn and inserts it where the caret is (or at `pos`, a drop). */
+  const insertImages = async (files: File[], pos?: number) => {
+    const ed = editorRef.current;
+    if (!ed || !files.length) return;
+    setError(null);
+    let at = pos;
+    for (const file of files) {
+      setUploading((n) => n + 1);
+      try {
+        const img = await uploadSignatureImage(file);
+        const width = insertWidth(img.width);
+        const node = { type: 'image', attrs: { src: img.src, alt: '', ...(width ? { width } : {}) } };
+        if (at === undefined) ed.chain().focus().insertContent(node).run();
+        else {
+          ed.chain().focus().insertContentAt(at, node).run();
+          at = ed.state.selection.to;
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setUploading((n) => n - 1);
+      }
+    }
+  };
+  const insertRef = useRef(insertImages);
+  useLayoutEffect(() => {
+    insertRef.current = insertImages;
+  });
+
   const editor = useEditor({
     immediatelyRender: true,
     injectCSS: false,
@@ -68,6 +111,8 @@ export function SignatureEditor({ html, onChange }: { html: string; onChange: (h
         blockquote: false,
         link: { openOnClick: false, autolink: true, defaultProtocol: 'https' },
       }),
+      // Inline, so a logo can sit next to a name; data: images are not taken (they would bloat the library).
+      Image.configure({ inline: true, allowBase64: false }),
     ],
     editorProps: {
       attributes: {
@@ -76,19 +121,51 @@ export function SignatureEditor({ html, onChange }: { html: string; onChange: (h
         role: 'textbox',
         class: s.prose ?? '',
       },
+      handlePaste: (_view, event) => {
+        const files = imageFiles(event.clipboardData);
+        if (!files.length) return false;
+        void insertRef.current(files);
+        return true;
+      },
+      handleDrop: (view, event, _slice, moved) => {
+        const files = moved ? [] : imageFiles(event.dataTransfer);
+        if (!files.length) return false;
+        event.preventDefault();
+        const pos = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;
+        void insertRef.current(files, pos);
+        return true;
+      },
     },
     onUpdate: ({ editor: e }) => latest.current(e.isEmpty ? '' : e.getHTML()),
   });
+  editorRef.current = editor;
   if (!editor) return null;
   return (
-    <div className={s.box}>
-      <Toolbar editor={editor} />
-      <EditorContent editor={editor} className={s.editor} />
+    <div className={s.wrap}>
+      <div className={s.box}>
+        <Toolbar editor={editor} onImages={(files) => void insertImages(files)} uploading={uploading > 0} />
+        <EditorContent editor={editor} className={s.editor} />
+      </div>
+      {uploading > 0 ? (
+        <p className={s.status} role="status">
+          {sg.imageUploading}
+        </p>
+      ) : null}
+      {error ? <ErrorText>{error}</ErrorText> : null}
     </div>
   );
 }
 
-function Toolbar({ editor }: { editor: Editor }) {
+function Toolbar({
+  editor,
+  onImages,
+  uploading,
+}: {
+  editor: Editor;
+  onImages: (files: File[]) => void;
+  uploading: boolean;
+}) {
+  const fileInput = useRef<HTMLInputElement>(null);
   const active = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -118,6 +195,26 @@ function Toolbar({ editor }: { editor: Editor }) {
         aria-pressed={active.list}
         onPress={() => editor.chain().focus().toggleBulletList().run()}
         icon={IconList}
+      />
+      <IconButton
+        aria-label={sg.image}
+        isDisabled={uploading}
+        onPress={() => fileInput.current?.click()}
+        icon={IconImage}
+      />
+      <input
+        ref={fileInput}
+        type="file"
+        hidden
+        multiple
+        accept={SIGNATURE_IMAGE_TYPES.join(',')}
+        aria-label={sg.image}
+        title={sg.imageHint}
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])];
+          e.target.value = '';
+          onImages(files);
+        }}
       />
     </div>
   );

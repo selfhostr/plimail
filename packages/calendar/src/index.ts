@@ -9,6 +9,7 @@ export * from './calendarSearch.ts';
 export * from './calendarStore.ts';
 export * from './errors.ts';
 export * from './icalEvents.ts';
+export * from './icsImport.ts';
 export * from './inviteParts.ts';
 export * from './mailInvites.ts';
 export * from './readOnly.ts';

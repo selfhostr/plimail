@@ -5,6 +5,7 @@ import { Button } from '@plimail/ui';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api } from '../../app/api.ts';
+import { RecoveryCodesView } from '../../settings/security/RecoveryCodes.tsx';
 import s from './Auth.module.css';
 import { AuthPage, Field, Form, FormAlert, Notice } from './AuthLayout.tsx';
 import { type FormError, resendError, secondFactorError } from './errors.ts';
@@ -30,6 +31,8 @@ export function SecondFactor({ challenge, onSignedIn, onRestart }: Props) {
   const [remember, setRemember] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  // The codes of a forced enrollment: the user is signed in, and sees them once before the app opens.
+  const [codes, setCodes] = useState<readonly string[] | null>(null);
 
   const fail = (err: FormError) => {
     if (err.restart) onRestart(err.message);
@@ -49,7 +52,11 @@ export function SecondFactor({ challenge, onSignedIn, onRestart }: Props) {
       }
       return api.call(route('auth.enrollmentEnable'), { body: { code: value } });
     },
-    onSuccess: () => onSignedIn(),
+    onSuccess: (r) => {
+      const list = (r as { recoveryCodes?: readonly string[] }).recoveryCodes;
+      if (list && list.length > 0) setCodes(list);
+      else onSignedIn();
+    },
     onError: (err) => fail(secondFactorError(err, challenge.kind)),
   });
 
@@ -74,6 +81,16 @@ export function SecondFactor({ challenge, onSignedIn, onRestart }: Props) {
   };
 
   const enroll = challenge.kind === 'enroll';
+  if (codes) {
+    return (
+      <AuthPage title={a.second.codesTitle} hint={a.second.codesHint}>
+        <RecoveryCodesView codes={codes} />
+        <Button variant="primary" className={s.submit} onPress={onSignedIn}>
+          {a.second.codesDone}
+        </Button>
+      </AuthPage>
+    );
+  }
   const hint =
     challenge.kind === 'totp'
       ? a.second.totpHint

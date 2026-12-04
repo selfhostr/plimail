@@ -33,10 +33,10 @@
 }
 
 .heading {
-  margin: 0;
-  color: var(--c-ink-2);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
+  margin: var(--space-4) 0 var(--space-2);
+  color: var(--c-ink);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
 }
 
 .hint,

@@ -116,7 +116,10 @@ describe('account dots', () => {
     const perso = within(nav).getByRole('button', { name: /^Perso/ });
     await waitFor(() => expect(description(perso)).toBe('Synchronisé il y a 2 min · IDLE actif'));
     expect(gmail.querySelector('[data-level]')?.getAttribute('data-level')).toBe('error');
-    expect(proton.querySelector('[data-level]')?.getAttribute('data-level')).toBe('warn');
+    // Only an error is drawn: no green dot when all is well, and no orange one either.
+    expect(proton.querySelector('[data-level]')).toBeNull();
+    expect(perso.querySelector('[data-level]')).toBeNull();
+    expect(gmail.querySelector('[data-level]')?.getAttribute('title')).toBe('Mot de passe refusé');
   });
 });
 

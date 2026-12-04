@@ -28,7 +28,9 @@
 // - CSS: inline styles pass sanitize-html's CSS parser (unparseable ones go). In <style> text,
 //   every http(s) url() is emptied at store time. IE expression(), behavior, -moz-binding and
 //   javascript:/vbscript: in CSS are neutralized. <style> text is sealed: `</style` and `<style`
-//   inside it become `<\/style` and `<\style`.
+//   inside it become `<\/style` and `<\style`, and `<!--` a space. NUL is removed from the input
+//   first. Nothing after the sanitizer deletes characters inside the body: storage markers are read
+//   and removed only where they are written (light-only first, dark style and cid marker last).
 // - Local URLs (./localUrls.ts): in <img src>, srcset, background attributes, inline styles and
 //   <style> text only absolute http(s), cid: and data: stay. A relative or otherwise local
 //   reference (`image?u=…`, `/\host`, `#x`) goes, since the page showing the body is Plimail

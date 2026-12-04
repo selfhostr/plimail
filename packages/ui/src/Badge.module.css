@@ -3,6 +3,11 @@
   font-size: var(--fs-sm);
 }
 
+.count.unconfirmed {
+  color: var(--c-ink-3);
+  font-weight: var(--fw-regular);
+}
+
 .plate {
   display: inline-flex;
   align-items: center;

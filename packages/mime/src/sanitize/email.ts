@@ -280,8 +280,12 @@ const storedCss = (css: string): string =>
   );
 const DRAFT_OPTIONS = emailOptions(true);
 
-export function sanitizeEmail(html: string, options: SanitizeEmailOptions = {}): string {
-  if (!html) return html;
+export function sanitizeEmail(received: string, options: SanitizeEmailOptions = {}): string {
+  if (!received) return received;
+  // NUL goes before anything reads the markup: past the size cap the HTML is sanitized as received,
+  // where `</sty\0le>` is no tag, and storage could not drop the NUL afterwards without making one.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: NUL is what is removed
+  const html = received.replace(/\u0000/g, '');
   const warn = options.onWarning ?? ((message: string) => console.warn(message));
   const tree = stripEmailHead(toBrowserTree(html, warn));
   const sanitized = sanitizeHtml(tree, options.preserveDraftSignature ? DRAFT_OPTIONS : EMAIL_OPTIONS);

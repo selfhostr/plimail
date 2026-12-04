@@ -24,3 +24,9 @@ test('serves files, falls back to index.html, leaves /api alone', async () => {
   expect(await (await app.request('/api/health')).json()).toEqual({ status: 'ok' });
   expect((await app.request('/api/nope')).status).toBe(404);
 });
+
+test('a built file that is not there is a 404, not the page', async () => {
+  const res = await build().request('/assets/ComposeWindow-0ld8uild.js');
+  expect(res.status).toBe(404);
+  expect(res.headers.get('content-type') ?? '').not.toContain('text/html');
+});

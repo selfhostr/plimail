@@ -74,6 +74,9 @@ export const DEFAULT_BODY_BYTES = 1 * MB;
 /** A .vcf import (`addressBooks.importContacts`) carries a whole address book, photos included. */
 const VCF_IMPORT = /^\/api\/address-books\/[^/]+\/import\/?$/;
 export const VCF_IMPORT_BYTES = 6 * MB;
+/** A .ics import (`calendar.importIcs`): 5 000 000 characters of iCalendar, as JSON (escaped line ends). */
+const ICS_IMPORT = /^\/api\/calendar\/calendars\/[^/]+\/import\/?$/;
+export const ICS_IMPORT_BYTES = 12 * MB;
 /**
  * Removed upload routes (specs/api/v1-1-empty.md) answer `not_available` without reading the body, so
  * no limit applies: a large import file reads that answer, not a misleading 413 about attachments.
@@ -83,7 +86,7 @@ const BACKUP_UPLOAD = /^\/api\/admin\/backup\/restore\/?$/;
 const UNREAD_UPLOAD = /^\/api\/(?:mail-transfer\/import|secure-messages|s\/[^/]+\/reply)\/?$/;
 
 /**
- * 1 MB everywhere, 35 MB on send, draft and scheduled, 6 MB on a .vcf import. Those answer 401 to a signed-out
+ * 1 MB everywhere, 35 MB on send, draft and scheduled, 6 MB on a .vcf import, 12 MB on a .ics import. Those answer 401 to a signed-out
  * request before reading its body, so nobody can make the server buffer 35 MB without signing in.
  */
 export function bodyLimits(): MiddlewareHandler<AppEnv> {
@@ -102,8 +105,16 @@ export function bodyLimits(): MiddlewareHandler<AppEnv> {
     maxSize: VCF_IMPORT_BYTES,
     onError: (c) => c.json({ error: 'The file may be at most 5 MB' }, 413),
   });
+  const icsImport = bodyLimit({
+    maxSize: ICS_IMPORT_BYTES,
+    onError: (c) => c.json({ error: 'The file may be at most 5 MB' }, 413),
+  });
   return async (c, next) => {
     if (!c.req.path.startsWith('/api/')) return next();
+    if (ICS_IMPORT.test(c.req.path) && c.req.method === 'POST') {
+      if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
+      return icsImport(c, next);
+    }
     if (VCF_IMPORT.test(c.req.path) && c.req.method === 'POST') {
       if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
       return vcf(c, next);
@@ -142,10 +153,45 @@ export const csrfGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
   return c.json({ error: 'Missing required X-Requested-With header' }, 403);
 };
 
+/**
+ * Sent by the web app with the id of the user its page shows. When another user's session is now the active
+ * one of the browser (switched in another tab), the request is refused instead of acting for that user.
+ */
+export const EXPECTED_USER_HEADER = 'x-plimail-user';
+export const USER_SWITCHED = 'user_switched';
+
+export const USER_REQUIRED = 'user_required';
+
+/** Sign-in steps and the browser-session routes act for nobody yet (or for the browser): no header needed. */
+const NO_EXPECTED_USER =
+  /^\/api\/(?:auth\/(?:register|login|2fa\/[a-z-]+(?:\/[a-z-]+)?|forgot-password|reset-password|browser-sessions(?:\/.*)?)|passkeys\/login\/(?:options|verify))\/?$/;
+
+export const expectedUserGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const expected = c.req.header(EXPECTED_USER_HEADER);
+  const session = c.get('session');
+  const userId = session.userId;
+  if (expected && userId && expected !== userId) {
+    return c.json({ error: 'Another user is active in this browser', code: USER_SWITCHED }, 409);
+  }
+  // A browser with several users (bundle cookie): a change must say which user it is for. Legacy browsers never
+  // get the bundle, so they are not asked.
+  if (
+    !expected &&
+    userId &&
+    session.retained.size > 0 &&
+    !CSRF_SAFE.has(c.req.method) &&
+    !NO_EXPECTED_USER.test(c.req.path)
+  ) {
+    return c.json({ error: 'Missing required X-Plimail-User header', code: USER_REQUIRED }, 428);
+  }
+  return next();
+};
+
 /** What a locked session may still reach: the lock screen, unlock, sign out. Compared without the query. */
 export const LOCK_ALLOWED = new Set([
   '/api/auth/unlock',
   '/api/auth/logout',
+  '/api/auth/browser-sessions/logout-all',
   '/api/auth/me',
   '/api/health',
   '/api/version',

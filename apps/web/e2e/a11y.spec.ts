@@ -13,9 +13,10 @@ type Violation = { id: string; impact: string | null; nodes: { target: string[] 
 async function violations(page: Page): Promise<string[]> {
   await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
   const found = await page.evaluate(async () => {
-    const axe = (window as unknown as { axe: { run: (c: Document) => Promise<{ violations: unknown[] }> } })
+    const axe = (window as unknown as { axe: { run: (c: object) => Promise<{ violations: unknown[] }> } })
       .axe;
-    return (await axe.run(document)).violations as Violation[];
+    // emoji-mart is third-party shadow DOM whose aria we cannot change (aria-allowed-attr).
+    return (await axe.run({ include: [document], exclude: [['em-emoji-picker']] })).violations as Violation[];
   });
   return found.flatMap((v) => v.nodes.map((n) => `${v.id} (${v.impact}) ${n.target.join(' ')}`));
 }
@@ -27,6 +28,8 @@ async function settle(page: Page) {
     .first()
     .waitFor({ state: 'detached', timeout: 5000 })
     .catch(() => {});
+  // Lists loaded from the server (calendars, versions) are skeletons until they arrive: axe reads them settled.
+  await page.waitForLoadState('networkidle');
   // Popovers and dialogs fade in; reduced motion makes it instant, the wait covers the last frame.
   await page.waitForTimeout(300);
 }
@@ -171,10 +174,18 @@ test.describe('au clavier seul', () => {
 
 test.describe('lecteur d’écran', () => {
   test('chaque écran a un seul titre de niveau 1 et ne saute pas de niveau', async ({ page }) => {
+    // About thirty screens in a row, each settled.
+    test.setTimeout(180_000);
     const bad: string[] = [];
     for (const url of [...new Set(screens.map((s) => s.url))]) {
       await page.goto(url);
       await settle(page);
+      // The title of a lazy screen arrives with its chunk.
+      await page
+        .locator('h1:visible')
+        .first()
+        .waitFor({ timeout: 5000 })
+        .catch(() => {});
       const levels = await page.evaluate(() =>
         [...document.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"]')]
           .filter((h) => !h.closest('[aria-hidden="true"], [hidden]'))
@@ -264,6 +275,8 @@ test.describe('lecteur d’écran', () => {
   test('le résultat d’une action est lu : tâche terminée, synchronisation lancée', async ({ page }) => {
     await page.goto('/tasks');
     await settle(page);
+    await expect(page.getByText('Payer la facture Swisscom')).toBeVisible();
+    await page.waitForLoadState('networkidle');
     const done = await announced(page, () =>
       page
         .getByRole('button', { name: /^Terminer : / })

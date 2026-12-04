@@ -114,8 +114,10 @@ describe('the left column', () => {
     );
     await renderApp('/mail');
     const perso = await within(nav()).findByRole('button', { name: /^Perso/ });
-    expect(perso.textContent).toContain('~3');
-    expect(perso.textContent).toContain('environ 3 non lus');
+    expect(perso.textContent).toContain('3');
+    expect(perso.textContent).not.toContain('~');
+    // faint, and said to be unconfirmed: never the current number
+    expect(perso.querySelector('[title]')?.getAttribute('title')).toMatch(/Pas confirmé par le serveur/);
     const selfhostr = within(nav()).getByRole('button', { name: /^selfhostr/ });
     expect(selfhostr.textContent).not.toMatch(/\d/);
     // The total hides while an account behind it is unknown.

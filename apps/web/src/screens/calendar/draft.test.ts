@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import {
+  calendarBody,
   createBody,
   type Draft,
   draftFromOccurrence,
   draftProblem,
+  duplicateBody,
   isUnchanged,
   moveBody,
   needsWireRule,
@@ -185,6 +187,24 @@ describe('moving the start', () => {
     expect([later.startTime, later.endDay, later.endTime]).toEqual(['23:30', '2026-12-03', '00:30']);
     const nextDay = withStart(d, { startDay: '2026-12-05' });
     expect([nextDay.endDay, nextDay.endTime]).toEqual(['2026-12-05', '23:00']);
+  });
+});
+
+describe('a copy and a change of calendar', () => {
+  it('copies as a single event without guests, in the same calendar', () => {
+    const o = {
+      ...lunch,
+      isRecurring: true,
+      recurrence: { freq: 'WEEKLY' as const, interval: 1, until: null, count: null },
+      attendees: [{ email: 'a@b.ch', name: 'A', status: null }],
+    } as typeof lunch;
+    const body = duplicateBody(o, zone);
+    expect(body).toMatchObject({ calendarId: lunch.calendarId, summary: lunch.summary, recurrence: null });
+    expect(body?.attendees).toEqual([]);
+  });
+
+  it('moves the whole event to the calendar chosen', () => {
+    expect(calendarBody('c2')).toEqual({ lang: 'fr', scope: 'all', calendarId: 'c2' });
   });
 });
 

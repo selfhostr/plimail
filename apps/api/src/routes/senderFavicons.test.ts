@@ -239,7 +239,7 @@ describe('senderFavicons.get', () => {
   it('caps the replayed fetch time at the fetch budget', () => {
     const cache = new FaviconCache(() => 0);
     cache.set('a.ch', { kind: 'miss', reason: 'not-found' }, 60_000);
-    expect(cache.read('a.ch', 'u1')?.delayMs).toBe(12_000);
+    expect(cache.read('a.ch', 'u1')?.delayMs).toBe(15_000);
     expect(cache.read('a.ch', 'u1')?.delayMs).toBe(0);
   });
 });

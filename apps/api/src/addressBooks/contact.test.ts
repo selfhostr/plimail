@@ -1,7 +1,7 @@
 import { emptyContact, parseVCard, serializeVCard } from '@plimail/carddav';
 import { describe, expect, it } from 'vitest';
 import { applyInput, ContactInputError, PHOTO_MAX_BASE64, photoInput, readDetails } from './contact.ts';
-import { exportFilename, splitCards, stableUid } from './vcf.ts';
+import { exportFilename, IMPORT_MAX_CHARS, splitCards, stableUid } from './vcf.ts';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]).toString('base64');
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]).toString('base64');
@@ -138,6 +138,44 @@ describe('vcf helpers', () => {
     const one = vcard([]);
     expect(splitCards(`${one}\r\n${one.toLowerCase()}garbage`)).toHaveLength(2);
     expect(splitCards('hello')).toEqual([]);
+  });
+  it('splits as the line rule says, whatever the line breaks and nesting', () => {
+    // The regular expression it replaces, quadratic on unclosed cards, as the reference on small files.
+    const rule = (vcf: string) =>
+      Array.from(vcf.matchAll(/^BEGIN:VCARD[ \t]*\r?$[\s\S]*?^END:VCARD[ \t]*\r?$/gim), (m) => m[0]);
+    const pieces = [
+      'BEGIN:VCARD',
+      'begin:vcard \t',
+      'END:VCARD',
+      'end:VCARD\t',
+      'FN:A',
+      'X',
+      '',
+      ' BEGIN:VCARD',
+    ];
+    const breaks = ['\n', '\r\n', '\r', '\u2028', '\r\r'];
+    let seed = 7;
+    const pick = <T>(a: T[]): T => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return a[seed % a.length] as T;
+    };
+    for (let n = 0; n < 2000; n++) {
+      let vcf = '';
+      for (let i = pick([0, 1, 3, 6, 10]); i > 0; i--) vcf += pick(pieces) + pick(breaks);
+      if (pick([true, false])) vcf += pick(pieces);
+      expect(splitCards(vcf), JSON.stringify(vcf)).toEqual(rule(vcf));
+    }
+  });
+  it('reads a 5 MB file of unclosed cards in linear time', () => {
+    const trap = 'BEGIN:VCARD\n'.repeat(Math.floor(IMPORT_MAX_CHARS / 12));
+    const started = performance.now();
+    expect(splitCards(trap)).toEqual([]);
+    expect(splitCards(`${trap}END:VCARD`)).toHaveLength(1);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+  it('stops after the most cards it was asked for', () => {
+    const many = `${vcard([])}\r\n`.repeat(50);
+    expect(splitCards(many, 3)).toHaveLength(3);
   });
   it('makes a safe file name', () => {
     expect(exportFilename('Amis / Été')).toEqual({ ascii: 'Amis Ete.vcf', utf8: 'Amis Été.vcf' });

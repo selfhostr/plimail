@@ -1,3 +1,4 @@
+import '../../../test/pgpRealm.ts';
 // The safety signs in the reading pane, against the MSW mailbox's "Exemples" folder (safetyFixtures.ts).
 import { configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
@@ -78,18 +79,23 @@ describe('sender', () => {
     });
     expect(
       await within(reading()).findByText(
-        'Mathieu Roux est dans tes contacts avec mathieu@selfhostr.test, mais ce mail vient de mathieu.roux@freemail.test.',
+        'Mathieu Roux est dans vos contacts avec mathieu@selfhostr.test, mais ce mail vient de mathieu.roux@freemail.test.',
       ),
     ).toBeTruthy();
   });
 
-  it('shows a signed message as signed, and says the signature is not checked', async () => {
+  it('shows a signed message as signed, and says what its signature proves (pgp/PgpReader.test.tsx)', async () => {
+    // The fixture was signed on 3 December: before that, OpenPGP.js refuses a signature "from the future".
+    vi.setSystemTime(new Date(2026, 11, 5, 12, 0));
     await open(SIGNED);
-    const signs = await within(reading()).findByRole('button', {
-      name: signsName('Vérifié', 'Externe', 'Signé'),
-    });
+    // OpenPGP.js loads on first use, and the signature is checked in the browser.
+    const signs = await within(reading()).findByRole(
+      'button',
+      { name: signsName('Vérifié', 'Externe', 'Signature valide') },
+      { timeout: 15_000 },
+    );
     await userEvent.click(signs);
-    expect(await screen.findByText(/Plimail ne vérifie pas encore la signature/)).toBeTruthy();
+    expect(await screen.findByText(/La signature de ann@example.org correspond au contenu/)).toBeTruthy();
   });
 
   it('shows an encrypted message, relayed by a list', async () => {
@@ -134,7 +140,7 @@ describe('links', () => {
 
     expect(click(a)).toBe(true);
     const dialog = await screen.findByRole('alertdialog', {
-      name: 'Ce lien ne mène peut-être pas où tu crois',
+      name: 'Ce lien ne mène peut-être pas où vous croyez',
     });
     expect(
       within(dialog).getByText('Le texte du lien affiche www.paypal.com, mais il mène à paypa1-secure.test.'),

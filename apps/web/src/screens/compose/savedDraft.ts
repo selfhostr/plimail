@@ -69,5 +69,7 @@ export function savedDraftOf(
         : null,
     pointer: { uid: Number(m.uid), folder: m.folder, accountId: m.account_id },
     signature: 'inText',
+    priority: 'normal',
+    readReceipt: false,
   };
 }

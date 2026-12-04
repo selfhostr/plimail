@@ -17,9 +17,28 @@ export {
   type RetryOptions,
   sendWithRetry,
 } from './mobile.ts';
-export { createNewMailNotifier, type NewMailNotifier, type NotifierDeps, pushableOf } from './notify.ts';
+export {
+  createNewMailNotifier,
+  type NewMailNotifier,
+  type NotifierDeps,
+  type PushSelection,
+  pushableOf,
+} from './notify.ts';
 export { type AlertMessage, newMailPayload, type PushPayload } from './payload.ts';
 export { loadPushRelay, type PushRelay, RELAY_TOKEN_HEADER, relayHeaders } from './relay.ts';
+export {
+  applyNotifyRules,
+  inQuietHours,
+  isMutedThread,
+  isVip,
+  localTime,
+  NO_RULES,
+  type NotifyRules,
+  normalizeAddress,
+  notifyRulesOf,
+  type QuietHours,
+  type ThreadIds,
+} from './rules.ts';
 export {
   PUSH_TTL_SECONDS,
   PushEndpointRefused,

@@ -1,4 +1,5 @@
 import { ENGINE_EVENT_TYPES, type EngineEvent, WsServerEvent } from '@plimail/contract';
+import { notifyRulesOf } from '@plimail/push';
 import { describe, expect, it } from 'vitest';
 import type { AccountRow } from '../accounts/store.ts';
 import { engineEventToWs, muteAwareMapper } from './mapEvent.ts';
@@ -79,5 +80,53 @@ describe('muteAwareMapper (INV-23)', () => {
     expect(
       await muteAwareMapper(store(true))('u1', { type: 'exists_hint', accountId: 'a', delta: 1 }),
     ).toBeNull();
+  });
+});
+
+describe('muteAwareMapper with muted threads', () => {
+  const p2 = { ...preview, id: 'm2' };
+  const frame: EngineEvent = {
+    type: 'new_messages',
+    accountId: 'a',
+    folder: 'INBOX',
+    messages: [preview, p2],
+    count: 2,
+    alertMessages: [preview, p2],
+    alertCount: 3,
+  };
+  const accounts = { find: async () => ({ notifications_muted: false }) as AccountRow };
+  const rules = (muted: string[], fail = false) => ({
+    notifyRules: async () => {
+      if (fail) throw new Error('db down');
+      return notifyRulesOf({
+        mutedThreads: muted.map((id) => ({ id, subject: '' })),
+        quietHours: {
+          enabled: true,
+          start: '00:00',
+          end: '23:59',
+          days: [0, 1, 2, 3, 4, 5, 6],
+          timezone: 'UTC',
+        },
+      });
+    },
+    threadIds: async (ids: string[]) =>
+      new Map(ids.map((id) => [id, { threadKey: `t-${id}`, threadId: null, messageId: null }])),
+  });
+
+  it('takes a muted thread out of the alerts and keeps the list refresh', async () => {
+    const out = await muteAwareMapper(accounts, rules(['t-m1']))('u1', frame);
+    expect(out).toMatchObject({ count: 2, alertCount: 2, alertMessages: [p2] });
+    expect((out as { messages: unknown[] }).messages).toHaveLength(2);
+    expect(WsServerEvent.safeParse(out).success).toBe(true);
+  });
+
+  it('zeroes the alert when every alert is muted', async () => {
+    const out = await muteAwareMapper(accounts, rules(['t-m1', 't-m2']))('u1', frame);
+    expect(out).toMatchObject({ alertCount: 0, alertMessages: [], count: 2 });
+  });
+
+  it('quiet hours never touch the WebSocket alerts, and a read error keeps them', async () => {
+    expect(await muteAwareMapper(accounts, rules([]))('u1', frame)).toBe(frame);
+    expect(await muteAwareMapper(accounts, rules(['t-m1'], true))('u1', frame)).toBe(frame);
   });
 });

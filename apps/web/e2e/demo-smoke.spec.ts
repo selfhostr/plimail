@@ -5,7 +5,7 @@
 // is collected, with the step it happened in, and reported together at the end on one `DEMO-SMOKE` line:
 // a console error, a page error, an unexpected 4xx / 5xx, a request that is not a GET (it is answered by
 // the test itself, so the demo is never written to), a screen that does not show what it should.
-import { expect, type Page, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
 const USER = process.env.DEMO_USER ?? 'demo';
 const PASSWORD = process.env.DEMO_PASSWORD ?? 'plimail-demo';

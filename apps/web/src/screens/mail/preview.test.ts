@@ -22,7 +22,7 @@ describe('folder names', () => {
   it('takes what the server takes', () => {
     expect(folderNameError('Factures')).toBeNull();
     expect(folderNameError('Projets/2027')).toBeNull();
-    expect(folderNameError('   ')).toBe('Donne un nom au dossier.');
+    expect(folderNameError('   ')).toBe('Donnez un nom au dossier.');
     expect(folderNameError('a'.repeat(256))).toBe('Le nom ne doit pas dépasser 255 caractères.');
     expect(folderNameError('a\tb')).toBe('Le nom contient un caractère invisible.');
   });

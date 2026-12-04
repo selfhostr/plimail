@@ -11,12 +11,12 @@ import { api, type Folder, useUnreadCounts } from '../../app/api.ts';
 import { ot } from '../../offline/strings.ts';
 import { folderLabel, folderRole } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
-import { IconAttachment } from './actions/icons.tsx';
-import { xt } from './actions/strings.ts';
 import { keys } from './cache.ts';
 import { ConfirmDialog, NameDialog } from './Dialogs.tsx';
 import { useFolderDrop } from './dnd.ts';
 import f from './FolderNav.module.css';
+import { useFavoriteFolders } from './favoriteFolders.ts';
+import { useHiddenFolders } from './hiddenFolders.ts';
 import { IconClock, IconMore, IconScheduled } from './icons.tsx';
 import { notify } from './Notices.tsx';
 import menu from './Popover.module.css';
@@ -167,21 +167,29 @@ function ActionsMenu({
 /** One folder of an account in the left column. */
 export function FolderNavItem({
   folder,
+  accountName,
   ...nav
-}: { folder: Folder } & Omit<Extract<NavItemProps, { variant?: 'item' }>, 'children'>) {
+}: { folder: Folder; accountName?: string } & Omit<Extract<NavItemProps, { variant?: 'item' }>, 'children'>) {
   const label = folderLabel(folder);
   const role = folderRole(folder);
   const { isOver, dropProps } = useFolderDrop(folder.account_id, folder.path, label);
   const actions = useFolderActions(folder.account_id);
+  const hiding = useHiddenFolders();
+  const isHidden = hiding.isHidden(folder.account_id, folder.path);
+  const favorites = useFavoriteFolders();
+  const isFavorite = favorites.isFavorite(folder.account_id, folder.path);
   const [pending, setPending] = useState<Pending | null>(null);
   const [opening, setOpening] = useState(0);
   const a = t.folderActions;
 
   const items = [
+    { id: 'favorite', text: isFavorite ? a.unfavorite : a.favorite },
     { id: 'create', text: a.newSubfolder },
     ...(role === 'other' ? [{ id: 'rename', text: a.rename }] : []),
     ...(role === 'trash' || role === 'junk' ? [{ id: 'empty', text: a.empty(label) }] : []),
     ...(role === 'other' ? [{ id: 'delete', text: a.delete }] : []),
+    // The inbox is where mail lands: it cannot be hidden.
+    ...(role === 'inbox' ? [] : [{ id: 'hide', text: isHidden ? a.unhide : a.hide }]),
   ];
 
   const open = (next: Pending) => {
@@ -201,10 +209,15 @@ export function FolderNavItem({
           else if (id === 'rename') open({ kind: 'rename' });
           else if (id === 'delete') open({ kind: 'delete' });
           else if (id === 'empty') open({ kind: 'empty' });
+          else if (id === 'favorite') favorites.setFavorite(folder.account_id, folder.path, !isFavorite);
+          else if (id === 'hide') hiding.setHidden(folder.account_id, folder.path, !isHidden);
         }}
       >
         <div className={f.drop} {...dropProps}>
-          <NavItem {...nav}>{label}</NavItem>
+          <NavItem {...nav}>
+            {label}
+            {accountName ? <span className={f.account}> · {accountName}</span> : null}
+          </NavItem>
         </div>
       </ActionsMenu>
       {pending?.kind === 'create' || pending?.kind === 'rename' ? (
@@ -300,7 +313,6 @@ export function AccountRow({
 
 export const SNOOZED_PATH = '/mail/snoozed';
 export const SCHEDULED_PATH = '/mail/scheduled';
-export const ATTACHMENTS_PATH = '/mail/attachments';
 
 /**
  * "Plus tard" (snoozed mail) and "Programmés" (scheduled sends), under "Toutes les boîtes". Each shows only
@@ -325,13 +337,6 @@ export function MailViewsNav() {
           {t.snooze.view}
         </NavItem>
       ) : null}
-      <NavItem
-        href={ATTACHMENTS_PATH}
-        icon={<IconAttachment size={18} />}
-        isActive={pathname === ATTACHMENTS_PATH}
-      >
-        {xt.attachments.nav}
-      </NavItem>
       {scheduled > 0 || attention > 0 || pathname === SCHEDULED_PATH ? (
         <NavItem
           href={SCHEDULED_PATH}

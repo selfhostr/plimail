@@ -43,6 +43,16 @@ export const SyncAccountStatus = z.object({
 
 export const SyncStatusBody = z.object({ accounts: z.array(SyncAccountStatus) });
 
+/** What the "sync now" button refreshes. Tasks have no local copy: the web refetches them. */
+export const SyncNowKind = z.enum(['mail', 'calendar', 'contacts']);
+export type SyncNowKind = z.infer<typeof SyncNowKind>;
+
+export const SyncNowBody = z.object({
+  kind: SyncNowKind,
+  /** One account of the user; absent: all of the user's accounts of that kind. */
+  accountId: z.uuid().optional(),
+});
+
 // ── sync.changes: the change feed of the offline clients ───────────────────
 
 /**
@@ -191,6 +201,16 @@ export const syncRoutes = defineRoutes([
     auth: 'session',
     responses: { 200: SyncStatusBody, 401: ErrorBody, 500: ErrorBody },
     spec: `${SPEC}#syncstatus`,
+  },
+  {
+    id: 'sync.now',
+    method: 'POST',
+    path: '/api/sync/now',
+    auth: 'session',
+    body: SyncNowBody,
+    // 202 whatever the server decided (started, merged with a run under way, or left for the cooldown)
+    responses: { 202: z.object({ ok: z.literal(true) }), 400: ErrorBody, 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#syncnow`,
   },
   {
     id: 'sync.changes',

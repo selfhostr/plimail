@@ -259,16 +259,19 @@ describe('selection and bulk actions', () => {
     await user.keyboard('{/Control}');
     expect(
       within(list())
-        .getByRole('button', { name: /^Déplacer : choisis des mails/ })
+        .getByRole('button', { name: /^Déplacer : choisissez des mails/ })
         .hasAttribute('disabled'),
     ).toBe(true);
   });
 });
 
+const images: Element[] = [];
+
 describe('drag and drop', () => {
   function dataTransfer() {
     const data = new Map<string, string>();
     return {
+      setDragImage: (el: Element) => images.push(el),
       setData: (k: string, v: string) => data.set(k, v),
       getData: (k: string) => data.get(k) ?? '',
       effectAllowed: 'all',
@@ -284,7 +287,14 @@ describe('drag and drop', () => {
     const dt = dataTransfer();
 
     // Perso's folders are open; the bank message is Perso's.
+    images.length = 0;
     fireEvent.dragStart(row, { dataTransfer: dt });
+    // The image is the whole row; a message that was not selected is selected first.
+    expect(images).toHaveLength(1);
+    expect(images[0]?.textContent).toBe(row.textContent);
+    // At the row's size: the padding is inside the width, not added to it.
+    expect((images[0] as HTMLElement).style.boxSizing).toBe('border-box');
+    await waitFor(() => expect(row.hasAttribute('data-checked')).toBe(true));
     const target = archive.parentElement as HTMLElement;
     const over = fireEvent.dragOver(target, { dataTransfer: dt });
     expect(over).toBe(false); // accepted: the default was prevented
@@ -318,7 +328,7 @@ describe('folders', () => {
     await user.click(within(menu).getByRole('menuitem', { name: 'Nouveau sous-dossier…' }));
     const dialog = await screen.findByRole('dialog', { name: 'Nouveau dossier dans « Archives »' });
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
-    expect(within(dialog).getByRole('alert').textContent).toBe('Donne un nom au dossier.');
+    expect(within(dialog).getByRole('alert').textContent).toBe('Donnez un nom au dossier.');
     await user.type(within(dialog).getByRole('textbox', { name: 'Nom' }), '2026');
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
     await waitFor(() => expect(calls).toContain('POST /api/mail/folders'));
@@ -331,6 +341,22 @@ describe('folders', () => {
       expect(router.state.location.pathname).toBe(`/mail/${perso}/${encodeURIComponent('Archive/2026')}`),
     );
     expect(await within(nav()).findByRole('link', { name: '2026' })).toBeTruthy();
+  });
+
+  it('hides a folder from its menu and finds it again under "Dossiers masqués"', async () => {
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    const menu = await folderMenu(user, 'Archives');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Masquer' }));
+    await waitFor(() => expect(within(nav()).queryByRole('link', { name: 'Archives' })).toBeNull());
+    await user.click(await within(nav()).findByRole('button', { name: 'Dossiers masqués (1)' }));
+    expect(await within(nav()).findByRole('link', { name: 'Archives' })).toBeTruthy();
+    const again = await folderMenu(user, 'Archives');
+    await user.click(within(again).getByRole('menuitem', { name: 'Réafficher' }));
+    await waitFor(() =>
+      expect(within(nav()).queryByRole('button', { name: /^Dossiers masqués/ })).toBeNull(),
+    );
+    expect(await within(nav()).findByRole('link', { name: 'Archives' })).toBeTruthy();
   });
 
   it('creates a folder at the top of an account from its menu', async () => {
@@ -431,21 +457,50 @@ describe('reading', () => {
   it('says remote images are blocked, shows them once, or always for the sender', async () => {
     await renderApp(`/mail?m=${recraft}`);
     const user = userEvent.setup();
-    expect(await within(reading()).findByText('Images distantes bloquées')).toBeTruthy();
+    expect(await within(reading()).findByText('Images masquées pour protéger votre vie privée')).toBeTruthy();
     await user.keyboard('i');
     await waitFor(() =>
       expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toBe(
         `/api/mail/messages/${recraft}/render?theme=dark&remoteImages=1`,
       ),
     );
-    expect(within(reading()).queryByText('Images distantes bloquées')).toBeNull();
+    expect(within(reading()).queryByText('Images masquées pour protéger votre vie privée')).toBeNull();
     expect(calls).not.toContain('POST /api/auth/preferences/whitelist-add');
   });
 
-  it('adds the sender to the trusted senders with "Toujours pour cet expéditeur"', async () => {
+  it('offers « Afficher les images », « Toujours pour <adresse> » and « Toujours pour <domaine> »', async () => {
+    await renderApp(`/mail?m=${recraft}`);
+    const band = await within(reading()).findByRole('region', {
+      name: 'Images masquées pour protéger votre vie privée',
+    });
+    expect(
+      within(band)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Afficher les images', 'Toujours pour hello@recraft.ai', 'Toujours pour recraft.ai']);
+  });
+
+  it('adds the whole domain to the trusted senders with « Toujours pour <domaine> »', async () => {
     await renderApp(`/mail?m=${recraft}`);
     const user = userEvent.setup();
-    await user.click(await within(reading()).findByRole('button', { name: 'Toujours pour cet expéditeur' }));
+    await user.click(await within(reading()).findByRole('button', { name: 'Toujours pour recraft.ai' }));
+    await waitFor(() =>
+      expect(bodyOf('POST /api/auth/preferences/whitelist-add')).toEqual({
+        type: 'domain',
+        value: 'recraft.ai',
+      }),
+    );
+    expect(await screen.findByText("Les images de recraft.ai s'afficheront toujours.")).toBeTruthy();
+    expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toContain('remoteImages=1');
+    expect(within(reading()).queryByRole('region', { name: /Images masquées/ })).toBeNull();
+  });
+
+  it('adds the sender to the trusted senders with « Toujours pour <adresse> »', async () => {
+    await renderApp(`/mail?m=${recraft}`);
+    const user = userEvent.setup();
+    await user.click(
+      await within(reading()).findByRole('button', { name: 'Toujours pour hello@recraft.ai' }),
+    );
     await waitFor(() =>
       expect(bodyOf('POST /api/auth/preferences/whitelist-add')).toEqual({
         type: 'address',

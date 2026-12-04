@@ -3,19 +3,22 @@
 // empties the field; the query lives in the URL (`?q=`, and `?acc=` for an account), which this follows when
 // it changes elsewhere. The text is the one source of truth: the panel reads it and writes it back.
 import { route } from '@plimail/client';
-import { IconClose, IconSearch } from '@plimail/ui';
+import { cx, IconClose, IconSearch } from '@plimail/ui';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { Button } from 'react-aria-components';
 import { api } from '../app/api.ts';
 import s from '../screens/mail/MailScreen.module.css';
+import { shortcutLabel } from '../shortcuts/platform.ts';
 import { t } from '../strings.ts';
-import { FilterPanel } from './FilterPanel.tsx';
+import { CategoryChip } from './CategoryChip.tsx';
 import { IconFilters } from './icons.tsx';
 import { activeCount, buildQuery, emptyFilters, type Filters, parseQuery } from './query.ts';
 import f from './Search.module.css';
 import { forgetRecent, rememberSearch, useRecentSearches } from './store.ts';
 import { contactLookup, contactToken, operatorChoices, recentChoices, replaceLast } from './suggest.ts';
+
+const FilterPanel = lazy(() => import('./FilterPanel.tsx').then((m) => ({ default: m.FilterPanel })));
 
 const PAUSE = 350;
 
@@ -39,10 +42,15 @@ function useDebounced<T>(value: T, ms: number): T {
 export function SearchBox({
   q,
   acc = '',
+  cat,
+  onCategory,
   onSearch,
 }: {
   q: string;
   acc?: string;
+  /** The category filter (`?cat=`) lives in the field as a chip; absent, the field has none. */
+  cat?: string | undefined;
+  onCategory?: ((category: string | undefined) => void) | undefined;
   onSearch: (q: string, acc: string) => void;
 }) {
   const [text, setText] = useState(q);
@@ -66,6 +74,16 @@ export function SearchBox({
     }
   }, [q]);
   const recent = useRecentSearches();
+  const box = useRef<HTMLElement>(null);
+  // The advanced search closes on a click elsewhere and on Échap.
+  useEffect(() => {
+    if (!panel) return;
+    const away = (e: MouseEvent) => {
+      if (e.target instanceof Node && !box.current?.contains(e.target)) setPanel(false);
+    };
+    document.addEventListener('mousedown', away);
+    return () => document.removeEventListener('mousedown', away);
+  }, [panel]);
 
   useEffect(() => {
     if (text.trim() === q) return;
@@ -139,141 +157,156 @@ export function SearchBox({
     .filter((g) => g.items.length > 0);
 
   return (
-    <>
-      <search className={s.search}>
-        <IconSearch />
-        <input
-          type="search"
-          className={s.searchInput}
-          aria-label={t.messages.search}
-          placeholder={t.messages.search}
-          value={text}
-          autoComplete="off"
-          spellCheck={false}
-          aria-autocomplete="list"
-          aria-controls={open ? listId : undefined}
-          aria-activedescendant={at ? `${listId}-${active}` : undefined}
-          onChange={(e) => {
-            setText(e.target.value);
-            setClosed(false);
-            setActive(-1);
-          }}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowDown' && open) {
+    <search
+      ref={box}
+      className={cx(s.search, f.bar)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && panel) {
+          e.stopPropagation();
+          setPanel(false);
+        }
+      }}
+    >
+      <IconSearch />
+      <input
+        type="search"
+        className={s.searchInput}
+        aria-label={t.messages.search}
+        placeholder={t.messages.search}
+        value={text}
+        autoComplete="off"
+        spellCheck={false}
+        aria-autocomplete="list"
+        aria-controls={open ? listId : undefined}
+        aria-activedescendant={at ? `${listId}-${active}` : undefined}
+        onChange={(e) => {
+          setText(e.target.value);
+          setClosed(false);
+          setActive(-1);
+        }}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' && open) {
+            e.preventDefault();
+            setActive((i) => (i + 1) % choices.length);
+          } else if (e.key === 'ArrowUp' && open) {
+            e.preventDefault();
+            setActive((i) => (i <= 0 ? choices.length - 1 : i - 1));
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            if (at) pick(at);
+            else commit(text);
+          } else if (e.key === 'Tab' && at && at.group !== 'recent') {
+            e.preventDefault();
+            pick(at);
+          } else if (e.key === 'Escape') {
+            if (open) {
               e.preventDefault();
-              setActive((i) => (i + 1) % choices.length);
-            } else if (e.key === 'ArrowUp' && open) {
+              setClosed(true);
+              setActive(-1);
+            } else if (text) {
               e.preventDefault();
-              setActive((i) => (i <= 0 ? choices.length - 1 : i - 1));
-            } else if (e.key === 'Enter') {
-              e.preventDefault();
-              if (at) pick(at);
-              else commit(text);
-            } else if (e.key === 'Tab' && at && at.group !== 'recent') {
-              e.preventDefault();
-              pick(at);
-            } else if (e.key === 'Escape') {
-              if (open) {
-                e.preventDefault();
-                setClosed(true);
-                setActive(-1);
-              } else if (text) {
-                e.preventDefault();
-                setText('');
-                search('', '');
-              }
-            }
-          }}
-        />
-        {text ? (
-          <Button
-            className={s.searchClear}
-            aria-label={t.search.clear}
-            onPress={() => {
               setText('');
               search('', '');
-            }}
-          >
-            <IconClose size="sm" />
-          </Button>
-        ) : (
-          <span className={s.searchKey}>{t.messages.searchShortcut}</span>
-        )}
+            }
+          }
+        }}
+      />
+      {text ? (
         <Button
-          className={f.toggle}
-          aria-label={count > 0 ? t.search.filters.openCount(count) : t.search.filters.open}
-          aria-expanded={panel}
-          aria-controls={panel ? panelId : undefined}
-          onPress={() => setPanel((o) => !o)}
+          className={s.searchClear}
+          aria-label={t.search.clear}
+          onPress={() => {
+            setText('');
+            search('', '');
+          }}
         >
-          <IconFilters />
-          {count > 0 && (
-            <span className={f.count} aria-hidden="true">
-              {count}
-            </span>
-          )}
+          <IconClose size="sm" />
         </Button>
-        {open && (
-          <div id={listId} role="listbox" aria-label={t.search.suggestions.list} className={f.list}>
-            {groups.map(({ group, items }) => (
-              // biome-ignore lint/a11y/useSemanticElements: a group of options inside a listbox, not a form fieldset
-              <div key={group} role="group" aria-label={t.search.suggestions[group]}>
-                <div className={f.heading}>
-                  <span aria-hidden="true">{t.search.suggestions[group]}</span>
-                  {group === 'recent' && (
-                    <button
-                      type="button"
-                      className={f.clearRecent}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => forgetRecent()}
-                    >
-                      {t.search.suggestions.clearRecent}
-                    </button>
-                  )}
-                </div>
-                {items.map((c) => {
-                  const index = choices.indexOf(c);
-                  return (
-                    // biome-ignore lint/a11y/useKeyWithClickEvents: the field handles the keys (aria-activedescendant)
-                    <div
-                      key={c.id}
-                      id={`${listId}-${index}`}
-                      role="option"
-                      tabIndex={-1}
-                      aria-selected={index === active}
-                      data-active={index === active || undefined}
-                      className={f.option}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => pick(c)}
-                    >
-                      <span className={f.optionLabel}>{c.label}</span>
-                      {c.hint && <span className={f.optionHint}>{c.hint}</span>}
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
-          </div>
+      ) : (
+        <span className={s.searchKey}>{shortcutLabel('K')}</span>
+      )}
+      {onCategory && <CategoryChip value={cat} onChange={onCategory} />}
+      <Button
+        className={f.toggle}
+        aria-label={count > 0 ? t.search.filters.openCount(count) : t.search.filters.open}
+        aria-expanded={panel}
+        aria-controls={panel ? panelId : undefined}
+        onPress={() => setPanel((o) => !o)}
+      >
+        <IconFilters />
+        {count > 0 && (
+          <span className={f.count} aria-hidden="true">
+            {count}
+          </span>
         )}
-      </search>
-      {panel && (
-        <div id={panelId}>
-          <FilterPanel
-            filters={filters}
-            now={new Date()}
-            account={acc}
-            query={text}
-            onChange={change}
-            onAccount={(id) => search(text.trim(), id)}
-            onReset={() => {
-              setText(buildQuery({ ...emptyFilters, text: filters.text }));
-              search(buildQuery({ ...emptyFilters, text: filters.text }), '');
-            }}
-          />
+      </Button>
+      {open && (
+        <div id={listId} role="listbox" aria-label={t.search.suggestions.list} className={f.list}>
+          {groups.map(({ group, items }) => (
+            // biome-ignore lint/a11y/useSemanticElements: a group of options inside a listbox, not a form fieldset
+            <div key={group} role="group" aria-label={t.search.suggestions[group]}>
+              <div className={f.heading}>
+                <span aria-hidden="true">{t.search.suggestions[group]}</span>
+                {group === 'recent' && (
+                  <button
+                    type="button"
+                    className={f.clearRecent}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => forgetRecent()}
+                  >
+                    {t.search.suggestions.clearRecent}
+                  </button>
+                )}
+              </div>
+              {items.map((c) => {
+                const index = choices.indexOf(c);
+                return (
+                  // biome-ignore lint/a11y/useKeyWithClickEvents: the field handles the keys (aria-activedescendant)
+                  <div
+                    key={c.id}
+                    id={`${listId}-${index}`}
+                    role="option"
+                    tabIndex={-1}
+                    aria-selected={index === active}
+                    data-active={index === active || undefined}
+                    className={f.option}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => pick(c)}
+                  >
+                    <span className={f.optionLabel}>{c.label}</span>
+                    {c.hint && <span className={f.optionHint}>{c.hint}</span>}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </div>
       )}
-    </>
+      {panel && (
+        <div id={panelId}>
+          <Suspense fallback={null}>
+            <FilterPanel
+              filters={filters}
+              now={new Date()}
+              account={acc}
+              query={text}
+              onChange={change}
+              onAccount={(id) => search(text.trim(), id)}
+              onApply={() => {
+                setPanel(false);
+                commit(text);
+              }}
+              onClose={() => setPanel(false)}
+              onReset={() => {
+                setText(buildQuery({ ...emptyFilters, text: filters.text }));
+                search(buildQuery({ ...emptyFilters, text: filters.text }), '');
+              }}
+            />
+          </Suspense>
+        </div>
+      )}
+    </search>
   );
 }

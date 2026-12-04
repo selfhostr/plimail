@@ -1,3 +1,15 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.status {
+  margin: 0;
+  color: var(--c-ink-soft);
+  font: var(--fs-sm) var(--font-ui);
+}
+
 .box {
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-control);
@@ -66,6 +78,17 @@
 .prose ol {
   margin: 0;
   padding-left: 22px;
+}
+
+.prose img {
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+}
+
+.prose :global(.ProseMirror-selectednode) {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 1px;
 }
 
 .prose a {

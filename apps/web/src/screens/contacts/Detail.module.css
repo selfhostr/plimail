@@ -65,6 +65,7 @@
   height: 34px;
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-item);
+  background: transparent;
   color: var(--c-ink-2);
 }
 

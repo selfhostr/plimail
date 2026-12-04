@@ -12,6 +12,27 @@ import { baseline } from './coverage-baseline.ts';
  * 401 is not listed per route: the unauthenticated probe of the run covers it for every session route.
  */
 const justified: readonly Exemption[] = [
+  {
+    route: 'oauth.result',
+    want: 423,
+    reason:
+      'a screen-locked session: the run never locks its own session (apps/api routes/oauth.test.ts covers it)',
+  },
+  {
+    route: 'autoreply.update',
+    want: 409,
+    reason:
+      "mode sieve with another active script that cannot include Plimail's: the lab's Dovecot has include, and the run must not take over the lab user's active script (apps/api unit tests cover it)",
+  },
+  // OpenPGP keys: every write needs a key pair generated with OpenPGP.js, which the contract run does not carry.
+  ...(['success', 400, 404, 409] as const).map(
+    (want): Exemption => ({
+      route: 'pgp.*',
+      want,
+      reason:
+        'needs generated OpenPGP keys and a directory to ask: covered by apps/api/src/routes/pgp.test.ts and ownership.test.ts',
+    }),
+  ),
   ...(['success', 400, 409, 429] as const).map((want) => ({
     route: 'accounts.sendVerification',
     want,
@@ -125,6 +146,11 @@ const justified: readonly Exemption[] = [
     reason: 'looks the domain up on the internet (DNS, ISPDB)',
   },
   {
+    route: 'dav.discover',
+    want: 'success',
+    reason: 'probes the DAV servers of the address domain on the internet (HTTPS, DNS SRV)',
+  },
+  {
     route: 'senderFavicons.get',
     want: 'success',
     reason: 'fetches the icon from the sender domain on the internet',
@@ -162,6 +188,22 @@ const justified: readonly Exemption[] = [
     want: 409,
     reason:
       'a duplicate is turned back on by ON CONFLICT (201); the 409 is a defensive answer no request provokes',
+  },
+  {
+    route: 'auth.addBrowserSession',
+    want: 409,
+    reason: 'needs five users signed in on one client; apps/api browserSessions.test.ts covers it',
+  },
+  {
+    route: 'auth.switchBrowserSession',
+    want: 'success',
+    reason: 'needs a second user parked in the same cookie jar; apps/api browserSessions.test.ts covers it',
+  },
+  {
+    route: 'auth.logoutBrowserSession',
+    want: 'success',
+    reason:
+      'needs the handle of a session in the same cookie jar; apps/api browserSessions.test.ts covers it',
   },
   {
     route: 'auth.register',
@@ -381,6 +423,12 @@ const justified: readonly Exemption[] = [
     want: 409,
     reason:
       'needs the event changed on the server between sync and write (apps/api calendarReminders.test.ts covers it)',
+  },
+  {
+    route: 'calendar.importIcs',
+    want: 403,
+    reason:
+      'needs a calendar the server marks read-only or a server that refuses the writes; the lab Radicale gives write rights (apps/api calendarIcs.test.ts covers it)',
   },
   { route: 'rules.test', want: 'success', reason: 'V1.1: the rules engine is not wired (answers empty)' },
   {

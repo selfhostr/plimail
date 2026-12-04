@@ -14,7 +14,7 @@
 import { promises as dnsPromises } from 'node:dns';
 import { request } from 'node:https';
 import { isIP } from 'node:net';
-import { isBlockedAddress } from '@plimail/core';
+import { isBlockedAddress, netMeter } from '@plimail/core';
 import { validateHostLiteral } from '../accounts/hosts.ts';
 
 export type ResolvedAddress = { address: string; family: 4 | 6 };
@@ -26,7 +26,7 @@ export type TransportRequest = {
   url: URL;
   /** The checked address the socket must connect to. */
   address: ResolvedAddress;
-  method: 'GET' | 'POST';
+  method: OutboundMethod;
   headers: Record<string, string>;
   body?: string;
   signal: AbortSignal;
@@ -39,6 +39,9 @@ export type TransportResponse = {
   /** Stops reading and releases the connection. */
   cancel(): void;
 };
+
+/** PROPFIND: the CalDAV and CardDAV discovery (davDiscovery/discover.ts), never with redirects followed. */
+export type OutboundMethod = 'GET' | 'POST' | 'PROPFIND';
 
 /** One HTTP exchange, no redirect handling. */
 export type Transport = (req: TransportRequest) => Promise<TransportResponse>;
@@ -58,7 +61,7 @@ export class OutboundError extends Error {
 export const MAX_REDIRECTS = 5;
 
 export type GuardedRequest = {
-  method: 'GET' | 'POST';
+  method: OutboundMethod;
   headers?: Record<string, string>;
   body?: string;
   /** The answer (status line and headers) must arrive within this time. */
@@ -135,6 +138,7 @@ export async function guardedFetch(
     if (url.username || url.password) throw new OutboundError('protocol', 'credentials in URL');
     const address = await checkedAddress(url, outbound.resolve);
     if (deadline.aborted) throw new OutboundError('timeout', 'timed out');
+    netMeter.count('https', url.hostname, method);
     const headersDeadline = AbortSignal.timeout(opts.headersTimeoutMs);
     let res: TransportResponse;
     try {

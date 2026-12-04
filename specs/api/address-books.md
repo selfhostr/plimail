@@ -129,6 +129,15 @@ are not listed (unreadable, or past the size cap), as `addressBooks.list` does.
 
 `POST /api/address-books/accounts`. Auth: session. Body `{ serverUrl, username, password, name? }`.
 
+`mailAccountId` (optional) stands for the password: the mail account's stored password is used, and its username
+when `username` is empty. With it: a `password` too is `400 { "error": "Send either a password or a mail account,
+not both" }`; an id that is not the user's mail account is `404 { "error": "Not found" }`; an OAuth account or one
+without a password is `400 { "error": "This mail account has no password to connect with" }`; a `serverUrl`
+whose host is not one the mail password may go to (specs/api/dav-discovery.md#davdiscover, last points) is
+`400 { "error": "The mail account's password is only sent to its own servers; type the password for this one",
+"code": "mail_password_host" }`, nothing sent. An SRV target outside the mail domain also needs `confirmPassword`, as in
+`calendar.addAccount` (400 `mail_password_confirm`, 429 past 5 tries a minute).
+
 - Any of the three missing or empty: `400 { "error": "Server URL, username, and password are required" }`.
 - Server URL refused by the host policy: `400` with the reason (`Invalid server URL`, `Server URL must use
   HTTPS.`, ...). A URL with credentials in it: `400 { "error": "Put the username and password in their own fields" }`.

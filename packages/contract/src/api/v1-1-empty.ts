@@ -21,9 +21,6 @@ export const V11EmptyObject = z.object({}).strict();
 export const V11Redirect = z.undefined();
 export const V11EmptyBody = z.undefined();
 
-/** `GET /api/pgp/keys` and `GET /api/pgp/keyring`. */
-export const PgpKeys = z.object({ keys: V11EmptyList });
-
 /** Stable per-user salt: base64 of at least 16 bytes. */
 export const PgpKdf = z.object({
   salt: z
@@ -37,17 +34,6 @@ export const PgpVerifyPasswordBody = z.object({ password: z.string().min(1).max(
 export const PgpRateLimited = ErrorBody.extend({ code: z.literal('rate_limited') });
 export const PgpVerifyPassword = z.object({ ok: z.boolean(), hasPassword: z.boolean() });
 
-export const PgpLookupBody = z.object({
-  emails: z.array(z.string().max(320)).max(50),
-  // The old route read `local === true` and ignored any other value.
-  local: z.unknown().optional(),
-});
-
-/** One entry per requested address, none of them with a key. Never `error: true`. */
-export const PgpLookup = z.object({
-  results: z.record(z.string(), z.object({ source: z.null(), keys: V11EmptyList })),
-});
-
 /** `GET /api/contact-groups` and `/suggest`. */
 export const ContactGroupsEmpty = z.object({ groups: V11EmptyList });
 
@@ -58,27 +44,6 @@ export const ApiTokensDisabled = z.object({
   maxTokens: z.number(),
   tokens: V11EmptyList,
 });
-
-export const IntegrationsStatusOff = z.object({
-  microsoft: z.object({
-    configured: z.literal(false),
-    builtinApp: z.literal(false),
-    builtinAppShipped: z.literal(false),
-    personalAccounts: z.literal(false),
-    personalVia: z.null(),
-    workAccounts: z.literal(false),
-    workRedirect: z.literal(false),
-    personalRedirect: z.literal(false),
-  }),
-  google: z.object({
-    configured: z.literal(false),
-    signIn: z.literal(false),
-    envRedirectUri: z.literal(false),
-  }),
-});
-
-/** `GET /oauth/result` with no pending sign-in outcome. */
-export const OauthResult = z.object({ result: z.null() });
 
 /** The only AI route that answers 200: every AI control in the front reads `enabled`. */
 export const AiStatusOff = z.object({
@@ -98,46 +63,6 @@ export const v11EmptyRoutes = defineRoutes([
     spec: 'specs/api/v1-1-empty.md#categoriesaiclassify',
   },
   {
-    id: 'pgp.listKeys',
-    method: 'GET',
-    path: '/api/pgp/keys',
-    auth: 'session',
-    responses: { 401: ErrorBody, 200: PgpKeys },
-    spec: 'specs/api/v1-1-empty.md#pgplistkeys',
-  },
-  {
-    id: 'pgp.addKey',
-    method: 'POST',
-    path: '/api/pgp/keys',
-    auth: 'session',
-    responses: { 401: ErrorBody, 409: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#pgpaddkey',
-  },
-  {
-    id: 'pgp.setProtection',
-    method: 'PUT',
-    path: '/api/pgp/keys/protection',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#pgpsetprotection',
-  },
-  {
-    id: 'pgp.markStale',
-    method: 'PATCH',
-    path: '/api/pgp/keys/:id',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#pgpmarkstale',
-  },
-  {
-    id: 'pgp.removeKey',
-    method: 'DELETE',
-    path: '/api/pgp/keys/:id',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#pgpremovekey',
-  },
-  {
     id: 'pgp.kdf',
     method: 'GET',
     path: '/api/pgp/kdf',
@@ -153,47 +78,6 @@ export const v11EmptyRoutes = defineRoutes([
     body: PgpVerifyPasswordBody,
     responses: { 400: ErrorBody, 401: ErrorBody, 429: PgpRateLimited, 200: PgpVerifyPassword },
     spec: 'specs/api/v1-1-empty.md#pgpverifypassword',
-  },
-  {
-    id: 'pgp.listKeyring',
-    method: 'GET',
-    path: '/api/pgp/keyring',
-    auth: 'session',
-    responses: { 401: ErrorBody, 200: PgpKeys },
-    spec: 'specs/api/v1-1-empty.md#pgplistkeyring',
-  },
-  {
-    id: 'pgp.addToKeyring',
-    method: 'POST',
-    path: '/api/pgp/keyring',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#pgpaddtokeyring',
-  },
-  {
-    id: 'pgp.setVerified',
-    method: 'PATCH',
-    path: '/api/pgp/keyring/:fingerprint',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#pgpsetverified',
-  },
-  {
-    id: 'pgp.removeFromKeyring',
-    method: 'DELETE',
-    path: '/api/pgp/keyring/:fingerprint',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#pgpremovefromkeyring',
-  },
-  {
-    id: 'pgp.lookup',
-    method: 'POST',
-    path: '/api/pgp/lookup',
-    auth: 'session',
-    body: PgpLookupBody,
-    responses: { 401: ErrorBody, 200: PgpLookup },
-    spec: 'specs/api/v1-1-empty.md#pgplookup',
   },
   {
     id: 'contactGroups.list',
@@ -300,14 +184,6 @@ export const v11EmptyRoutes = defineRoutes([
     spec: 'specs/api/v1-1-empty.md#integrationslist',
   },
   {
-    id: 'integrations.status',
-    method: 'GET',
-    path: '/api/integrations/status',
-    auth: 'session',
-    responses: { 401: ErrorBody, 200: IntegrationsStatusOff },
-    spec: 'specs/api/v1-1-empty.md#integrationsstatus',
-  },
-  {
     id: 'integrations.save',
     method: 'POST',
     path: '/api/integrations/:provider',
@@ -330,46 +206,6 @@ export const v11EmptyRoutes = defineRoutes([
     auth: 'session',
     responses: { 401: ErrorBody, 404: V11NotAvailable },
     spec: 'specs/api/v1-1-empty.md#integrationssetmicrosoftbuiltinapp',
-  },
-  {
-    id: 'oauth.result',
-    method: 'GET',
-    path: '/oauth/result',
-    auth: 'session',
-    responses: { 401: ErrorBody, 200: OauthResult },
-    spec: 'specs/api/v1-1-empty.md#oauthresult',
-  },
-  {
-    id: 'oauth.microsoftStart',
-    method: 'GET',
-    path: '/oauth/microsoft',
-    auth: 'session',
-    responses: { 401: ErrorBody, 302: V11Redirect },
-    spec: 'specs/api/v1-1-empty.md#oauthmicrosoftstart',
-  },
-  {
-    id: 'oauth.googleStart',
-    method: 'GET',
-    path: '/oauth/google',
-    auth: 'session',
-    responses: { 401: ErrorBody, 302: V11Redirect },
-    spec: 'specs/api/v1-1-empty.md#oauthgooglestart',
-  },
-  {
-    id: 'oauth.microsoftCallback',
-    method: 'GET',
-    path: '/oauth/microsoft/callback',
-    auth: 'session',
-    responses: { 401: ErrorBody, 302: V11Redirect },
-    spec: 'specs/api/v1-1-empty.md#oauthmicrosoftcallback',
-  },
-  {
-    id: 'oauth.googleCallback',
-    method: 'GET',
-    path: '/oauth/google/callback',
-    auth: 'session',
-    responses: { 401: ErrorBody, 302: V11Redirect },
-    spec: 'specs/api/v1-1-empty.md#oauthgooglecallback',
   },
   {
     id: 'oidc.start',

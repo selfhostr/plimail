@@ -196,6 +196,64 @@ describe('registration and sign-in', () => {
     ]);
   });
 
+  it('a stranger who uses up the account-wide limit does not lock the owner out of a known address', async () => {
+    const { app } = build();
+    await register(app, 'alice');
+    const home = '203.0.113.7';
+    const owner = new Browser(app);
+    expect(
+      (await owner.req('POST', '/api/auth/login', { username: 'alice', password: 'password-123' }, home))
+        .status,
+    ).toBe(200);
+    await expect
+      .poll(
+        async () =>
+          (
+            await db
+              .selectFrom('auth_events')
+              .select('id')
+              .where('event_type', '=', 'login_success')
+              .execute()
+          ).length,
+      )
+      .toBe(1);
+    // 32 wrong passwords from four addresses: the account-wide limit (30 an hour) is reached.
+    const stranger = new Browser(app);
+    for (let i = 0; i < 32; i++) {
+      await stranger.req(
+        'POST',
+        '/api/auth/login',
+        { username: 'alice', password: 'guess' },
+        `198.51.100.${i % 4}`,
+      );
+    }
+    const elsewhere = new Browser(app);
+    expect(
+      (
+        await elsewhere.req(
+          'POST',
+          '/api/auth/login',
+          { username: 'alice', password: 'password-123' },
+          '192.0.2.50',
+        )
+      ).status,
+    ).toBe(429);
+    // From the address it signed in from before, the owner still gets in.
+    const back = new Browser(app);
+    const again = await back.req(
+      'POST',
+      '/api/auth/login',
+      { username: 'alice', password: 'password-123' },
+      home,
+    );
+    expect(again.status).toBe(200);
+    expect(again.body.user.username).toBe('alice');
+    // A wrong password from there is still a failure, and that address keeps its own limit of 10.
+    expect(
+      (await back.req('POST', '/api/auth/login', { username: 'alice', password: 'guess' }, home)).status,
+    ).toBe(401);
+  });
+
   it('registers with an invite and copies its email', async () => {
     const { app } = build();
     const { b } = await register(app, 'alice');
@@ -286,7 +344,11 @@ describe('second factor', () => {
     const { b } = await register(app, 'alice');
     const setup = await b.get('/api/totp/setup');
     const code = await generate({ secret: setup.body.secret, epoch: Math.floor(now / 1000) });
-    expect((await b.post('/api/totp/enable', { code })).body).toEqual({ ok: true });
+    const enabled = await b.post('/api/totp/enable', { code });
+    expect(enabled.body.ok).toBe(true);
+    // The codes of the new authenticator come with the answer, once.
+    expect(enabled.body.recoveryCodes).toHaveLength(10);
+    expect((await b.get('/api/totp/recovery-codes')).body).toMatchObject({ remaining: 10 });
     const row = await db
       .selectFrom('users')
       .select(['totp_secret', 'totp_enabled'])
@@ -305,7 +367,19 @@ describe('second factor', () => {
     expect((await b.post('/api/totp/disable', { password: 'wrong-password' })).body).toEqual({
       error: 'Incorrect password',
     });
-    expect((await b.post('/api/totp/disable', { password: 'password-123' })).body).toEqual({ ok: true });
+    // The password alone does not turn it off: the authenticator (or a recovery code) must agree.
+    expect((await b.post('/api/totp/disable', { password: 'password-123' })).body).toEqual({
+      error: 'Code required',
+    });
+    const wrong = await b.post('/api/totp/disable', { password: 'password-123', code: '000000' });
+    expect([wrong.status, wrong.body]).toEqual([403, { error: 'Invalid code' }]);
+    expect((await b.get('/api/auth/me')).body.user.totpEnabled).toBe(true);
+    // A recovery code works once, like the authenticator.
+    const [spare] = enabled.body.recoveryCodes;
+    expect((await b.post('/api/totp/disable', { password: 'password-123', code: spare })).body).toEqual({
+      ok: true,
+    });
+    expect((await b.get('/api/auth/me')).body.user.totpEnabled).toBe(false);
     expect(deps.auth.mailer.sent).toEqual([]);
   });
 
@@ -329,6 +403,21 @@ describe('second factor', () => {
     expect(ok.body.user.username).toBe('alice');
   });
 
+  it('refuses the sign-in, rather than offering enrollment, when the code to a recovery email is not sent', async () => {
+    const { app, deps } = build();
+    const { b } = await register(app, 'alice');
+    await setRecoveryEmail(app, deps, b, 'alice@example.com');
+    await db.insertInto('system_settings').values({ key: 'mfa_enforcement', value: 'required' }).execute();
+    deps.auth.mailer.fail = true;
+    const c = new Browser(app);
+    const login = await c.post('/api/auth/login', { username: 'alice', password: 'password-123' });
+    expect(login.status).toBe(503);
+    expect(login.body.requiresMFAEnrollment).toBeUndefined();
+    // The password alone does not let anyone set up their own second factor on the account.
+    expect((await c.get('/api/auth/2fa/enrollment/setup')).status).not.toBe(200);
+    expect((await c.get('/api/auth/me')).status).toBe(401);
+  });
+
   it('forces enrollment when 2FA is required and no code can be mailed', async () => {
     const { app } = build();
     await register(app, 'alice');
@@ -344,6 +433,7 @@ describe('second factor', () => {
     const code = await generate({ secret: setup.body.secret, epoch: Math.floor(now / 1000) });
     const r = await c.post('/api/auth/2fa/enrollment/enable', { code });
     expect(r.body.user).toMatchObject({ username: 'alice', totpEnabled: true });
+    expect(r.body.recoveryCodes).toHaveLength(10);
   });
 });
 

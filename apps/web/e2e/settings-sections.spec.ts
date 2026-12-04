@@ -11,14 +11,11 @@ const outDir = join(import.meta.dirname, '..', 'test-results', 'settings');
 const NOW = new Date('2026-12-01T09:00:00+01:00');
 
 const sections = [
-  ['accounts', 'Comptes'],
-  ['signatures', 'Signatures'],
-  ['rules', 'Règles et filtres'],
-  ['notifications', 'Notifications'],
-  ['calendar', 'Agenda'],
-  ['contacts', 'Contacts'],
-  ['security', 'Sécurité'],
-  ['advanced', 'Avancé'],
+  ['accounts', 'Comptes et identités'],
+  ['mail', 'Courrier'],
+  ['calendar', 'Agenda et contacts'],
+  ['security', 'Sécurité et confidentialité'],
+  ['system', 'Système'],
 ] as const;
 
 const themes = ['dark', 'light'] as const;
@@ -54,7 +51,7 @@ for (const theme of themes) {
 
   test(`${theme} dialogs: add an account, confirm turning off two-factor`, async ({ page }) => {
     mkdirSync(outDir, { recursive: true });
-    await open(page, 'accounts', 'Comptes', theme);
+    await open(page, 'accounts', 'Comptes et identités', theme);
     await page.getByRole('button', { name: 'Ajouter un compte', exact: true }).click();
     const add = page.getByRole('dialog');
     await expect(add).toBeVisible();
@@ -62,7 +59,7 @@ for (const theme of themes) {
     expect(await violations(page)).toEqual([]);
     await page.keyboard.press('Escape');
 
-    await open(page, 'security', 'Sécurité', theme);
+    await open(page, 'security', 'Sécurité et confidentialité', theme);
     await page
       .getByRole('region', { name: 'Double authentification' })
       .getByRole('button', { name: 'Désactiver', exact: true })

@@ -1,13 +1,31 @@
-import { Button, cx, IconPlus } from '@plimail/ui';
+import { Button, cx, IconChevronLeft, IconPlus, NavItem } from '@plimail/ui';
 import { Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
-import { Suspense, useEffect } from 'react';
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  Suspense,
+  useEffect,
+  useState,
+} from 'react';
 import { Announcer } from '../a11y/Announcer.tsx';
-import { AdminNav, CalendarNav, ContactsNav, ReminderToasts, SettingsNav, TasksNav } from '../app/lazy.ts';
+import {
+  AdminNav,
+  CalendarNav,
+  ContactsNav,
+  OAuthResultNotice,
+  ReminderToasts,
+  SettingsNav,
+  TasksNav,
+} from '../app/lazy.ts';
+import { SLOW_MS } from '../motion/reduced.ts';
 import { TitleSync } from '../pages/TitleSync.tsx';
 import { Overlays } from '../palette/Overlays.tsx';
 import { UpdateBanner } from '../pwa/UpdateBanner.tsx';
 import { usePwa } from '../pwa/usePwa.ts';
 import { ComposeLayer } from '../screens/compose/ComposeLayer.tsx';
+import { hasOAuthParams } from '../settings/accounts/oauthParams.ts';
+import { useAppearance } from '../settings/appearance.ts';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { usePreferencesQuery } from '../settings/prefs.ts';
 import { AccountIssues } from '../status/AccountIssues.tsx';
@@ -19,6 +37,15 @@ import { type AppId, BottomBar } from './BottomBar.tsx';
 import { ConnectionBanner } from './ConnectionBanner.tsx';
 import { MailNav } from './MailNav.tsx';
 import s from './Shell.module.css';
+import {
+  clampWidth,
+  SIDEBAR_COMPACT,
+  SIDEBAR_DEFAULT,
+  SIDEBAR_MAX,
+  SIDEBAR_MIN,
+  SIDEBAR_SNAP,
+  useSidebar,
+} from './sidebar.ts';
 import { Upcoming } from './Upcoming.tsx';
 
 export function appOf(pathname: string): AppId {
@@ -42,6 +69,23 @@ const primaryAction: Partial<Record<AppId, string>> = {
 /** The app frame: the left column (per-app top, then the profile and app switcher) and the page. */
 export function Shell() {
   usePwa();
+  const sidebar = useSidebar();
+  // The column's width glides when it folds or unfolds, and only then: dragging its edge must follow the pointer.
+  // The sign-in outcome the provider put in the address, read before anything else can take it out.
+  const [oauthBack] = useState(hasOAuthParams);
+  const [wasCompact, setWasCompact] = useState(sidebar.compact);
+  const [gliding, setGliding] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  if (wasCompact !== sidebar.compact) {
+    setWasCompact(sidebar.compact);
+    // Folding by dragging follows the pointer; only the keyboard shortcut and the arrow keys glide.
+    if (!dragging) setGliding(true);
+  }
+  useEffect(() => {
+    if (!gliding) return;
+    const timer = setTimeout(() => setGliding(false), SLOW_MS + 40);
+    return () => clearTimeout(timer);
+  }, [gliding]);
   const pathname = useRouterState({ select: (st) => st.location.pathname });
   const app = appOf(pathname);
   const action = primaryAction[app];
@@ -56,14 +100,31 @@ export function Shell() {
   useEffect(() => {
     if (theme) applyTheme(theme);
   }, [theme]);
+  useAppearance(prefs);
   return (
     <div className={s.app}>
       <a className="skip" href="#main">
         {t.skipToContent}
       </a>
-      <aside className={s.sidebar}>
+      <aside
+        className={s.sidebar}
+        data-compact={sidebar.compact ? '' : undefined}
+        data-gliding={gliding ? '' : undefined}
+        style={{ width: sidebar.compact ? SIDEBAR_COMPACT : sidebar.width } as CSSProperties}
+      >
         <div className={s.top}>
-          {mailNav && <MailNav />}
+          {mailNav && <MailNav compact={sidebar.compact} />}
+          {pathname.split('/')[1] === 'help' && (
+            // Same back button as the settings: the help is a full page with no navigation of its own.
+            <NavItem
+              href="/mail"
+              icon={<IconChevronLeft />}
+              className={s.back}
+              aria-label={`${t.back} : ${t.help.page}`}
+            >
+              {t.help.page}
+            </NavItem>
+          )}
           {app === 'tasks' && (
             <Suspense fallback={null}>
               <TasksNav />
@@ -106,14 +167,74 @@ export function Shell() {
             </Suspense>
           )}
         </div>
-        {mailNav && <Upcoming />}
-        <NotificationBell />
+        <div className={s.hideCompact}>
+          {mailNav && <Upcoming />}
+          <NotificationBell />
+        </div>
         <BottomBar app={app} />
+        {/* The only way to fold or unfold with the mouse: drag this edge under SIDEBAR_SNAP to fold, back past it
+            to unfold. It stays on a folded column so it can be dragged out again. */}
+        {/* biome-ignore lint/a11y/useSemanticElements: a draggable splitter, not a horizontal rule */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={t.sidebar.resize}
+          aria-valuemin={SIDEBAR_COMPACT}
+          aria-valuemax={SIDEBAR_MAX}
+          aria-valuenow={sidebar.compact ? SIDEBAR_COMPACT : sidebar.width}
+          aria-keyshortcuts="Control+B Meta+B"
+          tabIndex={0}
+          className={s.handle}
+          onPointerDown={(e: PointerEvent<HTMLDivElement>) => {
+            e.preventDefault();
+            const left = e.currentTarget.parentElement?.getBoundingClientRect().left ?? 0;
+            setDragging(true);
+            const move = (ev: globalThis.PointerEvent) => {
+              const x = ev.clientX - left;
+              if (x < SIDEBAR_SNAP) sidebar.setCompact(true);
+              else {
+                sidebar.setCompact(false);
+                sidebar.setWidth(clampWidth(x));
+              }
+            };
+            const up = () => {
+              window.removeEventListener('pointermove', move);
+              window.removeEventListener('pointerup', up);
+              document.body.style.removeProperty('cursor');
+              document.body.style.removeProperty('user-select');
+              setDragging(false);
+            };
+            document.body.style.cursor = 'col-resize';
+            document.body.style.userSelect = 'none';
+            window.addEventListener('pointermove', move);
+            window.addEventListener('pointerup', up);
+          }}
+          onDoubleClick={() => {
+            sidebar.setCompact(false);
+            sidebar.setWidth(SIDEBAR_DEFAULT);
+          }}
+          onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
+            if (e.key === 'ArrowLeft') {
+              if (sidebar.compact) return;
+              if (sidebar.width <= SIDEBAR_MIN) sidebar.setCompact(true);
+              else sidebar.setWidth(sidebar.width - 16);
+            } else if (e.key === 'ArrowRight') {
+              if (sidebar.compact) sidebar.setCompact(false);
+              else sidebar.setWidth(sidebar.width + 16);
+            } else return;
+            e.preventDefault();
+          }}
+        />
       </aside>
       <main id="main" className={s.main} tabIndex={-1}>
         <UpdateBanner />
         <OfflineBanner />
         <ConnectionBanner />
+        {oauthBack && (
+          <Suspense fallback={null}>
+            <OAuthResultNotice />
+          </Suspense>
+        )}
         <AccountIssues />
         <Outlet />
       </main>

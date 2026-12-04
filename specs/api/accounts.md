@@ -113,8 +113,8 @@ Token refresh failures are classified from the token endpoint's JSON: Microsoft 
 `50011 50194 70002 500011 700016 7000112 7000215 7000222 7000218` and OAuth errors `invalid_client`,
 `unauthorized_client` mean `oauth_app_config`; anything else (5xx, throttling, network) is transient and
 yields no code, the stored access token is tried as before. The code and text are cleared when a connection
-succeeds. V1 does not link new OAuth accounts (the consent flow is V1.1), but the OAuth accounts the old
-backend linked keep receiving and sending: see the next section.
+succeeds. New OAuth accounts are linked, and broken ones signed in again, with the consent flow of
+`specs/api/oauth.md`; the accounts the old backend linked keep receiving and sending: see the next section.
 
 ## OAuth access tokens
 
@@ -281,7 +281,7 @@ Source: `backend/src/routes/accounts.js` l. 74-151.
 | `signature_enabled`                | boolean        | no       | true; a non-boolean is refused  |
 
 OAuth fields (`oauth_provider`, tokens, client) are ignored in this body: Microsoft and Google accounts are
-created only by the sign-in flows (V1.1), so a crafted request makes a plain password account.
+created only by the sign-in flow (`specs/api/oauth.md`), so a crafted request makes a plain password account.
 
 Responses:
 

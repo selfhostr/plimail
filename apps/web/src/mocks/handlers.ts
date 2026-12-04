@@ -6,6 +6,7 @@ import { HttpResponse, http, ws } from 'msw';
 import { bookRoutes } from '../screens/contacts/routes.ts';
 import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
 import { adminHandlers } from './admin.ts';
+import { aiChatHandlers } from './aiChat.ts';
 import { aiHandlers } from './aiFixtures.ts';
 import { authHandlers } from './authHandlers.ts';
 import { calendarMoreHandlers } from './calendarMore.ts';
@@ -16,12 +17,14 @@ import { mailActionHandlers } from './mailActions2.ts';
 import { mailExtraHandlers } from './mailExtras.ts';
 import * as mail from './mailFixtures.ts';
 import { notifyRulesHandlers, withNotificationFolders } from './notifyRules.ts';
-import { listAccounts, onboardingHandlers, setBroadcaster } from './onboardingMock.ts';
+import { echoFlags, listAccounts, onboardingHandlers, setBroadcaster } from './onboardingMock.ts';
 import * as perf from './perfFixtures.ts';
 import { applyPreferencesPatch } from './preferences.ts';
+import { qrHandlers } from './qrHandlers.ts';
 import * as reactions from './reactions.ts';
 import { searchContacts } from './safetyFixtures.ts';
 import { settingsHandlers } from './settings/index.ts';
+import { pgpRawHandlers } from './settings/pgp.ts';
 import { syncHandlers, syncSocket } from './syncStatusFixtures.ts';
 import * as tasksFx from './tasksFixtures.ts';
 
@@ -43,9 +46,11 @@ const notFound = () => HttpResponse.json({ error: 'Message not found' }, { statu
 
 /** The mail screen's routes, on the in-memory mailbox of `mailFixtures.ts`. */
 export const mailHandlers = [
-  http.get(path('contacts.list'), ({ request }) =>
-    HttpResponse.json(searchContacts(new URL(request.url).searchParams.get('q'))),
-  ),
+  // Without `q` it is the contacts screen listing everything: those tests bring their own `contacts.list`.
+  http.get(path('contacts.list'), ({ request }) => {
+    const q = new URL(request.url).searchParams.get('q');
+    return HttpResponse.json(q === null ? { contacts: [], total: 0 } : searchContacts(q));
+  }),
   http.get(path('mail.listMessages'), ({ request }) => {
     const q = new URL(request.url).searchParams;
     if (q.get('folder') === 'Snoozed') return HttpResponse.json(mail.snoozedList(new Date()));
@@ -128,6 +133,7 @@ export const mailHandlers = [
     if (perf.has(id)) perf.setRead(id, read);
     else if (mail.findMail(id)) mail.setRead(id, read);
     else return notFound();
+    echoFlags([id], { is_read: read }, true, (m) => mail.findMail(m)?.account.id);
     return HttpResponse.json({ ok: true, is_read: read });
   }),
   http.patch(path('mail.setStar'), async ({ params, request }) => {
@@ -136,6 +142,7 @@ export const mailHandlers = [
     if (perf.has(id)) perf.setStarred(id, starred);
     else if (mail.findMail(id)) mail.setStarred(id, starred);
     else return notFound();
+    echoFlags([id], { is_starred: starred }, true, (m) => mail.findMail(m)?.account.id);
     return HttpResponse.json({ ok: true, is_starred: starred });
   }),
   http.post(path('mail.bulkArchive'), async ({ request }) => {
@@ -284,32 +291,59 @@ function contactWrites() {
 }
 
 /** The preferences the mock server holds: a PATCH changes them, so a reload shows what was saved. */
-let preferences: Record<string, unknown> = { ...fx.preferences };
+let preferences: Record<string, unknown> = { ...fx.preferences, ...mockTheme() };
 /** The bodies of the PATCH requests it received, oldest first. */
 export const preferencePatches: Record<string, unknown>[] = [];
+/** `localStorage['plimail.mock.theme']` = `light` starts the mock account on the light theme (screenshots, QA). */
+function mockTheme(): Record<string, unknown> {
+  try {
+    return globalThis.localStorage?.getItem('plimail.mock.theme') === 'light'
+      ? { theme: 'selfhostr-light' }
+      : {};
+  } catch {
+    return {};
+  }
+}
 export function resetPreferences() {
-  preferences = { ...fx.preferences };
+  preferences = { ...fx.preferences, ...mockTheme() };
   preferencePatches.length = 0;
 }
 
 export const handlers = [
   signatureSwitch,
+  ...pgpRawHandlers,
   ...syncHandlers,
   ...calendarWriteHandlers(),
   ...calendarMoreHandlers,
   ...tasksHandlers(),
   live.addEventListener('connection', ({ client }) => {
     if ((globalThis as { __mockWsDown?: boolean }).__mockWsDown) client.close(3000, 'down');
-    else client.send(JSON.stringify({ type: 'connected' }));
+    else {
+      client.send(JSON.stringify({ type: 'connected' }));
+      // The hub answers a ping with a pong: without it the page takes the socket for dead and reconnects.
+      client.addEventListener('message', (e) => {
+        if (String(e.data).includes('"ping"')) client.send(JSON.stringify({ type: 'pong' }));
+      });
+    }
   }),
   syncSocket(live),
   mock('system.version', () => ({ version: '0.1.0', sha: '9a3f1c7d2e4b5a60' })),
   ...authHandlers(),
+  ...qrHandlers(),
   mock('auth.getPreferences', () => preferences),
   http.patch(`*${contractRoute('auth.patchPreferences').path}`, async ({ request }) => {
     const patch = (await request.json()) as Record<string, unknown>;
     preferencePatches.push(patch);
     preferences = applyPreferencesPatch(preferences, patch);
+    return HttpResponse.json({ ok: true });
+  }),
+  // The trusted-sender lists live in the preferences, as `imageWhitelist: { addresses, domains }`.
+  http.post(`*${contractRoute('auth.whitelistAdd').path}`, async ({ request }) => {
+    const { type, value } = (await request.json()) as { type: 'address' | 'domain'; value: string };
+    const key = type === 'address' ? 'addresses' : 'domains';
+    const list = (preferences.imageWhitelist ?? {}) as { addresses?: string[]; domains?: string[] };
+    const next = [...new Set([...(list[key] ?? []), value.trim().toLowerCase()])];
+    preferences = { ...preferences, imageWhitelist: { ...list, [key]: next } };
     return HttpResponse.json({ ok: true });
   }),
   ...onboardingHandlers,
@@ -358,6 +392,7 @@ export const handlers = [
   ),
   ...contactWrites(),
   ...mailHandlers,
+  ...aiChatHandlers,
   ...aiHandlers,
   ...adminHandlers,
   mock('system.health', () => ({ status: 'degraded', accounts: [] })),

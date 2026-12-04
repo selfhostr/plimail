@@ -33,6 +33,25 @@ export function IconReply() {
   );
 }
 
+export function IconReplyAll() {
+  return (
+    <Svg>
+      <path d="M7 17 2 12l5-5" />
+      <path d="M12 17 7 12l5-5" />
+      <path d="M7 12h8a6 6 0 0 1 6 6v1" />
+    </Svg>
+  );
+}
+
+export function IconForward() {
+  return (
+    <Svg>
+      <path d="m15 14 5-5-5-5" />
+      <path d="M20 9H9a5 5 0 0 0-5 5v5" />
+    </Svg>
+  );
+}
+
 export function IconSparkle() {
   return (
     <Svg>
@@ -54,7 +73,7 @@ export function IconMore({ size = 'md' }: Props) {
 
 export function IconContrast() {
   return (
-    <Svg size="sm">
+    <Svg>
       <circle cx="12" cy="12" r="8" />
       <path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor" />
     </Svg>
@@ -63,7 +82,7 @@ export function IconContrast() {
 
 export function IconReact() {
   return (
-    <Svg size="sm">
+    <Svg>
       <circle cx="11" cy="12" r="8" />
       <path d="M8 14c.8 1.2 1.8 1.8 3 1.8s2.2-.6 3-1.8M8.5 9.5h.01M13.5 9.5h.01M19 3v4M17 5h4" />
     </Svg>
@@ -110,7 +129,7 @@ export function IconThreadChevron({ open }: { open: boolean }) {
   );
 }
 
-/** The arrow from a thread to each of its messages: down, then right. */
+/** The line from a thread to each of its messages: down, a rounded corner, then right. No arrowhead. */
 export function ThreadConnector({ className }: { className?: string }) {
   return (
     <svg
@@ -125,8 +144,7 @@ export function ThreadConnector({ className }: { className?: string }) {
       focusable="false"
       className={className}
     >
-      <path d="M4 0v18h14" />
-      <path d="m14 14 4 4-4 4" />
+      <path d="M5 0v12a6 6 0 0 0 6 6h8" />
     </svg>
   );
 }

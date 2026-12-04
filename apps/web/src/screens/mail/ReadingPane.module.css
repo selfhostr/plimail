@@ -8,18 +8,12 @@
   min-width: 0;
 }
 
-.toolbar {
+.actions {
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: var(--space-3);
-  height: 56px;
-  padding: 0 var(--space-8);
-  border-bottom: 1px solid var(--c-line);
-}
-
-.spacer {
-  flex: 1;
+  gap: var(--space-2);
+  margin-left: auto;
 }
 
 .article {
@@ -43,8 +37,9 @@
 
 .sender {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-6);
+  gap: var(--space-4) var(--space-6);
 }
 
 .avatar {
@@ -62,7 +57,7 @@
 
 .who {
   display: flex;
-  flex: 1;
+  flex: 1 1 10rem;
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
@@ -71,6 +66,12 @@
 .name {
   font-size: var(--fs-base);
   font-weight: var(--fw-semibold);
+}
+
+.address {
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-regular, 400);
 }
 
 .meta,
@@ -93,21 +94,55 @@
 }
 
 .date {
+  flex-shrink: 0;
   white-space: nowrap;
 }
 
-.sender .small {
-  width: 28px;
-  height: 28px;
+/* The display name alone: its address shows on hover and on keyboard focus. */
+.nameTip {
+  border-radius: var(--radius-item);
+  cursor: default;
+  outline: none;
+}
+
+.nameTip[data-hovered] {
+  text-decoration: underline dotted var(--c-ink-3);
+  text-underline-offset: 3px;
+}
+
+.nameTip[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.tooltip {
+  max-width: 360px;
+  padding: var(--space-3) var(--space-5);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-item);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+  color: var(--c-ink);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* The theme and reaction buttons sit on the recipients line, after the date. */
+.tools {
+  display: flex;
   flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-2);
+  margin: -6px 0;
 }
 
 .attachments {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
-  margin: -8px 0 0;
+  gap: var(--space-4);
+  margin: -4px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -119,31 +154,99 @@
 .chip {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  height: 26px;
-  padding: 0 var(--space-5) 0 var(--space-3);
-  border-radius: var(--radius-chip);
+  gap: var(--space-5);
+  max-width: 280px;
+  min-height: 56px;
+  padding: var(--space-3) var(--space-7) var(--space-3) var(--space-3);
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-card);
   background: var(--c-surface-2);
   color: var(--c-ink);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-md);
   text-decoration: none;
 }
 
 .chip:hover {
+  border-color: var(--c-line-strong);
   color: var(--c-ink-bright);
   background: var(--c-line);
 }
 
-.ext {
-  width: 22px;
-  color: var(--c-ink-2);
-  font-size: 9px;
-  font-weight: var(--fw-bold);
-  text-align: center;
+.chipText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.chipName {
+  overflow: hidden;
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The square in front of a file: a picture of an image, else a line icon tinted by its kind of file. */
+.tile {
+  --kind: var(--c-ink-2);
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: var(--radius-item);
+  background: color-mix(in srgb, var(--kind) 16%, transparent);
+  color: var(--kind);
+}
+
+.tile[data-kind="pdf"] {
+  --kind: var(--c-warning-ink);
+}
+
+.tile[data-kind="image"] {
+  --kind: var(--c-signal);
+}
+
+.tile[data-kind="sheet"] {
+  --kind: var(--c-signal);
+}
+
+.tile[data-kind="doc"] {
+  --kind: var(--c-info);
+}
+
+.tile[data-kind="slides"] {
+  --kind: var(--c-advisory);
+}
+
+.tile[data-kind="archive"] {
+  --kind: var(--c-advisory);
+}
+
+.tile[data-kind="audio"],
+.tile[data-kind="video"] {
+  --kind: var(--c-info);
+}
+
+.tile[data-kind="code"] {
+  --kind: var(--c-ink-body);
+}
+
+.tile[data-kind="calendar"] {
+  --kind: var(--c-info);
+}
+
+.thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .size {
   color: var(--c-ink-3);
+  font-size: var(--fs-sm);
 }
 
 .downloadAll {
@@ -296,15 +399,14 @@
   outline-offset: 2px;
 }
 
-/* Remote images blocked: a quiet line above the body, with its two choices. */
+/* Remote images blocked: a quiet band above the message, with its three choices. */
 .images {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-  min-height: 34px;
-  margin-top: -8px;
-  padding: 0 var(--space-6);
+  min-height: 38px;
+  padding: var(--space-2) var(--space-6);
   border-radius: var(--radius-control);
   background: var(--c-surface-2);
   color: var(--c-ink-2);
@@ -315,8 +417,12 @@
   color: var(--c-ink);
 }
 
-.imagesDot {
-  color: var(--c-ink-3);
+.imagesActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin-left: calc(var(--space-2) * -1);
 }
 
 .imagesAction {
@@ -340,4 +446,49 @@
 .imagesAction:focus-visible {
   outline: 2px solid var(--c-ink);
   outline-offset: 1px;
+}
+
+/* Another message in the pane: it comes in with a short fade (never from fully transparent, which would
+   flash the pane's ground between two mails). */
+.swapIn {
+  animation: swap-in var(--motion-fast) var(--motion-standard);
+}
+
+@keyframes swap-in {
+  from {
+    opacity: 0.25;
+  }
+}
+
+.find {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-3) var(--space-6) 0 auto;
+  width: fit-content;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-raised);
+  box-shadow: var(--shadow-float);
+}
+
+.findInput {
+  width: 200px;
+  height: 28px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fs-md) var(--font-ui);
+}
+
+.findCount {
+  min-width: 64px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
 }

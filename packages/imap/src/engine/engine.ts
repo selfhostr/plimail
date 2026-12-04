@@ -56,6 +56,7 @@ import { type ActionLogger, fetchIdentities, groupBy, KeyedMutex } from '../acti
 import {
   type BodyService,
   BodyUidValidityError,
+  backfillBodies,
   createBodyService,
   isTransientImapError,
   type ParseWarningCounts,
@@ -87,6 +88,7 @@ import {
   type FolderSyncOptions,
   type FolderSyncResult,
   type NewMessagesHook,
+  type StatusCadence,
   type SyncDeps,
   syncFolder,
   syncFolderList,
@@ -175,7 +177,9 @@ export type ConnLike = Pick<
   | 'joinableConnect'
   | 'probeState'
   | 'recycleStale'
->;
+> &
+  // optional: the fakes of the tests do not tick on demand
+  Partial<Pick<ConnectionManager, 'syncNow'>>;
 
 /** The sync entry points; tests hand in fakes. */
 export type SyncOps = { syncFolder: typeof syncFolder; syncFolderList: typeof syncFolderList };
@@ -196,6 +200,8 @@ export type ImapMailEngineDeps = {
   backfill?: BackfillTuning;
   /** Warm the body cache of new unread INBOX mail after a sync that inserted rows. Default true. */
   prefetchBodies?: boolean;
+  /** Slowly store the bodies that are missing (PLIMAIL_BODY_BACKFILL=1). Default false. */
+  bodyBackfill?: boolean;
   /** Test seams of the snippet indexer's scheduling. */
   snippets?: Partial<Pick<SnippetSchedulerDeps, 'index' | 'backlog' | 'now' | 'sweepMs'>>;
   /** Sends the forwards of inbox rules. Without it a forward rule fails, and its message stays in INBOX. */
@@ -281,6 +287,8 @@ export class ImapMailEngine implements MailEngine {
   private readonly readOnly: boolean;
   private readonly backfill: BackfillTuning | undefined;
   private readonly prefetchBodies: boolean;
+  private readonly bodyBackfill: boolean;
+  private readonly backfilling = new Map<string, AbortController>();
   private readonly ruleForwarder: RuleForwarder | undefined;
   private readonly onRuleProblem: ((problem: RuleProblem) => void) | undefined;
   private readonly onNewMessages: NewMessagesHook | undefined;
@@ -346,6 +354,7 @@ export class ImapMailEngine implements MailEngine {
     this.readOnly = deps.readOnly ?? false;
     this.backfill = deps.backfill;
     this.prefetchBodies = deps.prefetchBodies ?? true;
+    this.bodyBackfill = deps.bodyBackfill ?? false;
     this.ruleForwarder = deps.ruleForwarder;
     this.onRuleProblem = deps.onRuleProblem;
     this.onNewMessages = deps.onNewMessages;
@@ -390,7 +399,7 @@ export class ImapMailEngine implements MailEngine {
       ...deps.snippets,
     });
     this.scheduler = new StatusScheduler({
-      store: this.withoutExcluded(deps.statusStore ?? createStatusStore(this.db)),
+      store: this.withoutExcluded(deps.statusStore ?? createStatusStore(this.db, this.log)),
       withClient: this.withClient,
       log: this.log,
       accounts: async () =>
@@ -475,6 +484,7 @@ export class ImapMailEngine implements MailEngine {
     // false: the connect failed or is backing off; the error is already shown and the health check retries
     await this.conn.start(accountId);
     this.snippets.start(accountId);
+    this.kickBodyBackfill(accountId);
   }
 
   async stop(accountId: string): Promise<void> {
@@ -487,6 +497,8 @@ export class ImapMailEngine implements MailEngine {
     this.started.delete(accountId);
     this.pending.delete(accountId);
     this.excluded.delete(accountId);
+    this.backfilling.get(accountId)?.abort();
+    this.backfilling.delete(accountId);
     this.markQueue.forget(accountId);
     this.staleness.forget(accountId);
     this.scheduler.forget(accountId);
@@ -496,6 +508,7 @@ export class ImapMailEngine implements MailEngine {
   /** Stops every account and background job; the engine can be dropped afterwards. */
   async shutdown(): Promise<void> {
     this.closing = true;
+    for (const c of this.backfilling.values()) c.abort();
     this.flagQueue.stop();
     this.markQueue.stop();
     await this.journal?.settled();
@@ -575,6 +588,15 @@ export class ImapMailEngine implements MailEngine {
     return this.reindexes.has(accountId);
   }
 
+  /**
+   * The STATUS cadence measured for the account (rule 76: the API judges `counts_stale` by it). Not part of
+   * `MailEngine`: apps/api reads it from this class when it runs the real engine, and keeps the fixed
+   * allowances otherwise.
+   */
+  statusCadence(accountId: string): StatusCadence | null {
+    return this.scheduler.cadence(accountId);
+  }
+
   health(accountId: string): EngineHealth {
     const h = this.conn.health(accountId);
     return {
@@ -610,6 +632,19 @@ export class ImapMailEngine implements MailEngine {
   async syncFolders(accountId: string): Promise<void> {
     const result = await this.sync.syncFolderList(this.deps, accountId);
     if (!result) throw new Error(`folder list sync of account ${accountId} failed`);
+  }
+
+  /**
+   * The "sync now" button: wakes the account's own sync cycle (one INBOX tick on the connection it already
+   * holds, or the poll tick of a poll-only account, inside the host's budget). It never opens a connection
+   * the cycle would not: an account that is not connected is left to its reconnect ladder and cooldown, and a
+   * tick already running absorbs the call.
+   */
+  async syncNow(accountId: string): Promise<void> {
+    if (this.closing || !this.started.has(accountId) || !this.conn.syncNow) return;
+    const h = this.conn.health(accountId);
+    if (h.mode !== 'poll-only' && !h.connected) return;
+    await this.conn.syncNow(accountId);
   }
 
   /** A folder the user left out of the sync is not synced, not even on demand: it resolves at once, no event. */
@@ -1428,6 +1463,37 @@ export class ImapMailEngine implements MailEngine {
       prefetchRecentBodies({ db: this.db, bodies: this.bodies, log: this.log }, accountId)
         .catch((err) => this.log.warn({ err, accountId }, 'body prefetch failed'))
         .finally(() => this.prefetching.delete(accountId)),
+    );
+  }
+
+  /**
+   * Opt-in catch-up of the bodies the read model lacks, oldest accounts' newest mail first, one body every
+   * couple of seconds. A poll-only account is left out: each fetch there would be a login of its own.
+   */
+  private kickBodyBackfill(accountId: string): void {
+    if (this.closing || !this.bodyBackfill || this.backfilling.has(accountId)) return;
+    if (this.pollOnly(accountId)) {
+      this.log.warn({ accountId }, 'body backfill skipped: the account is poll-only');
+      return;
+    }
+    const abort = new AbortController();
+    this.backfilling.set(accountId, abort);
+    this.log.info({ accountId }, 'body backfill started');
+    this.track(
+      backfillBodies(
+        {
+          db: this.db,
+          bodies: this.bodies,
+          log: this.log,
+          cooldownUntil: (id) => this.conn.health(id).cooldownUntil,
+        },
+        accountId,
+        { signal: abort.signal },
+      )
+        .catch((err) => this.log.warn({ err, accountId }, 'body backfill failed'))
+        .finally(() => {
+          if (this.backfilling.get(accountId) === abort) this.backfilling.delete(accountId);
+        }),
     );
   }
 

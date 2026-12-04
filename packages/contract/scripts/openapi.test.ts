@@ -75,6 +75,10 @@ describe('openapi.json for client generators', () => {
     expect(key?.required).toBeFalsy();
   });
 
+  it('declares the signature of an image proxy URL, so that a generated client sends it back', () => {
+    expect(param('/api/mail/messages/{id}/image', 's')).toEqual({ type: 'string', maxLength: 64 });
+  });
+
   it('documents the starred filter of the mail list', () => {
     expect(param('/api/mail/messages', 'starredOnly')).toEqual({ type: 'string' });
   });

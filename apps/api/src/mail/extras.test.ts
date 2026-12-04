@@ -341,7 +341,9 @@ describe('inline (cid) images', () => {
     const row = (html: string, extra: Partial<BodyRow> = {}) =>
       ({ body_html: html, body_text: null, attachments: [], is_draft: false, ...extra }) as BodyRow;
     expect(needsRepair(row('<img src="cid:a@x">'))).toBe(true);
-    expect(needsRepair(row('<img src="cid:a@x"><!--mf-cids-settled:3-->'))).toBe(false);
+    expect(needsRepair(row('<img src="cid:a@x"><!--mf-cids-settled:4-->'))).toBe(false);
+    // Settled before an attached image named by its Content-ID was shown: fetched once more.
+    expect(needsRepair(row('<img src="cid:a@x"><!--mf-cids-settled:3-->'))).toBe(true);
     expect(needsRepair(row('<img src="http://x.example/a.png">'))).toBe(true);
     expect(needsRepair(row('<p>x</p>', { attachments: [{ part: '2', type: 'image/png' }] }))).toBe(true);
     expect(needsRepair(row('<p>x</p>'))).toBe(false);

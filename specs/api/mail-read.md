@@ -205,7 +205,12 @@ thread.
   - `starredOnly`: new backend only (the apps' "flagged" list). `"true"` keeps starred messages only
     (`is_starred = true`); combines with every other filter, flat or threaded (a thread row is then its
     newest starred message), offset or cursor pages. `total` is then the number of matching rows
-    (threaded: threads), since the folder counters have no starred count.
+    (threaded: threads), since the folder counters have no starred count. Without `folder` (the apps'
+    Suivis list), the starred mail of **every folder** of the account, or of every account in the
+    unified scope, except Trash and Junk (found as the folder roles find them). Gmail's copies are
+    listed once: a copy in All Mail (`\All`) or Starred (`\Flagged`) is left out when a starred copy
+    of the same Message-ID is in another folder, and the Starred one when one is in All Mail. With
+    `folder` (Snoozed included) the list stays that folder, as without `starredOnly`.
   - `threaded`: `"true"` groups by thread (ignored in the Snoozed view).
   - `sort`: `date` (default), `from` or `subject`; anything else is 400.
   - `dir`: `desc` (default) or `asc`; anything else is 400.
@@ -782,7 +787,9 @@ server never sees the reader.
   writes it. `w` (optional): shown width, used only when an integer 1..4000. `s`: the signature the body
   route wrote with the URL (an HMAC of user, message and reference under a key derived from
   `ENCRYPTION_KEY`, new backend); a reference without the right one answers `404` and nothing is fetched,
-  so only a URL the server served with the images allowed loads.
+  so only a URL the server served with the images allowed loads. `s` is declared in openapi.json (at most
+  64 chars) so that the apps' generated clients send it back: an app that loads the image itself, with its
+  device token, passes `u`, `w` and `s` exactly as the body wrote them.
 - **Rules.** Only a reference present in that message's stored HTML (or in the HTML as served) is
   fetched; it is not an open proxy. The fetch refuses private and reserved addresses on every redirect
   and plain HTTP, sends no cookie and no referrer, must start answering within 8 s and finish within

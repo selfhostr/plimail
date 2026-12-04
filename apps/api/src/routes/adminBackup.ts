@@ -1,0 +1,488 @@
+// Admin backup and restore (specs/api/admin.md#adminbackupreauth .. #adminbackuprestore). Admin only, after
+// a fresh confirmation of the admin's identity (5 minutes, this session only). One job at a time: a flag in
+// this process answers at once, and the PostgreSQL advisory lock taken in each job's transaction holds
+// across processes. Nothing here logs or stores a passphrase or a secret.
+import { randomBytes } from 'node:crypto';
+import { adminRoutes, BACKUP_PASSPHRASE_MIN } from '@plimail/contract';
+import { logAuthEvent } from '../auth/events.ts';
+import { clientIp, tooMany } from '../auth/http.ts';
+import { consumeLoginAttempt, SECOND_FACTOR_LIMIT } from '../auth/limits.ts';
+import { verifyPassword } from '../auth/password.ts';
+import { markReauthenticated } from '../auth/sessionEpoch.ts';
+import { readSettings } from '../auth/settings.ts';
+import { decryptTotpSecret, normalizeCode, useTotpCode } from '../auth/totp.ts';
+import { BackupFileError } from '../backup/archive.ts';
+import { DEFAULT_KDF_LOG_N } from '../backup/crypto.ts';
+import { BackupJobBusy, backupFilename, buildBackup } from '../backup/export.ts';
+import {
+  executeRestore,
+  instanceState,
+  PlanChanged,
+  planRestore,
+  readBackup,
+  restoredAdmin,
+} from '../backup/restore.ts';
+import { columnTypes, unclassified } from '../backup/tables.ts';
+import { BACKUP_MAX_BYTES_DEFAULT } from '../config.ts';
+import type { Api, RouteOptions } from '../route.ts';
+import { byId, type Ctx } from './helpers.ts';
+
+const ADMIN: RouteOptions = { guard: 'admin' };
+
+/** How long a confirmation of the admin's identity opens backups and restores. */
+export const BACKUP_CONFIRMATION_MS = 5 * 60 * 1000;
+/** How long the download link of a prepared backup works (once). */
+export const BACKUP_TOKEN_MS = 60 * 1000;
+
+const NEEDS_CONFIRMATION = {
+  error: 'Confirm it is you before a backup or a restore.',
+  code: 'reauth_required',
+};
+const JOB_RUNNING = {
+  error: 'A backup or a restore is already running. Try again when it has finished.',
+  code: 'job_running',
+};
+
+type Confirmation = { userId: string; until: number };
+type Prepared = { token: string; userId: string; expiresAt: number; archive: Buffer; filename: string };
+type ReauthKind = 'password' | 'totp' | 'totpSetup' | 'oidc';
+type ReauthUser = {
+  id: string;
+  username: string;
+  password_hash: string | null;
+  totp_enabled: boolean;
+  totp_secret: string | null;
+};
+
+export function registerAdminBackupRoutes(api: Api): void {
+  const R = byId(adminRoutes);
+  const { deps } = api;
+  const now = () => deps.auth.now();
+  let job: 'export' | 'restore' | null = null;
+  // One prepared archive at a time: a new prepare drops the one before.
+  let prepared: Prepared | null = null;
+
+  const confirmedUntil = (c: Ctx): number | null => {
+    const conf = c.get('session').data.backupConfirmation as Confirmation | undefined;
+    return conf && conf.userId === c.get('userId') && conf.until > now() ? conf.until : null;
+  };
+
+  const reauthUser = (userId: string) =>
+    deps.db
+      .selectFrom('users')
+      .select(['id', 'username', 'password_hash', 'totp_enabled', 'totp_secret'])
+      .where('id', '=', userId)
+      .executeTakeFirst() as Promise<ReauthUser | undefined>;
+
+  const reauthFor = async (user: ReauthUser): Promise<ReauthKind> => {
+    const s = await readSettings(deps.db, ['internal_auth_disabled', 'mfa_enforcement']);
+    if (!user.password_hash || s.internal_auth_disabled === 'true') return 'oidc';
+    if (user.totp_enabled) return 'totp';
+    if (s.mfa_enforcement === 'required') return 'totpSetup';
+    return 'password';
+  };
+
+  /** A schema table or column with no backup decision: no backup until a migration's author makes one. */
+  const unclassifiedNow = async () => unclassified(await columnTypes(deps.db));
+
+  api.route(
+    R['admin.backupReauth'],
+    async (c) => {
+      const user = await reauthUser(c.get('userId'));
+      if (!user) return c.json({ error: 'Not authenticated' }, 401);
+      const until = confirmedUntil(c);
+      return c.json({
+        reauth: await reauthFor(user),
+        confirmedUntil: until ? new Date(until).toISOString() : null,
+      });
+    },
+    ADMIN,
+  );
+
+  api.route(
+    R['admin.backupConfirm'],
+    async (c, { body }) => {
+      const user = await reauthUser(c.get('userId'));
+      if (!user) return c.json({ error: 'Not authenticated' }, 401);
+      const reauth = await reauthFor(user);
+      if (reauth === 'totp') {
+        const limit = deps.auth.limiter.consume(
+          `backup-totp:${user.id}`,
+          SECOND_FACTOR_LIMIT.max,
+          SECOND_FACTOR_LIMIT.windowMs,
+        );
+        if (limit.limited)
+          return tooMany(c, limit.resetMs, { error: 'Too many attempts. Try again later.', reauth });
+        const wrong = c.json({ error: 'Confirm with your current two-factor code', reauth }, 400);
+        const code = normalizeCode(body.totpCode ?? '');
+        const secret = decryptTotpSecret(user.totp_secret, deps.config.encryptionKey, deps.log);
+        // A code confirms once, as at sign-in: its step is claimed for the user (auth/totp.ts).
+        if (!code || !secret || !(await useTotpCode(deps.db, user.id, secret, code, now()))) return wrong;
+        deps.auth.limiter.reset(`backup-totp:${user.id}`);
+      } else if (reauth === 'password') {
+        const attempt = consumeLoginAttempt(
+          deps.auth.limiter,
+          user.username.toLowerCase().trim(),
+          clientIp(c),
+        );
+        if (attempt.limited)
+          return tooMany(c, attempt.resetMs, { error: 'Too many attempts. Try again later.', reauth });
+        const password = body.password;
+        if (
+          typeof password !== 'string' ||
+          !password ||
+          !(await verifyPassword(password, user.password_hash ?? ''))
+        ) {
+          void logAuthEvent(deps.db, deps.log, 'login_fail', {
+            username: user.username,
+            userId: user.id,
+            ip: clientIp(c),
+            success: false,
+          });
+          return c.json({ error: 'Incorrect password', reauth }, 400);
+        }
+        attempt.succeeded();
+        markReauthenticated(c.get('session').data, now());
+      } else if (reauth === 'totpSetup') {
+        return c.json(
+          {
+            error: 'This server requires two-factor authentication. Set up an authenticator app first.',
+            reauth,
+          },
+          400,
+        );
+      } else {
+        return c.json({ error: 'Sign in with a password to back up or restore this server.', reauth }, 400);
+      }
+      const until = now() + BACKUP_CONFIRMATION_MS;
+      c.get('session').data.backupConfirmation = { userId: user.id, until } satisfies Confirmation;
+      deps.log.info({ admin: user.username }, 'admin confirmed their identity for backup and restore');
+      return c.json({ confirmedUntil: new Date(until).toISOString() });
+    },
+    ADMIN,
+  );
+
+  api.route(
+    R['admin.backupCheck'],
+    async (c) => {
+      if (!confirmedUntil(c)) return c.json(NEEDS_CONFIRMATION, 403);
+      if (job) return c.json(JOB_RUNNING, 409);
+      const missing = await unclassifiedNow();
+      if (missing.length) {
+        return c.json(
+          { error: `Tables not classified for backup: ${missing.join(', ')}`, code: 'unclassified' },
+          500,
+        );
+      }
+      return c.json({ ok: true as const });
+    },
+    ADMIN,
+  );
+
+  api.route(
+    R['admin.backupPrepare'],
+    async (c, { body }) => {
+      if (!confirmedUntil(c)) return c.json(NEEDS_CONFIRMATION, 403);
+      const includeSecrets = body.includeSecrets !== false;
+      const passphrase = body.passphrase ?? '';
+      if ([...passphrase].length < BACKUP_PASSPHRASE_MIN) {
+        return c.json(
+          {
+            error: `Choose a passphrase of at least ${BACKUP_PASSPHRASE_MIN} characters: it signs the backup and encrypts its passwords.`,
+            code: 'weak_passphrase',
+          },
+          400,
+        );
+      }
+      if (job) return c.json(JOB_RUNNING, 409);
+      job = 'export';
+      try {
+        const missing = await unclassifiedNow();
+        if (missing.length) {
+          return c.json(
+            { error: `Tables not classified for backup: ${missing.join(', ')}`, code: 'unclassified' },
+            500,
+          );
+        }
+        const built = await buildBackup(deps.db, {
+          encryptionKey: deps.config.encryptionKey,
+          includeSecrets,
+          passphrase,
+          appVersion: deps.system.version,
+          log: deps.log,
+          kdfLogN: deps.backup?.kdfLogN ?? DEFAULT_KDF_LOG_N,
+          now,
+        });
+        const token = randomBytes(32).toString('base64url');
+        const expiresAt = now() + BACKUP_TOKEN_MS;
+        const filename = backupFilename(built.createdAt);
+        prepared = { token, userId: c.get('userId'), expiresAt, archive: built.archive, filename };
+        // Out of memory once the link expires, downloaded or not.
+        const held = prepared;
+        setTimeout(() => {
+          if (prepared === held) prepared = null;
+        }, BACKUP_TOKEN_MS).unref();
+        const admin = c.get('session').data.username ?? null;
+        void logAuthEvent(deps.db, deps.log, 'backup_export', {
+          username: admin,
+          userId: c.get('userId'),
+          ip: clientIp(c),
+          success: true,
+        });
+        deps.log.info(
+          {
+            admin,
+            backupId: built.backupId,
+            includeSecrets,
+            counts: built.counts,
+            bytes: built.archive.length,
+          },
+          'admin prepared a backup',
+        );
+        return c.json({
+          token,
+          expiresAt: new Date(expiresAt).toISOString(),
+          filename,
+          backupId: built.backupId,
+          size: built.archive.length,
+          includesSecrets: includeSecrets,
+          counts: built.counts,
+          warnings: built.warnings,
+        });
+      } catch (err) {
+        if (err instanceof BackupJobBusy) return c.json(JOB_RUNNING, 409);
+        deps.log.error({ err }, 'backup failed');
+        return c.json({ error: `The backup failed: ${(err as Error).message}`, code: 'backup_failed' }, 500);
+      } finally {
+        job = null;
+      }
+    },
+    ADMIN,
+  );
+
+  api.route(
+    R['admin.backupDownload'],
+    async (c, { query }) => {
+      // A plain navigation, which the CSRF header cannot guard: a page of another site must not start it.
+      if (['cross-site', 'same-site'].includes(c.req.header('sec-fetch-site') ?? '')) {
+        return c.json({ error: 'Start a backup from Plimail settings.' }, 403);
+      }
+      const p = prepared;
+      if (!query.token) {
+        return c.json(
+          { error: 'Prepare the backup first (POST /api/admin/backup/prepare).', code: 'prepare_first' },
+          404,
+        );
+      }
+      if (!p || p.token !== query.token || p.userId !== c.get('userId') || p.expiresAt <= now()) {
+        return c.json(
+          {
+            error: 'This download link expired or was used. Prepare the backup again.',
+            code: 'token_unknown',
+          },
+          404,
+        );
+      }
+      prepared = null;
+      return c.body(new Uint8Array(p.archive), 200, {
+        'Content-Type': 'application/gzip',
+        'Content-Disposition': `attachment; filename="${p.filename}"`,
+        'Cache-Control': 'no-store',
+      });
+    },
+    ADMIN,
+  );
+
+  api.route(
+    R['admin.backupRestore'],
+    async (c, { query }) => {
+      if (!confirmedUntil(c)) return c.json(NEEDS_CONFIRMATION, 403);
+      const mode = query.mode ?? 'replace';
+      if (mode !== 'replace') {
+        return c.json(
+          { error: 'Only mode=replace is available in this version.', code: 'unsupported_mode' },
+          400,
+        );
+      }
+      if (!/^application\/(x-)?gzip\b/i.test(c.req.header('content-type') ?? '')) {
+        return c.json({ error: 'Send the backup file as application/gzip.', code: 'unsupported_type' }, 415);
+      }
+      let passphrase: string | undefined;
+      try {
+        const header = c.req.header('x-backup-passphrase');
+        passphrase = header ? decodeURIComponent(header) : undefined;
+      } catch {
+        return c.json(
+          { error: 'X-Backup-Passphrase must be percent-encoded.', code: 'invalid_passphrase' },
+          400,
+        );
+      }
+      if (job) return c.json(JOB_RUNNING, 409);
+      job = 'restore';
+      try {
+        const max = deps.config.backupMaxBytes ?? BACKUP_MAX_BYTES_DEFAULT;
+        const upload = await readUpload(c.req.raw, max);
+        if (!upload) {
+          return c.json(
+            { error: `The backup file may be at most ${max} bytes.`, code: 'too_large', maxBytes: max },
+            413,
+          );
+        }
+        const backup = await readBackup(upload, passphrase);
+        const admin = { id: c.get('userId'), username: String(c.get('session').data.username ?? '') };
+        const state = await instanceState(deps.db);
+        const plan = planRestore(backup, state, admin, deps.system.version);
+        if (query.dryRun === '1' || query.dryRun === 'true') return c.json(plan);
+        if (!query.planHash) {
+          return c.json(
+            { error: 'Run the dry run first and send its planHash.', code: 'plan_required' },
+            400,
+          );
+        }
+        if (query.planHash !== plan.planHash) {
+          return c.json(
+            {
+              error: 'The file or this server changed since the dry run. Run it again.',
+              code: 'plan_changed',
+            },
+            409,
+          );
+        }
+        if (plan.needsWipeConfirm && !plan.alreadyRestored && query.confirm !== 'wipe') {
+          return c.json(
+            {
+              error: 'Other users exist on this server: confirm with confirm=wipe to replace them.',
+              code: 'wipe_required',
+            },
+            409,
+          );
+        }
+
+        const lines: unknown[] = [];
+        const previousUsers = state.users.map((u) => u.id);
+        // The scheduled sender first (its sends in flight finish), then the mail connections.
+        const quiet = !plan.alreadyRestored;
+        if (quiet) {
+          await deps.send.scheduler?.stop();
+          for (const id of previousUsers) await deps.auth.mail.disconnectUser(id);
+        }
+        let result: Awaited<ReturnType<typeof executeRestore>>;
+        try {
+          result = await executeRestore(deps.db, backup, {
+            encryptionKey: deps.config.encryptionKey,
+            planHash: plan.planHash,
+            onProgress: (kind, rows) => lines.push({ kind, rows }),
+            now,
+          });
+        } catch (err) {
+          if (quiet) {
+            deps.send.scheduler?.start();
+            for (const id of previousUsers) deps.auth.mail.connectUser(id);
+          }
+          throw err;
+        }
+        if (quiet) {
+          // The sockets of every previous user close with their sessions (the restoring admin's included:
+          // the browser reconnects with its new session).
+          for (const id of previousUsers) deps.hub.closeUser(id);
+          deps.mailAccounts.policy.invalidate();
+          deps.send.scheduler?.start();
+          for (const u of backup.records.get('user') ?? []) deps.auth.mail.connectUser(String(u.id));
+        }
+
+        // Every other session ended with its user row; the restoring admin moves to the backup's admin of
+        // the same name, or is signed out.
+        const session = c.get('session');
+        const kept = restoredAdmin(backup, admin.username);
+        const confirmation = session.data.backupConfirmation;
+        if (kept && !result.alreadyRestored) {
+          session.regenerate();
+          session.data.userId = String(kept.id);
+          session.data.username = String(kept.username);
+          session.data.isAdmin = true;
+          session.data.sessionEpoch = 0;
+          markReauthenticated(session.data, now());
+          session.data.backupConfirmation = {
+            userId: String(kept.id),
+            until: (confirmation as Confirmation).until,
+          };
+        } else if (!kept) {
+          session.destroy();
+        }
+        void logAuthEvent(deps.db, deps.log, 'backup_restore', {
+          username: kept ? String(kept.username) : admin.username,
+          userId: kept ? String(kept.id) : null,
+          actorUsername: admin.username,
+          ip: clientIp(c),
+          success: true,
+        });
+        deps.log.info(
+          {
+            admin: admin.username,
+            backupId: backup.manifest.backupId,
+            mode,
+            includesSecrets: backup.includesSecrets,
+            rows: result.rows,
+            counts: result.counts,
+            alreadyRestored: result.alreadyRestored,
+          },
+          'admin restored a backup',
+        );
+        lines.push({
+          ok: true,
+          mode: 'replace',
+          backupId: backup.manifest.backupId,
+          rows: result.rows,
+          counts: result.counts,
+          alreadyRestored: result.alreadyRestored,
+          signedOut: !kept,
+        });
+        return c.body(`${lines.map((l) => JSON.stringify(l)).join('\n')}\n`, 200, {
+          'Content-Type': 'application/x-ndjson',
+          'Cache-Control': 'no-store',
+        });
+      } catch (err) {
+        if (err instanceof BackupFileError) {
+          deps.log.warn({ code: err.code }, `restore refused: ${err.message}`);
+          return c.json({ error: err.message, code: err.code }, 400);
+        }
+        if (err instanceof BackupJobBusy) return c.json(JOB_RUNNING, 409);
+        if (err instanceof PlanChanged) {
+          return c.json(
+            { error: 'This server changed since the dry run. Run it again.', code: 'plan_changed' },
+            409,
+          );
+        }
+        deps.log.error({ err }, 'restore failed');
+        return c.json({ error: 'The restore failed; nothing was changed.' }, 500);
+      } finally {
+        job = null;
+      }
+    },
+    { ...ADMIN, rawBody: true },
+  );
+}
+
+/** The request body, or null past `max` bytes (refused on a declared length before reading). */
+async function readUpload(req: Request, max: number): Promise<Buffer | null> {
+  const declared = Number(req.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > max) {
+    await req.body?.cancel().catch(() => {});
+    return null;
+  }
+  if (!req.body) return Buffer.alloc(0);
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}

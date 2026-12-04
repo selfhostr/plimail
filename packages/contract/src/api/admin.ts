@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CodedErrorBody, ErrorBody, OkBody, queryInt, SmtpDisabledBody } from '../common.ts';
+import { BinaryBody, CodedErrorBody, ErrorBody, OkBody, queryInt, SmtpDisabledBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/admin.md';
@@ -63,6 +63,141 @@ export const SettingsPatch = z.object({
   mfa_enforcement: z.enum(['off', 'required']).nullable().optional(),
   mfa_device_trust: z.enum(['never', '7d', '30d', 'permanent']).nullable().optional(),
   custom_css: z.string().max(50000).optional(),
+});
+
+// ── Backup and restore (specs/api/admin.md#backup-format) ─────────────────
+
+/** The archive format this contract describes; a reader refuses a newer one. */
+export const BACKUP_FORMAT = 1;
+/** The shortest passphrase an encrypted backup accepts. */
+export const BACKUP_PASSPHRASE_MIN = 12;
+export const BACKUP_PASSPHRASE_MAX = 1024;
+
+const Sha256 = z.string().regex(/^[0-9a-f]{64}$/);
+const Count = z.number().int().min(0);
+
+/** What the admin confirms their identity with before a backup or a restore. */
+export const BackupReauthKind = z.enum(['password', 'totp', 'totpSetup', 'oidc']);
+
+export const BackupReauthState = z.object({
+  reauth: BackupReauthKind,
+  /** Until when the last confirmation of this session counts (5 minutes), or null. */
+  confirmedUntil: z.string().nullable(),
+});
+
+export const BackupConfirmBody = z.object({
+  password: z.string().max(1024).optional(),
+  totpCode: z.union([z.string().max(32), z.number()]).optional(),
+});
+
+export const BackupReauthRefusal = ErrorBody.extend({ reauth: BackupReauthKind.optional() });
+
+export const BackupPrepareBody = z.object({
+  /** Default true. False: no password, key or token leaves the server (see the spec for what is lost). */
+  includeSecrets: z.boolean().optional(),
+  /** Always required (it signs the file, and seals the secrets when included); never stored. */
+  passphrase: z.string().max(BACKUP_PASSPHRASE_MAX).optional(),
+});
+
+export const BackupWarning = z.object({ code: z.string(), message: z.string() });
+
+/** One-time download of the archive `prepare` built: `GET /api/admin/backup?token=` within 60 seconds. */
+export const BackupPrepared = z.object({
+  token: z.string(),
+  expiresAt: z.string(),
+  filename: z.string(),
+  backupId: z.uuid(),
+  size: Count,
+  includesSecrets: z.boolean(),
+  counts: z.record(z.string(), Count),
+  warnings: z.array(BackupWarning),
+});
+
+export const BackupRestoreQuery = z.object({
+  mode: z.string().optional(),
+  dryRun: z.string().optional(),
+  planHash: z.string().optional(),
+  confirm: z.string().optional(),
+});
+
+/** The dry run's answer: what the restore would do. Nothing is written. */
+export const BackupRestorePlan = z.object({
+  dryRun: z.literal(true),
+  mode: z.literal('replace'),
+  backupId: z.uuid(),
+  createdAt: z.string(),
+  app: z.object({ name: z.string(), version: z.string() }),
+  includesSecrets: z.boolean(),
+  /** Rows the restore writes, by record kind. */
+  counts: z.record(z.string(), Count),
+  /** Rows the replace removes today, by table. */
+  existing: z.record(z.string(), Count),
+  /** Other users than the admin exist: the execution needs `confirm=wipe`. */
+  needsWipeConfirm: z.boolean(),
+  /** This backup was restored here and nothing changed since: the execution writes nothing. */
+  alreadyRestored: z.boolean(),
+  /** The admin's sign-in survives the restore (same username, admin in the backup). */
+  staysSignedIn: z.boolean(),
+  warnings: z.array(BackupWarning),
+  planHash: Sha256,
+});
+
+/** A progress line of the execution's `application/x-ndjson` answer. */
+export const BackupRestoreProgress = z.object({ kind: z.string(), rows: Count });
+
+/** The last line of the execution's answer, after the commit. An `{ error }` line instead means nothing changed. */
+export const BackupRestoreResult = z.object({
+  ok: z.literal(true),
+  mode: z.literal('replace'),
+  backupId: z.uuid(),
+  rows: Count,
+  counts: z.record(z.string(), Count),
+  alreadyRestored: z.boolean(),
+  /** The admin was signed out (not an admin of the same name in the backup). */
+  signedOut: z.boolean(),
+});
+
+const SealedValue = z.object({ iv: z.string(), ct: z.string(), tag: z.string() });
+
+/** `manifest.json`, the first entry of a `plimail-backup` archive. */
+export const BackupManifest = z.object({
+  kind: z.literal('plimail-backup'),
+  format: z.number().int().min(1),
+  backupId: z.uuid(),
+  createdAt: z.string(),
+  app: z.object({ name: z.string(), version: z.string() }),
+  scope: z.literal('setup'),
+  entities: z.record(z.string(), z.object({ file: z.string(), count: Count, sha256: Sha256 })),
+  files: z.array(z.object({ path: z.string(), size: Count, sha256: Sha256 })),
+  /** False: the secret fields were left out on export (see the spec); the block below still signs the file. */
+  includesSecrets: z.boolean(),
+  /** Always present: the passphrase authenticates every backup, with or without secrets. */
+  secrets: z.object({
+    kdf: z.object({
+      alg: z.literal('scrypt'),
+      salt: z.string(),
+      N: z.number().int(),
+      r: z.number().int(),
+      p: z.number().int(),
+    }),
+    aead: z.literal('aes-256-gcm'),
+    file: z.string(),
+    count: Count,
+    sha256: Sha256,
+    /** A fixed text sealed with the key: tells a wrong passphrase from a damaged file. */
+    check: SealedValue,
+    /** HMAC-SHA256 of this manifest with `mac` empty, under a key derived from the passphrase. */
+    mac: z.string(),
+  }),
+  /** Tables left out on purpose (sessions, caches, tokens...). */
+  excluded: z.array(z.string()),
+});
+
+/** One line of a `data/<entity>.jsonl` file. */
+export const BackupRecord = z.object({
+  kind: z.string(),
+  v: z.number().int().min(1),
+  data: z.record(z.string(), z.unknown()),
 });
 
 /** The system email configuration as the admin page sees it: the password is a placeholder. */
@@ -363,7 +498,7 @@ export const adminRoutes = defineRoutes([
     method: 'GET',
     path: '/api/admin/backup/reauth',
     auth: 'session',
-    responses: { 401: ErrorBody, 403: ErrorBody, 404: CodedErrorBody },
+    responses: { 200: BackupReauthState, 401: ErrorBody, 403: ErrorBody },
     spec: `${SPEC}#adminbackupreauth`,
   },
   {
@@ -371,7 +506,14 @@ export const adminRoutes = defineRoutes([
     method: 'POST',
     path: '/api/admin/backup/confirm',
     auth: 'session',
-    responses: { 401: ErrorBody, 403: ErrorBody, 404: CodedErrorBody },
+    body: BackupConfirmBody,
+    responses: {
+      200: z.object({ confirmedUntil: z.string() }),
+      400: BackupReauthRefusal,
+      401: ErrorBody,
+      403: ErrorBody,
+      429: BackupReauthRefusal,
+    },
     spec: `${SPEC}#adminbackupconfirm`,
   },
   {
@@ -380,15 +522,51 @@ export const adminRoutes = defineRoutes([
     path: '/api/admin/backup/check',
     auth: 'session',
     query: z.object({ scope: z.string().optional() }),
-    responses: { 401: ErrorBody, 403: ErrorBody, 404: CodedErrorBody },
+    responses: { 200: OkBody, 401: ErrorBody, 403: ErrorBody, 409: CodedErrorBody, 500: CodedErrorBody },
     spec: `${SPEC}#adminbackupcheck`,
+  },
+  {
+    id: 'admin.backupPrepare',
+    method: 'POST',
+    path: '/api/admin/backup/prepare',
+    auth: 'session',
+    body: BackupPrepareBody,
+    responses: {
+      200: BackupPrepared,
+      400: CodedErrorBody,
+      401: ErrorBody,
+      403: ErrorBody,
+      409: CodedErrorBody,
+      500: CodedErrorBody,
+    },
+    spec: `${SPEC}#adminbackupprepare`,
+  },
+  {
+    id: 'admin.backupDownload',
+    method: 'GET',
+    path: '/api/admin/backup',
+    auth: 'session',
+    query: z.object({ token: z.string().optional(), scope: z.string().optional() }),
+    responses: { 200: BinaryBody, 401: ErrorBody, 403: ErrorBody, 404: CodedErrorBody },
+    spec: `${SPEC}#adminbackupdownload`,
   },
   {
     id: 'admin.backupRestore',
     method: 'POST',
     path: '/api/admin/backup/restore',
     auth: 'session',
-    responses: { 401: ErrorBody, 403: ErrorBody, 404: CodedErrorBody },
+    query: BackupRestoreQuery,
+    body: BinaryBody,
+    responses: {
+      200: z.union([BackupRestorePlan, BackupRestoreResult]),
+      400: CodedErrorBody,
+      401: ErrorBody,
+      403: ErrorBody,
+      409: CodedErrorBody,
+      413: CodedErrorBody,
+      415: CodedErrorBody,
+      500: ErrorBody,
+    },
     spec: `${SPEC}#adminbackuprestore`,
   },
 ]);

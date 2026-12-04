@@ -221,10 +221,9 @@ export const explained: readonly Rule[] = [
   },
 
   {
-    route: ['admin.backup*'],
-    kind: 'status',
-    new: 404,
-    reason: 'V1.1-empty: no backup or restore in V1, the four backup routes answer 404 (#71)',
+    route: ['admin.backupDownload*', 'admin.backupRestore*'],
+    reason:
+      'new backup format (specs/api/admin.md#backup-format): the download takes a one-time token from admin.backupPrepare, the restore a dry run then its planHash',
   },
   {
     route: 'admin.*OidcProvider*',

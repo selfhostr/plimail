@@ -15,6 +15,7 @@ import {
 } from 'kysely';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestApp, createTestDeps, jsonOf, loginCookie } from '../testing.ts';
+import { registerAdminBackupRoutes } from './adminBackup.ts';
 import { inviteEmailError, registerAdminSettingsRoutes } from './adminSettings.ts';
 import { registerAdminUserRoutes } from './adminUsers.ts';
 
@@ -42,7 +43,9 @@ describe('adminRoutes', () => {
   it('serves every route of the contract, behind the admin guard', async () => {
     const deps = createTestDeps();
     deps.users.add(USER, false);
-    const { app } = createTestApp(deps, { routes: [registerAdminUserRoutes, registerAdminSettingsRoutes] });
+    const { app } = createTestApp(deps, {
+      routes: [registerAdminUserRoutes, registerAdminSettingsRoutes, registerAdminBackupRoutes],
+    });
     const cookie = await loginCookie(deps, { userId: USER });
     for (const route of adminRoutes) {
       const path = route.path.replace(/:\w+/g, ADMIN);
@@ -216,23 +219,6 @@ describe('V1.1-empty admin routes', () => {
     expect(await jsonOf(create)).toEqual({ error: 'Single sign-on is not available on this server.' });
     expect((await call('PATCH', `/api/admin/oidc/${USER}`, {})).status).toBe(404);
     expect((await call('DELETE', '/api/admin/oidc/nope')).status).toBe(400);
-  });
-
-  it('answers every backup route with the unavailable 404', async () => {
-    const { call } = await build();
-    for (const [method, path] of [
-      ['GET', '/api/admin/backup/reauth'],
-      ['POST', '/api/admin/backup/confirm'],
-      ['GET', '/api/admin/backup/check?scope=settings'],
-      ['POST', '/api/admin/backup/restore'],
-    ] as const) {
-      const res = await call(method, path, method === 'POST' ? {} : undefined);
-      expect(res.status).toBe(404);
-      expect(await jsonOf(res)).toEqual({
-        error: 'Backups are not available in this version.',
-        code: 'unavailable',
-      });
-    }
   });
 });
 

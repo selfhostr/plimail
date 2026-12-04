@@ -2,7 +2,7 @@
 
 The frontend ships unchanged, so it keeps calling routes of features that are not in V1 (`docs/PLAN.md`):
 V1.1 features (pgp, contact-groups, api-tokens, integrations, oauth,
-mail-transfer, backup) and removed features (ai, secure-messages, diagnostics). This file
+mail-transfer) and removed features (ai, secure-messages, diagnostics). This file
 lists every such call found in `frontend/src/utils/api.js`, the raw `fetch` calls in `frontend/src`, and the
 components that read the answers, and fixes the smallest answer the frontend accepts without an error screen
 or a broken page. Inbox rules and the block list are implemented: see `specs/api/rules.md`; server filters and the out-of-office reply (Sieve): `specs/api/sieve.md`; sender favicons: `specs/api/sender-favicons.md`; categories: `specs/api/categories.md`, except their AI classification (`categories.aiClassify`, below). It feeds issue #19. Contract: `packages/contract/src/api/v1-1-empty.ts`.
@@ -52,9 +52,8 @@ server cannot hide them; they open on their empty or error state as described be
 
 ## Backup routes owned elsewhere
 
-`GET /api/admin/backup/reauth`, `/check`, `POST /confirm` and `/restore` are in `specs/api/admin.md`; only
-`backup.download` (`GET /api/admin/backup`) is pinned here. The Backup tab opens on admin settings only, and
-each button calls `reauth` first and shows its error as a notification.
+Every backup route, the download `GET /api/admin/backup` included, is implemented and specified in
+`specs/api/admin.md` (`admin.backupReauth` to `admin.backupRestore`).
 
 ## Other calls found, not in this file
 
@@ -746,13 +745,3 @@ Source: `backend/src/routes/secureMessagesPublic.js` l. 110.
 Front: Body `{ salt }`. The "Diagnostics report" modal (`DiagnosticsReportModal.jsx`, `utils/diagnostics.js` l. 95) generates it on open and shows its error state with the error text; no report can be produced since the server part is the base of it.
 
 Source: `backend/src/routes/diagnostics.js` l. 13.
-
-## backup.download
-
-`GET /api/admin/backup`. Admin: a signed-in non-admin gets `403 { "error": "Admin access required" }` (old `requireAdmin`).
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Navigation to a download link, only after `check` passed: never reached.
-
-Source: `backend/src/routes/backup.js` l. 61.

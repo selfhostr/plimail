@@ -99,7 +99,6 @@ const ADMIN = new Set([
   'ai.codexStatus',
   'ai.codexCancel',
   'ai.codexDisconnect',
-  'backup.download',
 ]);
 
 /** The old `pgp.lookup` answer to a body without up to 50 strings of at most 320 characters in `emails`. */

@@ -771,7 +771,6 @@ new    user_ai_settings            0014
 new    calendar_shares             0016
 new    calendar_public_links       0016
 new    mail_attachment_uploads     0017
-new    mail_autoreply_*            0018
 new    calendar_share_recipients   0019
 new    calendar_share_recipients_backfill 0019 (one flag row once the backfill ran)
 new    user_totp_steps             0023
@@ -798,10 +797,11 @@ shrink sessions                    TRUNCATE before the roll forward
 ### Rollback
 
 `cutover.sh` runs it by itself, preferences included, on a health timeout and on any failure or interrupt
-(a failing command, Ctrl-C, SIGTERM) once the old backend is stopped: production is never left stopped
-(`CUTOVER FAILED after the point of no return: <why>` in the log; `deploy/cutover/test.sh` injects one at each
-step). `rollback.sh` restores the saved override (old image, same database). The data is **not** restored; a restore from
-the dump loses everything written since the cutover and is a decision, not a script. What stays after a rollback:
+(a failing command, the data step, Ctrl-C, SIGTERM, SIGHUP) once the old backend is stopped: production is never
+left stopped (`CUTOVER FAILED after the point of no return (<stage>): <why>`, then rollback.sh in its own session,
+logged to `backups/rollback-<stamp>.log`; `deploy/cutover/test.sh` injects one at each step, a second Ctrl-C and a
+dead terminal included). Run the cutover inside tmux or screen. `rollback.sh` restores the saved override (old
+image, same database). The data is **not** restored; a restore from the dump loses everything written since the cutover and is a decision, not a script. What stays after a rollback:
 
 - Data written by the new backend stays, and is read by the old one (`cutover-check` reverse proves it).
 - Preferences: `rollback.sh` stops the new backend and runs `migrate-data.sh --revert` before it starts the old

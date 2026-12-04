@@ -24,13 +24,17 @@ service "postgres" (user/db mailflow), health at http://127.0.0.1:8097/api/healt
     4. pg_dump -Fc -> backups/pre-cutover-<stamp>.dump (mode 600)
     5. copies the override -> backups/override-pre-cutover-<stamp>.yml
     6. data step: stops the old backend (docker compose stop plimail), then migrate-data.sh (below). On a
-       failure nothing is converted: the old backend is started again on its image and the script stops.
+       failure the script rolls back as below (nothing was converted; the revert also covers a failure after
+       the step's COMMIT).
        --skip-data-step leaves it out (the old backend then keeps running until step 7).
     7. sets the image, docker compose up -d --no-deps plimail (postgres and redis are left alone)
     8. waits HEALTH_TIMEOUT (120 s) for health, else rolls back by itself (rollback.sh, preferences included)
-    From the stop of step 6 on (the point of no return), any other failure (the stop, the override rewrite,
-    the switch) and Ctrl-C or SIGTERM roll back the same way, once, with "CUTOVER FAILED after the point of
-    no return: <why>" first; a second Ctrl-C meanwhile is ignored. Exit 1, or 130/143 for a signal.
+    From the stop of step 6 on (from step 7 with --skip-data-step), any failure (the stop, the data step, the
+    override rewrite, the switch), Ctrl-C, SIGTERM or SIGHUP (the SSH session dropped) rolls back the same
+    way, once: "CUTOVER FAILED after the point of no return (<stage>): <why>", then rollback.sh in its own
+    session (setsid: a second Ctrl-C or the hangup does not reach it), its output in
+    backups/rollback-<stamp>.log (shown afterwards when the terminal is still there). Exit 1, or
+    130/143/129 for a signal. Run the cutover inside tmux or screen all the same.
     Already on that image: only re-checks health (backups are not overwritten).
 
   rollback.sh [--dry-run] [--keep-preferences] [saved-override.yml]
@@ -92,7 +96,7 @@ dump (the cutover-check seed written by the old image against the lab) to try it
 
 Runbook for the night (prod: ~/dev/plimail/prod on dockerdev1)
  1. Day before: pull/build the new image on the host; docker image inspect it; note its digest.
- 2. cd ~/dev/plimail/prod; C=~/dev/plimail-ts/deploy/cutover (main, up to date); docker compose ps: all healthy.
+ 2. In tmux or screen (an SSH drop then interrupts nothing). cd ~/dev/plimail/prod; C=~/dev/plimail-ts/deploy/cutover (main, up to date); docker compose ps: all healthy.
  3. Check .env: APP_URL set (the new image exits without it), TRUST_PROXY_HOPS empty or a number,
     HEALTH_TOKEN set (32+ characters), no shadow guard left. The preflight of step 6 enforces all of it
     and changes nothing when it refuses.

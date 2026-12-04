@@ -20,26 +20,17 @@ android {
  * (no admin, no V1.1 routes). A screen that needs another group adds its tag here.
  */
 val apiTags = listOf(
-    "auth", "accounts", "mail", "mailSend", "mailTransfer", "search", "sync", "notifications",
+    "auth", "accounts", "mail", "mailSend", "search", "sync", "notifications",
     "calendar", "contacts", "addressBooks", "tasks", "signatures", "senderFavicons", "system",
 )
 
-/** Operations this app calls that must be in the spec: picks the repo file once it has them. */
-val requiredOperations = listOf("auth_deviceLogin")
-
 /**
- * The OpenAPI file the client is generated from. `packages/contract/openapi.json` is written from the zod
- * contract by `pnpm --filter @plimail/contract openapi` (never by hand; CI checks it is fresh). Until that file
- * has every operation of [requiredOperations] (the device routes of #426), the build uses
- * `openapi/plimail.snapshot.json`: the same script run on main (9a9fc6aa) with the contract of #426. Delete
- * the snapshot once #426 is merged.
+ * The OpenAPI file the client is generated from: `packages/contract/openapi.json`, written from the zod contract
+ * by `pnpm --filter @plimail/contract openapi` (never by hand; CI checks it is fresh).
  * `-Pplimail.openapi=<path>` forces a file.
  */
 val repoSpec = rootProject.layout.projectDirectory.file("../../packages/contract/openapi.json").asFile
-val snapshotSpec = layout.projectDirectory.file("openapi/plimail.snapshot.json").asFile
-val specFile: File = providers.gradleProperty("plimail.openapi").map { file(it) }.orNull
-    ?: repoSpec.takeIf { f -> f.isFile && f.readText().let { t -> requiredOperations.all { "\"$it\"" in t } } }
-    ?: snapshotSpec
+val specFile: File = providers.gradleProperty("plimail.openapi").map { file(it) }.orNull ?: repoSpec
 
 val preparedSpec = layout.buildDirectory.file("openapi/prepared.json")
 val generatedDir = layout.buildDirectory.dir("generated/openapi")

@@ -343,6 +343,14 @@ export const explained: readonly Rule[] = [
       'new routes (#261, specs/api/auth.md#authsessions, #authrevokesession, #authrevokeothersessions, #authevents: own sessions and own security log): the old backend has none and answers 404',
   },
   {
+    route: ['auth.deviceLogin*', 'auth.listDevices*', 'auth.revokeDevice*'],
+    source: 'contract',
+    kind: 'status',
+    legacy: 404,
+    reason:
+      'new routes (native apps, specs/api/auth.md#device-tokens): the old backend has none and answers 404',
+  },
+  {
     route: 'auth.revokeSession [unknown handle]',
     source: 'contract',
     path: ['content-type', 'response'],

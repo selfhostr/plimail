@@ -76,6 +76,39 @@ const examples: Record<string, [number, unknown]> = {
   ],
   'auth.revokeOtherSessions': [200, { ok: true, revoked: 2 }],
   'auth.revokeSession': [400, { error: 'This is the current session: sign out instead' }],
+  'auth.deviceLogin': [
+    200,
+    {
+      token: 'plmd_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG',
+      device: {
+        id: '8a7b6c5d-4e3f-4a1b-9c8d-7e6f5a4b3c2d',
+        name: 'Pixel 9',
+        platform: 'android',
+        createdAt: '2026-12-03T08:00:00.000Z',
+        lastUsedAt: '2026-12-03T08:00:00.000Z',
+        lastIp: '203.0.113.7',
+        current: false,
+      },
+      user: USER,
+    },
+  ],
+  'auth.listDevices': [
+    200,
+    {
+      devices: [
+        {
+          id: '8a7b6c5d-4e3f-4a1b-9c8d-7e6f5a4b3c2d',
+          name: 'iPhone',
+          platform: 'ios',
+          createdAt: '2026-12-01T08:00:00.000Z',
+          lastUsedAt: null,
+          lastIp: null,
+          current: true,
+        },
+      ],
+    },
+  ],
+  'auth.revokeDevice': [404, { error: 'Device not found' }],
   'auth.events': [
     200,
     {

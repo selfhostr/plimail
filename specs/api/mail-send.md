@@ -31,25 +31,25 @@ or `5`, is "required"), then the PGP refusal, `composeFont`, `attachments`, `for
 and only then the recipient lists (`outgoingMail.js` l. 217-265). The table lists the fields, not that
 order.
 
-| Field                          | Type                                               | Rule                                                                                                                                                                                                                                                                |
-| ------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `accountId`                    | string                                             | required (with `to`): `accountId and to required`                                                                                                                                                                                                                   |
-| `to`                           | string[]                                           | required, non-empty. Each entry trimmed, non-empty, no CR, LF or NUL, has an `@` that is neither first nor last: `to[i] is empty or not a string`, `to[i] contains invalid characters`, `to[i] is not a valid email address`. `to must be an array` if not an array |
-| `cc`, `bcc`                    | string[]                                           | optional, default `[]`, same checks with their own name. Once all three lists pass, at most 100 addresses in `to`, `cc` and `bcc` together: `Too many recipients (max 100)` (new: the old backend had no cap)                                                       |
-| `aliasId`                      | string                                             | optional. An alias that does not belong to the account is silently ignored by send (the account identity is used); scheduled refuses it (404 `Alias not found`)                                                                                                     |
-| `subject`                      | string                                             | optional; CR, LF and NUL removed, trimmed                                                                                                                                                                                                                           |
-| `body`                         | string                                             | the text or HTML the user wrote                                                                                                                                                                                                                                     |
-| `bodyIsHtml`                   | boolean                                            | default `false`                                                                                                                                                                                                                                                     |
-| `quotedBody`, `quotedBodyHtml` | string                                             | optional; the quoted original of a reply or forward, appended after the signature                                                                                                                                                                                   |
-| `inReplyTo`, `references`      | string                                             | optional; CR, LF, NUL stripped. `references` defaults to `inReplyTo` when only that is given                                                                                                                                                                        |
-| `editedSignature`              | string or null                                     | absent: the identity's stored signature. `''` or `null`: no signature. A string: sanitized (no script, no tracking) and used instead                                                                                                                                |
-| `priority`                     | `'high' \| 'normal' \| 'low'`                      | anything else becomes `normal`; only non-normal sets the header                                                                                                                                                                                                     |
-| `readReceipt`                  | boolean                                            | only `true` counts: adds `Disposition-Notification-To: <from address>`                                                                                                                                                                                              |
-| `composeFont`                  | `{ family?, size? }`                               | the writing font. Anything malformed: `composeFont must be { family, size } with a CSS font stack and a size such as "11px"`                                                                                                                                        |
-| `attachments`                  | `{ filename, content, contentType?, encoding? }[]` | `content` is base64. At most 100 (`Too many attachments (max 100)`), filename required (`attachments[i].filename is required`), content a string (`attachments[i].content must be a base64 string`). `encoding: 'base64'` is sent by the frontend and ignored       |
-| `forwardedAttachments`         | `{ messageId: uuid, part: string }[]`              | parts of messages the user owns, fetched from IMAP at send time. At most 100. `part: "rfc822"`: the whole message, as in `forwardedMessages` (see below)                                                                                                            |
-| `forwardedMessages`            | uuid[]                                             | whole messages attached as `message/rfc822` (`.eml`, raw source, every header kept). At most 20                                                                                                                                                                     |
-| `pgp`                          | `{ encrypted: string }`                            | **V1.1**: see "PGP fields" below                                                                                                                                                                                                                                    |
+| Field                          | Type                                                  | Rule                                                                                                                                                                                                                                                                |
+| ------------------------------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `accountId`                    | string                                                | required (with `to`): `accountId and to required`                                                                                                                                                                                                                   |
+| `to`                           | string[]                                              | required, non-empty. Each entry trimmed, non-empty, no CR, LF or NUL, has an `@` that is neither first nor last: `to[i] is empty or not a string`, `to[i] contains invalid characters`, `to[i] is not a valid email address`. `to must be an array` if not an array |
+| `cc`, `bcc`                    | string[]                                              | optional, default `[]`, same checks with their own name. Once all three lists pass, at most 100 addresses in `to`, `cc` and `bcc` together: `Too many recipients (max 100)` (new: the old backend had no cap)                                                       |
+| `aliasId`                      | string                                                | optional. An alias that does not belong to the account is silently ignored by send (the account identity is used); scheduled refuses it (404 `Alias not found`)                                                                                                     |
+| `subject`                      | string                                                | optional; CR, LF and NUL removed, trimmed                                                                                                                                                                                                                           |
+| `body`                         | string                                                | the text or HTML the user wrote                                                                                                                                                                                                                                     |
+| `bodyIsHtml`                   | boolean                                               | default `false`                                                                                                                                                                                                                                                     |
+| `quotedBody`, `quotedBodyHtml` | string                                                | optional; the quoted original of a reply or forward, appended after the signature                                                                                                                                                                                   |
+| `inReplyTo`, `references`      | string                                                | optional; CR, LF, NUL stripped. `references` defaults to `inReplyTo` when only that is given                                                                                                                                                                        |
+| `editedSignature`              | string or null                                        | absent: the identity's stored signature. `''` or `null`: no signature. A string: sanitized (no script, no tracking) and used instead                                                                                                                                |
+| `priority`                     | `'high' \| 'normal' \| 'low'`                         | anything else becomes `normal`; only non-normal sets the header                                                                                                                                                                                                     |
+| `readReceipt`                  | boolean                                               | only `true` counts: adds `Disposition-Notification-To: <from address>`                                                                                                                                                                                              |
+| `composeFont`                  | `{ family?, size? }`                                  | the writing font. Anything malformed: `composeFont must be { family, size } with a CSS font stack and a size such as "11px"`                                                                                                                                        |
+| `attachments`                  | `{ filename, content, contentType?, encoding? }[]`    | `content` is base64. At most 100 (`Too many attachments (max 100)`), filename required (`attachments[i].filename is required`), content a string (`attachments[i].content must be a base64 string`). `encoding: 'base64'` is sent by the frontend and ignored       |
+| `forwardedAttachments`         | `{ messageId: uuid, part: string }[]`                 | parts of messages the user owns, fetched from IMAP at send time. At most 100. `part: "rfc822"`: the whole message, as in `forwardedMessages` (see below)                                                                                                            |
+| `forwardedMessages`            | uuid[]                                                | whole messages attached as `message/rfc822` (`.eml`, raw source, every header kept). At most 20                                                                                                                                                                     |
+| `pgp`                          | `{ encrypted } or { signed: { content, signature } }` | see "PGP field" below                                                                                                                                                                                                                                               |
 
 **25 MB total** (26 214 400 bytes) over uploads (decoded size, `ceil(len * 0.75)`), forwarded parts
 and forwarded messages: `Total attachment size exceeds 25 MB` (400). Forwarded parts are first checked
@@ -87,6 +87,17 @@ alias has one (`NULL` inherits the account's). An account the user does not own 
 Signature images (`/api/signature-images/<id>` in an `<img>`) are replaced by the image bytes as a
 `data:` URI, which then becomes an inline `cid:` part, so recipients never load anything from this
 server; an image the user no longer has is dropped from the HTML with a warning in the log.
+New backend (not in the old one): the signature (stored or edited) goes through the signature
+sanitizer, and the HTML body and `quotedBodyHtml` (send, scheduled send, draft) through the compose
+sanitizer; signature images are then inlined the same way in all three (a signature kept in the text,
+as a reopened draft has it). Limits per piece of HTML: at most 50 distinct images are looked up, and
+the `data:` text added may not pass 8 MB, every occurrence counted; an occurrence past it is dropped
+with a warning. After that, on the sanitizer's normalized output, an `<img>` keeps only an `https:`,
+`data:image/` or `cid:` source (`//host` becomes `https://host`, anything else drops the image), and a
+`style` attribute is removed when it holds a `url()` to anything else, `image-set()`, `image()`,
+`cross-fade()`, `element()` or a CSS escape. The same image named several times (body, signature,
+quote) is one `Content-ID` part. The parts go out as `multipart/related` with
+`Content-Disposition: inline`.
 Source: `outgoingMail.js` l. 287-329; `backend/src/services/signatureImages.js` l. 100-131.
 
 ### Building the message
@@ -253,16 +264,24 @@ is then not replayed). After a crash a held send that was still pending reads `u
 sends it once it is 60 s past its time (above), and a marker left in flight by a crash lapses after 5 min.
 Source: `routes/send.js` l. 43-67, 85-110, 127-139.
 
-### PGP fields (V1.1)
+### PGP field
 
-The frontend can send `pgp: { encrypted: "-----BEGIN PGP MESSAGE-----..." }` on `/api/mail/send`,
-`/api/mail/scheduled` (POST and PUT) and `/api/mail/draft`, with the body, quoted text, signature and
-files emptied because they are inside the ciphertext. It does so only when the user's encryption mode
-is PGP, which needs keys from `/api/pgp` (V1.1-empty in the new backend), so in V1 it should never
-happen. The new backend **must refuse** a non-null `pgp` field with `400 { "error": "Encrypted messages are not supported yet" }`:
-ignoring it would send or store a message with an empty body. The old behaviour (RFC 3156
-multipart/encrypted, 35 MB armor cap, files refused next to the ciphertext) is out of V1.
-Source: `outgoingMail.js` l. 41-73, 602-633; `frontend/src/utils/pgpSend.js` l. 179.
+`/api/mail/send` takes `pgp: { encrypted: "-----BEGIN PGP MESSAGE-----..." }` or `pgp: { signed: { content, signature } }`,
+made by the browser (OpenPGP.js; keys: `specs/api/pgp.md`). The body, quoted text, signature and files are emptied
+because they are inside: the encrypted ciphertext of the whole MIME entity (RFC 3156 section 4, rendered as
+`multipart/encrypted`), or the MIME entity (`content`, base64, exactly the bytes that were signed) with its armored
+detached `signature` (section 5, rendered as `multipart/signed; micalg=pgp-sha256`, the entity written byte for
+byte so the signature holds). The outer headers are the message's own (`From`, `To`, `Cc`, `Subject`, threading);
+Bcc is never a header of a PGP message, only the SMTP envelope. `attachments`, `forwardedAttachments`,
+`forwardedMessages` and `uploadedAttachments` next to a `pgp` field are refused (`400 An encrypted message carries
+its attachments inside the encryption`): nothing is sent in the clear beside the ciphertext. A malformed value is
+`400 pgp.encrypted must be an armored OpenPGP message` (`pgp.signed must be a MIME entity and its armored
+signature`), at most 35 MB of armor.
+
+`/api/mail/scheduled` (POST and PUT) and `/api/mail/draft` still refuse a non-null `pgp` with
+`400 { "error": "Encrypted messages are not supported yet" }`: ignoring it would store a message with an empty body,
+and storing the content would defeat the encryption. The Sent copy is the message as sent (without Bcc).
+Source: `outgoingMail.js` l. 41-73, 602-633; `frontend/src/utils/pgpSend.js`; new in the signed variant.
 
 Secure (password-protected) messages are removed: the frontend's protected send calls
 `/api/secure-messages` first, which fails, so it never reaches `/api/mail/send`.
@@ -614,7 +633,7 @@ draft on IMAP, replacing the previous copy.
 - `includeIdentity`? `true`: the answer carries the new Message-ID.
 - `fromScheduled`? `{ id, editToken }`: "Unschedule": the scheduled message being edited is deleted
   once the draft is stored (only while that edit hold is still the caller's).
-- `pgp`? V1.1, refuse (see "PGP fields").
+- `pgp`? refused (see "PGP field").
 
 **Behaviour**:
 

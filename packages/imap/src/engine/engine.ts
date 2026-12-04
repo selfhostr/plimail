@@ -87,6 +87,7 @@ import {
   type FolderSyncOptions,
   type FolderSyncResult,
   type NewMessagesHook,
+  type StatusCadence,
   type SyncDeps,
   syncFolder,
   syncFolderList,
@@ -175,7 +176,9 @@ export type ConnLike = Pick<
   | 'joinableConnect'
   | 'probeState'
   | 'recycleStale'
->;
+> &
+  // optional: the fakes of the tests do not tick on demand
+  Partial<Pick<ConnectionManager, 'syncNow'>>;
 
 /** The sync entry points; tests hand in fakes. */
 export type SyncOps = { syncFolder: typeof syncFolder; syncFolderList: typeof syncFolderList };
@@ -390,7 +393,7 @@ export class ImapMailEngine implements MailEngine {
       ...deps.snippets,
     });
     this.scheduler = new StatusScheduler({
-      store: this.withoutExcluded(deps.statusStore ?? createStatusStore(this.db)),
+      store: this.withoutExcluded(deps.statusStore ?? createStatusStore(this.db, this.log)),
       withClient: this.withClient,
       log: this.log,
       accounts: async () =>
@@ -575,6 +578,15 @@ export class ImapMailEngine implements MailEngine {
     return this.reindexes.has(accountId);
   }
 
+  /**
+   * The STATUS cadence measured for the account (rule 76: the API judges `counts_stale` by it). Not part of
+   * `MailEngine`: apps/api reads it from this class when it runs the real engine, and keeps the fixed
+   * allowances otherwise.
+   */
+  statusCadence(accountId: string): StatusCadence | null {
+    return this.scheduler.cadence(accountId);
+  }
+
   health(accountId: string): EngineHealth {
     const h = this.conn.health(accountId);
     return {
@@ -610,6 +622,19 @@ export class ImapMailEngine implements MailEngine {
   async syncFolders(accountId: string): Promise<void> {
     const result = await this.sync.syncFolderList(this.deps, accountId);
     if (!result) throw new Error(`folder list sync of account ${accountId} failed`);
+  }
+
+  /**
+   * The "sync now" button: wakes the account's own sync cycle (one INBOX tick on the connection it already
+   * holds, or the poll tick of a poll-only account, inside the host's budget). It never opens a connection
+   * the cycle would not: an account that is not connected is left to its reconnect ladder and cooldown, and a
+   * tick already running absorbs the call.
+   */
+  async syncNow(accountId: string): Promise<void> {
+    if (this.closing || !this.started.has(accountId) || !this.conn.syncNow) return;
+    const h = this.conn.health(accountId);
+    if (h.mode !== 'poll-only' && !h.connected) return;
+    await this.conn.syncNow(accountId);
   }
 
   /** A folder the user left out of the sync is not synced, not even on demand: it resolves at once, no event. */

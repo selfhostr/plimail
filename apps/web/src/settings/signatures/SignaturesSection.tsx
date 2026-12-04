@@ -22,10 +22,13 @@ import {
   TextButton,
 } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
+import { uploadedImages } from './images.ts';
 import { hasUneditableContent, plainPreview } from './preview.ts';
 import { SignatureEditor } from './SignatureEditor.tsx';
 import s from './Signatures.module.css';
 import { sg } from './strings.ts';
+import { TemplatesGroup } from './TemplatesGroup.tsx';
+import { SignatureThumbs } from './Thumbs.tsx';
 
 type Sig = { id: string; name: string; html: string };
 type Dialog =
@@ -67,7 +70,6 @@ export function SignaturesSection() {
       <Grid>
         <Group
           title={sg.library}
-          hint={sg.libraryHint}
           action={<TextButton onPress={() => setDialog({ kind: 'new' })}>{sg.newSignature}</TextButton>}
         >
           {sigs.isPending ? (
@@ -82,7 +84,15 @@ export function SignaturesSection() {
                 const users = usersOf(sig.id, accounts.data ?? []);
                 return (
                   <li key={sig.id}>
-                    <Row label={sig.name} hint={plainPreview(sig.html) || sg.emptyPreview}>
+                    <Row
+                      label={sig.name}
+                      hint={
+                        <>
+                          {plainPreview(sig.html) || (uploadedImages(sig.html).length ? '' : sg.emptyPreview)}{' '}
+                          <SignatureThumbs html={sig.html} />
+                        </>
+                      }
+                    >
                       <Status tone="muted">{users.length ? sg.usedBy(users.length) : sg.unused}</Status>
                       <RowMenu
                         label={sg.menu(sig.name)}
@@ -109,6 +119,7 @@ export function SignaturesSection() {
           )}
         </Group>
         <Assignments accounts={accounts} sigs={sigs.data ?? []} />
+        <TemplatesGroup />
       </Grid>
       {dialog?.kind === 'new' && <SignatureForm key="new" mode="new" onClose={close} />}
       {dialog?.kind === 'edit' && (
@@ -222,7 +233,7 @@ function Assignments({ accounts, sigs }: { accounts: ReturnType<typeof useAccoun
   ];
 
   return (
-    <Group title={sg.assignments} hint={sg.assignmentsHint}>
+    <Group title={sg.assignments} info={sg.assignmentsHint}>
       {accounts.isPending ? (
         <Loading />
       ) : accounts.isError ? (
@@ -240,7 +251,7 @@ function Assignments({ accounts, sigs }: { accounts: ReturnType<typeof useAccoun
                 onChange={(v) => assign.mutate({ accountId: a.id, signatureId: v || null })}
               />
             </Row>
-            <Row label={sg.addSignature} hint={sg.addSignatureHint}>
+            <Row label={sg.addSignature} info={sg.addSignatureHint}>
               <Toggle
                 aria-label={sg.addSignatureLabel(a.name)}
                 checked={a.signature_enabled}

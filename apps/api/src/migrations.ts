@@ -388,6 +388,45 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // specs/api/autoreply.md#storage: the out-of-office reply of each mail account, and who got one when (one
+    // reply per sender every `interval_days`). Two new tables, nothing existing touched: the old backend
+    // ignores them after a rollback. They go with the account (ON DELETE CASCADE).
+    name: '0018_mail_autoreply',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS mail_autoreply_settings (
+        account_id     UUID PRIMARY KEY REFERENCES email_accounts(id) ON DELETE CASCADE,
+        user_id        UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        enabled        BOOLEAN NOT NULL DEFAULT FALSE,
+        start_date     DATE,
+        end_date       DATE,
+        time_zone      TEXT NOT NULL DEFAULT 'UTC',
+        subject_mode   TEXT NOT NULL DEFAULT 'custom' CHECK (subject_mode IN ('custom', 'reply')),
+        subject        TEXT NOT NULL DEFAULT '',
+        body_text      TEXT NOT NULL DEFAULT '',
+        body_html      TEXT,
+        interval_days  INTEGER NOT NULL DEFAULT 7 CHECK (interval_days BETWEEN 1 AND 30),
+        mode           TEXT NOT NULL DEFAULT 'auto' CHECK (mode IN ('auto', 'sieve', 'plimail')),
+        engine         TEXT CHECK (engine IN ('sieve', 'plimail')),
+        engine_reason  TEXT,
+        enabled_at     TIMESTAMPTZ,
+        scan_cursor    TIMESTAMPTZ,
+        updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        sieve_pending  BOOLEAN NOT NULL DEFAULT FALSE,
+        sieve_retry_at TIMESTAMPTZ,
+        sieve_failed_pass TEXT
+      )`,
+      'CREATE INDEX IF NOT EXISTS mail_autoreply_settings_user_idx ON mail_autoreply_settings (user_id)',
+      `CREATE TABLE IF NOT EXISTS mail_autoreply_log (
+        account_id       UUID NOT NULL REFERENCES email_accounts(id) ON DELETE CASCADE,
+        sender           TEXT NOT NULL,
+        last_replied_at  TIMESTAMPTZ NOT NULL,
+        PRIMARY KEY (account_id, sender),
+        CONSTRAINT mail_autoreply_log_sender_lower CHECK (sender = lower(sender))
+      )`,
+      'CREATE INDEX IF NOT EXISTS mail_autoreply_log_recent_idx ON mail_autoreply_log (account_id, last_replied_at)',
+    ],
+  },
+  {
     // specs/api/calendar.md#sharing: the recipient of a share is the user it was bound to when it was made, not
     // whoever has a mail account with its address when it is read (an address is typed, never proved). A share
     // without a row here is for nobody: no user, or more than one, had the address then. New tables only, the
@@ -415,6 +454,23 @@ const APP_MIGRATIONS: Migration[] = [
         HAVING count(DISTINCT e.user_id) = 1
         ON CONFLICT (share_id) DO NOTHING`,
       'INSERT INTO calendar_share_recipients_backfill (id) VALUES (1) ON CONFLICT (id) DO NOTHING',
+    ],
+  },
+  {
+    // The category badges (mail/lists.ts categoryCounts) count the INBOX rows of every account by category, on every
+    // app open and every `sync_complete`. They read the whole `messages` table, whatever the folder: 61 ms on
+    // 50 000 messages in 10 accounts, growing with all the mail rather than with the INBOX. This partial index holds
+    // only live INBOX rows that are not placeholders (the predicate repeats NOT_PLACEHOLDER of mail/store.ts word
+    // for word, as 0012 does) and carries `category` and `is_read`, so the count is an index-only scan of those rows:
+    // 17 ms. A plain CREATE INDEX for the same reason as 0012 (this runs in the startup transaction, where
+    // CONCURRENTLY is not allowed): it blocks writes to `messages` while it builds, a few seconds per million rows
+    // and a small index, before the server listens. IF NOT EXISTS makes a later start a no-op; the old backend
+    // ignores it after a rollback and `DROP INDEX CONCURRENTLY` removes it.
+    name: '0020_messages_inbox_category_counts_index',
+    statements: [
+      `CREATE INDEX IF NOT EXISTS idx_messages_inbox_category_counts ON messages (account_id, category) INCLUDE (is_read)
+        WHERE is_deleted = false AND folder = 'INBOX'
+          AND NOT (message_id IS NULL AND (subject IS NULL OR subject = '(no subject)') AND coalesce(snippet, '') = '')`,
     ],
   },
   {

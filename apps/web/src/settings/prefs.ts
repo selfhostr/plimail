@@ -6,7 +6,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import type { z } from 'zod';
 import { api } from '../app/api.ts';
-import { setShortcutsEnabled } from '../shortcuts/enabled.ts';
+import { setUndoNotices } from '../screens/mail/undo.ts';
+import { setShortcutsEnabled, setTasksEnabled } from '../shortcuts/enabled.ts';
 import { type Theme, toTheme } from '../theme.ts';
 
 export type { Theme };
@@ -14,6 +15,7 @@ export type Language = 'fr' | 'en' | 'de';
 export type ImagesMode = 'ask' | 'always' | 'never';
 /** The contract's `markReadBehavior`: on opening, after `markReadDelay` seconds, or never by itself. */
 export type MarkRead = 'immediate' | 'delay' | 'manual';
+export type ReceiptMode = 'ask' | 'always' | 'never';
 export type UndoDelay = 0 | 5 | 10 | 30;
 export type ReplyDefault = 'reply' | 'replyAll';
 
@@ -34,7 +36,18 @@ export function usePreferencesQuery() {
   useEffect(() => {
     if (shortcuts !== undefined) setShortcutsEnabled(shortcuts);
   }, [shortcuts]);
+  const tasks = query.data?.tasksEnabled === true;
+  useEffect(() => setTasksEnabled(tasks), [tasks]);
+  const undoNotices = query.data?.undoNotices;
+  useEffect(() => {
+    if (undoNotices !== undefined) setUndoNotices(undoNotices);
+  }, [undoNotices]);
   return query;
+}
+
+/** Whether the Tâches screen is on; off by default. */
+export function useTasksEnabled(): boolean {
+  return usePreferencesQuery().data?.tasksEnabled === true;
 }
 
 /** The `theme` value the server keeps for each theme: it stores `system`, `selfhostr` and `selfhostr-light` only. */
@@ -70,6 +83,8 @@ export type General = {
   undoDelay: UndoDelay;
   replyDefault: ReplyDefault;
   shortcuts: boolean;
+  undoNotices: boolean;
+  receipts: ReceiptMode;
 };
 
 /** The effective value of `remoteImages`: the new key, or the old `blockRemoteImages` when only that is stored. */
@@ -98,6 +113,8 @@ export function useGeneral() {
     undoDelay: undoDelays.includes(p?.undoSendDelay ?? 10) ? (p?.undoSendDelay ?? 10) : 10,
     replyDefault: p?.replyDefault ?? 'reply',
     shortcuts: p?.shortcutsEnabled ?? true,
+    undoNotices: p?.undoNotices ?? true,
+    receipts: p?.readReceiptReply ?? 'ask',
   };
   return {
     query,

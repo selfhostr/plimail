@@ -12,11 +12,15 @@ import { registerAuthRoutes } from './auth.ts';
 import { registerAuthDeviceRoutes } from './authDevices.ts';
 import { registerAuthQrRoutes } from './authQr.ts';
 import { registerAuthSessionRoutes } from './authSessions.ts';
+import { registerAutoreplyRoutes } from './autoreply.ts';
+import { registerBrowserSessionRoutes } from './browserSessions.ts';
 import { registerCalendarRoutes } from './calendar.ts';
+import { registerCalendarIcsRoutes } from './calendarIcs.ts';
 import { registerCalendarRecurrenceRoutes } from './calendarRecurrence.ts';
 import { registerCalendarShareRoutes } from './calendarShares.ts';
 import { CategoryTasks, categoryRoutes } from './categories.ts';
 import { registerContactsRoutes } from './contacts.ts';
+import { registerDavDiscoveryRoutes } from './davDiscovery.ts';
 import { mailRoutes } from './mail.ts';
 import { registerMailSendRoutes } from './mail-send.ts';
 import { registerMailAttachmentRoutes } from './mailAttachments.ts';
@@ -31,6 +35,7 @@ import { registerSieveRoutes } from './sieve.ts';
 import { registerSignatureRoutes } from './signatures.ts';
 import { registerSyncRoutes } from './sync.ts';
 import { registerSyncChangeRoutes } from './syncChanges.ts';
+import { registerSyncNowRoutes } from './syncNow.ts';
 import { registerSystemRoutes } from './system.ts';
 import { registerTaskRoutes } from './tasks.ts';
 import { registerTotpRoutes } from './totp.ts';
@@ -46,10 +51,12 @@ export const routeModules: RouteModule[] = [
   registerAccountRoutes,
   registerAddressBookRoutes,
   registerCalendarRoutes,
+  registerCalendarIcsRoutes,
   registerCalendarShareRoutes,
   registerCalendarRecurrenceRoutes,
   categoryRoutes(categoryTasks),
   registerContactsRoutes,
+  registerDavDiscoveryRoutes,
   mailRoutes(mailRuntime),
   registerMailAttachmentRoutes,
   registerMailSendRoutes,
@@ -61,6 +68,8 @@ export const routeModules: RouteModule[] = [
   registerAuthDeviceRoutes,
   registerAuthQrRoutes,
   registerAuthSessionRoutes,
+  registerAutoreplyRoutes,
+  registerBrowserSessionRoutes,
   registerNotificationRoutes,
   registerOidcRoutes,
   registerPasskeyRoutes,
@@ -71,6 +80,7 @@ export const routeModules: RouteModule[] = [
   senderFaviconRoutes(),
   registerSignatureRoutes,
   registerSyncRoutes,
+  (api) => registerSyncNowRoutes(api),
   registerSyncChangeRoutes,
   registerSystemRoutes,
   registerTaskRoutes,

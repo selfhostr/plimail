@@ -3,7 +3,8 @@ import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
 import { Row, Segmented, Select, Toggle } from './Controls.tsx';
 import s from './Fields.module.css';
-import { type ImagesMode, type Language, type MarkRead, type Theme, useGeneral } from './prefs.ts';
+import { ImageWhitelist } from './ImageWhitelist.tsx';
+import { type ImagesMode, type MarkRead, type ReceiptMode, type Theme, useGeneral } from './prefs.ts';
 
 type Group = 'display' | 'reading' | 'sending';
 
@@ -15,7 +16,7 @@ const undoValues = [10, 5, 30, 0] as const;
 const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
   display: (h) => (
     <>
-      <Row label={g.theme} hint={g.themeHint}>
+      <Row label={g.theme}>
         {() => (
           <Segmented<Theme>
             legend={g.theme}
@@ -29,21 +30,7 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
           />
         )}
       </Row>
-      <Row label={g.language}>
-        {(aria) => (
-          <Select<Language>
-            {...aria}
-            value={h.general.language}
-            onChange={(language) => h.patch.mutate({ language })}
-            options={[
-              { value: 'fr', label: g.languages.fr },
-              { value: 'en', label: g.languages.en },
-              { value: 'de', label: g.languages.de },
-            ]}
-          />
-        )}
-      </Row>
-      <Row label={g.threads} hint={g.threadsHint}>
+      <Row label={g.threads}>
         {(aria) => (
           <Toggle
             {...aria}
@@ -70,7 +57,7 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
           />
         )}
       </Row>
-      <Row label={g.images} hint={g.imagesHint}>
+      <Row label={g.images} info={g.imagesHint}>
         {(aria) => (
           <Select<ImagesMode>
             {...aria}
@@ -84,11 +71,26 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
           />
         )}
       </Row>
+      <ImageWhitelist />
+      <Row label={g.receipt}>
+        {(aria) => (
+          <Select<ReceiptMode>
+            {...aria}
+            value={h.general.receipts}
+            onChange={(readReceiptReply) => h.patch.mutate({ readReceiptReply })}
+            options={[
+              { value: 'ask', label: g.receiptAsk },
+              { value: 'always', label: g.receiptAlways },
+              { value: 'never', label: g.receiptNever },
+            ]}
+          />
+        )}
+      </Row>
     </>
   ),
   sending: (h) => (
     <>
-      <Row label={g.undo} hint={g.undoHint}>
+      <Row label={g.undo}>
         {(aria) => (
           <Select
             {...aria}
@@ -98,20 +100,7 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
           />
         )}
       </Row>
-      <Row label={g.reply}>
-        {() => (
-          <Segmented
-            legend={g.reply}
-            value={h.general.replyDefault}
-            onChange={(replyDefault) => h.patch.mutate({ replyDefault })}
-            options={[
-              { value: 'reply', label: g.replyOne },
-              { value: 'replyAll', label: g.replyAll },
-            ]}
-          />
-        )}
-      </Row>
-      <Row label={g.shortcuts} hint={g.shortcutsHint}>
+      <Row label={g.shortcuts}>
         {(aria) => (
           <Toggle
             {...aria}

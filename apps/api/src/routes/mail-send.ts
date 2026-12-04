@@ -30,6 +30,7 @@ import {
   draftDeps,
   freeLock,
   googleImap,
+  inlineComposeImages,
   type Push,
   prepareDelivery,
   refOf,
@@ -607,10 +608,13 @@ export function registerMailSendRoutes(api: Api): void {
         const forwarded = input.forwardedAttachments.length
           ? await resolveForwarded(svc, userId, { ...input, forwardedMessages: [] })
           : { parts: [], messages: [] };
-        const saved = await saveDraft(userId, input, identity, draftDeps(svc, pushOf(c), log), [
-          ...forwarded.parts,
-          ...forwarded.messages,
-        ]);
+        const saved = await saveDraft(
+          userId,
+          await inlineComposeImages(svc.store, userId, input, log),
+          identity,
+          draftDeps(svc, pushOf(c), log),
+          [...forwarded.parts, ...forwarded.messages],
+        );
         const from = body.fromScheduled as { id?: unknown; editToken?: unknown } | undefined;
         let scheduledRemoved: boolean | undefined;
         if (

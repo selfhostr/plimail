@@ -103,7 +103,11 @@ describe('image proxy', () => {
     expect(await get('huge')).toBe(413);
     expect(await get('stream')).toBe(413);
     expect(await status(fetchImage(net.outbound, 'https://inside.example/a.png'))).toBe(502);
-    expect(await status(fetchImage(net.outbound, 'http://cdn.example/ok.png'))).toBe(502);
+    expect(net.requests.some((r) => r.url.hostname === 'inside.example')).toBe(false);
+    // http:// is tried over https (the guard never speaks plain http), not given up on.
+    expect((await fetchImage(net.outbound, 'http://cdn.example/ok.png')).type).toBe('image/png');
+    expect(net.requests.at(-1)?.url.protocol).toBe('https:');
+    expect(await status(fetchImage(net.outbound, 'http://cdn.example/missing'))).toBe(404);
     expect(net.requests.some((r) => r.url.hostname === 'inside.example')).toBe(false);
   });
 

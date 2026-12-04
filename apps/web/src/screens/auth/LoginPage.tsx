@@ -6,6 +6,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import { api } from '../../app/api.ts';
+import { SignedInUsers } from '../../shell/AccountSwitcher.tsx';
 import s from './Auth.module.css';
 import { AuthPage, Field, Form, FormAlert, Links, Notice } from './AuthLayout.tsx';
 import { loginError, passkeyError } from './errors.ts';
@@ -112,6 +113,7 @@ function PasswordStep({
   return (
     <AuthPage title={a.login.title} hint={a.login.hint}>
       {search.notice ? <Notice>{a.notice[search.notice]}</Notice> : null}
+      <SignedInUsers />
       {passwordOff ? (
         <Notice>{a.login.passwordOff}</Notice>
       ) : (

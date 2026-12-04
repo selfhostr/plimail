@@ -155,7 +155,7 @@ describe('recipients', () => {
     await subject('Point');
     await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
     // No recipient left in À: sending says so.
-    expect(within(pane).getByRole('alert').textContent).toBe('Ajoute au moins un destinataire.');
+    expect(within(pane).getByRole('alert').textContent).toBe('Ajoutez au moins un destinataire.');
     expect(ccRow.textContent).toContain('Mathieu');
   });
 });
@@ -243,7 +243,9 @@ describe('files', () => {
     await addTo('mathieu@selfhostr.test');
     await subject('Archive');
     await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
-    expect(within(pane).getByRole('alert').textContent).toBe('Attends la fin de l’ajout des pièces jointes.');
+    expect(within(pane).getByRole('alert').textContent).toBe(
+      'Attendez la fin de l’ajout des pièces jointes.',
+    );
     await userEvent.click(within(pane).getByRole('button', { name: "Annuler l'ajout de gros.zip" }));
     expect(within(pane).queryByRole('progressbar')).toBeNull();
     expect(within(pane).queryByRole('list', { name: 'Pièces jointes' })).toBeNull();
@@ -280,10 +282,10 @@ describe('files', () => {
     const file = new File(['ok'], 'notes.txt', { type: 'text/plain' });
     const dt = transfer([file]);
     fireEvent.dragEnter(pane, { dataTransfer: dt });
-    expect(screen.getByText('Dépose les fichiers pour les joindre')).toBeTruthy();
+    expect(screen.getByText('Déposez les fichiers pour les joindre')).toBeTruthy();
     const drop = createEvent.drop(pane, { dataTransfer: dt });
     fireEvent(pane, drop);
-    expect(screen.queryByText('Dépose les fichiers pour les joindre')).toBeNull();
+    expect(screen.queryByText('Déposez les fichiers pour les joindre')).toBeNull();
     const list = await within(pane).findByRole('list', { name: 'Pièces jointes' });
     expect(list.textContent).toContain('notes.txt');
   });

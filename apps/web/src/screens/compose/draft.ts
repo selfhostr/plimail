@@ -57,7 +57,13 @@ export type ComposeDraft = {
    * `editedSignature: ''` and adds nothing.
    */
   signature: SignatureMode;
+  /** `normal` sends no header. */
+  priority: Priority;
+  /** Asks the recipient's mail program for a read receipt (`Disposition-Notification-To`). */
+  readReceipt: boolean;
 };
+
+export type Priority = 'high' | 'normal' | 'low';
 
 export type SignatureMode = 'auto' | 'off' | 'inText';
 
@@ -73,6 +79,8 @@ export const emptyDraft = (from: string): ComposeDraft => ({
   reply: null,
   pointer: null,
   signature: 'auto',
+  priority: 'normal',
+  readReceipt: false,
 });
 
 /** The server keeps at most 5 files and 15 MB with a draft (spec, `mailSend.saveDraft`). */
@@ -180,6 +188,8 @@ function sendInput(d: ComposeDraft) {
     body: d.html,
     bodyIsHtml: true,
     ...replyFields(d),
+    ...(d.priority !== 'normal' ? { priority: d.priority } : {}),
+    ...(d.readReceipt ? { readReceipt: true } : {}),
     ...(d.attachments.length
       ? {
           attachments: d.attachments.map((a) => ({

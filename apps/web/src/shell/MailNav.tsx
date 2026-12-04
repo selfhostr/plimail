@@ -16,11 +16,12 @@ import {
 } from '@plimail/ui';
 import { useParams, useRouterState } from '@tanstack/react-router';
 import { type DragEvent, type KeyboardEvent, type ReactNode, useId, useState } from 'react';
-import { Button as AriaButton } from 'react-aria-components';
+import { Button as AriaButton, Link } from 'react-aria-components';
 import { AccountDot } from '../accounts/AccountDot.tsx';
 import acc from '../accounts/Accounts.module.css';
 import { setAccountOpen, useAccountOpen } from '../accounts/collapsed.ts';
 import { moveId, sortAccounts } from '../accounts/order.ts';
+import { safeColor } from '../accounts/palette.ts';
 import { m } from '../accounts/strings.ts';
 import {
   type AccountUnread,
@@ -33,6 +34,7 @@ import { useReorderAccounts } from '../accounts/useOrder.ts';
 import { type Account, type Folder, useAccounts, useFolders, useUnreadCounts } from '../app/api.ts';
 import { openCompose } from '../screens/compose/store.ts';
 import { AccountRow, FolderNavItem, MailViewsNav } from '../screens/mail/FolderNav.tsx';
+import { useHiddenFolders } from '../screens/mail/hiddenFolders.ts';
 import { SmartFolders } from '../search/SmartFolders.tsx';
 import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
@@ -40,7 +42,15 @@ import type { AccountHealth } from '../syncstatus/health.ts';
 import { HealthTooltip, SyncDot } from '../syncstatus/SyncDot.tsx';
 import { useAccountHealths } from '../syncstatus/useHealth.ts';
 import { useCollapsedFolders } from './collapsed.ts';
-import { ancestorsOf, type FolderRole, folderCount, folderLabel, folderRole, folderTree } from './folders.ts';
+import {
+  ancestorsOf,
+  type FolderRole,
+  folderCount,
+  folderCountUnconfirmed,
+  folderLabel,
+  folderRole,
+  folderTree,
+} from './folders.ts';
 import s from './Shell.module.css';
 
 const roleIcon: Record<FolderRole, ReactNode> = {
@@ -55,11 +65,29 @@ const roleIcon: Record<FolderRole, ReactNode> = {
 
 const DRAG_TYPE = 'application/x-plimail-account';
 
+/** The first two letters of an account's name. */
+export function initials(name: string): string {
+  return [...name.trim()].slice(0, 2).join('').toUpperCase() || '?';
+}
+
+/** Black or white, whichever has the higher WCAG contrast on the account's colour. */
+export function onColor(color: string): string {
+  const hex = safeColor(color).replace('#', '');
+  const full = hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex.slice(0, 6);
+  const [r = 0, g = 0, b = 0] = [0, 2, 4].map((i) => {
+    const c = Number.parseInt(full.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  // Contrast with black (#07080a, luminance 0.0024) against white (1).
+  return (luminance + 0.05) / 0.0524 > 1.05 / (luminance + 0.05) ? '#07080a' : '#ffffff';
+}
+
 export function folderHref(accountId: string, path: string): string {
   return `/mail/${encodeURIComponent(accountId)}/${encodeURIComponent(path)}`;
 }
 
-export function MailNav() {
+export function MailNav({ compact = false }: { compact?: boolean }) {
   const accounts = useAccounts();
   const unread = useUnreadCounts();
   const { health } = useAccountHealths();
@@ -98,18 +126,29 @@ export function MailNav() {
         {t.compose}
       </Button>
       <nav aria-label={t.mailboxes} className={s.nav}>
-        <NavItem
-          href="/mail"
-          icon={<IconInbox />}
-          isActive={pathname === '/mail' || pathname === '/mail/'}
-          count={total}
-          countLabel={t.unread}
-        >
-          {t.allInboxes}
-        </NavItem>
+        {!compact && (
+          <NavItem
+            href="/mail"
+            icon={<IconInbox />}
+            isActive={pathname === '/mail' || pathname === '/mail/'}
+            count={total}
+            countLabel={t.unread}
+          >
+            {t.allInboxes}
+          </NavItem>
+        )}
         <MailViewsNav />
         <div className={s.spacer} />
-        {accounts.isPending ? (
+        {compact ? (
+          <CompactAccounts
+            accounts={ordered}
+            unread={unread.data}
+            health={health}
+            activeAccount={params.account}
+            allActive={pathname === '/mail' || pathname === '/mail/'}
+            total={total}
+          />
+        ) : accounts.isPending ? (
           <AccountsSkeleton />
         ) : accounts.isError ? (
           <LoadError message={t.accountsError} onRetry={() => void accounts.refetch()} />
@@ -137,6 +176,64 @@ export function MailNav() {
         <SmartFolders />
       </nav>
     </>
+  );
+}
+
+/** The folded column: one round chip per mailbox (two letters on the account's colour), straight to its inbox. */
+function CompactAccounts(props: {
+  accounts: Account[];
+  unread: Parameters<typeof accountUnread>[0];
+  health: Record<string, AccountHealth | undefined>;
+  activeAccount: string | undefined;
+  allActive: boolean;
+  total: number | null;
+}) {
+  if (props.accounts.length === 0) return null;
+  return (
+    <div data-chips className={s.chips}>
+      <Link
+        href="/mail"
+        aria-label={props.total ? `${t.allInboxes}, ${t.unread(props.total)}` : t.allInboxes}
+        aria-current={props.allActive ? 'page' : undefined}
+        data-chip
+        className={cx(s.chip, s.chipAll, props.allActive && s.chipActive)}
+      >
+        <IconInbox aria-hidden="true" />
+        {props.total ? <span aria-hidden="true" className={s.chipMark} /> : null}
+      </Link>
+      {props.accounts.map((a) => (
+        <AccountChip
+          key={a.id}
+          account={a}
+          unread={accountUnread(props.unread, a.id)}
+          error={props.health[a.id]?.level === 'error'}
+          active={props.activeAccount === a.id}
+        />
+      ))}
+    </div>
+  );
+}
+
+function AccountChip(props: { account: Account; unread: AccountUnread; error: boolean; active: boolean }) {
+  const { account, unread, error, active } = props;
+  const folders = useFolders(account.id, true);
+  const inbox = folders.data?.find((f) => folderRole(f) === 'inbox')?.path ?? 'INBOX';
+  const n = unread.state === 'unknown' ? 0 : unread.count;
+  const label = n > 0 ? `${account.name}, ${unreadSpoken(unread)}` : account.name;
+  return (
+    <Link
+      href={folderHref(account.id, inbox)}
+      aria-current={active ? 'page' : undefined}
+      data-chip
+      className={cx(s.chip, active && s.chipActive)}
+      style={{ background: safeColor(account.color), color: onColor(account.color) }}
+    >
+      {/* The name comes from the hidden text, not an aria-label: a label that omits the visible letters fails
+          "label in name" for voice control. */}
+      <span aria-hidden="true">{initials(account.name)}</span>
+      <span className="sr-only">{label}</span>
+      {error || n > 0 ? <span aria-hidden="true" className={cx(s.chipMark, error && s.chipError)} /> : null}
+    </Link>
   );
 }
 
@@ -188,9 +285,13 @@ function AccountFolders(props: {
       </span>
       <AccountDot color={account.color} />
       <span className={s.accountName}>{account.name}</span>
-      {health && <SyncDot level={health.level} />}
+      {health?.level === 'error' && <SyncDot level="error" title={health.label} />}
       {badge ? (
-        <Badge className={s.accountCount} label={unreadSpoken(unread)}>
+        <Badge
+          className={s.accountCount}
+          label={unreadSpoken(unread)}
+          unconfirmed={unread.state === 'stale' ? t.countUnconfirmed : undefined}
+        >
           {badge}
         </Badge>
       ) : null}
@@ -257,10 +358,20 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
     new Set([...set].filter((k) => k.startsWith(`${accountId}:`)).map((k) => k.slice(accountId.length + 1)));
   // The folder being read is never hidden under a folded parent.
   const open = ancestorsOf(activeFolder, folders);
-  const rows = folderTree(folders, paths(collapsed), open);
+  const hiding = useHiddenFolders();
+  const [showHidden, setShowHidden] = useState(false);
+  // A hidden folder stays while it is the one being read, so the page never points at nothing.
+  const isHiddenRow = (f: Folder) =>
+    hiding.isHidden(accountId, f.path) && f.path !== activeFolder && folderRole(f) !== 'inbox';
+  const hiddenFolders = folders.filter((f) => !f.no_select && isHiddenRow(f));
+  const rows = folderTree(
+    folders.filter((f) => !isHiddenRow(f)),
+    paths(collapsed),
+    open,
+  );
   // Without any sub-folder the column is laid out as before: no room kept for a chevron.
   const anyFold = rows.some((r) => r.expandable);
-  return rows.map(({ folder: f, depth, expandable }) => {
+  const treeRows = rows.map(({ folder: f, depth, expandable }) => {
     const folded = expandable && collapsed.has(key(f.path)) && !open.has(f.path);
     return (
       <div key={f.id} className={s.folderRow} style={{ paddingLeft: depth * 14 }}>
@@ -289,6 +400,7 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
             icon={roleIcon[folderRole(f)]}
             count={folderCount(f)}
             countLabel={t.unread}
+            countUnconfirmed={folderCountUnconfirmed(f)}
             isActive={activeFolder === f.path}
             className={s.folderLink}
           />
@@ -296,6 +408,40 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
       </div>
     );
   });
+  return (
+    <>
+      {treeRows}
+      {hiddenFolders.length > 0 && (
+        <div className={s.hiddenGroup}>
+          <AriaButton
+            className={s.hiddenToggle}
+            aria-expanded={showHidden}
+            onPress={() => setShowHidden((v) => !v)}
+          >
+            <span aria-hidden="true" className={s.fold}>
+              {showHidden ? '▾' : '▸'}
+            </span>
+            {t.folderActions.hiddenFolders(hiddenFolders.length)}
+          </AriaButton>
+          {showHidden &&
+            hiddenFolders.map((f) => (
+              <div key={f.id} className={s.folderRow}>
+                <FolderNavItem
+                  folder={f}
+                  href={folderHref(accountId, f.path)}
+                  icon={roleIcon[folderRole(f)]}
+                  count={folderCount(f)}
+                  countLabel={t.unread}
+                  countUnconfirmed={folderCountUnconfirmed(f)}
+                  isActive={false}
+                  className={s.folderLink}
+                />
+              </div>
+            ))}
+        </div>
+      )}
+    </>
+  );
 }
 
 function AccountsSkeleton() {

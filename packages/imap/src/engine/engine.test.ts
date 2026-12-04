@@ -652,6 +652,28 @@ describe('ImapMailEngine on-demand sync', () => {
   });
 });
 
+describe('ImapMailEngine syncNow (the sync button)', () => {
+  it('wakes the cycle of a connected account, and opens nothing for one that is not connected', async () => {
+    const t = setup();
+    const woken: string[] = [];
+    t.conn.syncNow = async (id) => {
+      woken.push(id);
+    };
+    await t.engine.syncNow('a'); // not started
+    await t.engine.start('a');
+    t.healthOf.set('a', health({ connected: false, idling: false }));
+    await t.engine.syncNow('a'); // its reconnect ladder owns it
+    expect(woken).toEqual([]);
+    t.healthOf.set('a', health());
+    await t.engine.syncNow('a');
+    t.healthOf.set('a', health({ mode: 'poll-only', connected: false }));
+    await t.engine.syncNow('a'); // a poll-only tick opens its own connection, inside the host's budget
+    expect(woken).toEqual(['a', 'a']);
+    expect(t.syncs).toEqual([]); // never a sync of its own, never the pool
+    await t.engine.shutdown();
+  });
+});
+
 describe('ImapMailEngine inbox rules', () => {
   it('hands the inbox rules to INBOX syncs only, and a rules failure leaves the new mail in INBOX', async () => {
     const screens = new Map<string, FolderSyncOptions['screenNewMail']>();

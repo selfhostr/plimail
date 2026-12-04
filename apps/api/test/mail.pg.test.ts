@@ -1746,7 +1746,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
           return { ...r, moved: r.moved.map((m) => ({ ...m, newUid: null })) };
         };
         const sync = deps.engine.syncFolder.bind(deps.engine);
-        deps.engine.syncFolder = async (accountId, path) => {
+        const fileAgain = async (accountId: string, path: string) => {
           await sync(accountId, path);
           for (const m of deps.engine.messages(accountId, path)) {
             const there = await q(
@@ -1760,6 +1760,14 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
               [accountId, path, m.uid, m.messageId, threadOf(m.messageId), old],
             );
           }
+        };
+        // One sync at a time, as the engine runs a folder's syncs (`serialized` in folderSync.ts): each moved
+        // row starts its own destination sync, and two at once would both try to file the same UID.
+        let running: Promise<void> = Promise.resolve();
+        deps.engine.syncFolder = (accountId, path) => {
+          const next = running.then(() => fileAgain(accountId, path));
+          running = next.catch(() => {});
+          return next;
         };
       }
       const threadOfCopy = async (messageId: string, path = 'Archive') =>

@@ -55,7 +55,7 @@ class AgendaViewModelTest {
         }
     }
 
-    private val vm by lazy { AgendaViewModel(mock.api<CalendarApi>(), mock.api<AgendaRawApi>(), Fixtures.clock) }
+    private val vm by lazy { AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock) }
 
     @AfterEach
     fun close() = mock.close()
@@ -211,6 +211,22 @@ class AgendaViewModelTest {
         assertNull(body["start"])
         assertNull(body["recurrence"])
         assertNull(body["location"])
+        assertNull(body["recurrenceId"])
+    }
+
+    @Test
+    fun `removing the repeat and the place sends explicit nulls`() = runTest {
+        loaded()
+        vm.open(Fixtures.event("e-hebdo:2026-12-03T09:00:00"))
+        vm.edit(EditScope.All)
+        vm.updateEditor { it.copy(repeat = Repeat.None, location = " ", reminder = 15) }
+        vm.save()
+        until { it.editor == null }
+        val body = json(sent("PATCH", "/api/calendar/events/e-hebdo").second)
+        assertEquals(JsonNull, body["recurrence"])
+        assertEquals(JsonNull, body["location"])
+        assertEquals("15", body["reminderMinutes"]!!.jsonPrimitive.content)
+        assertNull(body["description"])
     }
 
     @Test

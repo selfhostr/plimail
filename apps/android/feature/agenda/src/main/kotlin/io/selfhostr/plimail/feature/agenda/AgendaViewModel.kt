@@ -12,8 +12,9 @@ import io.selfhostr.plimail.api.models.CreateEventBodyAttendeesInner
 import io.selfhostr.plimail.api.models.CreateEventBodyRecurrence
 import io.selfhostr.plimail.api.models.Occurrence
 import io.selfhostr.plimail.api.models.UpdateEventBody
+import io.selfhostr.plimail.api.models.UpdateEventBodyRecurrence
 import io.selfhostr.plimail.core.network.ApiException
-import io.selfhostr.plimail.core.network.PlimailHttp
+import io.selfhostr.plimail.core.network.Patch
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -22,10 +23,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
@@ -39,7 +36,6 @@ private val EmailRegex = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
 @HiltViewModel
 class AgendaViewModel @Inject constructor(
     private val api: CalendarApi,
-    private val raw: AgendaRawApi,
     private val clock: AgendaClock,
 ) : ViewModel() {
     private val _state = MutableStateFlow(clock.now().let { AgendaUiState(today = it.toLocalDate(), zone = it.zone) })
@@ -410,49 +406,38 @@ class AgendaViewModel @Inject constructor(
         ).bodyOrThrow()
     }
 
-    /**
-     * Sends only what changed. A cleared field must be an explicit `null`, which the generated client never
-     * writes (`explicitNulls = false`): such a body goes through [AgendaRawApi.updateEvent].
-     */
+    /** Sends only what changed; a cleared field is an explicit `null` ([Patch.Null]). */
     private suspend fun update(event: Occurrence, e: EditorState) {
         val initial = initialEditor ?: e
         val one = e.scope == EditScope.This
         val datesChanged = one || e.allDay != initial.allDay || e.start != initial.start || e.end != initial.end
         val (start, end) = wireDates(e)
-        val nulls = mutableListOf<String>()
-        fun text(now: String, before: String, field: String): String? {
+        fun text(now: String, before: String): Patch<String> {
             val t = now.trim()
-            if (t == before.trim()) return null
-            if (t.isEmpty()) nulls += field
-            return t.ifEmpty { null }
+            return if (t == before.trim()) Patch.Absent else Patch.of(t.ifEmpty { null })
         }
         val repeatChanged = !one && !e.customRepeat && e.repeat != initial.repeat
-        if (repeatChanged && e.repeat == Repeat.None) nulls += "recurrence"
-        val reminderChanged = e.reminder != initial.reminder
-        if (reminderChanged && e.reminder == null) nulls += "reminderMinutes"
         val attendeesChanged = !one && event.organizerIsMe && e.attendees != initial.attendees
         val body = UpdateEventBody(
-            timezone = if (datesChanged && !e.allDay) _state.value.zone.id else null,
+            timezone = if (datesChanged && !e.allDay) Patch.Value(_state.value.zone.id) else Patch.Absent,
             summary = e.title.trim().takeIf { it != initial.title.trim() },
-            location = text(e.location, initial.location, "location"),
-            description = text(e.notes, initial.notes, "description"),
+            location = text(e.location, initial.location),
+            description = text(e.notes, initial.notes),
             allDay = if (datesChanged) e.allDay else null,
             start = if (datesChanged) start else null,
             end = if (datesChanged) end else null,
-            recurrence = if (repeatChanged) e.repeat.toWire() else null,
+            recurrence = if (repeatChanged) Patch.of(e.repeat.toUpdateWire()) else Patch.Absent,
             attendees = if (attendeesChanged) e.attendees.map { CreateEventBodyAttendeesInner(email = it) } else null,
-            reminderMinutes = if (reminderChanged) e.reminder else null,
+            reminderMinutes = if (e.reminder != initial.reminder) Patch.of(e.reminder) else Patch.Absent,
             scope = e.scope.wire,
-            recurrenceId = if (one) event.recurrenceId else null,
+            recurrenceId = if (one) Patch.ofNotNull(event.recurrenceId) else Patch.Absent,
             calendarId = if (!one && e.calendarId != event.calendarId) e.calendarId else null,
         )
-        if (nulls.isEmpty()) {
-            api.calendarUpdateEvent(event.eventId, body).bodyOrThrow()
-        } else {
-            val json = PlimailHttp.json.encodeToJsonElement(body).jsonObject
-            raw.updateEvent(event.eventId, JsonObject(json + nulls.associateWith { JsonNull })).bodyOrThrow()
-        }
+        api.calendarUpdateEvent(event.eventId, body).bodyOrThrow()
     }
+
+    private fun Repeat.toUpdateWire(): UpdateEventBodyRecurrence? =
+        if (this == Repeat.None) null else UpdateEventBodyRecurrence(freq = UpdateEventBodyRecurrence.Freq.valueOf(name.uppercase()))
 
     // ---- Errors -----------------------------------------------------------------------------------------
 

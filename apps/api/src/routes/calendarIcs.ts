@@ -215,7 +215,7 @@ export const registerCalendarIcsRoutes: RouteModule = (api: Api) => {
     const name = meta.name || 'calendar';
     const filename = exportFilename(name, 'ics', 'calendar');
     return c.body(
-      mergeIcs(
+      await mergeIcs(
         name,
         rows.map((r) => r.ical),
         { owner: true },

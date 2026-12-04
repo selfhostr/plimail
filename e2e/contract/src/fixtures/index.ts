@@ -5,8 +5,8 @@ import addressBooks from './address-books.ts';
 import admin from './admin.ts';
 import ai from './ai.ts';
 import auth from './auth.ts';
-import autoreply from './autoreply.ts';
 import authQr from './auth-qr.ts';
+import autoreply from './autoreply.ts';
 import calendar from './calendar.ts';
 import categories from './categories.ts';
 import contacts from './contacts.ts';
@@ -15,6 +15,7 @@ import mailActions from './mail-actions.ts';
 import mailRead from './mail-read.ts';
 import mailSend from './mail-send.ts';
 import notifications from './notifications.ts';
+import push from './push.ts';
 import rules from './rules.ts';
 import senderFavicons from './sender-favicons.ts';
 import { withIdErrors } from './shared-errors.ts';
@@ -42,6 +43,7 @@ const domainFiles: readonly DomainFixtures[] = [
   mailRead,
   mailSend,
   notifications,
+  push,
   rules,
   sieve,
   senderFavicons,

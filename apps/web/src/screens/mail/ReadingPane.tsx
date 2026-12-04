@@ -36,17 +36,12 @@ import { t } from '../../strings.ts';
 import { isIcsAttachment } from '../calendar/isIcs.ts';
 import { textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
-import {
-  type Attachment,
-  AttachmentPreview,
-  attachmentUrl,
-  inlineUrl,
-  previewKind,
-} from './AttachmentPreview.tsx';
+import { AttachmentPreview } from './AttachmentPreviewLazy.tsx';
 import { AttachmentTile } from './AttachmentTile.tsx';
 import { type ExtraKey, extraItems, printItems, useExtra, useIsJunk } from './actions/ExtraHost.tsx';
 import { MenuIcon } from './actions/MenuIcon.tsx';
 import { targetOf } from './actions/target.ts';
+import { type Attachment, attachmentUrl, inlineUrl, previewKind } from './attachmentFiles.ts';
 import { useAutoRead } from './autoRead.ts';
 import { BodyFrame, type BodyTheme, openLink } from './BodyFrame.tsx';
 import type { Detail, ThreadMsg } from './cache.ts';

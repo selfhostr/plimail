@@ -5,6 +5,7 @@ export const n = {
   volumeLabel: 'Volume',
   previewLabel: 'Aperçu',
   preview: 'Écouter',
+  previewing: 'Lecture…',
   browserTitle: 'Ce navigateur',
   pushLabel: 'Notifications push',
   states: {

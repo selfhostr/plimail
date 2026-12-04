@@ -1946,6 +1946,12 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       const until = new Date(Date.now() + 86_400_000).toISOString();
       expect((await call('POST', `/api/mail/messages/${a.id}/snooze`, { until })).data).toEqual({ ok: true });
       expect(deps.engine.folders(acc)).toContain('Snoozed');
+      // The new folder is synced while still empty, before the first move into it (G2 run 14).
+      const order = deps.engine.calls
+        .filter((c) => (c.method === 'syncFolder' && c.args[1] === 'Snoozed') || c.method === 'move')
+        .map((c) => c.method);
+      expect(order[0]).toBe('syncFolder');
+      expect(order).toContain('move');
       expect((await rowById(a.id))?.folder).toBe('Snoozed');
       expect((await rowById(b.id))?.folder).toBe('Snoozed');
       expect((await rowById(c.id))?.folder).toBe('INBOX');

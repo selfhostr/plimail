@@ -84,9 +84,9 @@ export const TestRuleBody = z.object({
 });
 
 export const RuleDestination = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('move'), folder: z.string() }),
-  z.object({ kind: z.literal('archive') }),
-  z.object({ kind: z.literal('trash') }),
+  z.object({ kind: z.literal('move'), folder: z.string() }).meta({ id: 'RuleDestinationMove' }),
+  z.object({ kind: z.literal('archive') }).meta({ id: 'RuleDestinationArchive' }),
+  z.object({ kind: z.literal('trash') }).meta({ id: 'RuleDestinationTrash' }),
 ]);
 
 /** What the block list and the rules would do to one message. Nothing was applied. */

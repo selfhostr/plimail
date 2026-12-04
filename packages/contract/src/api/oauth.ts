@@ -18,7 +18,7 @@ export const IntegrationsStatus = z.object({
     builtinApp: z.literal(false),
     builtinAppShipped: z.literal(false),
     personalAccounts: z.literal(false),
-    personalVia: z.null(),
+    personalVia: z.string().nullable().describe('Always `null`.'),
     workAccounts: z.literal(false),
     workRedirect: z.boolean(),
     personalRedirect: z.literal(false),

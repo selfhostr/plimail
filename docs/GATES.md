@@ -256,6 +256,20 @@ contract 37 unexplained, none a bug: the new calendar sharing and public feed ro
 upload routes (#410), old 404 (or 401 without a session for the public feed). Second pass: HAR 0 (310
 explained), contract 0 (785), render 0 (399, 47 messages).
 
+**Run 14 (2026-12-03)**, on origin/main a0abe292 (#412 and #434 series recurrence, #413 admin user creation
+and session revocation, #422 bounds, #427 attachment ranges and thumbnails, #433 upload quota, since run 13).
+First pass: HAR 11, contract 27 unexplained. One bug: `mail.unsnooze` answered 500 (and sent no
+`snooze_wakeup`). The `Snoozed` folder was created by the snooze itself and its first background sync found
+the moved row under an unknown UIDVALIDITY, voided it and fetched it again under a new id. Fixed in this PR:
+a just created snooze folder is synced once while empty, before the first move. The other contract cases are
+wanted: the new routes (old 404, status 0 where a case needs an id the old side never made), the 206 and 416
+of a `Range` on an attachment (the old one sent the whole file), and the message of `rules.reorder` naming
+its new bound. HAR: the old frontend asks for the reply draft hints again on a list refresh; on the new side
+the refresh came before the first ask, so one call fewer and the next ones paired one step off (same id
+lists otherwise, no draft on either side). One render run had 13 list snippets still null (the snippet
+indexer had not run yet, timing); the next one was clean. Second and third passes: HAR 0 (316, then 323
+explained), contract 0 (808), render 0 (399, 47 messages).
+
 **Left.**
 
 - Record `legacy.har.json` again if the old image changes.
@@ -501,8 +515,8 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       `0006_pending_flag_pushes` (#173, core), `0008_carddav_address_books` (#196),
       `0009_folder_sync_exclusions` (#260, core), `0010_account_notification_folders` (#275),
       `0011_totp_recovery_codes` (#283), `0012_messages_read_indexes` (#289), `0013_user_notifications` (#310),
-      `0014_user_ai_settings` (#244), `0015_search_functions` (#358, core), `0016_calendar_shares` (#409) and
-      `0017_mail_attachment_uploads` (#410). There is no 0007 on `main` (the number was held for the search
+      `0014_user_ai_settings` (#244), `0015_search_functions` (#358, core), `0016_calendar_shares` (#409),
+      `0017_mail_attachment_uploads` (#410) and `0054_push_installs` (native app push, specs/api/push.md). There is no 0007 on `main` (the number was held for the search
       functions, which landed as 0015). The old backend ignores the new tables after a rollback. All are idempotent
       (no migrations table) and run in one transaction at start, before the server listens, so their time
       counts against `HEALTH_TIMEOUT`.
@@ -605,7 +619,7 @@ a login, a send and a receive by hand, logs quiet for an hour.
 | ---- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------- |
 | G0   | `pnpm test:contract`, CI `contract`                | 2026-12-01: 222 pass, 0 fail on the old backend (#57); new backend in CI since 2026-12-02 (#113, #147) | none, done                             |
 | G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; 2026-12-01: load 0 lost, 0 errors (#128); 2026-12-02: read indexes (#254, #289)          | per PR                                 |
-| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | 2026-12-03, run 13 (main cdcc1d8e): HAR 0, contract 0, render 0 (#416)                                 | a run after the next API merges        |
+| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | 2026-12-03, run 14 (main a0abe292): HAR 0, contract 0, render 0 (#446)                                 | a run after the next API merges        |
 | G3   | `deploy/shadow`, `e2e/api-soak`                    | 2026-12-02: soak 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap; lab rehearsal 2 h PASS (#315)                  | #351, prerequisites above, a night     |
 | G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: fwd 37/0/1, rev 18/0, roll fwd 4/0/1                                                       | check-list above (0012 timing), G2, G3 |
 

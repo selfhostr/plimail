@@ -1,0 +1,28 @@
+pluginManagement {
+    includeBuild("build-logic")
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "plimail-android"
+
+include(":app")
+include(":core:designsystem")
+include(":core:network")
+include(":core:auth")
+include(":core:testing")
+include(":feature:login")
+include(":feature:contacts")
+include(":feature:settings")
+include(":feature:mail-read")

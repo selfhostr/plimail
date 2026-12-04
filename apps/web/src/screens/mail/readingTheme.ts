@@ -24,7 +24,11 @@ export function saveReadingTheme(theme: BodyTheme): void {
 export function appBodyTheme(): BodyTheme {
   const t = document.documentElement.dataset.theme;
   if (t === 'light') return 'light';
-  if (t === 'system' && typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches)
+  if (
+    t === 'system' &&
+    typeof matchMedia === 'function' &&
+    matchMedia('(prefers-color-scheme: light)').matches
+  )
     return 'light';
   return 'dark';
 }

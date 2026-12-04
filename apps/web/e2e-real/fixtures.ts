@@ -85,6 +85,7 @@ export async function toggleStar(page: import('@playwright/test').Page, subject:
   await r.hover();
   const star = r.getByRole('button', { name: 'Suivre ce mail' });
   const before = await star.getAttribute('aria-pressed');
-  await star.click();
+  // The hover actions of the row sit over the star: click through the DOM.
+  await star.evaluate((el) => (el as HTMLElement).click());
   await expect(star).toHaveAttribute('aria-pressed', before === 'true' ? 'false' : 'true');
 }

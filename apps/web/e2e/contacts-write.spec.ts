@@ -2,9 +2,9 @@
 // what the contact sent, and ⌘K reaches the contact commands. On the MSW fixtures (`pnpm build:mock`).
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { fromPicker } from './fromPicker.ts';
 import { expect, test } from '@playwright/test';
 import { contacts } from '../src/mocks/contactsFixtures.ts';
+import { fromPicker } from './fromPicker.ts';
 
 const out = join(import.meta.dirname, '..', 'test-results', 'contacts-write');
 const sophie = contacts[4]?.id as string;

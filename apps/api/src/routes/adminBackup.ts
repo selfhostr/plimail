@@ -186,10 +186,10 @@ export function registerAdminBackupRoutes(api: Api): void {
       if (!confirmedUntil(c)) return c.json(NEEDS_CONFIRMATION, 403);
       const includeSecrets = body.includeSecrets !== false;
       const passphrase = body.passphrase ?? '';
-      if (includeSecrets && [...passphrase].length < BACKUP_PASSPHRASE_MIN) {
+      if ([...passphrase].length < BACKUP_PASSPHRASE_MIN) {
         return c.json(
           {
-            error: `Choose a passphrase of at least ${BACKUP_PASSPHRASE_MIN} characters: it encrypts the passwords in the backup.`,
+            error: `Choose a passphrase of at least ${BACKUP_PASSPHRASE_MIN} characters: it signs the backup and encrypts its passwords.`,
             code: 'weak_passphrase',
           },
           400,
@@ -208,7 +208,7 @@ export function registerAdminBackupRoutes(api: Api): void {
         const built = await buildBackup(deps.db, {
           encryptionKey: deps.config.encryptionKey,
           includeSecrets,
-          passphrase: includeSecrets ? passphrase : undefined,
+          passphrase,
           appVersion: deps.system.version,
           log: deps.log,
           kdfLogN: deps.backup?.kdfLogN ?? DEFAULT_KDF_LOG_N,
@@ -218,6 +218,11 @@ export function registerAdminBackupRoutes(api: Api): void {
         const expiresAt = now() + BACKUP_TOKEN_MS;
         const filename = backupFilename(built.createdAt);
         prepared = { token, userId: c.get('userId'), expiresAt, archive: built.archive, filename };
+        // Out of memory once the link expires, downloaded or not.
+        const held = prepared;
+        setTimeout(() => {
+          if (prepared === held) prepared = null;
+        }, BACKUP_TOKEN_MS).unref();
         const admin = c.get('session').data.username ?? null;
         void logAuthEvent(deps.db, deps.log, 'backup_export', {
           username: admin,
@@ -378,6 +383,9 @@ export function registerAdminBackupRoutes(api: Api): void {
           throw err;
         }
         if (quiet) {
+          // The sockets of every previous user close with their sessions (the restoring admin's included:
+          // the browser reconnects with its new session).
+          for (const id of previousUsers) deps.hub.closeUser(id);
           deps.mailAccounts.policy.invalidate();
           deps.send.scheduler?.start();
           for (const u of backup.records.get('user') ?? []) deps.auth.mail.connectUser(String(u.id));
@@ -414,7 +422,7 @@ export function registerAdminBackupRoutes(api: Api): void {
             admin: admin.username,
             backupId: backup.manifest.backupId,
             mode,
-            includesSecrets: Boolean(backup.secrets),
+            includesSecrets: backup.includesSecrets,
             rows: result.rows,
             counts: result.counts,
             alreadyRestored: result.alreadyRestored,

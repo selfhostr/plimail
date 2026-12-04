@@ -351,8 +351,9 @@ Source: `backend/src/routes/backup.js:53-59`
 `POST /api/admin/backup/prepare`, admin, confirmed. New: the download is a browser navigation, which cannot
 carry a passphrase, so the archive is built here and handed out by a one-time link.
 
-Body `{ "includeSecrets"?: boolean (default true), "passphrase"?: string }`. With secrets, the passphrase is
-required, 12 to 1024 characters (counted in code points). It is never stored or logged.
+Body `{ "includeSecrets"?: boolean (default true), "passphrase": string }`. The passphrase is always
+required, 12 to 1024 characters (counted in code points): it signs every backup, and seals its secrets when
+they are included. It is never stored or logged.
 
 - `200 { "token", "expiresAt", "filename", "backupId", "size", "includesSecrets", "counts": { <kind>: n },
   "warnings": [{ "code", "message" }] }`. The front then navigates to `GET /api/admin/backup?token=<token>`
@@ -370,7 +371,9 @@ in memory until downloaded or replaced by the next prepare (one at a time); `aut
 `GET /api/admin/backup?token=`, admin. Replaces the V1.1-empty `backup.download`.
 
 - `200` `application/gzip`, `Content-Disposition: attachment; filename="plimail-backup-<time>.tar.gz"`,
-  `Cache-Control: no-store`. The token works once, for the admin who prepared it, for 60 seconds.
+  `Cache-Control: no-store`. The token works once, for the admin who prepared it, for 60 seconds; the
+  archive is dropped from memory when it expires. The token travels in the query string, so a reverse proxy
+  may log it: it is 256 random bits, single use, bound to the admin's session and short-lived.
 - `403 { "error": "Start a backup from Plimail settings." }` when `Sec-Fetch-Site` is `cross-site` or
   `same-site` (a navigation the CSRF header cannot guard).
 - `404 { "code": "prepare_first" }` without a token (the old front's `?scope=` link), `404 { "code":
@@ -391,7 +394,9 @@ Two calls, the same file each time:
    "backupId", "createdAt", "app", "includesSecrets", "counts": { <kind>: n }, "existing": { <table>: n },
    "needsWipeConfirm", "alreadyRestored", "staysSignedIn", "warnings": [{ "code", "message" }], "planHash" }`.
    Warning codes: `no_secrets`, `passkeys_excluded`, `signed_out` (no admin of the same username in the
-   backup: the restoring admin is signed out after), `other_version`.
+   backup: the restoring admin is signed out after), `sensitive_settings` (the restore changes a sign-in or
+   connection setting, the custom CSS or the system email, or brings single sign-on providers or instance
+   keys; the message names them), `other_version`.
 2. **Execution** (`planHash` of the dry run): `200` `application/x-ndjson`, one progress line per record kind
    `{ "kind", "rows" }` (rows so far), then the result line `{ "ok": true, "mode": "replace", "backupId",
    "rows", "counts", "alreadyRestored", "signedOut" }`. The whole restore is done when the answer is sent.
@@ -417,9 +422,13 @@ Execution, `replace`:
 - Records are inserted with their **original ids** (the instance was emptied, and ids are referenced from
   preferences, signature HTML and the sealed scheduled messages). Secrets are re-encrypted with this
   instance's `ENCRYPTION_KEY`, so a backup moves between instances. A record that does not fit the schema
-  rolls everything back (`400 invalid_backup`).
+  rolls everything back (`400 invalid_backup`, naming the record kind and the SQLSTATE, never the database's
+  message).
+- A backup without secrets restores as one: users without a TOTP secret have two-factor off, OIDC providers
+  are disabled, whatever the records say.
 - Idempotent: the setting `backup_restored` keeps `{ backupId, fingerprint, at }`. The same backup sent again
   while nothing changed answers `alreadyRestored: true` and writes nothing.
+- The WebSockets of every previous user are closed.
 - Around the write: the scheduled sender stops, the mail connections of the previous users close; after the
   commit (or a failure) they start again, for the restored users. No process restart.
 - Every other session ends with its user. The restoring admin moves to a new session of the backup's admin of
@@ -436,12 +445,12 @@ Source: `backend/src/routes/backup.js:98-200`, `backend/src/services/backup.js`
 
 `plimail-backup-<time>.tar.gz`: a gzip-compressed ustar archive of regular files.
 
-| Entry                 | Content                                                                                                                                                                                                                                                                                                      |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `manifest.json`       | `{ "kind": "plimail-backup", "format": 1, "backupId", "createdAt", "app": { "name", "version" }, "scope": "setup", "entities": { <entity>: { "file", "count", "sha256" } }, "files": [{ "path", "size", "sha256" }], "secrets": null \| { ... }, "excluded": [<table>] }` (`BackupManifest` in the contract) |
-| `data/<entity>.jsonl` | one record per line, `{ "kind", "v": 1, "data": { <field>: value } }` (`BackupRecord`); entities `users`, `system`, `signatures`, `accounts`, `rules`, `calendars`, `contacts`, `pgp`, `scheduled`, `snoozed`                                                                                                |
-| `secrets.jsonl.enc`   | one sealed secret per line, `{ "id", "iv", "ct", "tag" }`                                                                                                                                                                                                                                                    |
-| `files/<kind>/<id>`   | bytes moved out of the records (signature images)                                                                                                                                                                                                                                                            |
+| Entry                 | Content                                                                                                                                                                                                                                                                                                                 |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `manifest.json`       | `{ "kind": "plimail-backup", "format": 1, "backupId", "createdAt", "app": { "name", "version" }, "scope": "setup", "entities": { <entity>: { "file", "count", "sha256" } }, "files": [{ "path", "size", "sha256" }], "includesSecrets", "secrets": { ... }, "excluded": [<table>] }` (`BackupManifest` in the contract) |
+| `data/<entity>.jsonl` | one record per line, `{ "kind", "v": 1, "data": { <field>: value } }` (`BackupRecord`); entities `users`, `system`, `signatures`, `accounts`, `rules`, `calendars`, `contacts`, `pgp`, `scheduled`, `snoozed`                                                                                                           |
+| `secrets.jsonl.enc`   | one sealed secret per line, `{ "id", "iv", "ct", "tag" }`                                                                                                                                                                                                                                                               |
+| `files/<kind>/<id>`   | bytes moved out of the records (signature images)                                                                                                                                                                                                                                                                       |
 
 In `data`: dates are ISO text, a secret field is `{ "$secret": "<id>" }`, a file field `{ "$file": "<path>" }`,
 other bytes `{ "$bytes": base64 }`. A reader accepts `format` and record versions up to its own and refuses
@@ -455,10 +464,18 @@ path, no link or device entry).
 Never in the clear and never under `ENCRYPTION_KEY`: decrypted from it on export, sealed with a key derived
 from the admin's passphrase: scrypt (`N` 2^17, `r` 8, `p` 1, 16-byte salt, 64 bytes out: AES key then HMAC
 key), AES-256-GCM with a random 12-byte nonce per value and additional data `plimail-backup:1:<backupId>:<id>`.
-The `secrets` block of the manifest holds `kdf`, `aead`, `file`, `count`, `sha256`, `check` (a fixed text
+The `secrets` block of the manifest is always present, with or without secrets: the passphrase
+authenticates every backup. It holds `kdf`, `aead`, `file`, `count`, `sha256`, `check` (a fixed text
 sealed with the key: a wrong passphrase is told apart from a damaged file) and `mac` (HMAC-SHA256 of the
-manifest serialized with `mac` empty), which makes every checksum of the archive authentic. A reader refuses
-scrypt costs above 2^20. Without secrets (`includeSecrets: false`) the checksums only detect damage.
+manifest serialized with `mac` empty), which makes every checksum of the archive authentic. The MAC is
+checked before any record is read. A reader refuses scrypt above `N` 2^18, `r` 8, `p` 2 (256 MiB), a manifest
+without the block, and a block that holds secrets while `includesSecrets` is false.
+
+A secret field of a record holds only a `{ "$secret" }` reference to a sealed value, null, or its "without"
+value (`''` for the NOT NULL passwords): a value in the clear is refused (`400 invalid_backup`), so a
+chosen password hash, TOTP secret or key never reaches the database. In a backup without secrets a
+reference is refused too, as is a record of a kind that needs its secret (instance key, recovery code,
+private PGP key, scheduled message), and the system email setting must be an object whose `pass` is null.
 
 Secret fields: `users.password_hash`, `totp_secret`, `lock_pin_hash`; mail account passwords and OAuth
 tokens; CalDAV and CardDAV passwords; OIDC client secrets; the system email password; `instance_keys`; private

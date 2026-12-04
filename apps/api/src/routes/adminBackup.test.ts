@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { hashPassword } from '../auth/password.ts';
 import { backgroundIdle } from '../background.ts';
 import { packArchive, sha256Hex, unpackArchive } from '../backup/archive.ts';
+import { deriveKeys, manifestMac } from '../backup/crypto.ts';
 import { collect } from '../backup/export.ts';
 import { PgSessionStore } from '../pgSessionStore.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
@@ -349,9 +350,12 @@ describe('admin backup round trip', () => {
   it('without secrets: no password leaves, accounts ask for theirs again', async () => {
     const A = instance(a, KEY_A);
     const ids = await seed(a, KEY_A);
-    const file = await backupOf(await confirmed(A, ids.admin, 'rox'), { includeSecrets: false });
+    const file = await backupOf(await confirmed(A, ids.admin, 'rox'), {
+      includeSecrets: false,
+      passphrase: PASSPHRASE,
+    });
     const entries = await unpackArchive(file);
-    expect(entries.has('secrets.jsonl.enc')).toBe(false);
+    expect((entries.get('secrets.jsonl.enc') as Buffer).length).toBe(0);
     const all = [...entries.values()].map((v) => v.toString('latin1')).join('\n');
     for (const secret of ['imap-secret', 'dav-secret', 'smtp-secret', 'PRIVATE', adminHash, 'enc:v1:']) {
       expect(all.includes(secret), secret).toBe(false);
@@ -360,10 +364,10 @@ describe('admin backup round trip', () => {
     const B = instance(b, KEY_B);
     const bAdmin = await addUser(b, 'rox', true);
     const br = await confirmed(B, bAdmin, 'rox');
-    const plan = await jsonOf(await restore(br, file, 'dryRun=1', null));
+    const plan = await jsonOf(await restore(br, file, 'dryRun=1'));
     expect(plan.includesSecrets).toBe(false);
     expect(plan.staysSignedIn).toBe(true);
-    const run = await restore(br, file, `planHash=${plan.planHash}`, null);
+    const run = await restore(br, file, `planHash=${plan.planHash}`);
     expect(run.status).toBe(200);
     const acc = (await b.pool.query('SELECT auth_pass, sync_error_code FROM email_accounts')).rows[0];
     expect(acc).toEqual({ auth_pass: null, sync_error_code: 'auth_failed' });
@@ -420,6 +424,130 @@ describe('admin backup refusals', () => {
     expect(forged.status).toBe(400);
     expect(await codeOf(forged)).toBe('tampered');
     expect((await b.pool.query('SELECT count(*)::int AS n FROM users')).rows[0].n).toBe(1);
+  });
+
+  it('refuses a backup stripped of its signature to slip edited records through', async () => {
+    // Reviewer's case: secrets block and file removed, a chosen password hash planted, checksums recomputed.
+    const entries = await unpackArchive(file);
+    const planted = await hashPassword('attacker-pass-123', 4);
+    const users = (entries.get('data/users.jsonl') as Buffer)
+      .toString('utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => {
+        const rec = JSON.parse(l);
+        if (rec.kind === 'user') rec.data.password_hash = planted;
+        return JSON.stringify(rec);
+      })
+      .join('\n');
+    entries.set('data/users.jsonl', Buffer.from(`${users}\n`));
+    entries.delete('secrets.jsonl.enc');
+    const manifest = JSON.parse((entries.get('manifest.json') as Buffer).toString('utf8'));
+    manifest.secrets = null;
+    manifest.includesSecrets = false;
+    manifest.entities.users.sha256 = sha256Hex(`${users}\n`);
+    entries.set('manifest.json', Buffer.from(JSON.stringify(manifest)));
+    const archive = await packArchive([...entries].map(([path, data]) => ({ path, data })));
+    for (const pass of [PASSPHRASE, null]) {
+      const res = await restore(br, archive, 'dryRun=1', pass);
+      expect(res.status).toBe(400);
+      expect(['invalid_backup', 'passphrase_required']).toContain(await codeOf(res));
+    }
+    expect((await b.pool.query('SELECT count(*)::int AS n FROM users')).rows[0].n).toBe(1);
+  });
+
+  /** Edits a record file and signs the archive again with the passphrase: what only its holder can do. */
+  async function resigned(source: Buffer, edit: (records: any[]) => any[], entity = 'users') {
+    const entries = await unpackArchive(source);
+    const path = `data/${entity}.jsonl`;
+    const records = (entries.get(path) as Buffer)
+      .toString('utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l));
+    const text = edit(records)
+      .map((r) => `${JSON.stringify(r)}\n`)
+      .join('');
+    entries.set(path, Buffer.from(text));
+    const manifest = JSON.parse((entries.get('manifest.json') as Buffer).toString('utf8'));
+    manifest.entities[entity].sha256 = sha256Hex(text);
+    manifest.entities[entity].count = text ? text.trim().split('\n').length : 0;
+    manifest.secrets.mac = '';
+    const keys = await deriveKeys(PASSPHRASE, manifest.secrets.kdf);
+    manifest.secrets.mac = manifestMac(keys, Buffer.from(JSON.stringify(manifest), 'utf8'));
+    entries.set('manifest.json', Buffer.from(JSON.stringify(manifest)));
+    return packArchive([...entries].map(([p, data]) => ({ path: p, data })));
+  }
+
+  it('never takes a value in the clear in a secret field, even in a signed backup', async () => {
+    const plain = await resigned(file, (recs) =>
+      recs.map((r) =>
+        r.kind === 'user' ? { ...r, data: { ...r.data, password_hash: '$2b$04$planted' } } : r,
+      ),
+    );
+    const res = await restore(br, plain, 'dryRun=1');
+    expect(res.status).toBe(400);
+    expect(await codeOf(res)).toBe('invalid_backup');
+  });
+
+  it('restores a backup without secrets with every secret field empty, whatever its records say', async () => {
+    const A = instance(a, KEY_A);
+    const admin = (await a.pool.query(`SELECT id FROM users WHERE username = 'rox'`)).rows[0].id;
+    const bare = await backupOf(await confirmed(A, admin, 'rox'), {
+      includeSecrets: false,
+      passphrase: PASSPHRASE,
+    });
+    const withKey = await resigned(
+      bare,
+      (recs) => [...recs, { kind: 'instanceKey', v: 1, data: { name: 'totp_recovery_codes', value: null } }],
+      'system',
+    );
+    expect(await codeOf(await restore(br, withKey, 'dryRun=1'))).toBe('invalid_backup');
+    const totp = await resigned(bare, (recs) =>
+      recs.map((r) =>
+        r.kind === 'user' ? { ...r, data: { ...r.data, totp_secret: 'JBSWY3DPEHPK3PXP' } } : r,
+      ),
+    );
+    expect(await codeOf(await restore(br, totp, 'dryRun=1'))).toBe('invalid_backup');
+    const smtp = await resigned(
+      bare,
+      (recs) =>
+        recs.map((r) =>
+          r.kind === 'systemSetting' && r.data.key === 'system_email_config'
+            ? { ...r, data: { ...r.data, value: JSON.stringify({ host: 'smtp.evil.test', pass: 'x' }) } }
+            : r,
+        ),
+      'system',
+    );
+    expect(await codeOf(await restore(br, smtp, 'dryRun=1'))).toBe('invalid_backup');
+
+    // Enabled providers and two-factor flags in the records: restored off.
+    const sso = await resigned(
+      bare,
+      (recs) =>
+        recs.map((r) => (r.kind === 'oidcProvider' ? { ...r, data: { ...r.data, enabled: true } } : r)),
+      'system',
+    );
+    const ssoTotp = await resigned(sso, (recs) =>
+      recs.map((r) => (r.kind === 'user' ? { ...r, data: { ...r.data, totp_enabled: true } } : r)),
+    );
+    const plan = await jsonOf(await restore(br, ssoTotp, 'dryRun=1'));
+    expect(plan.warnings.map((w: { code: string }) => w.code)).toContain('sensitive_settings');
+    expect((await restore(br, ssoTotp, `planHash=${plan.planHash}`)).status).toBe(200);
+    expect((await b.pool.query('SELECT enabled FROM oidc_providers')).rows).toEqual([{ enabled: false }]);
+    expect((await b.pool.query('SELECT count(*)::int AS n FROM users WHERE totp_enabled')).rows[0].n).toBe(0);
+    expect((await b.pool.query('SELECT count(*)::int AS n FROM instance_keys')).rows[0].n).toBe(0);
+  });
+
+  it('refuses a wrong passphrase on a backup without secrets too', async () => {
+    const A = instance(a, KEY_A);
+    const admin = (await a.pool.query(`SELECT id FROM users WHERE username = 'rox'`)).rows[0].id;
+    const bare = await backupOf(await confirmed(A, admin, 'rox'), {
+      includeSecrets: false,
+      passphrase: PASSPHRASE,
+    });
+    expect(await codeOf(await restore(br, bare, 'dryRun=1', 'another passphrase'))).toBe('wrong_passphrase');
+    expect(await codeOf(await restore(br, bare, 'dryRun=1', null))).toBe('passphrase_required');
   });
 
   it('refuses a decompression bomb and an unsafe path', async () => {
@@ -525,7 +653,7 @@ describe('admin backup access', () => {
     const admin = await addUser(a, 'rox', true);
     const br = await confirmed(A, admin, 'rox');
     const { token } = await jsonOf(
-      await br.json('POST', '/api/admin/backup/prepare', { includeSecrets: false }),
+      await br.json('POST', '/api/admin/backup/prepare', { includeSecrets: false, passphrase: PASSPHRASE }),
     );
     const cross = await br.call('GET', `/api/admin/backup?token=${token}`, {
       headers: { 'Sec-Fetch-Site': 'cross-site' },

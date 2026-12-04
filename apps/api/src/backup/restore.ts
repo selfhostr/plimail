@@ -22,6 +22,7 @@ import {
 import {
   type ColumnSpec,
   columnTypes,
+  DROP_ROW,
   ENTITIES,
   RECORD_BY_KIND,
   RECORDS,
@@ -37,7 +38,9 @@ export type ParsedBackup = {
   fileSha256: string;
   records: Map<string, Row[]>;
   files: Map<string, Buffer>;
-  secrets: Map<string, SecretValue> | null;
+  secrets: Map<string, SecretValue>;
+  /** The manifest's `includesSecrets`: false forces every secret field to its "without" value. */
+  includesSecrets: boolean;
   counts: Record<string, number>;
 };
 
@@ -96,11 +99,13 @@ export async function readBackup(
     known.add(f.path);
   }
 
-  let secrets: Map<string, SecretValue> | null = null;
-  if (manifest.secrets) {
+  // Every format-1 backup is signed with its passphrase (with or without secrets): nothing below is
+  // trusted before the MAC of the manifest, which holds every checksum, matches.
+  const secrets = new Map<string, SecretValue>();
+  {
     const block = manifest.secrets;
     if (!passphrase) {
-      throw new BackupFileError('passphrase_required', 'This backup is encrypted: enter its passphrase.');
+      throw new BackupFileError('passphrase_required', 'Enter the passphrase of this backup.');
     }
     const keys = await deriveKeys(passphrase, block.kdf);
     if (!checkPassphrase(keys, manifest.backupId, block.check)) {
@@ -116,7 +121,9 @@ export async function readBackup(
       throw new BackupFileError('invalid_backup', 'The backup has no secrets file.');
     if (sha256Hex(bytes) !== block.sha256) throw tampered(block.file);
     known.add(block.file);
-    secrets = new Map();
+    if (!manifest.includesSecrets && block.count !== 0) {
+      throw new BackupFileError('invalid_backup', 'The backup says it holds no secrets, yet it does.');
+    }
     for (const line of lines(bytes, block.file)) {
       const rec = line as Partial<Sealed> & { id?: unknown };
       if (
@@ -176,6 +183,7 @@ export async function readBackup(
           throw new BackupFileError('invalid_backup', `A ${spec.kind} record has an unknown field: ${col}.`);
         }
       }
+      checkSecretFields(spec, rec.data.data, manifest.includesSecrets, secrets);
       const list = records.get(spec.kind) ?? [];
       list.push(rec.data.data);
       records.set(spec.kind, list);
@@ -185,7 +193,72 @@ export async function readBackup(
     if (n !== e.count)
       throw new BackupFileError('invalid_backup', `${e.file} does not hold the records its manifest counts.`);
   }
-  return { manifest, fileSha256: sha256Hex(upload), records, files, secrets, counts };
+  return {
+    manifest,
+    fileSha256: sha256Hex(upload),
+    records,
+    files,
+    secrets,
+    includesSecrets: manifest.includesSecrets,
+    counts,
+  };
+}
+
+const isSecretRef = (v: unknown, secrets: Map<string, SecretValue>): boolean =>
+  !!v &&
+  typeof v === 'object' &&
+  !Array.isArray(v) &&
+  Object.keys(v).length === 1 &&
+  typeof (v as { $secret?: unknown }).$secret === 'string' &&
+  secrets.has((v as { $secret: string }).$secret);
+
+/**
+ * A secret field holds a sealed reference, null, or its "without" value: never a value in the clear, which
+ * would put a chosen password hash, TOTP secret or key straight into the database. Without secrets, a
+ * reference is refused and a record of a kind that needs its secret (DROP_ROW) too.
+ */
+function checkSecretFields(
+  spec: RecordSpec,
+  data: Row,
+  includesSecrets: boolean,
+  secrets: Map<string, SecretValue>,
+): void {
+  const refuse = (col: string) =>
+    new BackupFileError(
+      'invalid_backup',
+      `A ${spec.kind} record holds a value its secret field ${col} does not accept.`,
+    );
+  for (const [col, raw] of Object.entries(spec.columns)) {
+    const c: ColumnSpec = raw === true ? {} : raw;
+    if (!c.secret) continue;
+    const v = data[col];
+    if (includesSecrets && isSecretRef(v, secrets)) continue;
+    if (c.without === DROP_ROW) {
+      if (!includesSecrets) throw refuse(col);
+      if (v === null || v === undefined) continue;
+      throw refuse(col);
+    }
+    if (v === null || v === undefined || v === (c.without ?? null)) continue;
+    throw refuse(col);
+  }
+  if (spec.kind === 'systemSetting' && data.key === SYSTEM_EMAIL_KEY) {
+    const cfg = data.value;
+    if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) throw refuse('value');
+    const pass = (cfg as { pass?: unknown }).pass;
+    if (!(pass === null || pass === undefined || (includesSecrets && isSecretRef(pass, secrets)))) {
+      throw refuse('value.pass');
+    }
+  }
+}
+
+/**
+ * What a backup without secrets restores as, whatever its records say: no two-factor without a secret, no
+ * single sign-on provider enabled without its client secret.
+ */
+function normalized(r: RecordSpec, row: Row, includesSecrets: boolean): Row {
+  if (r.kind === 'user' && !row.totp_secret) return { ...row, totp_enabled: false };
+  if (r.kind === 'oidcProvider' && !includesSecrets) return { ...row, enabled: false };
+  return row;
 }
 
 function* lines(bytes: Buffer, file: string): Generator<unknown> {
@@ -215,6 +288,8 @@ export type InstanceState = {
   counts: Record<string, number>;
   users: Array<{ id: string; username: string; is_admin: boolean }>;
   marker: RestoreMarker | null;
+  /** The system settings (the restore marker aside): the plan warns about the sensitive ones it changes. */
+  settings: Record<string, string>;
   fingerprint: string;
 };
 
@@ -240,8 +315,15 @@ export async function instanceState(db: Database): Promise<InstanceState> {
   } catch {
     marker = null;
   }
-  const fingerprint = sha256Hex(JSON.stringify({ counts, users }));
-  return { counts, users, marker, fingerprint };
+  const settingRows = await db
+    .selectFrom('system_settings')
+    .select(['key', 'value'])
+    .where('key', '<>', RESTORED_MARKER)
+    .orderBy('key')
+    .execute();
+  const settings = Object.fromEntries(settingRows.map((r) => [r.key, r.value]));
+  const fingerprint = sha256Hex(JSON.stringify({ counts, users, settings }));
+  return { counts, users, marker, settings, fingerprint };
 }
 
 export type RestorePlan = {
@@ -259,6 +341,39 @@ export type RestorePlan = {
   warnings: Warning[];
   planHash: string;
 };
+
+/** Settings that open or close a door; a restore that changes one says so in its plan. */
+const SENSITIVE_SETTINGS = [
+  'registration_open',
+  'internal_auth_disabled',
+  'mfa_enforcement',
+  'mfa_device_trust',
+  'auth_max_attempts',
+  'auth_window_minutes',
+  'allow_private_hosts',
+  'allow_insecure_tls',
+  'allow_nonstandard_ports',
+  'api_tokens_enabled',
+  'custom_css',
+  SYSTEM_EMAIL_KEY,
+];
+
+function sensitiveChanges(backup: ParsedBackup, state: InstanceState): string[] {
+  const incoming = new Map<string, unknown>();
+  for (const row of backup.records.get('systemSetting') ?? []) incoming.set(String(row.key), row.value);
+  const out: string[] = [];
+  for (const key of SENSITIVE_SETTINGS) {
+    const now = state.settings[key];
+    const next = incoming.get(key);
+    // The system email settings cannot be compared (the password is sealed differently): named when present.
+    if (key === SYSTEM_EMAIL_KEY ? now !== undefined || next !== undefined : now !== next) out.push(key);
+  }
+  const providers = backup.records.get('oidcProvider') ?? [];
+  if (providers.length)
+    out.push(`single sign-on providers (${providers.map((p) => String(p.issuer_url)).join(', ')})`);
+  if ((backup.records.get('instanceKey') ?? []).length) out.push('instance keys');
+  return out;
+}
 
 export const planHashOf = (backup: ParsedBackup, state: InstanceState) =>
   sha256Hex(`${backup.fileSha256}:replace:${state.fingerprint}:${state.marker?.backupId ?? ''}`);
@@ -280,7 +395,7 @@ export function planRestore(
   const existing = Object.fromEntries(Object.entries(state.counts).filter(([, n]) => n > 0));
   const staysSignedIn = Boolean(restoredAdmin(backup, admin.username));
   const warnings: Warning[] = [];
-  if (!backup.secrets) {
+  if (!backup.includesSecrets) {
     warnings.push({
       code: 'no_secrets',
       message:
@@ -297,6 +412,13 @@ export function planRestore(
       message: `The backup has no admin named ${admin.username}: you will be signed out after the restore.`,
     });
   }
+  const changed = sensitiveChanges(backup, state);
+  if (changed.length) {
+    warnings.push({
+      code: 'sensitive_settings',
+      message: `The restore changes security settings of this server: ${changed.join(', ')}.`,
+    });
+  }
   if (backup.manifest.app.version !== appVersion) {
     warnings.push({
       code: 'other_version',
@@ -309,7 +431,7 @@ export function planRestore(
     backupId: backup.manifest.backupId,
     createdAt: backup.manifest.createdAt,
     app: backup.manifest.app,
-    includesSecrets: Boolean(backup.secrets),
+    includesSecrets: backup.includesSecrets,
     counts: backup.counts,
     existing,
     needsWipeConfirm: state.users.some((u) => u.id !== admin.id),
@@ -337,6 +459,17 @@ const CACHE_TABLES = [
 
 const ARRAY_ITEM = (v: unknown) =>
   v === null ? 'NULL' : `"${String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+
+/** An insert the database refused: reported by record kind and SQLSTATE, never with the database's text. */
+class UnfitRows extends Error {
+  readonly kind: string;
+  readonly code: string;
+  constructor(kind: string, cause: unknown) {
+    super(`insert of ${kind} records failed`, { cause });
+    this.kind = kind;
+    this.code = String((cause as { code?: unknown }).code ?? '');
+  }
+}
 
 class Unfit extends BackupFileError {
   constructor(message: string) {
@@ -451,7 +584,7 @@ export async function executeRestore(
       await sql`DELETE FROM oidc_providers`.execute(trx);
       await sql`DELETE FROM system_settings`.execute(trx);
       // Without secrets the backup has no instance key: this instance keeps its own.
-      if (backup.secrets) await sql`DELETE FROM instance_keys`.execute(trx);
+      if (backup.includesSecrets) await sql`DELETE FROM instance_keys`.execute(trx);
 
       const types = await columnTypes(trx);
       const versions = new Map<string, number>();
@@ -459,7 +592,7 @@ export async function executeRestore(
         versions.set(String(s.id), Number(s.version));
       const res: Resolver = {
         secret: (id, kind) => {
-          const v = typeof id === 'string' ? backup.secrets?.get(id) : undefined;
+          const v = typeof id === 'string' ? backup.secrets.get(id) : undefined;
           if (!v) throw new Unfit(`A ${kind} record points at a secret the backup does not hold.`);
           return v;
         },
@@ -476,7 +609,7 @@ export async function executeRestore(
         if (!records.length || !tableTypes) continue;
         const cols = Object.keys(r.columns).filter((c) => tableTypes.has(c));
         for (let i = 0; i < records.length; i += 100) {
-          const batch = records.slice(i, i + 100);
+          const batch = records.slice(i, i + 100).map((row) => normalized(r, row, backup.includesSecrets));
           const values: RawBuilder<unknown>[] = batch.map(
             (row) =>
               sql`(${sql.join(
@@ -487,9 +620,13 @@ export async function executeRestore(
                 ),
               )})`,
           );
-          await sql`INSERT INTO ${sql.table(r.table)} (${sql.join(cols.map((c) => sql.ref(c)))}) VALUES ${sql.join(values)}`.execute(
-            trx,
-          );
+          try {
+            await sql`INSERT INTO ${sql.table(r.table)} (${sql.join(cols.map((c) => sql.ref(c)))}) VALUES ${sql.join(values)}`.execute(
+              trx,
+            );
+          } catch (err) {
+            throw new UnfitRows(r.kind, err);
+          }
         }
         total += records.length;
         opts.onProgress?.(r.kind, total);
@@ -509,13 +646,14 @@ export async function executeRestore(
   } catch (err) {
     const code = String((err as { code?: unknown }).code ?? '');
     // Data errors (22xxx) and constraint violations (23xxx): the backup does not hold together.
-    if (/^2[23]/.test(code)) {
+    if (err instanceof UnfitRows && /^2[23]/.test(err.code)) {
       throw new BackupFileError(
         'invalid_backup',
-        `The backup does not fit this server: ${(err as Error).message}`,
+        `The ${err.kind} records of the backup do not fit this server (error ${err.code}).`,
       );
     }
     if (code === '55P03') throw new BackupJobBusy();
+    if (err instanceof UnfitRows) throw err.cause;
     throw err;
   }
 }

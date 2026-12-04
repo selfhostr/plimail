@@ -232,11 +232,21 @@ describe('adminRoutes', () => {
       scope: 'setup',
       entities: { users: { file: 'data/users.jsonl', count: 2, sha256: HASH } },
       files: [],
-      secrets: null,
+      includesSecrets: false,
+      secrets: {
+        kdf: { alg: 'scrypt', salt: 'c2FsdHNhbHRzYWx0c2FsdA==', N: 131072, r: 8, p: 1 },
+        aead: 'aes-256-gcm',
+        file: 'secrets.jsonl.enc',
+        count: 0,
+        sha256: HASH,
+        check: { iv: 'aXY=', ct: 'Y3Q=', tag: 'dGFn' },
+        mac: 'bWFj',
+      },
       excluded: ['sessions'],
     };
     expect(BackupManifest.safeParse(manifest).success).toBe(true);
     expect(BackupManifest.safeParse({ ...manifest, kind: 'mailflow' }).success).toBe(false);
+    expect(BackupManifest.safeParse({ ...manifest, secrets: null }).success).toBe(false);
   });
 
   it('lets a repeated paging key through, as the old backend read parseInt of its text', () => {

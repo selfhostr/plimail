@@ -140,7 +140,10 @@ export async function collect(
         data[col] = toJson(v);
       }
       if (r.kind === 'systemSetting' && data.key === SYSTEM_EMAIL_KEY && typeof data.value === 'string') {
-        data.value = systemEmailOut(data.value, opts, addSecret, undecryptable);
+        // A restore only takes this setting as an object (its password a sealed reference or null).
+        const cfg = systemEmailOut(data.value, opts, addSecret, undecryptable);
+        if (cfg === null) continue;
+        data.value = cfg;
       }
       r.onExport?.(data, opts.includeSecrets);
       const line = JSON.stringify({ kind: r.kind, v: r.v, data });
@@ -186,14 +189,14 @@ function systemEmailOut(
   opts: { encryptionKey: string; includeSecrets: boolean },
   addSecret: (v: SecretValue) => unknown,
   undecryptable: Set<string>,
-): unknown {
+): unknown | null {
   let cfg: unknown;
   try {
     cfg = JSON.parse(value);
   } catch {
-    return value;
+    return null;
   }
-  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return value;
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return null;
   const obj = { ...(cfg as Record<string, unknown>) };
   if (typeof obj.pass === 'string' && obj.pass) {
     const clear = opts.includeSecrets ? decrypt(obj.pass, opts.encryptionKey, { error: () => {} }) : null;
@@ -256,11 +259,14 @@ export async function buildBackup(db: Database, opts: ExportOptions): Promise<Bu
     scope: 'setup',
     entities,
     files,
+    includesSecrets: opts.includeSecrets,
     secrets: null,
     excluded: Object.keys(EXCLUDED).sort(),
   };
-  if (opts.includeSecrets) {
-    if (!opts.passphrase) throw new Error('a backup with secrets needs a passphrase');
+  // Every backup is signed with the passphrase, with or without secrets: a file nobody can re-sign
+  // cannot be edited, nor stripped of its secrets block to slip edited records through.
+  {
+    if (!opts.passphrase) throw new Error('a backup needs a passphrase');
     const kdf = newKdf(opts.kdfLogN);
     const keys = await deriveKeys(opts.passphrase, kdf);
     const sealedLines = collected.secrets.map(({ id, value }) =>

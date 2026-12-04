@@ -32,13 +32,13 @@ function checkKdf(kdf: Kdf): void {
     kdf.alg === 'scrypt' &&
     Number.isInteger(logN) &&
     logN >= 10 &&
-    logN <= 20 &&
+    logN <= 18 &&
     Number.isInteger(kdf.r) &&
     kdf.r >= 1 &&
-    kdf.r <= 16 &&
+    kdf.r <= 8 &&
     Number.isInteger(kdf.p) &&
     kdf.p >= 1 &&
-    kdf.p <= 4 &&
+    kdf.p <= 2 &&
     Buffer.from(kdf.salt, 'base64').length >= 16;
   if (!ok)
     throw new BackupFileError(

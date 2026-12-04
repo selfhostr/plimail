@@ -95,7 +95,7 @@ export const BackupReauthRefusal = ErrorBody.extend({ reauth: BackupReauthKind.o
 export const BackupPrepareBody = z.object({
   /** Default true. False: no password, key or token leaves the server (see the spec for what is lost). */
   includeSecrets: z.boolean().optional(),
-  /** Required when the secrets are included; never stored. */
+  /** Always required (it signs the file, and seals the secrets when included); never stored. */
   passphrase: z.string().max(BACKUP_PASSPHRASE_MAX).optional(),
 });
 
@@ -169,25 +169,26 @@ export const BackupManifest = z.object({
   scope: z.literal('setup'),
   entities: z.record(z.string(), z.object({ file: z.string(), count: Count, sha256: Sha256 })),
   files: z.array(z.object({ path: z.string(), size: Count, sha256: Sha256 })),
-  secrets: z
-    .object({
-      kdf: z.object({
-        alg: z.literal('scrypt'),
-        salt: z.string(),
-        N: z.number().int(),
-        r: z.number().int(),
-        p: z.number().int(),
-      }),
-      aead: z.literal('aes-256-gcm'),
-      file: z.string(),
-      count: Count,
-      sha256: Sha256,
-      /** A fixed text sealed with the key: tells a wrong passphrase from a damaged file. */
-      check: SealedValue,
-      /** HMAC-SHA256 of this manifest with `mac` empty, under a key derived from the passphrase. */
-      mac: z.string(),
-    })
-    .nullable(),
+  /** False: the secret fields were left out on export (see the spec); the block below still signs the file. */
+  includesSecrets: z.boolean(),
+  /** Always present: the passphrase authenticates every backup, with or without secrets. */
+  secrets: z.object({
+    kdf: z.object({
+      alg: z.literal('scrypt'),
+      salt: z.string(),
+      N: z.number().int(),
+      r: z.number().int(),
+      p: z.number().int(),
+    }),
+    aead: z.literal('aes-256-gcm'),
+    file: z.string(),
+    count: Count,
+    sha256: Sha256,
+    /** A fixed text sealed with the key: tells a wrong passphrase from a damaged file. */
+    check: SealedValue,
+    /** HMAC-SHA256 of this manifest with `mac` empty, under a key derived from the passphrase. */
+    mac: z.string(),
+  }),
   /** Tables left out on purpose (sessions, caches, tokens...). */
   excluded: z.array(z.string()),
 });

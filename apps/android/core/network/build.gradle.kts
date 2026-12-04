@@ -51,6 +51,9 @@ val generateApiClient = tasks.register<GenerateTask>("generateApiClient") {
     inputs.file(preparedSpec)
     generatorName.set("kotlin")
     library.set("jvm-retrofit2")
+    // One partial overridden: `Patch<T>` for the properties `PrepareOpenApiSpec` marks `x-plimail-patch`.
+    templateDir.set(layout.projectDirectory.dir("openapi-templates").asFile.absolutePath)
+    inputs.dir(layout.projectDirectory.dir("openapi-templates"))
     inputSpec.set(preparedSpec.get().asFile.absolutePath)
     outputDir.set(generatedDir.get().asFile.absolutePath)
     packageName.set("io.selfhostr.plimail.api")

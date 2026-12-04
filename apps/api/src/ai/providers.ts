@@ -12,8 +12,12 @@ export const ANTHROPIC_VERSION = '2023-06-01';
 /** Room for the answer (and, on models that think, for the thinking before it). */
 export const MAX_OUTPUT_TOKENS = 16_000;
 
+export type Turn = { role: 'user' | 'assistant'; content: string };
+
 export type Chat = {
   system: string;
+  /** Earlier turns of a conversation (`ai.chat`), oldest first, before `user`. Starts with a user turn. */
+  history?: Turn[];
   user: string;
   /** Ask the provider for a JSON object where it supports it (the prompt asks anyway). */
   json: boolean;
@@ -29,10 +33,8 @@ export type Target = {
 type Built = { url: string; headers: Record<string, string>; body: string };
 
 export function buildRequest(t: Target, chat: Chat, stream: boolean): Built {
-  const messages = [
-    { role: 'system', content: chat.system },
-    { role: 'user', content: chat.user },
-  ];
+  const turns: Turn[] = [...(chat.history ?? []), { role: 'user', content: chat.user }];
+  const messages = [{ role: 'system', content: chat.system }, ...turns];
   const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json' };
   if (stream)
     headers.accept = t.provider.protocol === 'ollama' ? 'application/x-ndjson' : 'text/event-stream';
@@ -66,7 +68,7 @@ export function buildRequest(t: Target, chat: Chat, stream: boolean): Built {
           model: t.model,
           max_tokens: MAX_OUTPUT_TOKENS,
           system: chat.system,
-          messages: [{ role: 'user', content: chat.user }],
+          messages: turns,
           stream,
         }),
       };

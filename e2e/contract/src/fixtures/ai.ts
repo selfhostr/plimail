@@ -1,5 +1,6 @@
 import { defineFixtures } from './types.ts';
 
+const CHAT = 'the old /api/ai/chat had another shape and its own provider: ai.md#aichat';
 const NEW = 'new route: the old backend has no per-user AI settings (its AI routes are V1.1-empty, ai.md)';
 
 /**
@@ -31,6 +32,25 @@ export default defineFixtures({
       invalidInput: true,
       expectStatus: 400,
       legacySkip: NEW,
+    },
+  ],
+  'ai.chat': [
+    {
+      name: 'off: nothing is sent',
+      body: {
+        messages: [{ role: 'user', content: 'Contract tests' }],
+        context: { draft: { subject: '', text: '', to: [] }, replyTo: null },
+      },
+      headers: { accept: 'text/event-stream' },
+      expectStatus: 403,
+      legacySkip: CHAT,
+    },
+    {
+      name: 'no message',
+      body: { messages: [], context: { draft: { subject: '', text: '', to: [] }, replyTo: null } },
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: CHAT,
     },
   ],
 });

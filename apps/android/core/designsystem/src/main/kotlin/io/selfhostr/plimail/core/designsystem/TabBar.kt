@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -60,4 +61,19 @@ fun PlimailTabBar(items: List<TabItem>, selected: MainTab, onSelect: (MainTab) -
             }
         }
     }
+}
+
+/**
+ * The bottom bar of the four top-level screens (Courrier, Agenda, Contacts, Réglages), the same on each: a
+ * screen only says which tab it is.
+ */
+@Composable
+fun MainTabBar(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifier = Modifier) {
+    val items = listOf(
+        TabItem(MainTab.Mail, stringResource(R.string.tab_mail), PlimailIcons.Mail),
+        TabItem(MainTab.Agenda, stringResource(R.string.tab_agenda), PlimailIcons.Calendar),
+        TabItem(MainTab.Contacts, stringResource(R.string.tab_contacts), PlimailIcons.Person),
+        TabItem(MainTab.Settings, stringResource(R.string.tab_settings), PlimailIcons.Settings),
+    )
+    PlimailTabBar(items, selected, onSelect, modifier)
 }

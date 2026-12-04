@@ -75,8 +75,4 @@
     <string name="folder_trash">Corbeille</string>
 
     <!-- The bottom bar -->
-    <string name="tab_mail">Courrier</string>
-    <string name="tab_agenda">Agenda</string>
-    <string name="tab_contacts">Contacts</string>
-    <string name="tab_settings">Réglages</string>
 </resources>

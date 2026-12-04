@@ -67,8 +67,7 @@ import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.FootNote
 import io.selfhostr.plimail.core.designsystem.MainTab
 import io.selfhostr.plimail.core.designsystem.PlimailIcons
-import io.selfhostr.plimail.core.designsystem.PlimailTabBar
-import io.selfhostr.plimail.core.designsystem.TabItem
+import io.selfhostr.plimail.core.designsystem.MainTabBar
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Space
 import java.time.LocalDate
@@ -182,7 +181,7 @@ fun AgendaHome(state: AgendaUiState, actions: AgendaActions, onTab: (MainTab) ->
                 }
                 Fab(actions, Modifier.align(Alignment.BottomEnd).padding(Space.s8))
             }
-            PlimailTabBar(tabItems(), selected = MainTab.Agenda, onSelect = onTab)
+            MainTabBar(selected = MainTab.Agenda, onSelect = onTab)
         }
     }
     if (state.showCalendars) {
@@ -193,14 +192,6 @@ fun AgendaHome(state: AgendaUiState, actions: AgendaActions, onTab: (MainTab) ->
         ) { CalendarsPanel(state.calendars, actions) }
     }
 }
-
-@Composable
-private fun tabItems() = listOf(
-    TabItem(MainTab.Mail, stringResource(R.string.agenda_tab_mail), PlimailIcons.Mail),
-    TabItem(MainTab.Agenda, stringResource(R.string.agenda_tab_agenda), PlimailIcons.Calendar),
-    TabItem(MainTab.Contacts, stringResource(R.string.agenda_tab_contacts), PlimailIcons.Person),
-    TabItem(MainTab.Settings, stringResource(R.string.agenda_tab_settings), PlimailIcons.Settings),
-)
 
 @Composable
 private fun Header(state: AgendaUiState, actions: AgendaActions) {

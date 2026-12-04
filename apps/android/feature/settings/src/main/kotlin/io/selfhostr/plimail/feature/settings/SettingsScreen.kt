@@ -6,11 +6,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -44,6 +42,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.designsystem.FontSize
+import io.selfhostr.plimail.core.designsystem.MainTab
+import io.selfhostr.plimail.core.designsystem.MainTabBar
 import io.selfhostr.plimail.core.designsystem.PlimailIcons
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Space
@@ -59,7 +59,7 @@ interface SettingsActions {
 }
 
 @Composable
-fun SettingsRoute(onOpen: (SettingsEntry) -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
+fun SettingsRoute(onOpen: (SettingsEntry) -> Unit, onTab: (MainTab) -> Unit = {}, viewModel: SettingsViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // Back from a sub-screen: the counts may have changed.
     LifecycleResumeEffect(Unit) {
@@ -72,97 +72,100 @@ fun SettingsRoute(onOpen: (SettingsEntry) -> Unit, viewModel: SettingsViewModel 
             override fun open(entry: SettingsEntry) = onOpen(entry)
             override fun signOut() = viewModel.signOut()
         },
+        onTab,
     )
 }
 
 @Composable
-fun SettingsScreen(state: SettingsUiState, actions: SettingsActions) {
+fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onTab: (MainTab) -> Unit = {}) {
     val colors = PlimailTheme.colors
     var confirm by rememberSaveable { mutableStateOf(false) }
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(
-            modifier = Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())
-                .padding(start = Space.s8, end = Space.s8, top = Space.s6, bottom = Space.s8),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
-        ) {
-            Text(
-                stringResource(R.string.settings_title),
-                modifier = Modifier.semantics { heading() },
-                style = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.SemiBold),
-                color = colors.ink,
-            )
-            UserCard(state)
-            SettingsGroup {
-                SettingsRow(
-                    stringResource(R.string.settings_accounts),
-                    icon = SettingsIcons.Accounts,
-                    value = state.accountCount?.toString(),
-                    chevron = true,
-                    onClick = { actions.open(SettingsEntry.Accounts) },
-                )
-                GroupDivider()
-                SettingsRow(stringResource(R.string.settings_signatures), icon = SettingsIcons.Signatures, chevron = true, onClick = { actions.open(SettingsEntry.Signatures) })
-                GroupDivider()
-                SettingsRow(
-                    stringResource(R.string.settings_notifications),
-                    icon = SettingsIcons.Notifications,
-                    value = notificationsValue(state),
-                    chevron = true,
-                    onClick = { actions.open(SettingsEntry.Notifications) },
-                )
-                GroupDivider()
-                SettingsRow(
-                    stringResource(R.string.settings_appearance),
-                    icon = SettingsIcons.Appearance,
-                    value = themeLabel(state.theme),
-                    chevron = true,
-                    onClick = { actions.open(SettingsEntry.Appearance) },
-                )
-            }
-            SettingsGroup {
-                SettingsRow(
-                    stringResource(R.string.settings_lock),
-                    icon = SettingsIcons.Lock,
-                    value = lockValue(state.lock),
-                    chevron = true,
-                    onClick = { actions.open(SettingsEntry.Lock) },
-                )
-                GroupDivider()
-                SettingsRow(
-                    stringResource(R.string.settings_devices),
-                    icon = SettingsIcons.Devices,
-                    value = state.deviceCount?.toString(),
-                    chevron = true,
-                    onClick = { actions.open(SettingsEntry.Devices) },
-                )
-                GroupDivider()
-                SettingsRow(
-                    stringResource(R.string.settings_scan_qr),
-                    icon = PlimailIcons.ScanQr,
-                    supporting = stringResource(R.string.settings_scan_qr_note),
-                    chevron = true,
-                    onClick = { actions.open(SettingsEntry.ScanQr) },
-                )
-                GroupDivider()
-                SettingsRow(stringResource(R.string.settings_about), icon = SettingsIcons.About, chevron = true, onClick = { actions.open(SettingsEntry.About) })
-            }
-            Surface(
-                onClick = { confirm = true },
-                enabled = !state.signingOut,
-                shape = RoundedCornerShape(16.dp),
-                color = colors.surfaceRaised,
-                border = BorderStroke(1.dp, colors.line),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+        Column(Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth().statusBarsPadding().verticalScroll(rememberScrollState())
+                    .padding(start = Space.s8, end = Space.s8, top = Space.s6, bottom = Space.s8),
+                verticalArrangement = Arrangement.spacedBy(22.dp),
             ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.heightIn(min = 50.dp)) {
-                    if (state.signingOut) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.warningInk)
-                    } else {
-                        Text(stringResource(R.string.settings_sign_out), style = TextStyle(fontSize = FontSize.input, fontWeight = FontWeight.Medium), color = colors.warningInk)
+                Text(
+                    stringResource(R.string.settings_title),
+                    modifier = Modifier.semantics { heading() },
+                    style = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.SemiBold),
+                    color = colors.ink,
+                )
+                UserCard(state)
+                SettingsGroup {
+                    SettingsRow(
+                        stringResource(R.string.settings_accounts),
+                        icon = SettingsIcons.Accounts,
+                        value = state.accountCount?.toString(),
+                        chevron = true,
+                        onClick = { actions.open(SettingsEntry.Accounts) },
+                    )
+                    GroupDivider()
+                    SettingsRow(stringResource(R.string.settings_signatures), icon = SettingsIcons.Signatures, chevron = true, onClick = { actions.open(SettingsEntry.Signatures) })
+                    GroupDivider()
+                    SettingsRow(
+                        stringResource(R.string.settings_notifications),
+                        icon = SettingsIcons.Notifications,
+                        value = notificationsValue(state),
+                        chevron = true,
+                        onClick = { actions.open(SettingsEntry.Notifications) },
+                    )
+                    GroupDivider()
+                    SettingsRow(
+                        stringResource(R.string.settings_appearance),
+                        icon = SettingsIcons.Appearance,
+                        value = themeLabel(state.theme),
+                        chevron = true,
+                        onClick = { actions.open(SettingsEntry.Appearance) },
+                    )
+                }
+                SettingsGroup {
+                    SettingsRow(
+                        stringResource(R.string.settings_lock),
+                        icon = SettingsIcons.Lock,
+                        value = lockValue(state.lock),
+                        chevron = true,
+                        onClick = { actions.open(SettingsEntry.Lock) },
+                    )
+                    GroupDivider()
+                    SettingsRow(
+                        stringResource(R.string.settings_devices),
+                        icon = SettingsIcons.Devices,
+                        value = state.deviceCount?.toString(),
+                        chevron = true,
+                        onClick = { actions.open(SettingsEntry.Devices) },
+                    )
+                    GroupDivider()
+                    SettingsRow(
+                        stringResource(R.string.settings_scan_qr),
+                        icon = PlimailIcons.ScanQr,
+                        supporting = stringResource(R.string.settings_scan_qr_note),
+                        chevron = true,
+                        onClick = { actions.open(SettingsEntry.ScanQr) },
+                    )
+                    GroupDivider()
+                    SettingsRow(stringResource(R.string.settings_about), icon = SettingsIcons.About, chevron = true, onClick = { actions.open(SettingsEntry.About) })
+                }
+                Surface(
+                    onClick = { confirm = true },
+                    enabled = !state.signingOut,
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.surfaceRaised,
+                    border = BorderStroke(1.dp, colors.line),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.heightIn(min = 50.dp)) {
+                        if (state.signingOut) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.warningInk)
+                        } else {
+                            Text(stringResource(R.string.settings_sign_out), style = TextStyle(fontSize = FontSize.input, fontWeight = FontWeight.Medium), color = colors.warningInk)
+                        }
                     }
                 }
             }
-            Spacer(Modifier.navigationBarsPadding())
+            MainTabBar(selected = MainTab.Settings, onSelect = onTab)
         }
     }
     if (confirm) {

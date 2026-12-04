@@ -63,12 +63,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.MainTab
 import io.selfhostr.plimail.core.designsystem.PlimailIcons
-import io.selfhostr.plimail.core.designsystem.PlimailTabBar
+import io.selfhostr.plimail.core.designsystem.MainTabBar
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Radius
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
-import io.selfhostr.plimail.core.designsystem.TabItem
 import io.selfhostr.plimail.feature.maillist.data.FailReason
 import io.selfhostr.plimail.feature.maillist.data.MailAction
 
@@ -139,17 +138,9 @@ fun InboxScreen(state: InboxUiState, actions: InboxActions, onTab: (MainTab) -> 
                 )
             }
         }
-        PlimailTabBar(tabItems(), selected = MainTab.Mail, onSelect = onTab)
+        MainTabBar(selected = MainTab.Mail, onSelect = onTab)
     }
 }
-
-@Composable
-private fun tabItems() = listOf(
-    TabItem(MainTab.Mail, stringResource(R.string.tab_mail), PlimailIcons.Mail),
-    TabItem(MainTab.Agenda, stringResource(R.string.tab_agenda), PlimailIcons.Calendar),
-    TabItem(MainTab.Contacts, stringResource(R.string.tab_contacts), PlimailIcons.Person),
-    TabItem(MainTab.Settings, stringResource(R.string.tab_settings), PlimailIcons.Settings),
-)
 
 @Composable
 private fun Header(state: InboxUiState, actions: InboxActions) {

@@ -1,0 +1,235 @@
+{
+  "accounts": [
+    {
+      "id": "ca000001-0000-4000-8000-000000000001",
+      "name": "Radicale",
+      "serverUrl": "https://dav.example.org/",
+      "username": "alex",
+      "intervalMin": 15,
+      "lastSyncAt": "2026-12-03T08:00:00.000Z",
+      "lastError": null,
+      "calendarCount": 3,
+      "eventCount": 6
+    }
+  ],
+  "calendars": [
+    {
+      "id": "cc000001-0000-4000-8000-000000000001",
+      "accountId": "ca000001-0000-4000-8000-000000000001",
+      "accountName": "Radicale",
+      "name": "travail",
+      "serverName": "Travail",
+      "displayName": "Travail",
+      "ignored": false,
+      "color": "#7da9ff",
+      "visible": true,
+      "readOnly": false
+    },
+    {
+      "id": "cc000002-0000-4000-8000-000000000002",
+      "accountId": "ca000001-0000-4000-8000-000000000001",
+      "accountName": "Radicale",
+      "name": "reunions",
+      "serverName": "Réunions",
+      "displayName": null,
+      "ignored": false,
+      "color": "#f2b033",
+      "visible": true,
+      "readOnly": false
+    },
+    {
+      "id": "cc000003-0000-4000-8000-000000000003",
+      "accountId": "ca000001-0000-4000-8000-000000000001",
+      "accountName": "Radicale",
+      "name": "Sport",
+      "serverName": "Sport",
+      "displayName": "Sport",
+      "ignored": false,
+      "color": "#2fd17c",
+      "visible": true,
+      "readOnly": false
+    },
+    {
+      "id": "cc000004-0000-4000-8000-000000000004",
+      "accountId": "ca000001-0000-4000-8000-000000000001",
+      "accountName": "Radicale",
+      "name": "Archives",
+      "serverName": "Archives",
+      "displayName": "Archives",
+      "ignored": true,
+      "color": "#8a919c",
+      "visible": true,
+      "readOnly": true
+    }
+  ],
+  "events": [
+    {
+      "id": "ce000001-0000-4000-8000-000000000001:2026-12-03T08:00:00.000Z",
+      "eventId": "ce000001-0000-4000-8000-000000000001",
+      "calendarId": "cc000001-0000-4000-8000-000000000001",
+      "readOnly": false,
+      "summary": "Point hebdo",
+      "location": "Visio",
+      "description": null,
+      "url": null,
+      "allDay": false,
+      "start": "2026-12-03T08:00:00.000Z",
+      "end": "2026-12-03T08:30:00.000Z",
+      "timezone": "Europe/Zurich",
+      "status": "CONFIRMED",
+      "organizer": {
+        "name": "Alex Martin",
+        "email": "alex@example.org"
+      },
+      "attendees": [],
+      "reminderMinutes": null,
+      "recurrenceId": null,
+      "isRecurring": false,
+      "recurrence": null,
+      "recurrenceCustom": false,
+      "organizerIsMe": true,
+      "myStatus": null
+    },
+    {
+      "id": "ce000002-0000-4000-8000-000000000002:2026-12-03T13:00:00.000Z",
+      "eventId": "ce000002-0000-4000-8000-000000000002",
+      "calendarId": "cc000002-0000-4000-8000-000000000002",
+      "readOnly": false,
+      "summary": "Réunion de jeudi (déplacée)",
+      "location": "Salle 2",
+      "description": null,
+      "url": null,
+      "allDay": false,
+      "start": "2026-12-03T13:00:00.000Z",
+      "end": "2026-12-03T14:00:00.000Z",
+      "timezone": "Europe/Zurich",
+      "status": "CONFIRMED",
+      "organizer": {
+        "name": "Sophie Bernard",
+        "email": "sophie@example.com"
+      },
+      "attendees": [
+        {
+          "name": "Alex Martin",
+          "email": "alex@example.org",
+          "status": "NEEDS-ACTION"
+        }
+      ],
+      "reminderMinutes": null,
+      "recurrenceId": null,
+      "isRecurring": false,
+      "recurrence": null,
+      "recurrenceCustom": false,
+      "organizerIsMe": false,
+      "myStatus": "NEEDS-ACTION"
+    },
+    {
+      "id": "ce000003-0000-4000-8000-000000000003:2026-12-03T17:30:00.000Z",
+      "eventId": "ce000003-0000-4000-8000-000000000003",
+      "calendarId": "cc000003-0000-4000-8000-000000000003",
+      "readOnly": false,
+      "summary": "Sport",
+      "location": null,
+      "description": null,
+      "url": null,
+      "allDay": false,
+      "start": "2026-12-03T17:30:00.000Z",
+      "end": "2026-12-03T18:30:00.000Z",
+      "timezone": "Europe/Zurich",
+      "status": "CONFIRMED",
+      "organizer": {
+        "name": "Alex Martin",
+        "email": "alex@example.org"
+      },
+      "attendees": [],
+      "reminderMinutes": null,
+      "recurrenceId": null,
+      "isRecurring": false,
+      "recurrence": null,
+      "recurrenceCustom": false,
+      "organizerIsMe": true,
+      "myStatus": null
+    },
+    {
+      "id": "ce000004-0000-4000-8000-000000000004:2026-12-04T09:00:00.000Z",
+      "eventId": "ce000004-0000-4000-8000-000000000004",
+      "calendarId": "cc000001-0000-4000-8000-000000000001",
+      "readOnly": false,
+      "summary": "Revue du trimestre",
+      "location": "Salle 1",
+      "description": null,
+      "url": null,
+      "allDay": false,
+      "start": "2026-12-04T09:00:00.000Z",
+      "end": "2026-12-04T10:30:00.000Z",
+      "timezone": "Europe/Zurich",
+      "status": "CONFIRMED",
+      "organizer": {
+        "name": "Alex Martin",
+        "email": "alex@example.org"
+      },
+      "attendees": [],
+      "reminderMinutes": null,
+      "recurrenceId": null,
+      "isRecurring": false,
+      "recurrence": null,
+      "recurrenceCustom": false,
+      "organizerIsMe": true,
+      "myStatus": null
+    },
+    {
+      "id": "ce000005-0000-4000-8000-000000000005:2026-12-01T15:00:00.000Z",
+      "eventId": "ce000005-0000-4000-8000-000000000005",
+      "calendarId": "cc000001-0000-4000-8000-000000000001",
+      "readOnly": false,
+      "summary": "Dentiste",
+      "location": null,
+      "description": null,
+      "url": null,
+      "allDay": false,
+      "start": "2026-12-01T15:00:00.000Z",
+      "end": "2026-12-01T15:45:00.000Z",
+      "timezone": "Europe/Zurich",
+      "status": "CONFIRMED",
+      "organizer": {
+        "name": "Alex Martin",
+        "email": "alex@example.org"
+      },
+      "attendees": [],
+      "reminderMinutes": null,
+      "recurrenceId": null,
+      "isRecurring": false,
+      "recurrence": null,
+      "recurrenceCustom": false,
+      "organizerIsMe": true,
+      "myStatus": null
+    },
+    {
+      "id": "ce000006-0000-4000-8000-000000000006:2026-12-06",
+      "eventId": "ce000006-0000-4000-8000-000000000006",
+      "calendarId": "cc000003-0000-4000-8000-000000000003",
+      "readOnly": false,
+      "summary": "Anniversaire de Léa",
+      "location": null,
+      "description": null,
+      "url": null,
+      "allDay": true,
+      "start": "2026-12-06",
+      "end": "2026-12-07",
+      "timezone": null,
+      "status": "CONFIRMED",
+      "organizer": {
+        "name": "Alex Martin",
+        "email": "alex@example.org"
+      },
+      "attendees": [],
+      "reminderMinutes": null,
+      "recurrenceId": null,
+      "isRecurring": false,
+      "recurrence": null,
+      "recurrenceCustom": false,
+      "organizerIsMe": true,
+      "myStatus": null
+    }
+  ]
+}

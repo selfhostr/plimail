@@ -1,0 +1,269 @@
+import PlimailKit
+import SwiftUI
+
+/// docs/design/mobile/Settings.dc.html: the user and their server, the mail accounts, the appearance, the
+/// signed-in devices, and signing out. What the API does not offer the apps yet (signatures, notifications,
+/// lock, PGP keys) says where to set it: in Plimail on a computer.
+struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MailStore.self) private var store
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
+    @State private var sessions: [DeviceSession]?
+    @State private var confirmingSignOut = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    ScreenTitle(text: String(localized: "Réglages"))
+                    userCard
+                    Card(radius: 16) {
+                        NavigationLink {
+                            AccountsView()
+                        } label: {
+                            SettingsRow(symbol: "envelope", title: String(localized: "Comptes mail"), value: "\(store.accounts.count)")
+                        }
+                        .accessibilityIdentifier("accountsRow")
+                        SettingsRow(symbol: "signature", title: String(localized: "Signatures"), value: nil, elsewhere: true)
+                        SettingsRow(symbol: "bell", title: String(localized: "Notifications"), value: nil, elsewhere: true)
+                        NavigationLink {
+                            AppearanceView()
+                        } label: {
+                            SettingsRow(symbol: "moon", title: String(localized: "Apparence"), value: appearance.title)
+                        }
+                        .accessibilityIdentifier("appearanceRow")
+                    }
+                    Card(radius: 16) {
+                        SettingsRow(symbol: "lock", title: String(localized: "Verrouillage"), value: nil, elsewhere: true)
+                        NavigationLink {
+                            DevicesView(sessions: sessions)
+                        } label: {
+                            SettingsRow(
+                                symbol: "iphone", title: String(localized: "Appareils connectés"),
+                                value: sessions.map { "\($0.count)" })
+                        }
+                        .accessibilityIdentifier("devicesRow")
+                        SettingsRow(symbol: "key", title: String(localized: "Clés PGP"), value: nil, elsewhere: true)
+                    }
+                    Button {
+                        confirmingSignOut = true
+                    } label: {
+                        Text("Se déconnecter")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(Color.warningInk)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 16))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("signOutButton")
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
+            }
+            .background(Color.canvas.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationTitle("Réglages")
+        }
+        .tint(Color.info)
+        .task { await load() }
+        .confirmationDialog("Se déconnecter de Plimail ?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
+            Button("Se déconnecter", role: .destructive) { Task { await model.signOut() } }
+        }
+    }
+
+    private var userCard: some View {
+        HStack(spacing: 14) {
+            InitialAvatar(initial: String(store.user.name.prefix(1)).uppercased(), size: 48, background: .lineStrong)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(store.user.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.ink)
+                Text(serverLine).font(.system(size: 13)).foregroundStyle(Color.ink2)
+            }
+            Spacer()
+        }
+        .padding(14)
+        .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.line, lineWidth: 1))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// "mail.example.org · 4 comptes".
+    private var serverLine: String {
+        let host = store.client.serverURL.host() ?? store.client.serverURL.absoluteString
+        let count = store.accounts.count
+        return "\(host) · " + (count == 1 ? String(localized: "1 compte") : String(localized: "\(count) comptes"))
+    }
+
+    private func load() async {
+        let store = self.store
+        let model = self.model
+        if let sample = store.sample {
+            sessions = sample.sessions
+            return
+        }
+        do {
+            if store.accounts.isEmpty { try await store.loadAccounts() }
+            sessions = try await store.client.sessions()
+        } catch {
+            _ = model.failure(error)
+        }
+    }
+}
+
+/// A row of the settings: icon, title, value, chevron. `elsewhere`: set in Plimail on a computer.
+private struct SettingsRow: View {
+    let symbol: String
+    let title: String
+    let value: String?
+    var elsewhere = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.system(size: 17)).foregroundStyle(Color.ink2).frame(width: 24)
+            Text(title).font(.system(size: 16)).foregroundStyle(elsewhere ? Color.ink2 : Color.ink)
+            Spacer()
+            if elsewhere {
+                Text("Sur ordinateur").font(.system(size: 14)).foregroundStyle(Color.ink3)
+            } else {
+                if let value { Text(value).font(.system(size: 14)).foregroundStyle(Color.ink2) }
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.ink3)
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 50)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) { RowDivider() }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(elsewhere ? String(localized: "Se règle dans Plimail sur ordinateur") : "")
+    }
+}
+
+/// The mail accounts, with the error of the last sync when it failed.
+private struct AccountsView: View {
+    @Environment(MailStore.self) private var store
+
+    var body: some View {
+        ScrollView {
+            Card {
+                ForEach(store.accounts) { account in
+                    HStack(spacing: 12) {
+                        AccountChip(account: account, size: 32)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(account.name).font(.system(size: 16)).foregroundStyle(Color.ink)
+                            Text(account.email).font(.system(size: 13)).foregroundStyle(Color.ink2)
+                            if account.hasError {
+                                Text("La dernière synchronisation a échoué.")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Color.warningInk)
+                            }
+                        }
+                        Spacer()
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .overlay(alignment: .bottom) { RowDivider() }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .padding(16)
+            Text("Ajoutez ou modifiez un compte dans Plimail sur ordinateur.")
+                .font(.system(size: 13))
+                .foregroundStyle(Color.ink2)
+                .padding(.horizontal, 20)
+        }
+        .background(Color.canvas.ignoresSafeArea())
+        .navigationTitle("Comptes mail")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.canvas, for: .navigationBar)
+    }
+}
+
+/// Système, Sombre or Clair, kept on this device.
+private struct AppearanceView: View {
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
+
+    var body: some View {
+        ScrollView {
+            Card {
+                ForEach(Appearance.allCases) { option in
+                    Button {
+                        appearance = option
+                    } label: {
+                        HStack {
+                            Text(option.title).font(.system(size: 16)).foregroundStyle(Color.ink)
+                            Spacer()
+                            if option == appearance {
+                                Image(systemName: "checkmark").font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(Color.info)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 48)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(option == appearance ? .isSelected : [])
+                    .overlay(alignment: .bottom) { RowDivider() }
+                }
+            }
+            .padding(16)
+        }
+        .background(Color.canvas.ignoresSafeArea())
+        .navigationTitle("Apparence")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.canvas, for: .navigationBar)
+    }
+}
+
+/// The browsers and devices signed in to the account.
+private struct DevicesView: View {
+    let sessions: [DeviceSession]?
+
+    var body: some View {
+        ScrollView {
+            if let sessions {
+                Card {
+                    ForEach(sessions) { session in
+                        HStack(spacing: 12) {
+                            Image(systemName: session.label.contains("iPhone") || session.label.contains("Android")
+                                ? "iphone" : "laptopcomputer")
+                                .font(.system(size: 18))
+                                .foregroundStyle(Color.ink2)
+                                .frame(width: 28)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(session.label).font(.system(size: 16)).foregroundStyle(Color.ink)
+                                Text(detail(session)).font(.system(size: 13)).foregroundStyle(Color.ink2)
+                            }
+                            Spacer()
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .overlay(alignment: .bottom) { RowDivider() }
+                    }
+                }
+                .padding(16)
+                Text("Déconnectez un appareil dans Plimail sur ordinateur : Réglages › Sécurité.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.ink2)
+                    .padding(.horizontal, 20)
+            } else {
+                ProgressView().tint(Color.ink2).padding(40)
+            }
+        }
+        .background(Color.canvas.ignoresSafeArea())
+        .navigationTitle("Appareils connectés")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.canvas, for: .navigationBar)
+    }
+
+    private func detail(_ session: DeviceSession) -> String {
+        if session.isCurrent { return String(localized: "Cet appareil") }
+        guard let seen = session.lastSeen else { return session.ip ?? "" }
+        let when = String(localized: "Vu \(seen.formatted(.relative(presentation: .named)))")
+        return [when, session.ip].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+#Preview("Réglages") {
+    SettingsView().previewEnvironment()
+}

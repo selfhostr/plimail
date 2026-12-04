@@ -1,0 +1,523 @@
+import PlimailKit
+import QuickLook
+import SwiftUI
+
+/// docs/design/mobile/Read.dc.html: the subject, the sender with their address always visible, the banner of
+/// the hidden images, the body, the attachments, and the action bar (archive, delete, move, reply, more).
+struct ReadView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MailStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let neighbours: [MessageSummary]
+    let scope: MailScope
+    let onRead: (String, Bool) -> Void
+    let onStar: (String, Bool) -> Void
+    let onRemove: (MessageSummary, Removal) -> Void
+    let onMoved: (String) -> Void
+    @State private var current: MessageSummary
+    @State private var detail: MessageDetail?
+    @State private var content: MessageBody?
+    @State private var bodyHeight: CGFloat = 1
+    @State private var failure: String?
+    @State private var showingImages = false
+    @State private var moving = false
+    @State private var confirmingDelete = false
+    @State private var preview: URL?
+    @State private var downloading: String?
+
+    init(
+        summary: MessageSummary, neighbours: [MessageSummary], scope: MailScope,
+        onRead: @escaping (String, Bool) -> Void, onStar: @escaping (String, Bool) -> Void,
+        onRemove: @escaping (MessageSummary, Removal) -> Void, onMoved: @escaping (String) -> Void
+    ) {
+        _current = State(initialValue: summary)
+        self.neighbours = neighbours
+        self.scope = scope
+        self.onRead = onRead
+        self.onStar = onStar
+        self.onRemove = onRemove
+        self.onMoved = onMoved
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(subject)
+                    .font(.system(size: 22, weight: .semibold))
+                    .lineSpacing(3)
+                    .foregroundStyle(Color.ink)
+                    .textSelection(.enabled)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("readSubject")
+                sender
+                if content?.remoteImagesBlocked == true { imagesBanner }
+                bodyArea
+                if let attachments = content?.attachments, !attachments.isEmpty {
+                    VStack(spacing: 8) {
+                        ForEach(attachments) { attachment in
+                            AttachmentRow(attachment: attachment, downloading: downloading == attachment.part) {
+                                Task { await open(attachment) }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 24)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Color.canvas.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.canvas, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { step(-1) } label: { Image(systemName: "chevron.up") }
+                    .foregroundStyle(Color.ink2)
+                    .disabled(neighbour(-1) == nil)
+                    .accessibilityLabel("Mail précédent")
+                Button { step(1) } label: { Image(systemName: "chevron.down") }
+                    .foregroundStyle(Color.ink2)
+                    .disabled(neighbour(1) == nil)
+                    .accessibilityLabel("Mail suivant")
+                Menu {
+                    Button { Task { await setRead(false) } } label: {
+                        Label("Marquer comme non lu", systemImage: "envelope.badge")
+                    }
+                    Button { Task { await toggleStar() } } label: {
+                        Label(
+                            detail?.isStarred == true ? "Ne plus suivre" : "Suivre",
+                            systemImage: detail?.isStarred == true ? "star.slash" : "star")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle").foregroundStyle(Color.ink)
+                }
+                .disabled(detail == nil)
+                .accessibilityLabel("Plus d'actions")
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
+        .task(id: current.id) { await load() }
+        .sheet(isPresented: $moving) {
+            if let detail {
+                MoveSheet(accountId: detail.accountId, currentPath: detail.folder) { mailbox in
+                    Task { await move(to: mailbox) }
+                }
+            }
+        }
+        .confirmationDialog(
+            "Supprimer définitivement ce message ?", isPresented: $confirmingDelete, titleVisibility: .visible
+        ) {
+            Button("Supprimer", role: .destructive) { remove(.trash) }
+        }
+        .quickLookPreview($preview)
+    }
+
+    private var subject: String {
+        let text = detail?.subject ?? current.subject ?? ""
+        return text.isEmpty ? String(localized: "(sans objet)") : text
+    }
+
+    private var sender: some View {
+        let name = detail?.from?.label ?? current.sender
+        let email = detail?.from?.email ?? current.fromEmail ?? ""
+        return HStack(alignment: .center, spacing: 12) {
+            InitialAvatar(initial: current.senderInitial)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("senderName")
+                if !email.isEmpty, email != name {
+                    Text(email)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.ink2)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("senderEmail")
+                }
+                Text(recipientsLine)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.ink2)
+                    .lineLimit(2)
+            }
+        }
+    }
+
+    /// "À moi · aujourd'hui 10:42".
+    private var recipientsLine: String {
+        let own = store.ownAddresses
+        let names = ((detail?.to ?? []) + (detail?.cc ?? [])).map {
+            own.contains($0.email.lowercased()) ? String(localized: "moi") : $0.label
+        }
+        let to = names.isEmpty ? nil : String(localized: "À \(names.joined(separator: ", "))")
+        let date = (detail?.date ?? current.date)?.readLabel
+        return [to, date].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private var imagesBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "photo").font(.system(size: 15)).foregroundStyle(Color.ink2)
+            Text("Images masquées pour protéger votre vie privée.")
+                .font(.system(size: 13))
+                .foregroundStyle(Color.inkBody)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                Task { await showImages() }
+            } label: {
+                Group {
+                    if showingImages { ProgressView().controlSize(.small) } else { Text("Afficher") }
+                }
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Color.ink)
+                .padding(.horizontal, 10)
+                .frame(height: 32)
+                .background(Color.lineStrong, in: RoundedRectangle(cornerRadius: 8))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(showingImages)
+            .accessibilityIdentifier("showImagesButton")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+        .background(Color.surface2, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder private var bodyArea: some View {
+        if let content {
+            MessageBodyView(
+                messageId: current.id, content: content, client: store.sample == nil ? store.client : nil,
+                height: $bodyHeight,
+                onMailto: { url in
+                    if let draft = Draft(mailto: url) { store.write(draft) }
+                }
+            )
+            .frame(height: bodyHeight)
+        } else if let failure {
+            VStack(alignment: .leading, spacing: 12) {
+                ErrorText(message: failure)
+                Button("Réessayer") { Task { await load() } }
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Color.info)
+                    .frame(minHeight: 44)
+            }
+        } else {
+            ProgressView().tint(Color.ink2).frame(maxWidth: .infinity, minHeight: 120)
+        }
+    }
+
+    private var actionBar: some View {
+        HStack(spacing: 0) {
+            ActionButton(symbol: "archivebox", title: String(localized: "Archiver")) { remove(.archive) }
+                .accessibilityIdentifier("archiveButton")
+            ActionButton(symbol: "trash", title: String(localized: "Supprimer")) {
+                if scope.deletesPermanently { confirmingDelete = true } else { remove(.trash) }
+            }
+            .accessibilityIdentifier("deleteButton")
+            ActionButton(symbol: "folder", title: String(localized: "Déplacer")) { moving = true }
+                .accessibilityIdentifier("moveButton")
+            ActionButton(symbol: "arrowshape.turn.up.left", title: String(localized: "Répondre")) { answer(.reply) }
+                .accessibilityIdentifier("replyButton")
+            Menu {
+                Button { answer(.replyAll) } label: { Label("Répondre à tous", systemImage: "arrowshape.turn.up.left.2") }
+                Button { answer(.forward) } label: { Label("Transférer", systemImage: "arrowshape.turn.up.right") }
+            } label: {
+                ActionLabel(symbol: "ellipsis", title: String(localized: "Plus"))
+            }
+            .accessibilityIdentifier("moreButton")
+        }
+        .disabled(detail == nil)
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+        .background(Color.surface.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { RowDivider() }
+    }
+
+    // MARK: Actions
+
+    private func neighbour(_ offset: Int) -> MessageSummary? {
+        guard let index = neighbours.firstIndex(where: { $0.id == current.id }) else { return nil }
+        let next = index + offset
+        return neighbours.indices.contains(next) ? neighbours[next] : nil
+    }
+
+    private func step(_ offset: Int) {
+        if let next = neighbour(offset) { current = next }
+    }
+
+    private func load() async {
+        let store = self.store
+        let model = self.model
+        detail = nil
+        content = nil
+        failure = nil
+        bodyHeight = 1
+        if let sample = store.sample {
+            detail = sample.detail
+            content = sample.body
+            return
+        }
+        let client = store.client
+        let id = current.id
+        do {
+            async let headers = client.message(id: id)
+            async let body = client.body(messageId: id)
+            let (loadedDetail, loadedBody) = try await (headers, body)
+            detail = loadedDetail
+            content = loadedBody
+            if !loadedDetail.isRead {
+                try await client.setRead(messageId: id, true)
+                detail?.isRead = true
+                onRead(id, true)
+            }
+        } catch {
+            guard let message = model.failure(error) else { return }
+            if detail == nil || content == nil {
+                failure = String(localized: "Impossible d'afficher ce message.") + " " + message
+            }
+        }
+    }
+
+    private func showImages() async {
+        let store = self.store
+        let model = self.model
+        guard store.sample == nil else { return }
+        showingImages = true
+        defer { showingImages = false }
+        do {
+            content = try await store.client.body(messageId: current.id, remoteImages: true)
+        } catch {
+            if let message = model.failure(error) { store.show(message, isError: true) }
+        }
+    }
+
+    private func setRead(_ read: Bool) async {
+        let store = self.store
+        let model = self.model
+        guard let id = detail?.id else { return }
+        do {
+            if store.sample == nil { try await store.client.setRead(messageId: id, read) }
+            detail?.isRead = read
+            onRead(id, read)
+            store.show(read ? String(localized: "Marqué comme lu") : String(localized: "Marqué comme non lu"))
+        } catch {
+            if let message = model.failure(error) { store.show(message, isError: true) }
+        }
+    }
+
+    private func toggleStar() async {
+        let store = self.store
+        let model = self.model
+        guard let detail else { return }
+        let starred = !detail.isStarred
+        do {
+            if store.sample == nil { try await store.client.setStarred(messageId: detail.id, starred) }
+            self.detail?.isStarred = starred
+            onStar(detail.id, starred)
+        } catch {
+            if let message = model.failure(error) { store.show(message, isError: true) }
+        }
+    }
+
+    private func remove(_ removal: Removal) {
+        onRemove(current, removal)
+        dismiss()
+    }
+
+    private func move(to mailbox: Mailbox) async {
+        let store = self.store
+        let model = self.model
+        let id = current.id
+        do {
+            if store.sample == nil {
+                let moved = try await store.client.move(messageIds: [id], to: mailbox.path)
+                guard moved.contains(id) else {
+                    store.show(String(localized: "Le message n'a pas été déplacé."), isError: true)
+                    return
+                }
+            }
+            onMoved(id)
+            store.show(String(localized: "Déplacé vers \(mailbox.title)"))
+            dismiss()
+        } catch {
+            if let message = model.failure(error) { store.show(message, isError: true) }
+        }
+    }
+
+    private func answer(_ kind: Draft.Kind) {
+        guard let detail else { return }
+        store.write(
+            Draft.answering(kind, to: detail, bodyText: content?.plainText, ownAddresses: store.ownAddresses))
+    }
+
+    private func open(_ attachment: Attachment) async {
+        let store = self.store
+        let model = self.model
+        guard store.sample == nil else { return }
+        downloading = attachment.part
+        defer { downloading = nil }
+        do {
+            let data = try await store.client.attachment(messageId: current.id, part: attachment.part)
+            let folder = FileManager.default.temporaryDirectory
+                .appending(path: "attachments/\(current.id)", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let name = attachment.filename.replacingOccurrences(of: "/", with: "_")
+            let file = folder.appending(path: name.isEmpty ? "piece-jointe" : name, directoryHint: .notDirectory)
+            try data.write(to: file, options: [.atomic, .completeFileProtection])
+            preview = file
+        } catch {
+            if let message = model.failure(error) { store.show(message, isError: true) }
+        }
+    }
+}
+
+/// An icon over its label, in the action bar.
+private struct ActionLabel: View {
+    let symbol: String
+    let title: String
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Image(systemName: symbol).font(.system(size: 19)).foregroundStyle(Color.ink)
+                .frame(height: 24)
+            Text(title).font(.system(size: 11)).foregroundStyle(Color.ink2)
+        }
+        .frame(maxWidth: .infinity, minHeight: 48)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct ActionButton: View {
+    let symbol: String
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { ActionLabel(symbol: symbol, title: title) }
+            .buttonStyle(.plain)
+    }
+}
+
+struct AttachmentRow: View {
+    let attachment: Attachment
+    let downloading: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Text(attachment.badge)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(isPDF ? Color.warningInk : Color.ink2)
+                    .frame(width: 40, height: 40)
+                    .background(isPDF ? Color.warning.opacity(0.12) : Color.surface2, in: RoundedRectangle(cornerRadius: 8))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(attachment.filename.isEmpty ? String(localized: "Pièce jointe") : attachment.filename)
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color.ink)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text(Int64(attachment.size).formatted(.byteCount(style: .file)))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.ink2)
+                }
+                Spacer(minLength: 0)
+                if downloading { ProgressView().controlSize(.small) }
+            }
+            .padding(12)
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.line, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(downloading)
+        .accessibilityLabel("\(attachment.filename), \(Int64(attachment.size).formatted(.byteCount(style: .file)))")
+        .accessibilityHint("Ouvre la pièce jointe")
+    }
+
+    private var isPDF: Bool { attachment.type == "application/pdf" || attachment.badge == "PDF" }
+}
+
+/// The mailboxes of the message's account, to move it to one of them.
+private struct MoveSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MailStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let accountId: String
+    let currentPath: String
+    let choose: (Mailbox) -> Void
+    @State private var mailboxes: [Mailbox]?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Card {
+                    ForEach((mailboxes ?? []).filter { $0.path != currentPath }) { mailbox in
+                        Button {
+                            dismiss()
+                            choose(mailbox)
+                        } label: {
+                            HStack {
+                                Text(mailbox.title).font(.system(size: 16)).foregroundStyle(Color.ink)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 48)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .overlay(alignment: .bottom) { RowDivider() }
+                        .accessibilityIdentifier("moveTo-\(mailbox.path)")
+                    }
+                }
+                .padding(16)
+                .overlay { if mailboxes == nil { ProgressView().tint(Color.ink2) } }
+            }
+            .background(Color.canvas.ignoresSafeArea())
+            .navigationTitle("Déplacer vers")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Annuler") { dismiss() }.foregroundStyle(Color.info)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationBackground(Color.canvas)
+        .task { await load() }
+    }
+
+    private func load() async {
+        let store = self.store
+        let model = self.model
+        if let sample = store.sample {
+            mailboxes = sample.mailboxes[accountId] ?? []
+            return
+        }
+        do {
+            mailboxes = try await store.client.mailboxes(accountId: accountId).filter { !$0.isHidden }.sortedForDisplay()
+        } catch {
+            mailboxes = []
+            if let message = model.failure(error) { store.show(message, isError: true) }
+        }
+    }
+}
+
+#Preview("Lecture") {
+    NavigationStack {
+        ReadView(
+            summary: SampleData.preview.messages[0], neighbours: SampleData.preview.messages, scope: .all,
+            onRead: { _, _ in }, onStar: { _, _ in }, onRemove: { _, _ in }, onMoved: { _ in })
+    }
+    .previewEnvironment()
+}
+
+#Preview("Pièce jointe") {
+    AttachmentRow(attachment: SampleData.preview.body.attachments[0], downloading: false) {}
+        .padding()
+        .background(Color.canvas)
+}

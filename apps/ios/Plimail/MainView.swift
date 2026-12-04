@@ -1,0 +1,76 @@
+import PlimailKit
+import SwiftUI
+import UIKit
+
+/// The signed-in app: the tab bar of the mockups (Courrier, Agenda, Contacts, Réglages), the composer that any
+/// screen can open, and the toast.
+struct MainView: View {
+    enum Tab: Hashable {
+        case mail, agenda, contacts, settings
+    }
+
+    @State private var store: MailStore
+    @State private var tab = Tab.mail
+
+    init(client: PlimailClient, user: User, sample: SampleData? = nil) {
+        _store = State(initialValue: MailStore(client: client, user: user, sample: sample))
+        Self.styleTabBar()
+    }
+
+    var body: some View {
+        TabView(selection: $tab) {
+            InboxView()
+                .tabItem { Label("Courrier", systemImage: "envelope") }
+                .tag(Tab.mail)
+            AgendaView()
+                .tabItem { Label("Agenda", systemImage: "calendar") }
+                .tag(Tab.agenda)
+            ContactsView()
+                .tabItem { Label("Contacts", systemImage: "person.2") }
+                .tag(Tab.contacts)
+            SettingsView()
+                .tabItem { Label("Réglages", systemImage: "gearshape") }
+                .tag(Tab.settings)
+        }
+        .tint(Color.ink)
+        .environment(store)
+        .sheet(item: $store.compose) { request in
+            ComposeView(draft: request.draft, files: request.files)
+                .environment(store)
+        }
+        .overlay(alignment: .bottom) {
+            if let toast = store.toast {
+                ToastView(toast: toast) { store.undoToast() }
+                    .padding(.bottom, 56)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .id(toast.id)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: store.toast?.id)
+    }
+
+    /// The bar of the mockups: the surface ground, a line on top, the ink for the chosen tab, grey for the others.
+    private static func styleTabBar() {
+        let appearance = UITabBarAppearance()
+        appearance.configureWithOpaqueBackground()
+        appearance.backgroundColor = UIColor.token(.surface)
+        appearance.shadowColor = UIColor.token(.line)
+        for layout in [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance, appearance.compactInlineLayoutAppearance] {
+            layout.normal.iconColor = UIColor.token(.ink2)
+            layout.normal.titleTextAttributes = [.foregroundColor: UIColor.token(.ink2)]
+            layout.selected.iconColor = UIColor.token(.ink)
+            layout.selected.titleTextAttributes = [.foregroundColor: UIColor.token(.ink)]
+        }
+        UITabBar.appearance().standardAppearance = appearance
+        UITabBar.appearance().scrollEdgeAppearance = appearance
+    }
+}
+
+#Preview("Onglets") {
+    let sample = SampleData.preview
+    MainView(
+        client: PlimailClient(serverURL: URL(string: "https://mail.example.org")!, store: InMemoryCredentialStore()),
+        user: sample.user, sample: sample
+    )
+    .previewEnvironment()
+}

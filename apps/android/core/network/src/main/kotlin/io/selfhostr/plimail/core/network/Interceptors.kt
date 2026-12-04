@@ -36,3 +36,22 @@ class BearerInterceptor(private val current: CurrentServer) : Interceptor {
         return chain.proceed(request)
     }
 }
+
+/**
+ * A `401 invalid_token` (specs/api/auth.md#device-tokens: revoked, past its lifetime, a replaced token reused)
+ * to a request sent with the current token tells [CurrentServer.onInvalidToken]. An answer to an older token
+ * (one replaced by a refresh, still in flight) says nothing about the current one and is ignored.
+ */
+class InvalidTokenInterceptor(private val current: CurrentServer) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val response = chain.proceed(request)
+        if (response.code != 401) return response
+        val sent = request.header("Authorization")?.removePrefix("Bearer ")?.takeIf { it.startsWith("plmd_") } ?: return response
+        if (sent != current.bearer) return response
+        val invalid = response.header("WWW-Authenticate")?.contains("invalid_token") == true ||
+            runCatching { response.peekBody(4096).string().contains("\"invalid_token\"") }.getOrDefault(false)
+        if (invalid) current.onInvalidToken?.invoke(sent)
+        return response
+    }
+}

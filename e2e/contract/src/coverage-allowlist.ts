@@ -33,6 +33,17 @@ const justified: readonly Exemption[] = [
         'needs generated OpenPGP keys and a directory to ask: covered by apps/api/src/routes/pgp.test.ts and ownership.test.ts',
     }),
   ),
+  ...(['success', 400, 409, 429] as const).map((want) => ({
+    route: 'accounts.sendVerification',
+    want,
+    reason:
+      'each of these sends a code, or needs one sent, through the system email: the contract run must not mail anyone (apps/api unit tests cover them)',
+  })),
+  ...(['success', 429] as const).map((want) => ({
+    route: 'accounts.confirmVerification',
+    want,
+    reason: 'needs a code that was sent by mail: the run sends none (apps/api unit tests cover it)',
+  })),
   // Statuses no healthy lab backend answers on demand.
   {
     route: '*',
@@ -69,6 +80,65 @@ const justified: readonly Exemption[] = [
     reason: 'media type refusals need a crafted upstream or upload; covered by the unit tests of apps/api',
   },
 
+  // Backup: a real backup or restore of the lab instance would wipe the run's own data.
+  {
+    route: 'admin.backupConfirm',
+    want: 'success',
+    reason:
+      'needs the admin password confirmed, then backs up or replaces the whole lab instance: the round trip is in apps/api/src/routes/adminBackup.test.ts',
+  },
+  {
+    route: 'admin.backupCheck',
+    want: 'success',
+    reason:
+      'needs the admin password confirmed, then backs up or replaces the whole lab instance: the round trip is in apps/api/src/routes/adminBackup.test.ts',
+  },
+  {
+    route: 'admin.backupPrepare',
+    want: 'success',
+    reason:
+      'needs the admin password confirmed, then backs up or replaces the whole lab instance: the round trip is in apps/api/src/routes/adminBackup.test.ts',
+  },
+  {
+    route: 'admin.backupDownload',
+    want: 'success',
+    reason:
+      'needs the admin password confirmed, then backs up or replaces the whole lab instance: the round trip is in apps/api/src/routes/adminBackup.test.ts',
+  },
+  {
+    route: 'admin.backupRestore',
+    want: 'success',
+    reason:
+      'needs the admin password confirmed, then backs up or replaces the whole lab instance: the round trip is in apps/api/src/routes/adminBackup.test.ts',
+  },
+  {
+    route: 'admin.backupCheck',
+    want: 409,
+    reason: 'another backup job running at the same time: covered by apps/api/src/routes/adminBackup.test.ts',
+  },
+  {
+    route: 'admin.backupPrepare',
+    want: 409,
+    reason: 'another backup job running at the same time: covered by apps/api/src/routes/adminBackup.test.ts',
+  },
+  {
+    route: 'admin.backupRestore',
+    want: 409,
+    reason: 'another backup job running at the same time: covered by apps/api/src/routes/adminBackup.test.ts',
+  },
+  {
+    route: 'admin.backupPrepare',
+    want: 400,
+    reason:
+      'only reached after the admin confirmed their identity: covered by apps/api/src/routes/adminBackup.test.ts',
+  },
+  {
+    route: 'admin.backupRestore',
+    want: 400,
+    reason:
+      'only reached after the admin confirmed their identity: covered by apps/api/src/routes/adminBackup.test.ts',
+  },
+
   // Success cases that need the outside world or a state the run cannot reach.
   {
     route: 'accounts.autodiscover',
@@ -96,6 +166,12 @@ const justified: readonly Exemption[] = [
     want,
     reason:
       'needs the assistant on (AI_PROVIDERS and a provider): the run never sends mail to a provider; routes/ai.test.ts covers it with a fake provider',
+  })),
+  ...(['success', 404, 409] as const).map((want) => ({
+    route: 'ai.chat',
+    want,
+    reason:
+      'needs the assistant on (AI_PROVIDERS and a provider): the chat never sends mail to a provider; routes/aiChat.test.ts covers it with a fake provider',
   })),
   {
     route: 'categories.refreshSource',
@@ -133,6 +209,22 @@ const justified: readonly Exemption[] = [
     route: 'auth.register',
     want: 'success',
     reason: 'registration closes after the first user, which the run signs in as (or registers) at bootstrap',
+  },
+  {
+    route: 'auth.deviceLogin',
+    want: 403,
+    reason: 'needs password sign-in switched off for the whole server, which every other case needs',
+  },
+  {
+    route: 'auth.deviceLogin',
+    want: 409,
+    reason: 'needs 50 active devices on one user; the route tests of apps/api cover the cap',
+  },
+  {
+    route: 'auth.lock',
+    want: 400,
+    reason:
+      'refused only to a device token (bearer); the run signs in with cookies, apps/api route tests cover it',
   },
   {
     route: 'auth.pushVapidKey',

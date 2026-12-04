@@ -41,6 +41,7 @@ describe('security: overview', () => {
       "Clés d'accès",
       'Verrouillage',
       'Sessions actives',
+      'Applications mobiles',
       'Journal de sécurité',
       "Jetons d'API",
     ]) {
@@ -431,5 +432,34 @@ describe('security: sessions', () => {
     await waitFor(() => expect(security.sessions).toHaveLength(1));
     await waitFor(() => expect(screen.queryByText(/Safari sur iOS/)).toBeNull());
     expect(screen.getByRole('button', { name: 'Déconnecter les autres' })).toHaveProperty('disabled', true);
+  });
+});
+
+describe('security: mobile apps', () => {
+  it('lists the devices with their platform and revokes one after a confirmation', async () => {
+    const user = await open();
+    const list = await screen.findByRole('list', { name: 'Applications mobiles' });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((r) => r.textContent),
+    ).toEqual([expect.stringContaining('Pixel 9')]);
+    expect(within(list).getByText(/Android · 198\.51\.100\.7 · Utilisée/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: "Plus d'actions : Pixel 9" }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Déconnecter' }));
+    const d = await alertDialog('Déconnecter « Pixel 9 » ?');
+    await user.click(within(d).getByRole('button', { name: 'Déconnecter' }));
+    expect(await screen.findByText('Aucune application connectée.')).toBeTruthy();
+    expect(security.devices).toEqual([]);
+  });
+
+  it('says the device is gone when the server does not know it any more', async () => {
+    const user = await open();
+    await user.click(await screen.findByRole('button', { name: "Plus d'actions : Pixel 9" }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Déconnecter' }));
+    const d = await alertDialog('Déconnecter « Pixel 9 » ?');
+    security.devices = [];
+    await user.click(within(d).getByRole('button', { name: 'Déconnecter' }));
+    expect((await within(d).findByRole('alert')).textContent).toBe("Cet appareil n'est plus connecté.");
   });
 });

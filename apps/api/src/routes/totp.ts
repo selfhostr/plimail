@@ -12,7 +12,15 @@ import {
   replaceRecoveryCodes,
   useRecoveryCode,
 } from '../auth/recoveryCodes.ts';
-import { decryptTotpSecret, encryptTotpSecret, normalizeCode, totpSetup, verifyTotp } from '../auth/totp.ts';
+import {
+  decryptTotpSecret,
+  encryptTotpSecret,
+  normalizeCode,
+  setTotpLastStep,
+  totpSetup,
+  totpStep,
+  useTotpCode,
+} from '../auth/totp.ts';
 import type { Api } from '../route.ts';
 import { requireReauth } from './auth.ts';
 import { byId, type Ctx, loose } from './helpers.ts';
@@ -63,7 +71,8 @@ export function registerTotpRoutes(api: Api): void {
       clearPending(c);
       return c.json({ error: 'Setup session expired. Start over.' }, 400);
     }
-    if (!(await verifyTotp(secret, normalizeCode(body.code), deps.auth.now()))) {
+    const step = await totpStep(secret, normalizeCode(body.code), deps.auth.now());
+    if (step === null) {
       return c.json({ error: 'Invalid code, check your device clock and try again.' }, 400);
     }
     // Made on the first generation of the instance, outside the user's transaction.
@@ -75,6 +84,8 @@ export function registerTotpRoutes(api: Api): void {
         .set({ totp_secret: encryptTotpSecret(secret, deps.config.encryptionKey), totp_enabled: true })
         .where('id', '=', c.get('userId'))
         .execute();
+      // The code just typed cannot sign in again.
+      await setTotpLastStep(trx, c.get('userId'), step);
       // Codes of an earlier secret would no longer match anyway; they are replaced by the new set, which
       // the answer shows this once.
       return replaceRecoveryCodes(trx, hmacKey, c.get('userId'), secret);
@@ -123,7 +134,7 @@ export function registerTotpRoutes(api: Api): void {
       const recovery = /^\d{6}$/.test(code) ? null : normalizeRecoveryCode(body.code);
       const valid = recovery
         ? await useRecoveryCode(deps.db, deps.config.encryptionKey, deps.log, userId, secret, recovery)
-        : await verifyTotp(secret, code, deps.auth.now());
+        : await useTotpCode(deps.db, userId, secret, code, deps.auth.now());
       if (!valid) return c.json({ error: 'Invalid code' }, 403);
     }
     await deps.db.transaction().execute(async (trx) => {

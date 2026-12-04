@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { qrMock } from '../../mocks/qrHandlers.ts';
+import { PASSWORD } from '../../mocks/settings/security.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 beforeEach(() => qrMock.reset());
@@ -12,6 +13,9 @@ async function open() {
   const user = userEvent.setup();
   await renderApp('/settings/security');
   await user.click(await screen.findByRole('button', { name: 'Connecter un téléphone' }));
+  const ask = await screen.findByRole('dialog', { name: 'Confirmez votre mot de passe' });
+  await user.type(within(ask).getByLabelText('Mot de passe'), PASSWORD);
+  await user.click(within(ask).getByRole('button', { name: 'Afficher le code' }));
   const dialog = await screen.findByRole('dialog', { name: /Connecter un téléphone/ });
   return { user, dialog };
 }
@@ -62,6 +66,39 @@ describe('connect a phone: the code', () => {
   });
 });
 
+describe('connect a phone: the password', () => {
+  it('asks for the current password first and sends it with the pairing request', async () => {
+    await open();
+    const sent = qrMock.sent.find((x) => x.id === 'auth.qrPairCreate');
+    expect(sent?.body).toEqual({ currentPassword: PASSWORD });
+  });
+
+  it('says the password is wrong, keeps the box open and shows no code', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/security');
+    await user.click(await screen.findByRole('button', { name: 'Connecter un téléphone' }));
+    const ask = await screen.findByRole('dialog', { name: 'Confirmez votre mot de passe' });
+    await user.type(within(ask).getByLabelText('Mot de passe'), 'faux');
+    await user.click(within(ask).getByRole('button', { name: 'Afficher le code' }));
+    expect(await within(ask).findByText('Le mot de passe est faux.')).toBeTruthy();
+    expect(qrMock.pairing).toBeNull();
+    expect(screen.queryByRole('img', { name: /Code QR/ })).toBeNull();
+    // A right one then goes through from the same box.
+    await user.clear(within(ask).getByLabelText('Mot de passe'));
+    await user.type(within(ask).getByLabelText('Mot de passe'), PASSWORD);
+    await user.click(within(ask).getByRole('button', { name: 'Afficher le code' }));
+    expect(await screen.findByRole('img', { name: /Code QR/ })).toBeTruthy();
+  });
+
+  it('does not ask for the password again when a code is renewed', async () => {
+    qrMock.pairTtl = 1;
+    await open();
+    await waitFor(() => expect(qrMock.created).toBe(2), { timeout: 5000 });
+    const creates = qrMock.sent.filter((x) => x.id === 'auth.qrPairCreate');
+    expect(creates[1]?.body).toEqual({});
+  });
+});
+
 describe('connect a phone: the approval', () => {
   it('asks to approve the phone that scanned, then says it is connected', async () => {
     const { user, dialog } = await open();
@@ -109,6 +146,9 @@ describe('connect a phone: a server without the routes', () => {
     const user = userEvent.setup();
     await renderApp('/settings/security');
     await user.click(await screen.findByRole('button', { name: 'Connecter un téléphone' }));
+    const ask = await screen.findByRole('dialog', { name: 'Confirmez votre mot de passe' });
+    await user.type(within(ask).getByLabelText('Mot de passe'), PASSWORD);
+    await user.click(within(ask).getByRole('button', { name: 'Afficher le code' }));
     const button = await screen.findByRole('button', { name: 'Bientôt disponible' });
     expect(button.hasAttribute('disabled')).toBe(true);
     expect(screen.queryByRole('dialog')).toBeNull();

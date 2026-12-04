@@ -79,8 +79,10 @@ export function loadCutoverConfig(env: Record<string, string | undefined> = proc
     smtpPort: int(env.CUTOVER_SMTP_PORT, 1025),
     mailpitApi: env.CUTOVER_MAILPIT_API || 'http://127.0.0.1:8025',
     mailHost: env.CUTOVER_MAIL_HOST || dockerGateway(),
-    imapServer: { host: '127.0.0.1', port: int(env.CUTOVER_IMAP_PORT, 31143) },
-    caldavServer: { host: '127.0.0.1', port: int(env.LEGACY_CALDAV_PORT, 35232) },
+    // CUTOVER_SERVER_HOST: where a backend in a container reaches the lab's published ports (the bridge
+    // gateway, for deploy/cutover/rehearsal); `stackUp` sets both itself for cutover-check.
+    imapServer: { host: env.CUTOVER_SERVER_HOST || '127.0.0.1', port: int(env.CUTOVER_IMAP_PORT, 31143) },
+    caldavServer: { host: env.CUTOVER_SERVER_HOST || '127.0.0.1', port: int(env.LEGACY_CALDAV_PORT, 35232) },
     mailUser: env.CUTOVER_MAIL_USER || 'u7',
     mailPassword: env.CUTOVER_MAIL_PASSWORD || 'test',
     newApiDir: path.resolve(env.CUTOVER_NEW_API_DIR || path.join(REPO_ROOT, 'apps/api')),

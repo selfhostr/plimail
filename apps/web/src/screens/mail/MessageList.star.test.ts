@@ -8,7 +8,7 @@ const css = readFileSync(join(import.meta.dirname, 'MessageList.module.css'), 'u
 
 function rule(selectors: string[]): string | undefined {
   return [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].reverse().find((m) => {
-    const sels = m[1]
+    const sels = (m[1] ?? '')
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .split(',')
       .map((x) => x.trim());

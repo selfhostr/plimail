@@ -10,6 +10,8 @@ export type World = {
   admin: UserRef & { totp: Totp; deviceCookie: string };
   user2: UserRef & { recoveryEmail: string };
   preferences: Record<string, unknown>;
+  /** Preferences written in MailFlow's shapes, as the new backend must read them after the G4 data step. */
+  convertedPreferences: Record<string, unknown>;
   settings: Record<string, unknown>;
   account: { id: string; email: string; name: string; senderName: string };
   alias: { id: string; name: string; email: string };

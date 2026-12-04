@@ -1,7 +1,8 @@
 import type { Exemption } from './coverage.ts';
 
 const REASON = 'not written yet (debt of 2026-12-02): add a fixture and delete this line';
-const QR = 'QR sign-in: contract first, routes not on main yet; fixtures come with the routes';
+const QR =
+  'QR sign-in: skipped by the run (two clients needed), covered by routes/authQr.test.ts; a fixture may come later';
 
 /** Gaps that are only not written yet. `pnpm --filter @plimail/e2e-contract coverage` fails when one is covered. */
 export const baseline: readonly Exemption[] = [
@@ -96,6 +97,7 @@ export const baseline: readonly Exemption[] = [
   { route: 'tasks.createTask', want: 409, reason: REASON },
   // specs/api/auth.md#qr-sign-in
   { route: 'auth.qrPairCreate', want: 'success', reason: QR },
+  { route: 'auth.qrPairCreate', want: 400, reason: QR },
   { route: 'auth.qrPairCreate', want: 403, reason: QR },
   { route: 'auth.qrPairCreate', want: 409, reason: QR },
   { route: 'auth.qrPairCreate', want: 423, reason: QR },
@@ -107,6 +109,7 @@ export const baseline: readonly Exemption[] = [
   { route: 'auth.qrPairClaim', want: 400, reason: QR },
   { route: 'auth.qrPairClaim', want: 404, reason: QR },
   { route: 'auth.qrPairApprove', want: 'success', reason: QR },
+  { route: 'auth.qrPairApprove', want: 403, reason: QR },
   { route: 'auth.qrPairApprove', want: 404, reason: QR },
   { route: 'auth.qrPairApprove', want: 409, reason: QR },
   { route: 'auth.qrPairApprove', want: 423, reason: QR },

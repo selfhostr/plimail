@@ -1,4 +1,5 @@
 import { isIP } from 'node:net';
+import { deviceLifetimesFromEnv } from './auth/deviceTokens.ts';
 import type { ApiConfig } from './env.ts';
 
 /**
@@ -92,6 +93,8 @@ export function apiConfigFromEnv(
     encryptionKey,
     vapidPublicKey: vapidPublic && vapidPrivate ? vapidPublic : null,
     pushRelayOrigin: relayOrigin(env.PUSH_RELAY_URL),
+    deviceLifetimes: deviceLifetimesFromEnv(env),
+    backupMaxBytes: backupMaxBytes(env.BACKUP_MAX_BYTES),
   };
 }
 
@@ -105,4 +108,13 @@ function relayOrigin(value: string | undefined): string | null {
   } catch {
     return null;
   }
+}
+
+/** `BACKUP_MAX_BYTES`: a whole number of bytes from 1 MiB to 2 GiB; unset, blank or anything else is 50 MiB. */
+export const BACKUP_MAX_BYTES_DEFAULT = 50 * 1024 * 1024;
+export function backupMaxBytes(raw: string | undefined): number {
+  const text = (raw ?? '').trim();
+  if (!/^\d+$/.test(text)) return BACKUP_MAX_BYTES_DEFAULT;
+  const n = Number(text);
+  return n >= 1024 * 1024 && n <= 2 * 1024 * 1024 * 1024 ? n : BACKUP_MAX_BYTES_DEFAULT;
 }

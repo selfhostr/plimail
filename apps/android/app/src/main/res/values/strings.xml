@@ -1,13 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
     <string name="app_name">Plimail</string>
-    <string name="home_title">Courrier</string>
-    <string name="home_signed_in">Connecté en tant que %1$s sur %2$s.</string>
-    <string name="home_next">La liste du courrier arrive dans la prochaine version.</string>
-    <string name="home_contacts">Contacts</string>
-    <string name="home_settings">Réglages</string>
-    <string name="home_sign_out">Se déconnecter</string>
-    <string name="compose_placeholder_title">Écrire</string>
-    <string name="compose_placeholder_text">L\'écriture d\'un message arrive dans une prochaine version.</string>
-    <string name="compose_placeholder_back">Retour</string>
+    <string name="session_unavailable_title">Session momentanément illisible</string>
+    <string name="session_unavailable_text">Le téléphone ne peut pas ouvrir votre session pour le moment. Elle est conservée : réessayez dans un instant.</string>
+    <string name="session_unavailable_retry">Réessayer</string>
+    <string name="session_unavailable_sign_out">Se déconnecter</string>
 </resources>

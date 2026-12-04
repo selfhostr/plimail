@@ -12,40 +12,32 @@ android {
 }
 
 // ---- Client generation: everything about it is here. ----------------------------------------------------
-// The spec workarounds live only in `prepareApiSpec` (build-logic/PrepareOpenApiSpec.kt) and the type mappings
-// below: when the contract fixes a limit, drop the matching step, nothing else changes.
+// openapi-generator 7.28 (`kotlin`, `jvm-retrofit2`, kotlinx.serialization, coroutines) with
+// `generateOneOfAnyOfWrappers`, the combination checked on the contract side by
+// `packages/contract/scripts/kotlin-client.sh`: a union is a sealed type with a working decoder.
 
 /**
  * The tags of the contract whose operations get a generated API (`<Tag>Api`): the V1 groups a phone uses
  * (no admin, no V1.1 routes). A screen that needs another group adds its tag here.
  */
 val apiTags = listOf(
-    "auth", "accounts", "mail", "mailSend", "mailTransfer", "search", "sync", "notifications",
-    "calendar", "contacts", "addressBooks", "tasks", "signatures", "senderFavicons", "system",
+    "auth", "accounts", "mail", "mailSend", "search", "sync", "notifications",
+    "calendar", "contacts", "addressBooks", "tasks", "signatures", "senderFavicons", "system", "ai",
 )
 
-/** Operations this app calls that must be in the spec: picks the repo file once it has them. */
-val requiredOperations = listOf("auth_deviceLogin")
-
 /**
- * The OpenAPI file the client is generated from. `packages/contract/openapi.json` is written from the zod
- * contract by `pnpm --filter @plimail/contract openapi` (never by hand; CI checks it is fresh). Until that file
- * has every operation of [requiredOperations] (the device routes of #426), the build uses
- * `openapi/plimail.snapshot.json`: the same script run on main (9a9fc6aa) with the contract of #426. Delete
- * the snapshot once #426 is merged.
+ * The OpenAPI file the client is generated from: `packages/contract/openapi.json`, written from the zod contract
+ * by `pnpm --filter @plimail/contract openapi` (never by hand; CI checks it is fresh).
  * `-Pplimail.openapi=<path>` forces a file.
  */
 val repoSpec = rootProject.layout.projectDirectory.file("../../packages/contract/openapi.json").asFile
-val snapshotSpec = layout.projectDirectory.file("openapi/plimail.snapshot.json").asFile
-val specFile: File = providers.gradleProperty("plimail.openapi").map { file(it) }.orNull
-    ?: repoSpec.takeIf { f -> f.isFile && f.readText().let { t -> requiredOperations.all { "\"$it\"" in t } } }
-    ?: snapshotSpec
+val specFile: File = providers.gradleProperty("plimail.openapi").map { file(it) }.orNull ?: repoSpec
 
 val preparedSpec = layout.buildDirectory.file("openapi/prepared.json")
 val generatedDir = layout.buildDirectory.dir("generated/openapi")
 
 val prepareApiSpec = tasks.register<PrepareOpenApiSpec>("prepareApiSpec") {
-    description = "Filters the OpenAPI spec to the tags in use and works around generator limits."
+    description = "Filters the OpenAPI spec to the tags in use."
     group = "openapi"
     source.set(specFile)
     tags.set(apiTags)
@@ -59,23 +51,24 @@ val generateApiClient = tasks.register<GenerateTask>("generateApiClient") {
     inputs.file(preparedSpec)
     generatorName.set("kotlin")
     library.set("jvm-retrofit2")
+    // One partial overridden: `Patch<T>` for the properties `PrepareOpenApiSpec` marks `x-plimail-patch`.
+    templateDir.set(layout.projectDirectory.dir("openapi-templates").asFile.absolutePath)
+    inputs.dir(layout.projectDirectory.dir("openapi-templates"))
     inputSpec.set(preparedSpec.get().asFile.absolutePath)
     outputDir.set(generatedDir.get().asFile.absolutePath)
     packageName.set("io.selfhostr.plimail.api")
     apiPackage.set("io.selfhostr.plimail.api.endpoints")
     modelPackage.set("io.selfhostr.plimail.api.models")
     cleanupOutput.set(true)
-    validateSpec.set(false)
+    validateSpec.set(true)
     generateApiTests.set(false)
     generateModelTests.set(false)
     generateApiDocumentation.set(false)
     generateModelDocumentation.set(false)
     globalProperties.set(mapOf("apis" to "", "models" to "", "supportingFiles" to "CollectionFormats.kt"))
-    // A free-form value (`z.unknown()`, a record of unknown, a union that is not of objects) is a JsonElement.
-    // UUIDs and URIs stay strings: no contextual serializer to register, and ids are opaque to the app.
-    typeMappings.set(
-        mapOf("AnyType" to "JsonElement", "kotlin.Any" to "JsonElement", "UUID" to "kotlin.String", "URI" to "kotlin.String"),
-    )
+    // A free-form value (`z.unknown()`, a record of unknown) is a JsonElement, as the spec's description says.
+    // UUIDs stay strings: no contextual serializer to register, and ids are opaque to the app.
+    typeMappings.set(mapOf("AnyType" to "JsonElement", "UUID" to "kotlin.String"))
     importMappings.set(mapOf("JsonElement" to "kotlinx.serialization.json.JsonElement"))
     configOptions.set(
         mapOf(
@@ -86,16 +79,18 @@ val generateApiClient = tasks.register<GenerateTask>("generateApiClient") {
             "enumPropertyNaming" to "UPPERCASE",
             "sourceFolder" to "src/main/kotlin",
             "dateLibrary" to "string",
+            "generateOneOfAnyOfWrappers" to "true",
         ),
     )
     logToStderr.set(false)
-    // The generator does not always import a type mapping (JsonElement); add the import where it is used.
+    // A free-form object body (`auth.patchPreferences`) is a `Map<String, JsonElement?>`, which Kotlin compiles
+    // to `Map<String, ? extends JsonElement>`: Retrofit refuses a wildcard. `@JvmSuppressWildcards` keeps it out.
+    val apiDir = generatedDir.map { it.dir("src/main/kotlin/io/selfhostr/plimail/api/endpoints") }
     doLast {
-        generatedDir.get().asFile.walk().filter { it.extension == "kt" }.forEach { f ->
+        apiDir.get().asFile.listFiles { f -> f.extension == "kt" }?.forEach { f ->
             val text = f.readText()
-            if ("JsonElement" in text && "import kotlinx.serialization.json.JsonElement" !in text) {
-                f.writeText(text.replaceFirst(Regex("(?m)^package .*$"), "$0\n\nimport kotlinx.serialization.json.JsonElement"))
-            }
+            val fixed = text.replace("@Body requestBody: kotlin.collections.Map<", "@Body requestBody: @JvmSuppressWildcards kotlin.collections.Map<")
+            if (fixed != text) f.writeText(fixed)
         }
     }
 }

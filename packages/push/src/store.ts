@@ -1,5 +1,6 @@
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
+import { type NotifyRules, notifyRulesOf, type ThreadIds } from './rules.ts';
 
 export type Subscription = { id: number; endpoint: string; p256dh: string; auth: string };
 export type AccountAlertState = { userId: string; muted: boolean; enabled: boolean; folders: string[] };
@@ -65,6 +66,46 @@ export class PushStore {
       enabled: row.enabled !== false,
       folders: row.notification_folders,
     };
+  }
+
+  /** The user's notification rules from `users.preferences`, read fresh on every push like the mute. */
+  async notifyRules(userId: string): Promise<NotifyRules> {
+    const row = await this.db
+      .selectFrom('users')
+      .select('preferences')
+      .where('id', '=', userId)
+      .executeTakeFirst();
+    return notifyRulesOf(row?.preferences);
+  }
+
+  /**
+   * The folder's `special_use` (`\\Junk`, `\\Trash`...), null when it has none or is not synced yet. The
+   * important-sender override never applies in Junk or Trash (`rules.ts#vipOverrideApplies`).
+   */
+  async folderSpecialUse(accountId: string, path: string): Promise<string | null> {
+    const row = await this.db
+      .selectFrom('folders')
+      .select('special_use')
+      .where('account_id', '=', accountId)
+      .where('path', '=', path)
+      .executeTakeFirst();
+    return row?.special_use ?? null;
+  }
+
+  /** The thread ids of messages (`messages.id`), to match them against muted threads. Unknown ids are left out. */
+  async threadIds(ids: string[]): Promise<Map<string, ThreadIds>> {
+    const out = new Map<string, ThreadIds>();
+    const uuids = ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+    if (uuids.length === 0) return out;
+    const rows = await this.db
+      .selectFrom('messages')
+      .select(['id', 'thread_key', 'thread_id', 'message_id'])
+      .where('id', 'in', uuids)
+      .execute();
+    for (const r of rows) {
+      out.set(r.id, { threadKey: r.thread_key, threadId: r.thread_id, messageId: r.message_id });
+    }
+    return out;
   }
 
   /** Unread INBOX mail over the user's enabled accounts: the home screen badge. */

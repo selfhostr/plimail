@@ -1213,6 +1213,216 @@
         }
       }
     },
+    "/api/accounts/{id}/verification": {
+      "post": {
+        "operationId": "accounts_sendVerification",
+        "tags": [
+          "accounts"
+        ],
+        "description": "specs/api/accounts.md#accountssendverification",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationSent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/accounts/{id}/verification/confirm": {
+      "post": {
+        "operationId": "accounts_confirmVerification",
+        "tags": [
+          "accounts"
+        ],
+        "description": "specs/api/accounts.md#accountsconfirmverification",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmVerificationBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationConfirmed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationCodeError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/address-books/accounts": {
       "get": {
         "operationId": "addressBooks_listAccounts",
@@ -2537,7 +2747,7 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           },
           {
@@ -2613,34 +2823,14 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "offset",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           }
         ],
@@ -3596,34 +3786,14 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "offset",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           }
         ],
@@ -3696,34 +3866,14 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "offset",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           }
         ],
@@ -4538,6 +4688,16 @@
           }
         ],
         "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupReauthState"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Unauthorized",
             "content": {
@@ -4554,16 +4714,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CodedErrorBody"
                 }
               }
             }
@@ -4586,7 +4736,45 @@
             "bearer": []
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupConfirmBody"
+              }
+            }
+          }
+        },
         "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "confirmedUntil": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "confirmedUntil"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupReauthRefusal"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Unauthorized",
             "content": {
@@ -4607,12 +4795,12 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found",
+          "429": {
+            "description": "Too Many Requests",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CodedErrorBody"
+                  "$ref": "#/components/schemas/BackupReauthRefusal"
                 }
               }
             }
@@ -4645,6 +4833,191 @@
           }
         ],
         "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/backup/prepare": {
+      "post": {
+        "operationId": "admin_backupPrepare",
+        "tags": [
+          "admin"
+        ],
+        "description": "specs/api/admin.md#adminbackupprepare",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupPrepareBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupPrepared"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/backup": {
+      "get": {
+        "operationId": "admin_backupDownload",
+        "tags": [
+          "admin"
+        ],
+        "description": "specs/api/admin.md#adminbackupdownload",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "token",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Unauthorized",
             "content": {
@@ -4693,7 +5066,75 @@
             "bearer": []
           }
         ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "mode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "planHash",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "confirm",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
         "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BackupRestorePlan"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BackupRestoreResult"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Unauthorized",
             "content": {
@@ -4714,12 +5155,42 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found",
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -4932,6 +5403,115 @@
         }
       }
     },
+    "/api/ai/chat": {
+      "post": {
+        "operationId": "ai_chat",
+        "tags": [
+          "ai"
+        ],
+        "description": "specs/api/ai.md#aichat",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiChatBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiChatStream"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiDisabledError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiNotConfiguredError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiQuotaError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiUpstreamError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/qr/pairings": {
       "post": {
         "operationId": "auth_qrPairCreate",
@@ -4947,6 +5527,16 @@
             "bearer": []
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QrPairCreateBody"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -4954,6 +5544,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/QrPairCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -5241,6 +5841,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
                 }
               }
             }
@@ -6999,7 +7609,7 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           },
           {
@@ -7055,6 +7665,276 @@
         }
       }
     },
+    "/api/auth/device-login": {
+      "post": {
+        "operationId": "auth_deviceLogin",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authdevicelogin",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceLoginBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceLoginResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmtpDisabledBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/device-refresh": {
+      "post": {
+        "operationId": "auth_deviceRefresh",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authdevicerefresh",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceRefreshedBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/devices": {
+      "get": {
+        "operationId": "auth_listDevices",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authlistdevices",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "devices": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AuthDevice"
+                      }
+                    }
+                  },
+                  "required": [
+                    "devices"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/devices/{id}": {
+      "delete": {
+        "operationId": "auth_revokeDevice",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authrevokedevice",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/lock": {
       "post": {
         "operationId": "auth_lock",
@@ -7077,6 +7957,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OkBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
                 }
               }
             }
@@ -12289,16 +13179,12 @@
                             "type": "object",
                             "properties": {
                               "n": {
-                                "anyOf": [
-                                  {
-                                    "type": "integer",
-                                    "minimum": -9007199254740991,
-                                    "maximum": 9007199254740991
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
-                                ]
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ],
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
                               },
                               "day": {
                                 "$ref": "#/components/schemas/WeekDay"
@@ -12319,16 +13205,12 @@
                           }
                         },
                         "count": {
-                          "anyOf": [
-                            {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 10000
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1,
+                          "maximum": 10000
                         },
                         "until": {
                           "type": [
@@ -12436,16 +13318,12 @@
                           "type": "object",
                           "properties": {
                             "n": {
-                              "anyOf": [
-                                {
-                                  "type": "integer",
-                                  "minimum": -9007199254740991,
-                                  "maximum": 9007199254740991
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
+                              "type": [
+                                "integer",
+                                "null"
+                              ],
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
                             },
                             "day": {
                               "$ref": "#/components/schemas/WeekDay"
@@ -12466,16 +13344,12 @@
                         }
                       },
                       "count": {
-                        "anyOf": [
-                          {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 10000
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 1,
+                        "maximum": 10000
                       },
                       "until": {
                         "type": [
@@ -13019,32 +13893,28 @@
                           ]
                         },
                         "replier": {
-                          "anyOf": [
-                            {
-                              "type": "object",
-                              "properties": {
-                                "name": {
-                                  "type": [
-                                    "string",
-                                    "null"
-                                  ]
-                                },
-                                "email": {
-                                  "type": "string"
-                                },
-                                "status": {
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "name",
-                                "email",
-                                "status"
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "name": {
+                              "type": [
+                                "string",
+                                "null"
                               ]
                             },
-                            {
-                              "type": "null"
+                            "email": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
                             }
+                          },
+                          "required": [
+                            "name",
+                            "email",
+                            "status"
                           ]
                         }
                       },
@@ -14920,34 +15790,14 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "offset",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           },
           {
@@ -18064,19 +18914,26 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "offset",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "unreadOnly",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "starredOnly",
             "schema": {
               "type": "string"
             }
@@ -19596,14 +20453,14 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "offset",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           }
         ],
@@ -19764,6 +20621,17 @@
             "bearer": []
           }
         ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Idempotency-Key",
+            "schema": {
+              "description": "One key per logical send (a UUID), reused on every retry of it; cut to 128 characters, scoped to the user. A retry after the send finished gets the same answer (kept 24 h); one sent while the first is still being delivered gets 409.",
+              "type": "string"
+            },
+            "description": "One key per logical send (a UUID), reused on every retry of it; cut to 128 characters, scoped to the user. A retry after the send finished gets the same answer (kept 24 h); one sent while the first is still being delivered gets 409."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -19780,14 +20648,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/HeldSendResult"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SendResult"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/SendOutcome"
                 }
               }
             }
@@ -20113,45 +20974,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "status": {
-                          "$ref": "#/components/schemas/HeldSendStatusName"
-                        },
-                        "result": {
-                          "$ref": "#/components/schemas/SendResult"
-                        },
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string"
-                        },
-                        "cancelled": {
-                          "type": "boolean",
-                          "description": "Always `false`."
-                        }
-                      },
-                      "required": [
-                        "status",
-                        "cancelled"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "cancelled": {
-                          "type": "boolean",
-                          "description": "Always `true`."
-                        }
-                      },
-                      "required": [
-                        "cancelled"
-                      ]
-                    }
-                  ]
+                  "$ref": "#/components/schemas/CancelSendResult"
                 }
               }
             }
@@ -22701,7 +23524,7 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           }
         ],
@@ -26108,6 +26931,83 @@
         }
       }
     },
+    "/api/sync/changes": {
+      "get": {
+        "operationId": "sync_changes",
+        "tags": [
+          "sync"
+        ],
+        "description": "specs/api/sync.md#syncchanges",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,4}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncChangesBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "operationId": "system_health",
@@ -27589,6 +28489,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "verified": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -27943,6 +28846,9 @@
               "type": "string"
             }
           },
+          "verified": {
+            "type": "boolean"
+          },
           "aliases": {
             "type": "array",
             "items": {
@@ -28134,6 +29040,102 @@
           "tone",
           "draft"
         ]
+      },
+      "AiChatBody": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "minItems": 1,
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiChatMessage"
+            }
+          },
+          "context": {
+            "$ref": "#/components/schemas/AiChatContext"
+          }
+        },
+        "required": [
+          "messages",
+          "context"
+        ]
+      },
+      "AiChatContext": {
+        "type": "object",
+        "properties": {
+          "draft": {
+            "type": "object",
+            "properties": {
+              "subject": {
+                "type": "string",
+                "maxLength": 1000
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 50000
+              },
+              "to": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 320
+                }
+              }
+            },
+            "required": [
+              "subject",
+              "text",
+              "to"
+            ]
+          },
+          "replyTo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "messageId": {
+                "type": "string",
+                "maxLength": 100
+              }
+            },
+            "required": [
+              "messageId"
+            ]
+          }
+        },
+        "required": [
+          "draft",
+          "replyTo"
+        ]
+      },
+      "AiChatMessage": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/AiChatRole"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 20000
+          }
+        },
+        "required": [
+          "role",
+          "content"
+        ]
+      },
+      "AiChatRole": {
+        "type": "string",
+        "enum": [
+          "user",
+          "assistant"
+        ]
+      },
+      "AiChatStream": {
+        "type": "string"
       },
       "AiDisabledError": {
         "type": "object",
@@ -28600,6 +29602,49 @@
           "status"
         ]
       },
+      "AuthDevice": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lastIp": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "current": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "platform",
+          "createdAt",
+          "lastUsedAt",
+          "lastIp",
+          "current"
+        ]
+      },
       "AuthEvent": {
         "type": "object",
         "properties": {
@@ -28993,6 +30038,292 @@
           "reply"
         ]
       },
+      "BackupConfirmBody": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "totpCode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "number"
+              }
+            ]
+          }
+        }
+      },
+      "BackupPrepareBody": {
+        "type": "object",
+        "properties": {
+          "includeSecrets": {
+            "type": "boolean"
+          },
+          "passphrase": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        }
+      },
+      "BackupPrepared": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "backupId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "includesSecrets": {
+            "type": "boolean"
+          },
+          "counts": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackupWarning"
+            }
+          }
+        },
+        "required": [
+          "token",
+          "expiresAt",
+          "filename",
+          "backupId",
+          "size",
+          "includesSecrets",
+          "counts",
+          "warnings"
+        ]
+      },
+      "BackupReauthKind": {
+        "type": "string",
+        "enum": [
+          "password",
+          "totp",
+          "totpSetup",
+          "oidc"
+        ]
+      },
+      "BackupReauthRefusal": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "reauth": {
+            "$ref": "#/components/schemas/BackupReauthKind"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "BackupReauthState": {
+        "type": "object",
+        "properties": {
+          "reauth": {
+            "$ref": "#/components/schemas/BackupReauthKind"
+          },
+          "confirmedUntil": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "reauth",
+          "confirmedUntil"
+        ]
+      },
+      "BackupRestorePlan": {
+        "type": "object",
+        "properties": {
+          "dryRun": {
+            "type": "boolean",
+            "description": "Always `true`."
+          },
+          "mode": {
+            "type": "string",
+            "const": "replace"
+          },
+          "backupId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "app": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "version"
+            ]
+          },
+          "includesSecrets": {
+            "type": "boolean"
+          },
+          "counts": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "existing": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "needsWipeConfirm": {
+            "type": "boolean"
+          },
+          "alreadyRestored": {
+            "type": "boolean"
+          },
+          "staysSignedIn": {
+            "type": "boolean"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackupWarning"
+            }
+          },
+          "planHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "dryRun",
+          "mode",
+          "backupId",
+          "createdAt",
+          "app",
+          "includesSecrets",
+          "counts",
+          "existing",
+          "needsWipeConfirm",
+          "alreadyRestored",
+          "staysSignedIn",
+          "warnings",
+          "planHash"
+        ]
+      },
+      "BackupRestoreResult": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Always `true`."
+          },
+          "mode": {
+            "type": "string",
+            "const": "replace"
+          },
+          "backupId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "counts": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "alreadyRestored": {
+            "type": "boolean"
+          },
+          "signedOut": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "mode",
+          "backupId",
+          "rows",
+          "counts",
+          "alreadyRestored",
+          "signedOut"
+        ]
+      },
+      "BackupWarning": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
       "BccResponse": {
         "type": "object",
         "properties": {
@@ -29216,6 +30547,16 @@
           "lastError",
           "calendarCount",
           "eventCount"
+        ]
+      },
+      "CancelSendResult": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SendNotCancelled"
+          },
+          {
+            "$ref": "#/components/schemas/SendCancelled"
+          }
         ]
       },
       "CarddavAccount": {
@@ -29543,6 +30884,19 @@
             "type": "string"
           }
         }
+      },
+      "ConfirmVerificationBody": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          }
+        },
+        "required": [
+          "code"
+        ]
       },
       "ConnectionProbe": {
         "anyOf": [
@@ -30171,16 +31525,12 @@
                 ]
               },
               "interval": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 1000
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 1000
               },
               "until": {
                 "type": [
@@ -30189,16 +31539,12 @@
                 ]
               },
               "count": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 10000
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 10000
               }
             },
             "required": [
@@ -30520,6 +31866,185 @@
           "host"
         ]
       },
+      "DeviceLoginBody": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "deviceName": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "android",
+              "ios",
+              "other"
+            ]
+          },
+          "challenge": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "resend": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DeviceLoginChallenge": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/DeviceLoginEmailCode"
+          },
+          {
+            "$ref": "#/components/schemas/DeviceLoginTotp"
+          },
+          {
+            "$ref": "#/components/schemas/DeviceLoginEnrol"
+          }
+        ]
+      },
+      "DeviceLoginCodeResent": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Always `true`."
+          },
+          "emailHint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "emailHint"
+        ]
+      },
+      "DeviceLoginEmailCode": {
+        "type": "object",
+        "properties": {
+          "requiresEmailOTP": {
+            "type": "boolean",
+            "description": "Always `true`."
+          },
+          "emailHint": {
+            "type": "string"
+          },
+          "challenge": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "requiresEmailOTP",
+          "emailHint",
+          "challenge",
+          "expiresIn"
+        ]
+      },
+      "DeviceLoginEnrol": {
+        "type": "object",
+        "properties": {
+          "requiresMFAEnrollment": {
+            "type": "boolean",
+            "description": "Always `true`."
+          }
+        },
+        "required": [
+          "requiresMFAEnrollment"
+        ]
+      },
+      "DeviceLoginResponse": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/DeviceSignedInBody"
+          },
+          {
+            "$ref": "#/components/schemas/DeviceLoginCodeResent"
+          },
+          {
+            "$ref": "#/components/schemas/DeviceLoginChallenge"
+          }
+        ]
+      },
+      "DeviceLoginTotp": {
+        "type": "object",
+        "properties": {
+          "requiresTOTP": {
+            "type": "boolean",
+            "description": "Always `true`."
+          },
+          "challenge": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "requiresTOTP",
+          "challenge",
+          "expiresIn"
+        ]
+      },
+      "DeviceRefreshedBody": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "device": {
+            "$ref": "#/components/schemas/AuthDevice"
+          }
+        },
+        "required": [
+          "token",
+          "expiresAt",
+          "device"
+        ]
+      },
+      "DeviceSignedInBody": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "device": {
+            "$ref": "#/components/schemas/AuthDevice"
+          },
+          "user": {
+            "$ref": "#/components/schemas/AuthUser"
+          },
+          "recoveryCodesRemaining": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "token",
+          "device",
+          "user"
+        ]
+      },
       "DiscoveredServer": {
         "type": "object",
         "properties": {
@@ -30603,6 +32128,17 @@
                 "size"
               ]
             }
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "high",
+              "normal",
+              "low"
+            ]
+          },
+          "readReceipt": {
+            "type": "boolean"
           }
         }
       },
@@ -32389,6 +33925,24 @@
           "ios"
         ]
       },
+      "MutedThread": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 998
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "id",
+          "subject"
+        ]
+      },
       "NextCursor": {
         "type": [
           "string",
@@ -32655,16 +34209,12 @@
                 ]
               },
               "count": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
               }
             },
             "required": [
@@ -33739,6 +35289,23 @@
                 "html"
               ]
             }
+          },
+          "notifyVips": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mutedThreads": {
+            "maxItems": 1000,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MutedThread"
+            }
+          },
+          "quietHours": {
+            "$ref": "#/components/schemas/QuietHours"
           }
         }
       },
@@ -33981,6 +35548,9 @@
           "token": {
             "type": "string"
           },
+          "expiresAt": {
+            "type": "string"
+          },
           "device": {
             "$ref": "#/components/schemas/QrPairedDevice"
           },
@@ -33994,6 +35564,14 @@
           "device",
           "user"
         ]
+      },
+      "QrPairCreateBody": {
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "type": "string"
+          }
+        }
       },
       "QrPairCreated": {
         "type": "object",
@@ -34233,6 +35811,41 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 25
+      },
+      "QuietHours": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "start": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "end": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "days": {
+            "maxItems": 7,
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            }
+          },
+          "timezone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "start",
+          "end",
+          "days",
+          "timezone"
+        ]
       },
       "Reaction": {
         "type": "object",
@@ -35707,6 +37320,17 @@
           "references": {
             "type": "string"
           },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "high",
+              "normal",
+              "low"
+            ]
+          },
+          "readReceipt": {
+            "type": "boolean"
+          },
           "existingUid": {
             "type": [
               "number",
@@ -36485,16 +38109,12 @@
                 ]
               },
               "count": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
               }
             },
             "required": [
@@ -36829,6 +38449,18 @@
           "to"
         ]
       },
+      "SendCancelled": {
+        "type": "object",
+        "properties": {
+          "cancelled": {
+            "type": "boolean",
+            "description": "Always `true`."
+          }
+        },
+        "required": [
+          "cancelled"
+        ]
+      },
       "SenderCategoryBody": {
         "type": "object",
         "properties": {
@@ -36919,6 +38551,31 @@
           "error"
         ]
       },
+      "SendNotCancelled": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/HeldSendStatusName"
+          },
+          "result": {
+            "$ref": "#/components/schemas/SendResult"
+          },
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "cancelled": {
+            "type": "boolean",
+            "description": "Always `false`."
+          }
+        },
+        "required": [
+          "status",
+          "cancelled"
+        ]
+      },
       "SendNowAnswer": {
         "type": "object",
         "properties": {
@@ -36941,6 +38598,16 @@
           "sendAt",
           "undoToken",
           "undoUntil"
+        ]
+      },
+      "SendOutcome": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/HeldSendResult"
+          },
+          {
+            "$ref": "#/components/schemas/SendResult"
+          }
         ]
       },
       "SendResult": {
@@ -37870,6 +39537,242 @@
           "null"
         ]
       },
+      "SyncAccount": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sender_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email_address": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "imap_host": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "imap_port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "imap_tls": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "imap_skip_tls_verify": {
+            "type": "boolean"
+          },
+          "smtp_host": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "smtp_port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "smtp_tls": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "auth_user": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "smtp_auth_user": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "oauth_provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "microsoft",
+              "google",
+              null
+            ]
+          },
+          "oauth_public_client": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "include_in_unified_inbox": {
+            "type": "boolean"
+          },
+          "notifications_muted": {
+            "type": "boolean"
+          },
+          "notificationFolders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "last_sync": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sync_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sync_error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sort_order": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "folder_mappings": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          },
+          "signature": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "signature_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "signature_enabled": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "categorization_enabled": {
+            "type": "boolean"
+          },
+          "auto_cc_addresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "auto_bcc_addresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountAlias"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "sender_name",
+          "email_address",
+          "color",
+          "icon",
+          "protocol",
+          "imap_host",
+          "imap_port",
+          "imap_tls",
+          "imap_skip_tls_verify",
+          "smtp_host",
+          "smtp_port",
+          "smtp_tls",
+          "auth_user",
+          "smtp_auth_user",
+          "oauth_provider",
+          "oauth_public_client",
+          "enabled",
+          "include_in_unified_inbox",
+          "notifications_muted",
+          "notificationFolders",
+          "last_sync",
+          "sync_error",
+          "sync_error_code",
+          "sort_order",
+          "folder_mappings",
+          "signature",
+          "signature_id",
+          "signature_enabled",
+          "created_at",
+          "categorization_enabled",
+          "auto_cc_addresses",
+          "auto_bcc_addresses",
+          "aliases"
+        ]
+      },
       "SyncAccountStatus": {
         "type": "object",
         "properties": {
@@ -37943,6 +39846,173 @@
           "folders"
         ]
       },
+      "SyncChange": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "account"
+              },
+              "op": {
+                "type": "string",
+                "const": "upsert"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "seq": {
+                "type": "string",
+                "pattern": "^\\d+$"
+              },
+              "payload": {
+                "$ref": "#/components/schemas/SyncAccount"
+              }
+            },
+            "required": [
+              "kind",
+              "op",
+              "id",
+              "seq",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "folder"
+              },
+              "op": {
+                "type": "string",
+                "const": "upsert"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "seq": {
+                "type": "string",
+                "pattern": "^\\d+$"
+              },
+              "payload": {
+                "$ref": "#/components/schemas/MailFolder"
+              }
+            },
+            "required": [
+              "kind",
+              "op",
+              "id",
+              "seq",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "message"
+              },
+              "op": {
+                "type": "string",
+                "const": "upsert"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "seq": {
+                "type": "string",
+                "pattern": "^\\d+$"
+              },
+              "payload": {
+                "$ref": "#/components/schemas/SyncMessage"
+              }
+            },
+            "required": [
+              "kind",
+              "op",
+              "id",
+              "seq",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "$ref": "#/components/schemas/SyncChangeKind"
+              },
+              "op": {
+                "type": "string",
+                "const": "delete"
+              },
+              "id": {
+                "type": "string"
+              },
+              "seq": {
+                "type": "string",
+                "pattern": "^\\d+$"
+              }
+            },
+            "required": [
+              "kind",
+              "op",
+              "id",
+              "seq"
+            ]
+          }
+        ]
+      },
+      "SyncChangeKind": {
+        "type": "string",
+        "enum": [
+          "account",
+          "folder",
+          "message"
+        ]
+      },
+      "SyncChangesBody": {
+        "type": "object",
+        "properties": {
+          "reset": {
+            "type": "boolean"
+          },
+          "cursor": {
+            "$ref": "#/components/schemas/SyncCursor"
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "pending": {
+            "type": "boolean"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncChange"
+            }
+          }
+        },
+        "required": [
+          "reset",
+          "cursor",
+          "hasMore",
+          "pending",
+          "changes"
+        ]
+      },
+      "SyncCursor": {
+        "type": "string",
+        "pattern": "^v1\\.\\d{1,20}\\.\\d{1,20}$"
+      },
       "SyncedFoldersBody": {
         "type": "object",
         "properties": {
@@ -37988,6 +40058,177 @@
           "lastSyncAt",
           "lastMembershipCheckAt",
           "synced"
+        ]
+      },
+      "SyncMessage": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "uid": {
+            "$ref": "#/components/schemas/BigintString"
+          },
+          "folder": {
+            "type": "string"
+          },
+          "message_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to_addresses": {
+            "$ref": "#/components/schemas/MailAddressList"
+          },
+          "cc_addresses": {
+            "$ref": "#/components/schemas/MailAddressList"
+          },
+          "reply_to": {
+            "$ref": "#/components/schemas/MailAddressList"
+          },
+          "in_reply_to": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "thread_references": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "snippet": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_read": {
+            "type": "boolean"
+          },
+          "is_starred": {
+            "type": "boolean"
+          },
+          "has_attachments": {
+            "type": "boolean"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "account_name": {
+            "type": "string"
+          },
+          "account_email": {
+            "type": "string"
+          },
+          "account_color": {
+            "type": "string"
+          },
+          "delivery_addresses": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "category": {
+            "$ref": "#/components/schemas/StoredCategory"
+          },
+          "list_unsubscribe": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "list_unsubscribe_post": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_bulk": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "reaction_emoji": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "has_contact_photo": {
+            "type": "boolean"
+          },
+          "thread_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "uid",
+          "folder",
+          "message_id",
+          "subject",
+          "from_name",
+          "from_email",
+          "to_addresses",
+          "cc_addresses",
+          "reply_to",
+          "in_reply_to",
+          "thread_references",
+          "date",
+          "snippet",
+          "is_read",
+          "is_starred",
+          "has_attachments",
+          "account_id",
+          "account_name",
+          "account_email",
+          "account_color",
+          "delivery_addresses",
+          "category",
+          "list_unsubscribe",
+          "list_unsubscribe_post",
+          "is_bulk",
+          "reaction_emoji",
+          "has_contact_photo",
+          "thread_id"
         ]
       },
       "SyncNowBody": {
@@ -39332,16 +41573,12 @@
                 ]
               },
               "interval": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 1000
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 1000
               },
               "until": {
                 "type": [
@@ -39350,16 +41587,12 @@
                 ]
               },
               "count": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 10000
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 10000
               }
             },
             "required": [
@@ -39671,6 +41904,53 @@
           "ip",
           "userAgent",
           "success"
+        ]
+      },
+      "VerificationCodeError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "attempts_left": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "VerificationConfirmed": {
+        "type": "object",
+        "properties": {
+          "verified": {
+            "type": "boolean",
+            "description": "Always `true`."
+          }
+        },
+        "required": [
+          "verified"
+        ]
+      },
+      "VerificationSent": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "boolean",
+            "description": "Always `true`."
+          },
+          "expires_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sent",
+          "expires_at"
         ]
       },
       "VersionBody": {

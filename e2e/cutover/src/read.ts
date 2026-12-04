@@ -153,19 +153,30 @@ export async function readAll(
     return text.includes(`Cutover Admin ${world.runId}`) ? true : `me: ${short(me.body)}`;
   });
 
-  await checks.run('preferences', 'stored preferences, whitelist and custom CSS', async () => {
-    const prefs = expectOk('preferences', await admin.get('/api/auth/preferences')).body as Record<
-      string,
-      unknown
-    >;
-    const wrong = Object.entries(world.preferences).filter(([k, v]) => !same(prefs[k], v));
-    if (wrong.length) return `differ: ${wrong.map(([k]) => `${k}=${JSON.stringify(prefs[k])}`).join(', ')}`;
-    const domains = (prefs.imageWhitelist as { domains?: string[] } | undefined)?.domains ?? [];
-    if (!domains.includes('cutover.plimail.test'))
-      return `imageWhitelist ${JSON.stringify(prefs.imageWhitelist)}`;
-    if (prefs.customCss !== world.settings.custom_css) return `customCss ${JSON.stringify(prefs.customCss)}`;
-    return true;
-  });
+  await checks.run(
+    'preferences',
+    'stored preferences, whitelist, custom CSS, MailFlow shapes converted',
+    async () => {
+      const prefs = expectOk('preferences', await admin.get('/api/auth/preferences')).body as Record<
+        string,
+        unknown
+      >;
+      const wrong = Object.entries(world.preferences).filter(([k, v]) => !same(prefs[k], v));
+      if (wrong.length) return `differ: ${wrong.map(([k]) => `${k}=${JSON.stringify(prefs[k])}`).join(', ')}`;
+      const domains = (prefs.imageWhitelist as { domains?: string[] } | undefined)?.domains ?? [];
+      if (!domains.includes('cutover.plimail.test'))
+        return `imageWhitelist ${JSON.stringify(prefs.imageWhitelist)}`;
+      // MailFlow's shapes, converted by the G4 data step (deploy/cutover/migrate-data.sh).
+      const legacy = Object.entries(world.convertedPreferences).filter(([k, v]) => !same(prefs[k], v));
+      if (legacy.length)
+        return `not converted from MailFlow's shapes: ${legacy.map(([k]) => `${k}=${JSON.stringify(prefs[k])}`).join(', ')}`;
+      if (!domains.includes('legacy.plimail.test') || domains.some((d) => /^[.@]|[A-Z]/.test(d)))
+        return `imageWhitelist not normalized: ${JSON.stringify(prefs.imageWhitelist)}`;
+      if (prefs.customCss !== world.settings.custom_css)
+        return `customCss ${JSON.stringify(prefs.customCss)}`;
+      return true;
+    },
+  );
 
   await checks.run('admin', 'settings as the admin left them', async () => {
     const got = (

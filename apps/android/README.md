@@ -28,10 +28,11 @@ JDK 17 and the Android SDK (platform 35). From this folder:
 | --- | --- |
 | `app` | `MainActivity`, `PlimailNavHost` (one NavHost, the auth state picks the graph), Hilt application |
 | `core/network` | the generated client (`io.selfhostr.plimail.api.endpoints.<Tag>Api`, `...api.models`), OkHttp, `CurrentServer`, `bodyOrThrow` |
-| `core/auth` | `SessionRepository` (signed in or not), `KeystoreSessionStore` (device token sealed with a Keystore key), `DeviceSignIn` |
+| `core/auth` | `SessionRepository` (signed in or not), `KeystoreSessionStore` (device token sealed with a Keystore key), `DeviceSignIn`, `DeviceTokenRefresher`, `AppLock`, `QrPairing` and `QrApproval` (QR sign-in) |
 | `core/designsystem` | `PlimailTheme` (light and dark, colours of `packages/tokens`), `Space`, `Radius`, `FontSize`, buttons |
 | `core/testing` | `MainDispatcherExtension` (JUnit 5), `MockServer` (MockWebServer wired like the app) |
-| `feature/login` | sign-in with password and second factor (TOTP, recovery code, email code), QR entry (stub) |
+| `feature/lock` | the lock screen (PIN pad, biometric prompt), drawn over the app by `MainActivity` while locked |
+| `feature/login` | sign-in with password and second factor (TOTP, recovery code, email code); the QR scan (CameraX and ZXing): pair this phone (flow A) or approve a browser (flow B) |
 
 A screen is a `feature/<name>` module with `plugins { id("plimail.android.feature") }`: Compose, Hilt,
 navigation, the core modules and the test stack come with it (`build-logic/`). It exposes a
@@ -40,14 +41,39 @@ navigation, the core modules and the test stack come with it (`build-logic/`). I
 ## The API client
 
 Generated at build time, never written by hand. The spec is `packages/contract/openapi.json` (written from the
-zod contract) once it has every operation in `requiredOperations`; until then
-`core/network/openapi/plimail.snapshot.json`. `PrepareOpenApiSpec` (in `build-logic`) keeps the tags listed in
-`apiTags` and works around the limits of openapi-generator's Kotlin client; each step is described there.
-Everything about generation is at the top of `core/network/build.gradle.kts`.
+zod contract). openapi-generator 7.28 (`kotlin`, `jvm-retrofit2`, kotlinx.serialization, coroutines) with
+`generateOneOfAnyOfWrappers`, the options `packages/contract/scripts/kotlin-client.sh` checks on the contract
+side. `PrepareOpenApiSpec` (in `build-logic`) only keeps the tags listed in `apiTags` and turns a query
+parameter that is one value or a list into the list. Everything about generation is at the top of
+`core/network/build.gradle.kts`.
 
-Unions without a discriminator come out as one model with every field optional: tell the cases apart by the
-field that is set, in one place (see `DeviceSignIn.toStep`). Calls answer `retrofit2.Response`: use
-`bodyOrThrow()` to get the body or an `ApiException` with the `{ error, code }` body.
+A union (`anyOf` / `oneOf`) is a sealed interface with one value class per case
+(`AuthDeviceLogin200Response.DeviceSignedInBodyValue`...): use `when` on it (see `DeviceSignIn.toStep`). The
+decoder tries the cases in the spec's order. Calls answer `retrofit2.Response`: use `bodyOrThrow()` to get the
+body or an `ApiException` with the `{ error, code }` body. A JSON `number` is a `BigDecimal` (decoded by
+`BigDecimalSerializer`, registered in `PlimailHttp.json`), and an enum in a query or path is sent by its wire
+value (`EnumValueConverterFactory`).
+
+`PlimailHttp.json` leaves nulls out (`explicitNulls = false`), so `T? = null` means "not sent". A PATCH that
+clears a field needs an explicit `null`: every optional nullable property of a PATCH request body is a
+`Patch<T>` instead (`PrepareOpenApiSpec` marks it, `core/network/openapi-templates` types it), defaulting to
+`Patch.Absent` (not sent). `Patch.Null` sends `null`, `Patch.Value(v)` sends `v`; `Patch.of(v)` clears when `v`
+is null, `Patch.ofNotNull(v)` leaves the field out. Example:
+`calendarApi.calendarUpdateEvent(id, UpdateEventBody(location = Patch.Null, reminderMinutes = Patch.Value(15)))`.
+Every other property and request is unchanged.
+
+## Session
+
+- **Token refresh.** `PlimailApplication` watches the process lifecycle: at start and on each return to the
+  foreground, `DeviceTokenRefresher` calls `auth.deviceRefresh` when the token is a day old or ends in less than
+  7 days (`expiresAt`, never shown). One refresh at a time; the new token is stored before the old one is
+  dropped; an answer lost on the way is asked again once with the old token, inside the server's 5 minutes.
+- **Dead token.** `InvalidTokenInterceptor` sees a `401 invalid_token` to the current token on any call:
+  `SessionRepository` forgets it and the app shows the sign-in.
+- **Lock.** `auth.lock` is for browser sessions (`400 device_session` with a token): `AppLock` locks the app
+  after `autoLockMinutes` (a server preference, shared with the web) in the background, when the user has a
+  PIN. `auth.unlock` checks the PIN; its 5th failure signs the device out. Réglages > Verrouillage sets,
+  changes and removes the PIN, the delay, and the biometric unlock (a convenience of the phone over the PIN).
 
 ## Tests
 

@@ -348,6 +348,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
           ...page,
           ...(cursor ? { offset: 0, cursor } : {}),
           unreadOnly: query.unreadOnly === 'true',
+          starredOnly: query.starredOnly === 'true',
           ...order,
           ...(category.success ? { category: category.data } : {}),
         }),

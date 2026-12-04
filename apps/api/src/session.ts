@@ -53,7 +53,8 @@ export interface SessionStore {
   update(id: string, data: SessionData, expiresAt: Date, opts?: UpdateOptions): Promise<boolean>;
   /** Moves the expiry of an unchanged session (rolling cookie). */
   touch(id: string, expiresAt: Date): Promise<void>;
-  destroy(id: string): Promise<void>;
+  /** True when it removed a row: of two requests ending the same id, only one gets true. */
+  destroy(id: string): Promise<boolean>;
   /** Ends every session of a user except `exceptId`; returns the ids it removed, to close their sockets. */
   destroyUser(userId: string, exceptId?: string): Promise<string[]>;
   /** The unexpired sessions whose `data.userId` is this user. */
@@ -118,8 +119,8 @@ export class MemorySessionStore implements SessionStore {
     if (s) s.expiresAt = expiresAt;
   }
 
-  async destroy(id: string): Promise<void> {
-    this.sessions.delete(id);
+  async destroy(id: string): Promise<boolean> {
+    return this.sessions.delete(id);
   }
 
   async destroyUser(userId: string, exceptId?: string): Promise<string[]> {
@@ -215,6 +216,11 @@ export class Session {
   /** Ids to delete from the store when the request ends (regenerate, destroy). */
   readonly dropped: string[] = [];
   destroyed = false;
+  /**
+   * Set by `signOut()`: the user asked to end this sign-in (auth.logout, or the PIN failure that signs out),
+   * as opposed to a guard that ends a session already dead by its epoch. A device token is revoked on it.
+   */
+  signedOut = false;
   /** Set by `unlock()`: the save may clear a `locked` the store holds. */
   unlocking = false;
   /** Run once the session is saved (or deleted) in the store, e.g. closing sockets after a lock. */
@@ -224,6 +230,11 @@ export class Session {
    * them (`regenerate`) or a switch away from it leaves it in the store; only a logout ends it.
    */
   private readonly retainedIds: Set<string>;
+  /**
+   * Set when a device token (`Authorization: Bearer`, auth/bearer.ts) authenticated the request: the device's
+   * id. Such a session is never stored and sends no cookie; `id` is then `device:<deviceId>`.
+   */
+  deviceId: string | null = null;
   private loaded: string;
   private existed: boolean;
 
@@ -296,6 +307,12 @@ export class Session {
     this.id = null;
     this.data = {};
     this.destroyed = true;
+  }
+
+  /** Ends the session because the user signs out: `destroy()`, and the device token too (auth/bearer.ts). */
+  signOut(): void {
+    this.destroy();
+    this.signedOut = true;
   }
 
   /** True when the session must be written (new data, or changed data). */

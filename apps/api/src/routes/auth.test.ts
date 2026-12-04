@@ -197,6 +197,27 @@ describe('session routes', () => {
     expect(await patch.json()).toEqual({ error: 'undoSendDelay must be 0, 5, 10 or 30' });
   });
 
+  it('checks the notification rules of a preferences patch (#49)', async () => {
+    const { app, deps } = build();
+    const Cookie = await loginCookie(deps, { userId: USER });
+    const patch = (body: unknown) =>
+      app.request('/api/auth/preferences', {
+        method: 'PATCH',
+        headers: { ...XRW, Cookie },
+        body: JSON.stringify(body),
+      });
+    const quietHours = { enabled: true, start: '22:00', end: '07:00', days: [5], timezone: 'Europe/Zurich' };
+    const ok = await patch({
+      notifyVips: ['Boss@example.org'],
+      mutedThreads: [{ id: 't', subject: 's' }],
+      quietHours,
+    });
+    expect(ok.status).toBe(200);
+    const bad = await patch({ quietHours: { ...quietHours, timezone: '+01:00' } });
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toEqual({ error: 'quietHours must be { enabled, start, end, days, timezone }' });
+  });
+
   it('checks the profile, avatar, PIN and preference bodies with the spec messages', async () => {
     const { app, deps } = build();
     const Cookie = await loginCookie(deps, { userId: USER });

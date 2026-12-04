@@ -9,6 +9,7 @@ import { anyPortFromEnv, createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
 import { createAiServices } from './ai/services.ts';
 import { createApp } from './app.ts';
+import { deviceReuseHandler, deviceVerifier, pruneDeviceTokens } from './auth/deviceTokens.ts';
 import { pruneAuthEvents } from './auth/events.ts';
 import { SettingsMailer } from './auth/mailer.ts';
 import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
@@ -58,6 +59,7 @@ import { createShutdown } from './shutdown.ts';
 import { appSieve } from './sieve/accountSieve.ts';
 import { sanitizeSignatureHtml } from './signatureHtml.ts';
 import { PgSignatureStore } from './signatureStore.ts';
+import { FeedHorizonWatch, pruneSyncChanges, rebaseForeignPositions } from './sync/changes.ts';
 import { PgUserDirectory } from './users.ts';
 import { muteAwareMapper } from './ws/mapEvent.ts';
 
@@ -116,6 +118,9 @@ try {
 await logDisplacedRecoveryEmails(db, log).catch((err) =>
   log.error({ err }, 'could not read recovery_email_displaced'),
 );
+// specs/api/sync.md#syncchanges (Resets): feed positions a logical restore brought from another cluster.
+await rebaseForeignPositions(db, log).catch((err) => log.error({ err }, 'sync feed positions not checked'));
+const feedWatch = new FeedHorizonWatch();
 // Not awaited: the server answers while the search indexes are built. The stop cancels it.
 const indexBuild = startIndexBuild(db, log);
 const bus = new EventBus((err, userId, event) =>
@@ -184,12 +189,24 @@ const users = new PgUserDirectory(db, log);
 const hub = createWsHub({
   sessions,
   users,
+  // A reuse seen on /ws closes the device's other sockets at once and is logged, as on /api.
+  devices: deviceVerifier(
+    () => db,
+    Date.now,
+    api.deviceLifetimes,
+    deviceReuseHandler(
+      () => db,
+      log,
+      (id) => hub.closeSession(id, 'Unauthorized'),
+    ),
+  ),
   sessionSecret: api.sessionSecret,
   appUrl: api.appUrl,
   production: api.production,
   log,
   mail: auth.mail,
-  mapEvent: muteAwareMapper(mailAccounts.store),
+  // Account mute and muted threads take a new message out of the in-app alerts (toast, sound).
+  mapEvent: muteAwareMapper(mailAccounts.store, new PushStore(db)),
 });
 hub.relay(bus);
 const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));
@@ -330,6 +347,20 @@ const housekeeping = [
   ),
   setInterval(
     () => pruneAuthEvents(db).catch((err) => log.error({ err }, 'auth events not pruned')),
+    60 * 60 * 1000,
+  ),
+  // specs/api/sync.md#syncchanges: rows of the change feed older than KEEP_DAYS.
+  setInterval(
+    () => pruneSyncChanges(db).catch((err) => log.error({ err }, 'sync changes not pruned')),
+    60 * 60 * 1000,
+  ),
+  // specs/api/sync.md#syncchanges (Ordering): a write transaction left open holds the feed back for everyone.
+  setInterval(
+    () => feedWatch.sample(db, log).catch((err) => log.error({ err }, 'sync feed horizon not sampled')),
+    60 * 1000,
+  ),
+  setInterval(
+    () => pruneDeviceTokens(db).catch((err) => log.error({ err }, 'device tokens not pruned')),
     60 * 60 * 1000,
   ),
 ];

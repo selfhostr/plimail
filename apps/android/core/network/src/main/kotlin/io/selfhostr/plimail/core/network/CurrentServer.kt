@@ -18,6 +18,13 @@ class CurrentServer @Inject constructor() {
         token.set(bearer)
     }
 
+    /**
+     * Called (on an OkHttp thread) when the server answered `401 invalid_token` to a request that carried
+     * [bearer]: the token is dead (revoked, expired, reused), the app must sign in again. Set by the session.
+     */
+    @Volatile
+    var onInvalidToken: ((token: String) -> Unit)? = null
+
     fun clear() {
         server.set(null)
         token.set(null)

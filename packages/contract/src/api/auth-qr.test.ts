@@ -58,6 +58,7 @@ const examples: Record<string, [number, unknown][]> = {
       },
     ],
     [403, { error: 'Set up two-factor authentication before pairing a device', code: 'mfa_required' }],
+    [403, { error: 'Enter your current password to pair a device.', code: 'reauth_required' }],
     [423, { error: 'Locked', locked: true }],
   ],
   'auth.qrPairStatus': [
@@ -92,6 +93,7 @@ const examples: Record<string, [number, unknown][]> = {
       {
         status: 'completed',
         token: 'plmd_Zk3p9Qw2Lr8Tn5Vb1Xc7Ym4Hs6Dg0Fj2Ka9Pe3Ru5Wo',
+        expiresAt: '2027-03-04T10:00:00.000Z',
         device: {
           id: '0d5e8f7a-1b2c-4d3e-8f9a-b0c1d2e3f4a5',
           name: 'Pixel 9',

@@ -257,7 +257,52 @@ describe('the lock screen', () => {
     await user().click(await screen.findByRole('button', { name: 'Code oublié ?' }));
     await heading('Connexion');
     expect(router.state.location.search).toEqual({ notice: 'pinForgotten' });
-    expect(screen.getByRole('status').textContent).toMatch(/Reconnectez-vous avec votre mot de passe/);
+    expect(screen.getByRole('status').textContent).toBe(
+      'Reconnectez-vous, puis choisissez un nouveau code PIN.',
+    );
+  });
+
+  it('after "Code oublié ?" and a sign-in, a new PIN is chosen without the old one, then the app opens unlocked', async () => {
+    resetMockSession('locked');
+    const sent: unknown[] = [];
+    server.events.on('request:start', async ({ request }) => {
+      if (request.url.endsWith('/api/auth/lock-pin')) sent.push(await request.clone().json());
+    });
+    const { router } = await renderApp('/mail');
+    await user().click(await screen.findByRole('button', { name: 'Code oublié ?' }));
+    await heading('Connexion');
+    const u = await signIn('noe');
+    await heading('Nouveau code PIN');
+    await u.type(screen.getByLabelText('Nouveau code PIN'), '2468');
+    await u.type(screen.getByLabelText('Confirmez le code'), '2460');
+    await u.click(screen.getByRole('button', { name: 'Enregistrer le code' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Les deux codes ne sont pas identiques.');
+    await u.clear(screen.getByLabelText('Confirmez le code'));
+    await u.type(screen.getByLabelText('Confirmez le code'), '2468');
+    await u.click(screen.getByRole('button', { name: 'Enregistrer le code' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
+    server.events.removeAllListeners();
+    // No old PIN sent: the fresh sign-in is what allows it.
+    expect(sent).toEqual([{ pin: '2468' }]);
+    expect(screen.queryByRole('button', { name: 'Code oublié ?' })).toBeNull();
+    expect(await findAccountRow()).toBeTruthy();
+  });
+
+  it('"Plus tard" skips the new PIN and opens the app', async () => {
+    resetMockSession('signedOut');
+    const { router } = await renderApp('/login?notice=pinForgotten');
+    const u = await signIn('noe');
+    await heading('Nouveau code PIN');
+    await u.click(screen.getByRole('button', { name: 'Plus tard' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
+  });
+
+  it('a sign-in without "Code oublié ?" goes straight to the app', async () => {
+    resetMockSession('signedOut');
+    const { router } = await renderApp('/login');
+    await signIn('noe');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
+    expect(screen.queryByRole('heading', { level: 1, name: 'Nouveau code PIN' })).toBeNull();
   });
 
   it('shows no PIN field when the account has none, only the way out', async () => {

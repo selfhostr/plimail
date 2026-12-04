@@ -24,6 +24,7 @@ import { AccountDialog } from './AccountDialog.tsx';
 import s from './Accounts.module.css';
 import { codeText } from './errors.ts';
 import { a } from './strings.ts';
+import { VerifyAddressDialog } from './VerifyAddress.tsx';
 
 function StateOf({ account, sync }: { account: Account; sync: AccountSync | undefined }) {
   if (account.enabled === false) return <Status tone="muted">{a.mail.disabled}</Status>;
@@ -45,6 +46,7 @@ export function MailAccounts() {
   const navigate = useNavigate();
   const [dialog, setDialog] = useState<Account | 'new' | null>(null);
   const [removing, setRemoving] = useState<Account | null>(null);
+  const [verifying, setVerifying] = useState<Account | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   // An error is an alert where it shows; the rest is read out by the page's live region.
   useAnnounce(notice && !notice.error ? notice.text : null);
@@ -108,6 +110,7 @@ export function MailAccounts() {
                   hint={
                     <>
                       {acc.email_address} · {server}
+                      {acc.verified === false && <span className={s.errLine}>{a.mail.unverified}</span>}
                       {state?.error && acc.enabled !== false && (
                         <span
                           className={s.errLine}
@@ -121,6 +124,9 @@ export function MailAccounts() {
                     label={a.mail.more(acc.name)}
                     actions={[
                       { id: 'edit', label: a.mail.actions.edit, onAction: () => setDialog(acc) },
+                      ...(acc.verified === false
+                        ? [{ id: 'verify', label: a.mail.actions.verify, onAction: () => setVerifying(acc) }]
+                        : []),
                       {
                         id: 'status',
                         label: ts.nav,
@@ -157,6 +163,9 @@ export function MailAccounts() {
           account={dialog === 'new' ? null : dialog}
           onClose={() => setDialog(null)}
         />
+      )}
+      {verifying && (
+        <VerifyAddressDialog key={verifying.id} account={verifying} onClose={() => setVerifying(null)} />
       )}
       <ConfirmDialog
         open={removing !== null}

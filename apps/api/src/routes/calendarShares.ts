@@ -4,18 +4,21 @@ import { createHash, randomBytes } from 'node:crypto';
 import { calendarRoutes } from '@plimail/contract';
 import type { Context } from 'hono';
 import { sql } from 'kysely';
+import { PROOF_VALID_MS } from '../accounts/addressVerification.ts';
 import { clientIp } from '../auth/http.ts';
 import { rateLimitAddress } from '../auth/limits.ts';
 import {
   EMAIL_RE,
+  insertShare,
+  isOwnAddress,
   mergeIcs,
   ownedCalendar,
-  ownMailAddresses,
   publicShared,
   sharedWithUser,
   shareForUser,
   sharesOf,
   sharing,
+  syncSharesFor,
   viewShares,
 } from '../calendar/shares.ts';
 import { UUID_RE } from '../calendar/store.ts';
@@ -79,15 +82,10 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
       return c.json({ error: 'Invalid email address', code: 'invalid_email' }, 400);
     }
     if (body.permission !== 'read') return c.json(WRITE_UNAVAILABLE, 400);
-    if ((await ownMailAddresses(db, userId)).includes(email)) {
+    if (await isOwnAddress(db, userId, email)) {
       return c.json({ error: 'This calendar is already yours', code: 'own_address' }, 400);
     }
-    const row = await sharing(db)
-      .insertInto('calendar_shares')
-      .values({ calendar_id: cal.id, email, permission: body.permission })
-      .onConflict((oc) => oc.columns(['calendar_id', 'email']).doNothing())
-      .returning(['id', 'email', 'permission', 'status'])
-      .executeTakeFirst();
+    const row = await insertShare(db, userId, { calendarId: cal.id, email, permission: body.permission });
     if (!row) return c.json({ error: 'Already shared with this address', code: 'already_shared' }, 409);
     const [view] = await viewShares(db, [row]);
     return c.json(view as NonNullable<typeof view>, 200);
@@ -200,6 +198,10 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
   // ── Calendars shared with the user ──
 
   api.route(R['calendar.listSharedWithMe'], async (c) => {
+    // Shares that wait for a proof this user now holds are bound first; a failure there never fails the list.
+    await syncSharesFor(db, c.get('userId')).catch((err: unknown) => {
+      deps.log.warn({ err }, 'calendar share bindings not brought up to date');
+    });
     const rows = await sharedWithUser(db, c.get('userId'));
     return c.json({ calendars: rows.map(publicShared) }, 200);
   });
@@ -233,22 +235,20 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
       if (tooMany) return tooMany;
       const q = query.q.trim().toLowerCase();
       if (q.length < MIN_TARGET_QUERY) return c.json({ error: 'Type at least 2 characters' }, 400);
-      // Accounts of this instance, by mail address or name: the person sharing picks from these.
+      // Verified addresses of this instance, by address or name: the person sharing picks from these. An
+      // address only typed into an account, or an alias, is never offered.
       const like = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
-      const rows = await db
-        .selectFrom('email_accounts as e')
-        .innerJoin('users as u', 'u.id', 'e.user_id')
-        .select([sql<string>`lower(e.email_address)`.as('email'), 'u.display_name as name'])
-        .where('e.user_id', '<>', c.get('userId'))
-        .where((eb) =>
-          eb.or([
-            sql<boolean>`lower(e.email_address) LIKE ${like}`,
-            sql<boolean>`lower(COALESCE(u.display_name, '')) LIKE ${like}`,
-          ]),
-        )
-        .orderBy('email')
-        .limit(MAX_TARGETS * 3)
-        .execute();
+      const { rows } = await sql<{ email: string; name: string | null }>`
+        SELECT DISTINCT v.address AS email, u.display_name AS name
+        FROM email_accounts e
+        JOIN users u ON u.id = e.user_id
+        JOIN email_account_verifications v ON v.account_id = e.id AND v.user_id = e.user_id
+        WHERE e.user_id <> ${c.get('userId')}
+          AND v.verified_at IS NOT NULL AND v.account_email = e.email_address
+          AND v.verified_at > now() - ${PROOF_VALID_MS / 1000}::int * interval '1 second'
+          AND (v.address LIKE ${like} OR lower(COALESCE(u.display_name, '')) LIKE ${like})
+        ORDER BY 1
+        LIMIT ${MAX_TARGETS * 3}`.execute(db);
       const seen = new Set<string>();
       const users = [];
       for (const r of rows) {

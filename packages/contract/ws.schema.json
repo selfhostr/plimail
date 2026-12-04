@@ -493,7 +493,8 @@
           "type": "string",
           "enum": [
             "rule_failed",
-            "ai_quota"
+            "ai_quota",
+            "new_sign_in"
           ]
         }
       },
@@ -513,6 +514,34 @@
       },
       "required": [
         "type"
+      ]
+    },
+    "WsQrPairing": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "qr_pairing"
+        },
+        "id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "waiting",
+            "claimed",
+            "approved",
+            "completed",
+            "denied",
+            "expired"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "status"
       ]
     },
     "WsRulesRunComplete": {
@@ -661,6 +690,9 @@
         },
         {
           "$ref": "#/$defs/WsNotification"
+        },
+        {
+          "$ref": "#/$defs/WsQrPairing"
         }
       ],
       "type": "object",
@@ -690,7 +722,8 @@
           "mail_import_progress": "#/$defs/WsMailImportProgress",
           "rules_run_complete": "#/$defs/WsRulesRunComplete",
           "secure_message_reply": "#/$defs/WsSecureMessageReply",
-          "notification": "#/$defs/WsNotification"
+          "notification": "#/$defs/WsNotification",
+          "qr_pairing": "#/$defs/WsQrPairing"
         }
       }
     },

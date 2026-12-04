@@ -57,6 +57,38 @@ const likeOf = (q: string): string => `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}
 
 export type ListOptions = { q?: string; limit: number; offset: number; isAuto: boolean | null };
 
+/** The columns of a `contacts.list` row (`ContactListItem`). */
+const LIST_SELECTION = [
+  'c.id',
+  'c.uid',
+  'c.display_name',
+  'c.first_name',
+  'c.last_name',
+  'c.primary_email',
+  'c.emails',
+  'c.phones',
+  'c.organization',
+  'c.notes',
+  'c.is_auto',
+  'c.send_count',
+  'c.last_sent',
+  'c.etag',
+  'c.created_at',
+  'c.updated_at',
+  sql<boolean>`(c.photo_data IS NOT NULL)`.as('has_contact_photo'),
+] as const;
+
+/** The user's contacts among `ids`, as `contacts.list` rows (sync.changes payloads). */
+export async function contactRows(db: Database, userId: string, ids: string[]) {
+  if (ids.length === 0) return [];
+  return db
+    .selectFrom('contacts as c')
+    .where('c.user_id', '=', userId)
+    .where('c.id', 'in', ids)
+    .select(LIST_SELECTION)
+    .execute();
+}
+
 export async function listContacts(db: Database, userId: string, opts: ListOptions) {
   const q = opts.q?.trim();
   const base = () => {
@@ -77,25 +109,7 @@ export async function listContacts(db: Database, userId: string, opts: ListOptio
     return qb;
   };
   const rows = await base()
-    .select([
-      'c.id',
-      'c.uid',
-      'c.display_name',
-      'c.first_name',
-      'c.last_name',
-      'c.primary_email',
-      'c.emails',
-      'c.phones',
-      'c.organization',
-      'c.notes',
-      'c.is_auto',
-      'c.send_count',
-      'c.last_sent',
-      'c.etag',
-      'c.created_at',
-      'c.updated_at',
-      sql<boolean>`(c.photo_data IS NOT NULL)`.as('has_contact_photo'),
-    ])
+    .select(LIST_SELECTION)
     .orderBy('c.is_auto', 'asc')
     .orderBy('c.send_count', 'desc')
     .orderBy(sql`lower(coalesce(c.display_name, c.primary_email, ''))`, 'asc')

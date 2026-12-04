@@ -22,14 +22,47 @@
 
     <string name="settings_signatures">Signatures</string>
     <string name="settings_signatures_empty">Aucune signature pour l’instant.</string>
-    <string name="settings_signatures_note">Choisissez la signature de chaque compte depuis Plimail sur le web.</string>
+    <string name="settings_signatures_note">Un alias sans signature utilise celle de son compte.</string>
+    <string name="settings_signatures_per_account">Signature de chaque compte</string>
+    <string name="settings_signatures_library">Vos signatures</string>
+    <string name="settings_signature_none">Aucune</string>
+    <string name="settings_signature_inherit">Celle du compte</string>
+    <string name="settings_signature_preview">Aperçu</string>
+    <string name="settings_signature_edit_as_text">Modifier en texte</string>
+    <string name="settings_signature_text_title">Modifier en texte ?</string>
+    <string name="settings_signature_text_body">La mise en forme et les images de cette signature seront perdues à l’enregistrement : il ne restera que le texte.</string>
+    <string name="settings_signature_text_confirm">Perdre la mise en forme</string>
     <string name="settings_signature_new">Nouvelle signature</string>
     <string name="settings_signature_edit">Modifier la signature</string>
     <string name="settings_signature_name">Nom</string>
     <string name="settings_signature_text">Texte</string>
-    <string name="settings_signature_formatted">Cette signature contient une mise en forme ou des images : modifiez son texte depuis Plimail sur le web.</string>
+    <string name="settings_signature_formatted">Cette signature contient une mise en forme ou des images. Vous pouvez renommer ou supprimer la signature sans les perdre.</string>
     <string name="settings_signature_delete_title">Supprimer cette signature ?</string>
     <string name="settings_signature_delete_body">Les comptes qui l’utilisent n’auront plus de signature.</string>
+
+    <string name="settings_pgp">Clés PGP</string>
+    <string name="settings_pgp_key">Clé</string>
+    <string name="settings_pgp_empty">Aucune clé pour l’instant. Vos clés et celles de vos correspondants apparaîtront ici.</string>
+    <string name="settings_pgp_own">Mes clés</string>
+    <string name="settings_pgp_keyring">Trousseau des correspondants</string>
+    <string name="settings_pgp_note">Une clé vérifiée est une clé dont vous avez contrôlé l’empreinte auprès de son propriétaire.</string>
+    <string name="settings_pgp_account">Compte : %1$s</string>
+    <string name="settings_pgp_auto">auto</string>
+    <string name="settings_pgp_stale">périmée</string>
+    <string name="settings_pgp_verified">Vérifiée</string>
+    <string name="settings_pgp_verify">Marquer comme vérifiée</string>
+    <string name="settings_pgp_unverify">Retirer la vérification</string>
+    <string name="settings_pgp_link">Lier à un compte</string>
+    <string name="settings_pgp_no_account">Aucun compte</string>
+    <string name="settings_pgp_remove">Retirer</string>
+    <string name="settings_pgp_remove_own_title">Retirer cette clé ?</string>
+    <string name="settings_pgp_remove_own_body">Les messages chiffrés pour cette clé ne pourront plus être lus avec elle. Cette action est définitive.</string>
+    <string name="settings_pgp_remove_ring_title">Retirer la clé de %1$s ?</string>
+    <string name="settings_pgp_remove_ring_body">Vous ne pourrez plus chiffrer vos messages pour cette adresse tant que la clé n’est pas retrouvée.</string>
+    <string name="settings_pgp_source_manual">Ajoutée à la main</string>
+    <string name="settings_pgp_source_wkd">Annuaire (WKD)</string>
+    <string name="settings_pgp_source_autocrypt">Autocrypt</string>
+    <string name="settings_pgp_source_attachment">Pièce jointe</string>
 
     <string name="settings_notifications">Notifications</string>
     <string name="settings_notifications_on">Activées</string>
@@ -46,6 +79,12 @@
     <string name="settings_devices">Sessions et appareils</string>
     <string name="settings_devices_note">Déconnecter une session ou un appareil lui retire l’accès à votre compte.</string>
     <string name="settings_sessions_apps">Applications</string>
+    <string name="settings_sessions_push">Notifications push</string>
+    <string name="settings_push_remove">Retirer</string>
+    <string name="settings_push_remove_title">Retirer cet appareil des notifications ?</string>
+    <string name="settings_push_remove_body">%1$s ne recevra plus de notifications.</string>
+    <string name="settings_push_last">Dernière notification le %1$s</string>
+    <string name="settings_push_added">Ajouté le %1$s</string>
     <string name="settings_sessions_browsers">Navigateurs</string>
     <string name="settings_session_current">Cette session</string>
     <string name="settings_session_browser_on">%1$s sur %2$s</string>
@@ -96,8 +135,8 @@
     <string name="settings_lock_pin_change">Modifier le code PIN</string>
     <string name="settings_lock_pin_remove">Supprimer le code PIN</string>
     <string name="settings_lock_after">Verrouiller après</string>
-    <string name="settings_lock_after_note">Plimail se verrouille quand il reste en arrière-plan au moins ce temps. Ce délai est le même sur le web.</string>
-    <string name="settings_lock_no_pin_note">Définissez un code PIN pour verrouiller Plimail. Il sert aussi sur le web.</string>
+    <string name="settings_lock_after_note">Plimail se verrouille quand il reste en arrière-plan au moins ce temps.</string>
+    <string name="settings_lock_no_pin_note">Définissez un code PIN pour verrouiller Plimail.</string>
     <string name="settings_lock_biometric">Empreinte ou visage</string>
     <string name="settings_lock_biometric_note">Déverrouiller sans saisir le code PIN, sur ce téléphone.</string>
     <string name="settings_pin_current">Code PIN actuel</string>
@@ -107,4 +146,19 @@
     <string name="settings_pin_error_format">Le code PIN doit compter 4 à 6 chiffres.</string>
     <string name="settings_pin_error_mismatch">Les deux codes PIN ne correspondent pas.</string>
     <string name="settings_pin_error_current">Code PIN actuel incorrect.</string>
+    <!-- Notifications: push on this phone (core/push). -->
+    <string name="settings_push_phone">Sur ce téléphone</string>
+    <string name="settings_push_phone_supporting">Les nouveaux messages, même quand l’app est fermée</string>
+    <string name="settings_push_previews">Afficher l’expéditeur et l’objet</string>
+    <string name="settings_push_previews_supporting">Sinon, seulement « Nouveau message »</string>
+    <string name="settings_push_no_relay">Le serveur n’envoie pas encore de notifications push.</string>
+    <string name="settings_push_no_app_config">Cette version de l’app ne reçoit pas de notifications push.</string>
+    <string name="settings_push_note">Les notifications sont chiffrées pour ce téléphone : ni le relais ni Google ne peuvent les lire.</string>
+    <string name="settings_push_accounts">Comptes</string>
+    <string name="settings_push_blocked">Notifications bloquées par Android</string>
+    <string name="settings_push_blocked_supporting">Autorisez les notifications de Plimail dans les réglages du téléphone.</string>
+    <string name="settings_push_error_too_many">Trop d’appareils reçoivent déjà vos notifications : retirez-en un dans Sessions et appareils.</string>
+    <string name="settings_push_error_play_services">Les services Google Play ne répondent pas sur ce téléphone. Réessayez plus tard.</string>
+    <string name="settings_push_error_permission">Sans l’autorisation d’Android, Plimail ne peut pas vous notifier.</string>
+    <string name="settings_push_error_failed">Les notifications n’ont pas pu être modifiées. Réessayez.</string>
 </resources>

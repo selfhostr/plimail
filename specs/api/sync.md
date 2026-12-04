@@ -72,15 +72,15 @@ often as the user clicks, the server decides what happens.
 ## sync.changes
 
 `GET /api/sync/changes?cursor=<cursor>&limit=<n>`. Session required (401 without one). New in the rewrite, for
-the offline (mobile) clients: what changed in the user's mail since a cursor, so a client keeps a local copy
+the offline (mobile) clients: what changed in the user's mail, calendars and contacts since a cursor, so a client keeps a local copy
 without listing everything again. Contract: `SyncChangesBody` in `packages/contract/src/api/sync.ts`.
 
 Query:
 
-| Field    | Type                               | Meaning                                                                         |
-| -------- | ---------------------------------- | ------------------------------------------------------------------------------- |
-| `cursor` | string, optional                   | `cursor` of the previous answer. Opaque: store it, send it back, never parse it |
-| `limit`  | decimal string, optional, 1 to 500 | changes per page, default 200                                                   |
+| Field    | Type                               | Meaning                                                                                                   |
+| -------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `cursor` | string, optional                   | `cursor` of the previous answer, or the `seq` of a change. Opaque: store it, send it back, never parse it |
+| `limit`  | decimal string, optional, 1 to 500 | changes per page, default 200                                                                             |
 
 `200 { reset, cursor, hasMore, changes }`:
 
@@ -98,13 +98,26 @@ Query:
   30 s, back to 1 s once an answer has `pending: false` (a transaction left open can hold the feed for minutes).
   `pending` is false on a reset.
 
+At most 120 calls per minute per user (in memory, per process), checked first:
+`429 { "error": "Too many sync requests, try again in a minute", "code": "rate_limited" }` with `Retry-After`
+(seconds). Each call is one REPEATABLE READ transaction of up to 500 payloads; a client paging with `hasMore`
+and backing off on `pending` stays far below.
+
 A change is `{ kind, op, id, seq }`, plus `payload` when `op` is `upsert`:
 
-| `kind`    | `id`               | `payload` (upsert)                                                                                                                                                             |
-| --------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `account` | the account id     | an `accounts.list` item (`AccountWithAliases`: no password, no token)                                                                                                          |
-| `folder`  | the folder row id  | a `mail.listFolders` item (`MailFolder`)                                                                                                                                       |
-| `message` | the message row id | a flat `mail.listMessages` row (`MessageListItem` without the Snoozed fields) plus `thread_id`: the message's `thread_id`, else its own id (the key `threaded=true` groups on) |
+| `kind`        | `id`                   | `payload` (upsert)                                                                                                                                                                                                      |
+| ------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `account`     | the account id         | an `accounts.list` item (`AccountWithAliases`: no password, no token)                                                                                                                                                   |
+| `folder`      | the folder row id      | a `mail.listFolders` item (`MailFolder`)                                                                                                                                                                                |
+| `message`     | the message row id     | a flat `mail.listMessages` row (`MessageListItem` without the Snoozed fields) plus `thread_id`: the message's `thread_id`, else its own id (the key `threaded=true` groups on)                                          |
+| `calendar`    | the calendar id        | a `calendar.listCalendars?all=1` item (`Calendar`): the user's own calendars, ignored ones included                                                                                                                     |
+| `event`       | the event row id       | `SyncEvent`: `{ id, calendarId, uid, etag, ical, rangeStart, rangeEnd }`, the stored iCalendar resource (a series with its overrides and exceptions), to expand on the device; `rangeEnd` null for a series without end |
+| `addressBook` | the book id            | an `addressBooks.list` item (`AddressBook`, with `contactCount`)                                                                                                                                                        |
+| `contact`     | the contact or card id | a `contacts.list` row (`ContactListItem`, the server's contacts, collected ones included), or for a card of a CardDAV book an `addressBooks.listContacts` item (`RemoteContact`, which has `bookId`)                    |
+
+The `account_name`, `account_email` and `account_color` of a message payload are the account's values when the
+page was served: renaming or recoloring an account changes the `account` entity only, not its messages, so a
+client keeps them from the `account` entity (by `account_id`) and never from a stored message payload.
 
 `op: "delete"`: the entity is gone for the client, no payload. A message is deleted when its row is deleted,
 marked deleted (`is_deleted`), or not listed (a placeholder row without Message-ID, subject or snippet). A
@@ -130,6 +143,19 @@ rollback all feed it, in the same transaction as the write):
   `counts_stale` of a stored folder can go out of date: the client treats counts older than a few minutes as stale.
 - account: insert, delete, any change of the account but `last_sync`, the passwords and the OAuth tokens, and a
   change of its aliases or push folders. `last_sync` and the live state are in `sync.status`.
+- account, `verified`: an address proof made (`verified_at` set), removed, or whose address no longer matches
+  the account's (a change of `email_address` is an account change anyway). A code sent or tried alone is not.
+  A proof that lapses (a year, `PROOF_VALID_MS`) writes nothing: an hourly job (`expireAddressProofs`) sends the
+  accounts whose proof expired since its last run (the first run after a start looks back 30 days), so
+  `verified: false` reaches the client within the hour.
+- calendar: insert, delete, and a change of its account, name, display name, colors, `visible`, `read_only` or
+  `ignored` (not `url` or `ctag`), and a rename of its CalDAV account (`accountName`).
+- event: insert, delete, and a change of its calendar, iCalendar text, etag, UID or time range. A CalDAV sync
+  writing back the same resource only moves `updated_at` and is not a change.
+- addressBook: insert, delete, a change of its name, description, `read_only`, `last_error` (not the CardDAV
+  `sync_state` or `url`), a rename of its account, and a card added to it, removed, moved or turned unreadable.
+- contact: insert, delete, a change of a field of the list row (`updated_at` included; the vCard text alone is not one; the photo counts
+  through `has_contact_photo`), and for a card a change of its etag, book or summary.
 - `has_contact_photo` of a message follows the contacts table and is not a change.
 
 ### Ordering
@@ -142,13 +168,21 @@ and every transaction that has not is at or above it), ordered by (transaction, 
 position. A page runs in one `REPEATABLE READ READ ONLY` transaction, so the rows and their payloads come from one
 snapshot. When nothing more is ready, the cursor moves up to (xmin, 0).
 
+Cursors are sealed: `v2.` and 32 base64url characters, the position (transaction, number) as one AES-256 block
+and 8 bytes of HMAC-SHA256 over it, under two keys derived from `ENCRYPTION_KEY` (`sync-cursor-enc`,
+`sync-cursor-mac`). A user polling the feed sees neither the server-wide transaction id nor the sequence, which
+would tell the activity of every user of the instance. A `v1.<tx>.<number>` cursor (in clear, issued before v2) is
+answered with a reset whatever it names, its position is never read: with the reset of a cursor past xmax,
+crafted v1 cursors would find the server's xmax by bisection. No client used v1, so nobody pays for it. A v2 cursor whose tag does not verify (a
+key rotation, a cursor of another instance) is answered with a reset, not a 400.
+
 The cost: a change shows only once every write transaction that started before it has ended. Writes are short
 (milliseconds); a long one (an index build at startup, a bulk import, a session left open in another database of
 the same Postgres server, since transaction ids are server wide) holds the feed back until it ends. Nothing is
 lost meanwhile: the client sees `pending: true` and calls again soon. The server samples xmin every minute and logs
 one warning (`sync feed held back`, with the oldest open write transaction its role may see) when it stays on one
-transaction for 5 minutes (`HELD_WARN_MS`), then `sync feed flows again`; `FeedHorizonWatch.heldSinceMs` is
-there for a health check.
+transaction for 5 minutes (`HELD_WARN_MS`), then `sync feed flows again`. These two log lines are the only
+signal: `/api/health` does not report a held feed (an operator alerts on the warning).
 
 ### Resets
 
@@ -156,9 +190,10 @@ A horizon counts once its transaction is below the reader's xmin: while an older
 cursor from before it is answered normally, and gets its reset when that transaction ends (a fresh cursor never
 sits below a counted horizon, so a reset is never repeated call after call).
 
-Besides a missing, pruned or foreign cursor, every client gets a reset after a TRUNCATE of a tracked table
+Besides a missing, pruned or foreign cursor (or one sealed under another key), every client gets a reset after a TRUNCATE of a tracked table
 (`messages`, `folders`, `email_accounts`, `account_aliases`, `account_notification_folders`,
-`folder_sync_exclusions`, `users`), such as the old backend's backup restore (TRUNCATE then INSERT, which fires
+`folder_sync_exclusions`, `users`, and since 0061 `calendars`, `calendar_events`, `caldav_accounts`,
+`carddav_accounts`, `carddav_books`, `carddav_cards`, `contacts`, `email_account_verifications`), such as the old backend's backup restore (TRUNCATE then INSERT, which fires
 no row trigger and would leave entities the client keeps forever): a trigger moves a horizon that holds for every
 user, present or restored later with the same id, to the truncating transaction (migration
 `0059_sync_truncate`). `public.plimail_sync_reset_all()` does the same by hand, after a restore that drops and
@@ -185,14 +220,18 @@ position it deleted (`sync_change_horizons`). A cursor before it gets a reset; a
 
 Cost: `sync_changes` holds one small row per entity changed in the last 30 days (not one per write). A page is a
 range scan of the index `(user_id, tx, seq)` plus one read of the page's messages by id, one per account for
-folders, and one for accounts. Writes pay one `INSERT ... ON CONFLICT` per statement on messages, folders and
-accounts (statement triggers with transition tables), whatever the number of rows.
+folders, one for accounts, calendars, events, books and contacts each. An INSERT or DELETE pays one
+`INSERT ... ON CONFLICT` per statement (statement triggers with transition tables), whatever the number of rows.
+An UPDATE is a row trigger with a WHEN clause on the columns listed above: an UPDATE the client does not see (the
+body cache, `read_changed_at`, `synced_at`, the STATUS timestamps, `last_sync`, a CalDAV `ctag`) costs one
+comparison per row and copies nothing; a visible one costs one `INSERT ... ON CONFLICT` per row (docs/GATES.md has
+the numbers on 50 000 messages).
 
 Only the session user's rows are read (INV-24): the feed is filtered by `user_id`, and the payloads are read
 through the user's accounts.
 
-Errors: 400 `{ "error": "Invalid cursor" }` for a cursor this server did not issue, 400
+Errors: 400 `{ "error": "Invalid cursor" }` for a string that is not a cursor at all, 400
 `{ "error": "limit must be 1 to 500" }`; 401; any other failure is the generic 500.
 
 Source: none in the old backend (new route, asked on #49 for the mobile apps). Code: `apps/api/src/sync/` (schema
-and triggers: migration `0056_sync_changes`), `apps/api/src/routes/syncChanges.ts`.
+and triggers: migrations `0056_sync_changes`, `0059_sync_truncate`, `0061_sync_more_kinds`), `apps/api/src/routes/syncChanges.ts`.

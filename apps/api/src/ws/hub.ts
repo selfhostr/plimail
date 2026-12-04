@@ -47,6 +47,8 @@ export type WsHubOptions = {
   users?: Pick<UserDirectory, 'find'>;
   /** How often open sockets re-check their session (expired, ended, revoked, locked). Default 60 s. */
   recheckEveryMs?: number;
+  /** Open sockets per user; past it a new one is closed `1008 Too many connections`. Default 10. */
+  maxSocketsPerUser?: number;
   /**
    * Device tokens (auth/deviceTokens.ts), for the native apps' sockets: `verify` the token of an upgrade,
    * `check` an open socket's device again. Without it a bearer upgrade is refused.
@@ -63,11 +65,18 @@ export interface DeviceVerifier {
   check(id: string): Promise<WsDevice | null>;
 }
 
-/** The subprotocol a native app offers, with `plimail.token.<token>`, when it cannot set `Authorization`. */
+/** A subprotocol a client may offer; the only one the server ever echoes. */
 export const WS_BEARER_PROTOCOL = 'plimail.bearer';
+/**
+ * The old way to carry a token in a subprotocol. No longer accepted (proxies log that header): an upgrade that
+ * offers it counts as a bearer upgrade without a valid token, so it is refused and never falls back to the cookie.
+ */
 const WS_TOKEN_PROTOCOL = 'plimail.token.';
 
-/** The device token of an upgrade: `Authorization: Bearer`, else the `plimail.token.<token>` subprotocol. */
+/** Sockets one user may hold at once (all tabs and devices); the next upgrade is closed. */
+export const WS_MAX_SOCKETS_PER_USER = 10;
+
+/** The device token of an upgrade: `Authorization: Bearer` only. */
 export function upgradeBearer(req: IncomingMessage): { present: boolean; token: string | null } {
   const auth = req.headers.authorization;
   if (auth && /^Bearer(?:\s|$)/i.test(auth.trimStart())) {
@@ -76,7 +85,7 @@ export function upgradeBearer(req: IncomingMessage): { present: boolean; token: 
   }
   const offered = (req.headers['sec-websocket-protocol'] ?? '').split(',').map((p) => p.trim());
   const carried = offered.find((p) => p.startsWith(WS_TOKEN_PROTOCOL));
-  if (carried !== undefined) return { present: true, token: carried.slice(WS_TOKEN_PROTOCOL.length) || null };
+  if (carried !== undefined) return { present: true, token: null };
   return { present: false, token: null };
 }
 
@@ -301,6 +310,15 @@ export class WsHub {
     const expected = new URL(req.url ?? '/', 'http://x').searchParams.get('uid');
     if (expected && expected !== userId) {
       ws.close(WsCloseCode.policy, WsCloseReason.unauthorized);
+      return;
+    }
+
+    const cap = this.opts.maxSocketsPerUser ?? WS_MAX_SOCKETS_PER_USER;
+    let held = 0;
+    for (const other of this.clients) if (other.userId === userId) held++;
+    if (held >= cap) {
+      log.warn({ userId, held }, 'websocket refused: too many sockets for this user');
+      ws.close(WsCloseCode.policy, WsCloseReason.tooManyConnections);
       return;
     }
 

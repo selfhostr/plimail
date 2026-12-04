@@ -337,7 +337,6 @@ export const isPrivateEvent = (ical: string): boolean => PRIVATE_CLASS.test(unfo
 const MERGE_BATCH = 200;
 
 /**
-/**
  * One VCALENDAR with the events of many resources. Each VTIMEZONE appears once. A resource whose events
  * the owner marked `CLASS:PRIVATE` or `CONFIDENTIAL` is left out whole, its exceptions (`RECURRENCE-ID`
  * overrides) included even when they carry no class of their own: a link anyone can open must not publish
@@ -358,11 +357,11 @@ export async function mergeIcs(
     for (const block of components(ical)) {
       const text = block.join('\r\n');
       if (block[0]?.toUpperCase() === 'BEGIN:VTIMEZONE') {
-        if (hidden) continue;
+        if (hidden && !opts.owner) continue;
         const tzid = /^TZID:(.+)$/m.exec(unfold(text))?.[1]?.trim() ?? text;
         if (!zones.has(tzid)) zones.set(tzid, text);
       } else if (block[0]?.toUpperCase() === 'BEGIN:VEVENT') {
-        if (!hidden) events.push(text);
+        if (opts.owner || !hidden) events.push(text);
       }
     }
   }

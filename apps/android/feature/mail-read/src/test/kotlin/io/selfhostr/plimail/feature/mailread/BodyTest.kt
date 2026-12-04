@@ -82,4 +82,14 @@ class BodyTest {
         assertTrue(page.contains("color:#262626"))
         assertFalse(page.contains("p{color:#fff}"))
     }
+
+    @Test
+    fun `an HTML mail is fitted to the width and can be pinched, a text one stays at its size`() {
+        val html = BodyDocument.build(body(), dark = false, dark, light)
+        assertTrue(html.contains("""<meta name="viewport" content="width=device-width, minimum-scale=0.1, maximum-scale=5, user-scalable=yes">"""))
+        // An initial scale would pin a wide newsletter at 100 %, cut off on the right.
+        assertFalse(html.contains("initial-scale"))
+        val text = BodyDocument.build(body(html = null, text = "Salut"), dark = false, dark, light)
+        assertTrue(text.contains("""content="width=device-width, initial-scale=1""""))
+    }
 }

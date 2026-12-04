@@ -1,10 +1,13 @@
 // What the user can see of their accounts' synchronisation: one read per user, the per-account view of
 // `MailEngine.health` without the admin detail of `/api/health`. Behaviour: specs/api/sync.md.
 import { z } from 'zod';
-import { ErrorBody } from '../common.ts';
+import { CodedErrorBody, ErrorBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 import { AccountErrorCode } from '../ws.ts';
 import { AccountWithAliases } from './accounts.ts';
+import { AddressBook, RemoteContact } from './address-books.ts';
+import { Calendar } from './calendar.ts';
+import { ContactListItem } from './contacts.ts';
 import { MailFolder, MessageListItem } from './mail-read.ts';
 
 const SPEC = 'specs/api/sync.md';
@@ -52,8 +55,11 @@ export const SyncNowBody = z.object({
 
 // ── sync.changes: the change feed of the offline clients ───────────────────
 
-/** Opaque position in the user's change feed. Pass back as `cursor`; never parse it. */
-export const SyncCursor = z.string().regex(/^v1\.\d{1,20}\.\d{1,20}$/);
+/**
+ * Opaque position in the user's change feed. Pass back as `cursor`; never parse it. The server issues `v2.`
+ * cursors (sealed: no server-wide counter shows through); a `v1.` cursor of an earlier version gets a reset.
+ */
+export const SyncCursor = z.string().regex(/^v2\.[A-Za-z0-9_-]{32}$/);
 
 export const SyncChangesQuery = z.object({
   /** `cursor` of the previous answer. Absent: the answer is a `reset` with a cursor to start from. */
@@ -65,7 +71,15 @@ export const SyncChangesQuery = z.object({
     .optional(),
 });
 
-export const SyncChangeKind = z.enum(['account', 'folder', 'message']);
+export const SyncChangeKind = z.enum([
+  'account',
+  'folder',
+  'message',
+  'calendar',
+  'event',
+  'addressBook',
+  'contact',
+]);
 export type SyncChangeKind = z.infer<typeof SyncChangeKind>;
 
 /** A message as the flat list shows it (`mail.listMessages`), plus its thread key. */
@@ -82,8 +96,29 @@ export const SyncMessage = MessageListItem.omit({ snooze_until: true, snoozed_fo
  */
 export const SyncAccount = AccountWithAliases.extend({ notificationFolders: z.array(z.string()) });
 
-/** Change position, as a decimal string: increases along the feed (for logs; page with `cursor`). */
-const Seq = z.string().regex(/^\d+$/);
+/** The cursor just after this change: a client that stops half way through a page may resume from it. */
+const Seq = SyncCursor;
+
+/**
+ * An event of one of the user's calendars as stored: the whole iCalendar resource (every component of a
+ * series, its overrides and exceptions), to expand on the device. `rangeEnd` null: a series without end.
+ * `readOnly` and visibility come from its calendar.
+ */
+export const SyncEvent = z.object({
+  id: z.string(),
+  calendarId: z.string(),
+  uid: z.string().nullable(),
+  etag: z.string().nullable(),
+  ical: z.string(),
+  rangeStart: z.string(),
+  rangeEnd: z.string().nullable(),
+});
+
+/**
+ * A contact: a row of `contacts.list` (the server's own contacts, those collected from sent mail included), or
+ * a card of a CardDAV address book as `addressBooks.listContacts` lists it (it has `bookId`).
+ */
+export const SyncContact = z.union([ContactListItem, RemoteContact]);
 
 export const SyncChange = z.union([
   z.object({
@@ -107,6 +142,34 @@ export const SyncChange = z.union([
     seq: Seq,
     payload: SyncMessage,
   }),
+  z.object({
+    kind: z.literal('calendar'),
+    op: z.literal('upsert'),
+    id: z.uuid(),
+    seq: Seq,
+    payload: Calendar,
+  }),
+  z.object({
+    kind: z.literal('event'),
+    op: z.literal('upsert'),
+    id: z.uuid(),
+    seq: Seq,
+    payload: SyncEvent,
+  }),
+  z.object({
+    kind: z.literal('addressBook'),
+    op: z.literal('upsert'),
+    id: z.uuid(),
+    seq: Seq,
+    payload: AddressBook,
+  }),
+  z.object({
+    kind: z.literal('contact'),
+    op: z.literal('upsert'),
+    id: z.uuid(),
+    seq: Seq,
+    payload: SyncContact,
+  }),
   z.object({ kind: SyncChangeKind, op: z.literal('delete'), id: z.string(), seq: Seq }),
 ]);
 export type SyncChange = z.infer<typeof SyncChange>;
@@ -114,7 +177,8 @@ export type SyncChange = z.infer<typeof SyncChange>;
 export const SyncChangesBody = z.object({
   /**
    * True: the client must drop its copy and load everything again with the list routes (accounts.list,
-   * mail.listFolders, mail.listMessages), then ask for changes from `cursor`. `changes` is then empty.
+   * mail.listFolders, mail.listMessages, calendar.listCalendars, addressBooks.list, contacts.list, ...), then
+   * ask for changes from `cursor`. `changes` is then empty.
    */
   reset: z.boolean(),
   /** Where the next call starts. */
@@ -154,7 +218,7 @@ export const syncRoutes = defineRoutes([
     path: '/api/sync/changes',
     auth: 'session',
     query: SyncChangesQuery,
-    responses: { 200: SyncChangesBody, 400: ErrorBody, 401: ErrorBody, 500: ErrorBody },
+    responses: { 200: SyncChangesBody, 400: ErrorBody, 401: ErrorBody, 429: CodedErrorBody, 500: ErrorBody },
     spec: `${SPEC}#syncchanges`,
   },
 ]);

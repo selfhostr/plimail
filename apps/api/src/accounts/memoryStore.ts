@@ -237,6 +237,7 @@ export class MemoryAccountStore implements AccountStore {
       userHour: since(3_600_000, (x) => x.userId === userId),
       userDay: since(86_400_000, (x) => x.userId === userId),
       addressHour: since(3_600_000, (x) => x.address === address),
+      instanceHour: since(3_600_000, () => true),
     };
   }
 }

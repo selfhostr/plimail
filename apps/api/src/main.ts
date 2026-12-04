@@ -35,7 +35,12 @@ import { createApiLogger } from './logging.ts';
 import { BACKGROUND_CLOSE_MS } from './mail/context.ts';
 import { startSnoozeWaker } from './mail/snoozeWaker.ts';
 import { mappingsOf, roleFolder } from './mail/store.ts';
-import { applyMigrations, logDisplacedRecoveryEmails, startIndexBuild } from './migrations.ts';
+import {
+  applyMigrations,
+  logDisplacedRecoveryEmails,
+  MigrationLockTimeoutError,
+  startIndexBuild,
+} from './migrations.ts';
 import { ruleProblemNotifier } from './notifications/store.ts';
 import { createOAuthSignIn, PgOAuthLinkStore } from './oauth/service.ts';
 import { signInConfig } from './oauth/signin.ts';
@@ -59,7 +64,13 @@ import { createShutdown } from './shutdown.ts';
 import { appSieve } from './sieve/accountSieve.ts';
 import { sanitizeSignatureHtml } from './signatureHtml.ts';
 import { PgSignatureStore } from './signatureStore.ts';
-import { FeedHorizonWatch, pruneSyncChanges, rebaseForeignPositions } from './sync/changes.ts';
+import {
+  expireAddressProofs,
+  FeedHorizonWatch,
+  KEEP_DAYS,
+  pruneSyncChanges,
+  rebaseForeignPositions,
+} from './sync/changes.ts';
 import { PgUserDirectory } from './users.ts';
 import { muteAwareMapper } from './ws/mapEvent.ts';
 
@@ -110,10 +121,12 @@ try {
   process.exit(1);
 }
 try {
-  await applyMigrations(db);
+  await applyMigrations(db, { log });
 } catch (err) {
-  log.fatal({ err }, 'database migrations failed');
-  process.exit(1);
+  // A lock timeout says which session holds the lock and what to do (migrationLocks.ts). Exit 75
+  // (EX_TEMPFAIL): another session held a lock, not a broken migration; `docker inspect` shows it.
+  log.fatal({ err }, `database migrations failed: ${(err as Error).message}`);
+  process.exit(err instanceof MigrationLockTimeoutError ? 75 : 1);
 }
 await logDisplacedRecoveryEmails(db, log).catch((err) =>
   log.error({ err }, 'could not read recovery_email_displaced'),
@@ -121,6 +134,7 @@ await logDisplacedRecoveryEmails(db, log).catch((err) =>
 // specs/api/sync.md#syncchanges (Resets): feed positions a logical restore brought from another cluster.
 await rebaseForeignPositions(db, log).catch((err) => log.error({ err }, 'sync feed positions not checked'));
 const feedWatch = new FeedHorizonWatch();
+let proofsCheckedTo = new Date(Date.now() - KEEP_DAYS * 86_400_000);
 // Not awaited: the server answers while the search indexes are built. The stop cancels it.
 const indexBuild = startIndexBuild(db, log);
 const bus = new EventBus((err, userId, event) =>
@@ -352,6 +366,18 @@ const housekeeping = [
   // specs/api/sync.md#syncchanges: rows of the change feed older than KEEP_DAYS.
   setInterval(
     () => pruneSyncChanges(db).catch((err) => log.error({ err }, 'sync changes not pruned')),
+    60 * 60 * 1000,
+  ),
+  // specs/api/sync.md#syncchanges: an address proof that expired turns `verified` of its account false.
+  setInterval(
+    () => {
+      const now = new Date();
+      expireAddressProofs(db, proofsCheckedTo, now)
+        .then(() => {
+          proofsCheckedTo = now;
+        })
+        .catch((err) => log.error({ err }, 'expired address proofs not sent to the sync feed'));
+    },
     60 * 60 * 1000,
   ),
   // specs/api/sync.md#syncchanges (Ordering): a write transaction left open holds the feed back for everyone.

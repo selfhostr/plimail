@@ -886,13 +886,15 @@ new `PUT` makes a different token.
 `GET /api/calendar/public/:token` (the link ends in `.ics`, accepted with or without). No session. `text/calendar`,
 one VCALENDAR with the calendar's events and their time zones. 404 for an unknown or revoked token.
 
-- Headers: `ETag` (SHA-256 of the body, quoted), `Cache-Control: private, no-cache`, `X-Robots-Tag: noindex`,
-  `Referrer-Policy: no-referrer`.
+- Headers: `ETag` (quoted SHA-256 of a feed format version, the calendar's name, the number of events and an
+  MD5 of their ids, `updated_at` and CalDAV etags; every event write bumps `updated_at`), `Cache-Control:
+  private, no-cache`, `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer`.
 - `If-None-Match` naming the current `ETag` (or `*`; weak and strong forms compare alike): `304`, no body, same
-  headers.
-- Rate limits, in memory, per minute: 60 per client address (IPv6 by /64, counted before the token is looked
-  up, so unknown tokens count too), then 30 per well-formed token (keyed on its hash). Past either:
-  `429 { error }` with `Retry-After` in seconds.
+  headers. It is decided before any event body is loaded or merged.
+- Rate limits, in memory, per minute: 60 misses per client address (IPv6 by /64; every request counts first,
+  and a request whose token is known hands its hit back, so Google or Outlook polling many feeds from a few
+  addresses are not throttled while guessing tokens stays bounded), then 30 per known token (keyed on its
+  hash). Past either: `429 { error }` with `Retry-After` in seconds.
 - Building the feed yields to the event loop every 200 resources, so a large calendar does not stall the API.
 
 ## calendar.listSharedWithMe

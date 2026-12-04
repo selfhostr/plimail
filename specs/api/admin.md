@@ -521,6 +521,7 @@ with the same fields as `admin.listUsers`. **400** `{ error }` for the name, the
 
 `POST /api/admin/users/:id/sessions/revoke`, admin, no body. New in the rewrite (asked on issue #49). Signs the
 user out everywhere: the session epoch moves on (a session loading at that moment fails its next check), every
-session row is deleted and the user's WebSockets are closed. **200** `{ ok: true, revoked }`, the number of
+session row is deleted, the user's trusted devices (the "skip the second factor on this browser" rows) are
+deleted in the same transaction as the epoch move, and the user's WebSockets are closed. **200** `{ ok: true, revoked }`, the number of
 sessions removed. **400** `Invalid id` for an id that is not a uuid, and `Use your account settings to end
 your own sessions.` for the admin's own id; **404** `User not found`. Logged as `admin_sessions_revoke`.

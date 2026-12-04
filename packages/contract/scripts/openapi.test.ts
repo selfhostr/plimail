@@ -79,6 +79,48 @@ describe('openapi.json for client generators', () => {
     expect(param('/api/mail/messages/{id}/image', 's')).toEqual({ type: 'string', maxLength: 64 });
   });
 
+  it('declares the AI streams as text/event-stream, with their events as components', () => {
+    const ok = (path: string) => doc.paths[path].post.responses['200'].content;
+    const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+    expect(Object.keys(ok('/api/ai/chat'))).toEqual(['text/event-stream']);
+    expect(ok('/api/ai/chat')['text/event-stream']['x-sse-events']).toEqual({
+      delta: ref('SseDelta'),
+      done: ref('SseDone'),
+      error: ref('SseChatError'),
+    });
+    // ai.run: JSON by default, the stream with `Accept: text/event-stream`.
+    expect(Object.keys(ok('/api/ai/run'))).toEqual(['application/json', 'text/event-stream']);
+    expect(ok('/api/ai/run')['text/event-stream']['x-sse-events']).toEqual({
+      delta: ref('SseDelta'),
+      result: ref('AiResult'),
+      error: ref('SseError'),
+    });
+    for (const name of ['SseDelta', 'SseDone', 'SseError', 'SseChatError'])
+      expect(doc.components.schemas[name], name).toBeDefined();
+  });
+
+  it('declares the request and response headers a client uses', () => {
+    const op = (path: string, method = 'get') => doc.paths[path][method];
+    const headerParams = (path: string, method = 'get') =>
+      (op(path, method).parameters as Json[]).filter((p) => p.in === 'header').map((p) => p.name);
+    const attachment = '/api/mail/messages/{id}/attachments/{part}';
+    expect(headerParams(attachment)).toEqual(['If-None-Match', 'Range', 'If-Range']);
+    expect(headerParams(`${attachment}/thumbnail`)).toEqual(['If-None-Match']);
+    expect(headerParams('/api/calendar/public/{token}')).toEqual(['If-None-Match']);
+    const upload = (op('/api/mail/attachments', 'post').parameters as Json[])[0];
+    expect(upload).toMatchObject({ in: 'header', name: 'X-Filename', required: true });
+
+    expect(Object.keys(op(attachment).responses['206'].headers)).toContain('Content-Range');
+    expect(op(attachment).responses['200'].headers.ETag.required).toBeFalsy();
+    expect(op('/api/calendar/public/{token}').responses['304'].headers.ETag).toBeDefined();
+    // Every 429 says when to come back.
+    for (const [path, ops] of Object.entries(doc.paths as Json))
+      for (const [method, o] of Object.entries(ops as Json)) {
+        const tooMany = (o as Json).responses['429'];
+        if (tooMany) expect(tooMany.headers?.['Retry-After'], `${method} ${path}`).toBeDefined();
+      }
+  });
+
   it('documents the starred filter of the mail list', () => {
     expect(param('/api/mail/messages', 'starredOnly')).toEqual({ type: 'string' });
   });

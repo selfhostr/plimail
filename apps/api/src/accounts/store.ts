@@ -144,6 +144,8 @@ export type VerificationSendCounts = {
   userDay: number;
   /** To this address by anyone in the last hour. */
   addressHour: number;
+  /** By anyone to any address in the last hour. */
+  instanceHour: number;
 };
 
 export interface AccountStore {

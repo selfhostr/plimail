@@ -56,6 +56,7 @@ ever sends a ping.
 | no `userId` in the session                  | close `1008` `Unauthorized`                              |
 | user row gone, or session revoked (new)     | close `1008` `Unauthorized`                              |
 | session is screen-locked (`session.locked`) | close `1008` `Locked`                                    |
+| user already holds 10 open sockets (new)    | close `1008` `Too many connections`, logged as a warning |
 | otherwise                                   | authenticated                                            |
 
 On success the server:

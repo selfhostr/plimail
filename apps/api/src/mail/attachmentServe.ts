@@ -187,6 +187,8 @@ export type ThumbnailRequest = {
   key: string;
   kind: ThumbnailKind;
   size: ThumbnailSize;
+  /** The user asking: caps their jobs in the shared queue (Thumbnails.make). */
+  owner: string;
   header(name: string): string | undefined;
 };
 
@@ -216,7 +218,7 @@ export async function serveThumbnail(req: ThumbnailRequest): Promise<Response | 
     const bytes = await collect(stream, THUMBNAIL_MAX_INPUT_BYTES);
     if (bytes === 'too_large') return { status: 413, error: 'Image too large for a thumbnail' };
     try {
-      out = await req.thumbnails.make(cacheKey, bytes, req.kind, req.size);
+      out = await req.thumbnails.make(cacheKey, bytes, req.kind, req.size, req.owner);
     } catch (err) {
       if (!(err instanceof ThumbnailError)) throw err;
       if (err.reason === 'busy') return { status: 503, error: err.message, headers: { 'Retry-After': '5' } };

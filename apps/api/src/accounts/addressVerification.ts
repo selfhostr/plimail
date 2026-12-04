@@ -17,8 +17,19 @@ export const CODE_TTL_MS = 30 * 60_000;
 export const MAX_ATTEMPTS = 5;
 /** A proof counts for a year; then the user verifies the address again. */
 export const PROOF_VALID_MS = 365 * 24 * 60 * 60_000;
-/** Send limits: per user and address, per user, and per address whoever sends. */
-export const SEND_LIMITS = { pairMinute: 1, userHour: 10, userDay: 20, addressHour: 5 } as const;
+/**
+ * Send limits: per user and address, per user, per address whoever sends, for the whole instance (sign-up may
+ * be open: many accounts must not turn the system email into a flood of outside addresses), and per client
+ * address (in memory, checked last so only real sends count).
+ */
+export const SEND_LIMITS = {
+  pairMinute: 1,
+  userHour: 10,
+  userDay: 20,
+  addressHour: 5,
+  instanceHour: 200,
+  ipHour: 30,
+} as const;
 
 /** The local part as typed in an address: printable ASCII, none of the characters that make a list. */
 const LOCAL = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]{1,64}$/;
@@ -82,7 +93,11 @@ export function provesAddress(
 /** Which send limit the counts break, or null. */
 export function sendLimitHit(counts: VerificationSendCounts): { windowMs: number } | null {
   if (counts.pairMinute > SEND_LIMITS.pairMinute) return { windowMs: 60_000 };
-  if (counts.addressHour > SEND_LIMITS.addressHour || counts.userHour > SEND_LIMITS.userHour) {
+  if (
+    counts.addressHour > SEND_LIMITS.addressHour ||
+    counts.userHour > SEND_LIMITS.userHour ||
+    counts.instanceHour > SEND_LIMITS.instanceHour
+  ) {
     return { windowMs: 3_600_000 };
   }
   if (counts.userDay > SEND_LIMITS.userDay) return { windowMs: 86_400_000 };

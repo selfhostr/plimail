@@ -196,3 +196,212 @@ private struct StepScreen<Fields: View, Action: View>: View {
         .foregroundStyle(Color.ink)
     }
 }
+
+/// The server requires a second factor the account does not have: add Plimail to an authenticator, then give
+/// its first code. The same token may ask for the secret again, so leaving and coming back is harmless.
+struct EnrollmentView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
+    @State private var code = ""
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: model.cancelEnrollment) {
+                Label("Annuler", systemImage: "chevron.left").font(.system(size: 16))
+            }
+            .foregroundStyle(Color.info)
+            .frame(minHeight: 44)
+            .padding(.leading, -4)
+            .padding(.horizontal, 24)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Activer la double authentification")
+                        .font(.system(size: 28, weight: .semibold))
+                    Text(
+                        "Ce serveur l'exige pour tous les comptes. Ajoutez Plimail à une application d'authentification, puis entrez le code à 6 chiffres qu'elle affiche."
+                    )
+                    .font(.system(size: 15))
+                    .foregroundStyle(Color.ink2)
+                    .padding(.top, 6)
+
+                    if let setup = model.enrollment {
+                        authenticator(setup)
+                    } else if model.busy {
+                        ProgressView().frame(maxWidth: .infinity).padding(.top, 48)
+                    } else {
+                        Button("Réessayer") { Task { await model.beginEnrollment() } }
+                            .buttonStyle(SecondaryButtonStyle())
+                            .padding(.top, 32)
+                    }
+                    ErrorText(message: model.errorMessage).padding(.top, 12)
+                }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 16)
+            }
+            .scrollDismissesKeyboard(.interactively)
+
+            if model.enrollment != nil {
+                Button {
+                    Task { await model.enable(code: code) }
+                } label: {
+                    if model.busy { ProgressView().tint(Color.onPrimary) } else { Text("Activer") }
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(model.busy || code.filter(\.isNumber).count < 6)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 16)
+                .accessibilityIdentifier("enrollButton")
+            }
+        }
+        .background(Color.canvas.ignoresSafeArea())
+        .foregroundStyle(Color.ink)
+        .task { await model.beginEnrollment() }
+    }
+
+    @ViewBuilder
+    private func authenticator(_ setup: TotpEnrollment) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            if let link = setup.otpauthURL {
+                // iOS offers "Ajouter aux mots de passe" next to the installed authenticators.
+                Button {
+                    openURL(link)
+                } label: {
+                    Label("Ouvrir dans l'app d'authentification", systemImage: "arrow.up.forward.app")
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("openAuthenticatorButton")
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Ou saisissez cette clé dans l'application")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.ink2)
+                HStack(spacing: 12) {
+                    Text(setup.groupedSecret)
+                        .font(.system(size: 17, weight: .medium, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("enrollmentSecret")
+                    Button {
+                        Clipboard.copy(setup.secret)
+                        copied = true
+                    } label: {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 18))
+                            .frame(width: 44, height: 44)
+                    }
+                    .foregroundStyle(Color.info)
+                    .accessibilityLabel("Copier la clé")
+                }
+                .padding(.leading, 16)
+                .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.line, lineWidth: 1))
+            }
+
+            if let data = setup.qrImageData, let image = UIImage(data: data) {
+                Image(uiImage: image)
+                    .interpolation(.none)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 180, height: 180)
+                    .padding(10)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("QR code de la clé")
+            }
+
+            FieldBox(label: "Code") {
+                TextField("", text: $code)
+                    .keyboardType(.numberPad)
+                    .textContentType(.oneTimeCode)
+                    .font(.system(size: 20, weight: .medium).monospacedDigit())
+                    .accessibilityIdentifier("enrollmentCodeField")
+            }
+        }
+        .padding(.top, 28)
+    }
+}
+
+/// The ten codes that replace the authenticator if the phone is lost. The server shows them once: the mail
+/// opens only after "Je les ai notés".
+struct RecoveryCodesView: View {
+    @Environment(AppModel.self) private var model
+    @State private var copied = false
+
+    private var text: String { model.recoveryCodes.joined(separator: "\n") }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Image(systemName: "checkmark.shield")
+                        .font(.system(size: 34))
+                        .foregroundStyle(Color.signal)
+                        .padding(.top, 40)
+                    Text("Codes de secours")
+                        .font(.system(size: 28, weight: .semibold))
+                        .padding(.top, 16)
+                    Text(
+                        "La double authentification est activée. Gardez ces codes en lieu sûr : chacun sert une fois si vous perdez l'accès à votre application d'authentification. Ils ne seront plus affichés."
+                    )
+                    .font(.system(size: 15))
+                    .foregroundStyle(Color.ink2)
+                    .padding(.top, 6)
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(model.recoveryCodes, id: \.self) { code in
+                            Text(code)
+                                .font(.system(size: 17, weight: .medium, design: .monospaced))
+                                .textSelection(.enabled)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.line, lineWidth: 1))
+                    .padding(.top, 28)
+                    .accessibilityIdentifier("recoveryCodes")
+
+                    HStack(spacing: 12) {
+                        Button {
+                            Clipboard.copy(text)
+                            copied = true
+                        } label: {
+                            Label(copied ? "Copié" : "Copier", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                        ShareLink(item: text) {
+                            Label("Partager", systemImage: "square.and.arrow.up")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                    }
+                    .padding(.top, 16)
+                }
+                .padding(.horizontal, 24)
+            }
+
+            Button {
+                Task { await model.acknowledgeRecoveryCodes() }
+            } label: {
+                if model.busy { ProgressView().tint(Color.onPrimary) } else { Text("Je les ai notés") }
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
+            .accessibilityIdentifier("recoveryAcknowledgeButton")
+        }
+        .background(Color.canvas.ignoresSafeArea())
+        .foregroundStyle(Color.ink)
+    }
+}
+
+@MainActor enum Clipboard {
+    /// Secrets stay on this phone (no Universal Clipboard) and leave the pasteboard after two minutes.
+    static func copy(_ text: String) {
+        UIPasteboard.general.setItems(
+            [[UIPasteboard.typeAutomatic: text]],
+            options: [.localOnly: true, .expirationDate: Date(timeIntervalSinceNow: 120)])
+    }
+}

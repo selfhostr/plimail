@@ -1,0 +1,73 @@
+package io.selfhostr.plimail.core.auth
+
+import android.content.Context
+import androidx.core.content.edit
+
+/**
+ * What the app lock keeps on the phone, in plain preferences: none of it is a secret (the PIN is checked by
+ * the server, only its length is kept, to fill the dots and send it at the last digit). Cleared at sign-out.
+ */
+interface LockPrefs {
+    /** `hasLockPin` of `auth.me`, as last seen. */
+    var hasPin: Boolean
+
+    /** The `autoLockMinutes` preference of the server: 0 (never), 1, 5, 15 or 30. */
+    var autoLockMinutes: Int
+
+    /** Known once the PIN was set or typed right on this phone; null for a PIN set on the web. */
+    var pinLength: Int?
+
+    /** Réglages > Verrouillage > biometric unlock, a convenience of this phone on top of the PIN. */
+    var biometric: Boolean
+
+    /** When the app went to the background (epoch ms), to lock on its return even after the process died. */
+    var backgroundAt: Long?
+
+    /** Locked and not unlocked yet: a restart does not open the app. */
+    var locked: Boolean
+
+    fun clear()
+}
+
+class InMemoryLockPrefs : LockPrefs {
+    override var hasPin = false
+    override var autoLockMinutes = 0
+    override var pinLength: Int? = null
+    override var biometric = false
+    override var backgroundAt: Long? = null
+    override var locked = false
+    override fun clear() {
+        hasPin = false
+        autoLockMinutes = 0
+        pinLength = null
+        biometric = false
+        backgroundAt = null
+        locked = false
+    }
+}
+
+class SharedPreferencesLockPrefs(context: Context) : LockPrefs {
+    private val prefs = context.getSharedPreferences("plimail.lock", Context.MODE_PRIVATE)
+
+    override var hasPin: Boolean
+        get() = prefs.getBoolean("hasPin", false)
+        set(v) = prefs.edit { putBoolean("hasPin", v) }
+    override var autoLockMinutes: Int
+        get() = prefs.getInt("autoLockMinutes", 0)
+        set(v) = prefs.edit { putInt("autoLockMinutes", v) }
+    override var pinLength: Int?
+        get() = prefs.getInt("pinLength", 0).takeIf { it > 0 }
+        set(v) = prefs.edit { if (v == null) remove("pinLength") else putInt("pinLength", v) }
+    override var biometric: Boolean
+        get() = prefs.getBoolean("biometric", false)
+        set(v) = prefs.edit { putBoolean("biometric", v) }
+    override var backgroundAt: Long?
+        get() = prefs.getLong("backgroundAt", 0).takeIf { it > 0 }
+        set(v) = prefs.edit { if (v == null) remove("backgroundAt") else putLong("backgroundAt", v) }
+    override var locked: Boolean
+        get() = prefs.getBoolean("locked", false)
+        // Committed at once: the process may die right after the app goes to the background.
+        set(v) = prefs.edit(commit = true) { putBoolean("locked", v) }
+
+    override fun clear() = prefs.edit(commit = true) { clear() }
+}

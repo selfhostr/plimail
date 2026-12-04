@@ -15,6 +15,11 @@ export type RouteContract = {
   auth: 'none' | 'session';
   params?: z.ZodType;
   query?: z.ZodType;
+  /**
+   * Request headers the route reads, as an object keyed by header name (`X-Idempotency-Key`). Only what a
+   * client chooses to send: authentication and `X-Requested-With` are described once, not per route.
+   */
+  headers?: z.ZodType;
   body?: z.ZodType;
   /** One schema per documented status code. */
   responses: Partial<Record<number, z.ZodType>>;

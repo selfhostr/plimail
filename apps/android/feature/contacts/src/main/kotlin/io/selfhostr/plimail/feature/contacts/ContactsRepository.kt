@@ -10,6 +10,7 @@ import io.selfhostr.plimail.api.models.ContactEmail
 import io.selfhostr.plimail.api.models.ContactInput
 import io.selfhostr.plimail.api.models.ContactPhone
 import io.selfhostr.plimail.api.models.RemoteContactInput
+import io.selfhostr.plimail.core.network.Patch
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -107,11 +108,11 @@ class ContactsRepository @Inject constructor(
 
 /** `contacts.create` / `contacts.update`: empty strings clear a field, the first address is the primary one. */
 internal fun ContactDraft.toLocalInput() = ContactInput(
-    displayName = fullName,
-    firstName = firstName.trim(),
-    lastName = lastName.trim(),
-    organization = organization.trim(),
-    notes = note.trim(),
+    displayName = Patch.Value(fullName),
+    firstName = Patch.Value(firstName.trim()),
+    lastName = Patch.Value(lastName.trim()),
+    organization = Patch.Value(organization.trim()),
+    notes = Patch.Value(note.trim()),
     emails = cleanEmails.mapIndexed { i, v -> ContactEmail(v, type = "other", primary = i == 0) },
     phones = cleanPhones.map { ContactPhone(it, type = "mobile") },
 )

@@ -53,6 +53,14 @@ body or an `ApiException` with the `{ error, code }` body. A JSON `number` is a 
 `BigDecimalSerializer`, registered in `PlimailHttp.json`), and an enum in a query or path is sent by its wire
 value (`EnumValueConverterFactory`).
 
+`PlimailHttp.json` leaves nulls out (`explicitNulls = false`), so `T? = null` means "not sent". A PATCH that
+clears a field needs an explicit `null`: every optional nullable property of a PATCH request body is a
+`Patch<T>` instead (`PrepareOpenApiSpec` marks it, `core/network/openapi-templates` types it), defaulting to
+`Patch.Absent` (not sent). `Patch.Null` sends `null`, `Patch.Value(v)` sends `v`; `Patch.of(v)` clears when `v`
+is null, `Patch.ofNotNull(v)` leaves the field out. Example:
+`calendarApi.calendarUpdateEvent(id, UpdateEventBody(location = Patch.Null, reminderMinutes = Patch.Value(15)))`.
+Every other property and request is unchanged.
+
 ## Tests
 
 JUnit 5 for JVM tests (`kotlinx-coroutines-test`, Turbine, MockWebServer through `MockServer`). Compose

@@ -57,6 +57,17 @@ function initial() {
       },
       { id: uuid(2), name: 'Clé USB', createdAt: ago(10 * 86_400_000), lastUsedAt: null, backedUp: false },
     ] as Passkey[],
+    devices: [
+      {
+        id: uuid(11),
+        name: 'Pixel 9',
+        platform: 'android',
+        createdAt: ago(20 * 86_400_000),
+        lastUsedAt: ago(2 * 3_600_000),
+        lastIp: '198.51.100.7',
+        current: false,
+      },
+    ],
     sessions: [
       {
         id: 's-current',
@@ -218,9 +229,17 @@ export const securityHandlers: RequestHandler[] = [
     security.sessions = security.sessions.filter((x) => x.id !== params.id);
     return { ok: true };
   }),
+  mockRoute(route('auth.listDevices'), () => ({ devices: security.devices })),
+  mockRoute(route('auth.revokeDevice'), ({ params }) => {
+    if (!security.devices.some((d) => d.id === params.id)) return fail(404, 'Device not found');
+    security.devices = security.devices.filter((d) => d.id !== params.id);
+    return { ok: true };
+  }),
   mockRoute(route('auth.revokeOtherSessions'), () => {
-    const revoked = security.sessions.filter((x) => !x.current).length;
+    // The server ends the other devices (mobile apps) too.
+    const revoked = security.sessions.filter((x) => !x.current).length + security.devices.length;
     security.sessions = security.sessions.filter((x) => x.current);
+    security.devices = [];
     return { ok: true, revoked };
   }),
   mockRoute(route('apiTokens.list'), () => ({

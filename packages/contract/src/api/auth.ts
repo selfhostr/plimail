@@ -162,6 +162,53 @@ export const UserAuthEvent = z.object({
   success: z.boolean(),
 });
 
+/** One native app signed in with a device token (`auth.listDevices`, `auth.deviceLogin`). */
+export const AuthDevice = z.object({
+  id: Uuid,
+  name: z.string(),
+  /** `android`, `ios` or `other`. */
+  platform: z.string(),
+  createdAt: z.string(),
+  lastUsedAt: z.string().nullable(),
+  lastIp: z.string().nullable(),
+  /** The device whose token authenticated this request (always false from a browser session). */
+  current: z.boolean(),
+});
+
+/**
+ * `auth.deviceLogin`: step one sends the password and the device, step two the code with the `challenge` of
+ * step one, a resend sends only the `challenge` and `resend: true`.
+ */
+export const DeviceLoginBody = z.object({
+  username: z.string().optional(),
+  password: z.string().optional(),
+  deviceName: z.string().optional(),
+  platform: z.enum(['android', 'ios', 'other']).optional(),
+  challenge: z.string().optional(),
+  code: z.string().optional(),
+  resend: z.boolean().optional(),
+});
+
+/** A device signed in: its bearer token, shown once and never again. */
+export const DeviceSignedInBody = z.object({
+  token: z.string(),
+  device: AuthDevice,
+  user: AuthUser,
+  recoveryCodesRemaining: z.number().int().optional(),
+});
+
+/** The second step of a device sign-in; `challenge` goes back with the code. */
+export const DeviceLoginChallenge = z.union([
+  z.object({ requiresTOTP: z.literal(true), challenge: z.string(), expiresIn: z.number().int() }),
+  z.object({
+    requiresEmailOTP: z.literal(true),
+    emailHint: z.string(),
+    challenge: z.string(),
+    expiresIn: z.number().int(),
+  }),
+  z.object({ requiresMFAEnrollment: z.literal(true) }),
+]);
+
 export const OidcProvider = z.object({ id: Uuid, name: z.string(), slug: z.string() });
 
 export const authRoutes = defineRoutes([
@@ -304,11 +351,50 @@ export const authRoutes = defineRoutes([
     spec: `${SPEC}#authevents`,
   },
   {
+    id: 'auth.deviceLogin',
+    method: 'POST',
+    path: '/api/auth/device-login',
+    auth: 'none',
+    body: DeviceLoginBody,
+    responses: {
+      200: z.union([
+        DeviceSignedInBody,
+        DeviceLoginChallenge,
+        z.object({ ok: z.literal(true), emailHint: z.string() }),
+      ]),
+      400: ErrorBody,
+      401: ErrorBody,
+      403: ErrorBody,
+      409: CodedErrorBody,
+      429: ErrorBody,
+      500: ErrorBody,
+      503: SmtpDisabledBody,
+    },
+    spec: `${SPEC}#authdevicelogin`,
+  },
+  {
+    id: 'auth.listDevices',
+    method: 'GET',
+    path: '/api/auth/devices',
+    auth: 'session',
+    responses: { 200: z.object({ devices: z.array(AuthDevice) }), 401: ErrorBody },
+    spec: `${SPEC}#authlistdevices`,
+  },
+  {
+    id: 'auth.revokeDevice',
+    method: 'DELETE',
+    path: '/api/auth/devices/:id',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: OkBody, 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#authrevokedevice`,
+  },
+  {
     id: 'auth.lock',
     method: 'POST',
     path: '/api/auth/lock',
     auth: 'session',
-    responses: { 200: OkBody, 401: ErrorBody },
+    responses: { 200: OkBody, 400: CodedErrorBody, 401: ErrorBody },
     spec: `${SPEC}#authlock`,
   },
   {

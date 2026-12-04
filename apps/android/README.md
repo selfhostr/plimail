@@ -40,8 +40,7 @@ navigation, the core modules and the test stack come with it (`build-logic/`). I
 ## The API client
 
 Generated at build time, never written by hand. The spec is `packages/contract/openapi.json` (written from the
-zod contract) once it has every operation in `requiredOperations`; until then
-`core/network/openapi/plimail.snapshot.json`. `PrepareOpenApiSpec` (in `build-logic`) keeps the tags listed in
+zod contract). `PrepareOpenApiSpec` (in `build-logic`) keeps the tags listed in
 `apiTags` and works around the limits of openapi-generator's Kotlin client; each step is described there.
 Everything about generation is at the top of `core/network/build.gradle.kts`.
 

@@ -332,7 +332,7 @@ which stay on the engine side here).
   at once.
 - `draft`: `{ uid, folder, accountId }`, the saved draft to delete once delivered (optional).
 
-**Header**: `X-Idempotency-Key` (optional, the frontend always sends one).
+**Header**: `X-Idempotency-Key` (optional, the frontend always sends one; declared in the contract as `SendHeaders`, so openapi.json lists it as a header parameter). Scheduled sends (`mailSend.createScheduled`) do not read it.
 
 **200** (sent at once): `{ "ok": true, "sentCopySaved"?: false, "rejected"?: string[], "sentFolder"?: string, "messageId"?: string }`.
 The frontend reads `sentFolder`, `messageId`, `sentCopySaved === false` and `rejected`.
@@ -537,7 +537,11 @@ with `open=true`, returns its body to reopen it in the composer.
 **200**: `{ "draft": null }`, `{ "draft": <message row> }` without `open`, or
 `{ "draft": <message row>, "body": { "html": string | null, "text": string | null, "attachments": [...] } }` with
 `open=true`. `attachments` lists the draft's files as the message body route does (`part`, `filename`,
-`type`, `size`): compose forwards them from these parts (`utils/openSavedDraft.js`). The row is a stored `messages` row (snake_case): the frontend reads `id`, `account_id`,
+`type`, `size`): compose forwards them from these parts (`utils/openSavedDraft.js`). With `open=true`
+the body also carries `priority` (`high`, `normal` or `low`, from `X-Priority` 1-2 / 4-5, else
+`Importance`) and `readReceipt` (the draft has a `Disposition-Notification-To`), read from the draft's
+headers on the mail server, so the composer reopens it as saved; both are absent when the headers could
+not be read (the draft still opens). New in the new backend: the old one lost them. The row is a stored `messages` row (snake_case): the frontend reads `id`, `account_id`,
 `folder`, `uid`, `uid_validity`, `message_id`, `subject`, `from_email`, `to_addresses`,
 `cc_addresses`, `bcc_addresses`, `in_reply_to`, `thread_references`, `thread_id`, `has_attachments`,
 `attachments_complete`. The body HTML is sanitized keeping the draft signature marker, and remote
@@ -575,6 +579,8 @@ draft on IMAP, replacing the previous copy.
   `attachments: 5 files max`, `Invalid attachment`, `Invalid attachment filename`,
   `Invalid attachment content`, `Attachments are too large (15 MB max)`. The current frontend does not
   send them (autosave is off while files are attached).
+- `priority`? and `readReceipt`?, as on a send: written to the saved copy (`X-Priority`,
+  `Disposition-Notification-To`) so reopening it restores them. The old backend dropped them.
 - `includeIdentity`? `true`: the answer carries the new Message-ID.
 - `fromScheduled`? `{ id, editToken }`: "Unschedule": the scheduled message being edited is deleted
   once the draft is stored (only while that edit hold is still the caller's).

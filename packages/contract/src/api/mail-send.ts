@@ -163,6 +163,10 @@ export const DraftBodyContent = z.object({
   attachments: z
     .array(z.object({ part: z.string(), filename: z.string(), type: z.string(), size: z.number() }))
     .optional(),
+  /** Read from the saved copy's headers (`X-Priority`, `Importance`); absent when they could not be read. */
+  priority: z.enum(['high', 'normal', 'low']).optional(),
+  /** Whether the saved copy asks for a read receipt (`Disposition-Notification-To`); absent likewise. */
+  readReceipt: z.boolean().optional(),
 });
 
 /** A file kept by `mailSend.uploadAttachment` until a send or a draft uses it. */
@@ -194,6 +198,9 @@ export const SaveDraftBody = z.object({
   editedSignature: z.string().nullable().optional(),
   inReplyTo: z.string().optional(),
   references: z.string().optional(),
+  /** Written to the saved copy as on a send; `getReplyDraft?open=true` gives them back. */
+  priority: z.enum(['high', 'normal', 'low']).optional(),
+  readReceipt: z.boolean().optional(),
   existingUid: z.union([z.number(), z.string()]).optional(),
   existingFolder: z.string().optional(),
   existingAccountId: z.string().optional(),
@@ -352,12 +359,26 @@ export const SignatureImage = z.object({
 
 const confirmBody = z.object({ confirm: z.boolean().optional() });
 
+/** The headers `mailSend.send` reads: one stable key per logical send, reused on every retry. */
+export const SendHeaders = z.object({
+  'X-Idempotency-Key': z
+    .string()
+    .optional()
+    .meta({
+      description:
+        'One key per logical send (a UUID), reused on every retry of it; cut to 128 characters, scoped ' +
+        'to the user. A retry after the send finished gets the same answer (kept 24 h); one sent while ' +
+        'the first is still being delivered gets 409.',
+    }),
+});
+
 export const mailSendRoutes = defineRoutes([
   {
     id: 'mailSend.send',
     method: 'POST',
     path: '/api/mail/send',
     auth: 'session',
+    headers: SendHeaders,
     body: SendBody,
     responses: {
       200: SendOutcome,

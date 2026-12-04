@@ -563,6 +563,94 @@ After the switch: log in, send and receive a test mail, read `/api/health` with 
 hour. The journey is the HAR/smoke tour with a test account on the production URL; never run `record` against
 production, it empties folders.
 
+### Rehearsal on a copy of production
+
+The whole night, run on a copy of the production database on the dev VM, before the real switch:
+`deploy/cutover/rehearse.sh <dump-file> <report.md>`. Production is never touched: the script only reads the
+dump file. It needs the data step (#432) on the checkout it runs from.
+
+**Handing over the dump (Noé).** On production, a read-only `pg_dump -Fc` (the old backend keeps running):
+`docker compose exec -T postgres pg_dump -U mailflow -Fc mailflow > plimail-copy-<date>.dump`, then
+`chmod 600` and copy it to the dev VM with `scp` into `~/g4-copy/` (mode 700), outside any git checkout. Never
+through GitHub, an issue, a PR or a chat: only the path is posted. The production `.env` and its
+`ENCRYPTION_KEY` are not needed and are refused if set.
+
+**What it does, in one command** (about the time of the restore plus 2 to 3 minutes, more while the search
+indexes build):
+
+1. a throwaway compose project (`deploy/cutover/rehearsal/copy.yml`, project `plimail-g4-rehearse`, API on
+   `127.0.0.1:18197` only) in the production layout cutover.sh expects (compose file, override pinning the
+   image, postgres `mailflow`). The dump is restored with `pg_restore --no-owner --no-privileges` (or `psql`
+   for plain SQL, gzipped or not), then `vacuumdb --analyze-only`.
+2. The copy cannot reach anything: plimail, postgres and redis are only on an `internal` Docker network (no
+   route out, no DNS: no IMAP, SMTP, CalDAV, CardDAV, OAuth, push or update check). The script checks it
+   from the postgres container and stops before the restore if a route exists. `ENCRYPTION_KEY` is a fresh
+   random key, so every stored mail password and OAuth token of the copy is undecryptable: the accounts fail
+   to sign in, which is expected (health may say `degraded`). The shadow guards (`IMAP_READ_ONLY` and the
+   others) are not used: the cutover preflight refuses them, and the preflight is part of what is rehearsed.
+   No OAuth client, no VAPID pair.
+3. The old image (`--old-image`, default `ghcr.io/laupernoe/plimail:latest`, 1.4.0 as in production) starts on
+   the copy. Then the real scripts of `deploy/cutover`: `migrate-data.sh --dry-run` beside the old backend,
+   `cutover.sh --dry-run`, `cutover.sh` (preflight, schema check, dump, data step, switch, health), a second
+   `cutover.sh` (must say `already on`) and `migrate-data.sh --dry-run` again (must convert nothing and move
+   no sequence), `rollback.sh` (with `--revert` of the preferences), `TRUNCATE sessions;` as in Rollback
+   below, and `cutover.sh` once more (roll forward). The new image is `--new-image`, or built from the
+   checkout and removed at the end.
+4. Timed: restore, each script, the API unavailability (health polled every 0.2 s), each start until health,
+   every statement of the new image's start-up migrations from the postgres log (`CREATE INDEX` of 0012,
+   0020 if present, the 0003 backfill, `ALTER TABLE`; index or table names only), and the background search
+   index build. Compare the start of the first cutover with `HEALTH_TIMEOUT` (120 s, `HEALTH_TIMEOUT=` to
+   rehearse another value).
+5. `migrate-data.sh --counts` after the restore, with the old image running, after the cutover, after the
+   rollback and after the roll forward. Each difference of rows per table is explained against the list
+   below: a table that lost rows or disappeared, or a sequence that went back, is `FAIL`; a new table or a
+   growth not in the list is `WARN` (add it here once understood); everything else `PASS`.
+6. The report (markdown, mode 600, written outside the checkout) holds counts and timings only: table names,
+   row counts, number of folders, sequences and durations; never a name, address, folder, id or the data
+   step's error details (those stay on the terminal). Post it on #26 / #49.
+7. Everything is removed at the end, Ctrl-C included: containers, the volume with the copy, the dumps
+   cutover.sh wrote, the work directory (`REHEARSE_TMP`, default `/var/tmp`) and the built image. Delete the
+   dump file itself by hand once the rehearsal is read. `REHEARSE_KEEP=1` (debugging only) leaves it all up.
+
+Exit 0 on `PASS` or `WARN`, 1 on `FAIL`, 2 when it refused to start. Tested end to end on the synthetic data of
+`cutover-check` (`deploy/cutover/rehearsal/sample-dump.sh <out.dump>`: the old image writes the seed of
+`e2e/cutover` through its API against the lab, then `pg_dump -Fc`; no real data).
+
+Expected differences (read by `rehearse.sh`; `new` = table created, `grow` = more rows, `shrink` = fewer rows;
+`*` matches any name part):
+
+<!-- rehearse-expected:begin -->
+```text
+new    sessions                    0001
+new    recovery_email_displaced    0004
+new    recovery_email_changes      0005
+new    user_session_epochs         0005
+new    pending_flag_pushes         0006 (core)
+new    carddav_*                   0008
+new    folder_sync_exclusions      0009 (core)
+new    account_notification_folders 0010
+new    totp_recovery_codes         0011
+new    instance_keys               0011
+new    user_notifications          0013
+new    user_ai_settings            0014
+new    calendar_shares             0016
+new    calendar_public_links       0016
+new    mail_attachment_uploads     0017
+new    mail_autoreply_*            0018
+new    calendar_share_recipients   0019
+new    device_tokens               0053
+new    push_devices                0054
+new    device_token_history        0060
+new    cutover_preferences_backup  data step (originals of the converted preferences)
+grow   system_settings             0002 inserts the missing defaults
+grow   recovery_email_displaced    0004 (one row per displaced address)
+grow   calendar_share_recipients   0019 backfill
+grow   auth_events                 sign-ins
+grow   sessions                    sign-ins on the new backend
+shrink sessions                    TRUNCATE before the roll forward
+```
+<!-- rehearse-expected:end -->
+
 ### Rollback
 
 `rollback.sh` restores the saved override (old image, same database). The data is **not** restored; a restore from

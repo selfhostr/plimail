@@ -19194,6 +19194,17 @@
             "bearer": []
           }
         ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Idempotency-Key",
+            "schema": {
+              "description": "One key per logical send (a UUID), reused on every retry of it; cut to 128 characters, scoped to the user. A retry after the send finished gets the same answer (kept 24 h); one sent while the first is still being delivered gets 409.",
+              "type": "string"
+            },
+            "description": "One key per logical send (a UUID), reused on every retry of it; cut to 128 characters, scoped to the user. A retry after the send finished gets the same answer (kept 24 h); one sent while the first is still being delivered gets 409."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -28885,6 +28896,17 @@
                 "size"
               ]
             }
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "high",
+              "normal",
+              "low"
+            ]
+          },
+          "readReceipt": {
+            "type": "boolean"
           }
         }
       },
@@ -33281,6 +33303,17 @@
           },
           "references": {
             "type": "string"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "high",
+              "normal",
+              "low"
+            ]
+          },
+          "readReceipt": {
+            "type": "boolean"
           },
           "existingUid": {
             "type": [

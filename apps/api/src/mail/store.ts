@@ -228,6 +228,34 @@ export async function adjustCounts(
 }
 
 /**
+ * The count deltas of one action over many messages, written once per folder by `flush`: a bulk read of 200
+ * messages in one folder is one folder UPDATE, so one change feed row for the folder (and one WAL record),
+ * not 200 (docs/GATES.md, 0056). Signs are summed per folder before the clamp at 0, which only differs from
+ * one write per message when a cached count was already wrong; the folder's next sync recounts it anyway.
+ */
+export class CountDeltas {
+  private readonly byFolder = new Map<
+    string,
+    { accountId: string; path: string; total: number; unread: number }
+  >();
+
+  add(accountId: string, path: string, totalDelta: number, unreadDelta: number): void {
+    const key = `${accountId}\u0000${path}`;
+    const d = this.byFolder.get(key) ?? { accountId, path, total: 0, unread: 0 };
+    d.total += totalDelta;
+    d.unread += unreadDelta;
+    this.byFolder.set(key, d);
+  }
+
+  /** One `adjustCounts` per folder with a nonzero delta, then empty. Best effort, as `adjustCounts`. */
+  async flush(db: Database): Promise<void> {
+    const pending = [...this.byFolder.values()];
+    this.byFolder.clear();
+    for (const d of pending) await adjustCounts(db, d.accountId, d.path, d.total, d.unread);
+  }
+}
+
+/**
  * Hides UID-only rows whose envelope has not been fetched yet (`m` is the messages alias). The predicate of
  * `idx_messages_thread_page` (migration 0012) repeats it word for word: change both or the threaded list
  * loses its index (mail/indexes.test.ts).

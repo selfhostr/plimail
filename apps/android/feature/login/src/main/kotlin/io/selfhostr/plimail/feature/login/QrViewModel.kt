@@ -7,7 +7,6 @@ import io.selfhostr.plimail.api.models.QrLoginRequest
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.DeviceName
-import io.selfhostr.plimail.core.auth.PairStep
 import io.selfhostr.plimail.core.auth.QrApproval
 import io.selfhostr.plimail.core.auth.QrClaim
 import io.selfhostr.plimail.core.auth.QrError
@@ -94,6 +93,7 @@ class QrViewModel @Inject constructor(
     val state: StateFlow<QrUiState> = _state.asStateFlow()
 
     private var pendingPair: QrPayload.Pair? = null
+    private var pairOrigin: String = ""
     private var claim: QrClaim? = null
     private var job: Job? = null
 
@@ -108,7 +108,8 @@ class QrViewModel @Inject constructor(
             payload is QrPayload.Login && signedIn == null -> _state.update { it.copy(scanError = ScanError.NeedsSignIn) }
             payload is QrPayload.Pair -> {
                 pendingPair = payload
-                _state.update { it.copy(step = QrStep.PairConfirm(payload.server.toString()), scanError = null, torch = false) }
+                pairOrigin = payload.origin
+                _state.update { it.copy(step = QrStep.PairConfirm(payload.origin), scanError = null, torch = false) }
             }
             payload is QrPayload.Login -> scan(payload, signedIn!!.session.username)
         }
@@ -139,7 +140,7 @@ class QrViewModel @Inject constructor(
                 return@launch
             }
             claim = claimed
-            _state.update { it.copy(busy = false, step = QrStep.PairWaiting(payload.server.toString(), name)) }
+            _state.update { it.copy(busy = false, step = QrStep.PairWaiting(payload.origin, name)) }
             waitForComputer(claimed)
         }
     }
@@ -152,24 +153,19 @@ class QrViewModel @Inject constructor(
             scanAgain()
             return
         }
-        _state.update { it.copy(step = QrStep.PairWaiting(claimed.server.toString(), deviceName.get())) }
+        _state.update { it.copy(step = QrStep.PairWaiting(pairOrigin, deviceName.get())) }
         job = viewModelScope.launch { waitForComputer(claimed) }
     }
 
     private suspend fun waitForComputer(claimed: QrClaim) {
-        while (true) {
-            val step = try {
-                pairing.exchange(claimed)
-            } catch (e: QrException) {
-                fail(e.error)
-                return
-            }
-            if (step is PairStep.SignedIn) {
-                claim = null
-                _state.update { it.copy(step = QrStep.PairDone) }
-                return
-            }
+        try {
+            pairing.await(claimed)
+        } catch (e: QrException) {
+            fail(e.error)
+            return
         }
+        claim = null
+        _state.update { it.copy(step = QrStep.PairDone) }
     }
 
     // ---- Flow B ---------------------------------------------------------------------------------------------

@@ -35,10 +35,13 @@ const WRITE_UNAVAILABLE = {
   code: 'write_unavailable',
 } as const;
 const MIN_TARGET_QUERY = 2;
+const FULL_ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_TARGETS = 8;
 /** Public feed fetches per minute, per link and per client address (calendar apps poll every few minutes). */
 const FEED_PER_TOKEN_PER_MINUTE = 30;
 const FEED_PER_ADDRESS_PER_MINUTE = 60;
+/** Part of the feed's ETag: bump it when mergeIcs changes what it writes for the same rows. */
+const FEED_FORMAT = 'ics-feed-1';
 /** `calendar.shareTargets` lookups per minute and user: it lists the instance's accounts. */
 const TARGETS_PER_MINUTE = 30;
 const sha256 = (text: string) => createHash('sha256').update(text).digest('base64url');
@@ -150,16 +153,13 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
   };
 
   api.route(R['calendar.publicFeed'], async (c, { params }) => {
-    // Per address first, so guessing tokens is bounded too; then per link (the key is a hash, never the token).
-    const byAddress = limited(c, `ics:ip:${rateLimitAddress(clientIp(c))}`, FEED_PER_ADDRESS_PER_MINUTE);
+    // Per address, but only misses count: a hit is handed back once the link is known, so Google or Outlook
+    // polling many feeds from a few addresses are never throttled, and guessing tokens stays bounded.
+    const ipKey = `ics:ip:${rateLimitAddress(clientIp(c))}`;
+    const byAddress = limited(c, ipKey, FEED_PER_ADDRESS_PER_MINUTE);
     if (byAddress) return byAddress;
     const token = params.token.replace(/\.ics$/i, '');
-    const wellFormed = /^[A-Za-z0-9_-]{20,100}$/.test(token);
-    if (wellFormed) {
-      const byToken = limited(c, `ics:token:${sha256(token)}`, FEED_PER_TOKEN_PER_MINUTE);
-      if (byToken) return byToken;
-    }
-    const link = wellFormed
+    const link = /^[A-Za-z0-9_-]{20,100}$/.test(token)
       ? await sharing(db)
           .selectFrom('calendar_public_links as l')
           .innerJoin('calendars as c', 'c.id', 'l.calendar_id')
@@ -169,6 +169,27 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
           .executeTakeFirst()
       : undefined;
     if (!link) return notFound(c);
+    deps.auth.limiter.release(ipKey);
+    // Then per link (the key is a hash, never the token).
+    const byToken = limited(c, `ics:token:${sha256(token)}`, FEED_PER_TOKEN_PER_MINUTE);
+    if (byToken) return byToken;
+    // The ETag comes from the rows' ids and versions and the name, read without the event bodies: a calendar
+    // app that sends it back gets a 304 before any event is loaded.
+    const version = await sql<{ digest: string | null; n: string }>`
+      SELECT count(*) AS n,
+             md5(string_agg(id::text || '/' || updated_at::text || '/' || COALESCE(etag, ''), ',' ORDER BY id))
+               AS digest
+      FROM calendar_events WHERE calendar_id = ${link.calendar_id}`.execute(db);
+    const v = version.rows[0];
+    const etag = `"${sha256(`${FEED_FORMAT}\n${link.name}\n${v?.n ?? 0}\n${v?.digest ?? ''}`)}"`;
+    const headers = {
+      ETag: etag,
+      // `no-cache`: a client may keep the feed but asks again (with If-None-Match); `private`: no shared cache.
+      'Cache-Control': 'private, no-cache',
+      'X-Robots-Tag': 'noindex',
+      'Referrer-Policy': 'no-referrer',
+    };
+    if (etagMatches(c.req.header('if-none-match'), etag)) return new Response(null, { status: 304, headers });
     const rows = await db
       .selectFrom('calendar_events')
       .select('ical')
@@ -179,16 +200,6 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
       link.name,
       rows.map((r) => r.ical),
     );
-    // The feed's own hash: a calendar app that sends it back gets a 304 and no body.
-    const etag = `"${sha256(body)}"`;
-    const headers = {
-      ETag: etag,
-      // `no-cache`: a client may keep the feed but asks again (with If-None-Match); `private`: no shared cache.
-      'Cache-Control': 'private, no-cache',
-      'X-Robots-Tag': 'noindex',
-      'Referrer-Policy': 'no-referrer',
-    };
-    if (etagMatches(c.req.header('if-none-match'), etag)) return new Response(null, { status: 304, headers });
     return new Response(body, {
       status: 200,
       headers: { ...headers, 'Content-Type': 'text/calendar; charset=utf-8' },
@@ -235,9 +246,9 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
       if (tooMany) return tooMany;
       const q = query.q.trim().toLowerCase();
       if (q.length < MIN_TARGET_QUERY) return c.json({ error: 'Type at least 2 characters' }, 400);
-      // Verified addresses of this instance, by address or name: the person sharing picks from these. An
-      // address only typed into an account, or an alias, is never offered.
-      const like = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+      // A verified address of this instance, by its whole address only: a fragment or a name would list the
+      // instance's people to anyone signed in. An address only typed into an account, or an alias, is never offered.
+      if (!FULL_ADDRESS.test(q)) return c.json({ users: [] }, 200);
       const { rows } = await sql<{ email: string; name: string | null }>`
         SELECT DISTINCT v.address AS email, u.display_name AS name
         FROM email_accounts e
@@ -246,7 +257,7 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
         WHERE e.user_id <> ${c.get('userId')}
           AND v.verified_at IS NOT NULL AND v.account_email = e.email_address
           AND v.verified_at > now() - ${PROOF_VALID_MS / 1000}::int * interval '1 second'
-          AND (v.address LIKE ${like} OR lower(COALESCE(u.display_name, '')) LIKE ${like})
+          AND v.address = ${q}
         ORDER BY 1
         LIMIT ${MAX_TARGETS * 3}`.execute(db);
       const seen = new Set<string>();

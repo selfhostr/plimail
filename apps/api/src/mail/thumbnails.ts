@@ -134,6 +134,8 @@ export type ThumbnailOptions = {
   concurrency?: number;
   /** Jobs waiting for a thread; past it, `busy`. Default 16. */
   maxQueue?: number;
+  /** Jobs one owner (a user) may have running or waiting; past it, `busy` for that owner only. Default 4. */
+  maxPerOwner?: number;
   maxPixels?: number;
 };
 
@@ -148,6 +150,8 @@ export class Thumbnails {
   private running = 0;
   private readonly waiting: Array<() => void> = [];
   private readonly inFlight = new Map<string, Promise<Uint8Array>>();
+  /** Jobs running or waiting, per owner: one user cannot fill the queue everyone shares. */
+  private readonly perOwner = new Map<string, number>();
   /** Used when the directory cannot be (a read-only root file system): in memory, a smaller cap. */
   private readonly memory = new Map<string, { bytes: Uint8Array; at: number }>();
   private memoryTotal = 0;
@@ -160,6 +164,7 @@ export class Thumbnails {
       timeoutMs: opts.timeoutMs ?? THUMBNAIL_TIMEOUT_MS,
       concurrency: opts.concurrency ?? 2,
       maxQueue: opts.maxQueue ?? 16,
+      maxPerOwner: opts.maxPerOwner ?? 4,
       maxPixels: opts.maxPixels ?? THUMBNAIL_MAX_PIXELS,
     };
   }
@@ -200,14 +205,39 @@ export class Thumbnails {
 
   /**
    * Makes the thumbnail of `bytes` (already read whole) and caches it. One job per key at a time: a second
-   * request for the same thumbnail waits for the first.
+   * request for the same thumbnail waits for the first. `owner` (the user id) holds at most `maxPerOwner`
+   * jobs at once; past it the call fails `busy` and the others' jobs are not affected.
    */
-  make(key: string, bytes: Uint8Array, kind: ThumbnailKind, size: ThumbnailSize): Promise<Uint8Array> {
+  make(
+    key: string,
+    bytes: Uint8Array,
+    kind: ThumbnailKind,
+    size: ThumbnailSize,
+    owner?: string,
+  ): Promise<Uint8Array> {
     const running = this.inFlight.get(key);
     if (running) return running;
-    const job = this.build(key, bytes, kind, size).finally(() => this.inFlight.delete(key));
+    if (owner !== undefined && !this.claim(owner))
+      return Promise.reject(new ThumbnailError('busy', 'Thumbnails are busy, try again shortly'));
+    const job = this.build(key, bytes, kind, size).finally(() => {
+      this.inFlight.delete(key);
+      if (owner !== undefined) this.release(owner);
+    });
     this.inFlight.set(key, job);
     return job;
+  }
+
+  private claim(owner: string): boolean {
+    const held = this.perOwner.get(owner) ?? 0;
+    if (held >= this.o.maxPerOwner) return false;
+    this.perOwner.set(owner, held + 1);
+    return true;
+  }
+
+  private release(owner: string): void {
+    const held = (this.perOwner.get(owner) ?? 1) - 1;
+    if (held > 0) this.perOwner.set(owner, held);
+    else this.perOwner.delete(owner);
   }
 
   private async build(key: string, bytes: Uint8Array, kind: ThumbnailKind, size: ThumbnailSize) {

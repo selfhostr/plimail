@@ -1,9 +1,8 @@
 import PlimailKit
 import SwiftUI
 
-/// docs/design/mobile/Settings.dc.html: the user and their server, the mail accounts, the appearance, the
-/// signed-in devices, and signing out. What the API does not offer the apps yet (signatures, notifications,
-/// lock, PGP keys) says where to set it: in Plimail on a computer.
+/// docs/design/mobile/Settings.dc.html: the user and their server, the mail accounts, the signatures, the
+/// notifications, the appearance, the lock, the signed-in devices, the PGP keys and signing out.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
@@ -25,8 +24,18 @@ struct SettingsView: View {
                             SettingsRow(symbol: "envelope", title: String(localized: "Comptes mail"), value: "\(store.accounts.count)")
                         }
                         .accessibilityIdentifier("accountsRow")
-                        SettingsRow(symbol: "signature", title: String(localized: "Signatures"), value: nil, elsewhere: true)
-                        SettingsRow(symbol: "bell", title: String(localized: "Notifications"), value: nil, elsewhere: true)
+                        NavigationLink {
+                            SignaturesView()
+                        } label: {
+                            SettingsRow(symbol: "signature", title: String(localized: "Signatures"), value: nil)
+                        }
+                        .accessibilityIdentifier("signaturesRow")
+                        NavigationLink {
+                            NotificationsView()
+                        } label: {
+                            SettingsRow(symbol: "bell", title: String(localized: "Notifications"), value: nil)
+                        }
+                        .accessibilityIdentifier("notificationsRow")
                         NavigationLink {
                             AppearanceView()
                         } label: {
@@ -35,15 +44,12 @@ struct SettingsView: View {
                         .accessibilityIdentifier("appearanceRow")
                     }
                     Card(radius: 16) {
-                        if let lock = model.lockSettings, lock.hasPin {
-                            SettingsRow(
-                                symbol: "lock", title: String(localized: "Verrouillage"),
-                                value: lock.minutes > 0
-                                    ? String(localized: "Après \(lock.minutes) min") : String(localized: "Désactivé"),
-                                chevron: false)
-                        } else {
-                            SettingsRow(symbol: "lock", title: String(localized: "Verrouillage"), value: nil, elsewhere: true)
+                        NavigationLink {
+                            LockSettingsView()
+                        } label: {
+                            SettingsRow(symbol: "lock", title: String(localized: "Verrouillage"), value: nil)
                         }
+                        .accessibilityIdentifier("lockRow")
                         Button {
                             connectingComputer = true
                         } label: {
@@ -60,7 +66,12 @@ struct SettingsView: View {
                                 value: sessions.map { "\($0.count)" })
                         }
                         .accessibilityIdentifier("devicesRow")
-                        SettingsRow(symbol: "key", title: String(localized: "Clés PGP"), value: nil, elsewhere: true)
+                        NavigationLink {
+                            PGPKeysView()
+                        } label: {
+                            SettingsRow(symbol: "key", title: String(localized: "Clés PGP"), value: nil)
+                        }
+                        .accessibilityIdentifier("pgpRow")
                     }
                     Button {
                         confirmingSignOut = true
@@ -146,34 +157,31 @@ private struct ConnectComputerFlow: View {
     }
 }
 
-/// A row of the settings: icon, title, value, chevron. `elsewhere`: set in Plimail on a computer.
-private struct SettingsRow: View {
+/// A row of the settings: its icon on a tile of its colour, title, value, chevron.
+struct SettingsRow: View {
     let symbol: String
     let title: String
     let value: String?
-    var elsewhere = false
-    var chevron = true
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol).font(.system(size: 17)).foregroundStyle(Color.ink2).frame(width: 24)
-            Text(title).font(.system(size: 16)).foregroundStyle(elsewhere ? Color.ink2 : Color.ink)
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(Color.ink)
+                .frame(width: 30, height: 30)
+                .background(Color.surface2, in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
+            Text(title).font(.system(size: 16)).foregroundStyle(Color.ink)
             Spacer()
-            if elsewhere {
-                Text("Sur ordinateur").font(.system(size: 14)).foregroundStyle(Color.ink3)
-            } else {
-                if let value { Text(value).font(.system(size: 14)).foregroundStyle(Color.ink2) }
-                if chevron {
-                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.ink3)
-                }
-            }
+            if let value { Text(value).font(.system(size: 14)).foregroundStyle(Color.ink2) }
+            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.ink3)
         }
         .padding(.horizontal, 14)
-        .frame(minHeight: 50)
+        .frame(minHeight: 52)
         .contentShape(Rectangle())
         .overlay(alignment: .bottom) { RowDivider() }
         .accessibilityElement(children: .combine)
-        .accessibilityHint(elsewhere ? String(localized: "Se règle dans Plimail sur ordinateur") : "")
     }
 }
 

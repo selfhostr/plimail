@@ -676,7 +676,10 @@ verified addresses with `verifiedAddressesOf` / `verifiedAddressHolders` from th
   compare more than 5 codes. After the fifth wrong code the pending code is dropped.
 - **Sends.** Counted per user and per address in a log that outlives the account (removing and adding it
   again starts no new budget): one per minute for a user and an address, 10 an hour and 20 a day per user,
-  5 an hour per address whoever asks. A send the system email could not attempt (`503`) is not counted.
+  5 an hour per address whoever asks, and 200 an hour for the whole instance (sign-up may be open: many
+  accounts must not turn the system email into a flood of outside addresses). Then, in memory, 30 an hour
+  per client address (IPv6 by /64), across users; it is checked after the others, so only a send that goes
+  out uses it. A send the system email could not attempt (`503`) is not counted in the log.
 - **Storage.** `email_account_verifications` and `address_verification_sends` (migration
   `0050_account_address_verifications`): one proof row per account (`ON DELETE CASCADE`) with the normalized
   address, the account's address as it was, `verified_at`, an HMAC of the pending code (key derived from

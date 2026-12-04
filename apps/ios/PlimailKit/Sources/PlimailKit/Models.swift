@@ -29,11 +29,14 @@ public struct MailAccount: Sendable, Hashable, Identifiable {
     public var senderName: String?
     /// The other addresses the account sends from.
     public var aliases: [SenderAlias]
+    /// The signature the account writes with (`signature_id`).
+    public var signatureId: String?
 
     public init(
         id: String, name: String, email: String, color: String, hasError: Bool = false, senderName: String? = nil,
-        aliases: [SenderAlias] = []
+        aliases: [SenderAlias] = [], signatureId: String? = nil
     ) {
+        self.signatureId = signatureId
         self.id = id
         self.name = name
         self.email = email

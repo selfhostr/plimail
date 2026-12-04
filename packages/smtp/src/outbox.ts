@@ -1,9 +1,17 @@
 import { type DeliverDeps, type Delivery, deliverAndRecord, type SendResult } from './deliver.ts';
 import { DeliveryError, SendError } from './errors.ts';
 import { SMTP_DISABLED_CODE } from './guard.ts';
-import { type HeldAnswer, HeldSends, holdMs, IdempotencyCache } from './held.ts';
+import {
+  HELD_LOST_AFTER_MS,
+  type HeldAnswer,
+  HeldSends,
+  holdMs,
+  IdempotencyCache,
+  type IdempotencyKeys,
+  type StoredHeldAnswer,
+} from './held.ts';
 import { missingSendFields, type SendInput, validateSendInput } from './input.ts';
-import type { DraftPointer } from './ports.ts';
+import { type DraftPointer, type Log, silentLog } from './ports.ts';
 
 // `POST /api/mail/send` without the HTTP: idempotency, the undo hold and the answers of
 // specs/api/mail-send.md (mailSend.send). apps/api passes the body, the header and `prepare`, which
@@ -18,21 +26,54 @@ export type SendAnswer =
 export type Prepare = (input: SendInput) => Promise<Delivery>;
 
 const ALREADY_SENDING = 'This message is already being sent.';
+const MAYBE_SENT = 'This message may already have been sent. Check the Sent folder before sending it again.';
+
+/** Waits between the attempts at the `started` mark of a held send (three attempts in all). */
+const MARK_RETRY_DELAYS_MS = [100, 400];
+
+/** A held send that did not start because its `started` mark could not be stored: nothing was sent. */
+export class HeldStartError extends Error {
+  readonly publicMessage = 'Failed to send message. Please try again.';
+  constructor() {
+    super('held send not started: its idempotency mark could not be stored');
+    this.name = 'HeldStartError';
+  }
+}
 
 export class Outbox {
   readonly held: HeldSends;
-  readonly idempotency: IdempotencyCache;
+  readonly idempotency: IdempotencyKeys;
   private readonly deps: DeliverDeps;
   private readonly now: () => number;
+  private readonly log: Log;
 
   constructor(
     deps: DeliverDeps,
-    options: { held?: HeldSends; idempotency?: IdempotencyCache; now?: () => number } = {},
+    options: { held?: HeldSends; idempotency?: IdempotencyKeys; now?: () => number } = {},
   ) {
     this.deps = deps;
     this.now = options.now ?? Date.now;
+    this.log = deps.log ?? silentLog;
     this.held = options.held ?? new HeldSends({ now: this.now, ...(deps.log ? { log: deps.log } : {}) });
     this.idempotency = options.idempotency ?? new IdempotencyCache(this.now);
+  }
+
+  /** Writes the `started` mark of a held send, retried briefly; false when it could not be written. */
+  private async markStarted(userId: string, key: string | null, value: StoredHeldAnswer): Promise<boolean> {
+    if (!key) return true;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await this.idempotency.store(userId, key, value);
+        return true;
+      } catch (err) {
+        if (attempt >= MARK_RETRY_DELAYS_MS.length) {
+          this.log.error({ err }, 'held send started mark failed: not sending it');
+          return false;
+        }
+        this.log.warn({ err, attempt }, 'held send started mark failed: retrying');
+        await new Promise((r) => setTimeout(r, MARK_RETRY_DELAYS_MS[attempt]));
+      }
+    }
   }
 
   private remaining(sendAt: string): number {
@@ -51,15 +92,28 @@ export class Outbox {
     const key = IdempotencyCache.key(idempotencyHeader);
 
     if (key) {
-      const cached = this.idempotency.get(userId, key);
+      const cached = await this.idempotency.get(userId, key);
       if (cached === 'inflight') return { status: 409, body: { error: ALREADY_SENDING } };
       if (cached && !('pending' in cached)) return { status: 200, body: cached };
       if (cached && 'pending' in cached) {
-        // A held send lost before it started was never delivered: the key is freed and this sends anew.
-        if (this.held.status(userId, cached.pendingId).status !== 'lost') {
-          return { status: 200, body: { ...cached, remainingMs: this.remaining(cached.sendAt) } };
-        }
-        this.idempotency.release(userId, key);
+        const { started, ...answer } = cached as StoredHeldAnswer;
+        const replay = {
+          status: 200,
+          body: { ...answer, remainingMs: this.remaining(answer.sendAt) },
+        } as const;
+        // The job is here (pending, sending, or just finished): replay it.
+        if (this.held.status(userId, answer.pendingId).status !== 'unknown') return replay;
+        // Not here: another process holds it, or held it and stopped. Once it started delivering, it may
+        // have gone out: never send again, the client checks Sent.
+        if (started) return { status: 409, body: { error: MAYBE_SENT, code: 'check_sent' } };
+        // Never started and well past its time: its process stopped before delivering (a crash). The key is
+        // freed and this sends anew. Before that, a live replica may still start it: replay.
+        if (this.now() <= Date.parse(answer.sendAt) + HELD_LOST_AFTER_MS) return replay;
+        // Compare and delete: of two retries past the window, only the one that frees this exact answer
+        // sends; the other finds the key taken (or already freed and taken again) and gets 409.
+        if (!(await this.idempotency.releaseLost(userId, key, answer.pendingId)))
+          return { status: 409, body: { error: ALREADY_SENDING } };
+        this.log.warn({ pendingId: answer.pendingId }, 'held send lost before delivery: sending it again');
       }
     }
 
@@ -78,14 +132,34 @@ export class Outbox {
       draft: draft ? { uid: draft.uid, folder: draft.folder, accountId: draft.accountId } : null,
     };
 
-    if (key && !this.idempotency.reserve(userId, key))
+    if (key && !(await this.idempotency.reserve(userId, key)))
       return { status: 409, body: { error: ALREADY_SENDING } };
-    const free = () => {
-      if (key) this.idempotency.release(userId, key);
+    // Once the message may have left, a failing key store must not turn the answer into an error: it is
+    // logged, and the marker lapses on its own (5 min) or the answer is not replayed.
+    const free = async () => {
+      if (!key) return;
+      try {
+        await this.idempotency.release(userId, key);
+      } catch (err) {
+        this.log.warn({ err }, 'idempotency key release failed');
+      }
     };
-    const remember = (r: SendResult | HeldAnswer) => {
-      if (key) this.idempotency.store(userId, key, r);
+    const remember = async (r: SendResult | StoredHeldAnswer) => {
+      if (!key) return;
+      try {
+        await this.idempotency.store(userId, key, r);
+      } catch (err) {
+        this.log.error({ err }, 'idempotency key store failed: a retry of this send may send it again');
+      }
     };
+    // The held answer is stored before the job writes anything under the key: a held send started at once
+    // (shutdown) must not have its `started` marker, its result or its release overwritten by it.
+    let answerIsStored: () => void = () => {};
+    const answerStored = new Promise<void>((r) => {
+      answerIsStored = r;
+    });
+
+    let stored: HeldAnswer | null = null;
 
     const ms = holdMs(b.undoSeconds);
     if (ms > 0) {
@@ -93,14 +167,22 @@ export class Outbox {
         userId,
         delayMs: ms,
         run: async (accepted) => {
+          await answerStored;
+          // Before SMTP: from here a retry that cannot find this job must not send again. Without the mark
+          // a retry after a crash could send it a second time, so no mark, no SMTP: the send fails (the
+          // client reopens the message) and the key is freed for the retry.
+          if (stored && !(await this.markStarted(userId, key, { ...stored, started: true }))) {
+            await free();
+            throw new HeldStartError();
+          }
           try {
             const result = await deliverAndRecord(job, this.deps, {
               onAccepted: () => accepted({ ok: true }),
             });
-            remember(result);
+            await remember(result);
             return result;
           } catch (err) {
-            free();
+            await free();
             throw err;
           }
         },
@@ -114,16 +196,21 @@ export class Outbox {
         sendAt,
         remainingMs: this.remaining(sendAt),
       };
-      remember(answer);
+      stored = answer;
+      try {
+        await remember(answer);
+      } finally {
+        answerIsStored();
+      }
       return { status: 202, body: answer };
     }
 
     try {
       const result = await deliverAndRecord(job, this.deps);
-      remember(result);
+      await remember(result);
       return { status: 200, body: result };
     } catch (err) {
-      free();
+      await free();
       if (err instanceof DeliveryError) {
         return {
           // Sending switched off (SMTP_DISABLED) is the server's state, not a failed delivery.

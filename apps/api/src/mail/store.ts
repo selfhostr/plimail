@@ -136,9 +136,9 @@ export const refOf = (
 // permanent). Spam by special-use or a localized name; Archive by special-use, then name, then `\All`.
 
 const TOP_LEVEL = sql`(f.path = f.name OR upper(f.path) = ('INBOX' || f.delimiter || upper(f.name)))`;
-const TRASH_RULE = sql`(f.special_use = '\\Trash' OR (lower(f.name) IN ('trash', 'deleted', 'deleted items', 'deleted messages') AND ${TOP_LEVEL}))`;
+export const TRASH_RULE = sql`(f.special_use = '\\Trash' OR (lower(f.name) IN ('trash', 'deleted', 'deleted items', 'deleted messages') AND ${TOP_LEVEL}))`;
 const DRAFTS_RULE = sql`(f.special_use = '\\Drafts' OR (lower(f.name) IN ('drafts', 'draft') AND ${TOP_LEVEL}))`;
-const SPAM_RULE = sql`(f.special_use = '\\Junk' OR lower(f.name) ~ '(spam|junk|bulk|indesiderata|spamverdacht|courrier ind|posta indesiderata)')`;
+export const SPAM_RULE = sql`(f.special_use = '\\Junk' OR lower(f.name) ~ '(spam|junk|bulk|indesiderata|spamverdacht|courrier ind|posta indesiderata)')`;
 const ARCHIVE_RULE = sql`(f.special_use = '\\Archive' OR lower(f.name) LIKE '%archive%' OR f.special_use = '\\All')`;
 
 export type FolderRole = 'trash' | 'drafts' | 'spam' | 'archive';
@@ -225,6 +225,34 @@ export async function adjustCounts(
     .where('path', '=', path)
     .execute()
     .catch(() => {});
+}
+
+/**
+ * The count deltas of one action over many messages, written once per folder by `flush`: a bulk read of 200
+ * messages in one folder is one folder UPDATE, so one change feed row for the folder (and one WAL record),
+ * not 200 (docs/GATES.md, 0056). Signs are summed per folder before the clamp at 0, which only differs from
+ * one write per message when a cached count was already wrong; the folder's next sync recounts it anyway.
+ */
+export class CountDeltas {
+  private readonly byFolder = new Map<
+    string,
+    { accountId: string; path: string; total: number; unread: number }
+  >();
+
+  add(accountId: string, path: string, totalDelta: number, unreadDelta: number): void {
+    const key = `${accountId}\u0000${path}`;
+    const d = this.byFolder.get(key) ?? { accountId, path, total: 0, unread: 0 };
+    d.total += totalDelta;
+    d.unread += unreadDelta;
+    this.byFolder.set(key, d);
+  }
+
+  /** One `adjustCounts` per folder with a nonzero delta, then empty. Best effort, as `adjustCounts`. */
+  async flush(db: Database): Promise<void> {
+    const pending = [...this.byFolder.values()];
+    this.byFolder.clear();
+    for (const d of pending) await adjustCounts(db, d.accountId, d.path, d.total, d.unread);
+  }
 }
 
 /**

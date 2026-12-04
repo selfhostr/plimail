@@ -9,7 +9,12 @@ export const LOGIN_MS = 120 * 1000;
 export const LOGIN_COMPLETE_MS = 30 * 1000;
 export const ENDED_KEPT_MS = 30 * 1000;
 /** Open (and recently ended) requests per flow: flow B spam cannot block pairing, and the reverse. */
-export const MAX_OPEN = 10_000;
+export const MAX_OPEN = 50_000;
+/**
+ * Open (and recently ended) sign-in requests (flow B) from one source (an IPv4 address or an IPv6 /48): the
+ * instance cap then takes 5 000 sources to reach, not a few hundred.
+ */
+export const MAX_OPEN_PER_SOURCE = 10;
 export const MAX_VERIFIER_FAILURES = 5;
 export const MAX_WAIT_S = 25;
 
@@ -86,6 +91,9 @@ export class QrStore {
   readonly #codes = new Map<string, string>();
   readonly #codeOf = new Map<string, string>();
   readonly #count = { pair: 0, login: 0 };
+  /** Entry key -> source of a sign-in request, and the count per source. */
+  readonly #sourceOf = new Map<string, string>();
+  readonly #bySource = new Map<string, number>();
   readonly #waiters = new Map<string, () => void>();
 
   constructor(now: () => number) {
@@ -102,6 +110,12 @@ export class QrStore {
     return this.#count[kind] < MAX_OPEN;
   }
 
+  /** Drops what was forgotten; true when `source` may open one more sign-in request. */
+  sourceHasRoom(source: string): boolean {
+    this.prune();
+    return (this.#bySource.get(source) ?? 0) < MAX_OPEN_PER_SOURCE;
+  }
+
   prune(): void {
     for (const [k, e] of this.#entries) if (this.#forgotten(e)) this.#drop(k, e);
   }
@@ -116,10 +130,15 @@ export class QrStore {
     return entry;
   }
 
-  addLogin(r: Omit<LoginRequest, 'id'>, id: string): LoginRequest {
+  addLogin(r: Omit<LoginRequest, 'id'>, id: string, source?: string): LoginRequest {
     const entry = { ...r, id } as LoginRequest;
-    this.#entries.set(sha256(`login:${id}`), entry);
+    const key = sha256(`login:${id}`);
+    this.#entries.set(key, entry);
     this.#count.login++;
+    if (source !== undefined) {
+      this.#sourceOf.set(key, source);
+      this.#bySource.set(source, (this.#bySource.get(source) ?? 0) + 1);
+    }
     return entry;
   }
 
@@ -222,6 +241,13 @@ export class QrStore {
     this.wake(e);
     if (!this.#entries.delete(key)) return;
     this.#count[e.kind]--;
+    const source = this.#sourceOf.get(key);
+    if (source !== undefined) {
+      this.#sourceOf.delete(key);
+      const left = (this.#bySource.get(source) ?? 1) - 1;
+      if (left > 0) this.#bySource.set(source, left);
+      else this.#bySource.delete(source);
+    }
     const code = this.#codeOf.get(key);
     if (code !== undefined) {
       this.#codes.delete(code);

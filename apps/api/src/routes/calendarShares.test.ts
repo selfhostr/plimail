@@ -496,6 +496,52 @@ describe('public feed hardening', () => {
     expect((await from('203.0.113.7', feedPath)).status).toBe(429);
     expect((await from('203.0.113.8', feedPath)).status).toBe(200);
   });
+
+  it('counts only misses per address: one address polling many known feeds is never throttled', async () => {
+    const { feedPath } = await feedLink();
+    const paths = [feedPath];
+    for (const name of ['Work', 'Club']) {
+      const cal = await kit.seedCalendar({ name, username: `${name}@example.org` });
+      const made = await json(await kit.call('PUT', `/api/calendar/calendars/${cal.calendarId}/public-link`));
+      paths.push(new URL(made.url).pathname);
+    }
+    // 75 fetches from one address (Google, Outlook), 25 per link
+    for (let i = 0; i < 25; i++) {
+      for (const p of paths) expect((await from('192.0.2.50', p)).status).toBe(200);
+    }
+  });
+
+  it('answers 304 from the rows and the name, before loading the events', async () => {
+    const { cal, feedPath } = await feedLink();
+    const etag = (await kit.app.request(feedPath)).headers.get('etag') as string;
+    const loads: string[] = [];
+    const spy = vi.spyOn(shares, 'mergeIcs').mockImplementation(async (name) => {
+      loads.push(name);
+      return 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n';
+    });
+    try {
+      expect((await kit.app.request(feedPath, { headers: { 'if-none-match': etag } })).status).toBe(304);
+      expect(loads).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+    // a renamed calendar, a changed event or a removed one is a new feed
+    await kit.pg.pool.query("UPDATE calendars SET display_name = 'Family 2' WHERE id = $1", [cal.calendarId]);
+    const renamed = await kit.app.request(feedPath, { headers: { 'if-none-match': etag } });
+    expect(renamed.status).toBe(200);
+    const etag2 = renamed.headers.get('etag') as string;
+    await kit.pg.pool.query(
+      "UPDATE calendar_events SET updated_at = now() + interval '1 second' WHERE calendar_id = $1 AND href LIKE '%a.ics'",
+      [cal.calendarId],
+    );
+    const edited = await kit.app.request(feedPath, { headers: { 'if-none-match': etag2 } });
+    expect(edited.status).toBe(200);
+    const etag3 = edited.headers.get('etag') as string;
+    await kit.pg.pool.query("DELETE FROM calendar_events WHERE calendar_id = $1 AND href LIKE '%b.ics'", [
+      cal.calendarId,
+    ]);
+    expect((await kit.app.request(feedPath, { headers: { 'if-none-match': etag3 } })).status).toBe(200);
+  });
 });
 
 describe('share targets', () => {
@@ -508,22 +554,28 @@ describe('share targets', () => {
     expect(over.headers.get('retry-after')).toBeTruthy();
   });
 
-  it('suggests accounts of the instance by address or name, not the asker', async () => {
+  it('finds a verified address by its whole address only, never the asker', async () => {
     const { asBob } = await setup();
-    const hit = await json(await kit.call('GET', '/api/calendar/share-targets?q=bob'));
+    const hit = await json(await kit.call('GET', '/api/calendar/share-targets?q=Bob%40example.org'));
     expect(hit).toEqual({ users: [{ name: 'Bob B.', email: 'bob@example.org' }] });
-    expect((await json(await kit.call('GET', '/api/calendar/share-targets?q=B.'))).users).toHaveLength(1);
-    expect((await kit.call('GET', '/api/calendar/share-targets?q=b')).status).toBe(400);
-    expect((await json(await kit.call('GET', '/api/calendar/share-targets?q=ann'))).users).toEqual([]);
-    expect((await json(await asBob('GET', '/api/calendar/share-targets?q=ann'))).users).toEqual([
-      { name: null, email: 'ann@example.org' },
-    ]);
+    // A fragment of an address or of a name lists nobody.
+    for (const q of ['bob', 'B.', 'example.org', '%40example.org', 'bob%40example']) {
+      expect((await json(await kit.call('GET', `/api/calendar/share-targets?q=${q}`))).users).toEqual([]);
+    }
+    expect(
+      (await json(await kit.call('GET', '/api/calendar/share-targets?q=ann%40example.org'))).users,
+    ).toEqual([]);
+    expect((await json(await asBob('GET', '/api/calendar/share-targets?q=ann%40example.org'))).users).toEqual(
+      [{ name: null, email: 'ann@example.org' }],
+    );
   });
 
   it('never suggests an address nobody proved', async () => {
     await setup();
     const typed = await addUser(kit.pg.db, 'typed');
     await mailAccount(typed, 'ceo@example.org', false);
-    expect((await json(await kit.call('GET', '/api/calendar/share-targets?q=ceo'))).users).toEqual([]);
+    expect(
+      (await json(await kit.call('GET', '/api/calendar/share-targets?q=ceo%40example.org'))).users,
+    ).toEqual([]);
   });
 });

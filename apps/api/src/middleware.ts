@@ -128,8 +128,11 @@ export function bodyLimits(): MiddlewareHandler<AppEnv> {
 
 const CSRF_SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-/** `auth.deviceLogin` sets no cookie and its answer is readable by the caller only: no CSRF header needed. */
-const DEVICE_LOGIN = /^\/api\/auth\/device-login\/?$/;
+/**
+ * `auth.deviceLogin` and its enrollment steps set no cookie, read none, and their answers are readable by the
+ * caller only: no CSRF header needed.
+ */
+const DEVICE_LOGIN = /^\/api\/auth\/device-login(?:\/enrollment\/(?:setup|enable))?\/?$/;
 
 /**
  * A mutating /api request must carry X-Requested-With (any value), which a cross-site form cannot set. Not

@@ -257,8 +257,30 @@ export const DeviceLoginChallenge = z.union([
       expiresIn: z.number().int(),
     })
     .meta({ id: 'DeviceLoginEmailCode' }),
-  z.object({ requiresMFAEnrollment: z.literal(true) }).meta({ id: 'DeviceLoginEnrol' }),
+  z
+    .object({
+      requiresMFAEnrollment: z.literal(true),
+      /**
+       * Always sent by this server (absent from older ones, whose apps sent the user to the web app): the
+       * short single-use token of [auth.deviceEnrollmentSetup] and [auth.deviceEnrollmentEnable], good for
+       * nothing else.
+       */
+      enrollmentToken: z.string().optional(),
+      expiresIn: z.number().int().optional(),
+    })
+    .meta({ id: 'DeviceLoginEnrol' }),
 ]);
+
+/** `auth.deviceEnrollmentSetup`: the enrollment token of `auth.deviceLogin`. */
+export const DeviceEnrollmentSetupBody = z.object({ enrollmentToken: z.string() });
+
+/** `auth.deviceEnrollmentEnable`: the enrollment token and the first code of the new authenticator. */
+export const DeviceEnrollmentEnableBody = z.object({ enrollmentToken: z.string(), code: z.string() });
+
+/** The device signed in by its first TOTP code, with the recovery codes of the new authenticator (shown once). */
+export const DeviceEnrolledBody = DeviceSignedInBody.extend({ recoveryCodes: z.array(z.string()) }).meta({
+  id: 'DeviceEnrolled',
+});
 
 /** `auth.deviceLogin` 200: signed in, a second step to answer, or a new email code sent (`resend`). */
 export const DeviceLoginResponse = z
@@ -424,9 +446,37 @@ export const authRoutes = defineRoutes([
       409: CodedErrorBody,
       429: ErrorBody,
       500: ErrorBody,
-      503: SmtpDisabledBody,
+      /**
+       * `smtp_disabled` (a resend), or `code_not_sent`: 2FA is required and the code to the recovery email
+       * could not be sent.
+       */
+      503: CodedErrorBody,
     },
     spec: `${SPEC}#authdevicelogin`,
+  },
+  {
+    id: 'auth.deviceEnrollmentSetup',
+    method: 'POST',
+    path: '/api/auth/device-login/enrollment/setup',
+    auth: 'none',
+    body: DeviceEnrollmentSetupBody,
+    responses: { 200: TotpSetupBody, 400: ErrorBody, 429: ErrorBody },
+    spec: `${SPEC}#authdeviceenrollmentsetup`,
+  },
+  {
+    id: 'auth.deviceEnrollmentEnable',
+    method: 'POST',
+    path: '/api/auth/device-login/enrollment/enable',
+    auth: 'none',
+    body: DeviceEnrollmentEnableBody,
+    responses: {
+      200: DeviceEnrolledBody,
+      400: ErrorBody,
+      409: CodedErrorBody,
+      429: ErrorBody,
+      500: ErrorBody,
+    },
+    spec: `${SPEC}#authdeviceenrollmentenable`,
   },
   {
     id: 'auth.deviceRefresh',

@@ -376,6 +376,15 @@ export const SendHeaders = z.object({
     }),
 });
 
+/** The upload's file name, which the raw body cannot carry. */
+const UploadHeaders = z.object({
+  'X-Filename': z.string().meta({
+    description:
+      'The file name, `encodeURIComponent`-encoded (at most 200 characters decoded, no path separator or ' +
+      'control character): 400 when missing or unsafe.',
+  }),
+});
+
 export const mailSendRoutes = defineRoutes([
   {
     id: 'mailSend.send',
@@ -778,6 +787,7 @@ export const mailSendRoutes = defineRoutes([
     method: 'POST',
     path: '/api/mail/attachments',
     auth: 'session',
+    headers: UploadHeaders,
     body: BinaryBody,
     responses: {
       201: AttachmentUpload,

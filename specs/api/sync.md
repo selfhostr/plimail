@@ -77,8 +77,10 @@ Query:
   at once with the new `cursor`. `hasMore: false` and `pending: false`: the client is up to date; it calls again on a
   WebSocket event (`new_message`, `folders_synced`, `sync_complete`, ...), on resume, or on a timer.
   `pending: true` (only with `hasMore: false`): changes of the user are committed but held back by an older write
-  transaction still open (see Ordering); the client calls again in a second or two without waiting for an event,
-  since the event of that change may already have been sent. `pending` is false on a reset.
+  transaction still open (see Ordering); the client calls again without waiting for an event, since the event
+  of that change may already have been sent, backing off while `pending` stays true: 1 s, 2 s, 4 s, ... capped at
+  30 s, back to 1 s once an answer has `pending: false` (a transaction left open can hold the feed for minutes).
+  `pending` is false on a reset.
 
 A change is `{ kind, op, id, seq }`, plus `payload` when `op` is `upsert`:
 
@@ -133,6 +135,10 @@ transaction for 5 minutes (`HELD_WARN_MS`), then `sync feed flows again`; `FeedH
 there for a health check.
 
 ### Resets
+
+A horizon counts once its transaction is below the reader's xmin: while an older transaction is still open, a
+cursor from before it is answered normally, and gets its reset when that transaction ends (a fresh cursor never
+sits below a counted horizon, so a reset is never repeated call after call).
 
 Besides a missing, pruned or foreign cursor, every client gets a reset after a TRUNCATE of a tracked table
 (`messages`, `folders`, `email_accounts`, `account_aliases`, `account_notification_folders`,

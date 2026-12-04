@@ -84,13 +84,16 @@ export async function readChanges(
       // A transaction id this server has not reached yet: a cursor of another database (restored, replaced).
       if (cursor.tx > xmax) return reset();
       // The user's own (pruning) and the one of every user (a TRUNCATE, plimail_sync_reset_all): the newest.
-      // A horizon at or above xmax is foreign (a logical restore keeps the old cluster's xids while this one
-      // counts from lower): ignored, or every fresh cursor would sit below it and reset again, call after call.
-      // rebaseForeignPositions removes them at start.
+      // Only a horizon below xmin counts. One at or above xmax is foreign (a logical restore keeps the old
+      // cluster's xids while this one counts from lower; rebaseForeignPositions removes them at start). One
+      // between xmin and xmax was written by a transaction an older open one still hides: counted now, the
+      // fresh cursor (xmin, 0) would sit below it and reset again on every call until that transaction ends.
+      // Ignoring it meanwhile is safe: a cursor can only reach (xmin, 0) <= (horizon tx, 0), so it still gets
+      // its reset once the horizon is below xmin.
       const [horizon] = (
         await sql<{ tx: string; seq: string }>`
           SELECT h.tx::text AS tx, h.seq::text AS seq FROM sync_change_horizons h
-          WHERE h.user_id IN (${userId}, ${ALL_USERS_HORIZON}) AND h.tx < ${xmax.toString()}::xid8
+          WHERE h.user_id IN (${userId}, ${ALL_USERS_HORIZON}) AND h.tx < ${xmin.toString()}::xid8
           ORDER BY h.tx DESC, h.seq DESC LIMIT 1`.execute(trx)
       ).rows;
       if (horizon && comparePositions(cursor, { tx: BigInt(horizon.tx), seq: BigInt(horizon.seq) }) < 0)
@@ -238,22 +241,31 @@ export async function pruneSyncChanges(db: Database, keepDays = KEEP_DAYS, batch
 export async function rebaseForeignPositions(
   db: Database,
   log: { warn(obj: object, msg: string): void },
+  /** Tests: runs between the snapshot and the deletes. */
+  afterSnapshot?: () => Promise<void>,
 ): Promise<number> {
-  return db.transaction().execute(async (trx) => {
-    const xmax = (
-      await sql<{ xmax: string }>`SELECT pg_snapshot_xmax(pg_current_snapshot())::text AS xmax`.execute(trx)
-    ).rows[0]?.xmax as string;
-    const rows = await sql`DELETE FROM sync_changes WHERE tx >= ${xmax}::xid8`.execute(trx);
-    const horizons = await sql`DELETE FROM sync_change_horizons WHERE tx >= ${xmax}::xid8`.execute(trx);
-    const n = Number(rows.numAffectedRows ?? 0n) + Number(horizons.numAffectedRows ?? 0n);
-    if (n === 0) return 0;
-    await sql`SELECT public.plimail_sync_reset_all()`.execute(trx);
-    log.warn(
-      { rows: Number(rows.numAffectedRows ?? 0n), horizons: Number(horizons.numAffectedRows ?? 0n) },
-      'sync feed positions from another database cluster removed (logical restore?): every mobile client resyncs',
-    );
-    return n;
-  });
+  // REPEATABLE READ: the deletes see the snapshot that gave xmax. A write committed meanwhile (another
+  // instance, the old backend) has a tx at or above that xmax; under READ COMMITTED it would be deleted and
+  // every client reset for nothing.
+  return db
+    .transaction()
+    .setIsolationLevel('repeatable read')
+    .execute(async (trx) => {
+      const xmax = (
+        await sql<{ xmax: string }>`SELECT pg_snapshot_xmax(pg_current_snapshot())::text AS xmax`.execute(trx)
+      ).rows[0]?.xmax as string;
+      await afterSnapshot?.();
+      const rows = await sql`DELETE FROM sync_changes WHERE tx >= ${xmax}::xid8`.execute(trx);
+      const horizons = await sql`DELETE FROM sync_change_horizons WHERE tx >= ${xmax}::xid8`.execute(trx);
+      const n = Number(rows.numAffectedRows ?? 0n) + Number(horizons.numAffectedRows ?? 0n);
+      if (n === 0) return 0;
+      await sql`SELECT public.plimail_sync_reset_all()`.execute(trx);
+      log.warn(
+        { rows: Number(rows.numAffectedRows ?? 0n), horizons: Number(horizons.numAffectedRows ?? 0n) },
+        'sync feed positions from another database cluster removed (logical restore?): every mobile client resyncs',
+      );
+      return n;
+    });
 }
 
 /** How long the feed may stay held back by one open transaction before a warning. */

@@ -3,7 +3,7 @@
 // in between. Runs only when PLIMAIL_TEST_DATABASE_URL is set (pnpm --filter @plimail/api test:db).
 import type pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
-import { type Position, readChanges } from '../src/sync/changes.ts';
+import { type Position, readChanges, rebaseForeignPositions } from '../src/sync/changes.ts';
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 
 const url = testDatabaseUrl();
@@ -183,5 +183,47 @@ describe.skipIf(!url)('sync.changes with concurrent writers (postgres)', { timeo
     } finally {
       older.release();
     }
+  });
+
+  it('the start check keeps a write committed while it runs, and resets no one', async () => {
+    const { userId, accountId } = await account();
+    await settle();
+    const warns: object[] = [];
+    let id = '';
+    const n = await rebaseForeignPositions(db, { warn: (o) => warns.push(o) }, async () => {
+      id = await insertMessage(pool, accountId, 'committed during the start check');
+    });
+    expect(n).toBe(0);
+    expect(warns).toEqual([]);
+    expect(
+      await q('SELECT 1 FROM sync_changes WHERE user_id = $1 AND entity_id = $2', [userId, id]),
+    ).toHaveLength(1);
+  });
+
+  // Last: a reset of every user.
+  it('a reset of every user while an older transaction is open does not reset again on every call', async () => {
+    const { userId, accountId } = await account();
+    await insertMessage(pool, accountId, 'before');
+    const old = await start(userId);
+    const older = await pool.connect();
+    try {
+      await older.query('BEGIN');
+      await insertMessage(older, accountId, 'older, still open');
+      await q('SELECT public.plimail_sync_reset_all()');
+      const first = await readChanges(db, userId, undefined, 100);
+      expect(first.reset).toBe(true);
+      for (let i = 0; i < 3; i++) {
+        const again = await readChanges(db, userId, pos(first.cursor), 100);
+        expect(again.reset).toBe(false);
+      }
+      await older.query('COMMIT');
+    } finally {
+      older.release();
+    }
+    await settle();
+    // Once the horizon is below xmin, a cursor from before the reset gets it.
+    expect((await readChanges(db, userId, old, 100)).reset).toBe(true);
+    const fresh = await readChanges(db, userId, undefined, 100);
+    expect((await readChanges(db, userId, pos(fresh.cursor), 100)).reset).toBe(false);
   });
 });

@@ -31,6 +31,10 @@
     <string name="agenda_read_only">Lecture seule</string>
     <string name="agenda_show_calendar">Afficher %1$s</string>
     <string name="agenda_close">Fermer</string>
+    <string name="agenda_tab_mail">Courrier</string>
+    <string name="agenda_tab_agenda">Agenda</string>
+    <string name="agenda_tab_contacts">Contacts</string>
+    <string name="agenda_tab_settings">Réglages</string>
 
     <!-- Event detail -->
     <string name="event_edit">Modifier</string>

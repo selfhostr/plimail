@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
@@ -65,6 +65,10 @@ import io.selfhostr.plimail.api.models.Calendar
 import io.selfhostr.plimail.api.models.Occurrence
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.FootNote
+import io.selfhostr.plimail.core.designsystem.MainTab
+import io.selfhostr.plimail.core.designsystem.PlimailIcons
+import io.selfhostr.plimail.core.designsystem.PlimailTabBar
+import io.selfhostr.plimail.core.designsystem.TabItem
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Space
 import java.time.LocalDate
@@ -102,7 +106,7 @@ interface AgendaActions {
 }
 
 @Composable
-fun AgendaRoute(viewModel: AgendaViewModel = hiltViewModel()) {
+fun AgendaRoute(onTab: (MainTab) -> Unit = {}, viewModel: AgendaViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val actions = remember(viewModel) {
         object : AgendaActions {
@@ -136,12 +140,12 @@ fun AgendaRoute(viewModel: AgendaViewModel = hiltViewModel()) {
             override fun save() = viewModel.save()
         }
     }
-    AgendaScreen(state, actions)
+    AgendaScreen(state, actions, onTab)
 }
 
 /** The agenda, or the event over it, or the editor over both. */
 @Composable
-fun AgendaScreen(state: AgendaUiState, actions: AgendaActions) {
+fun AgendaScreen(state: AgendaUiState, actions: AgendaActions, onTab: (MainTab) -> Unit = {}) {
     val editor = state.editor
     val detail = state.detail
     when {
@@ -153,33 +157,32 @@ fun AgendaScreen(state: AgendaUiState, actions: AgendaActions) {
             BackHandler { actions.closeDetail() }
             EventDetailScreen(state, detail, actions)
         }
-        else -> AgendaHome(state, actions)
+        else -> AgendaHome(state, actions, onTab)
     }
     PromptDialog(state, actions)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AgendaHome(state: AgendaUiState, actions: AgendaActions) {
+fun AgendaHome(state: AgendaUiState, actions: AgendaActions, onTab: (MainTab) -> Unit = {}) {
     val colors = PlimailTheme.colors
     Surface(modifier = Modifier.fillMaxSize(), color = colors.canvas) {
-        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-            Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.statusBarsPadding()) {
                 Header(state, actions)
                 state.error?.let { ErrorBanner(it, actions) }
-                PullToRefreshBox(
-                    isRefreshing = state.syncing,
-                    onRefresh = actions::sync,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                ) {
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                PullToRefreshBox(isRefreshing = state.syncing, onRefresh = actions::sync, modifier = Modifier.fillMaxSize()) {
                     when {
                         state.calendars.isEmpty() && !state.loading && state.error == null -> Empty(stringResource(R.string.agenda_no_calendar))
                         state.view == AgendaView.List -> UpcomingList(state, actions)
                         else -> DayList(state, actions)
                     }
                 }
+                Fab(actions, Modifier.align(Alignment.BottomEnd).padding(Space.s8))
             }
-            Fab(actions, Modifier.align(Alignment.BottomEnd).padding(Space.s8))
+            PlimailTabBar(tabItems(), selected = MainTab.Agenda, onSelect = onTab)
         }
     }
     if (state.showCalendars) {
@@ -190,6 +193,14 @@ fun AgendaHome(state: AgendaUiState, actions: AgendaActions) {
         ) { CalendarsPanel(state.calendars, actions) }
     }
 }
+
+@Composable
+private fun tabItems() = listOf(
+    TabItem(MainTab.Mail, stringResource(R.string.agenda_tab_mail), PlimailIcons.Mail),
+    TabItem(MainTab.Agenda, stringResource(R.string.agenda_tab_agenda), PlimailIcons.Calendar),
+    TabItem(MainTab.Contacts, stringResource(R.string.agenda_tab_contacts), PlimailIcons.Person),
+    TabItem(MainTab.Settings, stringResource(R.string.agenda_tab_settings), PlimailIcons.Settings),
+)
 
 @Composable
 private fun Header(state: AgendaUiState, actions: AgendaActions) {
@@ -382,7 +393,7 @@ private fun DayList(state: AgendaUiState, actions: AgendaActions) {
     val events = state.events.on(state.selected, state.zone)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = Space.s8, end = Space.s8, top = Space.s4, bottom = 96.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = Space.s8, end = Space.s8, top = Space.s4, bottom = 88.dp),
         verticalArrangement = Arrangement.spacedBy(Space.s5),
     ) {
         item { DayHeader(dayTitle(state.selected, state.today)) }
@@ -400,7 +411,7 @@ private fun UpcomingList(state: AgendaUiState, actions: AgendaActions) {
         .filter { it.second.isNotEmpty() }
     LazyColumn(
         modifier = Modifier.fillMaxSize().swipeToShift(actions),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = Space.s8, end = Space.s8, top = Space.s4, bottom = 96.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = Space.s8, end = Space.s8, top = Space.s4, bottom = 88.dp),
         verticalArrangement = Arrangement.spacedBy(Space.s5),
     ) {
         if (days.isEmpty() && !state.loading) {

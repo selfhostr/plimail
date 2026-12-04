@@ -8,21 +8,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavDestination.Companion.hierarchy
 import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.core.designsystem.MainTab
 import io.selfhostr.plimail.feature.agenda.AgendaDestination
 import io.selfhostr.plimail.feature.agenda.agendaGraph
 import io.selfhostr.plimail.feature.contacts.ContactsGraph
 import io.selfhostr.plimail.feature.contacts.contactsGraph
 import io.selfhostr.plimail.feature.login.LoginGraph
 import io.selfhostr.plimail.feature.login.loginGraph
+import io.selfhostr.plimail.feature.maillist.MailGraph
+import io.selfhostr.plimail.feature.maillist.mailListGraph
 import io.selfhostr.plimail.feature.settings.SettingsGraph
 import io.selfhostr.plimail.feature.settings.settingsGraph
 import io.selfhostr.plimail.feature.mailread.mailReadGraph
-import kotlinx.serialization.Serializable
-
-/** The signed-in start screen, replaced by the mail list graph (`feature/mail`). */
-@Serializable
-data object HomeDestination
+import io.selfhostr.plimail.feature.mailread.navigateToRead
 
 /**
  * One NavHost for the app. Each feature module adds its graph with a `NavGraphBuilder.<feature>Graph`
@@ -33,18 +34,35 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
     val auth by app.auth.collectAsStateWithLifecycle()
     val navController = rememberNavController()
     val signedIn = auth is AuthState.SignedIn
-    val start: Any = if (signedIn) HomeDestination else LoginGraph
+    val start: Any = if (signedIn) MailGraph else LoginGraph
 
     LaunchedEffect(signedIn) {
-        val target: Any = if (signedIn) HomeDestination else LoginGraph
+        val target: Any = if (signedIn) MailGraph else LoginGraph
         val current = navController.currentDestination ?: return@LaunchedEffect
-        if (current.route?.contains(target::class.qualifiedName.orEmpty()) == true) return@LaunchedEffect
+        if (current.hierarchy.any { it.hasRoute(target::class) }) return@LaunchedEffect
         navController.navigate(target) { popUpTo(navController.graph.id) { inclusive = true } }
+    }
+
+    val onTab: (MainTab) -> Unit = { tab ->
+        when (tab) {
+            MainTab.Mail -> if (!navController.popBackStack(MailGraph, inclusive = false)) navController.navigate(MailGraph)
+            MainTab.Agenda -> navController.navigate(AgendaDestination) { launchSingleTop = true }
+            MainTab.Contacts -> navController.navigate(ContactsGraph) { launchSingleTop = true }
+            MainTab.Settings -> navController.navigate(SettingsGraph) { launchSingleTop = true }
+        }
     }
 
     NavHost(navController = navController, startDestination = start) {
         loginGraph(navController)
-        agendaGraph()
+        mailListGraph(
+            navController,
+            onOpenMessage = { navController.navigateToRead(it.id, it.threadId) },
+            // Compose (a new mail) and search land with their own modules.
+            onCompose = {},
+            onSearch = {},
+            onTab = onTab,
+        )
+        agendaGraph(onTab = onTab)
         contactsGraph(navController)
         settingsGraph(navController, appVersion = BuildConfig.VERSION_NAME)
         mailReadGraph(
@@ -52,16 +70,5 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
             onCompose = { mode, messageId -> navController.navigate(ComposePlaceholderDestination(mode.name, messageId)) },
         )
         composable<ComposePlaceholderDestination> { ComposePlaceholderScreen(onBack = { navController.popBackStack() }) }
-        composable<HomeDestination> {
-            val session = (auth as? AuthState.SignedIn)?.session
-            HomeScreen(
-                username = session?.username.orEmpty(),
-                server = session?.serverUrl.orEmpty(),
-                onSignOut = app::signOut,
-                onOpenAgenda = { navController.navigate(AgendaDestination) },
-                onContacts = { navController.navigate(ContactsGraph) },
-                onSettings = { navController.navigate(SettingsGraph) },
-            )
-        }
     }
 }

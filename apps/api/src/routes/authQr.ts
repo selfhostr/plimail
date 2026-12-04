@@ -478,6 +478,8 @@ export function registerAuthQrRoutes(api: Api): void {
       epoch,
       ip,
       now: deps.auth.now(),
+      isAdmin: user.is_admin,
+      lifetimes: deps.config.deviceLifetimes,
     });
     if (!created) {
       store.end(pairing, 'expired');

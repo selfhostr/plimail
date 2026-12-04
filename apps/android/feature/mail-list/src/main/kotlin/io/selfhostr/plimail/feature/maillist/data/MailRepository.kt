@@ -148,7 +148,7 @@ class MailRepository internal constructor(
             threaded = "true",
             cursor = cursor,
         ).bodyOrThrow()
-        return MailPage(res.rows(), res.nextCursor, res.total ?: 0)
+        return MailPage(res.rows(), res.nextCursor, res.total)
     }
 
     /** Asks the server to sync now (`mail.syncNow` or `mail.syncFolder`); 429 past 20 a minute, as the web. */

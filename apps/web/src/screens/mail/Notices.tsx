@@ -1,5 +1,6 @@
 import { IconButton, IconClose } from '@plimail/ui';
 import { useSyncExternalStore } from 'react';
+import { useLingering } from '../../motion/useLingering.ts';
 import { t } from '../../strings.ts';
 import s from './MailScreen.module.css';
 import { dismissUndo, UNDO_MS, undoLast, useUndoOffer } from './undo.ts';
@@ -53,7 +54,7 @@ function endWhenBarEnds(el: HTMLElement | null) {
 /** The screen's errors, and the bar that takes the last action back. */
 export function Notices() {
   const { notices, dismiss } = useNotices();
-  const offer = useUndoOffer();
+  const { value: offer, leaving } = useLingering(useUndoOffer());
   return (
     <div className={s.notices}>
       {notices.map((n) => (
@@ -69,7 +70,7 @@ export function Notices() {
       ))}
       <div role="status" className={s.undoSlot}>
         {offer ? (
-          <div key={offer.id} className={s.notice} data-undo-notice>
+          <div key={offer.id} className={s.notice} data-undo-notice data-leaving={leaving || undefined}>
             <span className={s.noticeText}>{offer.label}</span>
             <button type="button" className={s.undo} onClick={() => undoLast()}>
               {t.messages.undo}
@@ -84,7 +85,7 @@ export function Notices() {
               aria-hidden="true"
               className={s.undoProgress}
               data-undo-progress
-              ref={endWhenBarEnds}
+              ref={leaving ? undefined : endWhenBarEnds}
               style={{ animationDuration: `${UNDO_MS}ms` }}
             />
           </div>

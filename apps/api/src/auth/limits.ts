@@ -126,7 +126,11 @@ export const LOGIN_LIMITS = {
   perUser: { max: 30, windowMs: 60 * 60 * 1000 },
 };
 
-export type LoginAttempt = LimitResult & { succeeded(): void };
+export type LoginAttempt = LimitResult & {
+  /** Only the account-wide limit is reached: the address itself still has attempts left. */
+  accountWideOnly: boolean;
+  succeeded(): void;
+};
 
 /**
  * One password (or passkey) attempt on an account: 10 per 15 minutes from one address and 30 an hour
@@ -138,13 +142,13 @@ export function consumeLoginAttempt(limiter: RateLimiter, username: string, ip: 
   const pairKey = `login:${user}:${rateLimitAddress(ip)}`;
   const userKey = `login:${user}`;
   const { perUserAndAddress, perUser } = LOGIN_LIMITS;
-  const results = [
-    limiter.consume(pairKey, perUserAndAddress.max, perUserAndAddress.windowMs),
-    limiter.consume(userKey, perUser.max, perUser.windowMs),
-  ].filter((r) => r.limited);
+  const pair = limiter.consume(pairKey, perUserAndAddress.max, perUserAndAddress.windowMs);
+  const account = limiter.consume(userKey, perUser.max, perUser.windowMs);
+  const results = [pair, account].filter((r) => r.limited);
   return {
     limited: results.length > 0,
     resetMs: Math.max(0, ...results.map((r) => r.resetMs)),
+    accountWideOnly: account.limited && !pair.limited,
     succeeded() {
       limiter.reset(pairKey);
       limiter.release(userKey);

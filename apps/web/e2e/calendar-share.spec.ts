@@ -45,7 +45,7 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(dialog.getByText('Sophie Martin')).toBeVisible();
     await dialog.getByRole('button', { name: 'Créer un lien public' }).click();
     await expect(dialog.getByLabel('Adresse du lien public')).toBeVisible();
-    await dialog.getByLabel('Ajouter une personne').fill('mar');
+    await dialog.getByLabel('Ajouter une personne').fill('marc@example.org');
     await expect(dialog.getByRole('button', { name: /Marc Dubois/ })).toBeVisible();
     await shot(page, `share-dialog-${theme}`);
     expect(await violations(page)).toEqual([]);

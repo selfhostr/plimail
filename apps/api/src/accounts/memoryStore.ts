@@ -11,6 +11,7 @@ import type {
   SignatureEntry,
   VerificationSendCounts,
 } from './store.ts';
+import { AccountLimitError } from './store.ts';
 
 /** In-memory AccountStore for unit tests: same behaviour as the Postgres one, no database. */
 export class MemoryAccountStore implements AccountStore {
@@ -54,8 +55,10 @@ export class MemoryAccountStore implements AccountStore {
     return a && a.user_id === userId ? structuredClone(a) : null;
   }
 
-  async insert(userId: string, v: NewAccount): Promise<AccountRow> {
+  async insert(userId: string, v: NewAccount, opts: { max?: number } = {}): Promise<AccountRow> {
     const mine = [...this.accounts.values()].filter((a) => a.user_id === userId);
+    // No await between this count and the write below: concurrent inserts cannot pass the cap together.
+    if (opts.max !== undefined && mine.length >= opts.max) throw new AccountLimitError(opts.max);
     const row: AccountRow = {
       ...v,
       id: randomUUID(),

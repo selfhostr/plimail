@@ -2,6 +2,7 @@ import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAgendaKeys } from '../screens/calendar/keys.ts';
 import { shortcutOf } from '../screens/mail/keyboard.ts';
+import { setCustomKeys } from './custom.ts';
 import { setTasksEnabled } from './enabled.ts';
 import { allDefs, defs, defsFor, lookup, type Scope, scopeOf } from './registry.ts';
 
@@ -133,5 +134,35 @@ describe('the registry and the screens that bind their own keys agree', () => {
     expect(today).not.toHaveBeenCalled();
     press('t');
     expect(today).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the keys the user chose', () => {
+  afterEach(() => setCustomKeys(undefined));
+
+  it('answer for the action, and the letter they replace stops answering', () => {
+    setCustomKeys({ reply: 'p', delete: 'd' });
+    expect(shortcutOf(key('p'))).toBe('reply');
+    expect(shortcutOf(key('r'))).toBeNull();
+    expect(shortcutOf(key('d'))).toBe('delete');
+    // The other ways to delete stay.
+    expect(shortcutOf(key('Delete'))).toBe('delete');
+    expect(shortcutOf(key('#'))).toBeNull();
+    // What was not changed still works.
+    expect(shortcutOf(key('e'))).toBe('archive');
+  });
+
+  it('show in the help window in place of the default letter', () => {
+    setCustomKeys({ reply: 'p', delete: 'd' });
+    const mail = allDefs().find((g) => g.scope === 'mail')?.defs ?? [];
+    expect(mail.find((d) => d.id === 'mail.reply')?.keys).toEqual([['p']]);
+    expect(mail.find((d) => d.id === 'mail.delete')?.keys).toEqual([['Suppr'], ['d']]);
+  });
+
+  it('ignore what cannot be a key: more than a character, or one the app keeps', () => {
+    setCustomKeys({ reply: 'Enter', archive: 'c', forward: '' });
+    expect(shortcutOf(key('r'))).toBe('reply');
+    expect(shortcutOf(key('c'))).toBeNull();
+    expect(shortcutOf(key('e'))).toBe('archive');
   });
 });

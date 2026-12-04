@@ -117,7 +117,7 @@ describe('sharing a calendar', () => {
     expect(await within(dialog).findByText(/ami@example\.com/)).toBeTruthy();
   });
 
-  it('suggests the people of the instance', async () => {
+  it('suggests the account of the instance for a whole address (B5: nothing less is searched)', async () => {
     server.use(
       http.get(at(shRoutes.targets.path), () =>
         HttpResponse.json({ users: [{ name: 'Léa Rochat', email: 'lea@example.org' }] }),
@@ -126,7 +126,7 @@ describe('sharing a calendar', () => {
     sharing([]);
     const u = user();
     const dialog = await openShare(u);
-    await u.type(within(dialog).getByLabelText('Ajouter une personne'), 'lé');
+    await u.type(within(dialog).getByLabelText('Ajouter une personne'), 'lea@example.org');
     await u.click(await within(dialog).findByRole('button', { name: /Léa Rochat/ }));
     expect((within(dialog).getByLabelText('Ajouter une personne') as HTMLInputElement).value).toBe(
       'lea@example.org',

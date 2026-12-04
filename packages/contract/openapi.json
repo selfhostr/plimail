@@ -24615,6 +24615,305 @@
         }
       }
     },
+    "/api/integrations/status": {
+      "get": {
+        "operationId": "integrations_status",
+        "tags": [
+          "integrations"
+        ],
+        "description": "specs/api/oauth.md#integrationsstatus",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationsStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth/result": {
+      "get": {
+        "operationId": "oauth_result",
+        "tags": [
+          "oauth"
+        ],
+        "description": "specs/api/oauth.md#oauthresult",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthSignInResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Locked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth/microsoft": {
+      "get": {
+        "operationId": "oauth_microsoftStart",
+        "tags": [
+          "oauth"
+        ],
+        "description": "specs/api/oauth.md#oauthmicrosoftstart",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "accountId",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "in": "query",
+            "name": "user",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "settings",
+                "app"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Found"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth/google": {
+      "get": {
+        "operationId": "oauth_googleStart",
+        "tags": [
+          "oauth"
+        ],
+        "description": "specs/api/oauth.md#oauthgooglestart",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "accountId",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "in": "query",
+            "name": "user",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "settings",
+                "app"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Found"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth/microsoft/callback": {
+      "get": {
+        "operationId": "oauth_microsoftCallback",
+        "tags": [
+          "oauth"
+        ],
+        "description": "specs/api/oauth.md#oauthmicrosoftcallback",
+        "security": [],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "code",
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          {
+            "in": "query",
+            "name": "error",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          {
+            "in": "query",
+            "name": "error_description",
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Found"
+          }
+        }
+      }
+    },
+    "/oauth/google/callback": {
+      "get": {
+        "operationId": "oauth_googleCallback",
+        "tags": [
+          "oauth"
+        ],
+        "description": "specs/api/oauth.md#oauthgooglecallback",
+        "security": [],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "code",
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          {
+            "in": "query",
+            "name": "error",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          {
+            "in": "query",
+            "name": "error_description",
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Found"
+          }
+        }
+      }
+    },
     "/api/pgp/keys": {
       "get": {
         "operationId": "pgp_listKeys",
@@ -33388,6 +33687,83 @@
           "updated_at"
         ]
       },
+      "IntegrationsStatus": {
+        "type": "object",
+        "properties": {
+          "microsoft": {
+            "type": "object",
+            "properties": {
+              "configured": {
+                "type": "boolean"
+              },
+              "builtinApp": {
+                "type": "boolean",
+                "description": "Always `false`."
+              },
+              "builtinAppShipped": {
+                "type": "boolean",
+                "description": "Always `false`."
+              },
+              "personalAccounts": {
+                "type": "boolean",
+                "description": "Always `false`."
+              },
+              "personalVia": {
+                "description": "Always `null`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "workAccounts": {
+                "type": "boolean",
+                "description": "Always `false`."
+              },
+              "workRedirect": {
+                "type": "boolean"
+              },
+              "personalRedirect": {
+                "type": "boolean",
+                "description": "Always `false`."
+              }
+            },
+            "required": [
+              "configured",
+              "builtinApp",
+              "builtinAppShipped",
+              "personalAccounts",
+              "personalVia",
+              "workAccounts",
+              "workRedirect",
+              "personalRedirect"
+            ]
+          },
+          "google": {
+            "type": "object",
+            "properties": {
+              "configured": {
+                "type": "boolean"
+              },
+              "signIn": {
+                "type": "boolean"
+              },
+              "envRedirectUri": {
+                "type": "boolean",
+                "description": "Always `false`."
+              }
+            },
+            "required": [
+              "configured",
+              "signIn",
+              "envRedirectUri"
+            ]
+          }
+        },
+        "required": [
+          "microsoft",
+          "google"
+        ]
+      },
       "Invitation": {
         "type": "object",
         "properties": {
@@ -34682,6 +35058,110 @@
           "new_sign_in"
         ]
       },
+      "OAuthErrorCode": {
+        "type": "string",
+        "enum": [
+          "not_configured",
+          "user_switched",
+          "locked",
+          "account_not_found",
+          "session",
+          "state",
+          "denied",
+          "provider",
+          "exchange",
+          "identity",
+          "no_refresh_token",
+          "scope",
+          "wrong_account",
+          "exists",
+          "limit",
+          "failed"
+        ]
+      },
+      "OAuthProvider": {
+        "type": "string",
+        "enum": [
+          "google",
+          "microsoft"
+        ]
+      },
+      "OAuthSignInOutcome": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "description": "Always `true`."
+              },
+              "provider": {
+                "$ref": "#/components/schemas/OAuthProvider"
+              },
+              "accountId": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "created": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok",
+              "provider",
+              "accountId",
+              "email",
+              "created"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "description": "Always `false`."
+              },
+              "provider": {
+                "$ref": "#/components/schemas/OAuthProvider"
+              },
+              "error": {
+                "$ref": "#/components/schemas/OAuthErrorCode"
+              },
+              "signedInAs": {
+                "type": "string"
+              },
+              "expected": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "provider",
+              "error"
+            ]
+          }
+        ]
+      },
+      "OAuthSignInResult": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OAuthSignInOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "result"
+        ]
+      },
       "Occurrence": {
         "type": "object",
         "properties": {
@@ -35635,6 +36115,15 @@
           "layout": {
             "type": "string"
           },
+          "notificationSound": {
+            "type": "string"
+          },
+          "notificationVolume": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
           "language": {
             "type": "string"
           },
@@ -35734,6 +36223,30 @@
           },
           "undoNotices": {
             "type": "boolean"
+          },
+          "afterRemove": {
+            "type": "string",
+            "enum": [
+              "next",
+              "previous",
+              "list"
+            ]
+          },
+          "shortcuts": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "readingTheme": {
+            "type": "string",
+            "enum": [
+              "light",
+              "dark"
+            ]
           },
           "imageWhitelist": {
             "type": "object",
@@ -36253,6 +36766,7 @@
               "contested",
               "too_many_attempts",
               "replaced",
+              "signed_out",
               null
             ]
           },

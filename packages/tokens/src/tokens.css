@@ -24,6 +24,10 @@
   --c-warning: #ff5c5c;
   --c-warning-ink: #ff8a8a;
   --c-info: #7da9ff;
+  --paper-sheet: #ffffff;
+  --paper-ink: #000000;
+  --paper-ink-2: #555555;
+  --paper-rule: #999999;
   --font-ui: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-code: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --fs-xs: 11px;
@@ -70,6 +74,10 @@
   --shadow-scrim: rgb(0 0 0 / 0.55);
   --motion-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --motion-hover: 200ms;
+  --motion-standard: cubic-bezier(0.2, 0, 0, 1);
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-slow: 220ms;
 }
 :root[data-theme="light"] {
   color-scheme: light;

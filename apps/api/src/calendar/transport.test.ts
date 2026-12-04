@@ -2,13 +2,14 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { CaldavReadOnlyError, ResponseTooLargeError } from '@plimail/calendar';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { caldavTransport, checkAddresses, guardedLookup, pinnedFetch } from './transport.ts';
+import { caldavTransport, checkAddresses, guardedLookup, type Policy, pinnedFetch } from './transport.ts';
 
 afterEach(() => vi.unstubAllEnvs());
 
 // A port nothing listens on: a request that got past the check would fail with a connection error.
 const URL_ = 'http://127.0.0.1:9/cal/e.ics';
-const policy = { allowPrivate: true, plaintextPrivateOnly: false };
+// These tests are about other rules: the port of a private address is free here (see 'private ports').
+const policy = { allowPrivate: true, plaintextPrivateOnly: false, privateAnyPort: true };
 
 describe('pinnedFetch with CALDAV_READ_ONLY', () => {
   it('refuses a write verb before any lookup or connection', async () => {
@@ -18,7 +19,10 @@ describe('pinnedFetch with CALDAV_READ_ONLY', () => {
         CaldavReadOnlyError,
       );
       await expect(
-        caldavTransport(async () => ['192.0.2.1']).fetch(URL_, { method }, policy),
+        caldavTransport(
+          async () => ['192.0.2.1'],
+          async () => true,
+        ).fetch(URL_, { method }, policy),
       ).rejects.toBeInstanceOf(CaldavReadOnlyError);
     }
   });
@@ -31,15 +35,10 @@ describe('pinnedFetch with CALDAV_READ_ONLY', () => {
   });
 });
 
-const strict = { allowPrivate: true, plaintextPrivateOnly: true };
+const strict = { allowPrivate: true, plaintextPrivateOnly: true, privateAnyPort: true };
 
 describe('pinnedFetch plaintext literal', () => {
-  const cases: [
-    string,
-    string,
-    { allowPrivate: boolean; plaintextPrivateOnly: boolean },
-    'refused' | 'passes',
-  ][] = [
+  const cases: [string, string, Policy, 'refused' | 'passes'][] = [
     ['http://172.17.0.5:9/', 'private v4', strict, 'passes'],
     ['http://127.0.0.1:9/', 'loopback v4', strict, 'passes'],
     ['http://[::1]:9/', 'loopback v6', strict, 'passes'],
@@ -105,6 +104,55 @@ describe('checkAddresses (names resolved to addresses)', () => {
     expect(await run('172.17.0.5', true)).toBeNull();
     expect((await run('93.184.216.34', true))?.message).toMatch(/private address/);
     expect(await run('93.184.216.34', false)).toBeNull();
+  });
+});
+
+describe('private ports', () => {
+  const closed = { allowPrivate: true, plaintextPrivateOnly: true };
+  const refusal = async (url: string, pol: Policy) => {
+    const err = (await pinnedFetch(url, { method: 'PROPFIND', signal: AbortSignal.timeout(3000) }, pol).catch(
+      (e: unknown) => e,
+    )) as Error;
+    return /only reached on port 80 or 443/.test(err.message);
+  };
+
+  it.each([
+    ['http://127.0.0.1:22/', true],
+    ['http://172.17.0.5:6379/', true],
+    ['http://[::1]:5432/', true],
+    ['https://10.0.0.7:8443/', true],
+    ['http://127.0.0.1:80/', false],
+    ['http://127.0.0.1/', false],
+    ['https://127.0.0.1:443/', false],
+  ] as const)('a private address literal %s, port policy off: refused=%s', async (url, refused) => {
+    expect(await refusal(url, closed)).toBe(refused);
+    expect(await refusal(url, { ...closed, privateAnyPort: true })).toBe(false);
+  });
+
+  it('a name that resolves to a private address, on another port, is refused after the lookup', () => {
+    expect(checkAddresses(['172.17.0.5'], closed, true, '5232')).toBe(
+      'A private address is only reached on port 80 or 443',
+    );
+    expect(checkAddresses(['172.17.0.5'], closed, true, '')).toBeNull();
+    expect(checkAddresses(['172.17.0.5'], closed, true, '443')).toBeNull();
+    expect(checkAddresses(['172.17.0.5'], { ...closed, privateAnyPort: true }, true, '5232')).toBeNull();
+    // A public server keeps its own port.
+    expect(checkAddresses(['93.184.216.34'], closed, false, '8443')).toBeNull();
+  });
+
+  it('the CalDAV transport reads the admin setting on each request', async () => {
+    let any = false;
+    const t = caldavTransport(
+      async () => ['192.0.2.1'],
+      async () => any,
+    );
+    const run = () =>
+      t
+        .fetch('http://127.0.0.1:9/', { method: 'PROPFIND', signal: AbortSignal.timeout(3000) }, closed)
+        .catch((e: unknown) => (e as Error).message);
+    expect(await run()).toBe('A private address is only reached on port 80 or 443');
+    any = true;
+    expect(await run()).not.toBe('A private address is only reached on port 80 or 443');
   });
 });
 

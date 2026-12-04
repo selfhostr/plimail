@@ -174,7 +174,9 @@ describe('offline body documents', () => {
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'private, no-store',
     });
-    expect(offlineRenderHeaders(undefined)['Content-Security-Policy']).toBe("sandbox; default-src 'none'");
+    expect(offlineRenderHeaders(undefined)['Content-Security-Policy']).toBe(
+      "sandbox; default-src 'none'; base-uri 'none'",
+    );
   });
 });
 

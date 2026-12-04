@@ -59,7 +59,7 @@ export function offlineRenderKey(
 export function offlineRenderHeaders(csp: string | undefined): Record<string, string> {
   return {
     'Content-Type': 'text/html; charset=utf-8',
-    'Content-Security-Policy': csp || "sandbox; default-src 'none'",
+    'Content-Security-Policy': csp || "sandbox; default-src 'none'; base-uri 'none'",
     'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'private, no-store',
   };

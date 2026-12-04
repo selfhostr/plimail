@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -102,6 +102,23 @@ describe('settings notifications, this browser', () => {
     expect(await screen.findByText('Désactivées')).toBeTruthy();
     expect(state.unsubscribed).toBe(1);
     expect(notificationsMock.unsubscribes).toEqual([{ endpoint: sub.endpoint }]);
+  });
+});
+
+describe('settings notifications, sound', () => {
+  it('writes the chosen sound and the volume, with the keys MailFlow knew', async () => {
+    fakeEnv({ supported: false });
+    resetPreferences();
+    const user = userEvent.setup();
+    await renderApp('/settings/notifications');
+    const select = await screen.findByRole('combobox', { name: 'Son d’un nouveau mail' });
+    expect(select).toHaveProperty('value', 'tritone');
+    await user.selectOptions(select, 'marimba');
+    await waitFor(() => expect(preferencePatches).toContainEqual({ notificationSound: 'marimba' }));
+    const slider = screen.getByRole('slider', { name: 'Volume' });
+    fireEvent.change(slider, { target: { value: '40' } });
+    fireEvent.keyUp(slider);
+    await waitFor(() => expect(preferencePatches).toContainEqual({ notificationVolume: '40' }));
   });
 });
 

@@ -8,6 +8,7 @@ import { type FormEvent, useState } from 'react';
 import { api } from '../app/api.ts';
 import { OauthChoice } from '../settings/accounts/AccountDialog.tsx';
 import { DavOfferFields, useDavOffer } from '../settings/accounts/DavOffer.tsx';
+import { OAuthButtons, OAuthResultNotice } from '../settings/accounts/oauth.tsx';
 import { a } from '../settings/accounts/strings.ts';
 import { useAccountForm } from '../settings/accounts/useAccountForm.ts';
 import { InfoTip } from '../settings/kit/InfoTip.tsx';
@@ -90,6 +91,7 @@ export function AddAccountFlow({ onDone }: { onDone: () => void }) {
         </ol>
       </aside>
       <main id="main" className={s.scroll} tabIndex={-1}>
+        <OAuthResultNotice />
         {step === 'welcome' && <WelcomeStep onStart={() => setStep('address')} onSkip={onDone} />}
         {step === 'theme' && <ThemeStep onDone={onDone} />}
         {step !== 'welcome' && step !== 'theme' && (
@@ -131,6 +133,7 @@ export function AddAccountFlow({ onDone }: { onDone: () => void }) {
               </p>
             )}
             {!online && <p className={s.error}>{t.offline.banner}</p>}
+            <OAuthButtons from="app" />
             <div className={s.actions}>
               <Button variant="primary" type="submit" isDisabled={detect.isPending || !online}>
                 {detect.isPending ? t.onboarding.searching : t.onboarding.next}
@@ -155,6 +158,7 @@ export function AddAccountFlow({ onDone }: { onDone: () => void }) {
                   name={a.mail.oauth(oauthKind)}
                   loading={form.integrations.isPending}
                   configured={form.integrations.data ? form.integrations.data[oauthKind].configured : false}
+                  from="app"
                 />
               )
             }

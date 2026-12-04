@@ -1,4 +1,4 @@
-import { ApiError, route } from '@plimail/client';
+import { route } from '@plimail/client';
 import { Button, IconFolder, Skeleton } from '@plimail/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';

@@ -1,4 +1,4 @@
-// The left column: the fold button out of the flow, Écrire working folded or not, a chip per mailbox when folded.
+// The left column: folded and unfolded by its edge handle, Écrire working and centred folded or not, a chip per mailbox when folded.
 // Captures in both themes, normal and folded, for a look by eye.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -36,16 +36,17 @@ for (const theme of ['dark', 'light'] as const) {
       const asideBox = await aside.boundingBox();
       expect(box?.y).toBeGreaterThanOrEqual(asideBox?.y ?? 0);
       expect(box?.y).toBeLessThan(60);
-      // The fold button takes no room: showing it moves nothing.
-      const before = await page.getByRole('main').boundingBox();
-      await aside.hover();
-      const fold = page.getByRole('button', { name: /(Replier|Déplier) la colonne de gauche/ });
-      await expect(fold).toBeVisible();
-      expect(await page.getByRole('main').boundingBox()).toEqual(before);
+      // No fold button: the edge handle does it.
+      await expect(page.getByRole('button', { name: /colonne de gauche/ })).toHaveCount(0);
       if (compact) {
         const chips = page.locator('[data-chip]');
         expect(await chips.count()).toBeGreaterThan(2);
         await expect(page.getByRole('link', { name: 'Toutes les boîtes', exact: false })).toBeVisible();
+        // Écrire is centred in the folded column.
+        const w = await write.boundingBox();
+        expect(
+          Math.abs((w?.x ?? 0) + (w?.width ?? 0) / 2 - (asideBox?.x ?? 0) - (asideBox?.width ?? 0) / 2),
+        ).toBeLessThan(1.5);
       }
       await page.screenshot({ path: join(outDir, `${theme}-${compact ? 'folded' : 'open'}.png`) });
       await write.click();
@@ -54,21 +55,65 @@ for (const theme of ['dark', 'light'] as const) {
   }
 }
 
-test('the fold button toggles with Ctrl B and with the keyboard', async ({ page }) => {
+test('Ctrl B folds, and the edge handle folds when dragged left and unfolds when dragged right', async ({
+  page,
+}) => {
   await open(page, 'dark', false);
   await page.keyboard.press('Control+b');
   await expect(page.locator('aside')).toHaveAttribute('data-compact', '');
-  await page.getByRole('button', { name: /Déplier la colonne de gauche/ }).focus();
-  await expect(page.getByRole('button', { name: /Déplier la colonne de gauche/ })).toBeVisible();
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('Control+b');
   await expect(page.locator('aside')).not.toHaveAttribute('data-compact', '');
+  const handle = page.getByRole('separator', { name: 'Largeur de la colonne de gauche' });
+  const box = await handle.boundingBox();
+  const y = (box?.y ?? 0) + 300;
+  const x = (box?.x ?? 0) + 3;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(80, y, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.locator('aside')).toHaveAttribute('data-compact', '');
+  const again = await handle.boundingBox();
+  await page.mouse.move((again?.x ?? 0) + 3, y);
+  await page.mouse.down();
+  await page.mouse.move(300, y, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.locator('aside')).not.toHaveAttribute('data-compact', '');
+});
+
+test('the profile shows its name, cut short when the column is narrow, the initial alone when very narrow', async ({
+  page,
+}) => {
+  await open(page, 'dark', false);
+  const name = page.locator('aside [class*="_name_"]').first();
+  await expect(name).toBeVisible();
+  await page.screenshot({
+    path: join(outDir, 'profile-260.png'),
+    clip: { x: 0, y: 820, width: 300, height: 80 },
+  });
+  await page.evaluate(() => localStorage.setItem('plimail.sidebar.width', '200'));
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Liste des mails' })).toBeVisible();
+  await page.screenshot({
+    path: join(outDir, 'profile-200.png'),
+    clip: { x: 0, y: 820, width: 300, height: 80 },
+  });
+});
+
+test('hovering a row shows the favourite, read, archive and delete buttons', async ({ page }) => {
+  await open(page, 'dark', false);
+  const row = page.locator('[data-row]').first();
+  await row.hover();
+  await expect(row.getByRole('button', { name: 'Ajouter aux favoris' })).toBeVisible();
+  await page.screenshot({
+    path: join(outDir, 'row-hover.png'),
+    clip: { x: 260, y: 0, width: 600, height: 300 },
+  });
 });
 
 test('a chip goes to its mailbox inbox', async ({ page }) => {
   await open(page, 'dark', true);
   const chip = page.locator('[data-chip]').nth(1);
-  // The name is a hidden text (an aria-label would hide the visible letters from it).
-  const name = (await chip.textContent())?.trim();
+  const name = await chip.textContent();
   await chip.click();
   await expect(page).toHaveURL(/\/mail\/[^/]+\/INBOX/i);
   expect(name).toBeTruthy();

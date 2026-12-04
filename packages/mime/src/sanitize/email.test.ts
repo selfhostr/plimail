@@ -131,12 +131,12 @@ describe('CSS', () => {
     );
   });
 
-  it('empties http(s) url() and drops remote @import in <style>, keeping data:, cid: and relative ones', () => {
+  it('parks http(s) url() and drops remote @import in <style>, keeping data:, cid: and relative ones', () => {
     const out = clean(
       '<style>@import "https://e.example/a.css";@import url(//e.example/b.css);.a{background:url( "https://e.example/a.png" )}.b{background:url(cid:x)}.c{background:url(data:image/png;base64,AA)}</style>',
     );
     expect(out).toBe(
-      '<style>.a{background:url()}.b{background:url(cid:x)}.c{background:url(data:image/png;base64,AA)}</style>',
+      '<style>.a{background:url( "data:,plimail-remote,https%3A%2F%2Fe.example%2Fa.png" )}.b{background:url(cid:x)}.c{background:url(data:image/png;base64,AA)}</style>',
     );
   });
 

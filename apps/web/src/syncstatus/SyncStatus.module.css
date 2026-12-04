@@ -539,6 +539,12 @@
   margin-top: 6px;
 }
 
+/* The phone of a QR sign-in: 14 px wide, centred on the 7 px column the level dots use. */
+.noticeIcon {
+  margin: 2px 0 0 -3.5px;
+  color: var(--c-ink-2);
+}
+
 .noticeBody {
   display: flex;
   flex-direction: column;

@@ -116,12 +116,26 @@ export const pgp = {
   },
   unlock: readerStrings.unlock,
   reader: readerStrings.reader,
+  /** The key made for an address the first time it signs or encrypts, without a trip to Réglages. */
+  autoKey: {
+    title: 'Créer votre clé de chiffrement',
+    intro: (email: string) =>
+      `Plimail crée une clé OpenPGP pour ${email}. Elle est générée dans votre navigateur et protégée par le mot de passe de votre compte : saisissez-le une fois, vous n’aurez rien d’autre à retenir.`,
+    password: 'Mot de passe de votre compte',
+    submit: 'Créer la clé et continuer',
+    wrong: 'Mot de passe incorrect.',
+    noPassword:
+      'Votre compte n’a pas de mot de passe : créez votre clé dans Réglages, Sécurité, avec une phrase de passe.',
+    tooMany: 'Trop de tentatives. Réessayez dans un instant.',
+    error: 'La clé n’a pas pu être créée. Le message n’a pas été envoyé.',
+    cancelled: 'La clé n’a pas été créée : le message n’a pas été envoyé.',
+  },
   compose: {
     info: 'Signer prouve que le message vient de vous et n’a pas été modifié. Chiffrer le rend lisible par ses seuls destinataires : Plimail cherche la clé publique de chacun dans votre trousseau, puis sur son serveur (WKD). Un message chiffré n’est pas enregistré en brouillon et ne peut pas être planifié.',
-    sign: 'Signer',
-    encrypt: 'Chiffrer',
-    signTitle: 'Signer le message avec votre clé PGP',
-    encryptTitle: 'Chiffrer le message avec OpenPGP',
+    sign: 'Signer avec PGP',
+    signInfo:
+      'Prouve que le message vient de vous et n’a pas été modifié. Votre clé est créée au premier usage.',
+    encryptNeedsRecipients: 'Ajoutez d’abord un destinataire.',
     notScheduled: 'Un message signé ou chiffré ne peut pas être planifié : envoyez-le maintenant.',
     noOwnKey: 'Aucune clé PGP pour cette adresse. Ajoutez-en une dans Réglages, Sécurité.',
     needKeys: (emails: string[]) =>

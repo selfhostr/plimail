@@ -15,6 +15,8 @@ export type NoticeLevel = 'error' | 'warn' | 'info';
 export type Notice = {
   id: string;
   level: NoticeLevel;
+  /** The server's kind, for the icon; local conditions have none. */
+  kind?: ServerNotice['kind'];
   title: string;
   detail: string | null;
   /** When it happened; null for a condition that is still true now. */
@@ -96,16 +98,30 @@ function localNotices(src: NoticeSources): Omit<Notice, 'read' | 'origin'>[] {
 }
 
 function serverNotice(n: ServerNotice): Notice {
-  return {
+  const base = {
     id: `server:${n.id}`,
-    level: n.kind === 'rule_failed' ? 'error' : 'warn',
-    title: n.kind === 'rule_failed' ? ts.notices.ruleFailed(n.title) : ts.notices.aiQuota,
-    detail: n.kind === 'rule_failed' ? n.detail : [n.title, n.detail].filter(Boolean).join(' · '),
+    kind: n.kind,
     at: n.at,
-    href: n.kind === 'rule_failed' ? '/settings/rules' : '/settings/ai',
     external: false,
     read: n.read,
     origin: 'server',
+  } as const;
+  if (n.kind === 'new_sign_in') {
+    // The server words the title in English; the detail (browser, system, address) is data.
+    return {
+      ...base,
+      level: 'info',
+      title: ts.notices.newSignIn,
+      detail: n.detail,
+      href: '/settings/security',
+    };
+  }
+  return {
+    ...base,
+    level: n.kind === 'rule_failed' ? 'error' : 'warn',
+    title: n.kind === 'rule_failed' ? ts.notices.ruleFailed(n.title) : ts.notices.aiQuota,
+    detail: n.kind === 'rule_failed' ? n.detail : [n.title, n.detail].filter(Boolean).join(' · '),
+    href: n.kind === 'rule_failed' ? '/settings/rules' : '/settings/ai',
   };
 }
 

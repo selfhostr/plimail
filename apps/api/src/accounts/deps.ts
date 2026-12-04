@@ -1,6 +1,7 @@
 // Everything the accounts routes depend on besides the engine and the bus, gathered so that tests inject
 // a Map store, a fake DNS and a fake fetch (no network, no database) and production injects the real ones.
 import { promises as dnsPromises } from 'node:dns';
+import { envFlag } from '../config.ts';
 import type { DiscoveryDns } from './autodiscover.ts';
 import type { HostResolver } from './hosts.ts';
 import { type AccountProber, createAccountProber } from './probe.ts';
@@ -12,7 +13,7 @@ export type AccountsDeps = {
   store: AccountStore;
   /** `ENCRYPTION_KEY`: 64 hex characters. Without a valid one, saving a password fails (never in clear). */
   encryptionKey: string;
-  /** `ALLOW_PRIVATE_IMAP_HOSTS=true`: any port is accepted, like `allow_nonstandard_ports`. */
+  /** `ALLOW_NONSTANDARD_PORTS=true` (anyPortFromEnv): any port is accepted, like `allow_nonstandard_ports`. */
   allowAnyPort: boolean;
   policy: ConnectionPolicy;
   resolveHost: HostResolver;
@@ -26,6 +27,13 @@ export type AccountsDeps = {
   /** `accounts.test`: the whole test is bounded by this (both servers are tried in parallel). */
   testTimeoutMs: number;
 };
+
+/**
+ * `ALLOW_NONSTANDARD_PORTS` (exactly `1` or `true`). Not `ALLOW_PRIVATE_IMAP_HOSTS`: allowing private hosts
+ * does not open every port on them.
+ */
+export const anyPortFromEnv = (env: Record<string, string | undefined>): boolean =>
+  envFlag(env.ALLOW_NONSTANDARD_PORTS);
 
 /** A host's A and AAAA records, falling back to the system resolver (which also reads /etc/hosts). */
 export const resolveHostSystem: HostResolver = async (host) => {

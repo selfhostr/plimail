@@ -13,6 +13,12 @@ import { baseline } from './coverage-baseline.ts';
  */
 const justified: readonly Exemption[] = [
   {
+    route: 'oauth.result',
+    want: 423,
+    reason:
+      'a screen-locked session: the run never locks its own session (apps/api routes/oauth.test.ts covers it)',
+  },
+  {
     route: 'autoreply.update',
     want: 409,
     reason:

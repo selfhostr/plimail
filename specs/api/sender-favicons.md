@@ -82,7 +82,8 @@ Gravatar candidates.
 **Differences from the old backend, on purpose.** The old backend asked a third-party service
 (`twenty-icons.com/<domain>/64`, PNG only, square, at most 64 px and 64 KiB) and kept results in Redis. That
 sent every correspondent's domain to a third party; the new backend asks the domain itself, accepts the
-raster types above, and caches in memory. The old answer was `Cache-Control: private, no-store` even for
+raster types above, and caches in memory. An operator can opt in to an icon service as the last fallback
+(`PLIMAIL_FAVICON_PROVIDER`, an `https://` URL such as `https://twenty-icons.com`); it is off by default. The old answer was `Cache-Control: private, no-store` even for
 the image; the image is now cacheable for 7 days by the browser. Reserved names are refused with `400`
 instead of being looked up. The old backend asked for the exact domain and walked up one label at a time on
 a miss (with a short list of multi-label suffixes); the new one asks for the registrable domain only, so

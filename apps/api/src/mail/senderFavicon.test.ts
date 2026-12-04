@@ -162,12 +162,18 @@ describe('fetchDomainFavicon fallbacks', () => {
     expect(await fetchDomainFavicon(get, 'a.example.com')).toEqual({ kind: 'miss', reason: 'transient' });
   });
 
-  it('reads the provider from the environment', () => {
-    expect(faviconProviderFrom({})).toBe('https://twenty-icons.com');
+  it('reads the provider from the environment: none unless an https:// URL is set', () => {
+    expect(faviconProviderFrom({})).toBeUndefined();
+    expect(faviconProviderFrom({ PLIMAIL_FAVICON_PROVIDER: '' })).toBeUndefined();
+    expect(faviconProviderFrom({ PLIMAIL_FAVICON_PROVIDER: '  ' })).toBeUndefined();
+    expect(faviconProviderFrom({ PLIMAIL_FAVICON_PROVIDER: 'OFF' })).toBeUndefined();
     expect(faviconProviderFrom({ PLIMAIL_FAVICON_PROVIDER: 'off' })).toBeUndefined();
     expect(faviconProviderFrom({ PLIMAIL_FAVICON_PROVIDER: 'http://x.test' })).toBeUndefined();
     expect(faviconProviderFrom({ PLIMAIL_FAVICON_PROVIDER: 'https://icons.test' })).toBe(
       'https://icons.test',
+    );
+    expect(faviconProviderFrom({ PLIMAIL_FAVICON_PROVIDER: ' https://twenty-icons.com ' })).toBe(
+      'https://twenty-icons.com',
     );
   });
 });

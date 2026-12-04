@@ -6,7 +6,7 @@ import type { smtpConnector } from '../send/sending.ts';
 import { createCaldavDiscovery } from './discovery.ts';
 import { smtpInviteMailer } from './mailer.ts';
 import type { CalendarServices } from './services.ts';
-import { caldavTransport, pinnedFetch } from './transport.ts';
+import { caldavTransport, pinnedFetch, privateAnyPort } from './transport.ts';
 
 export function createCalendarServices(opts: {
   accounts: AccountsDeps;
@@ -16,7 +16,7 @@ export function createCalendarServices(opts: {
   smtp: ReturnType<typeof smtpConnector>;
 }): CalendarServices {
   const { accounts } = opts;
-  const transport = caldavTransport(accounts.resolveHost);
+  const transport = caldavTransport(accounts.resolveHost, () => privateAnyPort(accounts));
   return {
     encryptionKey: accounts.encryptionKey,
     transport,

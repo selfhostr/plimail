@@ -73,7 +73,7 @@ export function IconMore({ size = 'md' }: Props) {
 
 export function IconContrast() {
   return (
-    <Svg size="sm">
+    <Svg>
       <circle cx="12" cy="12" r="8" />
       <path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor" />
     </Svg>
@@ -82,7 +82,7 @@ export function IconContrast() {
 
 export function IconReact() {
   return (
-    <Svg size="sm">
+    <Svg>
       <circle cx="11" cy="12" r="8" />
       <path d="M8 14c.8 1.2 1.8 1.8 3 1.8s2.2-.6 3-1.8M8.5 9.5h.01M13.5 9.5h.01M19 3v4M17 5h4" />
     </Svg>

@@ -39,11 +39,13 @@ function useOrderedServer(): { saved: string[][] } {
 }
 
 describe('the left column', () => {
-  it('shows a dot of the account colour on each account', async () => {
+  it('shows a dot of the account colour on each folded account', async () => {
     await renderApp('/mail');
     await within(nav()).findByRole('button', { name: /^Perso/ });
     const dots = nav().querySelectorAll<HTMLElement>('[data-account-dot]');
-    expect(dots).toHaveLength(fx.accounts.length);
+    // #74: the dot shows only on an account that is folded, so the open one has none.
+    expect(dots.length).toBeGreaterThan(1);
+    expect(dots.length).toBeLessThan(fx.accounts.length);
     expect(dots[0]?.style.background).toMatch(/rgb|#/);
     expect(new Set([...dots].map((d) => d.style.background)).size).toBeGreaterThan(1);
   });
@@ -126,23 +128,12 @@ describe('the left column', () => {
 });
 
 describe('the unified inbox', () => {
-  it('marks each row with its account and filters on one account', async () => {
-    const user = userEvent.setup();
+  it('marks each row with its account and has no account filter (#73)', async () => {
     await renderApp('/mail');
     const list = await screen.findByRole('region', { name: 'Liste des mails' });
     await within(list).findAllByRole('link', { name: /Perso|selfhostr|Gmail/ });
     expect(list.querySelectorAll('[data-account-mark]').length).toBeGreaterThan(0);
-    const filter = within(list).getByRole('group', { name: 'Filtrer par compte' });
-    const chip = within(filter).getByRole('button', { name: /^selfhostr/ });
-    expect(chip.getAttribute('aria-pressed')).toBe('false');
-    const urls: string[] = [];
-    server.events.on('request:start', ({ request }) => urls.push(request.url));
-    await user.click(chip);
-    expect(chip.getAttribute('aria-pressed')).toBe('true');
-    await waitFor(() => expect(urls.some((u) => u.includes(`accountId=${fx.accounts[1]?.id}`))).toBe(true));
-    await user.click(within(filter).getByRole('button', { name: 'Tous' }));
-    expect(chip.getAttribute('aria-pressed')).toBe('false');
-    server.events.removeAllListeners();
+    expect(within(list).queryByRole('group', { name: 'Filtrer par compte' })).toBeNull();
   });
 
   it('shows no mark or filter in the folder of one account', async () => {

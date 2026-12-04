@@ -4,6 +4,7 @@
 // through `AppDeps.remoteDav`; the lab test runs the real clients against Radicale.
 import { CarddavClient } from '@plimail/carddav';
 import { TasksClient } from '@plimail/tasks';
+import { privateAnyPort } from '../calendar/transport.ts';
 import type { AppDeps } from '../env.ts';
 import { carddavTransport } from './transport.ts';
 
@@ -34,8 +35,9 @@ export function remoteDavClients(deps: AppDeps): RemoteDavClients {
   if (deps.remoteDav) return deps.remoteDav;
   let clients = built.get(deps);
   if (!clients) {
+    const anyPort = () => privateAnyPort(deps.mailAccounts);
     clients = {
-      carddav: new CarddavClient(carddavTransport(deps.mailAccounts.resolveHost)),
+      carddav: new CarddavClient(carddavTransport(deps.mailAccounts.resolveHost, anyPort)),
       tasks: new TasksClient(deps.calendar.transport),
     };
     built.set(deps, clients);

@@ -87,7 +87,9 @@ export function useReminderSources(now: Date) {
     queryKey: ['calendar.dueReminders', range],
     queryFn: ({ signal }) =>
       api.call(route('calendar.dueReminders'), { query: { ...range, tz } }, { signal }),
-    refetchInterval: 60_000,
+    // The window is 3 days wide and the page ticks every 15 s against it: the server's list only changes when
+    // an event or a reminder does, and what the user edits here refetches it (`useSetEventReminders`).
+    refetchInterval: 180_000,
     retry: false,
   });
   const events = useQuery({

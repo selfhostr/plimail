@@ -26,8 +26,10 @@
 //   unwrapped to the image they wrap. cid: references are kept as they are (body storage embeds
 //   inline parts before sanitizing).
 // - CSS: inline styles pass sanitize-html's CSS parser (unparseable ones go). In <style> text,
-//   every http(s) url() is emptied at store time. IE expression(), behavior, -moz-binding and
-//   javascript:/vbscript: in CSS are neutralized. <style> text is sealed: `</style` and `<style`
+//   every remote url() and image-set() URL written plainly (http, https, protocol-relative) is
+//   parked at store time: kept inside an inert `data:,plimail-remote,<percent-encoded URL>`, which
+//   loads nothing, for serve time to block or proxy; remote @imports are dropped. IE
+//   expression(), behavior, -moz-binding and javascript:/vbscript: in CSS are neutralized. <style> text is sealed: `</style` and `<style`
 //   inside it become `<\/style` and `<\style`, and `<!--` a space. NUL is removed from the input
 //   first. Nothing after the sanitizer deletes characters inside the body: storage markers are read
 //   and removed only where they are written (light-only first, dark style and cid marker last).
@@ -48,12 +50,14 @@
 //   function names are recognized (./cssTokens.ts), a url( closed by the end of the text counts,
 //   and every URL is classified by WHATWG parsing (./remoteUrl.ts: `\` as `/` for http(s), tabs and
 //   line breaks dropped, C0 and spaces trimmed, any case, `//host`, `http:host`). In <style> text,
-//   an http(s) url() that is remote only once decoded or parsed is emptied at store time too.
+//   a URL that is remote only once decoded or parsed is emptied at store time, never parked.
 //
 // Serve time, on the stored body, never written back:
 // - blockRemoteImages: remote <img src> becomes a gray SVG placeholder sized from the image's
 //   width/height (600x200 by default); a srcset with a remote candidate is removed; a remote
 //   background attribute is blanked; url()/image-set() URLs become data:, and remote @imports go.
+//   A parked URL counts as the remote URL it holds, here and in proxyRemoteImages (which proxies
+//   it under the parked value as its reference) and remoteImageRefs.
 //   The body route reports `hasBlockedRemoteImages` when this changed anything, which is what
 //   drives the reader's "load images" button.
 // - proxyRemoteImages: every remote reference goes through the image proxy (the caller builds the

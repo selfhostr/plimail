@@ -3,6 +3,7 @@
 // open message's remote images, Delete and Backspace delete too, * stars, u goes back to the list, Shift+I and
 // Shift+U mark read and unread, ! reports junk, v moves, r, a and f reply, reply to all and forward in Écrire.
 import { useEffect, useEffectEvent } from 'react';
+import { customShortcutOf, movedAway } from '../../shortcuts/custom.ts';
 import { shortcutsEnabled } from '../../shortcuts/enabled.ts';
 
 export type Shortcut =
@@ -81,6 +82,14 @@ export function shortcutOf(e: KeyLike): Shortcut | null {
 function shortcutOfKey(e: KeyLike): Shortcut | null {
   if (e.defaultPrevented || e.isComposing || modified(e)) return null;
   if (typingIn(e.target)) return null;
+  const chosen = customShortcutOf(e.key);
+  if (chosen) return chosen;
+  const byDefault = defaultShortcutOf(e);
+  // A letter the user gave to another key does nothing any more.
+  return byDefault && movedAway(byDefault, e.key) ? null : byDefault;
+}
+
+function defaultShortcutOf(e: KeyLike): Shortcut | null {
   switch (e.key) {
     case 'j':
       return 'next';

@@ -2,6 +2,8 @@
 // the reading pane. Dragged by its header, folded to its bar, enlarged, or closed. The form inside is the same
 // one the window of its own shows (ComposePane.tsx).
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { prefersReducedMotion } from '../../motion/reduced.ts';
 import { t } from '../../strings.ts';
 import s from './Compose.module.css';
 import { ComposePane } from './ComposePane.tsx';
@@ -21,6 +23,17 @@ function clamp(pos: Pos): Pos {
     left: Math.min(Math.max(0, pos.left), Math.max(0, window.innerWidth - GRIP_MIN)),
     top: Math.min(Math.max(0, pos.top), Math.max(0, window.innerHeight - BAR)),
   };
+}
+
+/**
+ * Enlarging and shrinking move the window between two placements that CSS cannot interpolate (an inset and a
+ * corner), so the browser animates the change from a snapshot of each (View Transitions). Browsers without
+ * them, and people who asked for less motion, get the change at once.
+ */
+function morph(update: () => void) {
+  const doc = document as Document & { startViewTransition?: (callback: () => void) => unknown };
+  if (!doc.startViewTransition || prefersReducedMotion()) update();
+  else doc.startViewTransition(() => flushSync(update));
 }
 
 export function ComposeWindow() {
@@ -86,10 +99,11 @@ function Floating() {
     minimized,
     maximized,
     toggleMinimized: () => setMinimized(!minimized),
-    toggleMaximized: () => {
-      setMaximized((m) => !m);
-      setMinimized(false);
-    },
+    toggleMaximized: () =>
+      morph(() => {
+        setMaximized((m) => !m);
+        setMinimized(false);
+      }),
     onGripDown,
   };
 
@@ -116,7 +130,7 @@ function Floating() {
       className={s.window}
       data-minimized={minimized}
       data-maximized={maximized && !minimized}
-      style={style}
+      style={{ ...style, viewTransitionName: 'compose-window' }}
     >
       <ChromeContext.Provider value={chrome}>
         <ComposePane />

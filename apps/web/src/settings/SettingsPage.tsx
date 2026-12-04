@@ -24,7 +24,8 @@ export function SettingsPage({ section, part }: { section: SectionId; part?: Par
   const Single = Array.isArray(content) ? null : content;
   return (
     <div className={s.scroll}>
-      <div className={s.column}>
+      {/* Keyed by the tab: another tab is another page, which fades in rather than swapping under the pointer. */}
+      <div key={section} className={`${s.column} motion-fade-in`}>
         <h1 className={s.title}>{sectionName(section)}</h1>
         <p className={s.sub}>{k.hints[section]}</p>
         {Single && <Single />}

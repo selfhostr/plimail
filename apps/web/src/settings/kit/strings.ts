@@ -29,6 +29,7 @@ export const k = {
   /** The subtitle under the title of each page a tab stacks. */
   partHints: {
     behaviour: 'Comment le courrier réagit à vos actions.',
+    shortcuts: 'Les touches des actions de la liste des mails.',
     accounts: 'Vos boîtes mail, agendas CalDAV et carnets CardDAV, et leur état de synchronisation.',
     data: 'Exporter, importer, retirer un compte ou supprimer votre compte Plimail.',
     signatures: 'Une bibliothèque de signatures, puis laquelle va avec chaque compte et chaque identité.',

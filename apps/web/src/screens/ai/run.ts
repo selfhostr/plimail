@@ -67,17 +67,17 @@ export class AiRunError extends Error {
   }
 }
 
-function codeOf(body: unknown): AiErrorCode | 'unknown' {
+export function codeOf(body: unknown): AiErrorCode | 'unknown' {
   const parsed = Codes.safeParse((body as { code?: unknown } | null)?.code);
   return parsed.success ? parsed.data : 'unknown';
 }
 
-function retryAfterOf(body: unknown): number | null {
+export function retryAfterOf(body: unknown): number | null {
   const v = (body as { retryAfter?: unknown } | null)?.retryAfter;
   return typeof v === 'number' ? v : null;
 }
 
-async function errorOf(res: Response): Promise<Error> {
+export async function errorOf(res: Response, route: string = ai.run.id): Promise<Error> {
   const text = await res.text();
   let body: unknown = text;
   try {
@@ -85,14 +85,14 @@ async function errorOf(res: Response): Promise<Error> {
   } catch {
     // Not JSON: a proxy's page. The status says enough.
   }
-  if (res.status === 401) return new SessionExpiredError(ai.run.id, res.status, body);
-  if (res.status === 423) return new LockedError(ai.run.id, res.status, body);
+  if (res.status === 401) return new SessionExpiredError(route, res.status, body);
+  if (res.status === 423) return new LockedError(route, res.status, body);
   const code = codeOf(body);
   if (code !== 'unknown')
-    return new AiRunError(code, new ApiError(ai.run.id, res.status, body).message, retryAfterOf(body));
+    return new AiRunError(code, new ApiError(route, res.status, body).message, retryAfterOf(body));
   // A gateway in front of the API that times out says nothing about the provider: still "unreachable".
   if (res.status === 502 || res.status === 504) return new AiRunError('ai_unreachable', `HTTP ${res.status}`);
-  return new ApiError(ai.run.id, res.status, body);
+  return new ApiError(route, res.status, body);
 }
 
 function parseResult(data: unknown): AiResult {

@@ -21,7 +21,7 @@ import {
 } from '@plimail/mime';
 import { sql } from 'kysely';
 import type { MailOps } from './engine.ts';
-import { sniffImageType } from './imageProxy.ts';
+import { type ImageSigner, sniffImageType } from './imageProxy.ts';
 import { paintsItsOwnColors } from './render.ts';
 import { FOLDER_UID_VALIDITY, IS_DRAFT, refOf } from './store.ts';
 
@@ -203,7 +203,8 @@ export function imagesBlocked(prefs: ImagePrefs, sender: string | null, forceSho
   return true;
 }
 
-export type BodyOptions = { remoteImages: boolean; original: boolean };
+/** `sign`: the user's signer of proxy references (imageSigner). */
+export type BodyOptions = { remoteImages: boolean; original: boolean; sign: ImageSigner };
 
 export const BODY_REPAIR_TIMEOUT_MS = 8_000;
 export const REPAIR_RETRY_MS = 10 * 60_000;
@@ -410,10 +411,15 @@ export async function fetchBodyInto(
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
 /**
- * The proxy URL of a reference as written. Encoded beyond encodeURIComponent (which keeps ! ' ( ) *)
- * so it is safe in an attribute, an inline style or a <style> block.
+ * The proxy URL of a reference as written, with its signature. Encoded beyond encodeURIComponent (which
+ * keeps ! ' ( ) *) so it is safe in an attribute, an inline style or a <style> block.
  */
-export function imageProxyPath(messageId: string, raw: string, width: number | null): string {
+export function imageProxyPath(
+  messageId: string,
+  raw: string,
+  width: number | null,
+  sign: ImageSigner,
+): string {
   // A lone surrogate would make encodeURIComponent throw (and the body answer 500): it becomes
   // U+FFFD, so that reference matches nothing and its image is simply not served.
   const wellFormed = raw.replace(LONE_SURROGATE, '\uFFFD');
@@ -422,7 +428,7 @@ export function imageProxyPath(messageId: string, raw: string, width: number | n
     (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
   );
   const w = width !== null && Number.isInteger(width) && width >= 1 && width <= 4000 ? `&w=${width}` : '';
-  return `/api/mail/messages/${messageId}/image?u=${u}${w}`;
+  return `/api/mail/messages/${messageId}/image?u=${u}${w}&s=${sign(messageId, wellFormed)}`;
 }
 
 /**
@@ -460,7 +466,7 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
       shown = blockRemoteImages(local);
     } else {
       const stats: { trackers?: number } = {};
-      shown = proxyRemoteImages(local, (raw, width) => imageProxyPath(row.id, raw, width), stats);
+      shown = proxyRemoteImages(local, (raw, width) => imageProxyPath(row.id, raw, width, opts.sign), stats);
       trackers = stats.trackers ?? 0;
     }
     const parts = splitDarkScheme(shown);
@@ -622,7 +628,7 @@ export function servedAttachmentType(declared: string | null | undefined): strin
  */
 export const attachmentSafetyHeaders = {
   'X-Content-Type-Options': 'nosniff',
-  'Content-Security-Policy': "sandbox; default-src 'none'",
+  'Content-Security-Policy': "sandbox; default-src 'none'; base-uri 'none'",
   'Cross-Origin-Resource-Policy': 'same-origin',
 } as const;
 
@@ -704,7 +710,7 @@ export function bytesMatchPreviewType(type: string, bytes: Uint8Array): boolean 
  * iframe's `sandbox` attribute, not this header.
  */
 export const PREVIEW_CSP =
-  "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox; frame-ancestors 'self'";
+  "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; sandbox; frame-ancestors 'self'";
 
 /** Distinct names in one ZIP: `a.pdf`, `a (2).pdf`, `a (3).pdf`. */
 export function uniqueNames(names: string[]): string[] {

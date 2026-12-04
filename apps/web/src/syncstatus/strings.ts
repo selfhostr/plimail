@@ -153,6 +153,7 @@ export const ts = {
     scheduledUncertain: 'Envoi programmé incertain',
     scheduledUncertainHint: "Le serveur n'a pas confirmé l'envoi : vérifiez avant de renvoyer.",
     ruleFailed: (rule: string) => `Règle en échec : ${rule}`,
+    newSignIn: 'Nouvelle connexion par code QR',
     aiQuota: "Quota de l'assistant IA atteint",
     update: (version: string) => `Plimail ${version} est disponible`,
     updateHint: (current: string) => `Version installée : ${current}.`,

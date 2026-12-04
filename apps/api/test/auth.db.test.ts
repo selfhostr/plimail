@@ -196,6 +196,64 @@ describe('registration and sign-in', () => {
     ]);
   });
 
+  it('a stranger who uses up the account-wide limit does not lock the owner out of a known address', async () => {
+    const { app } = build();
+    await register(app, 'alice');
+    const home = '203.0.113.7';
+    const owner = new Browser(app);
+    expect(
+      (await owner.req('POST', '/api/auth/login', { username: 'alice', password: 'password-123' }, home))
+        .status,
+    ).toBe(200);
+    await expect
+      .poll(
+        async () =>
+          (
+            await db
+              .selectFrom('auth_events')
+              .select('id')
+              .where('event_type', '=', 'login_success')
+              .execute()
+          ).length,
+      )
+      .toBe(1);
+    // 32 wrong passwords from four addresses: the account-wide limit (30 an hour) is reached.
+    const stranger = new Browser(app);
+    for (let i = 0; i < 32; i++) {
+      await stranger.req(
+        'POST',
+        '/api/auth/login',
+        { username: 'alice', password: 'guess' },
+        `198.51.100.${i % 4}`,
+      );
+    }
+    const elsewhere = new Browser(app);
+    expect(
+      (
+        await elsewhere.req(
+          'POST',
+          '/api/auth/login',
+          { username: 'alice', password: 'password-123' },
+          '192.0.2.50',
+        )
+      ).status,
+    ).toBe(429);
+    // From the address it signed in from before, the owner still gets in.
+    const back = new Browser(app);
+    const again = await back.req(
+      'POST',
+      '/api/auth/login',
+      { username: 'alice', password: 'password-123' },
+      home,
+    );
+    expect(again.status).toBe(200);
+    expect(again.body.user.username).toBe('alice');
+    // A wrong password from there is still a failure, and that address keeps its own limit of 10.
+    expect(
+      (await back.req('POST', '/api/auth/login', { username: 'alice', password: 'guess' }, home)).status,
+    ).toBe(401);
+  });
+
   it('registers with an invite and copies its email', async () => {
     const { app } = build();
     const { b } = await register(app, 'alice');

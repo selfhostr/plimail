@@ -56,6 +56,8 @@ export default defineConfig(({ mode }) => ({
     proxy: {
       '/api': { target: api, changeOrigin: true },
       '/ws': { target: api.replace(/^http/, 'ws'), ws: true, changeOrigin: true },
+      // The provider sign-ins: browser navigations and the outcome read after them.
+      '/oauth': { target: api, changeOrigin: true },
     },
   },
   preview: { port: 4173, strictPort: true },

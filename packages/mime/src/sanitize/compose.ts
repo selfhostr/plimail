@@ -62,11 +62,62 @@ const COMPOSE_OPTIONS = shared(
   { code: ['class'] },
 );
 
-const SIGNATURE_OPTIONS = shared(
+// A signature is shown inside the app's own DOM (settings, the composer): no class (it would pick up the app's
+// own styles) and only the style properties that dress text, cells and images, none that place or layer a
+// box (position, z-index, transform, margin...), and no value that loads or computes anything.
+const STYLE_VALUE = [/^(?!.*(?:url|image-set|expression|var|env|attr|calc)\s*\()[^;{}<>\\]*$/i];
+const SIGNATURE_STYLES = Object.fromEntries(
+  [
+    'color',
+    'background-color',
+    'font',
+    'font-family',
+    'font-size',
+    'font-style',
+    'font-variant',
+    'font-weight',
+    'letter-spacing',
+    'line-height',
+    'text-align',
+    'text-decoration',
+    'text-transform',
+    'vertical-align',
+    'white-space',
+    'width',
+    'height',
+    'max-width',
+    'max-height',
+    'min-width',
+    'min-height',
+    'border',
+    'border-collapse',
+    'border-color',
+    'border-radius',
+    'border-spacing',
+    'border-style',
+    'border-width',
+    'border-top',
+    'border-right',
+    'border-bottom',
+    'border-left',
+    'padding',
+    'padding-top',
+    'padding-right',
+    'padding-bottom',
+    'padding-left',
+  ].map((p) => [p, STYLE_VALUE]),
+);
+
+const signatureBase = shared(
   [...INLINE_AND_BLOCKS, 'h1', 'h2', 'h3', 'hr', ...TABLES],
   ['src', 'alt', 'width', 'height'],
   {},
 );
+const SIGNATURE_OPTIONS: sanitizeHtml.IOptions = {
+  ...signatureBase,
+  allowedAttributes: { ...(signatureBase.allowedAttributes as Record<string, string[]>), '*': ['style'] },
+  allowedStyles: { '*': SIGNATURE_STYLES },
+};
 
 export const sanitizeComposeBody = (html: string): string =>
   html ? sanitizeHtml(html, COMPOSE_OPTIONS) : html;

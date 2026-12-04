@@ -92,7 +92,7 @@ describe.skipIf(!url)('calendar .ics import and export against Radicale', () => 
     t = await createTestDb();
     const deps = createTestDeps();
     deps.db = t.db;
-    deps.calendar.transport = caldavTransport(resolveHostSystem);
+    deps.calendar.transport = caldavTransport(resolveHostSystem, async () => true);
     deps.calendar.privateHosts.allowed = true;
     const userId = await addUser(t.db);
     deps.users.add(userId);

@@ -23,6 +23,7 @@ export function isSectionId(value: string): value is SectionId {
 /** A page inside a tab: what a tab stacks under its own title, and what the older addresses point to. */
 export type PartId =
   | 'behaviour'
+  | 'shortcuts'
   | 'accounts'
   | 'data'
   | 'signatures'

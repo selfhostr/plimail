@@ -126,3 +126,30 @@ describe('withLocal', () => {
     expect(s.read).toEqual(['b', 'c', 'd']);
   });
 });
+
+describe('new sign-in notification', () => {
+  it('is worded in French with its own kind, and links to the security settings', () => {
+    const [n] = buildNotices({
+      ...none,
+      server: [
+        {
+          id: 'n1',
+          kind: 'new_sign_in',
+          at: '2026-12-03T10:00:00Z',
+          title: 'New sign-in from a QR code',
+          detail: 'Firefox on Linux from 203.0.113.7 (Lausanne)',
+          accountId: null,
+          ref: null,
+          read: false,
+        },
+      ],
+    });
+    expect(n).toMatchObject({
+      kind: 'new_sign_in',
+      level: 'info',
+      title: 'Nouvelle connexion par code QR',
+      detail: 'Firefox on Linux from 203.0.113.7 (Lausanne)',
+      href: '/settings/security',
+    });
+  });
+});

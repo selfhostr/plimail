@@ -3,7 +3,7 @@
 // synced, every inbox stays on screen without the parameter.
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect } from 'react';
-import { useOriginMail } from '../tasks/api.ts';
+import { useOriginMail } from './originMail.ts';
 
 export function useOpenByMessageId(messageId: string | undefined) {
   const navigate = useNavigate();

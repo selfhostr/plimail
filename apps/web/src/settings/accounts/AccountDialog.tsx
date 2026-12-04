@@ -9,6 +9,7 @@ import s from './Accounts.module.css';
 import { AliasList } from './aliases.tsx';
 import { DavOfferFields, useDavOffer } from './DavOffer.tsx';
 import { codeText } from './errors.ts';
+import { OAuthButtons, oauthStartHref } from './oauth.tsx';
 import { a } from './strings.ts';
 import {
   type Account,
@@ -132,12 +133,14 @@ function MailAccountDialog({
             </p>
           )}
           {adding && <ProviderHelp email={draft.email} />}
+          {adding && !oauthKind && <OAuthButtons from="settings" />}
           {oauthKind && (
             <OauthChoice
               kind={oauthKind}
               name={oauthName}
               loading={integrations.isPending}
               configured={configured}
+              from="settings"
             />
           )}
           <div className={s.half}>
@@ -226,22 +229,22 @@ export function OauthChoice({
   name,
   loading,
   configured,
+  from,
 }: {
   kind: 'google' | 'microsoft';
   name: string;
   loading: boolean;
   configured: boolean;
+  from: 'settings' | 'app';
 }) {
-  const path = route(kind === 'google' ? 'oauth.googleStart' : 'oauth.microsoftStart').path;
   return (
     <div className={s.fieldGroup}>
       <span className={s.fieldLabel}>{a.form.oauthTitle}</span>
-      {configured ? (
-        <a className={`${kit.textBtn} ${s.linkBtn}`} href={path}>
+      {/* Not offered by this server: no button, only the way around it. */}
+      {configured && (
+        <a className={`${kit.textBtn} ${s.linkBtn}`} href={oauthStartHref(kind, { from })}>
           {a.form.oauthButton(name)}
         </a>
-      ) : (
-        <TextButton isDisabled>{a.form.oauthButton(name)}</TextButton>
       )}
       <p className={s.hintBox}>
         {loading ? a.form.oauthLoading : configured ? a.form.oauthHint(name) : a.form.oauthOff(name)}

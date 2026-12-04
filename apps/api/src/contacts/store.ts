@@ -100,10 +100,8 @@ export async function listContacts(db: Database, userId: string, opts: ListOptio
           c.display_name ILIKE ${like}
           OR c.primary_email ILIKE ${like}
           OR c.organization ILIKE ${like}
-          OR (jsonb_typeof(c.emails) = 'array' AND EXISTS (
-                SELECT 1 FROM jsonb_array_elements(c.emails) ae WHERE ae->>'value' ILIKE ${like}))
-          OR (jsonb_typeof(c.phones) = 'array' AND EXISTS (
-                SELECT 1 FROM jsonb_array_elements(c.phones) ap WHERE ap->>'value' ILIKE ${like}))
+          OR public.plimail_json_values(c.emails) ILIKE ${like}
+          OR public.plimail_json_values(c.phones) ILIKE ${like}
         )`,
       );
     }

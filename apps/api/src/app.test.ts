@@ -48,11 +48,31 @@ describe('request chain', () => {
     expect(plain.headers.get('x-frame-options')).toBe('DENY');
     expect(plain.headers.get('referrer-policy')).toBe('same-origin');
     expect(plain.headers.get('permissions-policy')).toBe('camera=(), microphone=(), geolocation=()');
-    expect(plain.headers.get('content-security-policy')).toContain("connect-src 'self' wss: ws:;");
+    expect(plain.headers.get('content-security-policy')).toContain("connect-src 'self' ws://localhost:3000;");
     expect(plain.headers.get('strict-transport-security')).toBeNull();
     const tls = await app.request('/api/health', { headers: { 'X-Forwarded-Proto': 'https' } });
     expect(tls.headers.get('strict-transport-security')).toBe('max-age=63072000');
-    expect(tls.headers.get('content-security-policy')).toContain("connect-src 'self' wss:;");
+    expect(tls.headers.get('content-security-policy')).toContain("connect-src 'self' ws://localhost:3000;");
+    // Without APP_URL (development), any WebSocket host, plain ones only over plain HTTP.
+    const { app: dev } = createTestApp(createTestDeps({ appUrl: null }));
+    expect((await dev.request('/api/health')).headers.get('content-security-policy')).toContain(
+      "connect-src 'self' wss: ws:;",
+    );
+    const devTls = await dev.request('/api/health', { headers: { 'X-Forwarded-Proto': 'https' } });
+    expect(devTls.headers.get('content-security-policy')).toContain("connect-src 'self' wss:;");
+  });
+
+  it("limits the app's CSP to its own WebSocket, its own fonts and its own forms", async () => {
+    const { app } = createTestApp(createTestDeps({ appUrl: 'https://mail.example.com' }));
+    const csp = (await app.request('/api/health')).headers.get('content-security-policy') ?? '';
+    const directives = csp.replace(/;$/, '').split('; ');
+    expect(directives).toContain("connect-src 'self' wss://mail.example.com");
+    expect(directives).toContain("font-src 'self' data:");
+    expect(directives).toContain("form-action 'self'");
+    const { app: lan } = createTestApp(createTestDeps({ appUrl: 'http://192.168.1.5:8080' }));
+    expect((await lan.request('/api/health')).headers.get('content-security-policy')).toContain(
+      "connect-src 'self' ws://192.168.1.5:8080;",
+    );
   });
 
   it('allows the frontend origin with credentials', async () => {

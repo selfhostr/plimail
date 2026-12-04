@@ -42,6 +42,13 @@ export {
 } from './probe.ts';
 export { type ProviderProfile, providerProfile } from './profiles.ts';
 export {
+  type MailboxConnections,
+  mailboxIdentity,
+  parseSharedConnections,
+  SharedConnections,
+  type SharedConnectionsOptions,
+} from './shared.ts';
+export {
   createInboxReader,
   type InboxReader,
   probeInboxStaleness,

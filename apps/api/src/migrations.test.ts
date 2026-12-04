@@ -261,6 +261,7 @@ describe('idx_messages_inbox_category_counts (0020)', () => {
     expect(await def()).toBe(fresh);
   });
 });
+
 describe('0060_device_token_rotation', () => {
   let t: TestDb;
   afterEach(() => t.close());
@@ -496,6 +497,7 @@ describe('applying to a database in each state', () => {
       'mail_attachment_uploads',
       'mail_autoreply_log',
       'mail_autoreply_settings',
+      'oauth_account_identities',
       'pending_flag_pushes',
       'push_devices',
       'recovery_email_changes',

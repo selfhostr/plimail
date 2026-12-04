@@ -33,6 +33,7 @@ table.paper td { overflow-wrap: anywhere }
 .head dl { display: grid; grid-template-columns: max-content 1fr; gap: 1mm 5mm; margin: 0 }
 .head dt { color: #5f6368 }
 .head dd { margin: 0 }
+.msg + .msg { margin-top: 10mm; padding-top: 6mm; border-top: 0.6mm solid #1f2329 }
 .mail { font-size: 10.5pt; max-width: 100% }
 .mail img, .mail video, .mail svg, .mail canvas { max-width: 100% !important; height: auto !important; break-inside: avoid }
 .mail table { max-width: 100% !important }
@@ -42,6 +43,34 @@ table.paper td { overflow-wrap: anywhere }
 .mail p { orphans: 3; widows: 3 }
 .mail a { color: inherit; text-decoration: underline }
 `;
+
+function headBlock(header: PrintHeader, labels: PrintLabels): string {
+  const row = (label: string, value: string) =>
+    value ? `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>` : '';
+  const meta = [
+    row(labels.from, header.from),
+    row(labels.to, header.to),
+    row(labels.cc, header.cc),
+    row(labels.date, header.date),
+    row(labels.attachments, header.attachments.join(', ')),
+  ].join('');
+  return `<header class="head"><h1>${escapeHtml(header.subject)}</h1><dl>${meta}</dl></header>`;
+}
+
+function paper(title: string, css: string, body: string): string {
+  return [
+    '<!doctype html><html lang="fr"><head><meta charset="utf-8">',
+    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src 'self' data:">`,
+    `<title>${escapeHtml(title)}</title>`,
+    `<style>${css}</style>`,
+    `<style>${PRINT_CSS}</style>`,
+    '</head><body>',
+    '<table class="paper"><thead><tr><td><div class="gap"></div></td></tr></thead>',
+    `<tbody><tr><td>${body}</td></tr></tbody>`,
+    '<tfoot><tr><td><div class="gap"></div></td></tr></tfoot></table>',
+    '</body></html>',
+  ].join('');
+}
 
 /**
  * `renderedHtml` is the sanitized body, as the server renders it for the reading pane (light theme): its
@@ -53,30 +82,26 @@ export function buildPrintDocument(
   labels: PrintLabels,
   rendered: { css: string; html: string },
 ): string {
-  const row = (label: string, value: string) =>
-    value ? `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>` : '';
-  const meta = [
-    row(labels.from, header.from),
-    row(labels.to, header.to),
-    row(labels.cc, header.cc),
-    row(labels.date, header.date),
-    row(labels.attachments, header.attachments.join(', ')),
-  ].join('');
-  return [
-    '<!doctype html><html lang="fr"><head><meta charset="utf-8">',
-    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src 'self' data:">`,
-    `<title>${escapeHtml(header.subject)}</title>`,
-    `<style>${rendered.css}</style>`,
-    `<style>${PRINT_CSS}</style>`,
-    '</head><body>',
-    '<table class="paper"><thead><tr><td><div class="gap"></div></td></tr></thead>',
-    '<tbody><tr><td>',
-    `<header class="head"><h1>${escapeHtml(header.subject)}</h1><dl>${meta}</dl></header>`,
-    `<div class="mail">${rendered.html}</div>`,
-    '</td></tr></tbody>',
-    '<tfoot><tr><td><div class="gap"></div></td></tr></tfoot></table>',
-    '</body></html>',
-  ].join('');
+  return paper(
+    header.subject,
+    rendered.css,
+    `${headBlock(header, labels)}<div class="mail">${rendered.html}</div>`,
+  );
+}
+
+/** A whole conversation on the same sheet: each message under its own headers, oldest first. */
+export function buildConversationDocument(
+  subject: string,
+  labels: PrintLabels,
+  messages: { header: PrintHeader; rendered: { css: string; html: string } }[],
+): string {
+  const body = messages
+    .map(
+      (m) =>
+        `<section class="msg">${headBlock({ ...m.header, subject: m.header.subject }, labels)}<div class="mail">${m.rendered.html}</div></section>`,
+    )
+    .join('');
+  return paper(subject, messages.map((m) => m.rendered.css).join('\n'), body);
 }
 
 /** Splits the page of `mail.renderBody` into its style rules and its body markup. */

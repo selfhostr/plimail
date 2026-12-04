@@ -59,10 +59,10 @@ describe.skipIf(!url)('address books and tasks against Radicale', () => {
     deps = createTestDeps();
     deps.db = t.db;
     // The real network side, as main.ts builds it, with private hosts allowed by the admin.
-    deps.calendar.transport = caldavTransport(resolveHostSystem);
+    deps.calendar.transport = caldavTransport(resolveHostSystem, async () => true);
     deps.calendar.privateHosts.allowed = true;
     deps.remoteDav = {
-      carddav: new CarddavClient(carddavTransport(resolveHostSystem)),
+      carddav: new CarddavClient(carddavTransport(resolveHostSystem, async () => true)),
       tasks: new TasksClient(deps.calendar.transport),
     };
     const userId = await addUser(t.db);

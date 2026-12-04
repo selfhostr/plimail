@@ -32,6 +32,29 @@ a:hover {
   outline-offset: 2px;
 }
 
+/* The ring is for the keyboard: a hover (a menu moves its focus to the item under the pointer) or a click never
+   draws one (a11y/inputModality.ts). Text fields keep theirs, since a click there is also typing. */
+html[data-input="pointer"] :focus-visible:not(input, textarea, select, [contenteditable]) {
+  outline: none;
+}
+
+/* Controls and rows are not text: a hover or a click on them selects nothing under them. The body of a mail,
+   fields and everything that says user-select on its own are left alone. */
+button,
+[role="button"],
+[role="menuitem"],
+[role="menuitemcheckbox"],
+[role="menuitemradio"],
+[role="option"],
+[role="tab"],
+[data-row],
+aside a,
+[role="separator"],
+summary,
+label {
+  user-select: none;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -61,6 +84,116 @@ a:hover {
   transform: none;
 }
 
+/* Motion. Short (120 to 220 ms, the --motion-* tokens), one easing, and nothing that moves the layout around.
+   react-aria marks an overlay `data-entering` while it opens and `data-exiting` while it closes, and keeps it
+   mounted until the animation ends: popovers and menus fade and grow a little from the edge they hang on,
+   dialogs fade over a veil that fades, tooltips only fade. */
+@keyframes motion-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes motion-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes motion-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes motion-pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@keyframes motion-dialog {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+@keyframes motion-dialog-out {
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+}
+
+[data-placement][data-entering]:not([role="tooltip"]) {
+  animation: motion-pop var(--motion-fast) var(--motion-standard);
+}
+
+[data-placement][data-exiting]:not([role="tooltip"]) {
+  animation: motion-pop-out var(--motion-fast) var(--motion-standard) forwards;
+}
+
+[data-placement^="bottom"] {
+  transform-origin: top;
+}
+
+[data-placement^="top"] {
+  transform-origin: bottom;
+}
+
+[data-placement^="left"] {
+  transform-origin: right;
+}
+
+[data-placement^="right"] {
+  transform-origin: left;
+}
+
+[role="tooltip"][data-entering] {
+  animation: motion-fade var(--motion-fast) var(--motion-standard);
+}
+
+[role="tooltip"][data-exiting] {
+  animation: motion-fade-out var(--motion-fast) var(--motion-standard) forwards;
+}
+
+/* A modal overlay holds its modal, both marked; the modal is the one with nothing marked inside. */
+[data-entering]:has([data-entering]) {
+  animation: motion-fade var(--motion-slow) var(--motion-standard);
+}
+
+[data-exiting]:has([data-exiting]) {
+  animation: motion-fade-out var(--motion-slow) var(--motion-standard) forwards;
+}
+
+[data-entering]:not(:has([data-entering])):not([data-placement]) {
+  animation: motion-dialog var(--motion-slow) var(--motion-standard);
+}
+
+[data-exiting]:not(:has([data-exiting])):not([data-placement]) {
+  animation: motion-dialog-out var(--motion-slow) var(--motion-standard) forwards;
+}
+
+/* View Transitions (the compose window enlarging): only the named element moves, the page does not fade. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-group(compose-window) {
+  animation-duration: var(--motion-slow);
+  animation-timing-function: var(--motion-standard);
+}
+
+/* A thing that appears in place (a message swapping in the reader, a tab's panel, a calendar view). */
+.motion-fade-in {
+  animation: motion-fade var(--motion-base) var(--motion-standard);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -68,4 +201,23 @@ a:hover {
     transition-duration: 0.01ms !important;
     animation: none !important;
   }
+}
+
+/* Réglages > Général > Taille du texte: the type scale moves as a whole. */
+html[data-text-size="small"] {
+  --fs-xs: 10px;
+  --fs-sm: 11px;
+  --fs-md: 12px;
+  --fs-base: 13px;
+  --fs-lg: 14px;
+  --fs-xl: 18px;
+}
+
+html[data-text-size="large"] {
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 15px;
+  --fs-base: 16px;
+  --fs-lg: 17px;
+  --fs-xl: 22px;
 }

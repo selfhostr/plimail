@@ -16,13 +16,19 @@ export function ComposePopup() {
   const toast = useCompose((st) => st.toast);
 
   useEffect(() => {
-    const key = new URLSearchParams(window.location.search).get('k') ?? '';
-    asked.current ??= receiveDraft(key);
+    const params = new URLSearchParams(window.location.search);
+    // `?new`: an empty message, from the Écrire button's menu; otherwise the draft of the window that opened this one.
+    asked.current ??= params.has('new')
+      ? Promise.resolve(null).then(() => {
+          useCompose.getState().openCompose({ mode: 'new' });
+          return null;
+        })
+      : receiveDraft(params.get('k') ?? '');
     let live = true;
     void asked.current.then((draft) => {
       if (!live) return;
       if (draft) useCompose.getState().reopen(draft);
-      setState(draft ? 'open' : 'lost');
+      setState(draft || params.has('new') ? 'open' : 'lost');
     });
     return () => {
       live = false;

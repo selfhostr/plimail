@@ -11,10 +11,6 @@ const EXPECTED_STATUS: Record<string, number> = {
   'ai.status': 200,
   'apiTokens.self': 401,
   'apiTokens.create': 403,
-  'oauth.microsoftStart': 302,
-  'oauth.googleStart': 302,
-  'oauth.microsoftCallback': 302,
-  'oauth.googleCallback': 302,
   'oidc.start': 302,
   'oidc.callback': 302,
 };
@@ -86,8 +82,6 @@ describe('every route of v11EmptyRoutes', () => {
 
   it('points the browser navigations at the pages that read the error', async () => {
     const { app, cookie } = await build();
-    const oauth = await app.request('/oauth/google', { headers: { cookie }, redirect: 'manual' });
-    expect(oauth.headers.get('location')).toBe('/?oauth_error=not_available');
     // The front's raw fetch of the device flow sends no X-Requested-With: /oauth is not behind the CSRF guard.
     const device = await app.request('/oauth/microsoft/device', {
       method: 'POST',

@@ -99,6 +99,9 @@ export function resetPgpMocks() {
   ready = null;
 }
 
+/** The password of the demo account, for the prompt that makes a key. */
+export const ACCOUNT_PASSWORD = 'plimail-demo';
+
 const RAW: Record<string, string> = {
   [id(7903)]: RAW_SIGNED,
   [id(7904)]: RAW_ENCRYPTED,
@@ -119,13 +122,22 @@ const r = (idOf: Parameters<typeof route>[0]) => route(idOf);
 
 export const pgpHandlers: RequestHandler[] = [
   mockRoute(r('pgp.kdf'), () => ({ salt: 'q83vEjRWeJq83vEjRWeJqw==' })),
+  mockRoute(r('pgp.verifyPassword'), async ({ request }) => {
+    const b = await body<{ password: string }>(request);
+    return { ok: b.password === ACCOUNT_PASSWORD, hasPassword: true };
+  }),
   mockRoute(r('pgp.listKeys'), async () => {
     await ensure();
     return { keys: own };
   }),
   mockRoute(r('pgp.addKey'), async ({ request }) => {
     await ensure();
-    const b = await body<{ armoredPrivate: string; accountId?: string | null }>(request);
+    const b = await body<{
+      armoredPrivate: string;
+      accountId?: string | null;
+      protection?: 'passphrase' | 'login';
+      auto?: boolean;
+    }>(request);
     let parsed: Awaited<ReturnType<typeof info>>;
     try {
       parsed = await info(b.armoredPrivate);
@@ -146,8 +158,8 @@ export const pgpHandlers: RequestHandler[] = [
       createdAt: new Date().toISOString(),
       armoredPublic: parsed.key.toPublic().armor(),
       armoredPrivate: b.armoredPrivate,
-      protection: 'passphrase',
-      auto: false,
+      protection: b.protection ?? 'passphrase',
+      auto: b.auto ?? false,
       stale: false,
     };
     own = [...own, row];

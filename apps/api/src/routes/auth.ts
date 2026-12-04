@@ -7,6 +7,7 @@ import type { Database } from '@plimail/core';
 import { smtpDisabled } from '@plimail/smtp';
 import { sql } from 'kysely';
 import { BcryptBusyError } from '../auth/bcryptPool.ts';
+import { moveDeviceEpoch } from '../auth/deviceTokens.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import {
   authUser,
@@ -638,9 +639,9 @@ export function registerAuthRoutes(api: Api): void {
           .catch((err) => deps.log.error({ err }, 'removing the push subscription at logout failed'));
       }
     }
-    // With a device token, destroying the session revokes the token (auth/bearer.ts); no cookie is involved.
+    // With a device token, signing out revokes the token (auth/bearer.ts); no cookie is involved.
     const device = session.deviceId !== null;
-    session.destroy();
+    session.signOut();
     if (userId && sessionId) session.afterSave.push(() => deps.hub.closeSession(sessionId, 'Unauthorized'));
     if (!device) {
       c.header('Set-Cookie', clearSessionCookie(requestIsSecure(c, deps.config.trustProxy)), {
@@ -699,7 +700,7 @@ export function registerAuthRoutes(api: Api): void {
       // Only failures count, so a right PIN is never throttled; the 5th failure signs out.
       if (deps.auth.limiter.consume(failKey, UNLOCK_FAILS - 1, UNLOCK_WINDOW_MS).limited) {
         deps.auth.limiter.reset(failKey);
-        c.get('session').destroy();
+        c.get('session').signOut();
         return c.json({ error: 'Too many attempts', signedOut: true as const }, 401);
       }
       return c.json({ error: 'Incorrect PIN' }, 401);
@@ -1067,7 +1068,12 @@ export function registerAuthRoutes(api: Api): void {
       await trx.deleteFrom('trusted_devices').where('user_id', '=', userId).execute();
       // A recovery address still waiting for its link may be an intruder's: the new password voids it.
       await dropPendingRecoveryEmail(trx, userId);
-      return { epoch: await bumpSessionEpoch(trx, userId) };
+      const epoch = await bumpSessionEpoch(trx, userId);
+      // A device token that made the change moves to the new epoch in the same transaction: no request can see
+      // it dead in between (a sign-out sent meanwhile would fail with 401 and leave it valid once moved).
+      const deviceId = c.get('session').deviceId;
+      if (deviceId) await moveDeviceEpoch(trx, deviceId, epoch);
+      return { epoch };
     });
     if (!changed) return c.json({ error: 'The password changed meanwhile', code: 'password_changed' }, 409);
     // Every other session is revoked by the new epoch; this one moves to it and stays signed in.

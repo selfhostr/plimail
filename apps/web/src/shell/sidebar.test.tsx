@@ -19,7 +19,7 @@ describe('the left column', () => {
 
   it('has no fold button: the edge handle folds and unfolds it', async () => {
     const user = userEvent.setup();
-    await renderApp('/settings/general');
+    await renderApp('/mail');
     expect(screen.queryByRole('button', { name: /colonne de gauche/ })).toBeNull();
     const handle = screen.getByRole('separator', { name: 'Largeur de la colonne de gauche' });
     handle.focus();
@@ -34,7 +34,7 @@ describe('the left column', () => {
   });
 
   it('folds when its edge is dragged under the snap width, and unfolds when dragged back', async () => {
-    await renderApp('/settings/general');
+    await renderApp('/mail');
     const handle = screen.getByRole('separator', { name: 'Largeur de la colonne de gauche' });
     const move = (x: number) => window.dispatchEvent(new MouseEvent('pointermove', { clientX: x }));
     fireEvent.pointerDown(handle, { clientX: 260 });
@@ -48,7 +48,7 @@ describe('the left column', () => {
 
   it('is resized with the keyboard on its handle, and remembers the width', async () => {
     const user = userEvent.setup();
-    await renderApp('/settings/general');
+    await renderApp('/mail');
     const handle = screen.getByRole('separator', { name: 'Largeur de la colonne de gauche' });
     handle.focus();
     await user.keyboard('{ArrowRight}');
@@ -59,7 +59,7 @@ describe('the left column', () => {
 
   it('opens folded when it was left folded', async () => {
     localStorage.setItem('plimail.sidebar.compact', '1');
-    await renderApp('/settings/general');
+    await renderApp('/mail');
     expect(aside().hasAttribute('data-compact')).toBe(true);
   });
 

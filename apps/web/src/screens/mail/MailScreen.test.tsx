@@ -180,7 +180,8 @@ describe('reading', () => {
     expect(await within(pane).findByRole('heading', { level: 2, name: 'Re: shadow run G3' })).toBeTruthy();
     // The open message's sender; the thread's other message from Mathieu may be folded under it too.
     expect(within(pane).getAllByText('Mathieu')[0]).toBeTruthy();
-    expect(within(pane).getByText('à noe@selfhostr.ch, 3 messages')).toBeTruthy();
+    expect(within(pane).getByText('noe@selfhostr.ch')).toBeTruthy();
+    expect(within(pane).getByText('3 messages')).toBeTruthy();
     expect(within(pane).getByText('09:52')).toBeTruthy();
 
     const files = await within(pane).findByRole('list', { name: 'Pièces jointes' });
@@ -244,8 +245,11 @@ describe('reading', () => {
     await within(reading()).findByTitle('Contenu du mail');
     const toggle = within(reading()).getByRole('button', { name: 'Afficher ce mail en clair ou en sombre' });
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    // The whole pane takes the mail's theme, not only the body: header and margins follow (retours 76, 77).
+    await waitFor(() => expect(reading().getAttribute('data-scheme')).toBe('dark'));
     await userEvent.click(toggle);
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    await waitFor(() => expect(reading().getAttribute('data-scheme')).toBe('light'));
     expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toBe(
       `/api/mail/messages/${thread}/render?theme=light`,
     );

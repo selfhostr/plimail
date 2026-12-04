@@ -4,7 +4,13 @@
 import { createHash } from 'node:crypto';
 import { isIPv4, isIPv6 } from 'node:net';
 
-export type LimitResult = { limited: boolean /** Until the window ends, in ms. */; resetMs: number };
+export type LimitResult = {
+  limited: boolean;
+  /** Until the window ends, in ms. */
+  resetMs: number;
+  /** Hits in the current window, this one included. */
+  count: number;
+};
 
 export interface RateLimiter {
   /** Counts one hit; `limited` once the window holds more than `max`. */
@@ -35,10 +41,10 @@ export class MemoryRateLimiter implements RateLimiter {
     const b = this.buckets.get(key);
     if (!b || t >= b.resetAt) {
       this.buckets.set(key, { count: 1, resetAt: t + windowMs });
-      return { limited: max < 1, resetMs: windowMs };
+      return { limited: max < 1, resetMs: windowMs, count: 1 };
     }
     b.count++;
-    return { limited: b.count > max, resetMs: b.resetAt - t };
+    return { limited: b.count > max, resetMs: b.resetAt - t, count: b.count };
   }
 
   release(key: string): void {
@@ -126,7 +132,7 @@ export const LOGIN_LIMITS = {
   perUser: { max: 30, windowMs: 60 * 60 * 1000 },
 };
 
-export type LoginAttempt = LimitResult & {
+export type LoginAttempt = Omit<LimitResult, 'count'> & {
   /** Only the account-wide limit is reached: the address itself still has attempts left. */
   accountWideOnly: boolean;
   succeeded(): void;

@@ -99,11 +99,13 @@ test('the profile shows its name, cut short when the column is narrow, the initi
   });
 });
 
-test('hovering a row shows the favourite, read, archive and delete buttons', async ({ page }) => {
+test('hovering a row shows only the favourite star', async ({ page }) => {
   await open(page, 'dark', false);
   const row = page.locator('[data-row]').first();
   await row.hover();
-  await expect(row.getByRole('button', { name: 'Ajouter aux favoris' })).toBeVisible();
+  await expect(row.getByRole('button', { name: 'Suivre ce mail' })).toBeVisible();
+  for (const name of ['Archiver', 'Supprimer'])
+    await expect(row.getByRole('button', { name, exact: true })).toHaveCount(0);
   await page.screenshot({
     path: join(outDir, 'row-hover.png'),
     clip: { x: 260, y: 0, width: 600, height: 300 },

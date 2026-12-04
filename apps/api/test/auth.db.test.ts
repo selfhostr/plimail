@@ -789,6 +789,53 @@ describe('profile, lock and preferences', () => {
     expect((await b.get('/api/auth/me')).status).toBe(401);
   });
 
+  it('a forgotten PIN: changed or removed without it only within 10 minutes of a full sign-in', async () => {
+    const { app } = build();
+    const { b } = await register(app, 'alice');
+    expect((await b.post('/api/auth/lock-pin', { pin: '4815' })).body).toEqual({ ok: true });
+    // Just signed in: the current PIN is not needed, but a wrong one given is still refused.
+    expect((await b.post('/api/auth/lock-pin', { pin: '1234', currentPin: '0000' })).status).toBe(403);
+    expect((await b.post('/api/auth/lock-pin', { pin: '2468' })).body).toEqual({ ok: true });
+    expect((await b.post('/api/auth/unlock', { pin: '2468' })).body).toEqual({ ok: true });
+
+    now += 10 * 60 * 1000 + 1;
+    expect(await b.post('/api/auth/lock-pin', { pin: '1357' })).toEqual({
+      status: 403,
+      body: {
+        error: 'Enter your current PIN, or sign in again to choose a new one.',
+        code: 'reauth_required',
+      },
+    });
+    expect((await b.req('DELETE', '/api/auth/lock-pin', {})).body.code).toBe('reauth_required');
+    expect((await b.post('/api/auth/lock-pin', { pin: '1357', currentPin: '2468' })).body).toEqual({
+      ok: true,
+    });
+
+    // Signing in again opens the window again (as "Code oublié ?" does: sign out, sign in).
+    await b.post('/api/auth/logout');
+    expect((await b.post('/api/auth/login', { username: 'alice', password: 'password-123' })).status).toBe(
+      200,
+    );
+    expect((await b.req('DELETE', '/api/auth/lock-pin', {})).body).toEqual({ ok: true });
+    expect((await b.get('/api/auth/me')).body.user.hasLockPin).toBe(false);
+  });
+
+  it('a PIN unlock is not a sign-in: after lock and unlock the current PIN is needed again', async () => {
+    const { app } = build();
+    const { b } = await register(app, 'alice');
+    expect((await b.post('/api/auth/lock-pin', { pin: '4815' })).body).toEqual({ ok: true });
+    await b.post('/api/auth/lock');
+    // Locked: the PIN cannot be changed at all (423), whatever the sign-in time.
+    expect((await b.post('/api/auth/lock-pin', { pin: '1234' })).status).toBe(423);
+    expect((await b.post('/api/auth/unlock', { pin: '4815' })).body).toEqual({ ok: true });
+    expect((await b.post('/api/auth/lock-pin', { pin: '1234' })).body.code).toBe('reauth_required');
+    expect((await b.req('DELETE', '/api/auth/lock-pin', {})).status).toBe(403);
+    // The other sensitive changes ask for the password again too.
+    expect(
+      (await b.req('PATCH', '/api/auth/profile/recovery-email', { email: 'a@example.org' })).body.code,
+    ).toBe('reauth_required');
+  });
+
   it('merges preferences and adds to the image whitelist atomically', async () => {
     const { app } = build();
     const { b } = await register(app, 'alice');

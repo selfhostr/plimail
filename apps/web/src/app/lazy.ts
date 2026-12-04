@@ -32,7 +32,6 @@ export const ContactsNav = lazyRouteComponent(
 export const TasksPage = lazyRouteComponent(() => import('../screens/tasks/TasksPage.tsx'), 'TasksPage');
 export const TasksNav = lazyRouteComponent(() => import('../screens/tasks/TasksNav.tsx'), 'TasksNav');
 export const SettingsPage = lazyRouteComponent(() => import('../settings/SettingsPage.tsx'), 'SettingsPage');
-export const SettingsNav = lazyRouteComponent(() => import('../settings/SettingsNav.tsx'), 'SettingsNav');
 export const AdminPage = lazyRouteComponent(() => import('../admin/AdminPage.tsx'), 'AdminPage');
 export const AdminNav = lazyRouteComponent(() => import('../admin/AdminNav.tsx'), 'AdminNav');
 export const StatusPage = lazyRouteComponent(() => import('../syncstatus/StatusPage.tsx'), 'StatusPage');
@@ -105,7 +104,6 @@ const all = [
   TasksPage,
   TasksNav,
   SettingsPage,
-  SettingsNav,
   AdminPage,
   AdminNav,
   StatusPage,

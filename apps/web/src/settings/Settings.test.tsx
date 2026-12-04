@@ -1,5 +1,5 @@
 import { route } from '@plimail/client';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -167,10 +167,96 @@ describe('settings page', () => {
       'Sécurité et confidentialité',
       'Assistant IA',
       'Système',
-      'État de la synchronisation',
     ]);
     expect(within(nav).getByRole('link', { name: 'Général' }).getAttribute('aria-current')).toBe('page');
-    expect(screen.getByRole('link', { name: 'Retour : Réglages' }).getAttribute('href')).toBe('/mail');
+  });
+
+  it('is a modal dialog named by its title, with the avatar and the account count at the bottom of the nav', async () => {
+    await renderApp('/settings/general');
+    const dialog = await screen.findByRole('dialog', { name: 'Général' });
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(within(dialog).getByRole('button', { name: 'Fermer les réglages' })).toBeTruthy();
+    expect(await within(dialog).findByText(/^\d+ comptes?$/)).toBeTruthy();
+  });
+
+  it('opens over the mail when the address is typed, and Échap goes back to the mail', async () => {
+    const user = userEvent.setup();
+    const { router } = await renderApp('/settings/security');
+    await screen.findByRole('dialog', { name: 'Sécurité et confidentialité' });
+    // The app stays mounted behind the window.
+    expect(document.querySelector('[data-settings-backdrop]')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('closes with the cross, back to the view it opened over', async () => {
+    const user = userEvent.setup();
+    const { router } = await renderApp('/calendar');
+    await screen.findByRole('main', { hidden: true });
+    await act(() => router.navigate({ to: '/settings/$section', params: { section: 'mail' } }));
+    const dialog = await screen.findByRole('dialog', { name: 'Courrier' });
+    expect(document.querySelector('[data-settings-backdrop]')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Fermer les réglages' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/calendar'));
+    expect(document.querySelector('[data-settings-backdrop]')).toBeNull();
+  });
+
+  it('keeps the focus inside the window and gives it back to the opener when it closes', async () => {
+    const user = userEvent.setup();
+    const { router } = await renderApp('/mail');
+    await screen.findByRole('main', { hidden: true });
+    const opener = document.createElement('button');
+    opener.textContent = 'opener';
+    document.body.append(opener);
+    opener.focus();
+    await act(() => router.navigate({ to: '/settings/$section', params: { section: 'general' } }));
+    const dialog = await screen.findByRole('dialog', { name: 'Général' });
+    for (let i = 0; i < 60; i++) {
+      await user.tab();
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    }
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+    opener.remove();
+  });
+
+  it('filters the tabs and their pages by label from the search field', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/general');
+    const dialog = await screen.findByRole('dialog', { name: 'Général' });
+    const nav = within(dialog).getByRole('navigation', { name: 'Sections des réglages' });
+    await user.type(within(dialog).getByRole('searchbox', { name: 'Rechercher un réglage' }), 'secu');
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((a) => a.textContent),
+    ).toEqual(['Sécurité et confidentialité']);
+    await user.clear(within(dialog).getByRole('searchbox', { name: 'Rechercher un réglage' }));
+    // A page of a tab is found under its tab.
+    await user.type(within(dialog).getByRole('searchbox', { name: 'Rechercher un réglage' }), 'signature');
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((a) => a.textContent),
+    ).toEqual(['Courrier', 'Signatures']);
+    expect(within(nav).getByRole('link', { name: 'Signatures' }).getAttribute('href')).toBe(
+      '/settings/mail#signatures',
+    );
+    await user.clear(within(dialog).getByRole('searchbox', { name: 'Rechercher un réglage' }));
+    await user.type(within(dialog).getByRole('searchbox', { name: 'Rechercher un réglage' }), 'zzzz');
+    expect(within(nav).queryAllByRole('link')).toHaveLength(0);
+    expect(within(dialog).getByText('Aucun réglage ne correspond.')).toBeTruthy();
+  });
+
+  it('opens with Ctrl+virgule from the mail', async () => {
+    const user = userEvent.setup();
+    const { router } = await renderApp('/mail');
+    await screen.findByRole('main', { hidden: true });
+    await user.keyboard('{Control>},{/Control}');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/general'));
+    expect(await screen.findByRole('dialog', { name: 'Général' })).toBeTruthy();
   });
 
   it('shows the settings of Général in three groups', async () => {

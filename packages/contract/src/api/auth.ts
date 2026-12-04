@@ -46,6 +46,12 @@ export const TotpSetupBody = z.object({ secret: z.string(), qrCode: z.string() }
 
 export const LockedBody = ErrorBody.extend({ locked: z.literal(true) });
 
+/**
+ * `auth.setLockPin`, `auth.removeLockPin` 403: a wrong `currentPin` (no `code`), or none given in a session
+ * that did not sign in within the last 10 minutes (`reauth_required`).
+ */
+export const PinRefusedBody = ErrorBody.extend({ code: z.literal('reauth_required').optional() });
+
 const SecondFactorBody = z.object({ code: z.string(), rememberDevice: z.boolean().optional() });
 
 const ListSortEntry = z.object({
@@ -611,7 +617,11 @@ export const authRoutes = defineRoutes([
     responses: {
       200: OkBody,
       400: ErrorBody,
-      401: z.union([ErrorBody.extend({ signedOut: z.literal(true) }), ErrorBody]),
+      401: z.union([
+        ErrorBody.extend({ signedOut: z.literal(true) }),
+        // Wrong PIN: the tries left before the session is closed.
+        ErrorBody.extend({ attemptsLeft: z.number().int().min(0).optional() }),
+      ]),
     },
     spec: `${SPEC}#authunlock`,
   },
@@ -621,7 +631,7 @@ export const authRoutes = defineRoutes([
     path: '/api/auth/lock-pin',
     auth: 'session',
     body: z.object({ pin: z.string(), currentPin: z.string().optional() }),
-    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody },
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: PinRefusedBody },
     spec: `${SPEC}#authsetlockpin`,
   },
   {
@@ -630,7 +640,7 @@ export const authRoutes = defineRoutes([
     path: '/api/auth/lock-pin',
     auth: 'session',
     body: z.object({ currentPin: z.string().optional() }),
-    responses: { 200: OkBody, 401: ErrorBody, 403: ErrorBody },
+    responses: { 200: OkBody, 401: ErrorBody, 403: PinRefusedBody },
     spec: `${SPEC}#authremovelockpin`,
   },
   {

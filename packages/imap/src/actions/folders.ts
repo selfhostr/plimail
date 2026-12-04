@@ -92,7 +92,18 @@ export async function renameFolder(
   // RFC 3501 lets RENAME INBOX move its mail away: never from here, and never onto the name INBOX
   if (from === '' || to === '' || isInbox(from) || isInbox(to))
     throw new ActionError('bad_name', 'INBOX and empty names cannot be renamed');
-  return withClient(accountId, async (client) => (await client.mailboxRename(from, to)).newPath);
+  return withClient(accountId, async (client) => {
+    // Checked against the server's own list, not the cached rows: a rename also moves a folder under
+    // another parent, and both mistakes below would rewrite the user's hierarchy.
+    const listed = await client.list();
+    const source = listed.find((m) => m.path === from);
+    const delimiter = source?.delimiter || listed[0]?.delimiter || '';
+    if (delimiter && to.startsWith(`${from}${delimiter}`))
+      throw new ActionError('into_itself', 'a folder cannot be moved into itself or one of its subfolders');
+    if (listed.some((m) => m.path === to))
+      throw new ActionError('exists', `a folder named ${to} already exists`);
+    return (await client.mailboxRename(from, to)).newPath;
+  });
 }
 
 export async function deleteFolder(withClient: WithClient, accountId: string, path: string): Promise<void> {

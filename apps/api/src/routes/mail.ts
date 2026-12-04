@@ -52,7 +52,14 @@ import {
 } from '../mail/body.ts';
 import { type MailContext, MailRuntime } from '../mail/context.ts';
 import { MailOps } from '../mail/engine.ts';
-import { createFolder, deleteFolder, emptyFolder, renameFolder } from '../mail/folders.ts';
+import {
+  createFolder,
+  deleteFolder,
+  emptyFolder,
+  FolderMoveError,
+  moveFolder,
+  renameFolder,
+} from '../mail/folders.ts';
 import {
   fetchImage,
   IMAGE_FAILURE_CACHE_CONTROL,
@@ -598,7 +605,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
       if ((await imagePrefs(db, userId)).never) return noBody(c, 404);
       // Only a reference the body route signed for this user: not one the message wrote itself.
       const sign = imageSigner(api.deps.config.encryptionKey, userId);
-      if (!imageSignatureValid(sign, params.id, query.u, c.req.query('s'))) return noBody(c, 404);
+      if (!imageSignatureValid(sign, params.id, query.u, query.s)) return noBody(c, 404);
       const width = proxyWidth(query.w);
       const images = ctx.runtime.images;
       const refsKey = `${userId}:${params.id}`;
@@ -1103,6 +1110,29 @@ function registerActions(api: Api, ctx: MailContext) {
       }
     },
     { onInvalid: pathInvalid('Missing required fields', 'oldPath') },
+  );
+
+  api.route(
+    actionRoute('mail.moveFolder'),
+    async (c, { body }) => {
+      if (!(await ownedAccount(db, c.get('userId'), body.accountId)))
+        return fail(c, 404, 'Account not found');
+      try {
+        const newPath = await moveFolder(ctx, body.accountId, body.path, body.parentPath);
+        return c.json({ ok: true as const, newPath });
+      } catch (err) {
+        if (err instanceof FolderMoveError) return fail(c, err.status, err.message, { code: err.code });
+        ctx.log.warn({ err, accountId: body.accountId }, 'move folder failed');
+        return fail(c, 502, 'Failed to move folder');
+      }
+    },
+    {
+      onInvalid: invalidWith((_p, field, issue) => {
+        if (issue.code === 'invalid_type') return 'accountId, path and parentPath required';
+        if (field === 'accountId') return 'Invalid account id';
+        return 'Invalid folder path';
+      }),
+    },
   );
 
   api.route(

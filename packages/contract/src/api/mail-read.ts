@@ -335,6 +335,12 @@ export const ReactionsResponse = z.object({ reactions: z.array(Reaction) });
 export const ImageQuery = z.object({
   u: z.string().min(1).max(8192),
   w: z.string().optional(),
+  /**
+   * The signature the body route wrote with the URL. Optional in the schema so that a missing one answers
+   * the proxy's own `404` rather than a `400`; declared so that a client generated from openapi.json (the
+   * iOS and Android apps) can send it back.
+   */
+  s: z.string().max(64).optional(),
 });
 
 // ── Search ──────────────────────────────────────────────────────────────────

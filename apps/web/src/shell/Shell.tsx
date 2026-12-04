@@ -15,7 +15,6 @@ import {
   ContactsNav,
   OAuthResultNotice,
   ReminderToasts,
-  SettingsNav,
   TasksNav,
 } from '../app/lazy.ts';
 import { SLOW_MS } from '../motion/reduced.ts';
@@ -26,12 +25,15 @@ import { usePwa } from '../pwa/usePwa.ts';
 import { ComposeLayer } from '../screens/compose/ComposeLayer.tsx';
 import { hasOAuthParams } from '../settings/accounts/oauthParams.ts';
 import { useAppearance } from '../settings/appearance.ts';
+import { Backdrop } from '../settings/Backdrop.tsx';
+import { backgroundView, isSettingsPath, rememberView } from '../settings/background.ts';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { usePreferencesQuery } from '../settings/prefs.ts';
 import { AccountIssues } from '../status/AccountIssues.tsx';
 import { OfflineBanner } from '../status/OfflineBanner.tsx';
 import { t } from '../strings.ts';
 import { NotificationBell } from '../syncstatus/NotificationBell.tsx';
+import { ts } from '../syncstatus/strings.ts';
 import { applyTheme, toTheme } from '../theme.ts';
 import { type AppId, BottomBar } from './BottomBar.tsx';
 import { ConnectionBanner } from './ConnectionBanner.tsx';
@@ -50,8 +52,6 @@ import { Upcoming } from './Upcoming.tsx';
 
 export function appOf(pathname: string): AppId {
   const first = pathname.split('/')[1];
-  // État de la synchronisation sits with the settings: the left column lists their sections.
-  if (first === 'status') return 'settings';
   return first === 'calendar' ||
     first === 'contacts' ||
     first === 'tasks' ||
@@ -86,7 +86,15 @@ export function Shell() {
     const timer = setTimeout(() => setGliding(false), SLOW_MS + 40);
     return () => clearTimeout(timer);
   }, [gliding]);
-  const pathname = useRouterState({ select: (st) => st.location.pathname });
+  const location = useRouterState({ select: (st) => st.location });
+  // The settings are a window over a view: the column and the page behind are those of the view they opened over.
+  const settingsOpen = isSettingsPath(location.pathname);
+  const href = location.href;
+  useEffect(() => {
+    if (!isSettingsPath(new URL(href, 'http://plimail.invalid').pathname)) rememberView(href);
+  }, [href]);
+  const behind = settingsOpen ? backgroundView() : href;
+  const pathname = settingsOpen ? new URL(behind, 'http://plimail.invalid').pathname : location.pathname;
   const app = appOf(pathname);
   const action = primaryAction[app];
   const router = useRouter();
@@ -114,15 +122,15 @@ export function Shell() {
       >
         <div className={s.top}>
           {mailNav && <MailNav compact={sidebar.compact} />}
-          {pathname.split('/')[1] === 'help' && (
-            // Same back button as the settings: the help is a full page with no navigation of its own.
+          {['help', 'status'].includes(pathname.split('/')[1] ?? '') && (
+            // The help and the sync status are full pages with no navigation of their own: a way back.
             <NavItem
               href="/mail"
               icon={<IconChevronLeft />}
               className={s.back}
-              aria-label={`${t.back} : ${t.help.page}`}
+              aria-label={`${t.back} : ${pathname.split('/')[1] === 'help' ? t.help.page : ts.title}`}
             >
-              {t.help.page}
+              {pathname.split('/')[1] === 'help' ? t.help.page : ts.title}
             </NavItem>
           )}
           {app === 'tasks' && (
@@ -154,11 +162,6 @@ export function Shell() {
           {app === 'contacts' && (
             <Suspense fallback={null}>
               <ContactsNav />
-            </Suspense>
-          )}
-          {app === 'settings' && (
-            <Suspense fallback={null}>
-              <SettingsNav />
             </Suspense>
           )}
           {app === 'admin' && (
@@ -236,6 +239,7 @@ export function Shell() {
           </Suspense>
         )}
         <AccountIssues />
+        {settingsOpen && <Backdrop href={behind} />}
         <Outlet />
       </main>
       <ComposeLayer />

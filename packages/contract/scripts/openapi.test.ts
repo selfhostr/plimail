@@ -75,6 +75,10 @@ describe('openapi.json for client generators', () => {
     expect(key?.required).toBeFalsy();
   });
 
+  it('declares the signature of an image proxy URL, so that a generated client sends it back', () => {
+    expect(param('/api/mail/messages/{id}/image', 's')).toEqual({ type: 'string', maxLength: 64 });
+  });
+
   it('declares the AI streams as text/event-stream, with their events as components', () => {
     const ok = (path: string) => doc.paths[path].post.responses['200'].content;
     const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });

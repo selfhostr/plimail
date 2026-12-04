@@ -7,6 +7,7 @@ import { setExpectedUser } from '../../app/activeUser.ts';
 import { preferencePatches } from '../../mocks/handlers.ts';
 import { server } from '../../mocks/server.ts';
 import { accountCalls, accountsHandlers, resetAccountsMocks } from '../../mocks/settings/accounts.ts';
+import { findNestedDialog, nestedDialog } from '../../test/dialogs.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { OauthChoice } from './AccountDialog.tsx';
 import { OAuthResultNotice, oauthStartHref } from './oauth.tsx';
@@ -132,7 +133,7 @@ describe('add an account', () => {
     expect(calls('accounts.test')[0]?.body).not.toHaveProperty('accountId');
 
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(nestedDialog()).toBeNull());
     expect(calls('accounts.test')).toHaveLength(1);
     expect(calls('accounts.create')[0]?.body).toMatchObject({
       email_address: 'marie@exemple.ch',
@@ -149,7 +150,7 @@ describe('add an account', () => {
     await within(dialog).findByText(/Réglages de exemple\.ch trouvés/);
     await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret');
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(nestedDialog()).toBeNull());
     expect(calls('accounts.test')).toHaveLength(1);
     expect(calls('accounts.create')).toHaveLength(1);
     expect(await within(list).findByText('exemple.ch')).toBeTruthy();
@@ -170,7 +171,7 @@ describe('add an account', () => {
     expect(calls('dav.discover')).toHaveLength(1);
     await user.click(cal);
     await user.click(within(offer).getByRole('button', { name: 'Activer et terminer' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(nestedDialog()).toBeNull());
     expect(created).toBeTruthy();
     expect(calls('calendar.addAccountFromMail')[0]?.body).toEqual({
       accountId: (calls('dav.discover')[0]?.body as { accountId: string } | undefined)?.accountId,
@@ -188,7 +189,7 @@ describe('add an account', () => {
     const offer = await screen.findByRole('dialog', { name: 'Agenda et contacts' });
     await within(offer).findByRole('checkbox', { name: /Activer les contacts/ });
     await user.click(within(offer).getByRole('button', { name: 'Terminer' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(nestedDialog()).toBeNull());
     expect(calls('calendar.addAccountFromMail')).toHaveLength(0);
     expect(calls('addressBooks.addAccount')).toHaveLength(0);
   });
@@ -217,7 +218,7 @@ describe('add an account', () => {
     await user.clear(pw);
     await user.type(pw, 'secret');
     await user.click(submit);
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(nestedDialog()).toBeNull());
     expect(calls('calendar.addAccountFromMail').at(-1)?.body).toMatchObject({
       serverUrl: 'https://dav.hoster.test/dav/',
       confirmPassword: 'secret',
@@ -264,7 +265,7 @@ describe('add an account', () => {
     expect(await within(dialog).findByText(/Réception \(IMAP\) : échec \(connection\)/)).toBeTruthy();
     expect(calls('accounts.create')).toHaveLength(0);
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter quand même' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(nestedDialog()).toBeNull());
     expect(calls('accounts.test')).toHaveLength(3);
     expect(calls('accounts.create')).toHaveLength(1);
     expect(await within(list).findByText('exemple.ch')).toBeTruthy();
@@ -295,7 +296,7 @@ describe('add an account', () => {
     server.use(http.get('*/api/integrations/status', () => HttpResponse.json(configuredStatus)));
     const { user } = await open();
     await user.click(screen.getByRole('button', { name: 'Ajouter un compte' }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await findNestedDialog();
     const google = await within(dialog).findByRole('link', { name: 'Se connecter avec Google' });
     expect(google.getAttribute('href')).toMatch(/^\/oauth\/google\?(.+&)?from=settings$/);
     expect(within(dialog).getByRole('link', { name: 'Se connecter avec Microsoft' })).toBeTruthy();
@@ -421,7 +422,7 @@ describe('edit an account', () => {
 
     await user.type(within(dialog).getByLabelText('Mot de passe'), 'nouveau');
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(nestedDialog()).toBeNull());
     expect(calls('accounts.update')[0]?.body).toMatchObject({
       imap_host: 'imap.autre.test',
       auth_pass: 'nouveau',
@@ -463,7 +464,7 @@ describe('edit an account', () => {
     await user.type(name, 'Maison');
     await user.click(within(dialog).getByRole('checkbox', { name: 'Inclure dans la boîte unifiée' }));
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(nestedDialog()).toBeNull());
     expect(await within(list).findByText('Maison')).toBeTruthy();
     expect(calls('accounts.update')[0]?.body).toMatchObject({
       name: 'Maison',

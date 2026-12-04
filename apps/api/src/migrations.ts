@@ -13,6 +13,7 @@ import {
   searchSetupGaps,
 } from '@plimail/core';
 import { sql } from 'kysely';
+import { SYNC_CHANGES_STATEMENTS, SYNC_TRUNCATE_STATEMENTS } from './sync/schema.ts';
 
 export type Migration = { name: string; statements: string[] };
 
@@ -421,6 +422,21 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
       'CREATE INDEX IF NOT EXISTS push_devices_user_idx ON push_devices (user_id)',
     ],
+  },
+  {
+    // specs/api/sync.md#syncchanges: the change feed of the offline (mobile) clients. New tables, our own
+    // functions, and AFTER triggers on messages, folders, email_accounts, account_aliases,
+    // account_notification_folders, folder_sync_exclusions and users: no column is added or changed, but every
+    // write to those tables (the old backend's too, after a rollback) also writes `sync_changes`. See
+    // apps/api/src/sync/schema.ts and docs/GATES.md (Migrations).
+    name: '0056_sync_changes',
+    statements: SYNC_CHANGES_STATEMENTS,
+  },
+  {
+    // specs/api/sync.md#syncchanges (Resets): a TRUNCATE of a tracked table, such as the old backend's backup
+    // restore, resets every client. Our own functions and AFTER TRUNCATE triggers only; nothing is rewritten.
+    name: '0059_sync_truncate',
+    statements: SYNC_TRUNCATE_STATEMENTS,
   },
   {
     // specs/api/auth.md#device-tokens: rotation of device tokens. A new table of the tokens a device replaced

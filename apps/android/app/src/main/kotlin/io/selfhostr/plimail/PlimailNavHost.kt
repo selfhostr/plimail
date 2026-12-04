@@ -11,6 +11,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.feature.compose.ComposeMode
+import io.selfhostr.plimail.feature.compose.composeGraph
+import io.selfhostr.plimail.feature.compose.navigateToCompose
 import io.selfhostr.plimail.core.designsystem.MainTab
 import io.selfhostr.plimail.feature.agenda.AgendaDestination
 import io.selfhostr.plimail.feature.agenda.agendaGraph
@@ -55,11 +58,12 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
 
     NavHost(navController = navController, startDestination = start) {
         loginGraph(navController)
+        composeGraph(navController)
         mailListGraph(
             navController,
             onOpenMessage = { navController.navigateToRead(it.id, it.threadId) },
-            // Compose (a new mail) and search land with their own modules.
-            onCompose = {},
+            // Search lands with its own module.
+            onCompose = { navController.navigateToCompose() },
             onSearch = {},
             onTab = onTab,
         )
@@ -68,8 +72,8 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
         settingsGraph(navController, appVersion = BuildConfig.VERSION_NAME, onScanQr = { navController.navigate(QrScanDestination) })
         mailReadGraph(
             onBack = { navController.popBackStack() },
-            onCompose = { mode, messageId -> navController.navigate(ComposePlaceholderDestination(mode.name, messageId)) },
+            // The reader's modes have the same names as the composer's.
+            onCompose = { mode, messageId -> navController.navigateToCompose(ComposeMode.valueOf(mode.name), messageId) },
         )
-        composable<ComposePlaceholderDestination> { ComposePlaceholderScreen(onBack = { navController.popBackStack() }) }
     }
 }

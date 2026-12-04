@@ -33,6 +33,7 @@ dependencies {
     implementation(project(":feature:contacts"))
     implementation(project(":feature:settings"))
     implementation(project(":feature:mail-read"))
+    implementation(project(":feature:compose"))
     implementation(project(":feature:lock"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

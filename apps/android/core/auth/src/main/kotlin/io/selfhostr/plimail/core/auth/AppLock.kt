@@ -8,12 +8,16 @@ import io.selfhostr.plimail.api.models.MailSendRescheduleScheduledRequestSendAt 
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.IOException
 import java.time.Clock
+import javax.crypto.Cipher
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -47,12 +51,25 @@ class AppLock @Inject constructor(
     private val sessions: SessionRepository,
     private val api: AuthApi,
     private val clock: Clock,
+    private val uptime: Uptime = Uptime { 0L },
+    private val biometricKeys: BiometricKeys = InMemoryBiometricKeys(),
 ) {
+    /** False until the first [onForeground] of this process. */
+    private var started = false
+
     private val _locked = MutableStateFlow(prefs.locked && sessions.session != null)
     val locked: StateFlow<Boolean> = _locked.asStateFlow()
 
     private val _settings = MutableStateFlow(read())
     val settings: StateFlow<LockSettings> = _settings.asStateFlow()
+
+    /**
+     * The window hides its content from screenshots and the recents thumbnail (FLAG_SECURE) whenever a PIN is
+     * set, and always while the lock screen shows: the thumbnail is taken on leaving, before the lock engages.
+     */
+    val secure: Flow<Boolean> = combine(settings, locked) { s, l -> s.hasPin || l }.distinctUntilChanged()
+
+    fun secureNow(): Boolean = _settings.value.hasPin || _locked.value
 
     private fun read() = LockSettings(prefs.hasPin, prefs.autoLockMinutes, prefs.pinLength, prefs.biometric)
 
@@ -67,13 +84,22 @@ class AppLock @Inject constructor(
 
     /** The app went to the background (all its screens stopped). */
     fun onBackground() {
-        if (sessions.session != null) prefs.backgroundAt = clock.millis()
+        if (sessions.session != null) {
+            prefs.backgroundAt = clock.millis()
+            prefs.backgroundUptime = uptime.millis()
+        }
     }
 
     /** The app came back (or started): locks when it stayed away at least `autoLockMinutes`. */
     fun onForeground() {
+        // The session is stored but unreadable for now: the lock and the time away wait for it, untouched.
+        if (sessions.state.value is AuthState.Unavailable) return
         val away = prefs.backgroundAt
+        val awayUptime = prefs.backgroundUptime
         prefs.backgroundAt = null
+        prefs.backgroundUptime = null
+        val coldStart = !started
+        started = true
         if (sessions.session == null) {
             if (_locked.value) setLocked(false)
             return
@@ -83,7 +109,18 @@ class AppLock @Inject constructor(
             return
         }
         val s = _settings.value
-        if (s.enabled && away != null && clock.millis() - away >= s.autoLockMinutes * 60_000L) setLocked(true)
+        if (!s.enabled) return
+        val limit = s.autoLockMinutes * 60_000L
+        val lock = if (away == null) {
+            // Gone without a trace (the process died in the foreground): the time away is unknown.
+            coldStart
+        } else {
+            val wall = clock.millis() - away
+            // The wall clock can be set back by hand; the time since boot cannot, and a reboot restarts it.
+            val sinceBoot = awayUptime?.let { uptime.millis() - it }
+            wall < 0 || wall >= limit || (sinceBoot != null && (sinceBoot < 0 || sinceBoot >= limit))
+        }
+        if (lock) setLocked(true)
     }
 
     /** Reads `hasLockPin` and `autoLockMinutes` from the server; offline, the last values stay. */
@@ -96,7 +133,10 @@ class AppLock @Inject constructor(
             if (prefs.hasPin && !me.hasLockPin) prefs.pinLength = null
             prefs.hasPin = me.hasLockPin
             // A PIN removed elsewhere: nothing could open the lock any more.
-            if (!me.hasLockPin && _locked.value) setLocked(false)
+            if (!me.hasLockPin) {
+                if (prefs.biometric) disableBiometric()
+                if (_locked.value) setLocked(false)
+            }
         }
         minutes.onSuccess { prefs.autoLockMinutes = parseMinutes(it) }
         publish()
@@ -138,13 +178,35 @@ class AppLock @Inject constructor(
         return result
     }
 
-    /** The biometric prompt succeeded: a local convenience, the PIN stays the way in. */
-    fun unlockWithBiometric() {
-        if (prefs.biometric && prefs.hasPin) setLocked(false)
+    /**
+     * The cipher for the biometric prompt's CryptoObject, or null when the biometric unlock is off or its key
+     * is gone (a fingerprint or face enrolled since): then it turns itself off, the PIN opens the app.
+     */
+    fun biometricCipher(): Cipher? {
+        if (!prefs.biometric || !prefs.hasPin) return null
+        val cipher = biometricKeys.cipher()
+        if (cipher == null) {
+            disableBiometric()
+            publish()
+        }
+        return cipher
+    }
+
+    /** The biometric prompt succeeded with [cipher]: unlocks only when the Keystore key accepts it. */
+    fun unlockWithBiometric(cipher: Cipher?): Boolean {
+        if (!prefs.biometric || !prefs.hasPin || !_locked.value || !biometricKeys.verify(cipher)) return false
+        setLocked(false)
+        return true
+    }
+
+    private fun disableBiometric() {
+        prefs.biometric = false
+        biometricKeys.delete()
     }
 
     /** "Se déconnecter" on the lock screen, or the PIN failures: the caller revokes the token first if it can. */
     fun signedOut() {
+        biometricKeys.delete()
         prefs.clear()
         _locked.value = false
         publish()
@@ -153,6 +215,7 @@ class AppLock @Inject constructor(
 
     /** At sign-out: the next user starts with no lock settings of this one. */
     fun reset() {
+        biometricKeys.delete()
         prefs.clear()
         _locked.value = false
         publish()
@@ -172,7 +235,7 @@ class AppLock @Inject constructor(
         call { api.authRemoveLockPin(AuthRemoveLockPinRequest(currentPin = current)).bodyOrThrow() }
         prefs.hasPin = false
         prefs.pinLength = null
-        prefs.biometric = false
+        disableBiometric()
         if (prefs.autoLockMinutes != 0) runCatching { saveMinutes(0) }.onFailure { if (it is CancellationException) throw it }
         publish()
     }
@@ -184,8 +247,9 @@ class AppLock @Inject constructor(
         publish()
     }
 
+    /** On makes the Keystore key (none without a strong biometric enrolled: stays off), off destroys it. */
     fun setBiometric(on: Boolean) {
-        prefs.biometric = on && prefs.hasPin
+        if (on && prefs.hasPin && biometricKeys.create()) prefs.biometric = true else disableBiometric()
         publish()
     }
 

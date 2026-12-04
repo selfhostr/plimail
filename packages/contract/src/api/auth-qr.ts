@@ -94,6 +94,11 @@ export const QrPairExchangeBody = z.object({
 export const QrPairCompleted = z.object({
   status: z.literal('completed'),
   token: z.string(),
+  /**
+   * When the token stops being accepted unless `auth.deviceRefresh` swaps it before (ISO 8601), as
+   * `auth.deviceLogin`. Always sent by this server; optional so that an app still decodes an older server.
+   */
+  expiresAt: Iso.optional(),
   device: QrPairedDevice,
   user: AuthUser,
 });

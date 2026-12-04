@@ -555,9 +555,12 @@ truthy value, so the text `"false"` did too; the frontend sends a boolean).
 - Pending window over: clear pending fields, `400 "Authentication timed out. Please log in again."`.
 - Limit reached: `429 "Too many attempts. Please log in again."`.
 - User gone or no secret: `totp_fail`, `401 "Authentication failed"`.
-- Code (whitespace removed) not valid for the decrypted secret (otplib default window, 30 s steps):
+- Code (whitespace removed) not valid for the decrypted secret, for the current 30 s step or one either side
+  (RFC 6238 §5.2; the old backend had no window, so a few seconds of clock drift failed valid codes):
   `totp_fail`, `401 "Invalid code"`.
-- Code already used by this user in the last 90 s (replay guard): `totp_fail`, `401 "Invalid code"`.
+- Code of a step at or before the last one accepted for this user (replay guard, `user_totp_steps`, claimed
+  by one conditional upsert, so two requests with the same code pass once): `totp_fail`, `401 "Invalid code"`.
+  The same guard covers `auth.deviceLogin`; turning TOTP on records the step of the code that confirmed it.
 
 Success: regenerate the session, full sign-in, trusted device when asked, `totp_success`, reset the
 second factor counter, `200 { "user": AuthUser }`.
@@ -1930,7 +1933,9 @@ pairing (`too_many_attempts`); then by status:
   the epoch of the approval, mail connections started), atomically with the pairing becoming `completed`
   (a second exchange finds nothing to issue), `device_login` logged, the `new_sign_in` notification added,
   `qr_pairing` sent, and
-  `200 { "status": "completed", "token": string, "device": Device, "user": AuthUser }`, the token shown once.
+  `200 { "status": "completed", "token": string, "expiresAt": string, "device": Device, "user": AuthUser }`,
+  the token shown once, `expiresAt` its end under the [lifetimes](#device-tokens) as in
+  [auth.deviceLogin](#authdevicelogin) (an admin's device gets the admin lifetimes).
   The approval's epoch is no longer the user's (password changed meanwhile): `404 expired`. 50 devices
   already: `409 too_many_devices`.
 - `denied`: `403 { "error": "The pairing was refused on the computer", "code": "denied" }`.
@@ -2033,7 +2038,8 @@ Source: new.
 
 1. **Sessions table.** The `sessions` table above is new (additive). It is created by `apps/api`
    (`migrations.ts`) at startup, not by `core`: laupernoe to confirm.
-2. **Rate limits and one-time guards** (TOTP replay for 90 s, passkey challenge once) were in Redis.
+2. **Rate limits and one-time guards** (passkey challenge once) were in Redis. The TOTP replay guard is now
+   in Postgres (`user_totp_steps`).
    With a single API process, an in-memory store is enough and loses only in-flight counters on
    restart; a Postgres table is needed if the API ever runs as several processes. Decided: in memory
    for V1, behind one small interface (`apps/api/src/auth/limits.ts`).

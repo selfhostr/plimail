@@ -14,22 +14,19 @@ import androidx.compose.ui.res.stringResource
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.SecondaryButton
 import io.selfhostr.plimail.core.designsystem.Space
-import kotlinx.serialization.Serializable
 
 /**
- * Where the reader's Répondre, Répondre à tous and Transférer go until the composer (`feature/compose`)
- * lands: [mode] is a `ComposeMode` name, [messageId] the message answered or forwarded.
+ * The session is stored but the phone's Keystore cannot open it right now (just after a reboot, busy). Nothing
+ * is wiped: "Réessayer" reads it again, as does coming back to the app; "Se déconnecter" gives up on it.
  */
-@Serializable
-data class ComposePlaceholderDestination(val mode: String, val messageId: String)
-
 @Composable
-fun ComposePlaceholderScreen(onBack: () -> Unit) {
+fun SessionUnavailableScreen(onRetry: () -> Unit, onSignOut: () -> Unit) {
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.safeDrawingPadding().padding(Space.s12), verticalArrangement = Arrangement.spacedBy(Space.s6)) {
-            Text(stringResource(R.string.compose_placeholder_title), style = MaterialTheme.typography.headlineSmall)
-            Text(stringResource(R.string.compose_placeholder_text), style = MaterialTheme.typography.bodyMedium, color = PlimailTheme.colors.ink2)
-            SecondaryButton(stringResource(R.string.compose_placeholder_back), onClick = onBack)
+            Text(stringResource(R.string.session_unavailable_title), style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.session_unavailable_text), style = MaterialTheme.typography.bodyMedium, color = PlimailTheme.colors.ink2)
+            SecondaryButton(stringResource(R.string.session_unavailable_retry), onClick = onRetry)
+            SecondaryButton(stringResource(R.string.session_unavailable_sign_out), onClick = onSignOut)
         }
     }
 }

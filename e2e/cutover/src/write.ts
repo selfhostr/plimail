@@ -124,7 +124,6 @@ export async function writeLegacy(
     pageSize: '75',
     threadedView: false,
     replyDefault: 'replyAll',
-    hiddenFolders: ['Junk'],
     language: 'fr',
   };
   expectOk('preferences', await http.patch('/api/auth/preferences', preferences));
@@ -162,6 +161,28 @@ export async function writeLegacy(
     }),
   );
   const accountId = String((created.body as { id: string }).id);
+
+  // Preferences in the shapes MailFlow keeps and the new backend reads otherwise: the G4 data step
+  // (deploy/cutover/migrate-data.sh) converts them before the new backend starts (read.ts checks the result).
+  log('preferences in MailFlow shapes');
+  expectOk(
+    'legacy preferences',
+    await http.patch('/api/auth/preferences', {
+      hiddenFolders: { [accountId]: ['Junk', 'Archive', 'Junk'] },
+      aiActions: [
+        { id: 'a1', label: 'Summary', prompt: 'Summarize this message' },
+        { id: '', label: 'dropped', prompt: 'no id' },
+      ],
+    }),
+  );
+  expectOk(
+    'legacy whitelist',
+    await http.post('/api/auth/preferences/whitelist-add', { type: 'domain', value: '.Legacy.Plimail.test' }),
+  );
+  const convertedPreferences = {
+    hiddenFolders: [`${accountId}:Junk`, `${accountId}:Archive`],
+    aiActions: [{ id: 'a1', label: 'Summary', prompt: 'Summarize this message' }],
+  };
   const aliasEmail = `alias.${runId}@lab.test`;
   const alias = expectOk(
     'alias',
@@ -389,6 +410,7 @@ export async function writeLegacy(
     admin: { ...admin, id: adminId, totp, deviceCookie },
     user2: { ...user2, id: user2Id, recoveryEmail },
     preferences,
+    convertedPreferences,
     settings,
     account: { id: accountId, email: mailAddress, ...account },
     alias: { id: String((alias.body as { id: string }).id), name: `Alias ${runId}`, email: aliasEmail },

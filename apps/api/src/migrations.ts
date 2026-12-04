@@ -13,6 +13,7 @@ import {
   searchSetupGaps,
 } from '@plimail/core';
 import { sql } from 'kysely';
+import { SYNC_CHANGES_STATEMENTS, SYNC_TRUNCATE_STATEMENTS } from './sync/schema.ts';
 
 export type Migration = { name: string; statements: string[] };
 
@@ -376,6 +377,79 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // specs/api/calendar.md#sharing: the recipient of a share is the user it was bound to when it was made, not
+    // whoever has a mail account with its address when it is read (an address is typed, never proved). A share
+    // without a row here is for nobody: no user, or more than one, had the address then. New tables only, the
+    // old backend ignores them after a rollback. Shares made before are bound once, to the one user holding the
+    // address: the marker table makes later starts skip it, or a later claim of the address would still take
+    // a share. Everything here runs in the one migration transaction.
+    name: '0019_calendar_share_recipients',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS calendar_share_recipients (
+        share_id  UUID PRIMARY KEY REFERENCES calendar_shares(id) ON DELETE CASCADE,
+        user_id   UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE
+      )`,
+      'CREATE INDEX IF NOT EXISTS calendar_share_recipients_user_idx ON calendar_share_recipients (user_id)',
+      `CREATE TABLE IF NOT EXISTS calendar_share_recipients_backfill (
+        id       INTEGER PRIMARY KEY CHECK (id = 1),
+        done_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      `INSERT INTO calendar_share_recipients (share_id, user_id)
+        SELECT s.id, min(e.user_id::text)::uuid
+        FROM calendar_shares s
+        JOIN calendars c ON c.id = s.calendar_id
+        JOIN email_accounts e ON lower(e.email_address) = s.email AND e.user_id <> c.user_id
+        WHERE NOT EXISTS (SELECT 1 FROM calendar_share_recipients_backfill)
+        GROUP BY s.id
+        HAVING count(DISTINCT e.user_id) = 1
+        ON CONFLICT (share_id) DO NOTHING`,
+      'INSERT INTO calendar_share_recipients_backfill (id) VALUES (1) ON CONFLICT (id) DO NOTHING',
+    ],
+  },
+  {
+    // auth/totp.ts: the time step of the last TOTP code accepted for each user, so each code is used once now
+    // that the steps either side of the current one are accepted too. No row until the first one. A table
+    // beside `users`, like user_session_epochs: `users` keeps the old backend's shape, and the old backend
+    // ignores the table after a rollback.
+    name: '0023_user_totp_steps',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS user_totp_steps (
+        user_id     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        last_step   BIGINT NOT NULL,
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    ],
+  },
+  {
+    // specs/api/accounts.md#address-verification: proof that the user receives mail at an account's address,
+    // by a code the system email sends there, and the codes sent lately (for the send limits, which must
+    // outlive an account that is removed and added again). Two new tables, nothing existing touched: the old
+    // backend ignores them after a rollback. `address` is normalized by the API; `account_email` is the
+    // account's address byte for byte when the code was sent: the proof holds only while it is unchanged.
+    name: '0050_account_address_verifications',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS email_account_verifications (
+        account_id       UUID PRIMARY KEY REFERENCES email_accounts(id) ON DELETE CASCADE,
+        user_id          UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        address          TEXT NOT NULL,
+        account_email    TEXT NOT NULL,
+        verified_at      TIMESTAMPTZ,
+        code_hash        TEXT,
+        code_expires_at  TIMESTAMPTZ,
+        attempts         INTEGER NOT NULL DEFAULT 0
+      )`,
+      'CREATE INDEX IF NOT EXISTS email_account_verifications_address_idx ON email_account_verifications (address) WHERE verified_at IS NOT NULL',
+      `CREATE TABLE IF NOT EXISTS address_verification_sends (
+        id       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id  UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        address  TEXT NOT NULL,
+        sent_at  TIMESTAMPTZ NOT NULL
+      )`,
+      'CREATE INDEX IF NOT EXISTS address_verification_sends_user_idx ON address_verification_sends (user_id, sent_at)',
+      'CREATE INDEX IF NOT EXISTS address_verification_sends_address_idx ON address_verification_sends (address, sent_at)',
+    ],
+  },
+  {
     // specs/api/auth.md#device-tokens: the long-lived bearer tokens of the native apps, one row per device,
     // only the SHA-256 of the token stored. A new table; the old backend ignores it after a rollback.
     name: '0053_device_tokens',
@@ -421,6 +495,21 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
       'CREATE INDEX IF NOT EXISTS push_devices_user_idx ON push_devices (user_id)',
     ],
+  },
+  {
+    // specs/api/sync.md#syncchanges: the change feed of the offline (mobile) clients. New tables, our own
+    // functions, and AFTER triggers on messages, folders, email_accounts, account_aliases,
+    // account_notification_folders, folder_sync_exclusions and users: no column is added or changed, but every
+    // write to those tables (the old backend's too, after a rollback) also writes `sync_changes`. See
+    // apps/api/src/sync/schema.ts and docs/GATES.md (Migrations).
+    name: '0056_sync_changes',
+    statements: SYNC_CHANGES_STATEMENTS,
+  },
+  {
+    // specs/api/sync.md#syncchanges (Resets): a TRUNCATE of a tracked table, such as the old backend's backup
+    // restore, resets every client. Our own functions and AFTER TRUNCATE triggers only; nothing is rewritten.
+    name: '0059_sync_truncate',
+    statements: SYNC_TRUNCATE_STATEMENTS,
   },
   {
     // specs/api/auth.md#device-tokens: rotation of device tokens. A new table of the tokens a device replaced

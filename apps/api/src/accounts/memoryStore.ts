@@ -3,11 +3,13 @@ import type {
   AccountPatch,
   AccountRow,
   AccountStore,
+  AddressVerificationRow,
   AliasInput,
   AliasRow,
   ConnectionSettings,
   NewAccount,
   SignatureEntry,
+  VerificationSendCounts,
 } from './store.ts';
 
 /** In-memory AccountStore for unit tests: same behaviour as the Postgres one, no database. */
@@ -16,6 +18,7 @@ export class MemoryAccountStore implements AccountStore {
   readonly aliases = new Map<string, AliasRow>();
   readonly library: Array<{ id: string; user_id: string; name: string; html: string }> = [];
   readonly folders = new Map<string, string[]>();
+  readonly verifications = new Map<string, AddressVerificationRow>();
   settings: ConnectionSettings = {
     allowPrivateHosts: false,
     allowInsecureTls: false,
@@ -171,5 +174,66 @@ export class MemoryAccountStore implements AccountStore {
 
   async connectionSettings(): Promise<ConnectionSettings> {
     return { ...this.settings };
+  }
+
+  async addressVerifications(accountIds: string[]): Promise<AddressVerificationRow[]> {
+    return accountIds.flatMap((id) => {
+      const v = this.verifications.get(id);
+      return v && this.accounts.has(id) ? [structuredClone(v)] : [];
+    });
+  }
+
+  async saveSentCode(row: AddressVerificationRow): Promise<void> {
+    const old = this.verifications.get(row.account_id);
+    const keep = old && old.address === row.address && old.account_email === row.account_email;
+    this.verifications.set(row.account_id, {
+      ...structuredClone(row),
+      verified_at: keep ? old.verified_at : null,
+    });
+  }
+
+  // Each of these runs without an await between its read and its write: atomic, as the SQL statements are.
+  async consumeVerificationAttempt(accountId: string, codeHash: string, max: number, now: Date) {
+    const v = this.verifications.get(accountId);
+    if (!v || v.code_hash !== codeHash || v.attempts >= max) return null;
+    if (!v.code_expires_at || v.code_expires_at.getTime() <= now.getTime()) return null;
+    v.attempts += 1;
+    return v.attempts;
+  }
+
+  async markAddressVerified(accountId: string, codeHash: string, at: Date): Promise<boolean> {
+    const v = this.verifications.get(accountId);
+    if (!v || v.code_hash !== codeHash) return false;
+    Object.assign(v, { verified_at: at, code_hash: null, code_expires_at: null, attempts: 0 });
+    return true;
+  }
+
+  async dropVerificationCode(accountId: string, codeHash: string): Promise<void> {
+    const v = this.verifications.get(accountId);
+    if (v && v.code_hash === codeHash) Object.assign(v, { code_hash: null, code_expires_at: null });
+  }
+
+  readonly verificationSends = new Map<string, { userId: string; address: string; at: number }>();
+
+  async reserveVerificationSend(userId: string, address: string, at: Date): Promise<string> {
+    const id = randomUUID();
+    this.verificationSends.set(id, { userId, address, at: at.getTime() });
+    return id;
+  }
+
+  async releaseVerificationSend(id: string): Promise<void> {
+    this.verificationSends.delete(id);
+  }
+
+  async verificationSendCounts(userId: string, address: string, now: Date): Promise<VerificationSendCounts> {
+    const t = now.getTime();
+    const since = (ms: number, keep: (x: { userId: string; address: string }) => boolean) =>
+      [...this.verificationSends.values()].filter((x) => x.at > t - ms && x.at <= t && keep(x)).length;
+    return {
+      pairMinute: since(60_000, (x) => x.userId === userId && x.address === address),
+      userHour: since(3_600_000, (x) => x.userId === userId),
+      userDay: since(86_400_000, (x) => x.userId === userId),
+      addressHour: since(3_600_000, (x) => x.address === address),
+    };
   }
 }

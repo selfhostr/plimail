@@ -13,7 +13,7 @@ import { createTestDb, PGLITE_EXTENSIONS, type TestDb } from './testing/db.ts';
  * extension lives): its dollar-quoted body must create or replace `public.plimail_*` functions and nothing else.
  */
 const PLAIN_OK =
-  /^(CREATE TABLE IF NOT EXISTS|CREATE (UNIQUE )?INDEX IF NOT EXISTS|CREATE EXTENSION IF NOT EXISTS|CREATE OR REPLACE FUNCTION public\.plimail_|INSERT INTO)/;
+  /^(CREATE TABLE IF NOT EXISTS|CREATE (UNIQUE )?INDEX IF NOT EXISTS|CREATE EXTENSION IF NOT EXISTS|CREATE OR REPLACE FUNCTION public\.plimail_|CREATE SEQUENCE IF NOT EXISTS plimail_|CREATE OR REPLACE TRIGGER plimail_|INSERT INTO)/;
 const OUR_FUNCTION = /CREATE OR REPLACE FUNCTION public\.plimail_\w+/g;
 /** In a DO block, to catch the error of a role that may not create it (the search extensions). */
 const EXTENSION = /CREATE EXTENSION IF NOT EXISTS \w+ WITH SCHEMA public/g;
@@ -101,6 +101,49 @@ describe('recovery_email_changes', () => {
 describe('calendar_shares', () => {
   let t: TestDb;
   afterEach(() => t.close());
+
+  it('binds the shares made before to the one user holding the address, once', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const user = async (name: string) =>
+      (await q('INSERT INTO users (username) VALUES ($1) RETURNING id', [name])).rows[0]?.id;
+    const [own, bob, mal] = [await user('own'), await user('bob'), await user('mal')];
+    const account = (u: string, email: string) =>
+      q("INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'a', $2)", [u, email]);
+    const acc = (
+      await q(
+        "INSERT INTO caldav_accounts (user_id, name, server_url, username, password) VALUES ($1, 'a', 'https://d.example/', 'u', 'p') RETURNING id",
+        [own],
+      )
+    ).rows[0]?.id;
+    const cal = (
+      await q(
+        "INSERT INTO calendars (account_id, user_id, url, name) VALUES ($1, $2, 'https://d.example/c/', 'c') RETURNING id",
+        [acc, own],
+      )
+    ).rows[0]?.id;
+    await account(bob, 'Bob@example.org');
+    await account(bob, 'both@example.org');
+    await account(mal, 'both@example.org');
+    // As a database from before 0019: shares without recipients.
+    await q('DROP TABLE calendar_share_recipients_backfill');
+    await q('DROP TABLE calendar_share_recipients');
+    for (const email of ['bob@example.org', 'both@example.org', 'later@example.org']) {
+      await q('INSERT INTO calendar_shares (calendar_id, email) VALUES ($1, $2)', [cal, email]);
+    }
+    const bound = async () =>
+      (
+        await q(
+          'SELECT s.email, r.user_id FROM calendar_share_recipients r JOIN calendar_shares s ON s.id = r.share_id ORDER BY s.email',
+        )
+      ).rows;
+    await applyMigrations(t.db);
+    expect(await bound()).toEqual([{ email: 'bob@example.org', user_id: bob }]);
+    // Claiming an address afterwards binds nothing on the next start.
+    await account(mal, 'later@example.org');
+    await applyMigrations(t.db);
+    expect(await bound()).toEqual([{ email: 'bob@example.org', user_id: bob }]);
+  });
 
   it('keeps one share per address and calendar, and goes with its calendar', async () => {
     t = await createTestDb();
@@ -310,7 +353,8 @@ describe('MIGRATIONS', () => {
   });
 
   it('only creates objects or inserts, never alters or drops an existing table', () => {
-    // 0003 and 0004 are the data migrations agreed on #49 (option A), guarded and idempotent.
+    // 0003 and 0004 are the data migrations agreed on #49 (option A), guarded and idempotent. A trigger of
+    // ours (`plimail_*`, 0056) is the one thing attached to an existing table: no column changes.
     for (const m of MIGRATIONS.filter((x) => !/^000[34]_/.test(x.name))) {
       for (const s of m.statements) expect(isAllowedStatement(s), s).toBe(true);
     }
@@ -348,6 +392,13 @@ describe('isAllowedStatement', () => {
     expect(isAllowedStatement(`DO $do$ BEGIN PERFORM 1; END $do$`)).toBe(false);
     expect(isAllowedStatement('DO $do$ BEGIN CREATE OR REPLACE FUNCTION public.plimail_x() ...')).toBe(false);
   });
+  it('accepts our own sequences and triggers only', () => {
+    expect(isAllowedStatement('CREATE SEQUENCE IF NOT EXISTS plimail_x')).toBe(true);
+    expect(isAllowedStatement('CREATE SEQUENCE other_x')).toBe(false);
+    expect(isAllowedStatement('CREATE OR REPLACE TRIGGER plimail_x AFTER INSERT ON messages')).toBe(true);
+    expect(isAllowedStatement('CREATE OR REPLACE TRIGGER other AFTER INSERT ON messages')).toBe(false);
+    expect(isAllowedStatement('DROP TRIGGER plimail_x ON messages')).toBe(false);
+  });
   it('still holds the plain statements to the allow list', () => {
     expect(isAllowedStatement('CREATE TABLE IF NOT EXISTS t (a int)')).toBe(true);
     expect(isAllowedStatement('DROP TABLE t')).toBe(false);
@@ -384,13 +435,17 @@ describe('applying to a database in each state', () => {
     await applyMigrations(db);
     expect((await tableNames(client)).filter((t) => !old.includes(t))).toEqual([
       'account_notification_folders',
+      'address_verification_sends',
       'calendar_public_links',
+      'calendar_share_recipients',
+      'calendar_share_recipients_backfill',
       'calendar_shares',
       'carddav_accounts',
       'carddav_books',
       'carddav_cards',
       'device_token_history',
       'device_tokens',
+      'email_account_verifications',
       'folder_sync_exclusions',
       'instance_keys',
       'mail_attachment_uploads',
@@ -398,10 +453,13 @@ describe('applying to a database in each state', () => {
       'push_devices',
       'recovery_email_changes',
       'sessions',
+      'sync_change_horizons',
+      'sync_changes',
       'totp_recovery_codes',
       'user_ai_settings',
       'user_notifications',
       'user_session_epochs',
+      'user_totp_steps',
     ]);
     expect(await Promise.all(old.map((t) => columnsOf(client, t)))).toEqual(shapes);
     expect((await client.query('SELECT username FROM users')).rows).toEqual([{ username: 'alice' }]);

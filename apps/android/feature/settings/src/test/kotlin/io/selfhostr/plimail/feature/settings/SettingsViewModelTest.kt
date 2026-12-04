@@ -57,6 +57,7 @@ class SettingsViewModelTest {
     fun `the card and the counts come from the session and the server`() = runTest {
         routes.on("GET /api/accounts", 200, "[${account("a", false)},${account("b", true)}]")
         routes.on("GET /api/auth/devices", 200, """{"devices":[{"id":"d1","name":"Pixel 8","platform":"android","createdAt":"2026-12-01T10:00:00Z","current":true}]}""")
+        routes.on("GET /api/auth/sessions", 200, """{"sessions":[$browser]}""")
         val vm = settings()
         vm.refresh()
         val s = vm.state.until { it.accountCount != null && it.deviceCount != null }
@@ -64,7 +65,8 @@ class SettingsViewModelTest {
         assertEquals("mail.exemple.ch", s.server)
         assertEquals(2, s.accountCount)
         assertEquals(1, s.notifiedCount)
-        assertEquals(1, s.deviceCount)
+        // Sessions et appareils: one app and one browser.
+        assertEquals(2, s.deviceCount)
         assertEquals(ThemeMode.Dark, s.theme)
     }
 
@@ -135,22 +137,89 @@ class SettingsViewModelTest {
         assertEquals("<div>Noé</div><div><br></div><div>Plimail &lt;dev&gt;</div>", body["html"]!!.jsonPrimitive.content)
     }
 
+    private val browser = """{"id":"0123456789abcdef0123456789abcdef","current":false,"createdAt":"2026-12-01T09:00:00Z",
+        "lastSeenAt":"2026-12-03T09:00:00Z","ip":"203.0.113.7",
+        "userAgent":"Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"}"""
+    private val devices = """{"devices":[{"id":"d2","name":"iPad","platform":"ios","createdAt":"2026-12-01T10:00:00Z","current":false,"lastUsedAt":"2026-12-02T10:00:00Z"},
+        {"id":"d1","name":"Pixel 8","platform":"android","createdAt":"2026-12-01T10:00:00Z","current":true}]}"""
+
     @Test
-    fun `this device cannot be revoked here, another one can`() = runTest {
-        routes.on(
-            "GET /api/auth/devices",
-            200,
-            """{"devices":[{"id":"d2","name":"iPad","platform":"ios","createdAt":"2026-12-01T10:00:00Z","current":false,"lastUsedAt":"2026-12-02T10:00:00Z"},
-            {"id":"d1","name":"Pixel 8","platform":"android","createdAt":"2026-12-01T10:00:00Z","current":true}]}""",
-        )
+    fun `this device cannot be revoked here, another device and a browser can`() = runTest {
+        routes.on("GET /api/auth/devices", 200, devices)
+        routes.on("GET /api/auth/sessions", 200, """{"sessions":[$browser]}""")
         routes.on("DELETE /api/auth/devices/d2", 200, """{"ok":true}""")
-        val vm = DevicesViewModel(mock.api<AuthApi>())
-        val s = vm.state.until { it.devices.isNotEmpty() }
+        routes.on("DELETE /api/auth/sessions/0123456789abcdef0123456789abcdef", 200, """{"ok":true}""")
+        val vm = DevicesViewModel(mock.api<AuthApi>(), SavedStateHandle())
+        val s = vm.state.until { it.devices.isNotEmpty() && it.sessions.isNotEmpty() }
         assertEquals("d1", s.devices.first().id)
-        vm.askRevoke(s.devices.first())
+        assertFalse(s.afterRefusal)
+        vm.askRevoke(RevokeTarget.Device(s.devices.first()))
         assertNull(vm.state.value.confirm)
-        vm.askRevoke(s.devices.last())
+        vm.askRevoke(RevokeTarget.Device(s.devices.last()))
         vm.revoke()
         assertEquals(listOf("d1"), vm.state.until { it.revoking == null && it.devices.size == 1 }.devices.map { it.id })
+        vm.askRevoke(RevokeTarget.Session(s.sessions.single()))
+        vm.revoke()
+        assertTrue(vm.state.until { it.revoking == null && it.sessions.isEmpty() }.error == null)
+        assertEquals(1, routes.calls("DELETE /api/auth/sessions/0123456789abcdef0123456789abcdef").size)
+        // Only this phone is left: nothing for "Déconnecter les autres".
+        vm.askRevoke(RevokeTarget.Others)
+        assertNull(vm.state.value.confirm)
+    }
+
+    @Test
+    fun `sign out the others keeps this phone, after a refused QR sign-in`() = runTest {
+        routes.on("GET /api/auth/devices", 200, devices)
+        routes.on("GET /api/auth/sessions", 200, """{"sessions":[$browser]}""")
+        routes.on("POST /api/auth/sessions/revoke-others", 200, """{"ok":true,"revoked":2}""")
+        val vm = DevicesViewModel(mock.api<AuthApi>(), SavedStateHandle(mapOf("afterRefusal" to true)))
+        assertTrue(vm.state.until { it.loaded }.afterRefusal)
+        vm.askRevoke(RevokeTarget.Others)
+        assertEquals(RevokeTarget.Others, vm.state.value.confirm)
+        vm.revoke()
+        val s = vm.state.until { it.revokedOthers != null }
+        assertEquals(2, s.revokedOthers)
+        assertEquals(listOf("d1"), s.devices.map { it.id })
+        assertTrue(s.sessions.isEmpty())
+        assertFalse(s.hasOthers)
+        assertEquals(1, routes.calls("POST /api/auth/sessions/revoke-others").size)
+    }
+
+    @Test
+    fun `a session already gone reloads the list`() = runTest {
+        routes.on("GET /api/auth/devices", 200, devices)
+        routes.on("GET /api/auth/sessions", 200, """{"sessions":[$browser]}""")
+        routes.on("GET /api/auth/sessions", 200, """{"sessions":[]}""")
+        routes.on("DELETE /api/auth/sessions/0123456789abcdef0123456789abcdef", 404, """{"error":"Session not found"}""")
+        val vm = DevicesViewModel(mock.api<AuthApi>(), SavedStateHandle())
+        val s = vm.state.until { it.sessions.isNotEmpty() }
+        vm.askRevoke(RevokeTarget.Session(s.sessions.single()))
+        vm.revoke()
+        val after = vm.state.until { !it.loading && it.sessions.isEmpty() }
+        assertEquals(2, routes.calls("GET /api/auth/sessions").size)
+        assertNull(after.revoking)
+    }
+
+    @Test
+    fun `browser and system from a User-Agent`() {
+        assertEquals("Firefox" to "Linux", describeUserAgent("Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"))
+        assertEquals(
+            "Edge" to "Windows",
+            describeUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0"),
+        )
+        assertEquals(
+            "Chrome" to "Android",
+            describeUserAgent("Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"),
+        )
+        assertEquals(
+            "Safari" to "macOS",
+            describeUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15"),
+        )
+        assertEquals(
+            "Safari" to "iOS",
+            describeUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1"),
+        )
+        assertEquals(null to null, describeUserAgent(null))
+        assertEquals(null to null, describeUserAgent("curl/8.0"))
     }
 }

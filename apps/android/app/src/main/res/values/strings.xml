@@ -4,5 +4,7 @@
     <string name="home_title">Courrier</string>
     <string name="home_signed_in">Connecté en tant que %1$s sur %2$s.</string>
     <string name="home_next">La liste du courrier arrive dans la prochaine version.</string>
+    <string name="home_contacts">Contacts</string>
+    <string name="home_settings">Réglages</string>
     <string name="home_sign_out">Se déconnecter</string>
 </resources>

@@ -12,8 +12,12 @@ import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.feature.compose.ComposeMode
 import io.selfhostr.plimail.feature.compose.composeGraph
 import io.selfhostr.plimail.feature.compose.navigateToCompose
+import io.selfhostr.plimail.feature.contacts.ContactsGraph
+import io.selfhostr.plimail.feature.contacts.contactsGraph
 import io.selfhostr.plimail.feature.login.LoginGraph
 import io.selfhostr.plimail.feature.login.loginGraph
+import io.selfhostr.plimail.feature.settings.SettingsGraph
+import io.selfhostr.plimail.feature.settings.settingsGraph
 import io.selfhostr.plimail.feature.mailread.mailReadGraph
 import kotlinx.serialization.Serializable
 
@@ -42,6 +46,8 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
     NavHost(navController = navController, startDestination = start) {
         loginGraph(navController)
         composeGraph(navController)
+        contactsGraph(navController)
+        settingsGraph(navController, appVersion = BuildConfig.VERSION_NAME)
         mailReadGraph(
             onBack = { navController.popBackStack() },
             // The reader's modes have the same names as the composer's.
@@ -49,7 +55,13 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
         )
         composable<HomeDestination> {
             val session = (auth as? AuthState.SignedIn)?.session
-            HomeScreen(username = session?.username.orEmpty(), server = session?.serverUrl.orEmpty(), onSignOut = app::signOut)
+            HomeScreen(
+                username = session?.username.orEmpty(),
+                server = session?.serverUrl.orEmpty(),
+                onSignOut = app::signOut,
+                onContacts = { navController.navigate(ContactsGraph) },
+                onSettings = { navController.navigate(SettingsGraph) },
+            )
         }
     }
 }

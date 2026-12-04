@@ -192,6 +192,20 @@ export default defineFixtures({
       legacySkip: 'new route (native apps): the old backend has none',
     },
   ],
+  'auth.deviceEnrollmentSetup': {
+    name: 'unknown enrollment token',
+    anonymous: true,
+    body: () => ({ enrollmentToken: 'A'.repeat(43) }),
+    expectStatus: 400,
+    legacySkip: 'new route (native apps): the old backend has none',
+  },
+  'auth.deviceEnrollmentEnable': {
+    name: 'unknown enrollment token',
+    anonymous: true,
+    body: () => ({ enrollmentToken: 'A'.repeat(43), code: '123456' }),
+    expectStatus: 400,
+    legacySkip: 'new route (native apps): the old backend has none',
+  },
   'auth.deviceRefresh': [
     {
       name: 'a device token swaps itself',

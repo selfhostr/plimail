@@ -349,6 +349,46 @@ extension PlimailClient {
         }
     }
 
+    /// Rewrites an event with the form's values (the whole series for a recurring one).
+    public func update(eventId: String, _ event: NewEvent) async throws {
+        let dates = event.apiDates()
+        let body = Components.Schemas.UpdateEventBody(
+            lang: "fr",
+            timezone: event.allDay ? nil : TimeZone.current.identifier,
+            summary: event.summary,
+            location: event.location,
+            allDay: event.allDay,
+            start: dates.start,
+            end: dates.end,
+            calendarId: event.calendarId
+        )
+        try await signedIn {
+            switch try await client.calendarUpdateEvent(path: .init(eventId: eventId), body: .json(body)) {
+            case .ok: return
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case .forbidden(let r): throw PlimailError.rejected("forbidden", message: try? r.body.json.error)
+            case .notFound(let r): throw PlimailError.rejected("notFound", message: try? r.body.json.error)
+            case .conflict(let r): throw PlimailError.rejected("conflict", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    public func deleteEvent(eventId: String) async throws {
+        try await signedIn {
+            let body = Operations.CalendarDeleteEvent.Input.Body.json(.init(lang: "fr", timezone: TimeZone.current.identifier))
+            switch try await client.calendarDeleteEvent(path: .init(eventId: eventId), body: body) {
+            case .ok: return
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .forbidden(let r): throw PlimailError.rejected("forbidden", message: try? r.body.json.error)
+            case .notFound(let r): throw PlimailError.rejected("notFound", message: try? r.body.json.error)
+            case .conflict(let r): throw PlimailError.rejected("conflict", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
     /// Syncs every CalDAV account now.
     public func syncCalendars() async throws {
         try await signedIn {

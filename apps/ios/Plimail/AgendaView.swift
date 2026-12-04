@@ -16,6 +16,8 @@ struct AgendaView: View {
     @State private var syncing = false
     @State private var answering: String?
     @State private var creating = false
+    @State private var detail: CalendarEvent?
+    @State private var editing: CalendarEvent?
     @AppStorage("agendaMode") private var mode = AgendaMode.week
 
     private var week: [Date] { Week.days(around: selected) }
@@ -86,6 +88,20 @@ struct AgendaView: View {
                 .accessibilityIdentifier("newEventButton")
         }
         .task(id: LoadKey(start: range.start, end: range.end)) { await load() }
+        .sheet(item: $detail) { event in
+            EventDetailSheet(event: event, color: color(of: event), canEdit: !event.readOnly) {
+                detail = nil
+                editing = event
+            } delete: {
+                detail = nil
+                remove(event)
+            }
+        }
+        .sheet(item: $editing) { event in
+            NewEventSheet(calendars: calendars.filter { !$0.readOnly }, day: event.start, editing: event) {
+                Task { await load() }
+            }
+        }
         .sheet(isPresented: $creating) {
             NewEventSheet(calendars: calendars.filter { !$0.readOnly }, day: selected) {
                 Task { await load() }
@@ -232,6 +248,10 @@ struct AgendaView: View {
         EventCard(event: event, color: color(of: event), answering: answering == event.id) { answer in
             Task { await reply(event, answer) }
         }
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .onTapGesture { detail = event }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("event-\(event.id)")
     }
 
     /// The days of the list: the ones that have an event, from the chosen day.
@@ -296,6 +316,27 @@ struct AgendaView: View {
             if let message = model.failure(error) { store.show(message, isError: true) }
         }
         await load()
+    }
+
+    /// Takes the event off the screen and deletes it on the server once the "Annuler" toast has gone.
+    private func remove(_ event: CalendarEvent) {
+        let store = self.store
+        let model = self.model
+        let id = event.eventId
+        let before = events
+        events.removeAll { $0.eventId == id }
+        store.show(
+            String(localized: "Événement supprimé"),
+            undo: { events = before },
+            commit: {
+                guard store.sample == nil else { return }
+                do {
+                    try await store.client.deleteEvent(eventId: id)
+                } catch {
+                    events = before
+                    if let message = model.failure(error) { store.show(message, isError: true) }
+                }
+            })
     }
 
     private func reply(_ event: CalendarEvent, _ answer: CalendarEvent.Answer) async {
@@ -410,20 +451,33 @@ private struct NewEventSheet: View {
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     let calendars: [CalendarInfo]
+    let editing: CalendarEvent?
     let created: () -> Void
-    @State private var summary = ""
+    @State private var summary: String
     @State private var calendarId: String
-    @State private var allDay = false
+    @State private var allDay: Bool
     @State private var start: Date
     @State private var end: Date
-    @State private var location = ""
+    @State private var location: String
     @State private var saving = false
     @State private var failure: String?
 
-    init(calendars: [CalendarInfo], day: Date, created: @escaping () -> Void) {
+    init(calendars: [CalendarInfo], day: Date, editing: CalendarEvent? = nil, created: @escaping () -> Void) {
         self.calendars = calendars
+        self.editing = editing
         self.created = created
-        _calendarId = State(initialValue: calendars.first?.id ?? "")
+        _summary = State(initialValue: editing?.summary ?? "")
+        _location = State(initialValue: editing?.location ?? "")
+        _allDay = State(initialValue: editing?.allDay ?? false)
+        _calendarId = State(initialValue: editing?.calendarId ?? calendars.first?.id ?? "")
+        if let editing {
+            // An all-day event ends at the next midnight: the form shows its last day.
+            let last = editing.allDay
+                ? (Calendar.current.date(byAdding: .day, value: -1, to: editing.end) ?? editing.end) : editing.end
+            _start = State(initialValue: editing.start)
+            _end = State(initialValue: max(last, editing.start))
+            return
+        }
         // The next full hour of the chosen day.
         let calendar = Calendar.current
         let hour = calendar.isDateInToday(day) ? calendar.component(.hour, from: .now) + 1 : 9
@@ -458,7 +512,7 @@ private struct NewEventSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(Color.canvas)
-            .navigationTitle("Nouvel événement")
+            .navigationTitle(editing == nil ? "Nouvel événement" : "Modifier l'événement")
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: start) { previous, next in
                 // Moving the start keeps the length.
@@ -469,7 +523,7 @@ private struct NewEventSheet: View {
                     Button("Annuler") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Ajouter") { Task { await save() } }
+                    Button(editing == nil ? "Ajouter" : "Enregistrer") { Task { await save() } }
                         .disabled(saving || summary.trimmingCharacters(in: .whitespaces).isEmpty || calendarId.isEmpty)
                         .accessibilityIdentifier("saveEventButton")
                 }
@@ -488,12 +542,71 @@ private struct NewEventSheet: View {
             calendarId: calendarId, summary: summary.trimmingCharacters(in: .whitespaces), location: location,
             allDay: allDay, start: start, end: end)
         do {
-            if store.sample == nil { try await store.client.create(event) }
+            if store.sample == nil {
+                if let editing { try await store.client.update(eventId: editing.eventId, event) } else {
+                    try await store.client.create(event)
+                }
+            }
             created()
-            store.show(String(localized: "Événement ajouté"))
+            store.show(editing == nil ? String(localized: "Événement ajouté") : String(localized: "Événement modifié"))
             dismiss()
         } catch {
             failure = model.failure(error)
+        }
+    }
+}
+
+/// An event: when and where, with "Modifier" and "Supprimer".
+private struct EventDetailSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let event: CalendarEvent
+    let color: Color
+    let canEdit: Bool
+    let edit: () -> Void
+    let delete: () -> Void
+    @State private var confirming = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(event.summary.isEmpty ? String(localized: "(sans titre)") : event.summary)
+                        .font(.system(size: 20, weight: .semibold)).foregroundStyle(Color.ink)
+                    Text(event.start.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalizedFirst)
+                        .font(.system(size: 14)).foregroundStyle(Color.ink2)
+                    Text(event.timeLabel()).font(.system(size: 14)).foregroundStyle(Color.ink2)
+                }
+                Spacer(minLength: 0)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            if canEdit {
+                Button(action: edit) {
+                    Text("Modifier").font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.onPrimary)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(Color.primaryFill, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("editEventButton")
+                Button { confirming = true } label: {
+                    Text("Supprimer").font(.system(size: 16, weight: .medium)).foregroundStyle(Color.warningInk)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("deleteEventButton")
+            } else {
+                Text("Cet agenda est en lecture seule.").font(.system(size: 14)).foregroundStyle(Color.ink2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.canvas)
+        .presentationDetents([.height(300)])
+        .presentationBackground(Color.canvas)
+        .confirmationDialog("Supprimer cet événement ?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Supprimer", role: .destructive, action: delete)
         }
     }
 }

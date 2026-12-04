@@ -49,3 +49,5 @@ filter:
     - auth_removeLockPin
     - auth_lock
     - auth_unlock
+    - calendar_updateEvent
+    - calendar_deleteEvent

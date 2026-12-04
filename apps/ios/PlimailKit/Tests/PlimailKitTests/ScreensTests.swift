@@ -105,6 +105,23 @@ private var utc: Calendar {
     }
 }
 
+@Suite struct EventEditing {
+    @Test func updateAndDeleteHitTheEventRoutes() async throws {
+        let (client, transport) = try await signedIn()
+        let event = NewEvent(
+            calendarId: "c1", summary: "Dîner", location: "", allDay: false, start: Date(timeIntervalSince1970: 0),
+            end: Date(timeIntervalSince1970: 3600))
+        // The fixture server does not know the routes: what matters is the request that goes out.
+        _ = try? await client.update(eventId: "e1", event)
+        #expect(transport.requests.last?.method == .patch)
+        #expect(transport.requests.last?.path == "/api/calendar/events/e1")
+        #expect(transport.lastBody?["summary"] as? String == "Dîner")
+        _ = try? await client.deleteEvent(eventId: "e1")
+        #expect(transport.requests.last?.method == .delete)
+        #expect(transport.requests.last?.path?.hasPrefix("/api/calendar/events/e1") == true)
+    }
+}
+
 @Suite struct SignatureText {
     @Test func plainTextOfHTML() {
         let signature = MailSignature(id: "s", name: "Pro", html: "<div>Alex &amp; Co</div><div><br></div><div>+41 79</div>")

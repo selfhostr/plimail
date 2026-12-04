@@ -177,10 +177,14 @@ class QrPairing @Inject constructor(
      * Long-polls until the computer decides or the pairing expires. A server (or a proxy) that answers
      * `claimed` at once is polled at most once per [minInterval], and nothing is sent after [QrClaim.expiresAt].
      */
-    suspend fun await(claim: QrClaim, minInterval: Duration = 1.seconds): StoredSession {
+    suspend fun await(
+        claim: QrClaim,
+        minInterval: Duration = 1.seconds,
+        clock: TimeSource = TimeSource.Monotonic,
+    ): StoredSession {
         while (true) {
             if (claim.expiresAt.hasPassedNow()) throw QrException(QrError.Expired)
-            val started = TimeSource.Monotonic.markNow()
+            val started = clock.markNow()
             when (val step = exchange(claim)) {
                 is PairStep.SignedIn -> return step.session
                 PairStep.Waiting -> {

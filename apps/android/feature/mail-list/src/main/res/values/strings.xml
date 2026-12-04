@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <!-- Inbox.dc.html -->
+    <string name="mail_unified">Toutes les boîtes</string>
+    <string name="mail_all">Toutes</string>
+    <string name="mail_mailboxes">Boîtes et dossiers</string>
+    <string name="mail_sync">Synchroniser</string>
+    <string name="mail_search">Rechercher</string>
+    <string name="mail_today">Aujourd\'hui</string>
+    <string name="mail_older">Plus anciens</string>
+    <string name="mail_yesterday">Hier</string>
+    <string name="mail_compose">Écrire</string>
+    <string name="mail_no_subject">(Sans objet)</string>
+    <string name="mail_unknown_sender">(Expéditeur inconnu)</string>
+    <string name="mail_empty">Aucun message dans cette boîte.</string>
+    <string name="mail_loading_more">Chargement…</string>
+    <string name="mail_unread">Non lu</string>
+    <string name="mail_starred">Suivi</string>
+    <string name="mail_attachment">Pièce jointe</string>
+    <string name="mail_account_of">Boîte de %1$s</string>
+    <plurals name="mail_thread_count">
+        <item quantity="one">%d message</item>
+        <item quantity="many">%d messages</item>
+        <item quantity="other">%d messages</item>
+    </plurals>
+
+    <!-- Actions on a mail: swipes, long press, selection bar -->
+    <string name="mail_mark_read">Marquer comme lu</string>
+    <string name="mail_mark_unread">Marquer comme non lu</string>
+    <string name="mail_archive">Archiver</string>
+    <string name="mail_trash">Supprimer</string>
+    <string name="mail_star">Suivre</string>
+    <string name="mail_unstar">Ne plus suivre</string>
+    <string name="mail_select">Sélectionner</string>
+    <string name="mail_cancel_selection">Annuler la sélection</string>
+    <plurals name="mail_selected">
+        <item quantity="one">%d sélectionné</item>
+        <item quantity="many">%d sélectionnés</item>
+        <item quantity="other">%d sélectionnés</item>
+    </plurals>
+
+    <!-- Toasts (the web's wording, apps/web/src/strings.ts) -->
+    <string name="mail_undo">Annuler</string>
+    <!-- One and many apart (not plurals): the single case has no number, which lint refuses in a plural. -->
+    <string name="mail_done_trashed_one">Mail mis à la corbeille.</string>
+    <string name="mail_done_trashed_many">%1$d mails mis à la corbeille.</string>
+    <string name="mail_done_archived_one">Mail archivé.</string>
+    <string name="mail_done_archived_many">%1$d mails archivés.</string>
+    <string name="mail_error_read">Le mail n\'a pas pu être marqué comme lu.</string>
+    <string name="mail_error_unread">Le mail n\'a pas pu être marqué comme non lu.</string>
+    <string name="mail_error_star">L\'étoile n\'a pas pu être changée.</string>
+    <string name="mail_error_unstar">L\'étoile n\'a pas pu être retirée.</string>
+    <string name="mail_error_archive">Le mail n\'a pas pu être archivé.</string>
+    <string name="mail_error_delete">Le mail n\'a pas pu être supprimé.</string>
+    <string name="mail_error_no_archive_folder">Ce compte n\'a pas de dossier d\'archives : le mail n\'a pas été archivé.</string>
+    <string name="mail_error_no_trash">Ce compte n\'a pas de corbeille : le mail n\'a pas été supprimé.</string>
+    <string name="mail_error_changed">Ce mail a changé sur le serveur et n\'a pas été supprimé. La liste a été rechargée.</string>
+    <string name="mail_error_not_found">Ce mail n\'existe plus sur le serveur. La liste a été rechargée.</string>
+    <string name="mail_error_network">Le serveur ne répond pas. Rien n\'a été modifié.</string>
+    <string name="mail_sync_limited">Trop de synchronisations demandées. Réessayez dans une minute.</string>
+    <string name="mail_offline">Le serveur est injoignable.</string>
+
+    <!-- Mailboxes.dc.html -->
+    <string name="mailboxes_title">Boîtes</string>
+    <string name="mailboxes_done">Terminé</string>
+    <string name="mailboxes_error">Erreur de connexion</string>
+    <string name="mailboxes_hidden">Dossiers masqués (%1$d)</string>
+    <string name="mailboxes_failed">Les boîtes n\'ont pas pu être chargées.</string>
+    <string name="mailboxes_retry">Réessayer</string>
+    <string name="folder_inbox">Boîte de réception</string>
+    <string name="folder_drafts">Brouillons</string>
+    <string name="folder_sent">Envoyés</string>
+    <string name="folder_archive">Archives</string>
+    <string name="folder_junk">Indésirables</string>
+    <string name="folder_trash">Corbeille</string>
+
+    <!-- The bottom bar -->
+    <string name="tab_mail">Courrier</string>
+    <string name="tab_agenda">Agenda</string>
+    <string name="tab_contacts">Contacts</string>
+    <string name="tab_settings">Réglages</string>
+</resources>

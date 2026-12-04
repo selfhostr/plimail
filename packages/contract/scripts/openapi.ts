@@ -85,6 +85,39 @@ function checkPathParams(route: RouteContract) {
       throw new Error(`${route.id}: path parameter :${name} is not declared in \`params\``);
 }
 
+/**
+ * `Retry-After` of a 429: the routes with a budget send it (seconds until it is back), the others may not.
+ * Described once here rather than on every route.
+ */
+const RETRY_AFTER = z.object({
+  'Retry-After': z
+    .int()
+    .optional()
+    .meta({ description: 'Seconds to wait before trying again, when the server knows it.' }),
+});
+
+/** The component name of each exported schema, to point the stream events at them. */
+const NAMES = new Map(Object.entries(namedSchemas(false)).map(([name, schema]) => [schema, name]));
+
+/**
+ * The `text/event-stream` media type of a streaming 200. OpenAPI 3.1 has no way to type the events, so the
+ * body is a string and `x-sse-events` names, for each `event:`, the component its `data` (JSON) decodes to.
+ * The components are thereby kept in the document, and generated as models.
+ */
+function eventStream(route: RouteContract, schema: z.ZodType) {
+  const events = Object.entries(route.stream?.events ?? {}).map(([event, data]) => {
+    const name = NAMES.get(data);
+    if (!name) throw new Error(`${route.id}: the \`${event}\` event's data is not an exported schema`);
+    return [event, { $ref: `#/components/schemas/${name}` }] as const;
+  });
+  return {
+    schema: route.stream?.json
+      ? z.string().meta({ description: 'Server-sent events, with `Accept: text/event-stream`.' })
+      : schema,
+    'x-sse-events': Object.fromEntries(events),
+  };
+}
+
 function operation(route: RouteContract): ZodOpenApiOperationObject {
   checkPathParams(route);
   const responses: Record<string, ZodOpenApiResponseObject> = {};
@@ -103,9 +136,23 @@ function operation(route: RouteContract): ZodOpenApiOperationObject {
   if (route.body && !isEmpty(route.body)) op.requestBody = { required: true, content: content(route.body) };
   for (const [code, schema] of Object.entries(route.responses)) {
     if (!schema) continue;
+    // Optional in the document even where the server always sends them: a generated client must not
+    // refuse an answer whose header a proxy or a test fixture dropped (swift-openapi-generator would).
+    const headers =
+      route.responseHeaders?.[Number(code)]?.partial() ?? (code === '429' ? RETRY_AFTER : undefined);
+    const streamed = code === '200' && route.stream;
     responses[code] = {
       description: STATUS_CODES[Number(code)] ?? code,
       ...(isEmpty(schema) ? {} : { content: content(schema) }),
+      ...(streamed
+        ? {
+            content: {
+              ...(route.stream?.json ? content(schema) : {}),
+              'text/event-stream': eventStream(route, schema),
+            },
+          }
+        : {}),
+      ...(headers ? { headers } : {}),
     };
   }
   return op;

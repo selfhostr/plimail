@@ -6,7 +6,12 @@ import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
+import io.selfhostr.plimail.core.ui.ToastText
+import io.selfhostr.plimail.core.ui.UndoCenter
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -32,8 +37,15 @@ class ReadViewModelTest {
     private val mock = MockServer(token = "device-token")
     private val routes = Routes().also { mock.server.dispatcher = it }
 
+    /** Holds for 300 ms, on its own scope: the reader is closed by the time the server is asked. */
+    private val undoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val undo = UndoCenter(undoScope, windowMs = 300)
+
     @AfterEach
-    fun close() = mock.close()
+    fun close() {
+        undoScope.cancel()
+        mock.close()
+    }
 
     private fun vm(threadId: String? = null): ReadViewModel {
         val client = PlimailHttp.client(mock.current)
@@ -43,6 +55,7 @@ class ReadViewModelTest {
             AttachmentDownloader(client, tmp),
             ThumbnailDecoder { null },
             BodyResources(client),
+            undo,
         )
     }
 
@@ -139,36 +152,49 @@ class ReadViewModelTest {
     }
 
     @Test
-    fun `archive closes the reader, an account without archive says so`() = runTest {
+    fun `archive closes the reader at once, then reaches the server, and no archive folder is a toast`() = runTest {
         basics()
         val vm = vm()
         vm.ready()
         vm.events.test {
             routes["POST /api/mail/messages/bulk-archive"] = json(200, """{"ok":true,"archived":[],"noArchiveFolder":["$ACCOUNT"]}""")
             vm.archive()
-            until { !(vm.state.value.notice == null) }
-            assertEquals(ReadNotice.NoArchiveFolder, vm.state.value.notice)
-            assertEquals("""{"ids":["$MESSAGE"]}""", routes.calls("POST /api/mail/messages/bulk-archive").single().body.readUtf8())
-
-            routes["POST /api/mail/messages/bulk-archive"] = json(200, """{"ok":true,"archived":["$MESSAGE"],"noArchiveFolder":[]}""")
-            vm.archive()
             assertEquals(ReadEvent.Close, awaitItem())
+            assertEquals(setOf(MESSAGE), undo.hidden.value)
+            assertTrue(undo.toast.value!!.undoable)
+            until { undo.toast.value?.undoable == false }
+            assertEquals(ToastText(R.string.read_notice_no_archive), undo.toast.value!!.text)
+            assertEquals("""{"ids":["$MESSAGE"]}""", routes.calls("POST /api/mail/messages/bulk-archive").single().body.readUtf8())
         }
     }
 
     @Test
-    fun `delete closes, and no trash is a notice`() = runTest {
+    fun `Annuler after a delete keeps the mail, the server is never asked`() = runTest {
+        basics()
+        val vm = vm()
+        vm.ready()
+        vm.events.test {
+            routes["DELETE /api/mail/messages/$MESSAGE"] = json(200, """{"ok":true}""")
+            vm.delete()
+            assertEquals(ReadEvent.Close, awaitItem())
+            assertTrue(undo.undo())
+            assertTrue(undo.hidden.value.isEmpty())
+            withContext(Dispatchers.Default) { delay(200) }
+            assertTrue(routes.calls("DELETE /api/mail/messages/$MESSAGE").isEmpty())
+        }
+    }
+
+    @Test
+    fun `no trash folder is a toast once the delete reaches the server`() = runTest {
         basics()
         val vm = vm()
         vm.ready()
         vm.events.test {
             routes["DELETE /api/mail/messages/$MESSAGE"] = json(422, """{"error":"No Trash folder configured for this account"}""")
             vm.delete()
-            until { !(vm.state.value.notice == null) }
-            assertEquals(ReadNotice.NoTrash, vm.state.value.notice)
-            routes["DELETE /api/mail/messages/$MESSAGE"] = json(200, """{"ok":true}""")
-            vm.delete()
             assertEquals(ReadEvent.Close, awaitItem())
+            until { undo.toast.value?.undoable == false }
+            assertEquals(ToastText(R.string.read_notice_no_trash), undo.toast.value!!.text)
         }
     }
 
@@ -189,6 +215,7 @@ class ReadViewModelTest {
             vm.moveTo("Projets/Salle")
             assertEquals(ReadEvent.Close, awaitItem())
             assertNull(vm.state.value.move)
+            until { routes.calls("POST /api/mail/messages/bulk-move").isNotEmpty() }
             assertEquals("""{"ids":["$MESSAGE"],"folder":"Projets/Salle"}""", routes.calls("POST /api/mail/messages/bulk-move").single().body.readUtf8())
         }
     }
@@ -212,6 +239,8 @@ class ReadViewModelTest {
             vm.markUnread()
             assertEquals(ReadEvent.Close, awaitItem())
             assertEquals("""{"read":false}""", routes.calls("PATCH /api/mail/messages/$MESSAGE/read").last().body.readUtf8())
+            assertTrue(undo.undo())
+            until { routes.calls("PATCH /api/mail/messages/$MESSAGE/read").last().body.readUtf8() == """{"read":true}""" }
         }
     }
 

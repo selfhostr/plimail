@@ -62,4 +62,8 @@
     <string name="read_notice_download_failed">Le téléchargement a échoué. Réessayez.</string>
     <string name="read_notice_no_app">Aucune application ne peut ouvrir ce fichier.</string>
     <string name="read_loading">Chargement du message</string>
+    <string name="read_done_archived">Mail archivé.</string>
+    <string name="read_done_trashed">Mail mis à la corbeille.</string>
+    <string name="read_done_moved">Mail déplacé.</string>
+    <string name="read_done_unread">Mail marqué comme non lu.</string>
 </resources>

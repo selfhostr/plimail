@@ -3,6 +3,7 @@ package io.selfhostr.plimail.feature.settings
 import androidx.lifecycle.SavedStateHandle
 import io.selfhostr.plimail.api.endpoints.AccountsApi
 import io.selfhostr.plimail.api.endpoints.AuthApi
+import io.selfhostr.plimail.api.endpoints.MailSendApi
 import io.selfhostr.plimail.api.endpoints.SignaturesApi
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
@@ -109,7 +110,7 @@ class SettingsViewModelTest {
             200,
             """[{"id":"s1","name":"Pro","html":"<div><b>Noé</b></div><div><img src=\"/api/signature-images/x\"></div>","created_at":"2026-01-01T10:00:00Z","updated_at":"2026-01-01T10:00:00Z"}]""",
         )
-        val vm = SignatureEditViewModel(SavedStateHandle(mapOf("id" to "s1")), mock.api<SignaturesApi>())
+        val vm = SignatureEditViewModel(SavedStateHandle(mapOf("id" to "s1")), mock.api<SignaturesApi>(), mock.api<MailSendApi>())
         val loaded = vm.state.until { !it.loading }
         assertFalse(loaded.editable)
         assertEquals("Noé", loaded.text)
@@ -125,7 +126,7 @@ class SettingsViewModelTest {
 
     @Test
     fun `a new signature needs a name and is sent as HTML lines`() = runTest {
-        val vm = SignatureEditViewModel(SavedStateHandle(), mock.api<SignaturesApi>())
+        val vm = SignatureEditViewModel(SavedStateHandle(), mock.api<SignaturesApi>(), mock.api<MailSendApi>())
         vm.onText("Noé\n\nPlimail <dev>")
         vm.save()
         assertEquals(SettingsError.NameRequired, vm.state.value.error)

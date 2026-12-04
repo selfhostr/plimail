@@ -53,6 +53,11 @@ fun MessageBodyView(messageId: String, body: ReaderBody, resources: BodyResource
                 isVerticalScrollBarEnabled = false
                 isHorizontalScrollBarEnabled = false
                 webViewClient = ReaderClient(messageId, resources) { url -> link(url) }
+                // A pinch belongs to the body, not to the scrolling reader around it.
+                setOnTouchListener { v, event ->
+                    if (event.pointerCount > 1) v.parent?.requestDisallowInterceptTouchEvent(true)
+                    false
+                }
             }
         },
         update = { view ->
@@ -81,7 +86,12 @@ private fun harden(settings: WebSettings) {
     settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
     settings.cacheMode = WebSettings.LOAD_NO_CACHE
     settings.mediaPlaybackRequiresUserGesture = true
-    settings.builtInZoomControls = false
+    // Fitted to the width, then pinch to zoom (retour 91), without the old +/- buttons.
+    settings.useWideViewPort = true
+    settings.loadWithOverviewMode = true
+    settings.setSupportZoom(true)
+    settings.builtInZoomControls = true
+    settings.displayZoomControls = false
     settings.safeBrowsingEnabled = true
 }
 

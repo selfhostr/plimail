@@ -4,6 +4,7 @@ import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.navigation
+import io.selfhostr.plimail.core.designsystem.MainTab
 import kotlinx.serialization.Serializable
 
 /** The settings tab (docs/design/mobile/Settings.dc.html) and its screens. */
@@ -22,6 +23,9 @@ data object SignaturesDestination
 /** [id] null: a new signature. */
 @Serializable
 data class SignatureEditDestination(val id: String? = null)
+
+@Serializable
+data object PgpDestination
 
 @Serializable
 data object NotificationsDestination
@@ -49,9 +53,14 @@ data object AboutDestination
 /**
  * Sign-out goes through `SessionRepository`: the app's NavHost sees the state turn `SignedOut` and shows the
  * sign-in. [appVersion] is the app's `versionName`, shown under À propos. [onScanQr] opens the QR scan of the
- * sign-in module (the app wires it, a feature does not depend on another).
+ * sign-in module (the app wires it, a feature does not depend on another). [onTab]: the bottom bar.
  */
-fun NavGraphBuilder.settingsGraph(navController: NavController, appVersion: String, onScanQr: () -> Unit = {}) {
+fun NavGraphBuilder.settingsGraph(
+    navController: NavController,
+    appVersion: String,
+    onScanQr: () -> Unit = {},
+    onTab: (MainTab) -> Unit = {},
+) {
     val back: () -> Unit = { navController.popBackStack() }
     navigation<SettingsGraph>(startDestination = SettingsDestination) {
         composable<SettingsDestination> {
@@ -66,9 +75,11 @@ fun NavGraphBuilder.settingsGraph(navController: NavController, appVersion: Stri
                         SettingsEntry.Devices -> DevicesDestination()
                         SettingsEntry.ScanQr -> null
                         SettingsEntry.About -> AboutDestination
+                        SettingsEntry.Pgp -> PgpDestination
                     }
                     if (destination != null) navController.navigate(destination) else onScanQr()
                 },
+                onTab = onTab,
             )
         }
         composable<AccountsDestination> { AccountsRoute(onBack = back) }
@@ -81,6 +92,7 @@ fun NavGraphBuilder.settingsGraph(navController: NavController, appVersion: Stri
         }
         composable<PinEditDestination> { PinEditRoute(onDone = back) }
         composable<DevicesDestination> { DevicesRoute(onBack = back) }
+        composable<PgpDestination> { PgpRoute(onBack = back) }
         composable<AboutDestination> { AboutRoute(onBack = back, appVersion = appVersion) }
     }
 }

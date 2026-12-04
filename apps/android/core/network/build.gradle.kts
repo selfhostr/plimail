@@ -22,7 +22,7 @@ android {
  */
 val apiTags = listOf(
     "auth", "accounts", "mail", "mailSend", "search", "sync", "notifications",
-    "calendar", "contacts", "addressBooks", "tasks", "signatures", "senderFavicons", "system", "ai",
+    "calendar", "contacts", "addressBooks", "tasks", "signatures", "senderFavicons", "system", "ai", "push",
 )
 
 /**

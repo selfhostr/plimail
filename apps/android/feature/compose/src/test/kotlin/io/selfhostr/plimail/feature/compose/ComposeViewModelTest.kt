@@ -98,6 +98,13 @@ class ComposeViewModelTest {
     }
 
     /** Moves the virtual clock of `viewModelScope` (autosave, suggestions, undo countdown, polling). */
+    /**
+     * The send answer comes back on an OkHttp thread and the countdown starts there (unconfined main): it shows
+     * Held a moment before its first delay is on the test clock, and a clock advanced in between is lost (the
+     * flake of CI run 47334351472). Real time lets the delay register first.
+     */
+    private fun heldTimerArmed() = Thread.sleep(200)
+
     private fun advance(ms: Long) {
         main.dispatcher.scheduler.advanceTimeBy(ms)
         main.dispatcher.scheduler.runCurrent()
@@ -162,6 +169,7 @@ class ComposeViewModelTest {
         on("POST /api/mail/send/$PENDING_ID/cancel", 200, """{"cancelled":true}""")
         vm.send()
         until("held") { it.phase is SendPhase.Held }
+        heldTimerArmed()
         // The user's 5 s window, shorter than the server's 10 s remainingMs.
         assertEquals(SendPhase.Held(PENDING_ID, 5), vm.state.value.phase)
         val body = json(sent("POST /api/mail/send").single())
@@ -180,6 +188,7 @@ class ComposeViewModelTest {
         on("GET /api/mail/send/$PENDING_ID", 200, """{"status":"sent","result":{"ok":true}}""")
         vm.send()
         until("held again") { it.phase is SendPhase.Held }
+        heldTimerArmed()
         advance(5_000)
         assertEquals(SendPhase.Delivering, vm.state.value.phase)
         advance(1_000)
@@ -240,6 +249,7 @@ class ComposeViewModelTest {
         vm.onRecipientInput(RecipientField.To, "luc@exemple.ch ")
         vm.send()
         until("held") { it.phase is SendPhase.Held }
+        heldTimerArmed()
         val body = json(sent("POST /api/mail/send").single())
         val forwarded = body["forwardedAttachments"]!!.jsonArray.single().jsonObject
         assertEquals("2", forwarded["part"]!!.jsonPrimitive.content)

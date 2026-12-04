@@ -11,6 +11,8 @@ import io.selfhostr.plimail.api.models.MailSetReadRequest
 import io.selfhostr.plimail.api.models.MailSetStarRequest
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.bodyOrThrow
+import io.selfhostr.plimail.core.ui.ToastText
+import io.selfhostr.plimail.core.ui.UndoCenter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,6 +36,7 @@ class ReadViewModel @Inject constructor(
     private val thumbnails: ThumbnailDecoder,
     /** The loads a body may make (its image proxy), for the WebView. */
     val bodyResources: BodyResources,
+    private val undo: UndoCenter,
 ) : ViewModel() {
     // The fields of ReadDestination, as navigation stores them.
     private val messageId: String = checkNotNull(savedState.get<String>("messageId")) { "messageId is required" }
@@ -145,31 +148,36 @@ class ReadViewModel @Inject constructor(
         }
     }
 
+    /** Sent at once, then the reader closes; « Annuler » marks it read again. */
     fun markUnread() = act(ReadNotice.ActionFailed) {
         mail.mailSetRead(messageId, MailSetReadRequest(read = false)).bodyOrThrow()
+        undo.offer(ToastText(R.string.read_done_unread)) {
+            undo.launchQuietly { mail.mailSetRead(messageId, MailSetReadRequest(read = true)).bodyOrThrow() }
+        }
         true
     }
 
-    fun archive() = act(ReadNotice.ActionFailed) {
+    /**
+     * Archive, trash and move close the reader at once and are held for the undo window by the app's
+     * [UndoCenter] (as the list and the web): the server gets them when « Annuler » is no longer offered, and
+     * a refusal comes back as a toast, the reader being gone by then.
+     */
+    fun archive() = hold(ToastText(R.string.read_done_archived)) {
         val result = mail.mailBulkArchive(MailBulkDeleteRequest(ids = listOf(messageId))).bodyOrThrow()
         when {
-            messageId in result.archived -> true
-            result.noArchiveFolder.isNotEmpty() -> {
-                notice(ReadNotice.NoArchiveFolder)
-                false
-            }
-            else -> throw IOException("Not archived")
+            messageId in result.archived -> null
+            result.noArchiveFolder.isNotEmpty() -> R.string.read_notice_no_archive
+            else -> R.string.read_notice_failed
         }
     }
 
-    fun delete() = act(ReadNotice.ActionFailed) {
+    fun delete() = hold(ToastText(R.string.read_done_trashed)) {
         try {
             mail.mailDeleteMessage(messageId).bodyOrThrow()
-            true
+            null
         } catch (e: ApiException) {
             if (e.status != 422) throw e
-            notice(ReadNotice.NoTrash)
-            false
+            R.string.read_notice_no_trash
         }
     }
 
@@ -191,11 +199,27 @@ class ReadViewModel @Inject constructor(
 
     fun moveTo(path: String) {
         _state.update { it.copy(move = null) }
-        act(ReadNotice.MoveFailed) {
+        hold(ToastText(R.string.read_done_moved), failure = R.string.read_notice_move_failed) {
             val result = mail.mailBulkMove(MailBulkMoveRequest(ids = listOf(messageId), folder = path)).bodyOrThrow()
-            if (messageId !in result.moved) throw IOException("Not moved")
-            true
+            if (messageId in result.moved) null else R.string.read_notice_move_failed
         }
+    }
+
+    /** [send] answers null when done, else the string of why not; an exception is [failure]. */
+    private fun hold(text: ToastText, failure: Int = R.string.read_notice_failed, send: suspend () -> Int?) {
+        if (_state.value.busy) return
+        _state.update { it.copy(busy = true) }
+        undo.hold(text, listOf(messageId)) {
+            val problem = try {
+                send()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                failure
+            }
+            problem?.let { undo.inform(ToastText(it)) }
+        }
+        _events.trySend(ReadEvent.Close)
     }
 
     fun compose(mode: ComposeMode) {

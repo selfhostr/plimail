@@ -12,11 +12,6 @@ import io.selfhostr.plimail.api.models.MailSyncNowRequest
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -24,11 +19,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.IOException
-import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -45,30 +38,17 @@ enum class FailReason { Network, NoArchiveFolder, NoTrash, Changed, NotFound, Ot
 /** Something the user must be told about, after the screen already moved on (an action failed). */
 data class MailFailure(val action: MailAction, val reason: FailReason, val count: Int)
 
-/** A trash held back for its « Annuler » window. */
-interface PendingTrash {
-    val ids: List<String>
-
-    /** Puts the messages back if the trash was not sent yet; true when it was undone. */
-    fun undo(): Boolean
-}
-
 /**
  * The mail lists, accounts and folders, kept in memory for the life of the app (the offline store comes
  * later). Every action is optimistic: the cache changes at once and a failure puts back what did not happen
- * and is reported on [failures]. Archive and trash hide their rows ([hidden]) until the server answered; a
- * trash waits [undoWindowMs] first, on [scope], so leaving the screen does not cancel it.
+ * and is reported on [failures]. Archive and trash hide their rows ([hidden]) until the server answered; the
+ * « Annuler » window before them is the app's `UndoCenter`.
  */
 @Singleton
-class MailRepository internal constructor(
+class MailRepository @Inject constructor(
     private val mail: MailApi,
     private val accountsApi: AccountsApi,
-    private val scope: CoroutineScope,
-    val undoWindowMs: Long,
 ) {
-    @Inject
-    constructor(mail: MailApi, accountsApi: AccountsApi) :
-        this(mail, accountsApi, CoroutineScope(SupervisorJob() + Dispatchers.IO), UNDO_WINDOW_MS)
 
     private val _current = MutableStateFlow<Mailbox>(Mailbox.Unified)
     val current: StateFlow<Mailbox> = _current.asStateFlow()
@@ -188,7 +168,7 @@ class MailRepository internal constructor(
     /** The reader marks a message read on the server when it opens it: the list shows it read meanwhile. */
     fun markReadLocally(id: String) = editRows(listOf(id)) { it.withRead(true) }
 
-    /** Archives at once (no undo, as the web): the rows leave the list, and come back if the server refused. */
+    /** Archives now: the rows leave the list, and come back if the server refused. */
     suspend fun archive(ids: List<String>) {
         _hidden.update { it + ids }
         try {
@@ -208,28 +188,9 @@ class MailRepository internal constructor(
         }
     }
 
-    /** Hides the rows now and sends the trash after the undo window, unless [PendingTrash.undo] came first. */
-    fun trash(ids: List<String>): PendingTrash {
+    /** Sends to the trash now; the rows stay hidden until the server answered. */
+    suspend fun trash(ids: List<String>) {
         _hidden.update { it + ids }
-        // Set once, by whichever comes first: the end of the window (send) or « Annuler » (put back).
-        val decided = AtomicBoolean(false)
-        val job: Job = scope.launch {
-            delay(undoWindowMs)
-            if (decided.compareAndSet(false, true)) sendTrash(ids)
-        }
-        return object : PendingTrash {
-            override val ids = ids
-
-            override fun undo(): Boolean {
-                if (!decided.compareAndSet(false, true)) return false
-                job.cancel()
-                _hidden.update { it - ids.toSet() }
-                return true
-            }
-        }
-    }
-
-    private suspend fun sendTrash(ids: List<String>) {
         try {
             val res = mail.mailBulkDelete(MailBulkDeleteRequest(ids)).bodyOrThrow()
             dropRows(res.deleted)
@@ -288,8 +249,5 @@ class MailRepository internal constructor(
 
     companion object {
         const val PAGE_SIZE = 50
-
-        /** How long « Annuler » stays offered after a trash; the screen shows its toast as long. */
-        const val UNDO_WINDOW_MS = 5_000L
     }
 }

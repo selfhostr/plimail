@@ -30,6 +30,7 @@ JDK 17 and the Android SDK (platform 35). From this folder:
 | `core/network` | the generated client (`io.selfhostr.plimail.api.endpoints.<Tag>Api`, `...api.models`), OkHttp, `CurrentServer`, `bodyOrThrow` |
 | `core/auth` | `SessionRepository` (signed in or not), `KeystoreSessionStore` (device token sealed with a Keystore key), `DeviceSignIn`, `DeviceTokenRefresher`, `AppLock`, `QrPairing` and `QrApproval` (QR sign-in) |
 | `core/designsystem` | `PlimailTheme` (light and dark, colours of `packages/tokens`), `Space`, `Radius`, `FontSize`, buttons |
+| `core/push` | native push: `PushRegistrar` (relay and `push.register/unregisterDevice`), `WebPush` (aes128gcm decryption), `PlimailMessagingService` (FCM), `NewMailNotifier`, keys sealed by a Keystore key |
 | `core/testing` | `MainDispatcherExtension` (JUnit 5), `MockServer` (MockWebServer wired like the app) |
 | `feature/lock` | the lock screen (PIN pad, biometric prompt), drawn over the app by `MainActivity` while locked |
 | `feature/login` | sign-in with password and second factor (TOTP, recovery code, email code); the QR scan (CameraX and ZXing): pair this phone (flow A) or approve a browser (flow B) |
@@ -80,3 +81,23 @@ Every other property and request is unchanged.
 JUnit 5 for JVM tests (`kotlinx-coroutines-test`, Turbine, MockWebServer through `MockServer`). Compose
 screenshots run on the JVM with Robolectric and Roborazzi (JUnit 4, through the vintage engine). Never a real
 server: mocks, or the local lab.
+
+## Push
+
+FCM through the push relay (`apps/push-relay`, specs/api/push.md): the relay forwards the instance's encrypted
+Web Push to FCM as a data-only message (`data.p`, the `aes128gcm` ciphertext in base64url), and
+`PlimailMessagingService` decrypts it with this install's P-256 key and auth secret (RFC 8291), then shows it.
+No google-services.json and no Google services plugin: Firebase is set up by hand from four Gradle properties,
+
+```properties
+# ~/.gradle/gradle.properties, or -P on the command line
+plimail.fcm.projectId=...
+plimail.fcm.applicationId=1:...:android:...
+plimail.fcm.apiKey=...
+plimail.fcm.senderId=...
+```
+
+Without them (debug builds, CI) the app builds and runs with push off, and Réglages > Notifications says so.
+Push stays off until the user turns on "Sur ce téléphone" (which asks for the notification permission on
+Android 13 and later); sign-out unregisters the phone from the instance and the relay and forgets the keys.
+

@@ -82,6 +82,11 @@ Query:
   30 s, back to 1 s once an answer has `pending: false` (a transaction left open can hold the feed for minutes).
   `pending` is false on a reset.
 
+At most 120 calls per minute per user (in memory, per process), checked first:
+`429 { "error": "Too many sync requests, try again in a minute", "code": "rate_limited" }` with `Retry-After`
+(seconds). Each call is one REPEATABLE READ transaction of up to 500 payloads; a client paging with `hasMore`
+and backing off on `pending` stays far below.
+
 A change is `{ kind, op, id, seq }`, plus `payload` when `op` is `upsert`:
 
 | `kind`    | `id`               | `payload` (upsert)                                                                                                                                                             |

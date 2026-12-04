@@ -66,7 +66,12 @@ exactly as `forwardedMessages` does; the browser never downloads and re-uploads 
 be a row of an account of the session user (any of the user's accounts, not only the sending one), else
 `404 Forwarded message not found`, with nothing fetched. The same message named twice (in either field) is
 attached once; more than 20 distinct whole messages in all is `400 Too many forwarded messages (max 20)`. The raw
-source has no declared size: it counts in the 25 MB as it arrives (`400 Total attachment size exceeds 25 MB`).
+source has no declared size (no `messages.size` column, and the engine gives no RFC822.SIZE): before any fetch,
+the decoded sizes of its stored attachments count as a floor in the 25 MB with everything else, and a message
+whose floor no longer fits is not fetched; the source then counts in the 25 MB as it arrives
+(`400 Total attachment size exceeds 25 MB` either way). Whole messages are fetched one after the other, and one
+at a time per user across that user's parallel sends and draft saves (in memory, per process): a few parallel
+forwards of a large message wait for each other instead of loading together.
 Works the same for `mailSend.send`, the scheduled routes (the source is fetched when the message is scheduled and
 stored with it, like the other forwarded parts) and `mailSend.saveDraft`. Not stored as an upload: the upload quota
 (100 MB kept per user) does not apply.
@@ -622,7 +627,11 @@ draft on IMAP, replacing the previous copy.
 `messageId` only with `includeIdentity: true`; `scheduledRemoved` only with `fromScheduled`. The
 composer keeps `{ uid, folder, accountId }` as the pointer to replace next time.
 
-**Errors**: as above; `500 { error }` with the error message for IMAP failures.
+**Errors**: as above; `500 { error }` with the error message for IMAP failures. New: at most 60 saves per
+minute per user (in memory, per process), checked first:
+`429 { "error": "Too many draft saves in a short time. Try again in a minute.", "code": "rate_limited" }`
+with `Retry-After` (seconds). A forwarded whole message (`part: "rfc822"`) is fetched as on a send
+(see "Forward as attachment" above).
 
 **Side effects**: IMAP APPEND and expunge; `messages` row upsert and delete; `drafts_changed`.
 

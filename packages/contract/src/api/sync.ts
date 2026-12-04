@@ -1,7 +1,7 @@
 // What the user can see of their accounts' synchronisation: one read per user, the per-account view of
 // `MailEngine.health` without the admin detail of `/api/health`. Behaviour: specs/api/sync.md.
 import { z } from 'zod';
-import { ErrorBody } from '../common.ts';
+import { CodedErrorBody, ErrorBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 import { AccountErrorCode } from '../ws.ts';
 import { AccountWithAliases } from './accounts.ts';
@@ -134,7 +134,7 @@ export const syncRoutes = defineRoutes([
     path: '/api/sync/changes',
     auth: 'session',
     query: SyncChangesQuery,
-    responses: { 200: SyncChangesBody, 400: ErrorBody, 401: ErrorBody, 500: ErrorBody },
+    responses: { 200: SyncChangesBody, 400: ErrorBody, 401: ErrorBody, 429: CodedErrorBody, 500: ErrorBody },
     spec: `${SPEC}#syncchanges`,
   },
 ]);

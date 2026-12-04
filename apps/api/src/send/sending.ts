@@ -211,9 +211,39 @@ export const WHOLE_MESSAGE_PART = 'rfc822';
 const MAX_FORWARDED_MESSAGES = 20;
 
 /**
+ * What the database knows of a message's raw size: the decoded sizes of its stored attachments. There is no
+ * `messages.size` column and the engine gives no RFC822.SIZE, so this is a floor (the source is larger:
+ * base64, headers, bodies); enough to refuse an obviously too large forward before fetching a byte.
+ */
+export function knownRawFloor(row: Pick<MessageRow, 'attachments'>): number {
+  return row.attachments.reduce((n, a) => n + (Number(a.size) > 0 ? Number(a.size) : 0), 0);
+}
+
+/**
+ * Whole-message fetches of a user, one at a time: each holds a raw source in memory, so parallel sends or
+ * draft saves of one user forwarding large messages wait for each other instead of loading them together.
+ * Per process, keyed by user id; the tail of each user's chain is dropped once it settles.
+ */
+const rawFetchTails = new Map<string, Promise<unknown>>();
+
+export async function oneRawFetchAtATime<T>(userId: string, fn: () => Promise<T>): Promise<T> {
+  const before = rawFetchTails.get(userId) ?? Promise.resolve();
+  const mine = before.then(fn, fn);
+  const tail = mine.catch(() => {});
+  rawFetchTails.set(userId, tail);
+  try {
+    return await mine;
+  } finally {
+    if (rawFetchTails.get(userId) === tail) rawFetchTails.delete(userId);
+  }
+}
+
+/**
  * Forwarded parts (four at a time) and whole messages, fetched from the mail server, within 25 MB
- * together with the uploads. Parts are checked against their declared size before any fetch. A
- * forwarded attachment with `part: 'rfc822'` is the whole message, as in `forwardedMessages`.
+ * together with the uploads. Everything is looked up first and checked against what the database knows of
+ * its size (the declared part sizes, the attachment sizes of a whole message) before any fetch; then each
+ * fetched part or source counts as it arrives. A forwarded attachment with `part: 'rfc822'` is the whole
+ * message, as in `forwardedMessages`; whole messages are fetched one after the other, one at a time per user.
  */
 export async function resolveForwarded(
   svc: SendServices,
@@ -247,6 +277,14 @@ export async function resolveForwarded(
       return { row, part: f.part, filename: meta.filename || 'attachment' };
     }),
   );
+  // The same message asked twice is attached once.
+  const wholeRows: MessageRow[] = [];
+  for (const id of whole) {
+    const row = await svc.store.message(userId, id);
+    if (!row) throw new SendError(404, 'Forwarded message not found');
+    total += knownRawFloor(row);
+    wholeRows.push(row);
+  }
   if (total > MAX_ATTACHMENT_BYTES) throw tooBig();
   total = uploadedBytes(input.attachments);
 
@@ -268,17 +306,19 @@ export async function resolveForwarded(
   });
 
   const messages: OutgoingAttachment[] = [];
-  // The same message asked twice is attached once.
-  for (const id of whole) {
-    const row = await svc.store.message(userId, id);
-    if (!row) throw new SendError(404, 'Forwarded message not found');
-    const raw = await svc.mailbox
-      .fetchRaw(refOf(row))
-      .catch(fetchFailed('Could not fetch the forwarded message'));
+  for (const row of wholeRows) {
+    // What is left of the 25 MB must still hold this message's floor, or it is not fetched at all.
+    if (total + knownRawFloor(row) > MAX_ATTACHMENT_BYTES) throw tooBig();
+    const raw = await oneRawFetchAtATime(userId, () =>
+      svc.mailbox.fetchRaw(refOf(row)).catch(fetchFailed('Could not fetch the forwarded message')),
+    );
     if (!raw?.length) throw new SendError(502, 'Could not fetch the forwarded message');
     total += raw.length;
     if (total > MAX_ATTACHMENT_BYTES) throw tooBig();
-    messages.push(forwardedMessageAttachment(row.subject, Buffer.from(raw)));
+    // A view on the fetched bytes, not a copy: a large source is held once.
+    messages.push(
+      forwardedMessageAttachment(row.subject, Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength)),
+    );
   }
   return { parts: partAttachments, messages };
 }

@@ -6,9 +6,19 @@ import { DEFAULT_LIMIT, decodeCursor, MAX_LIMIT, readChanges } from '../sync/cha
 
 const [, changesRoute] = syncRoutes;
 
+/** Pages a user may read in a minute: each is a REPEATABLE READ transaction of up to 500 payloads. */
+export const SYNC_CHANGES_PER_MINUTE = 120;
+
 export function registerSyncChangeRoutes(api: Api): void {
   const { db } = api.deps;
   api.route(changesRoute, async (c, { query }) => {
+    const rate = c
+      .get('deps')
+      .mailAccounts.rateLimiter.consume(`syncChanges:${c.get('userId')}`, SYNC_CHANGES_PER_MINUTE, 60_000);
+    if (rate.limited) {
+      c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
+      return c.json({ error: 'Too many sync requests, try again in a minute', code: 'rate_limited' }, 429);
+    }
     const limit = query.limit === undefined ? DEFAULT_LIMIT : Number(query.limit);
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT)
       return c.json({ error: `limit must be 1 to ${MAX_LIMIT}` }, 400);

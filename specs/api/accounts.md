@@ -594,7 +594,8 @@ alerts (`alertMessages`, INV-23: new unread mail, rules and block list applied).
 pushes the event's `messages` (new to the database and unread; the first sync and backfill list none, so
 nothing from them alerts, INV-23) with the same payload. A folder that is not notified does not use the
 user's push rate budget. The user's notification rules then apply (`auth.md#authpatchpreferences`): a muted thread never
-pushes, an important sender (`notifyVips`) pushes from any folder and in quiet hours, quiet hours silence
+pushes, an important sender (`notifyVips`) pushes from any folder and in quiet hours
+(except from a `\Junk` or `\Trash` special-use folder), quiet hours silence
 the rest.
 
 Push payload (JSON, all devices): `title`, `body`, `icon`, `badge`, `url`, `count` (number of messages the push

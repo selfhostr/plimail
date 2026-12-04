@@ -472,13 +472,14 @@ const MORE_TABLES = [
   'carddav_books',
   'carddav_cards',
   'contacts',
+  'email_account_verifications',
 ];
 
 /**
  * Migration 0061_sync_more_kinds (specs/api/sync.md#syncchanges): the kinds `calendar`, `event`,
  * `addressBook` and `contact` (the server's own contacts and the CardDAV cards). Our functions and AFTER
  * triggers only, on calendars, calendar_events, caldav_accounts (the name), carddav_books, carddav_cards,
- * carddav_accounts (the name) and contacts; nothing is altered or rewritten. Calendars shared with the user
+ * carddav_accounts (the name), contacts, and email_account_verifications (`verified` of an account); nothing is altered or rewritten. Calendars shared with the user
  * are not in the feed (only the owner's).
  */
 export const SYNC_MORE_STATEMENTS: string[] = [
@@ -528,6 +529,16 @@ export const SYNC_MORE_STATEMENTS: string[] = [
     FOR EACH ROW WHEN (OLD.name IS DISTINCT FROM NEW.name) EXECUTE FUNCTION public.plimail_sync_caldav_account_update()`,
   `CREATE OR REPLACE TRIGGER plimail_sync_carddav_accounts_upd AFTER UPDATE ON carddav_accounts
     FOR EACH ROW WHEN (OLD.name IS DISTINCT FROM NEW.name) EXECUTE FUNCTION public.plimail_sync_carddav_account_update()`,
+  // `verified` of an account follows its address proof (specs/api/accounts.md#address-verification): a proof
+  // made or dropped, or one whose address no longer matches, is a change of the account. A code sent or tried
+  // alone is not. The expiry of a proof writes nothing: expireAddressProofs (changes.ts) covers it.
+  `CREATE OR REPLACE TRIGGER plimail_sync_email_account_verifications_ins AFTER INSERT ON email_account_verifications
+    FOR EACH ROW WHEN (NEW.verified_at IS NOT NULL) EXECUTE FUNCTION public.plimail_sync_account_parts()`,
+  `CREATE OR REPLACE TRIGGER plimail_sync_email_account_verifications_upd AFTER UPDATE ON email_account_verifications
+    FOR EACH ROW WHEN (${changed(['verified_at', 'address', 'account_email'])})
+    EXECUTE FUNCTION public.plimail_sync_account_parts()`,
+  `CREATE OR REPLACE TRIGGER plimail_sync_email_account_verifications_del AFTER DELETE ON email_account_verifications
+    FOR EACH ROW WHEN (OLD.verified_at IS NOT NULL) EXECUTE FUNCTION public.plimail_sync_account_parts()`,
   ...MORE_TABLES.map(
     (table) => `CREATE OR REPLACE TRIGGER plimail_sync_${table}_truncate AFTER TRUNCATE ON ${table}
     FOR EACH STATEMENT EXECUTE FUNCTION public.plimail_sync_truncated()`,

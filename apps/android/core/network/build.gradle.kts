@@ -51,6 +51,9 @@ val generateApiClient = tasks.register<GenerateTask>("generateApiClient") {
     inputs.file(preparedSpec)
     generatorName.set("kotlin")
     library.set("jvm-retrofit2")
+    // One partial overridden: `Patch<T>` for the properties `PrepareOpenApiSpec` marks `x-plimail-patch`.
+    templateDir.set(layout.projectDirectory.dir("openapi-templates").asFile.absolutePath)
+    inputs.dir(layout.projectDirectory.dir("openapi-templates"))
     inputSpec.set(preparedSpec.get().asFile.absolutePath)
     outputDir.set(generatedDir.get().asFile.absolutePath)
     packageName.set("io.selfhostr.plimail.api")
@@ -80,6 +83,16 @@ val generateApiClient = tasks.register<GenerateTask>("generateApiClient") {
         ),
     )
     logToStderr.set(false)
+    // A free-form object body (`auth.patchPreferences`) is a `Map<String, JsonElement?>`, which Kotlin compiles
+    // to `Map<String, ? extends JsonElement>`: Retrofit refuses a wildcard. `@JvmSuppressWildcards` keeps it out.
+    val apiDir = generatedDir.map { it.dir("src/main/kotlin/io/selfhostr/plimail/api/endpoints") }
+    doLast {
+        apiDir.get().asFile.listFiles { f -> f.extension == "kt" }?.forEach { f ->
+            val text = f.readText()
+            val fixed = text.replace("@Body requestBody: kotlin.collections.Map<", "@Body requestBody: @JvmSuppressWildcards kotlin.collections.Map<")
+            if (fixed != text) f.writeText(fixed)
+        }
+    }
 }
 
 android.sourceSets["main"].java.srcDir(generatedDir.map { it.dir("src/main/kotlin") })

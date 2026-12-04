@@ -6,7 +6,7 @@ import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/notifications.md';
 
-export const NotificationKind = z.enum(['rule_failed', 'ai_quota']);
+export const NotificationKind = z.enum(['rule_failed', 'ai_quota', 'new_sign_in']);
 
 export const ServerNotification = z.object({
   id: z.string(),

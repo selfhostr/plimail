@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { INVALID_SUMMARY, summaryOf } from '../addressBooks/store.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../testing.ts';
+import { expireAddressProofs } from './changes.ts';
 
 type Body = { reset: boolean; cursor: string; hasMore: boolean; pending: boolean; changes: SyncChange[] };
 
@@ -315,5 +316,52 @@ describe('sync.changes: address books and contacts', { timeout: 180_000 }, () =>
     expect((await q('SELECT 1 FROM sync_changes WHERE user_id = $1', [u.userId])).length).toBeGreaterThan(0);
     await q('DELETE FROM users WHERE id = $1', [u.userId]);
     expect(await q('SELECT 1 FROM sync_changes WHERE user_id = $1', [u.userId])).toHaveLength(0);
+  });
+});
+
+describe('sync.changes: verified of an account', { timeout: 180_000 }, () => {
+  it('follows its address proof: made, address changed, expired; a code sent or tried alone is no change', async () => {
+    const u = await user();
+    const accountId = await one(
+      "INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'W', 'w@example.org') RETURNING id",
+      [u.userId],
+    );
+    let cursor = (await drain(u.cookie, await start(u.cookie))).cursor;
+    // A code sent: no proof yet.
+    await q(
+      `INSERT INTO email_account_verifications (account_id, user_id, address, account_email, code_hash, code_expires_at)
+       VALUES ($1, $2, 'w@example.org', 'w@example.org', 'h', NOW() + interval '1 hour')`,
+      [accountId, u.userId],
+    );
+    await q('UPDATE email_account_verifications SET attempts = attempts + 1 WHERE account_id = $1', [
+      accountId,
+    ]);
+    let r = await drain(u.cookie, cursor);
+    expect(r.changes).toEqual([]);
+    await q(
+      'UPDATE email_account_verifications SET verified_at = NOW(), code_hash = NULL WHERE account_id = $1',
+      [accountId],
+    );
+    r = await drain(u.cookie, r.cursor);
+    expect(r.changes).toMatchObject([
+      { kind: 'account', op: 'upsert', id: accountId, payload: { verified: true } },
+    ]);
+    await q("UPDATE email_accounts SET email_address = 'other@example.org' WHERE id = $1", [accountId]);
+    r = await drain(u.cookie, r.cursor);
+    expect(r.changes).toMatchObject([{ kind: 'account', payload: { verified: false } }]);
+    await q("UPDATE email_accounts SET email_address = 'w@example.org' WHERE id = $1", [accountId]);
+    cursor = (await drain(u.cookie, r.cursor)).cursor;
+    // A year later the proof lapses with no write: the hourly check sends the account again.
+    await q(
+      "UPDATE email_account_verifications SET verified_at = NOW() - interval '366 days' WHERE account_id = $1",
+      [accountId],
+    );
+    cursor = (await drain(u.cookie, cursor)).cursor;
+    expect(await expireAddressProofs(t.db, new Date(Date.now() - 3 * 86_400_000))).toBeGreaterThanOrEqual(1);
+    expect(await expireAddressProofs(t.db, new Date())).toBe(0);
+    r = await drain(u.cookie, cursor);
+    expect(r.changes).toMatchObject([{ kind: 'account', id: accountId, payload: { verified: false } }]);
+    await q('DELETE FROM email_account_verifications WHERE account_id = $1', [accountId]);
+    expect((await drain(u.cookie, r.cursor)).changes).toMatchObject([{ kind: 'account', id: accountId }]);
   });
 });

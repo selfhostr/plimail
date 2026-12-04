@@ -5,6 +5,7 @@ import { createCipheriv, createDecipheriv, createHmac, timingSafeEqual } from 'n
 import type { SyncChange } from '@plimail/contract';
 import { type Database, deriveKey } from '@plimail/core';
 import { sql } from 'kysely';
+import { PROOF_VALID_MS, provesAddress } from '../accounts/addressVerification.ts';
 import { PgAccountStore } from '../accounts/pgStore.ts';
 import { listBooks, publicBook, publicCard, tables } from '../addressBooks/store.ts';
 import { listCalendars, publicCalendar } from '../calendar/store.ts';
@@ -257,11 +258,14 @@ async function accountPayloads(db: Database, userId: string, ids: string[]): Pro
   const want = new Set(ids);
   const rows = (await store.list(userId)).filter((r) => want.has(r.id));
   const aliases = await store.aliasesOf(rows.map((r) => r.id));
+  const proofs = await store.addressVerifications(rows.map((r) => r.id));
   return new Map(
-    rows.map((r) => [
-      r.id,
-      { ...publicAccount(r), aliases: aliases.filter((a) => a.account_id === r.id).map(publicAlias) },
-    ]),
+    rows.map((r) => {
+      const proof = proofs.find((p) => p.account_id === r.id);
+      const verified = provesAddress(proof, r.email_address);
+      const shown = publicAccount(r, verified);
+      return [r.id, { ...shown, aliases: aliases.filter((a) => a.account_id === r.id).map(publicAlias) }];
+    }),
   );
 }
 
@@ -366,6 +370,30 @@ export async function pruneSyncChanges(db: Database, keepDays = KEEP_DAYS, batch
     total += n;
     if (n < batch) return total;
   }
+}
+
+/**
+ * An address proof expires by time alone (PROOF_VALID_MS), with no write a trigger could see: the accounts
+ * whose proof expired in (since, now] get an `account` upsert, so the clients see `verified: false`. Run every
+ * hour from start (main.ts), the first time over the last KEEP_DAYS days; an upsert sent twice is harmless.
+ * Returns the number of accounts.
+ */
+export async function expireAddressProofs(db: Database, since: Date, now = new Date()): Promise<number> {
+  const { rows } = await sql<{ n: number }>`
+    WITH up AS (
+      INSERT INTO sync_changes (user_id, kind, entity_id, op)
+      SELECT a.user_id, 'account', a.id::text, 'upsert'
+      FROM email_account_verifications v JOIN email_accounts a ON a.id = v.account_id
+      WHERE v.verified_at IS NOT NULL
+        AND v.verified_at + make_interval(secs => ${PROOF_VALID_MS / 1000}) > ${since}
+        AND v.verified_at + make_interval(secs => ${PROOF_VALID_MS / 1000}) <= ${now}
+      ORDER BY a.id
+      ON CONFLICT (user_id, kind, entity_id) DO UPDATE
+        SET op = EXCLUDED.op, tx = EXCLUDED.tx, seq = EXCLUDED.seq, changed_at = EXCLUDED.changed_at
+      RETURNING 1
+    )
+    SELECT count(*)::int AS n FROM up`.execute(db);
+  return rows[0]?.n ?? 0;
 }
 
 /**

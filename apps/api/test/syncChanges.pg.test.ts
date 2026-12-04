@@ -3,10 +3,17 @@
 // in between. Runs only when PLIMAIL_TEST_DATABASE_URL is set (pnpm --filter @plimail/api test:db).
 import type pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
-import { cursorKeys, decodeCursor, type Position, readChanges, rebaseForeignPositions } from '../src/sync/changes.ts';
+import {
+  cursorKeys,
+  decodeCursor,
+  type Position,
+  readChanges,
+  rebaseForeignPositions,
+} from '../src/sync/changes.ts';
 import { TEST_ENCRYPTION_KEY } from '../src/testing.ts';
 
 const KEYS = cursorKeys(TEST_ENCRYPTION_KEY);
+
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 
 const url = testDatabaseUrl();

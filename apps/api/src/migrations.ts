@@ -379,6 +379,65 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // specs/api/calendar.md#sharing: the recipient of a share is the user it was bound to when it was made, not
+    // whoever has a mail account with its address when it is read (an address is typed, never proved). A share
+    // without a row here is for nobody: no user, or more than one, had the address then. New tables only, the
+    // old backend ignores them after a rollback. Shares made before are bound once, to the one user holding the
+    // address: the marker table makes later starts skip it, or a later claim of the address would still take
+    // a share. Everything here runs in the one migration transaction.
+    name: '0019_calendar_share_recipients',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS calendar_share_recipients (
+        share_id  UUID PRIMARY KEY REFERENCES calendar_shares(id) ON DELETE CASCADE,
+        user_id   UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE
+      )`,
+      'CREATE INDEX IF NOT EXISTS calendar_share_recipients_user_idx ON calendar_share_recipients (user_id)',
+      `CREATE TABLE IF NOT EXISTS calendar_share_recipients_backfill (
+        id       INTEGER PRIMARY KEY CHECK (id = 1),
+        done_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      `INSERT INTO calendar_share_recipients (share_id, user_id)
+        SELECT s.id, min(e.user_id::text)::uuid
+        FROM calendar_shares s
+        JOIN calendars c ON c.id = s.calendar_id
+        JOIN email_accounts e ON lower(e.email_address) = s.email AND e.user_id <> c.user_id
+        WHERE NOT EXISTS (SELECT 1 FROM calendar_share_recipients_backfill)
+        GROUP BY s.id
+        HAVING count(DISTINCT e.user_id) = 1
+        ON CONFLICT (share_id) DO NOTHING`,
+      'INSERT INTO calendar_share_recipients_backfill (id) VALUES (1) ON CONFLICT (id) DO NOTHING',
+    ],
+  },
+  {
+    // specs/api/accounts.md#address-verification: proof that the user receives mail at an account's address,
+    // by a code the system email sends there, and the codes sent lately (for the send limits, which must
+    // outlive an account that is removed and added again). Two new tables, nothing existing touched: the old
+    // backend ignores them after a rollback. `address` is normalized by the API; `account_email` is the
+    // account's address byte for byte when the code was sent: the proof holds only while it is unchanged.
+    name: '0050_account_address_verifications',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS email_account_verifications (
+        account_id       UUID PRIMARY KEY REFERENCES email_accounts(id) ON DELETE CASCADE,
+        user_id          UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        address          TEXT NOT NULL,
+        account_email    TEXT NOT NULL,
+        verified_at      TIMESTAMPTZ,
+        code_hash        TEXT,
+        code_expires_at  TIMESTAMPTZ,
+        attempts         INTEGER NOT NULL DEFAULT 0
+      )`,
+      'CREATE INDEX IF NOT EXISTS email_account_verifications_address_idx ON email_account_verifications (address) WHERE verified_at IS NOT NULL',
+      `CREATE TABLE IF NOT EXISTS address_verification_sends (
+        id       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id  UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        address  TEXT NOT NULL,
+        sent_at  TIMESTAMPTZ NOT NULL
+      )`,
+      'CREATE INDEX IF NOT EXISTS address_verification_sends_user_idx ON address_verification_sends (user_id, sent_at)',
+      'CREATE INDEX IF NOT EXISTS address_verification_sends_address_idx ON address_verification_sends (address, sent_at)',
+    ],
+  },
+  {
     // specs/api/auth.md#device-tokens: the long-lived bearer tokens of the native apps, one row per device,
     // only the SHA-256 of the token stored. A new table; the old backend ignores it after a rollback.
     name: '0053_device_tokens',
@@ -481,6 +540,10 @@ const LOCK_KEY = 7_361_204_919;
 export const TRIGGER_LOCK_TIMEOUT_MS = 2000;
 export const TRIGGER_ATTEMPTS = 4;
 
+const EXISTING_INDEX = /^CREATE (?:UNIQUE )?INDEX IF NOT EXISTS (\w+)\s/;
+const relationExists = async (trx: Database, name: string) =>
+  (await sql<{ r: string | null }>`SELECT to_regclass(${name})::text AS r`.execute(trx)).rows[0]?.r != null;
+
 const OUR_TRIGGER = /^CREATE OR REPLACE TRIGGER (plimail_\w+)\s[\s\S]*?\sON (\w+)\s/;
 
 /** What a trigger statement left in the database: created, already there, or an older one kept. */
@@ -571,6 +634,11 @@ export async function applyMigrations(
     await sql`SELECT pg_advisory_xact_lock(${LOCK_KEY})`.execute(trx);
     for (const m of MIGRATIONS) {
       for (const statement of m.statements) {
+        // CREATE INDEX IF NOT EXISTS takes its SHARE lock before it finds the index there: on every start it
+        // would wait behind each open writer of the table (and they behind it). Same rule as Postgres's IF NOT
+        // EXISTS (any relation of that name), checked without a lock.
+        const index = EXISTING_INDEX.exec(statement);
+        if (index && (await relationExists(trx, index[1] as string))) continue;
         const trigger = OUR_TRIGGER.exec(statement);
         if (trigger)
           await applyTriggerStatement(

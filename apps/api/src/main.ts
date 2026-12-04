@@ -54,7 +54,13 @@ import { startUploadPurge } from './send/uploads.ts';
 import { createShutdown } from './shutdown.ts';
 import { sanitizeSignatureHtml } from './signatureHtml.ts';
 import { PgSignatureStore } from './signatureStore.ts';
-import { FeedHorizonWatch, pruneSyncChanges, rebaseForeignPositions } from './sync/changes.ts';
+import {
+  expireAddressProofs,
+  FeedHorizonWatch,
+  KEEP_DAYS,
+  pruneSyncChanges,
+  rebaseForeignPositions,
+} from './sync/changes.ts';
 import { PgUserDirectory } from './users.ts';
 import { muteAwareMapper } from './ws/mapEvent.ts';
 
@@ -115,6 +121,7 @@ await logDisplacedRecoveryEmails(db, log).catch((err) =>
 // specs/api/sync.md#syncchanges (Resets): feed positions a logical restore brought from another cluster.
 await rebaseForeignPositions(db, log).catch((err) => log.error({ err }, 'sync feed positions not checked'));
 const feedWatch = new FeedHorizonWatch();
+let proofsCheckedTo = new Date(Date.now() - KEEP_DAYS * 86_400_000);
 // Not awaited: the server answers while the search indexes are built. The stop cancels it.
 const indexBuild = startIndexBuild(db, log);
 const bus = new EventBus((err, userId, event) =>
@@ -295,6 +302,18 @@ const housekeeping = [
   // specs/api/sync.md#syncchanges: rows of the change feed older than KEEP_DAYS.
   setInterval(
     () => pruneSyncChanges(db).catch((err) => log.error({ err }, 'sync changes not pruned')),
+    60 * 60 * 1000,
+  ),
+  // specs/api/sync.md#syncchanges: an address proof that expired turns `verified` of its account false.
+  setInterval(
+    () => {
+      const now = new Date();
+      expireAddressProofs(db, proofsCheckedTo, now)
+        .then(() => {
+          proofsCheckedTo = now;
+        })
+        .catch((err) => log.error({ err }, 'expired address proofs not sent to the sync feed'));
+    },
     60 * 60 * 1000,
   ),
   // specs/api/sync.md#syncchanges (Ordering): a write transaction left open holds the feed back for everyone.

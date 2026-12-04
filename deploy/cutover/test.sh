@@ -74,16 +74,61 @@ services:
 Y
 printf 'services:\n  plimail:\n    image: %s:good\n' "$F" > "$PLIMAIL_DIR/docker-compose.override.yml"
 cd "$PLIMAIL_DIR"; docker compose up -d >/dev/null
-for _ in $(seq 30); do docker compose exec -T postgres pg_isready -U mailflow >/dev/null 2>&1 && break; sleep 1; done
+# pg_isready also answers for the temporary server of initdb: wait for the database itself.
+for _ in $(seq 30); do
+  docker compose exec -T postgres psql -U mailflow -d mailflow -Atc 'SELECT 1' >/dev/null 2>&1 && break; sleep 1
+done
 curl -fsS "$HEALTH_URL" >/dev/null 2>&1 || sleep 2
 pin() { awk '/image:/{print $2}' docker-compose.override.yml; }
+sql() { docker compose exec -T postgres psql -U mailflow -d mailflow -XAtq -v ON_ERROR_STOP=1 -c "$1"; }
+# What the data step works on: a user with preferences in MailFlow's shapes, and rows loaded without their
+# sequence values (ids 1-41 while the sequence is still at 1).
+LEGACY='{"hiddenFolders": {"acc": ["Junk"]}, "autoLockMinutes": 5, "theme": "selfhostr"}'
+sql "CREATE TABLE users (id uuid PRIMARY KEY, preferences jsonb NOT NULL DEFAULT '{}');
+     INSERT INTO users VALUES ('00000000-0000-0000-0000-000000000001', '$LEGACY'),
+       ('00000000-0000-0000-0000-000000000002', '\"a JSON scalar\"');
+     CREATE TABLE auth_events (id serial PRIMARY KEY);
+     INSERT INTO auth_events (id) SELECT generate_series(1, 41);" >/dev/null
+prefs() { sql "SELECT preferences FROM users ORDER BY id"; }
+ORIG=$(prefs)
 
 # dry run changes nothing
 out=$("$here/cutover.sh" --dry-run $F:good2 2>&1)
 echo "$out" | grep -q 'pg_dump' || fail "dry-run did not print pg_dump"
 echo "$out" | grep -q -- '--check-config=schema' || fail "dry-run did not print the schema check"
+echo "$out" | grep -q 'migrate-data.sh' || fail "dry-run did not print the data step"
 [ "$(pin)" = $F:good ] && [ ! -d backups ] || fail "dry-run touched state"
+[ "$(prefs)" = "$ORIG" ] || fail "dry-run changed the preferences"
 ok dry-run prints and changes nothing
+
+# the data step on its own, dry run: everything checked, nothing written, no sequence moved
+"$here/migrate-data.sh" --dry-run --report "$W/dry.tsv" >"$W/out" 2>&1 || fail "data step dry run: $(cat "$W/out")"
+grep -q 'preferences to convert (dry run, nothing written): 1 user(s), 2 value(s)' "$W/out" && grep -q 'would be set past 41' "$W/out" \
+  || fail "data step dry run did not report: $(cat "$W/out")"
+[ "$(prefs)" = "$ORIG" ] && [ "$(sql "SELECT nextval('auth_events_id_seq')")" = 1 ] \
+  && [ -z "$(sql "SELECT to_regclass('cutover_preferences_backup')")" ] || fail "data step dry run wrote"
+sql "SELECT setval('auth_events_id_seq', 1, false)" >/dev/null
+grep -q "^rows	users	2	2$" "$W/dry.tsv" || fail "volumes report: $(head "$W/dry.tsv")"
+ok data step dry run reports and writes nothing
+
+# a dry run while the old backend writes a user row: it locks and writes nothing, so it neither waits for that
+# write nor fails on it (REPEATABLE READ would refuse a FOR UPDATE or UPDATE of a row changed meanwhile)
+docker compose exec -T postgres psql -U mailflow -d mailflow -XAtq -c \
+  "BEGIN; UPDATE users SET preferences = preferences; SELECT pg_sleep(4); COMMIT;" >/dev/null &
+writer=$!; sleep 1
+"$here/migrate-data.sh" --dry-run --report "$W/dry2.tsv" >"$W/out" 2>&1 || fail "dry run beside a writer: $(cat "$W/out")"
+wait $writer
+[ "$(prefs)" = "$ORIG" ] || fail "dry run beside a writer changed the preferences"
+ok data step dry run beside a concurrent write
+
+# apply and --revert refuse to run while the plimail service runs (cutover.sh and rollback.sh stop it first)
+for m in "" --revert; do
+  if "$here/migrate-data.sh" $m --report "$W/run.tsv" >"$W/out" 2>&1; then fail "data step $m ran beside plimail"; fi
+  grep -q 'plimail service is running' "$W/out" || fail "data step $m refusal: $(cat "$W/out")"
+done
+[ "$(prefs)" = "$ORIG" ] && [ -z "$(sql "SELECT to_regclass('cutover_preferences_backup')")" ] \
+  || fail "a refused data step wrote"
+ok data step refuses apply and revert while plimail runs
 
 # an image that refuses the configuration is stopped by the preflight, before the dump and the switch
 app=$(docker compose ps -q plimail)
@@ -109,6 +154,19 @@ grep -q 'refuses this database' "$W/out" && grep -q 0106_calendar_invitations "$
   || fail "schema check refusal touched state"
 ok schema check runs --check-config=schema on the network, read only: a refused database stops it, nothing touched
 
+# a data step that fails (here a broken SQL file) stops the cutover after the dump: the old backend runs again,
+# the pin and the preferences are unchanged
+docker tag $F:good $F:good2
+mkdir -p "$W/badsql"; cp "$here/../../apps/api/scripts/"*.sql "$W/badsql/"
+printf 'SELECT 1/0;\n' >> "$W/badsql/migrate-legacy-data.sql"
+if MIGRATE_SQL_DIR=$W/badsql "$here/cutover.sh" $F:good2 >"$W/out" 2>&1; then fail "failing data step returned 0"; fi
+grep -q 'stopped at the data step' "$W/out" || fail "data step failure not reported: $(cat "$W/out")"
+[ "$(pin)" = $F:good ] && [ "$(prefs)" = "$ORIG" ] || fail "failed data step changed state"
+docker compose ps --status running --services | grep -qx plimail && curl -fsS "$HEALTH_URL" >/dev/null \
+  || fail "old backend not running again after the failed data step"
+rm -rf backups
+ok a failed data step rolls back and starts the old backend again
+
 # the compose directory inside a larger repository (prod is a git-excluded folder of a checkout):
 # only changes in the compose directory block, not the rest of the checkout
 g() { git -C "$W" -c user.name=t -c user.email=t@t "$@"; }
@@ -133,7 +191,14 @@ d=$(ls backups/pre-cutover-*.dump); [ -s "$d" ] || fail "empty dump"
 [ "$(stat -c %a "$d")" = 600 ] || fail "dump mode $(stat -c %a "$d")"
 grep -q $F:good$ backups/override-pre-cutover-*.yml || fail "override not saved"
 [ "$(docker compose ps -q postgres)" = "$pg" ] || fail "postgres was recreated by the cutover"
-ok healthy cutover, dump 600, override saved, postgres untouched
+[ "$(sql "SELECT preferences->'hiddenFolders' FROM users WHERE jsonb_typeof(preferences) = 'object'")" = '["acc:Junk"]' ] \
+  && [ "$(sql "SELECT preferences->>'autoLockMinutes' FROM users WHERE jsonb_typeof(preferences) = 'object'")" = 5 ] \
+  && [ "$(sql "SELECT jsonb_typeof(preferences->'autoLockMinutes') FROM users WHERE jsonb_typeof(preferences) = 'object'")" = string ] \
+  || fail "preferences not converted: $(prefs)"
+[ "$(sql "SELECT count(*) FROM cutover_preferences_backup")" = 2 ] || fail "no backup of the original values"
+[ "$(sql "SELECT nextval('auth_events_id_seq')")" = 42 ] || fail "sequence not moved past its rows"
+[ "$(stat -c %a backups/migrate-data-*.tsv)" = 600 ] || fail "volumes report missing or not 600"
+ok healthy cutover, dump 600, override saved, postgres untouched, data step applied
 
 # idempotent: same image again keeps the saved override
 n=$(ls backups | wc -l); "$here/cutover.sh" $F:good2 >/dev/null
@@ -145,13 +210,15 @@ sleep 1
 if "$here/cutover.sh" $F:bad >/dev/null 2>&1; then fail "bad cutover returned 0"; fi
 [ "$(pin)" = $F:good2 ] || fail "not rolled back: $(pin)"
 curl -fsS "$HEALTH_URL" >/dev/null || fail "unhealthy after auto rollback"
-ok health timeout rolled back automatically
+[ "$(prefs)" = "$ORIG" ] || fail "rollback did not put the original preferences back: $(prefs)"
+ok health timeout rolled back automatically, original preferences back
 
 # manual rollback to the very first override
 "$here/rollback.sh" "$(ls backups/override-pre-cutover-*.yml | sort | head -n1)" >/dev/null
 [ "$(pin)" = $F:good ] || fail "manual rollback"
 out=$("$here/rollback.sh" --dry-run) || fail "rollback dry-run failed"
-echo "$out" | grep -q 'up -d --no-deps plimail' || fail "rollback dry-run: $out"
+echo "$out" | grep -q 'up -d --no-deps plimail' && echo "$out" | grep -q 'migrate-data.sh --revert' \
+  || fail "rollback dry-run: $out"
 [ "$(docker compose ps -q postgres)" = "$pg" ] || fail "postgres was recreated by the rollback"
 ok manual rollback and its dry-run, postgres untouched
 echo ALL PASS

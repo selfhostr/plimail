@@ -1,6 +1,6 @@
 // The private stack: the old backend (e2e/legacy, published image) with its PostgreSQL, Redis, Radicale
 // and a private Dovecot (compose.yml next to this package), and the new backend run on the host.
-import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, createWriteStream, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { waitForHealth } from './api.ts';
@@ -93,6 +93,24 @@ export const newUrl = (cfg: CutoverConfig) => `http://localhost:${cfg.newPort}`;
 /** Stops the old backend; PostgreSQL keeps the data (its tmpfs lives as long as its container). */
 export function stopLegacy(cfg: CutoverConfig): void {
   compose(cfg, 'stop', 'plimail');
+}
+
+/**
+ * deploy/cutover/migrate-data.sh (the G4 data step) on the stack's database, with the given flags; its output
+ * (stdout and stderr), and whether it exited 0. psql runs in the postgres container, as in production.
+ */
+export function dataStep(cfg: CutoverConfig, args: string[]): { ok: boolean; output: string } {
+  const psql = [
+    'docker compose',
+    `-f ${path.join(LEGACY_DIR, 'docker-compose.yml')}`,
+    `-f ${path.join(REPO_ROOT, 'e2e/cutover/compose.yml')}`,
+    'exec -T postgres psql -U mailflow -d mailflow',
+  ].join(' ');
+  const run = spawnSync('bash', [path.join(REPO_ROOT, 'deploy/cutover/migrate-data.sh'), ...args], {
+    env: { ...composeEnv(cfg), MIGRATE_PSQL: psql },
+    encoding: 'utf8',
+  });
+  return { ok: run.status === 0, output: `${run.stdout}${run.stderr}` };
 }
 
 export async function startLegacy(cfg: CutoverConfig): Promise<void> {

@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.serialization.json.JsonPrimitive
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -50,7 +49,7 @@ class ContactsRepository @Inject constructor(
                     else -> null
                 }
                 // 500 is the route's maximum; past it the list says how many more there are (`total`).
-                val page = contacts.contactsList(q = q, limit = JsonPrimitive(PAGE), isAuto = isAuto).bodyOrThrow()
+                val page = contacts.contactsList(q = q, limit = PAGE, isAuto = isAuto).bodyOrThrow()
                 ContactPage(page.contacts.map { it.toSummary() }, page.total, page.total > page.contacts.size)
             }
         }

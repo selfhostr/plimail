@@ -438,6 +438,21 @@ const APP_MIGRATIONS: Migration[] = [
     name: '0059_sync_truncate',
     statements: SYNC_TRUNCATE_STATEMENTS,
   },
+  {
+    // specs/api/auth.md#device-tokens: rotation of device tokens. A new table of the tokens a device replaced
+    // (SHA-256 only), dropped with the device; its newest `retired_at` dates the current token. No change to
+    // an existing table; the old backend ignores it after a rollback.
+    name: '0060_device_token_rotation',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS device_token_history (
+        token_hash   TEXT PRIMARY KEY,
+        device_id    UUID NOT NULL REFERENCES device_tokens(id) ON DELETE CASCADE,
+        retired_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        grace_until  TIMESTAMPTZ NOT NULL
+      )`,
+      'CREATE INDEX IF NOT EXISTS device_token_history_device_idx ON device_token_history (device_id)',
+    ],
+  },
 ];
 
 /**

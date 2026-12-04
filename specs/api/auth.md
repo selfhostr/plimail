@@ -283,9 +283,42 @@ New (native apps, Android and iOS): a long-lived, revocable credential per devic
   ignores): `device_tokens (id UUID PK, user_id UUID NOT NULL -> users ON DELETE CASCADE, token_hash TEXT
   NOT NULL UNIQUE, name TEXT NOT NULL, platform TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0, created_at
   TIMESTAMPTZ, last_used_at TIMESTAMPTZ, last_ip TEXT, revoked_at TIMESTAMPTZ)`.
-- **Valid** while `revoked_at` is NULL, `epoch` equals the user's [session epoch](#session-epoch), and the
-  token was used (else created) in the last 90 days. `last_used_at` and `last_ip` are rewritten at most
-  once a minute per device, after the answer.
+  Migration `0060_device_token_rotation` (a new table only, idempotent): `device_token_history (token_hash
+  TEXT PK, device_id UUID NOT NULL -> device_tokens ON DELETE CASCADE, retired_at TIMESTAMPTZ NOT NULL,
+  grace_until TIMESTAMPTZ NOT NULL)`, the SHA-256 of the tokens a device replaced. The newest `retired_at` of
+  a device is when its current token was issued; without a row, `created_at`.
+- **Valid** while `revoked_at` is NULL, `epoch` equals the user's [session epoch](#session-epoch), the
+  device was used (else created) in the last 90 days, and both absolute lifetimes hold (below).
+  `last_used_at` and `last_ip` are rewritten at most once a minute per device, after the answer.
+- **Lifetimes** (absolute, never extended by use; the user's `is_admin` is read at each request, so a
+  promotion shortens them at once):
+  - the token: `DEVICE_TOKEN_TTL_DAYS` (default 90) after it was issued (sign-in or
+    [auth.deviceRefresh](#authdevicerefresh)), `DEVICE_TOKEN_TTL_ADMIN_DAYS` (default 30) for an admin;
+  - the device: `DEVICE_MAX_AGE_DAYS` (default 365) after its sign-in (`created_at`), refreshes included,
+    `DEVICE_MAX_AGE_ADMIN_DAYS` (default 90) for an admin. Then the app signs in again.
+    Whole days from 1 to 3650; an admin value above the user one is lowered to it; anything else stops the start
+    (docs/CONFIG.md). The token's end, `min(issued + token TTL, created_at + max age)`, is the `expiresAt` of
+    [auth.deviceLogin](#authdevicelogin) and [auth.deviceRefresh](#authdevicerefresh). A token past it answers
+    `401 invalid_token` like any dead token.
+- **Rotation.** [auth.deviceRefresh](#authdevicerefresh) swaps the token for a new one. Any epoch bump
+  (password change, also the one made with a token, reset, admin revocation) ends the grace of every token
+  the user's devices replaced: a later use of one is a reuse. The replaced token
+  stays accepted for 5 minutes (requests in flight, an answer lost on the way); its hash is kept in
+  `device_token_history`. A replaced token used after its 5 minutes means two holders: the device is revoked
+  at once (`revoked_at`, sockets closed, `device_token_reuse` logged with `success: false`), and that request,
+  like every later one with any of its tokens, answers `401 invalid_token`. The same holds on `/ws`: the
+  device's open sockets close at once. History rows retired more than 90
+  days ago are pruned with the devices, except the newest of each device (it dates the current token); a
+  pruned token answers `401` without revoking.
+- **What the apps do.** Call [auth.deviceRefresh](#authdevicerefresh) at start and on coming to the
+  foreground when the last refresh is more than a day old (or less than half of the lifetime is left), one
+  refresh at a time (single flight: never two in parallel) and always keep the token of the newest answer
+  (every earlier answer's token is a replaced one: used after its 5 minutes, it revokes the device). Store the
+  new token durably (Keychain, Keystore) before dropping the old one. When the
+  answer is lost (network cut), send the refresh again with the old token within 5 minutes: the server answers
+  with a new token, and the token of the lost answer becomes the replaced one (5 minutes of grace too). Past
+  that, the old token revokes the device and the user signs in again. A `401 invalid_token` on any request:
+  drop the token, sign in again.
 - **Precedence.** A request whose `Authorization` header is `Bearer plmd_...` (well formed or not) is
   authenticated by the token alone. Another bearer value is not a device token: the request goes on as
   without one (the monitoring `HEALTH_TOKEN` of `/api/health` keeps working). For a device token:
@@ -306,16 +339,18 @@ New (native apps, Android and iOS): a long-lived, revocable credential per devic
   [auth.revokeOtherSessions](#authrevokeothersessions), which ends the other devices too); by
   [auth.logout](#authlogout) sent with the token (it revokes that token); by any epoch bump: password change
   (except the device that made it), password reset, admin password set, `admin.revokeUserSessions`; by deleting the user
-  (cascade). A request refused by a guard because the epoch moved while it ran does not revoke the token
-  (it is dead by its epoch already, unless its own concurrent password change moves it to the new one). Each closes the device's sockets.
+  (cascade); by the reuse of a replaced token (above). A sign out is explicit (`Session.signOut()`, set by
+  `auth.logout` and the PIN failure of `auth.unlock`) and revokes the token whatever the epoch did meanwhile;
+  a request refused by a guard because the epoch moved while it ran does not revoke it (it is dead by its
+  epoch already). A password change made with the token moves it to the new epoch in the transaction that
+  bumps the epoch, so no request sees it dead in between: a sign out sent at the same instant always revokes
+  it. Each closes the device's sockets.
 - **Pruning.** Every hour, with the `auth_events` retention, rows revoked more than 90 days ago or idle for
   more than 90 days (they can never sign in again) are deleted.
 - **Screen lock.** It holds browser sessions only: [auth.lock](#authlock) with a token answers 400, the app
   locks itself.
-- **Not done (open).** Token rotation: a device keeps its token until it is revoked or idle for 90 days. A
-  later `auth.rotateDevice` could swap it for a new one (old one revoked in the same transaction), the app
-  storing the new one before dropping the old. A bad bearer token is not counted against the sign-in budget
-  (256 random bits cannot be guessed; counting would lock out an app that retries with a revoked token).
+- **Not counted.** A bad bearer token is not counted against the sign-in budget (256 random bits cannot be
+  guessed; counting would lock out an app that retries with a revoked token).
 
 ## Trusted devices (migration 0020)
 
@@ -768,8 +803,9 @@ again."`. `code` missing: `400 "Code required"`. Then the per-user second factor
 `409 { "error": "Too many devices are signed in. Sign one out in Settings > Security.", "code":
 "too_many_devices" }`. Otherwise a `device_tokens` row is written, the user's mail connections start,
 `device_login` is logged, and the answer is
-`200 { "token": string, "device": Device, "user": AuthUser }` (`Device` as in
-[auth.listDevices](#authlistdevices), `current: false`). The token is shown only here.
+`200 { "token": string, "expiresAt": string, "device": Device, "user": AuthUser }` (`Device` as in
+[auth.listDevices](#authlistdevices), `current: false`; `expiresAt` ISO 8601, the token's end under the
+[lifetimes](#device-tokens)). The token is shown only here.
 
 Any unexpected error of the first step: `500 "Login failed"`; a saturated password hashing pool: `429` as
 `auth.login`.
@@ -777,12 +813,38 @@ Any unexpected error of the first step: `500 "Login failed"`; a saturated passwo
 Source: new; behaviour of [auth.login](#authlogin), [auth.totpChallenge](#authtotpchallenge) and
 [auth.verifyEmailOtp](#authverifyemailotp).
 
+## auth.deviceRefresh
+
+`POST /api/auth/device-refresh`. Auth: session, from a device token only. No body. New route (native apps,
+issue #436): swaps the request's device token for a new one.
+
+1. Authenticated by a cookie session: `400 { "error": "Only a device token can be refreshed", "code":
+   "device_token_required" }`. Without any sign-in: `401` as every session route.
+2. More than 20 refreshes in an hour for the device: `429 "Too many refreshes. Please wait."` with
+   `Retry-After`.
+3. The row is locked (`SELECT ... FOR UPDATE`) and checked again: not revoked, current epoch, within the
+   device's lifetime; the token sent is the current one, or one it replaced whose 5 minutes are not over.
+   Else `401 { "error": "Not authenticated", "code": "invalid_token" }` with `WWW-Authenticate`.
+4. In the same transaction: the current token's hash goes to `device_token_history` (`retired_at` = now,
+   which dates the new token) with 5 minutes of grace, and the new token's hash replaces it (`last_used_at` =
+   now).
+5. `200 { "token": string, "expiresAt": string, "device": Device }` (`current: true`). The token is shown
+   only here.
+
+Races: two refreshes of one device run one after the other (row lock); both answer 200, and the later
+answer holds the token that works, the earlier one's token being replaced (5 minutes of grace). A refresh and
+a password change made with the same token serialize on the row the same way. A refresh sent with a token
+past its grace never gets here: the bearer check revokes the device first. Nothing is logged for a
+refresh (one a day per device would flood the security log).
+
+Source: new.
+
 ## auth.listDevices
 
 `GET /api/auth/devices`. Auth: session (cookie or device token). New route.
 
 `200 { "devices": [{ id, name, platform, createdAt, lastUsedAt, lastIp, current }] }`: the user's valid
-devices (not revoked, current epoch, used in the last 90 days), the one of this request first, then by last
+devices (not revoked, current epoch, used in the last 90 days, within their lifetimes), the one of this request first, then by last
 use, newest first. `id` is the row's UUID (not a secret: the token is). `current` is true only for the device
 whose token made this request (never from a browser). `lastUsedAt` and `lastIp` are to within a minute.
 
@@ -979,8 +1041,43 @@ New keys (new backend only; the old backend ignores them and keeps them in the J
   the stored array as a whole (`[]` empties it), else `400 "savedSearches must be an array of { id, name, q }"`.
   Other fields of an entry are dropped. Absent: no saved search. Requested by the new frontend (#49,
   2026-12-02 18:56), no old key; returned by `auth.getPreferences` as stored.
-- `null` counts as absent for these five keys and `savedSearches`. Both calendar keys are returned by `auth.getPreferences`
+- `notifyVips`: an array of at most 500 addresses, each trimmed, stripped of `<` `>`, put in lower case,
+  at most 320 characters, of the form `local@domain` (no space or `<>()",;`); repeats dropped, order kept,
+  else `400 "notifyVips must be a list of addresses"`. Important senders: see "Notification rules" below.
+- `mutedThreads`: an array of at most 1000 `{ id, subject }`: `id` the thread key (`thread_id` of the list
+  rows, a Message-ID or a row id; 1 to 998 characters, no control characters), `subject` a string, cut to
+  200 characters (a label for Settings only). Other fields dropped; for an `id` given twice the last entry
+  wins. Else `400 "mutedThreads must be a list of { id, subject }"`.
+- `quietHours`: `{ enabled: boolean, start: "HH:MM", end: "HH:MM", days: number[], timezone: string }`,
+  `days` 0 (Sunday) to 6 without repeats (at most 7, may be empty), `timezone` an IANA name the server knows.
+  Other fields dropped. Else `400 "quietHours must be { enabled, start, end, days, timezone }"`.
+- The three notification keys were requested by the new frontend (#49, Réglages > Notifications), no old
+  key; each replaces the stored value as a whole (`[]` empties a list) and is returned by
+  `auth.getPreferences` as stored, without a default. Checked in this order, after `savedSearches`.
+- `null` counts as absent for these five keys, `savedSearches` and the three notification keys. Both calendar keys are returned by `auth.getPreferences`
   as stored, without a default.
+
+Notification rules (applied by the push notifier, `packages/push/src/rules.ts`, read fresh on every new
+message; `push.md#payload`). For a new message, after `PUSH_DISABLED`/`IMAP_READ_ONLY`, a disabled
+account or another user's account:
+
+1. Account muted (`notifications_muted`): no push.
+2. Thread in `mutedThreads` (the message's `thread_key`, `thread_id` or `Message-ID` equals an `id`): no
+   push, even from an important sender. Also taken out of the WebSocket `alertMessages`/`alertCount`
+   (no toast, no sound); `messages` and `count` are unchanged.
+3. Sender (`From` address, case ignored) in `notifyVips`: push, even in quiet hours and even from a folder
+   the account does not notify about (`accounts.updateNotificationFolders`).
+4. Quiet hours on: no push. They are on when `enabled`, `start` differs from `end`, and the wall clock in
+   `timezone` (DST included) is in `[start, end)`, across midnight when `start` is later than `end`, on a
+   day of `days` counted from the day the range started (Friday 22:00 to Saturday 07:00 is Friday's). A
+   wall-clock time skipped by a DST change is never reached that night; one repeated is quiet twice.
+   The WebSocket events and the unread counts are not affected: the open app and the badge still update.
+5. Folder not notified: no push.
+6. Otherwise: push.
+
+Only pushes actually sent use the per-user rate budget (10 a minute). When some messages of an event are
+dropped, the push names the rest; its `count` loses the dropped ones (only important senders left: their
+number). Rules that cannot be read (database error) are logged and the push goes out without them.
 
 Normalized, silently dropped when invalid:
 

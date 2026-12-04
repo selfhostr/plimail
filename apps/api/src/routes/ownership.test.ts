@@ -986,6 +986,14 @@ const CASES: Record<string, Case> = {
     error: MESSAGE,
     req: (v) => post('/api/ai/run', { action: 'summarize', messageId: v.messageId }),
   },
+  'ai.chat': {
+    error: MESSAGE,
+    req: (v) =>
+      post('/api/ai/chat', {
+        messages: [{ role: 'user', content: 'Shorter?' }],
+        context: { draft: { subject: 's', text: 'b', to: [] }, replyTo: { messageId: v.messageId } },
+      }),
+  },
 
   // Server filters (Sieve): the owner's own request would open a ManageSieve connection to the fixture's
   // host, so there is no control; the bodies are valid, so the 404 is the account check (specs/api/sieve.md).

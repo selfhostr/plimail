@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  AI_CHAT_MAX_MESSAGES,
+  AiChatBody,
   AiDisabledError,
   AiQuotaError,
   AiResult,
@@ -10,7 +12,9 @@ import {
   AiUpstreamError,
   ai,
   aiRoutes,
+  SseChatError,
   SseDelta,
+  SseDone,
   SseError,
 } from './ai.ts';
 
@@ -123,5 +127,31 @@ describe('ai contract', () => {
     expect(AiQuotaError.parse({ error: 'later', code: 'ai_quota', retryAfter: 12 })).toBeTruthy();
     expect(AiQuotaError.parse({ error: 'later', code: 'ai_quota', retryAfter: null })).toBeTruthy();
     expect(AiUpstreamError.safeParse({ error: 'x', code: 'ai_quota' }).success).toBe(false);
+  });
+
+  it('validates a chat request as the frontend sends it', () => {
+    const context = {
+      draft: { subject: 'Re: Plan', text: 'Bonjour Zoe,', to: ['zoe@example.org'] },
+      replyTo: { messageId: '3f2b8c1e-5a47-4d3e-9b6a-1c2d3e4f5a6b' },
+    };
+    const messages = [
+      { role: 'user', content: 'Propose une réponse polie' },
+      { role: 'assistant', content: 'Bonjour Zoe, merci pour votre message.' },
+      { role: 'user', content: 'Plus court' },
+    ];
+    expect(AiChatBody.parse({ messages, context })).toBeTruthy();
+    expect(AiChatBody.parse({ messages, context: { ...context, replyTo: null } })).toBeTruthy();
+    expect(AiChatBody.safeParse({ messages: [], context }).success).toBe(false);
+    const many = Array.from({ length: AI_CHAT_MAX_MESSAGES + 1 }, () => messages[0]);
+    expect(AiChatBody.safeParse({ messages: many, context }).success).toBe(false);
+    expect(AiChatBody.safeParse({ messages: [{ role: 'system', content: 'x' }], context }).success).toBe(
+      false,
+    );
+    expect(
+      AiChatBody.safeParse({ messages: [{ role: 'user', content: 'x'.repeat(20_001) }], context }).success,
+    ).toBe(false);
+    expect(SseDone.parse({})).toEqual({});
+    expect(SseChatError.parse({ error: 'later', code: 'ai_quota', retryAfter: 30 })).toBeTruthy();
+    expect(SseChatError.parse({ error: 'cut', code: 'ai_unreachable' })).toBeTruthy();
   });
 });

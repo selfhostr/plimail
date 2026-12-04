@@ -27,7 +27,11 @@ class NewMailNotifier(private val context: Context) {
         ensureChannel()
         val notice = MailNotice.of(payload)
         val res = context.resources
-        val countTitle = res.getQuantityString(R.plurals.push_new_messages, notice.count, notice.count)
+        val countTitle = if (notice.count == 1) {
+            res.getString(R.string.push_new_message)
+        } else {
+            res.getQuantityString(R.plurals.push_new_messages, notice.count, notice.count)
+        }
         val title = notice.sender ?: countTitle
         val group = "account:${payload.accountId}"
         val open = openIntent(payload.messageId)

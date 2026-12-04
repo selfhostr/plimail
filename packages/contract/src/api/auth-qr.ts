@@ -26,6 +26,7 @@ export const QrRequester = z.object({
   location: z.object({ city: z.string().nullable(), country: z.string().nullable() }).nullable(),
   browser: z.string().nullable(),
   os: z.string().nullable(),
+  /** Raw, as reported by the requesting device (format and control characters removed): never the main line. */
   userAgent: z.string().nullable(),
   /** The requester's address is the approver's (IPv6 on its /64). False deserves a warning. */
   sameNetwork: z.boolean(),
@@ -53,13 +54,19 @@ export const QrPairingStatus = z.enum(['waiting', 'claimed', 'approved', 'comple
 export const QrPairing = z.object({
   id: QrRandom,
   status: QrPairingStatus,
-  reason: z.enum(['denied', 'contested', 'too_many_attempts', 'replaced', 'signed_out']).nullable(),
+  reason: z.enum(['denied', 'contested', 'too_many_attempts', 'replaced']).nullable(),
   createdAt: Iso,
   expiresAt: Iso,
   device: z
     .object({ name: z.string(), platform: QrDevicePlatform, claimedAt: Iso, requester: QrRequester })
     .nullable(),
 });
+
+/**
+ * `auth.qrPairCreate`: the current password, unless the session signed in with a credential in the last
+ * 10 minutes (`reauth_required` otherwise). A device token outlives the session that creates it.
+ */
+export const QrPairCreateBody = z.object({ currentPassword: z.string().optional() });
 
 export const QrPairCreated = z.object({
   id: QrRandom,
@@ -122,8 +129,10 @@ export const authQrRoutes = defineRoutes([
     method: 'POST',
     path: '/api/auth/qr/pairings',
     auth: 'session',
+    body: QrPairCreateBody,
     responses: {
       200: QrPairCreated,
+      400: ErrorBody,
       401: ErrorBody,
       403: CodedErrorBody,
       409: CodedErrorBody,
@@ -168,7 +177,14 @@ export const authQrRoutes = defineRoutes([
     path: '/api/auth/qr/pairings/:id/approve',
     auth: 'session',
     params: IdParams,
-    responses: { 200: OkBody, 401: ErrorBody, 404: ErrorBody, 409: CodedErrorBody, 423: LockedBody },
+    responses: {
+      200: OkBody,
+      401: ErrorBody,
+      403: CodedErrorBody,
+      404: ErrorBody,
+      409: CodedErrorBody,
+      423: LockedBody,
+    },
     spec: `${SPEC}#authqrpairapprove`,
   },
   {

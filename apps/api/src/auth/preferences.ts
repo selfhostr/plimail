@@ -199,6 +199,61 @@ export function sanitizeReplyTemplates(value: unknown): Json[] | undefined {
   return clean;
 }
 
+export const NOTIFY_VIPS_MAX = 500;
+export const MUTED_THREADS_MAX = 1000;
+/** A thread key is a Message-ID or a row id; longer is not one. */
+const THREAD_ID_MAX = 998;
+const SUBJECT_MAX = 200;
+const VIP_ADDRESS = /^[^\s@<>()",;]+@[^\s@<>()",;]+$/;
+const HH_MM = /^([01]\d|2[0-3]):[0-5]\d$/;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
+/** `notifyVips`: addresses trimmed, without angle brackets, in lower case, repeats dropped; undefined = refused. */
+export function sanitizeNotifyVips(value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || value.length > NOTIFY_VIPS_MAX) return undefined;
+  const out = new Set<string>();
+  for (const entry of value) {
+    if (typeof entry !== 'string') return undefined;
+    const a = entry.trim().replace(/^<|>$/g, '').toLowerCase();
+    if (a.length > 320 || !VIP_ADDRESS.test(a)) return undefined;
+    out.add(a);
+  }
+  return [...out];
+}
+
+/** `mutedThreads`: `{ id, subject }` only, subject cut to 200 characters, the last entry of an id wins; undefined = refused. */
+export function sanitizeMutedThreads(value: unknown): Json[] | undefined {
+  if (!Array.isArray(value) || value.length > MUTED_THREADS_MAX) return undefined;
+  const out = new Map<string, Json>();
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return undefined;
+    const { id, subject } = entry as Record<string, unknown>;
+    if (typeof id !== 'string' || id === '' || id.length > THREAD_ID_MAX || CONTROL.test(id))
+      return undefined;
+    if (typeof subject !== 'string') return undefined;
+    out.delete(id);
+    out.set(id, { id, subject: Array.from(subject).slice(0, SUBJECT_MAX).join('') });
+  }
+  return [...out.values()];
+}
+
+/** `quietHours`: the five keys only; undefined = refused. */
+export function sanitizeQuietHours(value: unknown): Json | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const { enabled, start, end, days, timezone } = value as Record<string, unknown>;
+  if (typeof enabled !== 'boolean') return undefined;
+  if (typeof start !== 'string' || !HH_MM.test(start) || typeof end !== 'string' || !HH_MM.test(end)) {
+    return undefined;
+  }
+  if (!Array.isArray(days) || days.length > 7) return undefined;
+  if (!days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6) || new Set(days).size !== days.length) {
+    return undefined;
+  }
+  if (!isTimeZoneName(timezone)) return undefined;
+  return { enabled, start, end, days: days as number[], timezone };
+}
+
 export function normalizePreferencesPatch(body: Record<string, unknown>): PreferencesPatchResult {
   const has = (k: string) => body[k] !== undefined;
   // The first refusal wins, in the order of the old backend, so a body with several bad keys gets the
@@ -269,6 +324,24 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
     if (!clean) return { error: 'replyTemplates must be an array of { id, name, html }' };
     replyTemplates = clean;
   }
+  let notifyVips: string[] | null = null;
+  if (body.notifyVips != null) {
+    const clean = sanitizeNotifyVips(body.notifyVips);
+    if (!clean) return { error: 'notifyVips must be a list of addresses' };
+    notifyVips = clean;
+  }
+  let mutedThreads: Json[] | null = null;
+  if (body.mutedThreads != null) {
+    const clean = sanitizeMutedThreads(body.mutedThreads);
+    if (!clean) return { error: 'mutedThreads must be a list of { id, subject }' };
+    mutedThreads = clean;
+  }
+  let quietHours: Json | null = null;
+  if (body.quietHours != null) {
+    const clean = sanitizeQuietHours(body.quietHours);
+    if (clean === undefined) return { error: 'quietHours must be { enabled, start, end, days, timezone }' };
+    quietHours = clean;
+  }
 
   const set: Record<string, Json> = {};
   const put = (k: string, v: Json | undefined | null) => {
@@ -283,6 +356,9 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   if (body.weekStart != null) put('weekStart', body.weekStart as string);
   put('savedSearches', savedSearches);
   put('replyTemplates', replyTemplates);
+  put('notifyVips', notifyVips);
+  put('mutedThreads', mutedThreads);
+  put('quietHours', quietHours);
   if (body.theme != null) put('theme', oneOf(body.theme, THEMES) ?? 'system');
   if (body.fontSize != null) put('fontSize', asText(body.fontSize));
   put('replyDefault', oneOf(body.replyDefault, ['reply', 'replyAll']));

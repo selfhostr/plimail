@@ -202,6 +202,10 @@ thread.
   - `limit`: integer, default 50, clamped to 1..500 (a non-number means 50).
   - `offset`: integer, default 0, negative or non-number means 0.
   - `unreadOnly`: `"true"` keeps unread messages only.
+  - `starredOnly`: new backend only (the apps' "flagged" list). `"true"` keeps starred messages only
+    (`is_starred = true`); combines with every other filter, flat or threaded (a thread row is then its
+    newest starred message), offset or cursor pages. `total` is then the number of matching rows
+    (threaded: threads), since the folder counters have no starred count.
   - `threaded`: `"true"` groups by thread (ignored in the Snoozed view).
   - `sort`: `date` (default), `from` or `subject`; anything else is 400.
   - `dir`: `desc` (default) or `asc`; anything else is 400.
@@ -235,6 +239,7 @@ thread.
     scope.
   - Flat with a `category` (not the Snoozed view): the number of matching rows, since the folder
     counters count every category.
+  - Flat with `starredOnly` (Snoozed view included): the number of matching rows.
   - Threaded: the number of distinct thread keys among the matching rows.
   - Any failure of the count query gives 0, not an error.
   - The user has no account in scope: `{ "messages": [], "total": 0 }`.
@@ -247,7 +252,7 @@ thread.
   row moved before the cursor (a new message) shows up on the next refetch of the first page, not in the
   following pages. `nextCursor` comes from one extra row read past `limit`, so it is null exactly on the
   last page. `total` is computed as for an offset page (threaded: every thread of the list, not the
-  rest). The other filters (`accountId`, `folder`, `unreadOnly`) are taken from the request, not the
+  rest). The other filters (`accountId`, `folder`, `unreadOnly`, `starredOnly`) are taken from the request, not the
   cursor: keep them the same while following one. Cost: flat, the date range starts on the list
   indexes (`idx_messages_list`, `idx_messages_list_unread`, `idx_messages_date` for the unified
   INBOX), so a deep page costs what the first one does (EXPLAIN on 150k rows: page 51 in 0.3 ms, the

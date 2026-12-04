@@ -152,9 +152,17 @@ export function bodyLimits(): MiddlewareHandler<AppEnv> {
 
 const CSRF_SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-/** A mutating /api request must carry X-Requested-With (any value), which a cross-site form cannot set. */
+/** `auth.deviceLogin` sets no cookie and its answer is readable by the caller only: no CSRF header needed. */
+const DEVICE_LOGIN = /^\/api\/auth\/device-login\/?$/;
+
+/**
+ * A mutating /api request must carry X-Requested-With (any value), which a cross-site form cannot set. Not
+ * needed with a device token: a browser never attaches `Authorization: Bearer` on its own (a cross-site page
+ * would need a CORS preflight the server refuses), so the header proves the caller holds the token.
+ */
 export const csrfGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (CSRF_SAFE.has(c.req.method) || c.req.header('x-requested-with')) return next();
+  if (c.get('session').deviceId || DEVICE_LOGIN.test(c.req.path)) return next();
   return c.json({ error: 'Missing required X-Requested-With header' }, 403);
 };
 

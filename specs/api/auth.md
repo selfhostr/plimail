@@ -24,17 +24,21 @@ Every `/api` request goes through these steps, in this order
    A JSON body that does not parse answers `400 { "error": "Invalid JSON body" }` (new: the old backend's
    generic handler turned the parser error into `500 "Internal server error"`). A body that is not JSON
    (another content type, or none) reads as `{}`, as in the old backend.
-4. Session lookup from the cookie (see [Session](#session)).
+4. Session lookup from the cookie (see [Session](#session)), or, new, from a device token sent as
+   `Authorization: Bearer` (see [Device tokens](#device-tokens), which also gives the precedence).
 5. CSRF guard: a `POST`, `PUT`, `PATCH` or `DELETE` without an `X-Requested-With` header (any value;
    the frontend sends `Plimail`) answers `403 { "error": "Missing required X-Requested-With header" }`.
    `GET`, `HEAD` and `OPTIONS` pass. (Source: `backend/src/middleware/csrfGuard.js:13-20`)
+   New: a request authenticated by a device token and `POST /api/auth/device-login` pass without it (no
+   cookie is involved, see [Device tokens](#device-tokens)).
 6. Screen lock gate: a session with `locked = true` gets
    `423 { "error": "Locked", "locked": true }` on every `/api` path except `/api/auth/unlock`,
    `/api/auth/logout`, `/api/auth/me`, `/api/health` and `/api/version` (path compared without the
    query string), and the session-less recipient routes of a secure message
    (`/api/s/:token/meta`, `/open`, `/reply`, V1.1-empty). (Source: `backend/src/middleware/screenLock.js:8-20`)
 
-API tokens (`Authorization: Bearer`) are V1.1 and are not described here.
+The old backend's API tokens (`api_tokens`, `/api/api-tokens`) are V1.1 and are not described here. The
+only bearer credential of V1 is the native apps' [device token](#device-tokens).
 
 ### Authentication guards
 
@@ -230,6 +234,9 @@ untouched, and the old backend ignores it after a rollback):
 
 There is no "log out everywhere" route in V1; it would bump the epoch the same way.
 
+[Device tokens](#device-tokens) carry an epoch too, checked the same way: every bump ends them all. A device
+whose own request changes the password moves to the new epoch and stays signed in, as the cookie session does.
+
 ### WebSocket binding
 
 `/ws` authenticates with the same cookie. On upgrade (Source: `backend/src/services/websocket.js:51-104`):
@@ -256,7 +263,96 @@ Closing sockets (Source: `backend/src/services/imapManager.js:8254-8265`), alway
 - password change by the user: every other session's sockets; reset, admin password set: all
   sockets of the user (except the admin's own current session when the admin targets themselves).
 
+New: a native app authenticates its socket with its [device token](#device-tokens) instead of the cookie,
+either as `Authorization: Bearer <token>` on the upgrade request, or, for a client that cannot set headers, by
+offering the subprotocols `plimail.bearer` and `plimail.token.<token>`; the server then selects
+`plimail.bearer` and never echoes the one that carries the token. The token is never accepted in the URL
+(query strings end up in proxy logs). A bearer upgrade that also carries `connect.sid`, or whose token is
+not valid, is closed `1008 "Unauthorized"`. A device socket is tagged with `sessionId = device:<device id>`;
+the 60-second re-check reads the device row (revoked, idle, epoch) instead of the session. Revoking a device,
+signing it out, or any epoch bump closes its sockets like a session's.
+
 Event payloads are in `specs/ws.md`.
+
+## Device tokens
+
+New (native apps, Android and iOS): a long-lived, revocable credential per device, sent as
+`Authorization: Bearer <token>` instead of the session cookie. The web app never uses it.
+
+- **Token.** `plmd_` followed by 43 base64url characters (32 random bytes, 256 bits), returned once by
+  [auth.deviceLogin](#authdevicelogin) and never again. Only its SHA-256 (hex) is stored.
+- **Table** (migration `0053_device_tokens`, `apps/api/src/migrations.ts`, a new table the old backend
+  ignores): `device_tokens (id UUID PK, user_id UUID NOT NULL -> users ON DELETE CASCADE, token_hash TEXT
+  NOT NULL UNIQUE, name TEXT NOT NULL, platform TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0, created_at
+  TIMESTAMPTZ, last_used_at TIMESTAMPTZ, last_ip TEXT, revoked_at TIMESTAMPTZ)`.
+  Migration `0060_device_token_rotation` (a new table only, idempotent): `device_token_history (token_hash
+  TEXT PK, device_id UUID NOT NULL -> device_tokens ON DELETE CASCADE, retired_at TIMESTAMPTZ NOT NULL,
+  grace_until TIMESTAMPTZ NOT NULL)`, the SHA-256 of the tokens a device replaced. The newest `retired_at` of
+  a device is when its current token was issued; without a row, `created_at`.
+- **Valid** while `revoked_at` is NULL, `epoch` equals the user's [session epoch](#session-epoch), the
+  device was used (else created) in the last 90 days, and both absolute lifetimes hold (below).
+  `last_used_at` and `last_ip` are rewritten at most once a minute per device, after the answer.
+- **Lifetimes** (absolute, never extended by use; the user's `is_admin` is read at each request, so a
+  promotion shortens them at once):
+  - the token: `DEVICE_TOKEN_TTL_DAYS` (default 90) after it was issued (sign-in or
+    [auth.deviceRefresh](#authdevicerefresh)), `DEVICE_TOKEN_TTL_ADMIN_DAYS` (default 30) for an admin;
+  - the device: `DEVICE_MAX_AGE_DAYS` (default 365) after its sign-in (`created_at`), refreshes included,
+    `DEVICE_MAX_AGE_ADMIN_DAYS` (default 90) for an admin. Then the app signs in again.
+    Whole days from 1 to 3650; an admin value above the user one is lowered to it; anything else stops the start
+    (docs/CONFIG.md). The token's end, `min(issued + token TTL, created_at + max age)`, is the `expiresAt` of
+    [auth.deviceLogin](#authdevicelogin) and [auth.deviceRefresh](#authdevicerefresh). A token past it answers
+    `401 invalid_token` like any dead token.
+- **Rotation.** [auth.deviceRefresh](#authdevicerefresh) swaps the token for a new one. Any epoch bump
+  (password change, also the one made with a token, reset, admin revocation) ends the grace of every token
+  the user's devices replaced: a later use of one is a reuse. The replaced token
+  stays accepted for 5 minutes (requests in flight, an answer lost on the way); its hash is kept in
+  `device_token_history`. A replaced token used after its 5 minutes means two holders: the device is revoked
+  at once (`revoked_at`, sockets closed, `device_token_reuse` logged with `success: false`), and that request,
+  like every later one with any of its tokens, answers `401 invalid_token`. The same holds on `/ws`: the
+  device's open sockets close at once. History rows retired more than 90
+  days ago are pruned with the devices, except the newest of each device (it dates the current token); a
+  pruned token answers `401` without revoking.
+- **What the apps do.** Call [auth.deviceRefresh](#authdevicerefresh) at start and on coming to the
+  foreground when the last refresh is more than a day old (or less than half of the lifetime is left), one
+  refresh at a time (single flight: never two in parallel) and always keep the token of the newest answer
+  (every earlier answer's token is a replaced one: used after its 5 minutes, it revokes the device). Store the
+  new token durably (Keychain, Keystore) before dropping the old one. When the
+  answer is lost (network cut), send the refresh again with the old token within 5 minutes: the server answers
+  with a new token, and the token of the lost answer becomes the replaced one (5 minutes of grace too). Past
+  that, the old token revokes the device and the user signs in again. A `401 invalid_token` on any request:
+  drop the token, sign in again.
+- **Precedence.** A request whose `Authorization` header is `Bearer plmd_...` (well formed or not) is
+  authenticated by the token alone. Another bearer value is not a device token: the request goes on as
+  without one (the monitoring `HEALTH_TOKEN` of `/api/health` keeps working). For a device token:
+  - with a `connect.sid` cookie as well: `400 { "error": "Send either the session cookie or a bearer token,
+    not both", "code": "ambiguous_credentials" }`, whatever the token (other cookies do not count);
+  - on a cookie sign-in step (`auth.register`, `auth.login`, `auth.deviceLogin`, the `/api/auth/2fa/...`
+    routes, `passkeys.loginOptions`, `passkeys.loginVerify`): `400 { "error": "Already signed in with a
+    device token", "code": "bearer_not_allowed" }`;
+  - a malformed, unknown, revoked, idle or outdated device token: `401 { "error": "Not authenticated", "code":
+    "invalid_token" }` with `WWW-Authenticate: Bearer error="invalid_token"`, on every `/api` path
+    (including `auth: none` ones), so the app knows to sign in again;
+  - otherwise the routes see a session built from the device (`userId`, `username`, `isAdmin`,
+    `sessionEpoch` = the device's), with id `device:<device id>`. It is never stored and no `Set-Cookie`
+    is ever sent. The guards, the admin guard and the screen lock gate apply unchanged.
+- **CSRF.** Not needed with a token: a browser never attaches `Authorization: Bearer` by itself, and a
+  cross-site page would need a CORS preflight the server refuses.
+- **Revocation.** By the user ([auth.revokeDevice](#authrevokedevice), or
+  [auth.revokeOtherSessions](#authrevokeothersessions), which ends the other devices too); by
+  [auth.logout](#authlogout) sent with the token (it revokes that token); by any epoch bump: password change
+  (except the device that made it), password reset, admin password set, `admin.revokeUserSessions`; by deleting the user
+  (cascade); by the reuse of a replaced token (above). A sign out is explicit (`Session.signOut()`, set by
+  `auth.logout` and the PIN failure of `auth.unlock`) and revokes the token whatever the epoch did meanwhile;
+  a request refused by a guard because the epoch moved while it ran does not revoke it (it is dead by its
+  epoch already). A password change made with the token moves it to the new epoch in the transaction that
+  bumps the epoch, so no request sees it dead in between: a sign out sent at the same instant always revokes
+  it. Each closes the device's sockets.
+- **Pruning.** Every hour, with the `auth_events` retention, rows revoked more than 90 days ago or idle for
+  more than 90 days (they can never sign in again) are deleted.
+- **Screen lock.** It holds browser sessions only: [auth.lock](#authlock) with a token answers 400, the app
+  locks itself.
+- **Not counted.** A bad bearer token is not counted against the sign-in budget (256 random bits cannot be
+  guessed; counting would lock out an app that retries with a revoked token).
 
 ## Trusted devices (migration 0020)
 
@@ -332,6 +428,10 @@ invites (id UUID PK, email VARCHAR(255) NOT NULL, token VARCHAR(64) UNIQUE NOT N
   used_at TIMESTAMPTZ, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())
 push_subscriptions (id SERIAL PK, user_id UUID NOT NULL -> users ON DELETE CASCADE, endpoint TEXT NOT NULL,
   p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW(), UNIQUE (user_id, endpoint))
+-- new (apps/api 0053): native app tokens, see Device tokens
+device_tokens (id UUID PK, user_id UUID NOT NULL -> users ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL, platform TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL
+  DEFAULT NOW(), last_used_at TIMESTAMPTZ, last_ip TEXT, revoked_at TIMESTAMPTZ)
 -- 0001, V1.1 (single sign-on): read only to answer empty lists
 oidc_providers (...), user_identities (...)
 ```
@@ -567,6 +667,9 @@ Body (optional): `{ pushEndpoint?: string }`.
 - Destroy the session, close the sockets of this session, clear cookies `connect.sid` and `mf_td`
   (same `Path`, `SameSite`, `Secure`), stop the user's mail connections.
 
+New: sent with a [device token](#device-tokens), it revokes that token and closes its sockets instead; no
+cookie is cleared (none is involved).
+
 `200 { "ok": true, "endSessionUrl": null }`. `endSessionUrl` is a provider logout URL only with OIDC
 (V1.1); the frontend navigates to it when not null, else to `/login`.
 
@@ -615,8 +718,9 @@ Source: new; session storage as in [Storage in Postgres](#storage-in-postgres).
 `POST /api/auth/sessions/revoke-others`. Auth: session. No body. New route.
 
 Ends every other session of the user (one `DELETE` on `user_id`, the current one kept) and closes their
-WebSocket connections. `200 { "ok": true, "revoked": number }`. Logs `sessions_revoked` in
-`auth_events` when at least one was ended. No password asked: ending sessions only protects the account.
+WebSocket connections. New: it also revokes every [device token](#device-tokens) of the user but the one of
+this request (when the request is made with a token). `200 { "ok": true, "revoked": number }`, sessions and
+devices counted together. Logs `sessions_revoked` in `auth_events` when at least one was ended. No password asked: ending sessions only protects the account.
 
 Source: new; same store call as the password change (`auth.changePassword`).
 
@@ -762,11 +866,126 @@ one of the previous page (microsecond timestamps make this rare).
 
 Source: new; table as in [Auth events](#auth-events).
 
+## auth.deviceLogin
+
+`POST /api/auth/device-login`. Auth: none. No `X-Requested-With` needed. New route (native apps): the
+password sign-in of [auth.login](#authlogin) and its second factor, ending in a
+[device token](#device-tokens) instead of a cookie. It never sets a cookie and never reads one.
+
+The body says which step it is: with `challenge`, the second step (or a resend); without, the first.
+
+**First step.** Body `{ username, password, deviceName, platform }`. Rate limits: the sign-in budget of the
+address, then the per-account login limit, the same counters as `auth.login` (a guess here counts against
+the web sign-in too). Order:
+
+1. Sign-in budget: `429`.
+2. `username` or `password` missing or not a string: `400 "Username and password required"`.
+3. `deviceName` not a string of 1 to 100 characters once control characters are blanked and it is trimmed:
+   `400 "deviceName is required (1 to 100 characters)"`. `platform` not one of `android`, `ios`, `other`:
+   `400 "platform must be one of android, ios, other"`.
+4. `internal_auth_disabled = 'true'`: `403` as `auth.login`.
+5. Per-account limit `429`; unknown user, user without password, wrong password: `login_fail`,
+   `401 "Invalid credentials"`, timing equalized, exactly as `auth.login`.
+6. Password right: the per-account and budget hits are handed back. The epoch is the one read with the hash.
+   No trusted-device skip (a token outlives any browser trust): the second factor is always asked.
+7. `totp_enabled`: `200 { "requiresTOTP": true, "challenge": string, "expiresIn": 300 }`.
+8. `mfa_enforcement = 'required'` and a `recovery_email` the code could be sent to:
+   `200 { "requiresEmailOTP": true, "emailHint": string, "challenge": string, "expiresIn": 600 }` (the
+   code mail of `auth.login`). Required without either: `200 { "requiresMFAEnrollment": true }`, no
+   challenge: the user enrolls in the web app, then signs the device in.
+9. Otherwise the device is signed in (below).
+
+The challenge is 32 random bytes (base64url), stored for its lifetime in the session store under
+`devchal:<SHA-256 of it>` with the user, the method, the epoch, the device name and platform. It is not a
+session (no `userId`, no `pendingUserId`), so it signs nothing in as a cookie.
+
+**Second step.** Body `{ challenge, code }`. Sign-in budget first (`429`). An unknown or malformed challenge:
+`400 "No pending authentication"`; an expired one is dropped, `400 "Authentication timed out. Please log in
+again."`. `code` missing: `400 "Code required"`. Then the per-user second factor budget shared with the web
+(`totp:<userId>`, `429 "Too many attempts. Please log in again."`).
+
+- TOTP: a 6-digit code, checked with the same replay guard as the web (one code signs in once, browser or
+  device), else a recovery code (single use, logs `recovery_code_used`, the answer adds
+  `recoveryCodesRemaining`). Wrong: `totp_fail` or `recovery_code_fail`, `401 "Invalid code"`.
+- Email code: as `auth.verifyEmailOtp`; wrong or expired: `totp_fail`, `401 "Invalid or expired code"`.
+- Right: the challenge is claimed by deleting it; only the request whose delete removed the row goes on
+  (two valid codes sent at once on one challenge sign in one device, the other answers
+  `400 "No pending authentication"`). The budgets are reset, and the device is signed in under the epoch of
+  the first step: a password changed in between leaves the new token revoked.
+
+**Resend.** Body `{ challenge, resend: true }` for an email challenge: same checks and limits as
+`auth.sendEmailOtp` (`503 smtp_disabled`, `429 "Too many code requests..."`, `500` when the mail fails),
+`200 { "ok": true, "emailHint": string }`.
+
+**Signed in.** A user may hold at most 50 active devices: past that,
+`409 { "error": "Too many devices are signed in. Sign one out in Settings > Security.", "code":
+"too_many_devices" }`. Otherwise a `device_tokens` row is written, the user's mail connections start,
+`device_login` is logged, and the answer is
+`200 { "token": string, "expiresAt": string, "device": Device, "user": AuthUser }` (`Device` as in
+[auth.listDevices](#authlistdevices), `current: false`; `expiresAt` ISO 8601, the token's end under the
+[lifetimes](#device-tokens)). The token is shown only here.
+
+Any unexpected error of the first step: `500 "Login failed"`; a saturated password hashing pool: `429` as
+`auth.login`.
+
+Source: new; behaviour of [auth.login](#authlogin), [auth.totpChallenge](#authtotpchallenge) and
+[auth.verifyEmailOtp](#authverifyemailotp).
+
+## auth.deviceRefresh
+
+`POST /api/auth/device-refresh`. Auth: session, from a device token only. No body. New route (native apps,
+issue #436): swaps the request's device token for a new one.
+
+1. Authenticated by a cookie session: `400 { "error": "Only a device token can be refreshed", "code":
+   "device_token_required" }`. Without any sign-in: `401` as every session route.
+2. More than 20 refreshes in an hour for the device: `429 "Too many refreshes. Please wait."` with
+   `Retry-After`.
+3. The row is locked (`SELECT ... FOR UPDATE`) and checked again: not revoked, current epoch, within the
+   device's lifetime; the token sent is the current one, or one it replaced whose 5 minutes are not over.
+   Else `401 { "error": "Not authenticated", "code": "invalid_token" }` with `WWW-Authenticate`.
+4. In the same transaction: the current token's hash goes to `device_token_history` (`retired_at` = now,
+   which dates the new token) with 5 minutes of grace, and the new token's hash replaces it (`last_used_at` =
+   now).
+5. `200 { "token": string, "expiresAt": string, "device": Device }` (`current: true`). The token is shown
+   only here.
+
+Races: two refreshes of one device run one after the other (row lock); both answer 200, and the later
+answer holds the token that works, the earlier one's token being replaced (5 minutes of grace). A refresh and
+a password change made with the same token serialize on the row the same way. A refresh sent with a token
+past its grace never gets here: the bearer check revokes the device first. Nothing is logged for a
+refresh (one a day per device would flood the security log).
+
+Source: new.
+
+## auth.listDevices
+
+`GET /api/auth/devices`. Auth: session (cookie or device token). New route.
+
+`200 { "devices": [{ id, name, platform, createdAt, lastUsedAt, lastIp, current }] }`: the user's valid
+devices (not revoked, current epoch, used in the last 90 days, within their lifetimes), the one of this request first, then by last
+use, newest first. `id` is the row's UUID (not a secret: the token is). `current` is true only for the device
+whose token made this request (never from a browser). `lastUsedAt` and `lastIp` are to within a minute.
+
+Source: new.
+
+## auth.revokeDevice
+
+`DELETE /api/auth/devices/:id`. Auth: session (cookie or device token). New route.
+
+Looks the id up among the user's own devices only (INV-24): a malformed id, another user's device or one
+already revoked: `404 "Device not found"`. Otherwise sets `revoked_at`, closes the device's sockets
+(`Unauthorized`), logs `device_revoked`, and answers `200 { "ok": true }`. The current device may revoke
+itself (the app's "sign out" can use this or [auth.logout](#authlogout)).
+
+Source: new.
+
 ## auth.lock
 
 `POST /api/auth/lock`. Auth: session. No body.
 
 Sets `locked = true`, saves the session, then closes the sockets of this session with reason `Locked`.
+New: with a [device token](#device-tokens), `400 { "error": "The screen lock is for browser sessions",
+"code": "device_session" }` (a device session is never stored, so it could not stay locked).
 A request of this session already in flight keeps the lock when it saves later (see
 [Storage in Postgres](#storage-in-postgres)).
 `200 { "ok": true }`. Works even when the user has no PIN (the frontend offers Lock only with one).
@@ -951,8 +1170,43 @@ New keys (new backend only; the old backend ignores them and keeps them in the J
   characters, sanitized as a signature is), replacing the stored array as a whole (`[]` empties it), else
   `400 "replyTemplates must be an array of { id, name, html }"`. Other fields of an entry are dropped.
   Absent: no template. Returned by `auth.getPreferences` as stored. No old key.
-- `null` counts as absent for these five keys and `savedSearches`. Both calendar keys are returned by `auth.getPreferences`
+- `notifyVips`: an array of at most 500 addresses, each trimmed, stripped of `<` `>`, put in lower case,
+  at most 320 characters, of the form `local@domain` (no space or `<>()",;`); repeats dropped, order kept,
+  else `400 "notifyVips must be a list of addresses"`. Important senders: see "Notification rules" below.
+- `mutedThreads`: an array of at most 1000 `{ id, subject }`: `id` the thread key (`thread_id` of the list
+  rows, a Message-ID or a row id; 1 to 998 characters, no control characters), `subject` a string, cut to
+  200 characters (a label for Settings only). Other fields dropped; for an `id` given twice the last entry
+  wins. Else `400 "mutedThreads must be a list of { id, subject }"`.
+- `quietHours`: `{ enabled: boolean, start: "HH:MM", end: "HH:MM", days: number[], timezone: string }`,
+  `days` 0 (Sunday) to 6 without repeats (at most 7, may be empty), `timezone` an IANA name the server knows.
+  Other fields dropped. Else `400 "quietHours must be { enabled, start, end, days, timezone }"`.
+- The three notification keys were requested by the new frontend (#49, Réglages > Notifications), no old
+  key; each replaces the stored value as a whole (`[]` empties a list) and is returned by
+  `auth.getPreferences` as stored, without a default. Checked in this order, after `savedSearches` and `replyTemplates`.
+- `null` counts as absent for these five keys, `savedSearches`, `replyTemplates` and the three notification keys. Both calendar keys are returned by `auth.getPreferences`
   as stored, without a default.
+
+Notification rules (applied by the push notifier, `packages/push/src/rules.ts`, read fresh on every new
+message; `push.md#payload`). For a new message, after `PUSH_DISABLED`/`IMAP_READ_ONLY`, a disabled
+account or another user's account:
+
+1. Account muted (`notifications_muted`): no push.
+2. Thread in `mutedThreads` (the message's `thread_key`, `thread_id` or `Message-ID` equals an `id`): no
+   push, even from an important sender. Also taken out of the WebSocket `alertMessages`/`alertCount`
+   (no toast, no sound); `messages` and `count` are unchanged.
+3. Sender (`From` address, case ignored) in `notifyVips`: push, even in quiet hours and even from a folder
+   the account does not notify about (`accounts.updateNotificationFolders`).
+4. Quiet hours on: no push. They are on when `enabled`, `start` differs from `end`, and the wall clock in
+   `timezone` (DST included) is in `[start, end)`, across midnight when `start` is later than `end`, on a
+   day of `days` counted from the day the range started (Friday 22:00 to Saturday 07:00 is Friday's). A
+   wall-clock time skipped by a DST change is never reached that night; one repeated is quiet twice.
+   The WebSocket events and the unread counts are not affected: the open app and the badge still update.
+5. Folder not notified: no push.
+6. Otherwise: push.
+
+Only pushes actually sent use the per-user rate budget (10 a minute). When some messages of an event are
+dropped, the push names the rest; its `count` loses the dropped ones (only important senders left: their
+number). Rules that cannot be read (database error) are logged and the push goes out without them.
 
 Normalized, silently dropped when invalid:
 
@@ -1534,18 +1788,21 @@ Both flows are a known phishing vector, so every rule below is part of the contr
 
 ### Threat model
 
-| Threat                                                                                                                                                       | Answer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Someone photographs or screenshots the QR (shoulder surfing, screen sharing, a screenshot sent around)                                                       | The QR alone completes nothing. A: the code is single use, lives 60 s, and the browser that showed it must confirm the device by name, platform and address before any token exists; a code scanned twice is cancelled for both scanners. B: completing needs the `codeVerifier` the browser kept (PKCE-like, RFC 7636 S256): a third party holding the id cannot obtain the session even after the user approves.                                                                                                                                                           |
-| Guessing a code or an id                                                                                                                                     | 256 random bits each (43 base64url characters); unknown values count against the address's sign-in budget.                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Brute-forcing a verifier                                                                                                                                     | The verifier also has 256 bits; each request accepts 5 wrong verifiers and is then cancelled; each wrong one also counts against the sign-in budget.                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Replay                                                                                                                                                       | Codes and ids are single use: a completed or cancelled request is deleted; the token or session is issued once, by an atomic state change, and a second completion finds nothing.                                                                                                                                                                                                                                                                                                                                                                                            |
-| Real-time relay (the "Discord QR" attack: an attacker opens the real sign-in page and shows its QR on a phishing site to the victim, who scans and approves) | This cannot be stopped by binding alone, since the attacker's browser holds the verifier. The defences are on the approval screen: it shows the requesting address, approximate place, browser and system, says whether the request comes from the same network as the phone, and states that Plimail never asks to scan a code that someone sent you. Approval is never automatic and needs an explicit tap (and the lock PIN when the user has one). Every approval is logged and notified, and the session it creates is listed in `auth.sessions` and revocable at once. |
-| A request approved by the wrong account                                                                                                                      | B: the first signed-in user who scans a request owns it; any other user (or another session of the same user) gets `404` on it. The browser receives a session of the approving user only.                                                                                                                                                                                                                                                                                                                                                                                   |
-| A stolen, unlocked phone approving sign-ins                                                                                                                  | The app gates its approval screen behind its own lock. Server side, when the user has a lock PIN, approval needs it (shared failure budget with [auth.unlock](#authunlock)); a locked browser session cannot approve (423).                                                                                                                                                                                                                                                                                                                                                  |
-| A second factor stepped around                                                                                                                               | See [Second factor and policy](#second-factor-and-policy).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| A QR of another server (a lookalike instance)                                                                                                                | The QR carries the server origin. The app refuses a flow B QR whose origin is not the server it is signed in to, and shows the origin of a flow A QR before pairing.                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Memory exhaustion by creating requests                                                                                                                       | Per-address and per-user creation limits, and at most 10 000 open requests in all (`503` beyond).                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Threat                                                                                                                                                       | Answer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Someone photographs or screenshots the QR (shoulder surfing, screen sharing, a screenshot sent around)                                                       | The QR alone completes nothing. A: the code is single use, lives 60 s, and the browser that showed it must confirm the device by name, platform and address before any token exists; a code scanned twice is cancelled for both scanners. B: completing needs the `codeVerifier` the browser kept (PKCE-like, RFC 7636 S256): a third party holding the id cannot obtain the session even after the user approves.                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Guessing a code or an id                                                                                                                                     | 256 random bits each (43 base64url characters); unknown values count against the address's sign-in budget.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Brute-forcing a verifier                                                                                                                                     | The verifier also has 256 bits; each request accepts 5 wrong verifiers and is then cancelled; each wrong one also counts against the sign-in budget.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Replay                                                                                                                                                       | Codes and ids are single use: a completed or cancelled request is deleted; the token or session is issued once, by an atomic state change, and a second completion finds nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Real-time relay (the "Discord QR" attack: an attacker opens the real sign-in page and shows its QR on a phishing site to the victim, who scans and approves) | This cannot be stopped by binding alone, since the attacker's browser holds the verifier. The defences are on the approval screen: it shows the requesting address, approximate place, browser and system, says whether the request comes from the same network as the phone, and states that Plimail never asks to scan a code that someone sent you. Approval is never automatic and needs an explicit tap (and the lock PIN when the user has one). Every approval is logged and notified, and the session it creates is listed in `auth.sessions` and revocable at once. That session is **not** a fresh re-authentication: changing the recovery email, generating recovery codes or anything else behind `reauth_required` still asks for the password, so one mistaken tap does not become a lasting takeover. |
+| A request approved by the wrong account                                                                                                                      | B: the first signed-in user who scans a request owns it; any other user (or another session of the same user) gets `404` on it. The browser receives a session of the approving user only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| A stolen, unlocked phone approving sign-ins                                                                                                                  | The app gates its approval screen behind its own lock. Server side, when the user has a lock PIN, approval needs it (shared failure budget with [auth.unlock](#authunlock)); a locked browser session cannot approve (423).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| A second factor stepped around                                                                                                                               | See [Second factor and policy](#second-factor-and-policy).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| A QR of another server (a lookalike instance)                                                                                                                | The QR carries the server origin. The app refuses a flow B QR whose origin is not the server it is signed in to, and shows the origin of a flow A QR before pairing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Login swap (another user of the instance sees the QR, scans it first and approves, signing the victim's browser into the attacker's account)                 | The browser receives the approving user in the `approved` answer and the web shows "Signed in as <username>" prominently, with a "Not you? Sign out" action, before showing any mail.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| A stolen browser session minting a long-lived device token (flow A)                                                                                          | [auth.qrPairCreate](#authqrpaircreate) asks for the current password unless the session signed in with a credential in the last 10 minutes (`requireReauth`, `403 reauth_required`), as the recovery email change does. A QR-created session never counts as such a sign-in.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Attacker-chosen text on the approval screen (`deviceName`, `User-Agent`)                                                                                     | The server drops Unicode format characters (`\p{Cf}`: bidi overrides and isolates, zero-width characters, BOM) and turns control characters (C0, DEL, C1) into spaces in both before storing them. Clients show the parsed `browser` and `os` and the address as the main lines; the raw `userAgent` at most in a collapsed details area labelled "reported by the requesting device".                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Memory exhaustion by creating requests                                                                                                                       | Per-address (IPv6 per /48) and per-user creation limits, and at most 10 000 open requests per flow (`503` beyond), so unauthenticated flow B requests cannot block pairing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 ### Storage and lifetimes
 
@@ -1580,19 +1837,21 @@ visitor to scan the code with the Plimail app. Without `APP_URL` the origin of t
 
 Shown by the phone (B) and by the browser (A), as `QrRequester`:
 
-| Field         | Type                                                          | Meaning                                                                                                                            |
-| ------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `ip`          | string or `null`                                              | the client address of the requesting device ([client address](#rate-limits) rules)                                                 |
-| `location`    | `{ city: string or null, country: string or null }` or `null` | approximate place of `ip`. `null` while the server has no IP location database (V1, see open question 8) and for private addresses |
-| `browser`     | string or `null`                                              | e.g. `Firefox 140`, read from the `User-Agent` (no dependency, a short list of known names)                                        |
-| `os`          | string or `null`                                              | e.g. `Windows`, `macOS`, `Linux`, `Android`, `iOS`                                                                                 |
-| `userAgent`   | string or `null`                                              | the raw `User-Agent`, 512 characters at most                                                                                       |
-| `sameNetwork` | boolean                                                       | the requester's address equals the approver's (IPv6 on its /64). `false` deserves a warning on the screen                          |
+| Field         | Type                                                          | Meaning                                                                                                                                                                                                                                               |
+| ------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ip`          | string or `null`                                              | the client address of the requesting device ([client address](#rate-limits) rules)                                                                                                                                                                    |
+| `location`    | `{ city: string or null, country: string or null }` or `null` | approximate place of `ip`. `null` while the server has no IP location database (V1, see open question 8) and for private addresses                                                                                                                    |
+| `browser`     | string or `null`                                              | e.g. `Firefox 140`, read from the `User-Agent` (no dependency, a short list of known names)                                                                                                                                                           |
+| `os`          | string or `null`                                              | e.g. `Windows`, `macOS`, `Linux`, `Android`, `iOS`                                                                                                                                                                                                    |
+| `userAgent`   | string or `null`                                              | the `User-Agent` as reported by the requesting device, 512 characters at most, format and control characters removed: never the main line                                                                                                             |
+| `sameNetwork` | boolean                                                       | a hint only: the requester's address equals the approver's (IPv6 on its /64) and is not private, loopback or link-local (behind a wrong `TRUST_PROXY_HOPS` every client shares the proxy's private address). `false` deserves a warning on the screen |
 
 Required wording on the approval screen (both apps and the web): the address and place in large text, the
 time of the request, the account being signed in to, and the line "Only approve if you are signing in
 yourself, on a device in front of you. Plimail never asks you to scan a code someone sent you." The
-**Deny** button is the default; nothing is approved without a tap.
+**Deny** button is the default; nothing is approved without a tap. The parsed `browser` and `os` (or the device
+name and platform for A) and the address are the main lines; the raw `userAgent` is shown, if at all, in a
+collapsed details area labelled "reported by the requesting device", never as verified information.
 
 ### Second factor and policy
 
@@ -1602,8 +1861,13 @@ yourself, on a device in front of you. Plimail never asks you to scan a code som
   off, no passkey, no recovery email: a session signed in before the policy changed),
   [auth.qrLoginApprove](#authqrloginapprove) answers `403 { "code": "mfa_required" }`: the user must set a
   second factor up first.
-- A: the same rule applies to [auth.qrPairCreate](#authqrpaircreate) (a device token outlives the session
-  that created it).
+- A: the same rule applies to [auth.qrPairCreate](#authqrpaircreate) and again to
+  [auth.qrPairApprove](#authqrpairapprove) (a policy change in between counts). A device token outlives the
+  session that created it, so `auth.qrPairCreate` also needs a recent re-authentication: `currentPassword` in
+  the body, or a sign-in with a credential in the last 10 minutes (as
+  [auth.updateRecoveryEmail](#authupdaterecoveryemail)).
+- Re-authentication: a browser signed in by B does not get `reauthAt` (nobody typed a credential in it), so
+  every `requireReauth` change asks it for the password, and it cannot pair a device without it either.
 - `internal_auth_disabled` does not turn QR sign-in off: it is not a password sign-in (SSO is V1.1).
 - Trusted devices (`mf_td`) are neither read nor set by these flows.
 
@@ -1616,7 +1880,8 @@ yourself, on a device in front of you. Plimail never asks you to scan a code som
 - B ends in [completeSignIn](#session) like `auth.login`: the session id is regenerated. On a browser with
   [browser sessions](#browser-sessions) (multi-session), this is a sign-in like any other: the active session
   goes into the bundle and is not ended, and [auth.qrLoginPoll](#authqrloginpoll) is a sign-in step (exempt
-  from `X-Plimail-User`). With a bearer token, it is a cookie sign-in step (`400 bearer_not_allowed`).
+  from `X-Plimail-User`). Merge item: `NO_EXPECTED_USER` of the multi-session middleware (noe/maildev) must
+  list `/api/auth/qr/logins/:id/poll`, with a test, before these routes reach that branch. With a bearer token, it is a cookie sign-in step (`400 bearer_not_allowed`).
 - The routes with `Auth: none` here need `X-Requested-With` like any mutating route (native apps send
   `X-Requested-With: PlimailApp`).
 
@@ -1652,8 +1917,8 @@ shows the QR needs no polling (the long-poll of [auth.qrPairStatus](#authqrpairs
   [auth.revokeDevice](#authrevokedevice), ended by any epoch bump.
 - A browser signed in by B is a normal session: listed by [auth.sessions](#authsessions), ended by
   [auth.revokeSession](#authrevokesession) or `auth.revokeOtherSessions`.
-- Pending requests: the user denies them; logging out the session that created a pairing (A) or that
-  scanned a request (B) cancels it; an epoch bump (password change, reset, admin) between approval and
+- Pending requests: the user denies them; only the session that created a pairing (A) or that scanned a
+  request (B) can decide it, so once that session is signed out the request can only expire; an epoch bump (password change, reset, admin) between approval and
   completion makes the completion fail (`404`): the token or session is never issued under an old epoch.
 
 ### Rate limits
@@ -1663,10 +1928,10 @@ shows the QR needs no polling (the long-poll of [auth.qrPairStatus](#authqrpairs
 | pairing creation         | user id                     | 10 per 15 min                                                         | `auth.qrPairCreate`                                                                                                                    |
 | sign-in budget           | client address              | as [Rate limits](#rate-limits)                                        | `auth.qrPairClaim` (unknown code), wrong verifiers of `auth.qrPairExchange` and `auth.qrLoginPoll`; a success hands its hit back       |
 | verifier failures        | request                     | 5, then the request is cancelled                                      | `auth.qrPairExchange`, `auth.qrLoginPoll`                                                                                              |
-| sign-in request creation | client address              | 30 per 15 min                                                         | `auth.qrLoginCreate` (a sign-in page left open makes 8 in 15 min)                                                                      |
+| sign-in request creation | client address (IPv6 /48)   | 30 per 15 min                                                         | `auth.qrLoginCreate` (a sign-in page left open makes 8 in 15 min)                                                                      |
 | scans                    | user id                     | 20 per 15 min                                                         | `auth.qrLoginScan`                                                                                                                     |
 | PIN failures             | user id (`unlock:<userId>`) | 5 per 15 min, shared with `auth.unlock`; the 5th cancels the request  | `auth.qrLoginApprove`                                                                                                                  |
-| open requests            | whole server                | 10 000                                                                | `auth.qrPairCreate`, `auth.qrLoginCreate`: `503 { "error": "Too many pending QR sign-ins, try again in a minute", "code": "qr_busy" }` |
+| open requests            | each flow, whole server     | 10 000 per flow                                                       | `auth.qrPairCreate`, `auth.qrLoginCreate`: `503 { "error": "Too many pending QR sign-ins, try again in a minute", "code": "qr_busy" }` |
 | waiting long-polls       | request                     | 1 (a new one answers the previous one with the current state at once) | `auth.qrPairStatus`, `auth.qrPairExchange`, `auth.qrLoginPoll`                                                                         |
 
 A limited request answers `429` with `Retry-After`, `{ "error": "Too many attempts. Please try again later." }`.
@@ -1681,10 +1946,16 @@ yet), so long-poll is its only channel.
 
 ## auth.qrPairCreate
 
-`POST /api/auth/qr/pairings`. Auth: session (browser cookie or device token). No body. Flow A, step 1.
+`POST /api/auth/qr/pairings`. Auth: session (browser cookie or device token). Body `{ "currentPassword"?:
+string }`. Flow A, step 1.
 
 Creates a pairing for the session user and cancels any open pairing this session created before (one per
-session). Checks, in order: pairing creation limit `429`; [policy](#second-factor-and-policy)
+session). Checks, in order: pairing creation limit `429`; re-authentication as
+[requireReauth](#authupdaterecoveryemail): without `currentPassword` and without a sign-in with a credential
+in the last 10 minutes `403 { "error": "Enter your current password to pair a device.", "code":
+"reauth_required" }`, a malformed one `400 "currentPassword is required"`, a wrong one `403 { "code":
+"wrong_password" }` (per-account login limit, `429`), an account without password `400 no_password`;
+[policy](#second-factor-and-policy)
 `403 { "error": "Set up two-factor authentication before pairing a device", "code": "mfa_required" }`;
 open requests `503 qr_busy`; device cap of `auth.deviceLogin` (50 active devices)
 `409 { "error": "Too many devices are signed in. Sign one out in Settings > Security.", "code": "too_many_devices" }`.
@@ -1708,7 +1979,7 @@ forgotten id: `404 "Pairing not found"`. `after`, when given, is one of the stat
 {
   "id": "…",
   "status": "waiting" | "claimed" | "approved" | "completed" | "denied" | "expired",
-  "reason": null | "denied" | "contested" | "too_many_attempts" | "replaced" | "signed_out",
+  "reason": null | "denied" | "contested" | "too_many_attempts" | "replaced",
   "createdAt": "ISO",
   "expiresAt": "ISO",
   "device": null | { "name": string, "platform": "android" | "ios" | "other", "claimedAt": "ISO", "requester": QrRequester }
@@ -1721,7 +1992,7 @@ forgotten id: `404 "Pairing not found"`. `after`, when given, is one of the stat
   the web shows "<device name> connected" and reloads `auth.listDevices`.
 - `denied` with `reason`: `denied` (by the user), `contested` (scanned by two phones, cancelled: the web
   says the code may have been seen by someone else), `too_many_attempts` (wrong verifiers), `replaced` (a
-  newer pairing of this session), `signed_out`.
+  newer pairing of this session).
 - `expired`: not claimed in 60 s, or not finished within 120 s of the claim.
 
 Source: new.
@@ -1735,7 +2006,8 @@ Body `{ "code": string, "codeChallenge": string, "codeChallengeMethod"?: "S256",
 
 Order: sign-in budget `429`; `code` not 43 base64url characters, `codeChallenge` not 43 base64url
 characters, `codeChallengeMethod` other than `S256`: `400`; `deviceName` and `platform` as
-`auth.deviceLogin` (`400 "deviceName is required (1 to 100 characters)"`,
+`auth.deviceLogin` (`400 "deviceName is required (1 to 100 characters)"`, counted after format characters
+are dropped and control characters blanked,
 `400 "platform must be one of android, ios, other"`); unknown, expired or finished code:
 `404 { "error": "Pairing code not found or expired", "code": "expired" }` (the budget hit is kept);
 a code already claimed: the pairing is cancelled (`reason: contested`, `qr_pair_contested` logged, the
@@ -1754,7 +2026,7 @@ Source: new.
 
 Only the session that created the pairing (INV-24, `404 "Pairing not found"` otherwise). Not `claimed`:
 `409 { "error": "Nothing to approve", "code": "not_claimed" }` (still `waiting`, or already decided);
-expired: `404`. Otherwise the pairing becomes `approved` with the session's epoch (the token will be issued
+expired: `404`; [policy](#second-factor-and-policy) again `403 mfa_required`. Otherwise the pairing becomes `approved` with the session's epoch (the token will be issued
 under it), `qr_pair_approved` is logged, `qr_pairing` is sent. `200 { "ok": true }`.
 
 Source: new.
@@ -1822,7 +2094,9 @@ wrong_verifier`, the fifth cancels); then by status:
   on `scanned`; it never learns which account scanned.
 - `approved`: the request is consumed atomically (single use) and the browser is signed in as the
   approving user, as [completeSignIn](#session) does (new session id, `sessionEpoch` = the approval's epoch,
-  `signInIp` and `signInUserAgent` of this browser, mail connections started). `qr_login_success` is logged,
+  `signInIp` and `signInUserAgent` of this browser, mail connections started), except that `reauthAt` is
+  not set (see [Second factor and policy](#second-factor-and-policy)). The web shows the `user` it gets as
+  "Signed in as <username>" with "Not you? Sign out" (login swap). `qr_login_success` is logged,
   the `new_sign_in` notification added. `200 { "status": "approved", "user": AuthUser }` with `Set-Cookie`.
   The user is gone or the epoch moved since the approval: `404 expired`, nothing signed in.
 - `denied`: `403 { "error": "The sign-in was refused on the phone", "code": "denied" }`, then forgotten.

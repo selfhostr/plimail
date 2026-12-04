@@ -135,6 +135,22 @@ const justified: readonly Exemption[] = [
     reason: 'registration closes after the first user, which the run signs in as (or registers) at bootstrap',
   },
   {
+    route: 'auth.deviceLogin',
+    want: 403,
+    reason: 'needs password sign-in switched off for the whole server, which every other case needs',
+  },
+  {
+    route: 'auth.deviceLogin',
+    want: 409,
+    reason: 'needs 50 active devices on one user; the route tests of apps/api cover the cap',
+  },
+  {
+    route: 'auth.lock',
+    want: 400,
+    reason:
+      'refused only to a device token (bearer); the run signs in with cookies, apps/api route tests cover it',
+  },
+  {
     route: 'auth.pushVapidKey',
     want: 'success',
     reason: 'the run has no web push key; the 503 case checks the unconfigured answer',

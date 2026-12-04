@@ -1,4 +1,5 @@
 import { isIP } from 'node:net';
+import { deviceLifetimesFromEnv } from './auth/deviceTokens.ts';
 import type { ApiConfig } from './env.ts';
 
 /**
@@ -92,6 +93,7 @@ export function apiConfigFromEnv(
     encryptionKey,
     vapidPublicKey: vapidPublic && vapidPrivate ? vapidPublic : null,
     pushRelayOrigin: relayOrigin(env.PUSH_RELAY_URL),
+    deviceLifetimes: deviceLifetimesFromEnv(env),
   };
 }
 

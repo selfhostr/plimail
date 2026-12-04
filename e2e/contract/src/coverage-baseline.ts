@@ -96,6 +96,7 @@ export const baseline: readonly Exemption[] = [
   { route: 'tasks.createTask', want: 409, reason: REASON },
   // specs/api/auth.md#qr-sign-in
   { route: 'auth.qrPairCreate', want: 'success', reason: QR },
+  { route: 'auth.qrPairCreate', want: 400, reason: QR },
   { route: 'auth.qrPairCreate', want: 403, reason: QR },
   { route: 'auth.qrPairCreate', want: 409, reason: QR },
   { route: 'auth.qrPairCreate', want: 423, reason: QR },
@@ -107,6 +108,7 @@ export const baseline: readonly Exemption[] = [
   { route: 'auth.qrPairClaim', want: 400, reason: QR },
   { route: 'auth.qrPairClaim', want: 404, reason: QR },
   { route: 'auth.qrPairApprove', want: 'success', reason: QR },
+  { route: 'auth.qrPairApprove', want: 403, reason: QR },
   { route: 'auth.qrPairApprove', want: 404, reason: QR },
   { route: 'auth.qrPairApprove', want: 409, reason: QR },
   { route: 'auth.qrPairApprove', want: 423, reason: QR },

@@ -40,14 +40,26 @@ navigation, the core modules and the test stack come with it (`build-logic/`). I
 ## The API client
 
 Generated at build time, never written by hand. The spec is `packages/contract/openapi.json` (written from the
-zod contract) once it has every operation in `requiredOperations`; until then
-`core/network/openapi/plimail.snapshot.json`. `PrepareOpenApiSpec` (in `build-logic`) keeps the tags listed in
-`apiTags` and works around the limits of openapi-generator's Kotlin client; each step is described there.
-Everything about generation is at the top of `core/network/build.gradle.kts`.
+zod contract). openapi-generator 7.28 (`kotlin`, `jvm-retrofit2`, kotlinx.serialization, coroutines) with
+`generateOneOfAnyOfWrappers`, the options `packages/contract/scripts/kotlin-client.sh` checks on the contract
+side. `PrepareOpenApiSpec` (in `build-logic`) only keeps the tags listed in `apiTags` and turns a query
+parameter that is one value or a list into the list. Everything about generation is at the top of
+`core/network/build.gradle.kts`.
 
-Unions without a discriminator come out as one model with every field optional: tell the cases apart by the
-field that is set, in one place (see `DeviceSignIn.toStep`). Calls answer `retrofit2.Response`: use
-`bodyOrThrow()` to get the body or an `ApiException` with the `{ error, code }` body.
+A union (`anyOf` / `oneOf`) is a sealed interface with one value class per case
+(`AuthDeviceLogin200Response.DeviceSignedInBodyValue`...): use `when` on it (see `DeviceSignIn.toStep`). The
+decoder tries the cases in the spec's order. Calls answer `retrofit2.Response`: use `bodyOrThrow()` to get the
+body or an `ApiException` with the `{ error, code }` body. A JSON `number` is a `BigDecimal` (decoded by
+`BigDecimalSerializer`, registered in `PlimailHttp.json`), and an enum in a query or path is sent by its wire
+value (`EnumValueConverterFactory`).
+
+`PlimailHttp.json` leaves nulls out (`explicitNulls = false`), so `T? = null` means "not sent". A PATCH that
+clears a field needs an explicit `null`: every optional nullable property of a PATCH request body is a
+`Patch<T>` instead (`PrepareOpenApiSpec` marks it, `core/network/openapi-templates` types it), defaulting to
+`Patch.Absent` (not sent). `Patch.Null` sends `null`, `Patch.Value(v)` sends `v`; `Patch.of(v)` clears when `v`
+is null, `Patch.ofNotNull(v)` leaves the field out. Example:
+`calendarApi.calendarUpdateEvent(id, UpdateEventBody(location = Patch.Null, reminderMinutes = Patch.Value(15)))`.
+Every other property and request is unchanged.
 
 ## Tests
 

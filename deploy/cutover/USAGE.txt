@@ -53,6 +53,14 @@ plimail:7c2f8588, new = main + #80 (real engine); 3 accounts, TOTP, rules, CalDA
 In production the pg_dump of ~480 MB takes about a minute, before the switch: the old backend still
 serves meanwhile, so the downtime stays a few seconds.
 
+Rehearsal on a copy of production: rehearse.sh [--old-image IMG] [--new-image IMG] <dump-file> <report.md>
+restores a pg_dump of production into a throwaway project (rehearsal/copy.yml: internal network with no way
+out, fresh ENCRYPTION_KEY, the production key refused), runs migrate-data.sh --dry-run, cutover.sh --dry-run,
+cutover.sh, both again (idempotency), rollback.sh and the roll forward, times the start-up migrations, and
+writes a report of counts and timings only (mode 600), the differences explained against the expected list
+of docs/GATES.md G4. Removes everything at the end. rehearsal/sample-dump.sh <out.dump> makes a synthetic
+dump (the cutover-check seed written by the old image against the lab) to try it without real data.
+
 Runbook for the night (prod: ~/dev/plimail/prod on dockerdev1)
  1. Day before: pull/build the new image on the host; docker image inspect it; note its digest.
  2. cd ~/dev/plimail/prod; C=~/dev/plimail-ts/deploy/cutover (main, up to date); docker compose ps: all healthy.

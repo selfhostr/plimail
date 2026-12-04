@@ -13,7 +13,13 @@ import type { EventBus, Logger } from '@plimail/core';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { sessionEpochOf } from '../auth/sessionEpoch.ts';
 import type { UserDirectory } from '../env.ts';
-import { type SessionData, type SessionStore, sessionIdFromCookieHeader } from '../session.ts';
+import {
+  readCookie,
+  SESSION_COOKIE,
+  type SessionData,
+  type SessionStore,
+  sessionIdFromCookieHeader,
+} from '../session.ts';
 import { engineEventToWs, type FolderCountsCoalescer } from './mapEvent.ts';
 
 export type EventMapper = (
@@ -41,12 +47,44 @@ export type WsHubOptions = {
   users?: Pick<UserDirectory, 'find'>;
   /** How often open sockets re-check their session (expired, ended, revoked, locked). Default 60 s. */
   recheckEveryMs?: number;
+  /**
+   * Device tokens (auth/deviceTokens.ts), for the native apps' sockets: `verify` the token of an upgrade,
+   * `check` an open socket's device again. Without it a bearer upgrade is refused.
+   */
+  devices?: DeviceVerifier;
 };
+
+/** A device a token proves: who it acts for and the epoch it signed in under. */
+export type WsDevice = { id: string; userId: string; epoch: number };
+
+export interface DeviceVerifier {
+  /** Also records the use (time only: the address of an upgrade is the proxy's). */
+  verify(token: string): Promise<WsDevice | null>;
+  check(id: string): Promise<WsDevice | null>;
+}
+
+/** The subprotocol a native app offers, with `plimail.token.<token>`, when it cannot set `Authorization`. */
+export const WS_BEARER_PROTOCOL = 'plimail.bearer';
+const WS_TOKEN_PROTOCOL = 'plimail.token.';
+
+/** The device token of an upgrade: `Authorization: Bearer`, else the `plimail.token.<token>` subprotocol. */
+export function upgradeBearer(req: IncomingMessage): { present: boolean; token: string | null } {
+  const auth = req.headers.authorization;
+  if (auth && /^Bearer(?:\s|$)/i.test(auth.trimStart())) {
+    const m = /^\s*Bearer[ ]+(\S+)\s*$/i.exec(auth);
+    return { present: true, token: m ? (m[1] as string) : null };
+  }
+  const offered = (req.headers['sec-websocket-protocol'] ?? '').split(',').map((p) => p.trim());
+  const carried = offered.find((p) => p.startsWith(WS_TOKEN_PROTOCOL));
+  if (carried !== undefined) return { present: true, token: carried.slice(WS_TOKEN_PROTOCOL.length) || null };
+  return { present: false, token: null };
+}
 
 /** Why a session cannot hold a socket, or null when it can. */
 type Refusal = typeof WsCloseReason.unauthorized | typeof WsCloseReason.locked;
 
-type Client = { ws: WebSocket; userId: string; sessionId: string };
+/** `deviceId`: the socket of a native app, authenticated by a device token (`sessionId` is then `device:<id>`). */
+type Client = { ws: WebSocket; userId: string; sessionId: string; deviceId?: string };
 
 export class WsHub {
   readonly wss: WebSocketServer;
@@ -65,6 +103,8 @@ export class WsHub {
       noServer: true,
       maxPayload: WS_MAX_CLIENT_FRAME_BYTES,
       maxFragments: 1,
+      // Only ever echo `plimail.bearer`: the subprotocol that carries the token is never sent back.
+      handleProtocols: (protocols) => (protocols.has(WS_BEARER_PROTOCOL) ? WS_BEARER_PROTOCOL : false),
     });
     this.coalescer = new Map();
     // INV-21: an unhandled `error` on the server would take the process down; log it and carry on.
@@ -107,8 +147,13 @@ export class WsHub {
     for (const c of this.clients) bySession.set(c.sessionId, [...(bySession.get(c.sessionId) ?? []), c]);
     for (const [sessionId, clients] of bySession) {
       let refusal: Refusal | null;
+      const deviceId = clients[0]?.deviceId;
       try {
-        refusal = await this.refusal((await this.opts.sessions.get(sessionId))?.data ?? null);
+        refusal = await this.refusal(
+          deviceId
+            ? await this.deviceData(deviceId)
+            : ((await this.opts.sessions.get(sessionId))?.data ?? null),
+        );
       } catch (err) {
         // A store hiccup keeps the sockets; the next round checks again.
         this.opts.log.warn({ err }, 'websocket session re-check failed');
@@ -117,6 +162,12 @@ export class WsHub {
       if (!refusal) continue;
       for (const c of clients) c.ws.close(WsCloseCode.policy, refusal);
     }
+  }
+
+  /** An open device socket's device as session data, or null when it no longer signs in. */
+  private async deviceData(id: string): Promise<SessionData | null> {
+    const device = this.opts.devices ? await this.opts.devices.check(id) : null;
+    return device ? { userId: device.userId, sessionEpoch: device.epoch } : null;
   }
 
   private async refusal(data: SessionData | null): Promise<Refusal | null> {
@@ -210,11 +261,29 @@ export class WsHub {
       return;
     }
 
-    const sessionId = sessionIdFromCookieHeader(req.headers.cookie, this.opts.sessionSecret);
+    // A device token (native app) or the session cookie (browser), never both (specs/api/auth.md#device-tokens).
+    const bearer = upgradeBearer(req);
+    if (bearer.present && readCookie(req.headers.cookie, SESSION_COOKIE) !== null) {
+      ws.close(WsCloseCode.policy, WsCloseReason.unauthorized);
+      return;
+    }
+    let sessionId: string | null = null;
+    let deviceId: string | undefined;
     let data: SessionData | null;
     let refusal: Refusal | null;
     try {
-      data = sessionId ? ((await this.opts.sessions.get(sessionId))?.data ?? null) : null;
+      if (bearer.present) {
+        const device =
+          bearer.token && this.opts.devices ? await this.opts.devices.verify(bearer.token) : null;
+        if (device) {
+          deviceId = device.id;
+          sessionId = `device:${device.id}`;
+        }
+        data = device ? { userId: device.userId, sessionEpoch: device.epoch } : null;
+      } else {
+        sessionId = sessionIdFromCookieHeader(req.headers.cookie, this.opts.sessionSecret);
+        data = sessionId ? ((await this.opts.sessions.get(sessionId))?.data ?? null) : null;
+      }
       refusal = await this.refusal(data);
     } catch (err) {
       log.error({ err }, 'websocket session lookup failed');
@@ -235,7 +304,7 @@ export class WsHub {
       return;
     }
 
-    const client: Client = { ws, userId, sessionId };
+    const client: Client = deviceId ? { ws, userId, sessionId, deviceId } : { ws, userId, sessionId };
     this.clients.add(client);
     ws.on('close', () => this.clients.delete(client));
     ws.send(JSON.stringify({ type: 'connected' }));

@@ -497,6 +497,26 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // specs/api/auth.md#device-tokens: the long-lived bearer tokens of the native apps, one row per device,
+    // only the SHA-256 of the token stored. A new table; the old backend ignores it after a rollback.
+    name: '0053_device_tokens',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS device_tokens (
+        id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        token_hash    TEXT NOT NULL UNIQUE,
+        name          TEXT NOT NULL,
+        platform      TEXT NOT NULL,
+        epoch         INTEGER NOT NULL DEFAULT 0,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_used_at  TIMESTAMPTZ,
+        last_ip       TEXT,
+        revoked_at    TIMESTAMPTZ
+      )`,
+      'CREATE INDEX IF NOT EXISTS device_tokens_user_idx ON device_tokens (user_id)',
+    ],
+  },
+  {
     // specs/api/push.md: native app installs that get new-mail pushes through the push relay (endpoint and
     // Web Push keys only; the FCM or APNs token stays on the relay). A new table; the old backend ignores it
     // after a rollback. The endpoint is unique across users (the last user to register it owns it). An install
@@ -521,6 +541,21 @@ const APP_MIGRATIONS: Migration[] = [
         last_push_at     TIMESTAMPTZ
       )`,
       'CREATE INDEX IF NOT EXISTS push_devices_user_idx ON push_devices (user_id)',
+    ],
+  },
+  {
+    // specs/api/auth.md#device-tokens: rotation of device tokens. A new table of the tokens a device replaced
+    // (SHA-256 only), dropped with the device; its newest `retired_at` dates the current token. No change to
+    // an existing table; the old backend ignores it after a rollback.
+    name: '0060_device_token_rotation',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS device_token_history (
+        token_hash   TEXT PRIMARY KEY,
+        device_id    UUID NOT NULL REFERENCES device_tokens(id) ON DELETE CASCADE,
+        retired_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        grace_until  TIMESTAMPTZ NOT NULL
+      )`,
+      'CREATE INDEX IF NOT EXISTS device_token_history_device_idx ON device_token_history (device_id)',
     ],
   },
 ];

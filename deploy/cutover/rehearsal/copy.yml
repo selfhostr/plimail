@@ -1,0 +1,98 @@
+# Production-shaped stack of rehearse.sh, for a restored COPY of the production database. rehearse.sh copies
+# it as docker-compose.yml into its own work directory, next to an override that pins the image (the layout
+# cutover.sh and rollback.sh expect) and an .env of throwaway values it generates. Never used in production.
+#
+# No way out: plimail, postgres and redis are only on the default network, which is `internal` (no route
+# out of Docker, so no IMAP, SMTP, CalDAV, OAuth, push or DNS on the Internet, nor to the host). Only the
+# `edge` proxy is also on a normal network, to publish the API on 127.0.0.1 for the health checks.
+# ENCRYPTION_KEY is a fresh random one (rehearse.sh): the stored mail passwords and tokens of the copy
+# cannot be decrypted, so they could not be used even with a network.
+services:
+  plimail:
+    image: ${REHEARSE_OLD_IMAGE:?rehearse.sh sets it}
+    restart: "no"
+    stop_grace_period: 30s
+    environment:
+      NODE_ENV: production
+      DB_HOST: postgres
+      DB_USER: mailflow
+      DB_NAME: mailflow
+      DB_PASSWORD: ${DB_PASSWORD:?rehearse.sh sets it}
+      REDIS_URL: redis://redis:6379
+      SESSION_SECRET: ${SESSION_SECRET:?rehearse.sh sets it}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?rehearse.sh sets it}
+      HEALTH_TOKEN: ${HEALTH_TOKEN:?rehearse.sh sets it}
+      APP_URL: http://127.0.0.1:${REHEARSE_HTTP_PORT:?rehearse.sh sets it}
+      TRUST_PROXY_HOPS: "1"
+      IMAP_MAX_PERSISTENT_PER_HOST: "5"
+      UPDATE_CHECK_DISABLED: "1"
+      # No OAuth client and no VAPID pair: no token refresh, no push (the network is closed anyway).
+      GOOGLE_CLIENT_ID: ""
+      GOOGLE_CLIENT_SECRET: ""
+      MS_CLIENT_ID: ""
+      MS_CLIENT_SECRET: ""
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  postgres:
+    image: ${REHEARSE_PG_IMAGE:-postgres:16-alpine}
+    restart: "no"
+    environment:
+      POSTGRES_DB: mailflow
+      POSTGRES_USER: mailflow
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mailflow -d mailflow"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  redis:
+    image: redis:7-alpine
+    restart: "no"
+    command: redis-server --save "" --appendonly no
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Publishes the API on 127.0.0.1 only. Resolves plimail again at each request: cutover.sh recreates it.
+  edge:
+    image: nginx:1.29-alpine
+    restart: "no"
+    networks: [default, edge]
+    ports:
+      - "127.0.0.1:${REHEARSE_HTTP_PORT}:8080"
+    configs:
+      - source: edge
+        target: /etc/nginx/conf.d/default.conf
+
+configs:
+  edge:
+    content: |
+      server {
+        listen 8080;
+        resolver 127.0.0.11 valid=2s ipv6=off;
+        set $$up http://plimail:3000;
+        location / {
+          proxy_pass $$up;
+          proxy_set_header Host $$host;
+          proxy_set_header X-Forwarded-For $$remote_addr;
+          proxy_set_header X-Forwarded-Proto http;
+          proxy_connect_timeout 2s;
+        }
+      }
+
+networks:
+  default:
+    internal: true
+  edge: {}
+
+volumes:
+  pgdata:

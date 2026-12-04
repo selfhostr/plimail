@@ -8,6 +8,7 @@ import { registerAdminSettingsRoutes } from './adminSettings.ts';
 import { registerAdminUserRoutes } from './adminUsers.ts';
 import { registerAiRoutes } from './ai.ts';
 import { registerAuthRoutes } from './auth.ts';
+import { registerAuthDeviceRoutes } from './authDevices.ts';
 import { registerAuthSessionRoutes } from './authSessions.ts';
 import { registerAutoreplyRoutes } from './autoreply.ts';
 import { registerBrowserSessionRoutes } from './browserSessions.ts';
@@ -61,6 +62,7 @@ export const routeModules: RouteModule[] = [
   registerAdminUserRoutes,
   registerAiRoutes,
   registerAuthRoutes,
+  registerAuthDeviceRoutes,
   registerAuthSessionRoutes,
   registerAutoreplyRoutes,
   registerBrowserSessionRoutes,

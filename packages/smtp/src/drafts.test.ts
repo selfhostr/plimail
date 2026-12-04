@@ -54,6 +54,22 @@ function deps(over: Partial<DraftMailbox> = {}, rows: Record<number, string | nu
 const body = { accountId: 'acc', to: 'b@example.test', subject: 'S', body: 'hi' };
 
 describe('saveDraft', () => {
+  it('keeps the priority and the read receipt request in the saved copy', async () => {
+    let raw = '';
+    const { d } = deps({
+      append: vi.fn(async (_a, _f, r: Uint8Array) => {
+        raw = Buffer.from(r).toString('latin1');
+        return 9;
+      }),
+    });
+    await saveDraft('u', validateDraftInput({ ...body, priority: 'high', readReceipt: true }), me, d);
+    expect(raw).toMatch(/^X-Priority: 1/im);
+    expect(raw).toMatch(/^Disposition-Notification-To: /im);
+    await saveDraft('u', validateDraftInput({ ...body, priority: 'urgent' }), me, d);
+    expect(raw).not.toMatch(/^X-Priority:/im);
+    expect(raw).not.toMatch(/^Disposition-Notification-To:/im);
+  });
+
   it('appends the new copy first, then removes the old one checked by Message-ID', async () => {
     const { d, calls } = deps();
     const result = await saveDraft(

@@ -473,6 +473,25 @@ export function registerMailSendRoutes(api: Api): void {
     RAW,
   );
 
+  /**
+   * The priority and the read receipt request of a saved draft, from its headers on the mail server, so
+   * the composer reopens it as it was. Nothing when the headers cannot be read: the draft still opens.
+   */
+  async function draftOptions(
+    svc: SendServices,
+    ref: Parameters<SendServices['mailbox']['fetchHeadersAndFlags']>[0],
+  ): Promise<{ priority?: 'high' | 'normal' | 'low'; readReceipt?: boolean }> {
+    let h: Map<string, string>;
+    try {
+      h = headerMap((await svc.mailbox.fetchHeadersAndFlags(ref)).block);
+    } catch (err) {
+      log.warn({ err }, 'reply draft headers not read');
+      return {};
+    }
+    if (!h.size) return {};
+    return { priority: draftPriority(h), readReceipt: Boolean(h.get('disposition-notification-to')?.trim()) };
+  }
+
   api.route(byId['mailSend.getReplyDraft'], async (c, { query }) => {
     const svc = svcOf(c);
     const userId = c.get('userId');
@@ -543,7 +562,10 @@ export function registerMailSendRoutes(api: Api): void {
         type: a.contentType,
         size: a.size,
       }));
-      return answer(c, 200, { draft: row, body: { html, text: body.text, attachments } });
+      return answer(c, 200, {
+        draft: row,
+        body: { html, text: body.text, attachments, ...(await draftOptions(svc, refOf(draft))) },
+      });
     } catch (err) {
       log.warn({ err }, 'reply draft lookup failed');
       return unavailable();
@@ -807,4 +829,15 @@ export function registerMailSendRoutes(api: Api): void {
       'Cross-Origin-Resource-Policy': 'same-origin',
     });
   });
+}
+
+/** `X-Priority` (1-2 high, 4-5 low), else `Importance`, as nodemailer writes them on a send or a draft. */
+function draftPriority(h: Map<string, string>): 'high' | 'normal' | 'low' {
+  const x = /^\s*([1-5])/.exec(h.get('x-priority') ?? '');
+  if (x) {
+    const n = Number(x[1]);
+    return n <= 2 ? 'high' : n >= 4 ? 'low' : 'normal';
+  }
+  const importance = (h.get('importance') ?? '').trim().toLowerCase();
+  return importance === 'high' ? 'high' : importance === 'low' ? 'low' : 'normal';
 }

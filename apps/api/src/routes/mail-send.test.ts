@@ -357,6 +357,47 @@ describe('drafts', () => {
     expect(deps.engine.messages(accountId, 'Drafts').some((x) => x.uid === fresh.uid)).toBe(false);
   });
 
+  it('reopens a reply draft with its priority and read receipt request', async () => {
+    const inbox = deps.sendTables.addMessage(accountId, { message_id: '<orig2@x>' });
+    const seed = (messageId: string, headers: string) => {
+      const uid = deps.engine.seed(accountId, 'Drafts', {
+        messageId,
+        // The engine of these tests reads the headers from the raw copy, as a server would.
+        raw: Buffer.from(`Message-ID: ${messageId}\r\n${headers}\r\nDraft\r\n`),
+        body: { html: '<p>Draft</p>', text: 'Draft', attachments: [] },
+      });
+      deps.sendTables.addMessage(accountId, {
+        folder: 'Drafts',
+        uid,
+        message_id: messageId,
+        in_reply_to: '<orig2@x>',
+      });
+    };
+    seed('<re2@x>', 'X-Priority: 5 (Lowest)\r\nDisposition-Notification-To: <me@example.test>\r\n');
+    const open = await json(call('GET', `/api/mail/messages/${inbox.id}/reply-draft?open=true`));
+    expect(open.body).toMatchObject({ priority: 'low', readReceipt: true });
+    // Without `open` the body is not read, and neither are the headers.
+    const closed = await json(call('GET', `/api/mail/messages/${inbox.id}/reply-draft`));
+    expect(closed.body).toBeUndefined();
+  });
+
+  it('reads a draft without priority headers as normal, without a read receipt', async () => {
+    const inbox = deps.sendTables.addMessage(accountId, { message_id: '<orig3@x>' });
+    const uid = deps.engine.seed(accountId, 'Drafts', {
+      messageId: '<re3@x>',
+      raw: Buffer.from('Message-ID: <re3@x>\r\nImportance: High\r\n\r\nDraft\r\n'),
+      body: { html: '<p>Draft</p>', text: 'Draft', attachments: [] },
+    });
+    deps.sendTables.addMessage(accountId, {
+      folder: 'Drafts',
+      uid,
+      message_id: '<re3@x>',
+      in_reply_to: '<orig3@x>',
+    });
+    const open = await json(call('GET', `/api/mail/messages/${inbox.id}/reply-draft?open=true`));
+    expect(open.body).toMatchObject({ priority: 'high', readReceipt: false });
+  });
+
   it('finds the reply draft of an Inbox message from the cache, and opens it', async () => {
     const inbox = deps.sendTables.addMessage(accountId, { message_id: '<orig@x>' });
     const uid = deps.engine.seed(accountId, 'Drafts', {

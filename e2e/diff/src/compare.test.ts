@@ -1073,6 +1073,80 @@ describe('shipped allowlist, G2 run 14: recurrence, thumbnails, ranges, admin us
   });
 });
 
+describe('shipped allowlist, G2 run 15: change feed, device rotation, address verification', () => {
+  const diff = (
+    source: 'har' | 'contract',
+    c: string,
+    path: string,
+    kind: Difference['kind'],
+    legacy: Json | undefined,
+    neu: Json | undefined,
+  ): Difference => ({
+    source,
+    key: source === 'har' ? c : '(contract)',
+    routeId: source === 'har' ? undefined : c.replace(/ \[.*$/, ''),
+    case: source === 'har' ? undefined : c,
+    path,
+    kind,
+    legacy,
+    new: neu,
+  });
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+
+  it('new routes: the old 404 page, or a case that could not run there', () => {
+    expect(unexplained([diff('contract', 'sync.changes [no session]', 'status', 'status', 404, 401)])).toBe(
+      0,
+    );
+    expect(
+      unexplained([
+        diff('contract', 'auth.deviceRefresh [a device token swaps itself]', 'status', 'status', 0, 200),
+      ]),
+    ).toBe(0);
+    expect(
+      unexplained([
+        diff(
+          'contract',
+          'accounts.confirmVerification [not found]',
+          'response',
+          'type',
+          '<!DOCTYPE html>\n<html>',
+          {
+            error: 'Account not found',
+          },
+        ),
+      ]),
+    ).toBe(0);
+    expect(unexplained([diff('contract', 'sync.changes [bad cursor]', 'status', 'status', 400, 500)])).toBe(
+      1,
+    );
+    expect(unexplained([diff('contract', 'sync.status', 'status', 'status', 200, 401)])).toBe(1);
+  });
+
+  it('accounts: only a boolean `verified` the old side does not have', () => {
+    expect(
+      unexplained([diff('har', 'POST /api/accounts', 'response.verified', 'extra-key', undefined, false)]),
+    ).toBe(0);
+    expect(
+      unexplained([
+        diff('contract', 'accounts.list [auto]', 'response[].verified', 'extra-key', undefined, false),
+      ]),
+    ).toBe(0);
+    expect(
+      unexplained([
+        diff('contract', 'accounts.list [auto]', 'response[].verified', 'extra-key', undefined, 'yes'),
+      ]),
+    ).toBe(1);
+    expect(
+      unexplained([
+        diff('contract', 'accounts.list [auto]', 'response[].verified_at', 'extra-key', undefined, false),
+      ]),
+    ).toBe(1);
+    expect(unexplained([diff('har', 'POST /api/accounts', 'response.verified', 'value', true, false)])).toBe(
+      1,
+    );
+  });
+});
+
 describe('shipped allowlist, G2 run 14: reply draft hints asked once less', () => {
   const har = (
     path: string,

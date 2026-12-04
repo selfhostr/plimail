@@ -11,6 +11,15 @@ filter:
     - auth_totpChallenge
     - auth_me
     - auth_logout
+    - auth_deviceLogin
+    - auth_deviceRefresh
+    - auth_unlock
+    - auth_getPreferences
+    - auth_qrPairClaim
+    - auth_qrPairExchange
+    - auth_qrLoginScan
+    - auth_qrLoginApprove
+    - auth_qrLoginDeny
     - accounts_list
     - mail_listFolders
     - mail_listMessages

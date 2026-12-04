@@ -11,16 +11,31 @@ final class SignInFlowUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// A Plimail QR as the browser shows it: a pairing code (flow A) or a sign-in request (flow B) of the mock API.
+    private func qr(_ kind: String, _ secret: String) -> String { "\(mockURL)/qr#\(kind)=\(secret)" }
+
+    private var pairingCode: String { "pair" + String(repeating: "A", count: 39) }
+    private var loginRequest: String { "login" + String(repeating: "B", count: 38) }
+
+    @MainActor
+    private func launch(scanning payload: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        // Three messages a page: the fixtures then take several pages, as a real mailbox does. The simulator has no
+        // camera: the scanner reads `-qrPayload` instead.
+        app.launchArguments += [
+            "-reset", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-pageSize", "3", "-qrPayload", payload,
+        ]
+        app.launch()
+        return app
+    }
+
     @MainActor
     private func launchAtCredentials(_ shot: String? = nil) -> XCUIApplication {
-        let app = XCUIApplication()
-        // Three messages a page: the fixtures then take several pages, as a real mailbox does.
-        app.launchArguments += ["-reset", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-pageSize", "3"]
-        app.launch()
+        let app = launch(scanning: qr("login", loginRequest))
 
         let server = app.textFields["serverField"]
         XCTAssertTrue(server.waitForExistence(timeout: 15))
-        XCTAssertFalse(app.buttons["scanQRButton"].isEnabled, "pairing waits for the device-token routes")
+        XCTAssertTrue(app.buttons["scanQRButton"].isEnabled)
         tap(server, in: app)
         server.typeText(mockURL)
         if let shot {
@@ -184,6 +199,45 @@ final class SignInFlowUITests: XCTestCase {
         tap(app.buttons["devicesRow"], in: app)
         XCTAssertTrue(app.staticTexts["Firefox · Linux"].waitForExistence(timeout: 15))
         screenshot("14-appareils")
+        tap(app.navigationBars.buttons.element(boundBy: 0), in: app)
+
+        // Approving a browser's sign-in (flow B): who asks, the PIN, then the answer.
+        tap(app.buttons["connectComputerRow"], in: app)
+        let address = app.staticTexts["approveAddress"]
+        XCTAssertTrue(address.waitForExistence(timeout: 15))
+        XCTAssertEqual(address.label, "198.51.100.7")
+        XCTAssertTrue(app.staticTexts["Lausanne, Suisse"].exists)
+        XCTAssertFalse(app.buttons["approveButton"].isEnabled, "the PIN comes first")
+        let approvePin = app.secureTextFields["approvePinField"]
+        tap(approvePin, in: app)
+        approvePin.typeText("1234")
+        screenshot("17-approuver")
+        tap(app.buttons["approveButton"], in: app)
+        XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Ordinateur connecté"))
+
+        // The lock: a minute away (the account's delay), then the PIN.
+        XCUIDevice.shared.press(.home)
+        sleep(65)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["lockTitle"].waitForExistence(timeout: 15))
+        screenshot("18-verrouillage")
+        for digit in ["1", "2", "3", "4"] { tap(app.buttons["key-\(digit)"], in: app) }
+        tap(app.buttons["lockSubmit"], in: app)
+        XCTAssertTrue(app.staticTexts["lockTitle"].waitForDisappearance())
+        XCTAssertTrue(app.buttons["devicesRow"].exists)
+    }
+
+    /// Flow A: the phone scans the QR a signed-in browser shows, waits for the confirmation there, and is signed
+    /// in with a device token, without a password.
+    @MainActor
+    func testPairingByQR() throws {
+        let app = launch(scanning: qr("pair", pairingCode))
+        let scan = app.buttons["scanQRButton"]
+        XCTAssertTrue(scan.waitForExistence(timeout: 15))
+        tap(scan, in: app)
+        XCTAssertTrue(app.staticTexts["pairingTitle"].waitForExistence(timeout: 15))
+        screenshot("19-appairage")
+        XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForExistence(timeout: 30), "signed in once confirmed")
     }
 
     @MainActor

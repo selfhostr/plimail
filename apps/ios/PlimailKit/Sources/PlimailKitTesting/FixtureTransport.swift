@@ -1,6 +1,7 @@
 public import Foundation
 public import HTTPTypes
 public import OpenAPIRuntime
+import PlimailKit
 
 /// The API of `MockServer/server.mjs`, in process: the same fixtures, user `alex` / `demo-password`, TOTP
 /// `123456`, and the session in a `connect.sid` cookie. It records every request it answers.
@@ -8,6 +9,10 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
     public static let username = "alex"
     public static let password = "demo-password"
     public static let totpCode = "123456"
+    /// The pairing code of a browser's QR (flow A) and the id of a browser's sign-in request (flow B).
+    public static let pairingCode = "pair" + String(repeating: "A", count: 39)
+    public static let loginRequestId = "login" + String(repeating: "B", count: 38)
+    public static let lockPin = "1234"
 
     /// `apps/ios/MockServer/fixtures`, found from this source file.
     public static let fixturesDirectory = URL(fileURLWithPath: #filePath)
@@ -21,6 +26,11 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
     private var recorded: [HTTPRequest] = []
     private var recordedBodies: [Data] = []
     private var draftUid = 100
+    private var tokens: Set<String> = []
+    private var issued = 0
+    /// Pairing id: the S256 challenge of its claim, and the exchanges made.
+    private var pairings: [String: (challenge: String, exchanges: Int)] = [:]
+    private var unlockFailures = 0
     public var requests: [HTTPRequest] { lock.withLock { recorded } }
     /// The JSON body of the last request that had one.
     public var lastBody: [String: Any]? {
@@ -69,14 +79,78 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
                 return try reply(401, ["error": "Invalid code"])
             }
             return try reply(200, ["user": try Self.fixture("user")], cookie: "signed-in")
+        case "POST /api/auth/device-login":
+            return try deviceLogin(json)
+        case "POST /api/auth/qr/pairings/claim":
+            guard json["code"] as? String == Self.pairingCode, let challenge = json["codeChallenge"] as? String else {
+                return try reply(404, ["error": "Pairing code not found or expired", "code": "expired"])
+            }
+            let id = "pairing" + String(repeating: "C", count: 36)
+            lock.withLock { pairings[id] = (challenge, 0) }
+            return try reply(200, ["id": id, "status": "claimed", "expiresAt": "2026-12-03T08:02:00.000Z", "expiresIn": 120])
+        case "POST /api/auth/qr/pairings/exchange":
+            return try exchange(json)
         default:
             break
         }
-        guard session == "signed-in" else { return try reply(401, ["error": "Not authenticated"]) }
+        let bearer = request.headerFields[.authorization].flatMap { value in
+            value.hasPrefix("Bearer ") ? String(value.dropFirst("Bearer ".count)) : nil
+        }
+        if let bearer, !lock.withLock({ tokens.contains(bearer) }) {
+            return try reply(401, ["error": "Not authenticated", "code": "invalid_token"])
+        }
+        guard session == "signed-in" || bearer != nil else { return try reply(401, ["error": "Not authenticated"]) }
+        switch route {
+        case "POST /api/auth/device-refresh":
+            guard let bearer else {
+                return try reply(400, ["error": "Only a device token can be refreshed", "code": "device_token_required"])
+            }
+            let token = lock.withLock { () -> String in
+                tokens.remove(bearer)
+                return issueToken()
+            }
+            return try reply(200, ["token": token, "expiresAt": "2027-03-03T08:00:00.000Z", "device": Self.device])
+        case "GET /api/auth/preferences":
+            return try reply(200, ["autoLockMinutes": "1", "theme": "dark"])
+        case "POST /api/auth/unlock":
+            if json["pin"] as? String == Self.lockPin {
+                lock.withLock { unlockFailures = 0 }
+                return try reply(200, ["ok": true])
+            }
+            let failures = lock.withLock { () -> Int in
+                unlockFailures += 1
+                return unlockFailures
+            }
+            if failures >= 5 {
+                if let bearer { _ = lock.withLock { tokens.remove(bearer) } }
+                return try reply(401, ["error": "Too many attempts", "signedOut": true])
+            }
+            return try reply(401, ["error": "Incorrect PIN"])
+        case "POST /api/auth/qr/logins/\(Self.loginRequestId)/scan":
+            return try reply(200, [
+                "id": Self.loginRequestId, "status": "scanned", "createdAt": "2026-12-03T08:00:00.000Z",
+                "expiresAt": "2026-12-03T08:02:00.000Z", "pinRequired": true,
+                "requester": [
+                    "ip": "198.51.100.7", "location": ["city": "Lausanne", "country": "Suisse"], "browser": "Firefox 140",
+                    "os": "Linux", "userAgent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0",
+                    "sameNetwork": false,
+                ],
+            ])
+        case "POST /api/auth/qr/logins/\(Self.loginRequestId)/approve":
+            guard let pin = json["pin"] as? String else {
+                return try reply(403, ["error": "Enter your lock PIN to approve", "code": "pin_required"])
+            }
+            guard pin == Self.lockPin else { return try reply(403, ["error": "Incorrect PIN", "code": "wrong_pin"]) }
+            return try reply(200, ["ok": true])
+        case "POST /api/auth/qr/logins/\(Self.loginRequestId)/deny":
+            return try reply(200, ["ok": true])
+        default:
+            break
+        }
         switch route {
         case "GET /api/auth/me":
             var user = try Self.fixture("user") as? [String: Any] ?? [:]
-            user.merge(["hasPassword": true, "hasLockPin": false, "locked": false]) { _, new in new }
+            user.merge(["hasPassword": true, "hasLockPin": true, "locked": false]) { _, new in new }
             return try reply(200, ["user": user])
         case "POST /api/auth/logout":
             return try reply(200, ["ok": true, "endSessionUrl": NSNull()], cookie: "ended")
@@ -220,6 +294,62 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
             "remoteImagesProxied": false, "trackersBlocked": 0, "senderEmail": NSNull(), "senderName": NSNull(),
             "forwardedFromEmail": NSNull(), "forwardedFromName": NSNull(), "forwardedVia": NSNull(),
             "bccAddresses": [],
+        ]
+    }
+
+    /// `auth.deviceLogin`: the password, then the TOTP of the challenge, then a device token.
+    private func deviceLogin(_ json: [String: Any]) throws -> (HTTPResponse, HTTPBody?) {
+        if let challenge = json["challenge"] as? String {
+            guard challenge == "challenge-1" else { return try reply(400, ["error": "No pending authentication"]) }
+            guard json["code"] as? String == Self.totpCode else { return try reply(401, ["error": "Invalid code"]) }
+            let token = lock.withLock { issueToken() }
+            return try reply(200, [
+                "token": token, "expiresAt": "2027-03-03T08:00:00.000Z", "device": Self.device,
+                "user": try Self.fixture("user"),
+            ])
+        }
+        guard json["username"] as? String == Self.username, json["password"] as? String == Self.password else {
+            return try reply(401, ["error": "Invalid credentials"])
+        }
+        guard json["deviceName"] is String, json["platform"] as? String == "ios" else {
+            return try reply(400, ["error": "deviceName is required (1 to 100 characters)"])
+        }
+        return try reply(200, ["requiresTOTP": true, "challenge": "challenge-1", "expiresIn": 300])
+    }
+
+    /// `auth.qrPairExchange`: the verifier must hash to the claimed challenge; the first exchange finds the pairing
+    /// still waiting for the computer, the next one completes it (the browser approved meanwhile).
+    private func exchange(_ json: [String: Any]) throws -> (HTTPResponse, HTTPBody?) {
+        guard let id = json["id"] as? String, let verifier = json["codeVerifier"] as? String,
+            let pairing = lock.withLock({ pairings[id] })
+        else { return try reply(404, ["error": "Pairing not found or expired", "code": "expired"]) }
+        guard Pkce.challenge(for: verifier) == pairing.challenge else {
+            return try reply(403, ["error": "Wrong verifier", "code": "wrong_verifier"])
+        }
+        let exchanges = lock.withLock { () -> Int in
+            pairings[id]?.exchanges += 1
+            return pairings[id]?.exchanges ?? 0
+        }
+        if exchanges == 1 { return try reply(200, ["status": "claimed", "expiresAt": "2026-12-03T08:02:00.000Z"]) }
+        let token = lock.withLock { () -> String in
+            pairings[id] = nil
+            return issueToken()
+        }
+        return try reply(200, ["status": "completed", "token": token, "device": Self.device, "user": try Self.fixture("user")])
+    }
+
+    /// Under the lock.
+    private func issueToken() -> String {
+        issued += 1
+        let token = "plmd_test\(issued)" + String(repeating: "x", count: 30)
+        tokens.insert(token)
+        return token
+    }
+
+    private static var device: [String: Any] {
+        [
+            "id": "d0000000-0000-4000-8000-000000000001", "name": "iPhone", "platform": "ios",
+            "createdAt": "2026-12-03T08:00:00.000Z", "lastUsedAt": NSNull(), "lastIp": NSNull(), "current": false,
         ]
     }
 

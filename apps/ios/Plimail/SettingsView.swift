@@ -10,6 +10,7 @@ struct SettingsView: View {
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @State private var sessions: [DeviceSession]?
     @State private var confirmingSignOut = false
+    @State private var connectingComputer = false
 
     var body: some View {
         NavigationStack {
@@ -34,7 +35,23 @@ struct SettingsView: View {
                         .accessibilityIdentifier("appearanceRow")
                     }
                     Card(radius: 16) {
-                        SettingsRow(symbol: "lock", title: String(localized: "Verrouillage"), value: nil, elsewhere: true)
+                        if let lock = model.lockSettings, lock.hasPin {
+                            SettingsRow(
+                                symbol: "lock", title: String(localized: "Verrouillage"),
+                                value: lock.minutes > 0
+                                    ? String(localized: "Après \(lock.minutes) min") : String(localized: "Désactivé"),
+                                chevron: false)
+                        } else {
+                            SettingsRow(symbol: "lock", title: String(localized: "Verrouillage"), value: nil, elsewhere: true)
+                        }
+                        Button {
+                            connectingComputer = true
+                        } label: {
+                            SettingsRow(
+                                symbol: "qrcode.viewfinder", title: String(localized: "Connecter un ordinateur"), value: nil)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("connectComputerRow")
                         NavigationLink {
                             DevicesView(sessions: sessions)
                         } label: {
@@ -67,6 +84,9 @@ struct SettingsView: View {
         }
         .tint(Color.info)
         .task { await load() }
+        .fullScreenCover(isPresented: $connectingComputer) {
+            ConnectComputerFlow(server: store.client.serverURL)
+        }
         .confirmationDialog("Se déconnecter de Plimail ?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
             Button("Se déconnecter", role: .destructive) { Task { await model.signOut() } }
         }
@@ -110,12 +130,29 @@ struct SettingsView: View {
     }
 }
 
+/// "Connecter un ordinateur": scan the QR of a browser's sign-in page, then approve or refuse it.
+private struct ConnectComputerFlow: View {
+    let server: URL
+    @State private var requestId: String?
+
+    var body: some View {
+        if let requestId {
+            ApproveView(requestId: requestId)
+        } else {
+            ScanView(purpose: .login(server: server)) { payload in
+                if case .login(_, let id) = payload { requestId = id }
+            }
+        }
+    }
+}
+
 /// A row of the settings: icon, title, value, chevron. `elsewhere`: set in Plimail on a computer.
 private struct SettingsRow: View {
     let symbol: String
     let title: String
     let value: String?
     var elsewhere = false
+    var chevron = true
 
     var body: some View {
         HStack(spacing: 12) {
@@ -126,7 +163,9 @@ private struct SettingsRow: View {
                 Text("Sur ordinateur").font(.system(size: 14)).foregroundStyle(Color.ink3)
             } else {
                 if let value { Text(value).font(.system(size: 14)).foregroundStyle(Color.ink2) }
-                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.ink3)
+                if chevron {
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.ink3)
+                }
             }
         }
         .padding(.horizontal, 14)

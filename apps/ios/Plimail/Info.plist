@@ -20,6 +20,10 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Plimail lit les QR codes de connexion affichés par Plimail sur ordinateur.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Plimail utilise Face ID pour se déverrouiller sans votre code PIN.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>

@@ -30,14 +30,16 @@ enum BodyDocument {
     }
 
     /// `dark` is the app's theme; an email that declares itself light only is drawn light, in its own card.
-    static func html(_ body: MessageBody, dark: Bool) -> String {
+    /// `server`: the proxy URLs the server writes with its own address (`https://host/api/mail/...`) are
+    /// brought onto the body's scheme, so that the app's client, with its credential, is what loads them.
+    static func html(_ body: MessageBody, dark: Bool, server: URL? = nil) -> String {
         let useDark = dark && !body.lightOnly
         let palette = useDark ? Palette.dark : Palette.light
         let background = dark && body.lightOnly ? palette.background : "transparent"
         let darkCss = useDark ? body.darkCss.flatMap { $0.range(of: "</style", options: .caseInsensitive) == nil ? $0 : nil } : nil
         let content: String
         if let html = body.html {
-            content = html
+            content = server.map { fromServer(html, server: $0) } ?? html
         } else if let text = body.text {
             content = "<div class=\"plimail-text\">\(escape(text))</div>"
         } else {
@@ -47,7 +49,7 @@ enum BodyDocument {
         var page = "<!doctype html><html><head><meta charset=\"utf-8\">"
         page += "<meta http-equiv=\"Content-Security-Policy\" content=\"\(csp)\">"
         page += "<meta name=\"referrer\" content=\"no-referrer\">"
-        page += "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        page += "<meta name=\"viewport\" content=\"\(viewport(width: nil, scale: 1))\">"
         page += "<meta name=\"color-scheme\" content=\"\(scheme)\">"
         page += "<style>html{color-scheme:\(scheme);background:\(background);-webkit-text-size-adjust:100%}"
         page += "body{margin:0;padding:\(background == "transparent" ? "0" : "12px");color:\(palette.text);"
@@ -58,6 +60,24 @@ enum BodyDocument {
         if let darkCss { page += "<style>\(darkCss)</style>" }
         page += "</head><body>\(content)</body></html>"
         return page
+    }
+
+    /// The viewport of the page: the width of the screen at first; once a wider email is measured, its own
+    /// width at the scale that fits it (`scale` is also the smallest, so that it can always be zoomed back
+    /// out to the full email), and pinch zoom up to 5x.
+    static func viewport(width: Int?, scale: Double) -> String {
+        let scale = String(format: "%.4f", scale)
+        return "width=\(width.map(String.init) ?? "device-width"), initial-scale=\(scale), minimum-scale=\(scale), "
+            + "maximum-scale=5, user-scalable=yes"
+    }
+
+    /// `https://host/api/mail/messages/…` → `plimail-body://message/api/mail/messages/…`.
+    static func fromServer(_ html: String, server: URL) -> String {
+        var origin = server.absoluteString
+        while origin.hasSuffix("/") { origin.removeLast() }
+        return html.replacingOccurrences(
+            of: "\(origin)/api/mail/messages/", with: "\(scheme)://message/api/mail/messages/",
+            options: .caseInsensitive)
     }
 
     static func escape(_ text: String) -> String {
@@ -76,17 +96,18 @@ enum BodyDocument {
         return out
     }
 
-    /// The `u` (and `w`) of an image proxy URL of `messageId` on the body's scheme; nil for anything else.
-    static func imageReference(in url: URL, messageId: String) -> (reference: String, width: String?)? {
+    /// The query (`u`, `w`, the signature `s`...) of an image proxy URL of `messageId` on the body's scheme, as
+    /// the server wrote it; nil for anything else.
+    static func imageQuery(in url: URL, messageId: String) -> [URLQueryItem]? {
         guard url.scheme == scheme, url.host() == baseURL.host(),
-            let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
         else { return nil }
         let segments = url.pathComponents.filter { $0 != "/" }
         guard segments.count == 5, segments[0] == "api", segments[1] == "mail", segments[2] == "messages",
             segments[3].caseInsensitiveCompare(messageId) == .orderedSame, segments[4] == "image",
-            let reference = components.queryItems?.first(where: { $0.name == "u" })?.value, !reference.isEmpty
+            items.contains(where: { $0.name == "u" && !($0.value ?? "").isEmpty })
         else { return nil }
-        return (reference, components.queryItems?.first { $0.name == "w" }?.value)
+        return items
     }
 
     /// The image type from its first bytes; WebKit refuses an image served without one.
@@ -122,8 +143,15 @@ struct MessageBodyView: UIViewRepresentable {
         view.isOpaque = false
         view.backgroundColor = .clear
         view.scrollView.backgroundColor = .clear
-        view.scrollView.isScrollEnabled = false
+        // The reading screen scrolls vertically. The web view's own scroll view is there for the pinch zoom
+        // and to pan a zoomed email sideways; it is as tall as the email, so it never scrolls up or down.
+        view.scrollView.isScrollEnabled = true
         view.scrollView.bounces = false
+        view.scrollView.alwaysBounceVertical = false
+        view.scrollView.isDirectionalLockEnabled = true
+        view.scrollView.showsHorizontalScrollIndicator = false
+        view.scrollView.showsVerticalScrollIndicator = false
+        context.coordinator.watch(view.scrollView)
         view.navigationDelegate = context.coordinator
         view.accessibilityIdentifier = "messageBody"
         return view
@@ -137,9 +165,10 @@ struct MessageBodyView: UIViewRepresentable {
         coordinator.openURL = context.environment.openURL
         let binding = $height
         coordinator.onHeight = { binding.wrappedValue = $0 }
-        let html = BodyDocument.html(content, dark: context.environment.colorScheme == .dark)
+        let html = BodyDocument.html(content, dark: context.environment.colorScheme == .dark, server: client?.serverURL)
         if coordinator.loadedHTML != html {
             coordinator.loadedHTML = html
+            coordinator.fitted = false
             view.loadHTMLString(html, baseURL: BodyDocument.baseURL)
         }
     }
@@ -154,6 +183,9 @@ final class BodyCoordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler 
     var onMailto: (URL) -> Void = { _ in }
     var onHeight: (CGFloat) -> Void = { _ in }
     var openURL: OpenURLAction?
+    /// The page was wider than the screen and has been set to fit it.
+    var fitted = false
+    private var sizeObservation: NSKeyValueObservation?
     /// The image requests WebKit has not stopped: answering a stopped one raises an exception.
     private var running: Set<ObjectIdentifier> = []
 
@@ -174,6 +206,16 @@ final class BodyCoordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler 
         return .cancel
     }
 
+    /// Follows the content size: a pinch zoom makes the email taller or shorter, and the reading screen's
+    /// scroll view has to give it that room.
+    func watch(_ scrollView: UIScrollView) {
+        sizeObservation = scrollView.observe(\.contentSize, options: [.new]) { [weak self] scrollView, _ in
+            let height = scrollView.contentSize.height
+            guard height > 1 else { return }
+            Task { @MainActor in self?.onHeight(ceil(height)) }
+        }
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         // The layout can settle after the load: measure again a little later.
         Task {
@@ -184,15 +226,30 @@ final class BodyCoordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler 
         }
     }
 
-    /// The height of the document: what the page reports, else the scroll view's content.
+    /// Fits an email wider than the screen (a fixed 640 pt layout) to the screen's width, then reports the
+    /// height of the document at the current zoom.
     private func measure(_ webView: WKWebView) async {
-        var height = webView.scrollView.contentSize.height
+        let scrollView = webView.scrollView
+        var documentHeight = 0.0
         if let value = try? await webView.evaluateJavaScript(
             "document.documentElement.scrollHeight", in: nil, contentWorld: .defaultClient),
             let reported = (value as? NSNumber)?.doubleValue
         {
-            height = max(height, reported)
+            documentHeight = reported
         }
+        let screen = webView.bounds.width
+        if !fitted, screen > 1, let value = try? await webView.evaluateJavaScript(
+            "document.documentElement.scrollWidth", in: nil, contentWorld: .defaultClient),
+            let width = (value as? NSNumber)?.doubleValue, width > screen * 1.02
+        {
+            fitted = true
+            let content = BodyDocument.viewport(width: Int(width.rounded(.up)), scale: max(0.1, screen / width))
+            _ = try? await webView.evaluateJavaScript(
+                "document.querySelector('meta[name=viewport]').setAttribute('content','\(content)')", in: nil,
+                contentWorld: .defaultClient)
+            return
+        }
+        let height = max(scrollView.contentSize.height, documentHeight * scrollView.zoomScale)
         guard height > 1 else { return }
         onHeight(ceil(height))
     }
@@ -200,7 +257,7 @@ final class BodyCoordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler 
     func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
         let key = ObjectIdentifier(urlSchemeTask as AnyObject)
         guard let url = urlSchemeTask.request.url, let client,
-            let image = BodyDocument.imageReference(in: url, messageId: messageId)
+            let query = BodyDocument.imageQuery(in: url, messageId: messageId)
         else {
             urlSchemeTask.didFailWithError(URLError(.unsupportedURL))
             return
@@ -208,7 +265,7 @@ final class BodyCoordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler 
         running.insert(key)
         let messageId = self.messageId
         Task {
-            let data = try? await client.proxiedImage(messageId: messageId, reference: image.reference, width: image.width)
+            let data = try? await client.proxiedImage(messageId: messageId, query: query)
             guard running.remove(key) != nil else { return }
             guard let data else {
                 urlSchemeTask.didFailWithError(URLError(.resourceUnavailable))

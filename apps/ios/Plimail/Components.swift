@@ -7,10 +7,12 @@ import SwiftUI
 struct ScreenTitle: View {
     let text: String
     var identifier: String?
+    /// 30 pt at the default text size (the mockups), larger with the user's Dynamic Type setting.
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 30
 
     var body: some View {
         Text(text)
-            .font(.system(size: 30, weight: .semibold))
+            .font(.system(size: size, weight: .semibold))
             .kerning(-0.3)
             .foregroundStyle(Color.ink)
             .accessibilityAddTraits(.isHeader)
@@ -59,11 +61,18 @@ struct RowDivider: View {
 /// The two letters of an account on its colour.
 struct AccountChip: View {
     let account: MailAccount
-    let size: CGFloat
+    /// The mockups' size (32 in the list's header, 24 in the mailboxes), scaled with Dynamic Type.
+    @ScaledMetric private var size: CGFloat
+
+    init(account: MailAccount, size: CGFloat) {
+        self.account = account
+        _size = ScaledMetric(wrappedValue: size, relativeTo: .body)
+    }
 
     var body: some View {
         Text(account.initials)
-            .font(.system(size: size * 0.38, weight: .semibold))
+            // 12 pt in 32, 10 pt in 24 (Inbox.dc.html, Mailboxes.dc.html), a bit above that when scaled.
+            .font(.system(size: size * (size < 30 ? 0.42 : 0.375), weight: .semibold))
             .foregroundStyle(Color.onAccent)
             .frame(width: size, height: size)
             .background(Color(accountHex: account.color) ?? Color.info, in: Circle())

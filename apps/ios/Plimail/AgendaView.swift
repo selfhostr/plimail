@@ -1,9 +1,10 @@
 import PlimailKit
 import SwiftUI
 
-/// docs/design/mobile/Agenda.dc.html: the month, "Aujourd'hui" and sync, the week (swipe for the next or the
-/// previous one) with a dot under the days that have events, the chosen day's events in the colour of their
-/// calendar, and the answer to an invitation (Accepter, Peut-être, Refuser).
+/// docs/design/mobile/Agenda.dc.html: the month, "Aujourd'hui" and sync, a picker for the view (Mois, Semaine,
+/// Liste, as on the web), the week or the month grid (swipe for the next or the previous one) with a dot under
+/// the days that have events, the chosen day's events in the colour of their calendar (or every event of the
+/// next weeks, by day, in the list), and the answer to an invitation (Accepter, Peut-être, Refuser).
 struct AgendaView: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
@@ -15,28 +16,58 @@ struct AgendaView: View {
     @State private var syncing = false
     @State private var answering: String?
     @State private var creating = false
+    @State private var detail: CalendarEvent?
+    @State private var editing: CalendarEvent?
+    @AppStorage("agendaMode") private var mode = AgendaMode.week
 
     private var week: [Date] { Week.days(around: selected) }
+
+    /// The days the events are loaded for: the week, the 6 weeks of the month grid, or a month from the chosen day.
+    private var range: (start: Date, end: Date) {
+        let calendar = Calendar.current
+        switch mode {
+        case .week:
+            let start = week.first ?? selected
+            return (start, calendar.date(byAdding: .day, value: 7, to: start) ?? start)
+        case .month:
+            let start = monthGrid.first ?? selected
+            return (start, calendar.date(byAdding: .day, value: monthGrid.count, to: start) ?? start)
+        case .list:
+            return (selected, calendar.date(byAdding: .day, value: 31, to: selected) ?? selected)
+        }
+    }
+
+    /// Whole weeks (Monday first) covering the chosen day's month.
+    private var monthGrid: [Date] {
+        let calendar = Calendar.current
+        guard let month = calendar.dateInterval(of: .month, for: selected),
+            let first = Week.days(around: month.start).first,
+            let lastDay = calendar.date(byAdding: .day, value: -1, to: month.end),
+            let last = Week.days(around: lastDay).last
+        else { return week }
+        let count = (calendar.dateComponents([.day], from: first, to: last).day ?? 6) + 1
+        return (0..<count).compactMap { calendar.date(byAdding: .day, value: $0, to: first) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(selected.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalizedFirst)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Color.ink2)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("agendaDay")
-                    ForEach(dayEvents) { event in
-                        EventCard(
-                            event: event, color: color(of: event), answering: answering == event.id
-                        ) { answer in
-                            Task { await reply(event, answer) }
+                    if mode == .list {
+                        ForEach(listDays, id: \.self) { day in
+                            dayHeading(day)
+                            ForEach(events.filter { $0.occurs(on: day) }) { event in card(event) }
                         }
+                    } else {
+                        dayHeading(selected)
+                        ForEach(dayEvents) { event in card(event) }
                     }
-                    if loaded, dayEvents.isEmpty {
-                        Text(failed ? "Impossible de charger l'agenda." : "Aucun événement ce jour.")
+                    if loaded, mode == .list ? listDays.isEmpty : dayEvents.isEmpty {
+                        Text(
+                            failed
+                                ? "Impossible de charger l'agenda."
+                                : mode == .list ? "Aucun événement à venir." : "Aucun événement ce jour.")
                             .font(.system(size: 15))
                             .foregroundStyle(Color.ink2)
                             .padding(.top, 24)
@@ -56,7 +87,21 @@ struct AgendaView: View {
                 .disabled(calendars.allSatisfy(\.readOnly))
                 .accessibilityIdentifier("newEventButton")
         }
-        .task(id: week.first) { await load() }
+        .task(id: LoadKey(start: range.start, end: range.end)) { await load() }
+        .sheet(item: $detail) { event in
+            EventDetailSheet(event: event, color: color(of: event), canEdit: !event.readOnly) {
+                detail = nil
+                editing = event
+            } delete: {
+                detail = nil
+                remove(event)
+            }
+        }
+        .sheet(item: $editing) { event in
+            NewEventSheet(calendars: calendars.filter { !$0.readOnly }, day: event.start, editing: event) {
+                Task { await load() }
+            }
+        }
         .sheet(isPresented: $creating) {
             NewEventSheet(calendars: calendars.filter { !$0.readOnly }, day: selected) {
                 Task { await load() }
@@ -83,7 +128,16 @@ struct AgendaView: View {
                 .disabled(syncing)
                 .padding(.trailing, -10)
             }
-            weekStrip
+            Picker("Vue", selection: $mode) {
+                ForEach(AgendaMode.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("agendaModePicker")
+            switch mode {
+            case .week: weekStrip
+            case .month: monthStrip
+            case .list: EmptyView()
+            }
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
@@ -129,6 +183,85 @@ struct AgendaView: View {
         .accessibilityAction(named: Text("Semaine précédente")) { moveWeek(-1) }
     }
 
+    /// The month grid: weekday letters, then the weeks; a dot under the days that have events. Swipe for another month.
+    private var monthStrip: some View {
+        let calendar = Calendar.current
+        let days = monthGrid
+        return VStack(spacing: 2) {
+            HStack(spacing: 0) {
+                ForEach(Week.days(around: selected), id: \.self) { day in
+                    Text(day.formatted(.dateTime.weekday(.narrow)))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.ink2)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            ForEach(0..<(days.count / 7), id: \.self) { row in
+                HStack(spacing: 0) {
+                    ForEach(days[(row * 7)..<(row * 7 + 7)], id: \.self) { day in
+                        let isSelected = calendar.isDate(day, inSameDayAs: selected)
+                        let inMonth = calendar.isDate(day, equalTo: selected, toGranularity: .month)
+                        let hasEvents = events.contains { $0.occurs(on: day) }
+                        Button { selected = day } label: {
+                            VStack(spacing: 2) {
+                                Text(day.formatted(.dateTime.day()))
+                                    .font(.system(size: 15, weight: .medium))
+                                    .foregroundStyle(isSelected ? Color.onPrimary : inMonth ? Color.ink : Color.ink3)
+                                    .frame(width: 32, height: 32)
+                                    .background(isSelected ? Color.primaryFill : Color.clear, in: Circle())
+                                Circle()
+                                    .fill(hasEvents ? (isSelected ? Color.info : Color.connector) : Color.clear)
+                                    .frame(width: 4, height: 4)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                        .accessibilityValue(hasEvents ? String(localized: "Des événements") : "")
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    }
+                }
+            }
+        }
+        .gesture(
+            DragGesture(minimumDistance: 30).onEnded { drag in
+                guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
+                moveMonth(drag.translation.width < 0 ? 1 : -1)
+            }
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: Text("Mois suivant")) { moveMonth(1) }
+        .accessibilityAction(named: Text("Mois précédent")) { moveMonth(-1) }
+    }
+
+    private func dayHeading(_ day: Date) -> some View {
+        Text(day.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalizedFirst)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(Color.ink2)
+            .padding(.top, mode == .list ? 6 : 0)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier(mode == .list ? "" : "agendaDay")
+    }
+
+    private func card(_ event: CalendarEvent) -> some View {
+        EventCard(event: event, color: color(of: event), answering: answering == event.id) { answer in
+            Task { await reply(event, answer) }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .onTapGesture { detail = event }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("event-\(event.id)")
+    }
+
+    /// The days of the list: the ones that have an event, from the chosen day.
+    private var listDays: [Date] {
+        let calendar = Calendar.current
+        let first = calendar.startOfDay(for: selected)
+        return (0..<31).compactMap { calendar.date(byAdding: .day, value: $0, to: first) }
+            .filter { day in events.contains { $0.occurs(on: day) } }
+    }
+
     private var dayEvents: [CalendarEvent] {
         events.filter { $0.occurs(on: selected) }
     }
@@ -139,6 +272,10 @@ struct AgendaView: View {
 
     private func moveWeek(_ weeks: Int) {
         if let next = Calendar.current.date(byAdding: .day, value: 7 * weeks, to: selected) { selected = next }
+    }
+
+    private func moveMonth(_ months: Int) {
+        if let next = Calendar.current.date(byAdding: .month, value: months, to: selected) { selected = next }
     }
 
     // MARK: Actions
@@ -152,7 +289,7 @@ struct AgendaView: View {
             loaded = true
             return
         }
-        guard let start = week.first, let end = Calendar.current.date(byAdding: .day, value: 7, to: start) else { return }
+        let (start, end) = range
         do {
             async let list = store.client.calendars()
             async let occurrences = store.client.events(from: start, to: end)
@@ -181,6 +318,27 @@ struct AgendaView: View {
         await load()
     }
 
+    /// Takes the event off the screen and deletes it on the server once the "Annuler" toast has gone.
+    private func remove(_ event: CalendarEvent) {
+        let store = self.store
+        let model = self.model
+        let id = event.eventId
+        let before = events
+        events.removeAll { $0.eventId == id }
+        store.show(
+            String(localized: "Événement supprimé"),
+            undo: { events = before },
+            commit: {
+                guard store.sample == nil else { return }
+                do {
+                    try await store.client.deleteEvent(eventId: id)
+                } catch {
+                    events = before
+                    if let message = model.failure(error) { store.show(message, isError: true) }
+                }
+            })
+    }
+
     private func reply(_ event: CalendarEvent, _ answer: CalendarEvent.Answer) async {
         let store = self.store
         let model = self.model
@@ -203,6 +361,27 @@ struct AgendaView: View {
             if let message = model.failure(error) { store.show(message, isError: true) }
         }
     }
+}
+
+/// The views of the agenda, as on the web.
+enum AgendaMode: String, CaseIterable, Identifiable {
+    case month, week, list
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .month: String(localized: "Mois")
+        case .week: String(localized: "Semaine")
+        case .list: String(localized: "Liste")
+        }
+    }
+}
+
+/// What the events on screen were loaded for: reloading when the range changes, not when the day does within it.
+private struct LoadKey: Hashable {
+    let start: Date
+    let end: Date
 }
 
 private struct EventCard: View {
@@ -272,20 +451,33 @@ private struct NewEventSheet: View {
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     let calendars: [CalendarInfo]
+    let editing: CalendarEvent?
     let created: () -> Void
-    @State private var summary = ""
+    @State private var summary: String
     @State private var calendarId: String
-    @State private var allDay = false
+    @State private var allDay: Bool
     @State private var start: Date
     @State private var end: Date
-    @State private var location = ""
+    @State private var location: String
     @State private var saving = false
     @State private var failure: String?
 
-    init(calendars: [CalendarInfo], day: Date, created: @escaping () -> Void) {
+    init(calendars: [CalendarInfo], day: Date, editing: CalendarEvent? = nil, created: @escaping () -> Void) {
         self.calendars = calendars
+        self.editing = editing
         self.created = created
-        _calendarId = State(initialValue: calendars.first?.id ?? "")
+        _summary = State(initialValue: editing?.summary ?? "")
+        _location = State(initialValue: editing?.location ?? "")
+        _allDay = State(initialValue: editing?.allDay ?? false)
+        _calendarId = State(initialValue: editing?.calendarId ?? calendars.first?.id ?? "")
+        if let editing {
+            // An all-day event ends at the next midnight: the form shows its last day.
+            let last = editing.allDay
+                ? (Calendar.current.date(byAdding: .day, value: -1, to: editing.end) ?? editing.end) : editing.end
+            _start = State(initialValue: editing.start)
+            _end = State(initialValue: max(last, editing.start))
+            return
+        }
         // The next full hour of the chosen day.
         let calendar = Calendar.current
         let hour = calendar.isDateInToday(day) ? calendar.component(.hour, from: .now) + 1 : 9
@@ -320,7 +512,7 @@ private struct NewEventSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(Color.canvas)
-            .navigationTitle("Nouvel événement")
+            .navigationTitle(editing == nil ? "Nouvel événement" : "Modifier l'événement")
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: start) { previous, next in
                 // Moving the start keeps the length.
@@ -331,7 +523,7 @@ private struct NewEventSheet: View {
                     Button("Annuler") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Ajouter") { Task { await save() } }
+                    Button(editing == nil ? "Ajouter" : "Enregistrer") { Task { await save() } }
                         .disabled(saving || summary.trimmingCharacters(in: .whitespaces).isEmpty || calendarId.isEmpty)
                         .accessibilityIdentifier("saveEventButton")
                 }
@@ -350,12 +542,71 @@ private struct NewEventSheet: View {
             calendarId: calendarId, summary: summary.trimmingCharacters(in: .whitespaces), location: location,
             allDay: allDay, start: start, end: end)
         do {
-            if store.sample == nil { try await store.client.create(event) }
+            if store.sample == nil {
+                if let editing { try await store.client.update(eventId: editing.eventId, event) } else {
+                    try await store.client.create(event)
+                }
+            }
             created()
-            store.show(String(localized: "Événement ajouté"))
+            store.show(editing == nil ? String(localized: "Événement ajouté") : String(localized: "Événement modifié"))
             dismiss()
         } catch {
             failure = model.failure(error)
+        }
+    }
+}
+
+/// An event: when and where, with "Modifier" and "Supprimer".
+private struct EventDetailSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let event: CalendarEvent
+    let color: Color
+    let canEdit: Bool
+    let edit: () -> Void
+    let delete: () -> Void
+    @State private var confirming = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(event.summary.isEmpty ? String(localized: "(sans titre)") : event.summary)
+                        .font(.system(size: 20, weight: .semibold)).foregroundStyle(Color.ink)
+                    Text(event.start.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalizedFirst)
+                        .font(.system(size: 14)).foregroundStyle(Color.ink2)
+                    Text(event.timeLabel()).font(.system(size: 14)).foregroundStyle(Color.ink2)
+                }
+                Spacer(minLength: 0)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            if canEdit {
+                Button(action: edit) {
+                    Text("Modifier").font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.onPrimary)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(Color.primaryFill, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("editEventButton")
+                Button { confirming = true } label: {
+                    Text("Supprimer").font(.system(size: 16, weight: .medium)).foregroundStyle(Color.warningInk)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("deleteEventButton")
+            } else {
+                Text("Cet agenda est en lecture seule.").font(.system(size: 14)).foregroundStyle(Color.ink2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.canvas)
+        .presentationDetents([.height(300)])
+        .presentationBackground(Color.canvas)
+        .confirmationDialog("Supprimer cet événement ?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Supprimer", role: .destructive, action: delete)
         }
     }
 }

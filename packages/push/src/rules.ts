@@ -4,7 +4,8 @@ import type { AlertMessage } from './payload.ts';
  * The user's notification rules, from `users.preferences` (specs/api/auth.md#authpatchpreferences):
  * important senders (`notifyVips`), muted threads (`mutedThreads`) and quiet hours (`quietHours`).
  * The push notifier applies them, in this order, after the account mute (specs/api/push.md#who-gets-a-push):
- * a muted thread never pushes, an important sender always does, quiet hours and unnotified folders do not.
+ * a muted thread never pushes, an important sender always does (except from Junk or Trash), quiet hours and
+ * unnotified folders do not.
  */
 export type QuietHours = {
   enabled: boolean;
@@ -128,15 +129,30 @@ export function isVip(rules: NotifyRules, m: Pick<AlertMessage, 'fromEmail'>): b
 }
 
 /**
+ * Special-use flags (RFC 6154, compared case-insensitively) of the folders where the important-sender
+ * override never applies: a From address is trivially spoofed, and spam or deleted mail must not wake the
+ * user. Archive and the others keep it. The folder's own notification setting still applies there.
+ */
+const NO_VIP_OVERRIDE = new Set(['\\junk', '\\trash']);
+
+/** Whether an important sender may push past quiet hours or an unnotified folder, from the folder's special use. */
+export function vipOverrideApplies(specialUse: string | null | undefined): boolean {
+  return !specialUse || !NO_VIP_OVERRIDE.has(specialUse.trim().toLowerCase());
+}
+
+/**
  * What still pushes after the rules: muted threads dropped; then, when the folder is not notified or the
- * quiet hours are on, only the important senders. `count` loses the dropped messages; when only important
- * senders are left, it is their number (the event's unlisted messages are not known to be theirs).
+ * quiet hours are on, only the important senders, and nobody in Junk or Trash (`folderSpecialUse`, see
+ * `vipOverrideApplies`). `count` loses the dropped messages; when only important senders are left, it is
+ * their number (the event's unlisted messages are not known to be theirs).
  */
 export function applyNotifyRules(input: {
   rules: NotifyRules;
   messages: AlertMessage[];
   count: number;
   folderNotified: boolean;
+  /** The folder's `special_use` (`\Junk`, `\Trash`...), null or absent for none. */
+  folderSpecialUse?: string | null;
   now: Date;
   threads?: ReadonlyMap<string, ThreadIds>;
 }): { messages: AlertMessage[]; count: number } | null {
@@ -145,6 +161,7 @@ export function applyNotifyRules(input: {
   if (unmuted.length === 0) return null;
   const vipOnly = !input.folderNotified || inQuietHours(rules.quietHours, input.now);
   if (vipOnly) {
+    if (!vipOverrideApplies(input.folderSpecialUse)) return null;
     const vips = unmuted.filter((m) => isVip(rules, m));
     return vips.length === 0 ? null : { messages: vips, count: vips.length };
   }

@@ -473,6 +473,25 @@ export function registerMailSendRoutes(api: Api): void {
     RAW,
   );
 
+  /**
+   * The priority and the read receipt request of a saved draft, from its headers on the mail server, so
+   * the composer reopens it as it was. Nothing when the headers cannot be read: the draft still opens.
+   */
+  async function draftOptions(
+    svc: SendServices,
+    ref: Parameters<SendServices['mailbox']['fetchHeadersAndFlags']>[0],
+  ): Promise<{ priority?: 'high' | 'normal' | 'low'; readReceipt?: boolean }> {
+    let h: Map<string, string>;
+    try {
+      h = headerMap((await svc.mailbox.fetchHeadersAndFlags(ref)).block);
+    } catch (err) {
+      log.warn({ err }, 'reply draft headers not read');
+      return {};
+    }
+    if (!h.size) return {};
+    return { priority: draftPriority(h), readReceipt: Boolean(h.get('disposition-notification-to')?.trim()) };
+  }
+
   api.route(byId['mailSend.getReplyDraft'], async (c, { query }) => {
     const svc = svcOf(c);
     const userId = c.get('userId');
@@ -543,7 +562,10 @@ export function registerMailSendRoutes(api: Api): void {
         type: a.contentType,
         size: a.size,
       }));
-      return answer(c, 200, { draft: row, body: { html, text: body.text, attachments } });
+      return answer(c, 200, {
+        draft: row,
+        body: { html, text: body.text, attachments, ...(await draftOptions(svc, refOf(draft))) },
+      });
     } catch (err) {
       log.warn({ err }, 'reply draft lookup failed');
       return unavailable();
@@ -564,17 +586,15 @@ export function registerMailSendRoutes(api: Api): void {
         // With uploads the draft follows the send's limits (100 files, 25 MB in all), not the 5 files and 15 MB.
         const input = validateDraftInput(body, widened ? { files: 100, bytes: MAX_ATTACHMENT_BYTES } : null);
         const { identity } = await resolveIdentity(svc, userId, input, { log });
-        // A forward kept as a draft keeps the parts of the original (read from the mail server, 25 MB with the files).
+        // A forward kept as a draft keeps the parts of the original, or the whole original for `part: 'rfc822'`
+        // (read from the mail server, 25 MB with the files).
         const forwarded = input.forwardedAttachments.length
           ? await resolveForwarded(svc, userId, { ...input, forwardedMessages: [] })
-          : { parts: [] };
-        const saved = await saveDraft(
-          userId,
-          input,
-          identity,
-          draftDeps(svc, pushOf(c), log),
-          forwarded.parts,
-        );
+          : { parts: [], messages: [] };
+        const saved = await saveDraft(userId, input, identity, draftDeps(svc, pushOf(c), log), [
+          ...forwarded.parts,
+          ...forwarded.messages,
+        ]);
         const from = body.fromScheduled as { id?: unknown; editToken?: unknown } | undefined;
         let scheduledRemoved: boolean | undefined;
         if (
@@ -807,4 +827,15 @@ export function registerMailSendRoutes(api: Api): void {
       'Cross-Origin-Resource-Policy': 'same-origin',
     });
   });
+}
+
+/** `X-Priority` (1-2 high, 4-5 low), else `Importance`, as nodemailer writes them on a send or a draft. */
+function draftPriority(h: Map<string, string>): 'high' | 'normal' | 'low' {
+  const x = /^\s*([1-5])/.exec(h.get('x-priority') ?? '');
+  if (x) {
+    const n = Number(x[1]);
+    return n <= 2 ? 'high' : n >= 4 ? 'low' : 'normal';
+  }
+  const importance = (h.get('importance') ?? '').trim().toLowerCase();
+  return importance === 'high' ? 'high' : importance === 'low' ? 'low' : 'normal';
 }

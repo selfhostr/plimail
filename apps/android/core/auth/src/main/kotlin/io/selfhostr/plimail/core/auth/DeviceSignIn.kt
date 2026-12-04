@@ -103,6 +103,7 @@ class DeviceSignIn @Inject constructor(
                 token = signedIn.token,
                 deviceId = signedIn.device.id,
                 username = signedIn.user.username,
+                expiresAt = signedIn.expiresAt,
             )
             sessions.signedIn(session)
             SignInStep.SignedIn(session)

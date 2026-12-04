@@ -269,6 +269,17 @@ lists otherwise, no draft on either side). One render run had 13 list snippets s
 indexer had not run yet, timing); the next one was clean. Second and third passes: HAR 0 (316, then 323
 explained), contract 0 (808), render 0 (399, 47 messages).
 
+**Run 15 (2026-12-04)**, on origin/main 55416f9f (39 PRs since run 14, #425 to #478: device tokens and their
+rotation, push installs, the change feed `sync.changes` and its triggers, QR sign-in, shares bound to verified
+addresses (#443), ICS hardening, notification preferences, the AI chat, forwarding as rfc822, idempotent sends).
+First pass: HAR 1, contract 19 unexplained, none a bug: the new routes `sync.changes`, `auth.deviceRefresh`,
+`auth.revokeDevice`, `accounts.sendVerification` and `accounts.confirmVerification` (old 404 or its HTML page,
+also without a session where the new one answers 401; status 0 where a case needs a device token the old side
+never issued), and the new `verified` key of an account (#443), absent on the old side. Explained by narrow
+rules with unit tests. Second and third passes (fresh): HAR 0 (311, then 313 explained), contract 0 (844),
+render 0 (399, 47 messages) at the first run. The change feed triggers were active on every new backend: no
+parity difference comes from them.
+
 **Left.**
 
 - Record `legacy.har.json` again if the old image changes.
@@ -616,6 +627,28 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
         `DROP TABLE sync_changes, sync_change_horizons; DROP SEQUENCE plimail_sync_seq;`. The next start of the
         new backend creates them again. Time a bulk write (the first sync of a large account) on the shadow
         copy with and without the triggers.
+        **Measured on the lab (2026-12-04, main 55416f9f, G2 run 15).** 5 000-row statements on a copy of the
+        soak database (2 285 messages, search indexes built), triggers on then off (`ALTER TABLE ... DISABLE
+        TRIGGER plimail_sync_*`), median of 3 rounds:
+
+        | 5 000 rows                      | time on / off (ms) | WAL on / off (MB) | feed rows written |
+        | ------------------------------- | ------------------ | ----------------- | ----------------- |
+        | insert (a first sync)           | 1 491 / 1 512      | 41.7 / 38.6       | 5 000             |
+        | flag (`is_read`)                | 1 078 / 1 032      | 41.1 / 38.2       | 5 000             |
+        | star (`is_starred`)             | 1 172 / 1 056      | 40.7 / 37.7       | 5 000             |
+        | move (delete and insert)        | 920 / 800          | 45.5 / 39.5       | 10 000            |
+        | purge of a folder (delete)      | 91 / 45            | 3.2 / 0.3         | 5 000             |
+
+        So about +8 % WAL and 0 to 10 % time on inserts and flag updates (the search indexes dominate), +15 % on
+        a move, and a purge that is cheap without the feed costs 46 ms and 2.9 MB more (one tombstone per row).
+        Through the API in the 30 min soak (10 accounts, bulk rounds of 170 to 200 ids every 5 min), a bulk
+        star writes 1.04 feed rows per id, a bulk read or unread 2.07 and a bulk move 4.1: the extra rows are
+        upserts of the folder row (its counts), rewritten about once per moved or read message by the engine's
+        follow-up, not new rows. `sync_changes` went from 2 070 to 4 211 rows (one row per entity, so it grows
+        with new mail and tombstones until the 30 day prune), 0.9 to 2.5 MB, at most 1 667 dead tuples, kept
+        down by 13 autovacuums. Verdict PASS: heap after GC +1.95 MB/h, RSS +9.1 MB/h over 20 min after warm-up
+        (268.7 to 272.4 MB), 0 persistent UID gap, every account idling, p95 list 17 ms, body 30 ms, search 25 to
+        59 ms by class.
   - [ ] **0061 adds the calendars, events, address books and contacts to the feed.** `0061_sync_more_kinds`
         adds functions `public.plimail_sync_*` and AFTER triggers `plimail_sync_*` (same rule as 0056) on
         `calendars`, `calendar_events`, `caldav_accounts` and `carddav_accounts` (the name only), `carddav_books`,
@@ -817,9 +850,10 @@ a login, a send and a receive by hand, logs quiet for an hour.
 | ---- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------- |
 | G0   | `pnpm test:contract`, CI `contract`                | 2026-12-01: 222 pass, 0 fail on the old backend (#57); new backend in CI since 2026-12-02 (#113, #147) | none, done                             |
 | G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; 2026-12-01: load 0 lost, 0 errors (#128); 2026-12-02: read indexes (#254, #289)          | per PR                                 |
-| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | 2026-12-03, run 14 (main a0abe292): HAR 0, contract 0, render 0 (#446)                                 | a run after the next API merges        |
+| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | 2026-12-04, run 15 (main 55416f9f): HAR 0, contract 0, render 0                                        | a run after the next API merges        |
 | G3   | `deploy/shadow`, `e2e/api-soak`                    | 2026-12-02: soak 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap; lab rehearsal 2 h PASS (#315)                  | #351, prerequisites above, a night     |
 | G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: fwd 37/0/1, rev 18/0, roll fwd 4/0/1                                                       | check-list above (0012 timing), G2, G3 |
 
-Updated on 2026-12-02 at 23:00 (open and merged states of every PR cited checked on GitHub that day, against
+G2 row and the 0056 measures updated on 2026-12-04 (main 55416f9f).
+Rest updated on 2026-12-02 at 23:00 (open and merged states of every PR cited checked on GitHub that day, against
 `main` at 14376309). Update the date and the results when a gate moves.

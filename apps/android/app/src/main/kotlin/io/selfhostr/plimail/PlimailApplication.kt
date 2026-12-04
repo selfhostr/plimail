@@ -35,6 +35,7 @@ class PlimailApplication : Application() {
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             object : DefaultLifecycleObserver {
                 override fun onStart(owner: LifecycleOwner) {
+                    sessions.retryIfUnavailable()
                     appLock.onForeground()
                     scope.launch {
                         refresher.refreshIfDue()

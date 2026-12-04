@@ -20,6 +20,7 @@ import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
@@ -178,6 +179,26 @@ class QrViewModelTest {
         }
         mock.server.takeRequest()
         assertEquals("/api/auth/qr/logins/$id/deny", mock.server.takeRequest().path)
+    }
+
+    @Test
+    fun `flow B not me refuses, then asks to open the sessions once`() = runTest {
+        signIn()
+        mock.enqueueJson(200, scanned.replace("\"pinRequired\":true", "\"pinRequired\":false"))
+        mock.enqueueJson(200, """{"ok":true}""")
+        vm.state.test {
+            vm.onScanned("$base/qr#login=$id")
+            until { it.step is QrStep.Approve }
+            assertFalse(vm.state.value.openSessions)
+            vm.notMe()
+            val s = until { it.step == QrStep.Refused }
+            assertTrue(s.openSessions)
+            cancelAndIgnoreRemainingEvents()
+        }
+        mock.server.takeRequest()
+        assertEquals("/api/auth/qr/logins/$id/deny", mock.server.takeRequest().path)
+        vm.sessionsOpened()
+        assertFalse(vm.state.value.openSessions)
     }
 
     @Test

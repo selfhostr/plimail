@@ -43,8 +43,22 @@
     <string name="settings_theme_dark">Sombre</string>
     <string name="settings_appearance_note">« Système » suit le thème de votre téléphone.</string>
 
-    <string name="settings_devices">Appareils connectés</string>
-    <string name="settings_devices_note">Déconnecter un appareil lui retire l’accès à votre compte.</string>
+    <string name="settings_devices">Sessions et appareils</string>
+    <string name="settings_devices_note">Déconnecter une session ou un appareil lui retire l’accès à votre compte.</string>
+    <string name="settings_sessions_apps">Applications</string>
+    <string name="settings_sessions_browsers">Navigateurs</string>
+    <string name="settings_session_current">Cette session</string>
+    <string name="settings_session_browser_on">%1$s sur %2$s</string>
+    <string name="settings_session_browser_unknown">Navigateur inconnu</string>
+    <string name="settings_session_revoke_title">Déconnecter ce navigateur ?</string>
+    <string name="settings_sessions_revoke_others">Déconnecter les autres</string>
+    <string name="settings_sessions_revoke_others_title">Déconnecter les autres sessions ?</string>
+    <string name="settings_sessions_revoke_others_body">Tous les navigateurs et les autres appareils devront se connecter à nouveau. Ce téléphone reste connecté.</string>
+    <plurals name="settings_sessions_revoked">
+        <item quantity="one">%1$d session déconnectée.</item>
+        <item quantity="other">%1$d sessions déconnectées.</item>
+    </plurals>
+    <string name="settings_sessions_after_refusal">Vous avez refusé la demande de connexion. Si vous ne reconnaissez pas une session ci-dessous, déconnectez-la, ou déconnectez toutes les autres, puis changez votre mot de passe.</string>
     <string name="settings_scan_qr">Connecter un ordinateur</string>
     <string name="settings_scan_qr_note">Scannez le QR code de la page de connexion.</string>
     <string name="settings_device_current">Cet appareil</string>

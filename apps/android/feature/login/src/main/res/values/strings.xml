@@ -63,7 +63,7 @@
     <string name="qr_approve_browser_unknown">Inconnu</string>
     <string name="qr_approve_ip">Adresse IP</string>
     <string name="qr_approve_ip_unknown">Inconnue</string>
-    <string name="qr_approve_place">Lieu</string>
+    <string name="qr_approve_place_unknown">Lieu inconnu</string>
     <string name="qr_approve_account">Compte</string>
     <string name="qr_approve_requested">Demandé</string>
     <string name="qr_approve_now">à l\'instant</string>
@@ -75,6 +75,7 @@
         <item quantity="one">il y a %d minute</item>
         <item quantity="other">il y a %d minutes</item>
     </plurals>
+    <string name="qr_not_me">Ce n\'était pas moi</string>
     <string name="qr_approve_sent">Quelqu\'un vous a envoyé ce code ? Refusez.</string>
     <string name="qr_approve_other_network">Cette demande ne vient pas du même réseau que ce téléphone. Refusez si l\'ordinateur n\'est pas devant vous.</string>
     <string name="qr_approve_details">Détails signalés par l\'appareil</string>

@@ -6,14 +6,14 @@ import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.api.endpoints.MailSendApi
 import io.selfhostr.plimail.api.models.AccountWithAliases
+import io.selfhostr.plimail.api.models.CancelSendResult
 import io.selfhostr.plimail.api.models.HeldSendStatus
-import io.selfhostr.plimail.api.models.MailSendCancelSend200Response
-import io.selfhostr.plimail.api.models.MailSendSend200Response
 import io.selfhostr.plimail.api.models.MessageBody
 import io.selfhostr.plimail.api.models.MessageDetail
 import io.selfhostr.plimail.api.models.SaveDraftBody
 import io.selfhostr.plimail.api.models.SaveDraftResult
 import io.selfhostr.plimail.api.models.SendBody
+import io.selfhostr.plimail.api.models.SendOutcome
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import javax.inject.Inject
 
@@ -46,7 +46,7 @@ class ComposeRepository @Inject constructor(
 
     /** Contacts and collected addresses matching [query] (`addressBooks.suggest`). */
     suspend fun suggest(query: String, limit: Int = 8): List<Recipient> =
-        addressBooks.addressBooksSuggest(q = query, limit = limit.toString()).bodyOrThrow().suggestions.map {
+        addressBooks.addressBooksSuggest(q = query, limit = limit).bodyOrThrow().suggestions.map {
             Recipient(it.email, it.name.ifBlank { null })
         }
 
@@ -60,11 +60,11 @@ class ComposeRepository @Inject constructor(
         send.mailSendDeleteAttachment(id).bodyOrThrow()
     }
 
-    suspend fun send(body: SendBody): MailSendSend200Response = send.mailSendSend(body).bodyOrThrow()
+    suspend fun send(body: SendBody): SendOutcome = send.mailSendSend(body).bodyOrThrow()
 
     suspend fun status(pendingId: String): HeldSendStatus = send.mailSendSendStatus(pendingId).bodyOrThrow()
 
-    suspend fun cancel(pendingId: String): MailSendCancelSend200Response = send.mailSendCancelSend(pendingId).bodyOrThrow()
+    suspend fun cancel(pendingId: String): CancelSendResult = send.mailSendCancelSend(pendingId).bodyOrThrow()
 
     companion object {
         const val DEFAULT_UNDO_SECONDS = 10

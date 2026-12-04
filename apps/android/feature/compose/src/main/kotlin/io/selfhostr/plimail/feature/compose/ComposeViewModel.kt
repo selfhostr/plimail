@@ -4,16 +4,16 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.selfhostr.plimail.api.models.CancelSendResult
 import io.selfhostr.plimail.api.models.DraftPointer
 import io.selfhostr.plimail.api.models.ForwardedAttachment
 import io.selfhostr.plimail.api.models.HeldSendStatusName
-import io.selfhostr.plimail.api.models.MailSendCancelSend200Response
 import io.selfhostr.plimail.api.models.MailSendGetReplyDraft200ResponseDraftUidValidity
 import io.selfhostr.plimail.api.models.MailSendRescheduleScheduledRequestSendAt
-import io.selfhostr.plimail.api.models.MailSendSend200Response
 import io.selfhostr.plimail.api.models.SaveDraftBody
 import io.selfhostr.plimail.api.models.SaveDraftBodyTo
 import io.selfhostr.plimail.api.models.SendBody
+import io.selfhostr.plimail.api.models.SendOutcome
 import io.selfhostr.plimail.core.network.ApiException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -445,9 +445,9 @@ class ComposeViewModel @Inject constructor(
                 // A save in flight would replace the draft under the send: wait for it.
                 val s = saveLock.withLock { _state.value }
                 when (val result = repo.send(s.sendBody(undoSeconds))) {
-                    is MailSendSend200Response.HeldSendResultValue ->
+                    is SendOutcome.HeldSendResultValue ->
                         hold(result.value.pendingId, minOf(result.value.remainingMs.toLong(), undoSeconds * 1000L))
-                    is MailSendSend200Response.SendResultValue -> _state.update { it.copy(phase = SendPhase.Sent, closed = true) }
+                    is SendOutcome.SendResultValue -> _state.update { it.copy(phase = SendPhase.Sent, closed = true) }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -512,8 +512,8 @@ class ComposeViewModel @Inject constructor(
                 return@launch watch(held.pendingId)
             }
             val cancelled = when (answer) {
-                is MailSendCancelSend200Response.MailSendCancelSend200ResponseAnyOfValue -> answer.value.cancelled
-                is MailSendCancelSend200Response.MailSendCancelSend200ResponseAnyOf1Value -> answer.value.cancelled
+                is CancelSendResult.SendCancelledValue -> answer.value.cancelled
+                is CancelSendResult.SendNotCancelledValue -> false
             }
             if (cancelled) {
                 _state.update { it.copy(phase = SendPhase.Editing) }

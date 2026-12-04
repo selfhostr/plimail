@@ -12,8 +12,9 @@ android {
 }
 
 // ---- Client generation: everything about it is here. ----------------------------------------------------
-// The spec workarounds live only in `prepareApiSpec` (build-logic/PrepareOpenApiSpec.kt) and the type mappings
-// below: when the contract fixes a limit, drop the matching step, nothing else changes.
+// openapi-generator 7.28 (`kotlin`, `jvm-retrofit2`, kotlinx.serialization, coroutines) with
+// `generateOneOfAnyOfWrappers`, the combination checked on the contract side by
+// `packages/contract/scripts/kotlin-client.sh`: a union is a sealed type with a working decoder.
 
 /**
  * The tags of the contract whose operations get a generated API (`<Tag>Api`): the V1 groups a phone uses
@@ -36,7 +37,7 @@ val preparedSpec = layout.buildDirectory.file("openapi/prepared.json")
 val generatedDir = layout.buildDirectory.dir("generated/openapi")
 
 val prepareApiSpec = tasks.register<PrepareOpenApiSpec>("prepareApiSpec") {
-    description = "Filters the OpenAPI spec to the tags in use and works around generator limits."
+    description = "Filters the OpenAPI spec to the tags in use."
     group = "openapi"
     source.set(specFile)
     tags.set(apiTags)
@@ -56,17 +57,15 @@ val generateApiClient = tasks.register<GenerateTask>("generateApiClient") {
     apiPackage.set("io.selfhostr.plimail.api.endpoints")
     modelPackage.set("io.selfhostr.plimail.api.models")
     cleanupOutput.set(true)
-    validateSpec.set(false)
+    validateSpec.set(true)
     generateApiTests.set(false)
     generateModelTests.set(false)
     generateApiDocumentation.set(false)
     generateModelDocumentation.set(false)
     globalProperties.set(mapOf("apis" to "", "models" to "", "supportingFiles" to "CollectionFormats.kt"))
-    // A free-form value (`z.unknown()`, a record of unknown, a union that is not of objects) is a JsonElement.
-    // UUIDs and URIs stay strings: no contextual serializer to register, and ids are opaque to the app.
-    typeMappings.set(
-        mapOf("AnyType" to "JsonElement", "kotlin.Any" to "JsonElement", "UUID" to "kotlin.String", "URI" to "kotlin.String"),
-    )
+    // A free-form value (`z.unknown()`, a record of unknown) is a JsonElement, as the spec's description says.
+    // UUIDs stay strings: no contextual serializer to register, and ids are opaque to the app.
+    typeMappings.set(mapOf("AnyType" to "JsonElement", "UUID" to "kotlin.String"))
     importMappings.set(mapOf("JsonElement" to "kotlinx.serialization.json.JsonElement"))
     configOptions.set(
         mapOf(
@@ -77,18 +76,10 @@ val generateApiClient = tasks.register<GenerateTask>("generateApiClient") {
             "enumPropertyNaming" to "UPPERCASE",
             "sourceFolder" to "src/main/kotlin",
             "dateLibrary" to "string",
+            "generateOneOfAnyOfWrappers" to "true",
         ),
     )
     logToStderr.set(false)
-    // The generator does not always import a type mapping (JsonElement); add the import where it is used.
-    doLast {
-        generatedDir.get().asFile.walk().filter { it.extension == "kt" }.forEach { f ->
-            val text = f.readText()
-            if ("JsonElement" in text && "import kotlinx.serialization.json.JsonElement" !in text) {
-                f.writeText(text.replaceFirst(Regex("(?m)^package .*$"), "$0\n\nimport kotlinx.serialization.json.JsonElement"))
-            }
-        }
-    }
 }
 
 android.sourceSets["main"].java.srcDir(generatedDir.map { it.dir("src/main/kotlin") })

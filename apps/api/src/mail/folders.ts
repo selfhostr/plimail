@@ -2,6 +2,7 @@
 // #mailemptyfolder). The server acts first; the database follows only after it succeeded.
 import { sql } from 'kysely';
 import type { MailContext } from './context.ts';
+import { mappingsOf, rolePaths } from './store.ts';
 
 /** The account's usual hierarchy delimiter, `/` when it has no folder yet. */
 async function delimiterOf(ctx: MailContext, accountId: string): Promise<string> {
@@ -70,9 +71,226 @@ export async function renameFolder(ctx: MailContext, accountId: string, oldPath:
   // transaction of its own: a statement below can deadlock with it, or meet its new row. Each pass
   // starts from what the sync committed, so trying again converges.
   await retryOnConflict(() => repath(ctx, accountId, oldPath, newPath, newName, delimiter));
+  await repathPreferences(ctx, accountId, oldPath, newPath, delimiter);
   // the folder (and its subtree) stays left out of the sync, or synced, under its new path
   await reloadSelection(ctx, accountId);
   return newPath;
+}
+
+export type FolderMoveRefusal = 'not_found' | 'protected' | 'into_itself' | 'exists' | 'no_hierarchy';
+
+/** A move refused before anything reached the server, or by the engine for the same reasons. */
+export class FolderMoveError extends Error {
+  readonly status: 400 | 404 | 409;
+  readonly code: FolderMoveRefusal;
+  constructor(status: 400 | 404 | 409, code: FolderMoveRefusal, message: string) {
+    super(message);
+    this.name = 'FolderMoveError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const SPECIAL_USES = new Set([
+  '\\inbox',
+  '\\sent',
+  '\\drafts',
+  '\\trash',
+  '\\junk',
+  '\\archive',
+  '\\all',
+  '\\flagged',
+]);
+/** Stock names a client finds a special folder by, at the top level or right under INBOX. */
+const STOCK_NAMES = new Set([
+  'sent',
+  'sent items',
+  'sent messages',
+  'drafts',
+  'draft',
+  'trash',
+  'deleted',
+  'deleted items',
+  'deleted messages',
+  'junk',
+  'spam',
+  'archive',
+  'archives',
+  'all mail',
+]);
+
+type FolderRow = { path: string; name: string; delimiter: string | null; special_use: string | null };
+
+/** INBOX, and every folder the app or another client treats as a special one: never moved. */
+async function protectedPaths(ctx: MailContext, accountId: string, rows: FolderRow[]): Promise<Set<string>> {
+  const account = await ctx.db
+    .selectFrom('email_accounts')
+    .select('folder_mappings')
+    .where('id', '=', accountId)
+    .executeTakeFirst();
+  const mappings = mappingsOf(account?.folder_mappings);
+  const out = new Set<string>(Object.values(mappings).filter((p): p is string => typeof p === 'string'));
+  for (const role of ['trash', 'drafts', 'spam', 'archive'] as const) {
+    const [first] = await rolePaths(ctx.db, accountId, mappings, role);
+    if (first) out.add(first);
+  }
+  for (const r of rows) {
+    const top =
+      r.path === r.name ||
+      (!!r.delimiter && r.path.toUpperCase() === `INBOX${r.delimiter}${r.name}`.toUpperCase());
+    if (
+      r.path.toUpperCase() === 'INBOX' ||
+      SPECIAL_USES.has((r.special_use ?? '').toLowerCase()) ||
+      (top && STOCK_NAMES.has(r.name.toLowerCase()))
+    )
+      out.add(r.path);
+  }
+  return out;
+}
+
+/**
+ * Where "the top" of the hierarchy is: nothing, or INBOX and its delimiter on a server that keeps every
+ * folder under INBOX (Courier and some Dovecot setups refuse a folder beside INBOX).
+ */
+function rootPrefix(rows: FolderRow[], delimiter: string): string {
+  const inbox = rows.find((r) => r.path.toUpperCase() === 'INBOX');
+  const others = rows.filter((r) => r !== inbox);
+  if (!inbox || others.length === 0) return '';
+  const prefix = `${inbox.path}${delimiter}`;
+  return others.every((r) => r.path.startsWith(prefix)) ? prefix : '';
+}
+
+/**
+ * Moves a folder, with its subfolders, under `parentPath` (null: the top of the hierarchy) with one IMAP
+ * RENAME, then repaths the database as a rename does. Every refusal is a FolderMoveError, before any IMAP
+ * command; the engine checks the server's own list again.
+ */
+export async function moveFolder(
+  ctx: MailContext,
+  accountId: string,
+  path: string,
+  parentPath: string | null,
+): Promise<string> {
+  const rows: FolderRow[] = await ctx.db
+    .selectFrom('folders')
+    .select(['path', 'name', 'delimiter', 'special_use'])
+    .where('account_id', '=', accountId)
+    .execute();
+  const source = rows.find((r) => r.path === path);
+  if (!source) throw new FolderMoveError(404, 'not_found', 'Folder not found');
+  const parent = parentPath === null ? null : rows.find((r) => r.path === parentPath);
+  if (parentPath !== null && !parent)
+    throw new FolderMoveError(404, 'not_found', 'Destination folder not found');
+  const delimiter = source.delimiter || parent?.delimiter || '';
+  const isUnder = (p: string, of: string) => p === of || (!!delimiter && p.startsWith(`${of}${delimiter}`));
+  const guarded = await protectedPaths(ctx, accountId, rows);
+  if (rows.some((r) => isUnder(r.path, path) && guarded.has(r.path)))
+    throw new FolderMoveError(
+      400,
+      'protected',
+      guarded.has(path)
+        ? 'This folder cannot be moved'
+        : 'This folder holds a special folder and cannot be moved',
+    );
+  if (parentPath !== null && isUnder(parentPath, path))
+    throw new FolderMoveError(
+      400,
+      'into_itself',
+      'A folder cannot be moved into itself or one of its subfolders',
+    );
+  if (!delimiter) {
+    if (parentPath === null) return path;
+    throw new FolderMoveError(400, 'no_hierarchy', 'This server has no subfolders');
+  }
+  const cut = path.lastIndexOf(delimiter);
+  const leaf = cut >= 0 ? path.slice(cut + delimiter.length) : path;
+  const newPath = `${parentPath === null ? rootPrefix(rows, delimiter) : `${parentPath}${delimiter}`}${leaf}`;
+  if (newPath === path) return path;
+  if (newPath.toUpperCase() === 'INBOX' || rows.some((r) => r.path === newPath))
+    throw new FolderMoveError(409, 'exists', 'A folder with this name already exists there');
+  try {
+    await ctx.ops.renameFolder(accountId, path, newPath);
+  } catch (err) {
+    // The same checks, made by the engine against the server's own LIST: the cached rows were behind.
+    const code = (err as { code?: unknown } | null)?.code;
+    if (code === 'exists')
+      throw new FolderMoveError(409, 'exists', 'A folder with this name already exists there');
+    if (code === 'into_itself')
+      throw new FolderMoveError(
+        400,
+        'into_itself',
+        'A folder cannot be moved into itself or one of its subfolders',
+      );
+    throw err;
+  }
+  await retryOnConflict(() => repath(ctx, accountId, path, newPath, leaf, delimiter));
+  await repathPreferences(ctx, accountId, path, newPath, delimiter);
+  await reloadSelection(ctx, accountId);
+  return newPath;
+}
+
+/** The preferences that name folders as `accountId:path` (or MailFlow's `{ [accountId]: path[] }`). */
+const FOLDER_PREFERENCES = ['favoriteFolders', 'hiddenFolders'] as const;
+
+/**
+ * `value` with every path of the account at `oldPath` or below it moved under `newPath`; a key that would
+ * appear twice is kept once, where it first was. Any other shape or key is left as it is.
+ */
+export function repathFolderKeys(
+  value: unknown,
+  accountId: string,
+  oldPath: string,
+  newPath: string,
+  delimiter: string,
+): unknown {
+  const repath = (p: string) =>
+    p === oldPath
+      ? newPath
+      : delimiter && p.startsWith(`${oldPath}${delimiter}`)
+        ? newPath + p.slice(oldPath.length)
+        : p;
+  if (Array.isArray(value)) {
+    const prefix = `${accountId}:`;
+    const mapped = value.map((k) =>
+      typeof k === 'string' && k.startsWith(prefix) ? prefix + repath(k.slice(prefix.length)) : k,
+    );
+    return mapped.filter((k, i) => typeof k !== 'string' || mapped.indexOf(k) === i);
+  }
+  if (value === null || typeof value !== 'object') return value;
+  const paths = (value as Record<string, unknown>)[accountId];
+  if (!Array.isArray(paths)) return value;
+  const mapped = paths.map((p) => (typeof p === 'string' ? repath(p) : p));
+  return {
+    ...value,
+    [accountId]: mapped.filter((p, i) => typeof p !== 'string' || mapped.indexOf(p) === i),
+  };
+}
+
+/** The owner's starred and hidden folders follow a renamed or moved folder (and its subtree). */
+async function repathPreferences(
+  ctx: MailContext,
+  accountId: string,
+  oldPath: string,
+  newPath: string,
+  delimiter: string,
+): Promise<void> {
+  await ctx.db.transaction().execute(async (trx) => {
+    const { rows } = await sql<{ id: string; preferences: Record<string, unknown> | null }>`
+      SELECT u.id, u.preferences FROM users u JOIN email_accounts a ON a.user_id = u.id
+      WHERE a.id = ${accountId} FOR UPDATE OF u`.execute(trx);
+    for (const user of rows) {
+      const prefs = user.preferences ?? {};
+      const patch: Record<string, unknown> = {};
+      for (const key of FOLDER_PREFERENCES) {
+        if (!(key in prefs)) continue;
+        const next = repathFolderKeys(prefs[key], accountId, oldPath, newPath, delimiter);
+        if (JSON.stringify(next) !== JSON.stringify(prefs[key])) patch[key] = next;
+      }
+      if (Object.keys(patch).length === 0) continue;
+      await sql`UPDATE users SET preferences = COALESCE(preferences, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb
+        WHERE id = ${user.id}`.execute(trx);
+    }
+  });
 }
 
 /** The database side of a rename: the folder and its subtree, their messages and snoozes. */

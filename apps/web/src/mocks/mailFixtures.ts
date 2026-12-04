@@ -544,6 +544,22 @@ export function moveMail(messageId: string, folder: string) {
   state.folder.set(messageId, folder);
 }
 
+/** A folder moved or renamed on the server: its mail, and its subfolders' mail, follow it. */
+export function repathFolderMail(accountId: string, oldPath: string, newPath: string) {
+  for (const m of live()) {
+    const f = folderOf(m);
+    if (m.account.id !== accountId || (f !== oldPath && !f.startsWith(`${oldPath}/`))) continue;
+    state.folder.set(m.id, newPath + f.slice(oldPath.length));
+  }
+}
+
+/** Every message of one folder read (`mail.markAllRead`); the ids changed. */
+export function markFolderRead(accountId: string, folder: string): string[] {
+  const changed = live().filter((m) => m.account.id === accountId && folderOf(m) === folder);
+  for (const m of changed) state.read.set(m.id, true);
+  return changed.map((m) => m.id);
+}
+
 export function snoozeMail(messageId: string, until: string) {
   const m = findMail(messageId);
   if (!m) return;

@@ -146,6 +146,32 @@ describe('renameFolder and deleteFolder', () => {
     expect(calls).toEqual([]);
   });
 
+  it('never moves a folder into its own subtree, nor onto a folder the server already lists', async () => {
+    const { calls, withClient } = fake([
+      { path: 'INBOX', delimiter: '.' },
+      { path: 'INBOX.Work', delimiter: '.' },
+      { path: 'INBOX.Work.Clients', delimiter: '.' },
+      { path: 'INBOX.Old', delimiter: '.' },
+      { path: 'INBOX.Old.Clients', delimiter: '.' },
+    ]);
+    await expect(
+      renameFolder(withClient, 'a', 'INBOX.Work', 'INBOX.Work.Clients.Work'),
+    ).rejects.toMatchObject({ code: 'into_itself' });
+    await expect(
+      renameFolder(withClient, 'a', 'INBOX.Work.Clients', 'INBOX.Old.Clients'),
+    ).rejects.toMatchObject({ code: 'exists' });
+    expect(calls).toEqual([]);
+    // A sibling whose name merely starts with the same letters is not a subfolder.
+    expect(await renameFolder(withClient, 'a', 'INBOX.Work', 'INBOX.Workshop')).toBe('INBOX.Workshop');
+    expect(await renameFolder(withClient, 'a', 'INBOX.Work.Clients', 'INBOX.Old.Clients 2')).toBe(
+      'INBOX.Old.Clients 2',
+    );
+    expect(calls).toEqual([
+      'rename INBOX.Work INBOX.Workshop',
+      'rename INBOX.Work.Clients INBOX.Old.Clients 2',
+    ]);
+  });
+
   it('sends the exact paths for an ordinary rename and delete', async () => {
     const { calls, withClient } = fake([{ path: 'INBOX', delimiter: '/' }]);
     expect(await renameFolder(withClient, 'a', 'Café/Kids', 'Café 2/Kids')).toBe('Café 2/Kids');

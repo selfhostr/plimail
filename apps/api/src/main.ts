@@ -33,7 +33,12 @@ import type { AppDeps } from './env.ts';
 import { createApiLogger } from './logging.ts';
 import { BACKGROUND_CLOSE_MS } from './mail/context.ts';
 import { startSnoozeWaker } from './mail/snoozeWaker.ts';
-import { applyMigrations, logDisplacedRecoveryEmails, startIndexBuild } from './migrations.ts';
+import {
+  applyMigrations,
+  logDisplacedRecoveryEmails,
+  MigrationLockTimeoutError,
+  startIndexBuild,
+} from './migrations.ts';
 import { ruleProblemNotifier } from './notifications/store.ts';
 import { createOAuthTokens } from './oauth/tokens.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
@@ -110,10 +115,12 @@ try {
   process.exit(1);
 }
 try {
-  await applyMigrations(db);
+  await applyMigrations(db, { log });
 } catch (err) {
-  log.fatal({ err }, 'database migrations failed');
-  process.exit(1);
+  // A lock timeout says which session holds the lock and what to do (migrationLocks.ts). Exit 75
+  // (EX_TEMPFAIL): another session held a lock, not a broken migration; `docker inspect` shows it.
+  log.fatal({ err }, `database migrations failed: ${(err as Error).message}`);
+  process.exit(err instanceof MigrationLockTimeoutError ? 75 : 1);
 }
 await logDisplacedRecoveryEmails(db, log).catch((err) =>
   log.error({ err }, 'could not read recovery_email_displaced'),

@@ -673,6 +673,26 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
         table from disk. Time them on a restored, production-sized copy of the dump; if 0003 and 0012 together
         come close to `HEALTH_TIMEOUT` (120 s), raise it, or create both indexes by hand beforehand with
         `CREATE INDEX CONCURRENTLY` and the same names and definitions (0012 is then a no-op).
+  - [ ] **Lock waits at boot are bounded.** A trigger the same statement created (its comment
+        `plimail:<sha256 of the statement>:<sha256 of its pg_get_triggerdef>`; without one, a
+        `pg_get_triggerdef` identical to the statement) and an index that already exists are skipped without a
+        lock on their table, so a
+        start on an up-to-date database takes no lock on the old backend's tables. Whatever still runs (the
+        first start: 0003, 0004, 0012, 0056, 0059) waits at most 3 s per lock (`lock_timeout`; writes to that
+        table queue behind the wait); the whole transaction is then rolled back and tried again after 5, 5, 10,
+        10, 15, 15 and 15 s, at most 99 s in all, inside `HEALTH_TIMEOUT`. The fatal line `database migrations
+        failed: migration <name> waited more than 3 s for a lock on <table>, 8 times; held by pid <n> (idle in
+        transaction for <s> s, ...)` names the sessions holding a lock, and the process exits with code 75
+        (`docker inspect -f '{{.State.ExitCode}}'`). With `restart: unless-stopped` the container starts again
+        and repeats this as long as the session stays: act on the named pid, check it is the stuck one (a reader
+        idle in its transaction is listed too), then `SELECT pg_terminate_backend(<n>);`. A second replica
+        still waits for the first one's migrations (advisory lock, no timeout).
+  - [ ] Right before the cutover, find the sessions left idle in a transaction and end them (or the client
+        that opened them): `SELECT pid, application_name, now() - xact_start FROM pg_stat_activity WHERE state
+        LIKE 'idle in transaction%';`, then `SELECT pg_terminate_backend(<pid>);`.
+  - [ ] An index skipped by name may be INVALID (a manual `CREATE INDEX CONCURRENTLY` that failed, see 0012):
+        `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;` must return no row of ours; drop and
+        rebuild one that does.
   - [ ] Count, read-only, on the shadow copy and again on production the day before:
         `SELECT count(*) FILTER (WHERE is_deleted IS NULL), count(*) FROM messages;` and
         `SELECT lower(recovery_email), array_agg(username ORDER BY created_at NULLS LAST, id) FROM users

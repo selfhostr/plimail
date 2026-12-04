@@ -25,6 +25,7 @@ object PlimailHttp {
         builder
             .addInterceptor(ServerUrlInterceptor(current))
             .addInterceptor(BearerInterceptor(current))
+            .addInterceptor(InvalidTokenInterceptor(current))
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .build()

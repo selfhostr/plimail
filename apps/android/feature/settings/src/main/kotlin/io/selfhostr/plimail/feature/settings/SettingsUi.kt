@@ -69,6 +69,7 @@ internal fun SettingsRow(
     value: String? = null,
     supporting: String? = null,
     supportingColor: androidx.compose.ui.graphics.Color? = null,
+    labelColor: androidx.compose.ui.graphics.Color? = null,
     chevron: Boolean = false,
     role: Role = Role.Button,
     onClick: (() -> Unit)? = null,
@@ -84,7 +85,7 @@ internal fun SettingsRow(
     ) {
         if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.inkSoft)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
-            Text(label, style = TextStyle(fontSize = FontSize.input), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, style = TextStyle(fontSize = FontSize.input), color = labelColor ?: colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (supporting != null) {
                 Text(supporting, style = TextStyle(fontSize = FontSize.md), color = supportingColor ?: colors.ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }

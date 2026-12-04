@@ -4,9 +4,12 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import retrofit2.Response
 
-/** The `{ "error": string, "code"?: string }` body every route answers on a 4xx or 5xx. */
+/**
+ * The `{ "error": string, "code"?: string }` body every route answers on a 4xx or 5xx. [signedOut] is set by
+ * the 5th wrong PIN of `auth.unlock` (specs/api/auth.md#authunlock): the server signed the device out.
+ */
 @Serializable
-data class ErrorPayload(val error: String = "", val code: String? = null)
+data class ErrorPayload(val error: String = "", val code: String? = null, val signedOut: Boolean? = null)
 
 /** A non-2xx answer of the API, with its status and the parsed error body when there is one. */
 class ApiException(val status: Int, val payload: ErrorPayload?) :

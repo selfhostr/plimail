@@ -6,7 +6,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.api.endpoints.AccountsApi
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.models.AuthLogoutRequest
+import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.core.auth.LockSettings
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import kotlinx.coroutines.CancellationException
@@ -27,6 +29,7 @@ data class SettingsUiState(
     val notifiedCount: Int? = null,
     val deviceCount: Int? = null,
     val theme: ThemeMode = ThemeMode.System,
+    val lock: LockSettings = LockSettings(),
     val signingOut: Boolean = false,
 )
 
@@ -37,6 +40,7 @@ class SettingsViewModel @Inject constructor(
     private val authApi: AuthApi,
     private val accountsApi: AccountsApi,
     private val appearance: AppearanceStore,
+    private val appLock: AppLock,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SettingsUiState())
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
@@ -46,6 +50,7 @@ class SettingsViewModel @Inject constructor(
             _state.update { it.copy(username = s.username, server = hostOf(s.serverUrl)) }
         }
         viewModelScope.launch { appearance.mode.collect { m -> _state.update { it.copy(theme = m) } } }
+        viewModelScope.launch { appLock.settings.collect { l -> _state.update { it.copy(lock = l) } } }
     }
 
     /** Called each time the screen shows (first time, and back from a sub-screen that changed a count). */

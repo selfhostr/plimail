@@ -28896,6 +28896,17 @@
                 "size"
               ]
             }
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "high",
+              "normal",
+              "low"
+            ]
+          },
+          "readReceipt": {
+            "type": "boolean"
           }
         }
       },
@@ -33292,6 +33303,17 @@
           },
           "references": {
             "type": "string"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "high",
+              "normal",
+              "low"
+            ]
+          },
+          "readReceipt": {
+            "type": "boolean"
           },
           "existingUid": {
             "type": [

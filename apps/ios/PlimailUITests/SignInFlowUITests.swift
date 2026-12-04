@@ -211,9 +211,16 @@ final class SignInFlowUITests: XCTestCase {
     @MainActor
     private func tap(_ element: XCUIElement, in app: XCUIApplication) {
         let offers = ["Not Now", "Plus tard", "Pas maintenant"].map { app.buttons[$0] }
-        if let offer = offers.first(where: \.exists) {
-            offer.tap()
-            sleep(1)
+        // The offer can slide in at any moment: wait until the element can be touched, closing the offer meanwhile.
+        for _ in 0..<30 {
+            if let offer = offers.first(where: \.exists) {
+                offer.tap()
+                sleep(1)
+            } else if element.exists, element.isHittable {
+                break
+            } else {
+                usleep(500_000)
+            }
         }
         element.tap()
     }

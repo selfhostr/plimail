@@ -102,6 +102,42 @@ else
 fi
 run cp -p "$OVERRIDE" "$SAVED"
 
+# Point of no return: from the stop of the old backend below, a failure must not leave production down. Under
+# `set -e` a failing step (the stop, mktemp, awk, the switch) would end the script with plimail stopped and
+# nothing started; Ctrl-C or a TERM would do the same. So a failure, an interrupt or a health timeout from here
+# on runs rollback.sh: the data revert (migrate-data.sh --revert, harmless when nothing was converted), the
+# saved override back and the old backend started again. Once only: the traps are cleared first, and INT/TERM
+# are ignored meanwhile so that a second Ctrl-C does not cut the rollback short (rollback.sh is bounded by
+# HEALTH_TIMEOUT). The data step's own failure keeps its handler below: its transaction rolled back, so it
+# only starts the old backend again.
+ROLLED_BACK=0
+roll_back() {
+  local why=$1 code=$2
+  # errtrace also runs the trap in a command substitution: there it only fails, so that its caller rolls back.
+  [ "$BASHPID" = "$$" ] || exit "$code"
+  [ "$ROLLED_BACK" = 0 ] || return 0
+  ROLLED_BACK=1
+  trap - ERR
+  trap '' INT TERM
+  say "CUTOVER FAILED after the point of no return: $why" >&2
+  say "rolling back to $CURRENT with $here/rollback.sh $SAVED (data revert included); do not interrupt" >&2
+  if "$here/rollback.sh" "$SAVED"; then
+    say "rolled back: $CURRENT is running again (dump: $DUMP)" >&2
+    printf 'error: cutover to %s failed (%s), rolled back to %s\n' "$IMAGE" "$why" "$CURRENT" >&2
+  else
+    printf 'error: ROLLBACK FAILED too: act by hand (saved override: %s, dump: %s, then %s --revert)\n' \
+      "$SAVED" "$DUMP" "$here/migrate-data.sh" >&2
+  fi
+  exit "$code"
+}
+if [ "$DRY" = 0 ]; then
+  # errtrace (-E): a failure inside a function, such as `run docker compose stop`, runs the trap too.
+  set -E
+  trap 'roll_back "exit $? from: $BASH_COMMAND" 1' ERR
+  trap 'roll_back "interrupted (SIGINT)" 130' INT
+  trap 'roll_back "terminated (SIGTERM)" 143' TERM
+fi
+
 # Data step (migrate-data.sh, docs/GATES.md G4): with the old backend stopped, so that nothing writes
 # meanwhile and the old frontend never reads a converted preference, convert the preferences (originals kept in
 # cutover_preferences_backup), move every sequence past its rows and check the volumes before and after, in one
@@ -114,6 +150,7 @@ else
   if [ "$DRY" = 1 ]; then
     printf '+ %s/migrate-data.sh --report %s\n' "$here" "$BACKUPS/migrate-data-$STAMP.tsv"
   elif ! "$here/migrate-data.sh" --report "$BACKUPS/migrate-data-$STAMP.tsv"; then
+    trap - ERR INT TERM
     say "data step failed: starting the old backend again on $CURRENT" >&2
     docker compose --project-directory "$DIR" start plimail || true
     wait_health || say "the old backend is not healthy either: act by hand" >&2
@@ -140,6 +177,7 @@ run docker compose --project-directory "$DIR" up -d --no-deps plimail
 say "started, waiting for $HEALTH_URL"
 
 if wait_health; then
+  trap - ERR INT TERM
   say "healthy on $IMAGE"
   say "next: log in, open a mailbox, send and receive a test mail, watch the logs"
   say "  (docker compose logs -f plimail) for an hour. Dump: $DUMP"
@@ -147,6 +185,4 @@ if wait_health; then
   exit 0
 fi
 
-say "NOT healthy after ${HEALTH_TIMEOUT}s: rolling back" >&2
-"$here/rollback.sh" "$SAVED" || die "ROLLBACK FAILED too: act by hand (saved override: $SAVED, dump: $DUMP)"
-die "cutover to $IMAGE failed, rolled back to $CURRENT"
+roll_back "$IMAGE NOT healthy after ${HEALTH_TIMEOUT}s" 1

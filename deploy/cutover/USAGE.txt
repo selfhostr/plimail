@@ -28,6 +28,9 @@ service "postgres" (user/db mailflow), health at http://127.0.0.1:8097/api/healt
        --skip-data-step leaves it out (the old backend then keeps running until step 7).
     7. sets the image, docker compose up -d --no-deps plimail (postgres and redis are left alone)
     8. waits HEALTH_TIMEOUT (120 s) for health, else rolls back by itself (rollback.sh, preferences included)
+    From the stop of step 6 on (the point of no return), any other failure (the stop, the override rewrite,
+    the switch) and Ctrl-C or SIGTERM roll back the same way, once, with "CUTOVER FAILED after the point of
+    no return: <why>" first; a second Ctrl-C meanwhile is ignored. Exit 1, or 130/143 for a signal.
     Already on that image: only re-checks health (backups are not overwritten).
 
   rollback.sh [--dry-run] [--keep-preferences] [saved-override.yml]

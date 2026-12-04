@@ -167,6 +167,55 @@ docker compose ps --status running --services | grep -qx plimail && curl -fsS "$
 rm -rf backups
 ok a failed data step rolls back and starts the old backend again
 
+# Past the point of no return (the old backend stopped), any failure or interrupt rolls back through the trap:
+# rollback.sh with the data revert, the saved override back, the old backend healthy again, once. Shims on PATH
+# inject it at each step: the docker command of a step fails, or signals cutover.sh right after it ran (it is
+# their parent: `run` calls docker directly), and mktemp fails on the override rewrite.
+mkdir -p "$W/shim"
+cat > "$W/shim/docker" <<S
+#!/bin/sh
+case "\$*" in
+  *'stop plimail') step=stop ;;
+  *'up -d --no-deps plimail') step=up ;;
+  *) step= ;;
+esac
+if [ -n "\$step" ] && [ "\$step" = "\$INJECT_STEP" ] && [ ! -e "\$INJECT_MARK" ]; then
+  : > "\$INJECT_MARK"
+  if [ "\$INJECT_HOW" = fail ]; then echo "injected: docker \$step fails" >&2; exit 1; fi
+  "$(command -v docker)" "\$@"; s=\$?; kill -"\$INJECT_HOW" \$PPID; exit \$s
+fi
+exec "$(command -v docker)" "\$@"
+S
+cat > "$W/shim/mktemp" <<S
+#!/bin/sh
+case "\$*" in *.override.*) [ "\$INJECT_STEP" = mktemp ] && { echo 'injected: mktemp fails' >&2; exit 1; } ;; esac
+exec "$(command -v mktemp)" "\$@"
+S
+chmod +x "$W/shim/docker" "$W/shim/mktemp"
+inject() { # <step> <fail|INT|TERM> <expected exit code> [converted: the data step ran, so the revert restores]
+  rm -f "$W/mark"
+  set +e
+  PATH=$W/shim:$PATH INJECT_STEP=$1 INJECT_HOW=$2 INJECT_MARK=$W/mark "$here/cutover.sh" $F:good2 >"$W/out" 2>&1
+  rc=$?
+  set -e
+  [ -z "${CUTOVER_TEST_VERBOSE:-}" ] || sed "s|^|  $1/$2: |" "$W/out"
+  [ "$rc" = "$3" ] || fail "$1/$2: exit $rc, not $3: $(cat "$W/out")"
+  [ "$(grep -c 'CUTOVER FAILED after the point of no return' "$W/out")" = 1 ] && grep -q 'restoring' "$W/out" \
+    && grep -q "rolled back: $F:good is running again" "$W/out" || fail "$1/$2: no single rollback: $(cat "$W/out")"
+  [ "$(pin)" = $F:good ] && [ "$(prefs)" = "$ORIG" ] || fail "$1/$2: pin $(pin) or preferences not restored: $(prefs)"
+  docker compose ps --status running --services | grep -qx plimail && curl -fsS "$HEALTH_URL" >/dev/null \
+    || fail "$1/$2: old backend not running again"
+  if [ "${4:-}" = converted ]; then
+    grep -q 'preferences restored: 1 user(s), 2 value(s)' "$W/out" || fail "$1/$2: the revert did not restore: $(cat "$W/out")"
+  fi
+  rm -rf backups
+}
+inject stop fail 1; ok failed stop of the old backend rolls back
+inject stop TERM 143; ok SIGTERM once the old backend is stopped rolls back
+inject mktemp fail 1 converted; ok failed override rewrite after the data step rolls back, preferences reverted
+inject up fail 1 converted; ok failed switch rolls back, preferences reverted
+inject up INT 130 converted; ok SIGINT after the switch rolls back, preferences reverted
+
 # the compose directory inside a larger repository (prod is a git-excluded folder of a checkout):
 # only changes in the compose directory block, not the rest of the checkout
 g() { git -C "$W" -c user.name=t -c user.email=t@t "$@"; }

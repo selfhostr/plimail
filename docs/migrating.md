@@ -47,6 +47,9 @@ The script:
 6. waits up to `HEALTH_TIMEOUT` seconds (default 120) for the health URL, and rolls back by itself if it
    never answers.
 
+Once the old backend is stopped, any failure (a failing command, Ctrl-C, SIGTERM) also rolls back by itself
+with `rollback.sh` (preferences included), so production is never left stopped.
+
 Already on that image, it only re-checks health. After a good cutover: sign in, open each account, check
 the folder counts, send yourself a test mail and receive it, open the calendar, and watch
 `docker compose logs -f plimail` for a while (fatal errors, authentication failures, reconnect loops).

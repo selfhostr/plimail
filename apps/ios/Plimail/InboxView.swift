@@ -294,7 +294,7 @@ struct InboxView: View {
         let store = self.store
         let model = self.model
         let list = $messages
-        let putBack = { list.wrappedValue.insert(message, at: min(index, list.wrappedValue.count)) }
+        let putBack: @MainActor () -> Void = { list.wrappedValue.insert(message, at: min(index, list.wrappedValue.count)) }
         store.show(
             text,
             undo: putBack,

@@ -4,7 +4,7 @@ import type { EngineEvent } from '@plimail/contract';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../testing.ts';
-import type { WsHub } from './hub.ts';
+import { WS_STALE_MS, type WsHub } from './hub.ts';
 
 type Opened = { ws: WebSocket; frames: unknown[]; closed: Promise<{ code: number; reason: string }> };
 
@@ -471,5 +471,27 @@ describe('WsHub socket cap', () => {
     await until(() => [...deps.hub.wss.clients].length === 10);
     held.push(await connected(url, cookie));
     for (const o of [...held, b]) o.ws.close();
+  });
+
+  it('at the cap, drops the sockets that went silent (half-open) before refusing a live one', async () => {
+    const { url, deps } = await start();
+    const cookie = await loginCookie(deps, { userId: 'a' });
+    const held: Opened[] = [];
+    for (let i = 0; i < 10; i++) held.push(await connected(url, cookie));
+    // nine of them go quiet; the last keeps pinging
+    const real = Date.now.bind(Date);
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => real() + WS_STALE_MS + 1_000);
+    try {
+      const live = held[9] as Opened;
+      live.ws.send(JSON.stringify({ type: 'ping' }));
+      await until(() => live.frames.length > 1);
+      const fresh = await connected(url, cookie);
+      for (const o of held.slice(0, 9)) expect((await o.closed).code).toBe(1006);
+      expect(live.ws.readyState).toBe(WebSocket.OPEN);
+      fresh.ws.close();
+      live.ws.close();
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

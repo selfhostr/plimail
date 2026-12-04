@@ -2,10 +2,8 @@
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
     <!-- Agenda (docs/design/mobile/Agenda.dc.html) -->
     <string name="agenda_today">Aujourd\'hui</string>
-    <string name="agenda_sync">Synchroniser</string>
     <string name="agenda_new_event">Nouvel événement</string>
     <string name="agenda_calendars">Agendas</string>
-    <string name="agenda_view">Affichage</string>
     <string name="agenda_view_week">Semaine</string>
     <string name="agenda_view_month">Mois</string>
     <string name="agenda_view_list">Liste</string>
@@ -31,10 +29,6 @@
     <string name="agenda_read_only">Lecture seule</string>
     <string name="agenda_show_calendar">Afficher %1$s</string>
     <string name="agenda_close">Fermer</string>
-    <string name="agenda_tab_mail">Courrier</string>
-    <string name="agenda_tab_agenda">Agenda</string>
-    <string name="agenda_tab_contacts">Contacts</string>
-    <string name="agenda_tab_settings">Réglages</string>
 
     <!-- Event detail -->
     <string name="event_edit">Modifier</string>
@@ -55,6 +49,10 @@
     <string name="event_cancelled">Annulé</string>
     <string name="event_delete_title">Supprimer l\'événement ?</string>
     <string name="event_delete_body">Les participants recevront une annulation.</string>
+    <string name="undo_deleted">Événement supprimé</string>
+    <string name="undo_deleted_one">Occurrence supprimée</string>
+    <string name="undo_answered">Réponse : %1$s</string>
+    <string name="undo_action">Annuler</string>
     <string name="event_scope_edit_title">Modifier un événement répété</string>
     <string name="event_scope_delete_title">Supprimer un événement répété</string>
     <string name="event_scope_this">Cet événement</string>

@@ -22,6 +22,7 @@ import io.selfhostr.plimail.feature.contacts.contactsGraph
 import io.selfhostr.plimail.feature.login.LoginGraph
 import io.selfhostr.plimail.feature.login.QrScanDestination
 import io.selfhostr.plimail.feature.login.loginGraph
+import io.selfhostr.plimail.feature.maillist.InboxDestination
 import io.selfhostr.plimail.feature.maillist.MailGraph
 import io.selfhostr.plimail.feature.maillist.mailListGraph
 import io.selfhostr.plimail.feature.settings.DevicesDestination
@@ -48,12 +49,31 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
         navController.navigate(target) { popUpTo(navController.graph.id) { inclusive = true } }
     }
 
+    // A tapped notification: its message, over the inbox.
+    val opening by app.openMessage.collectAsStateWithLifecycle()
+    LaunchedEffect(opening, signedIn) {
+        val id = opening ?: return@LaunchedEffect
+        if (signedIn) navController.navigateToRead(id)
+        app.messageOpened()
+    }
+
+    // The inbox stays at the bottom of the stack: a tab replaces what is above it (its own screens kept for
+    // a return to that tab), so back from any tab lands on the inbox and the stack never grows tab by tab.
     val onTab: (MainTab) -> Unit = { tab ->
-        when (tab) {
-            MainTab.Mail -> if (!navController.popBackStack(MailGraph, inclusive = false)) navController.navigate(MailGraph)
-            MainTab.Agenda -> navController.navigate(AgendaDestination) { launchSingleTop = true }
-            MainTab.Contacts -> navController.navigate(ContactsGraph) { launchSingleTop = true }
-            MainTab.Settings -> navController.navigate(SettingsGraph) { launchSingleTop = true }
+        val target: Any? = when (tab) {
+            MainTab.Mail -> null
+            MainTab.Agenda -> AgendaDestination
+            MainTab.Contacts -> ContactsGraph
+            MainTab.Settings -> SettingsGraph
+        }
+        if (target == null) {
+            if (!navController.popBackStack<InboxDestination>(inclusive = false)) navController.navigate(MailGraph)
+        } else {
+            navController.navigate(target) {
+                popUpTo<InboxDestination> { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
         }
     }
 
@@ -74,8 +94,13 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
             onTab = onTab,
         )
         agendaGraph(onTab = onTab)
-        contactsGraph(navController)
-        settingsGraph(navController, appVersion = BuildConfig.VERSION_NAME, onScanQr = { navController.navigate(QrScanDestination) })
+        contactsGraph(navController, onTab = onTab)
+        settingsGraph(
+            navController,
+            appVersion = BuildConfig.VERSION_NAME,
+            onScanQr = { navController.navigate(QrScanDestination) },
+            onTab = onTab,
+        )
         mailReadGraph(
             onBack = { navController.popBackStack() },
             // The reader's modes have the same names as the composer's.

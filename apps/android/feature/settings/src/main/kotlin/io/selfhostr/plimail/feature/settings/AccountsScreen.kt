@@ -4,15 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -25,7 +22,7 @@ interface AccountsActions {
     fun setNotifications(id: String, on: Boolean) {}
 }
 
-private fun AccountsViewModel.actions(onBack: () -> Unit) = object : AccountsActions {
+internal fun AccountsViewModel.actions(onBack: () -> Unit) = object : AccountsActions {
     override fun back() = onBack()
     override fun retry() = load()
     override fun setNotifications(id: String, on: Boolean) = this@actions.setNotifications(id, on)
@@ -35,12 +32,6 @@ private fun AccountsViewModel.actions(onBack: () -> Unit) = object : AccountsAct
 fun AccountsRoute(onBack: () -> Unit, viewModel: AccountsViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     AccountsScreen(state, viewModel.actions(onBack))
-}
-
-@Composable
-fun NotificationsRoute(onBack: () -> Unit, viewModel: AccountsViewModel = hiltViewModel()) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    NotificationsScreen(state, viewModel.actions(onBack))
 }
 
 /** Comptes mail: each account with its colour and address; a sync error in red. Adding one is on the web. */
@@ -65,39 +56,6 @@ fun AccountsScreen(state: AccountsUiState, actions: AccountsActions) {
             }
         }
         FootNote(stringResource(R.string.settings_accounts_web))
-    }
-}
-
-/** Notifications: one switch per account (`notificationsMuted` of the server, shared with the web). */
-@Composable
-fun NotificationsScreen(state: AccountsUiState, actions: AccountsActions) {
-    SettingsSubScreen(stringResource(R.string.settings_notifications), onBack = actions::back) {
-        ErrorLine(state.error.takeIf { state.accounts.isNotEmpty() })
-        if (state.accounts.isEmpty()) {
-            LoadingOrError(state.loading, state.error, actions::retry)
-        } else {
-            SettingsGroup {
-                state.accounts.forEachIndexed { i, a ->
-                    if (i > 0) GroupDivider()
-                    val on = !a.notificationsMuted
-                    SettingsRow(
-                        a.name,
-                        supporting = a.email,
-                        role = Role.Switch,
-                        onClick = { actions.setNotifications(a.id, !on) },
-                        trailing = {
-                            Switch(
-                                checked = on,
-                                onCheckedChange = null,
-                                enabled = a.id !in state.saving,
-                                colors = SwitchDefaults.colors(checkedTrackColor = PlimailTheme.colors.signal),
-                            )
-                        },
-                    )
-                }
-            }
-        }
-        FootNote(stringResource(R.string.settings_notifications_note))
     }
 }
 

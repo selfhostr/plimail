@@ -174,12 +174,29 @@ data class EditorState(
 /** What went wrong, shown in French by the screen. */
 enum class AgendaError { Load, Network, Save, ReadOnly, Conflict, WritesOff, Dates }
 
-/** A question asked before an edit or a delete of a repeated event, or the confirmation of a delete. */
+/** A question asked before an edit or a delete of a repeated event (which part of the series), or the confirmation of a delete. */
 sealed interface Prompt {
     data object EditScope : Prompt
     data object DeleteScope : Prompt
     data object ConfirmDelete : Prompt
 }
+
+/**
+ * A change shown at once but not sent yet: the snackbar offers "Annuler" for a few seconds, and only then does the
+ * call go out. That makes the undo exact, even for a series or an event with guests (a recreated event would be
+ * another event, with a new invitation).
+ */
+sealed interface PendingChange {
+    data class Delete(val event: Occurrence, val scope: EditScope) : PendingChange
+    data class Reply(val event: Occurrence, val answer: Answer, val previous: String?) : PendingChange
+}
+
+/** The view chosen last time, kept on the phone. */
+interface AgendaViewStore {
+    var view: AgendaView
+}
+
+class InMemoryAgendaViewStore(override var view: AgendaView = AgendaView.Week) : AgendaViewStore
 
 data class AgendaUiState(
     val today: LocalDate,
@@ -196,6 +213,7 @@ data class AgendaUiState(
     val detail: Occurrence? = null,
     val editor: EditorState? = null,
     val prompt: Prompt? = null,
+    val pending: PendingChange? = null,
     val busy: Boolean = false,
 ) {
     private val byId = calendars.associateBy { it.id }

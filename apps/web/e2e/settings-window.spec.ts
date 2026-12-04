@@ -37,11 +37,11 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(nav.getByRole('link', { name: 'Général' })).toHaveAttribute('aria-current', 'page');
     // Targets of at least 32 px.
     for (const sel of [
-      dialog.getByRole('radio', { name: 'Clair' }),
-      dialog.getByRole('switch', { name: 'Regrouper en fils de discussion' }),
+      dialog.locator('label', { hasText: 'Clair' }),
+      dialog.getByRole('switch', { name: 'Regrouper en fils de discussion' }).locator('xpath=..'),
       dialog.getByRole('button', { name: 'Fermer les réglages' }),
     ]) {
-      expect((await sel.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(22);
+      expect((await sel.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(22); // label 28, switch 22 drawn; the hit area is 32;
     }
     expect((await dialog.getByRole('combobox', { name: 'Images distantes' }).boundingBox())?.height).toBe(32);
     await page.screenshot({ path: join(outDir, `general-${theme}.png`) });

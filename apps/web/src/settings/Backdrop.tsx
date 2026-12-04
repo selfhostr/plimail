@@ -55,7 +55,7 @@ export function Backdrop({ href }: { href: string }) {
       />
     );
   return (
-    <div inert data-settings-backdrop="" style={{ display: 'contents' }}>
+    <div inert aria-hidden="true" data-settings-backdrop="" style={{ display: 'contents' }}>
       <Suspense fallback={null}>{screen}</Suspense>
     </div>
   );

@@ -1,0 +1,374 @@
+package io.selfhostr.plimail.feature.maillist
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import io.selfhostr.plimail.api.models.AccountWithAliases
+import io.selfhostr.plimail.api.models.MailFolder
+import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.feature.maillist.data.FolderKind
+import io.selfhostr.plimail.feature.maillist.data.MailAction
+import io.selfhostr.plimail.feature.maillist.data.MailFailure
+import io.selfhostr.plimail.feature.maillist.data.MailRepository
+import io.selfhostr.plimail.feature.maillist.data.MailRow
+import io.selfhostr.plimail.feature.maillist.data.Mailbox
+import io.selfhostr.plimail.feature.maillist.data.PendingTrash
+import io.selfhostr.plimail.feature.maillist.data.kind
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.ZonedDateTime
+import javax.inject.Inject
+
+/** The time the list is drawn at: « Aujourd'hui », the hour or the day of each row. */
+fun interface MailClock {
+    fun now(): ZonedDateTime
+}
+
+/** The list's title: « Toutes les boîtes », or the folder shown. */
+sealed interface InboxTitle {
+    data object Unified : InboxTitle
+    data class Folder(val kind: FolderKind) : InboxTitle
+}
+
+/** An account pill of the header (Inbox.dc.html): its two letters on its colour. */
+data class AccountChip(val id: String, val initials: String, val color: Long)
+
+/** A row of the list, ready to draw. */
+data class MessageItem(
+    val id: String,
+    val threadId: String?,
+    val sender: String,
+    val subject: String?,
+    val preview: String?,
+    val time: ListTime,
+    val today: Boolean,
+    val unread: Boolean,
+    val starred: Boolean,
+    val attachments: Boolean,
+    /** Messages of the thread, 1 for a single mail. */
+    val count: Int,
+    /** The account's colour, in the unified list only (where rows of several accounts mix). */
+    val accountColor: Long?,
+) {
+    val initial: String get() = sender.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
+}
+
+/** A toast at the bottom of the list. */
+sealed interface Notice {
+    /** Sent to the trash, with « Annuler » while the undo window lasts. */
+    data class Trashed(val count: Int) : Notice
+    data class Archived(val count: Int) : Notice
+    data class Failed(val failure: MailFailure) : Notice
+
+    /** `mail.syncNow` answered 429: 20 syncs a minute at most, as on the web. */
+    data object SyncLimited : Notice
+
+    /** The list could not be read; what is shown is what was cached. */
+    data object Offline : Notice
+}
+
+data class InboxUiState(
+    val title: InboxTitle = InboxTitle.Unified,
+    /** The account whose pill is lit; null for « Toutes ». */
+    val selectedAccount: String? = null,
+    val accounts: List<AccountChip> = emptyList(),
+    val rows: List<MessageItem> = emptyList(),
+    /** First read of a list with nothing cached. */
+    val loading: Boolean = false,
+    val refreshing: Boolean = false,
+    val loadingMore: Boolean = false,
+    val endReached: Boolean = true,
+    val selection: Set<String> = emptySet(),
+    val notice: Notice? = null,
+) {
+    val selecting: Boolean get() = selection.isNotEmpty()
+
+    /** The selection bar marks as read while any selected row is unread, else as unread. */
+    val selectionHasUnread: Boolean get() = rows.any { it.id in selection && it.unread }
+
+    /** The selection bar follows while any selected row is not followed, else unfollows. */
+    val selectionAllStarred: Boolean get() = rows.filter { it.id in selection }.let { s -> s.isNotEmpty() && s.all { it.starred } }
+}
+
+/** What the list screen can do; each defaults to nothing, for previews and screenshots. */
+interface InboxActions {
+    fun openMailboxes() {}
+    fun showAll() {}
+    fun showAccount(id: String) {}
+    fun refresh() {}
+    fun loadMore() {}
+    fun open(item: MessageItem) {}
+    fun toggleRead(id: String) {}
+    fun archive(id: String) {}
+    fun trash(id: String) {}
+    fun select(id: String) {}
+    fun clearSelection() {}
+    fun readSelection() {}
+    fun starSelection() {}
+    fun archiveSelection() {}
+    fun trashSelection() {}
+    fun undo() {}
+    fun dismissNotice() {}
+    fun compose() {}
+    fun search() {}
+}
+
+private data class Local(
+    val loading: Boolean = false,
+    val refreshing: Boolean = false,
+    val loadingMore: Boolean = false,
+    val selection: Set<String> = emptySet(),
+    val notice: Notice? = null,
+)
+
+@HiltViewModel
+class InboxViewModel @Inject constructor(
+    private val repo: MailRepository,
+    private val clock: MailClock,
+) : ViewModel() {
+    private val local = MutableStateFlow(Local())
+    private var pending: PendingTrash? = null
+    private var noticeJob: Job? = null
+
+    val state: StateFlow<InboxUiState> = combine(
+        repo.current,
+        repo.pages,
+        repo.hidden,
+        combine(repo.accounts, repo.folders, ::Pair),
+        local,
+    ) { mailbox, pages, hidden, (accounts, folders), l ->
+        val page = pages[mailbox]
+        val rows = page?.rows.orEmpty().filter { it.id !in hidden }.map { it.toItem(mailbox == Mailbox.Unified) }
+        val ids = rows.mapTo(HashSet()) { it.id }
+        InboxUiState(
+            title = titleOf(mailbox, folders),
+            selectedAccount = (mailbox as? Mailbox.Folder)?.accountId,
+            accounts = accounts.orEmpty().map { it.toChip() },
+            rows = rows,
+            loading = l.loading && page == null,
+            refreshing = l.refreshing,
+            loadingMore = l.loadingMore,
+            endReached = page?.endReached ?: true,
+            selection = l.selection.filterTo(HashSet()) { it in ids },
+            notice = l.notice,
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, InboxUiState())
+
+    init {
+        viewModelScope.launch {
+            repo.current.collectLatest { mailbox ->
+                local.update { it.copy(selection = emptySet(), loading = true) }
+                load { repo.loadFirst(mailbox) }
+                local.update { it.copy(loading = false) }
+            }
+        }
+        viewModelScope.launch { repo.failures.collect { show(Notice.Failed(it)) } }
+        viewModelScope.launch { quietly { repo.refreshAccounts() } }
+    }
+
+    fun showAll() = repo.select(Mailbox.Unified)
+
+    /** Opening a mail: the reader marks it read on the server, the row shows it at once. */
+    fun opened(id: String) = repo.markReadLocally(id)
+
+    /**
+     * Back on the list (from the reader, which may have archived, deleted or moved the mail): the first page
+     * is read again, quietly. The first showing is the initial load's job.
+     */
+    fun resumed() {
+        if (!shownOnce) {
+            shownOnce = true
+            return
+        }
+        val mailbox = repo.current.value
+        viewModelScope.launch { load { repo.loadFirst(mailbox) } }
+    }
+
+    private var shownOnce = false
+
+    fun showAccount(id: String) = repo.select(Mailbox.inbox(id))
+
+    /** Pull to refresh and the sync button: ask the server to sync, then read the first page again. */
+    fun refresh() {
+        if (local.value.refreshing) return
+        val mailbox = repo.current.value
+        viewModelScope.launch {
+            local.update { it.copy(refreshing = true) }
+            try {
+                repo.sync(mailbox)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (e.status == 429) show(Notice.SyncLimited)
+            } catch (_: Exception) {
+                // Unreachable: the list read below says so.
+            }
+            load { repo.loadFirst(mailbox) }
+            local.update { it.copy(refreshing = false) }
+        }
+    }
+
+    fun loadMore() {
+        val s = state.value
+        if (s.loadingMore || s.endReached || s.loading) return
+        val mailbox = repo.current.value
+        viewModelScope.launch {
+            local.update { it.copy(loadingMore = true) }
+            load { repo.loadMore(mailbox) }
+            local.update { it.copy(loadingMore = false) }
+        }
+    }
+
+    fun toggleRead(id: String) {
+        val row = state.value.rows.find { it.id == id } ?: return
+        viewModelScope.launch { repo.setRead(listOf(id), read = row.unread) }
+    }
+
+    fun archive(id: String) = archive(listOf(id))
+
+    fun trash(id: String) = trash(listOf(id))
+
+    fun select(id: String) = local.update {
+        it.copy(selection = if (id in it.selection) it.selection - id else it.selection + id)
+    }
+
+    fun clearSelection() = local.update { it.copy(selection = emptySet()) }
+
+    fun readSelection() {
+        val ids = takeSelection() ?: return
+        val read = state.value.let { s -> s.rows.any { it.id in ids && it.unread } }
+        viewModelScope.launch { repo.setRead(ids, read) }
+    }
+
+    fun starSelection() {
+        val ids = takeSelection() ?: return
+        val starred = !state.value.rows.filter { it.id in ids }.all { it.starred }
+        viewModelScope.launch { repo.setStarred(ids, starred) }
+    }
+
+    fun archiveSelection() {
+        archive(takeSelection() ?: return)
+    }
+
+    fun trashSelection() {
+        trash(takeSelection() ?: return)
+    }
+
+    /** « Annuler »: the trashed rows come back if the trash was not sent yet. */
+    fun undo() {
+        pending?.undo()
+        pending = null
+        dismissNotice()
+    }
+
+    fun dismissNotice() {
+        noticeJob?.cancel()
+        local.update { it.copy(notice = null) }
+    }
+
+    private fun archive(ids: List<String>) {
+        show(Notice.Archived(ids.size))
+        viewModelScope.launch { repo.archive(ids) }
+    }
+
+    private fun trash(ids: List<String>) {
+        pending = repo.trash(ids)
+        show(Notice.Trashed(ids.size), repo.undoWindowMs)
+    }
+
+    /** The selected ids in list order, and the selection cleared; null when nothing was selected. */
+    private fun takeSelection(): List<String>? {
+        // The selection as last set (not as last drawn), in list order.
+        val selected = local.value.selection
+        val ids = state.value.rows.map { it.id }.filter { it in selected }
+        clearSelection()
+        return ids.ifEmpty { null }
+    }
+
+    private fun show(notice: Notice, forMs: Long = NOTICE_MS) {
+        noticeJob?.cancel()
+        local.update { it.copy(notice = notice) }
+        noticeJob = viewModelScope.launch {
+            delay(forMs)
+            local.update { if (it.notice === notice) it.copy(notice = null) else it }
+        }
+    }
+
+    private suspend fun load(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            show(Notice.Offline)
+        }
+    }
+
+    private suspend fun quietly(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The pills wait for the next try; the list does not need them.
+        }
+    }
+
+    private fun MailRow.toItem(unified: Boolean): MessageItem {
+        val now = clock.now()
+        val date = parseDate(date, now.zone)
+        return MessageItem(
+            id = id,
+            threadId = threadId,
+            sender = fromName?.takeIf { it.isNotBlank() } ?: fromEmail.orEmpty(),
+            subject = subject?.takeIf { it.isNotBlank() },
+            preview = snippet?.takeIf { it.isNotBlank() }?.trim(),
+            time = listTime(date, now.toLocalDate()),
+            today = date != null && !date.toLocalDate().isBefore(now.toLocalDate()),
+            unread = unread,
+            starred = starred,
+            attachments = hasAttachments,
+            count = count,
+            accountColor = if (unified) parseColor(accountColor) else null,
+        )
+    }
+
+    private companion object {
+        const val NOTICE_MS = 4_000L
+    }
+}
+
+private fun titleOf(mailbox: Mailbox, folders: Map<String, List<MailFolder>>): InboxTitle = when (mailbox) {
+    Mailbox.Unified -> InboxTitle.Unified
+    is Mailbox.Folder -> InboxTitle.Folder(
+        folders[mailbox.accountId]?.find { it.path == mailbox.path }?.kind()
+            ?: if (mailbox.path.equals("INBOX", ignoreCase = true)) FolderKind.Inbox else FolderKind.Other(mailbox.path),
+    )
+}
+
+internal fun AccountWithAliases.toChip() = AccountChip(id, initialsOf(name.ifBlank { emailAddress }), parseColor(color) ?: DEFAULT_COLOR)
+
+/** `Noé Rochat` gives `NR`, `hello@exemple.ch` gives `HE`. */
+internal fun initialsOf(label: String): String {
+    val words = label.substringBefore('@').split(' ', '.', '_', '-').filter { it.isNotBlank() }
+    val letters = if (words.size >= 2) "${words[0].first()}${words[1].first()}" else words.firstOrNull()?.take(2).orEmpty()
+    return letters.uppercase().ifEmpty { "?" }
+}
+
+/** `#7da9ff` as an opaque ARGB value; null when it is not a colour. */
+internal fun parseColor(hex: String?): Long? {
+    val digits = hex?.trim()?.removePrefix("#") ?: return null
+    if (digits.length != 6) return null
+    return digits.toLongOrNull(16)?.let { 0xFF000000L or it }
+}
+
+private const val DEFAULT_COLOR = 0xFF7DA9FFL

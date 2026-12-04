@@ -25,9 +25,9 @@ export const AMBIGUOUS_CREDENTIALS = 'ambiguous_credentials';
 export const INVALID_TOKEN = 'invalid_token';
 export const BEARER_NOT_ALLOWED = 'bearer_not_allowed';
 
-/** The cookie sign-in steps: they start a browser session, which a device-token request never holds. */
+/** The cookie sign-in steps (QR sign-in completion included): they start a browser session, which a device-token request never holds. */
 const COOKIE_SIGN_IN =
-  /^\/api\/(?:auth\/(?:register|login|device-login|2fa\/[a-z-]+(?:\/[a-z-]+)?)|passkeys\/login\/(?:options|verify))\/?$/;
+  /^\/api\/(?:auth\/(?:register|login|device-login|2fa\/[a-z-]+(?:\/[a-z-]+)?|qr\/logins\/[^/]+\/poll)|passkeys\/login\/(?:options|verify))\/?$/;
 
 /**
  * The session step of the request chain: a bearer request is authenticated by its device token, anything else

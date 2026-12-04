@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CodedErrorBody, ErrorBody, OkBody, SmtpDisabledBody } from '../common.ts';
+import { CodedErrorBody, ErrorBody, OkBody, queryInt, SmtpDisabledBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/auth.md';
@@ -199,15 +199,28 @@ export const DeviceSignedInBody = z.object({
 
 /** The second step of a device sign-in; `challenge` goes back with the code. */
 export const DeviceLoginChallenge = z.union([
-  z.object({ requiresTOTP: z.literal(true), challenge: z.string(), expiresIn: z.number().int() }),
-  z.object({
-    requiresEmailOTP: z.literal(true),
-    emailHint: z.string(),
-    challenge: z.string(),
-    expiresIn: z.number().int(),
-  }),
-  z.object({ requiresMFAEnrollment: z.literal(true) }),
+  z
+    .object({ requiresTOTP: z.literal(true), challenge: z.string(), expiresIn: z.number().int() })
+    .meta({ id: 'DeviceLoginTotp' }),
+  z
+    .object({
+      requiresEmailOTP: z.literal(true),
+      emailHint: z.string(),
+      challenge: z.string(),
+      expiresIn: z.number().int(),
+    })
+    .meta({ id: 'DeviceLoginEmailCode' }),
+  z.object({ requiresMFAEnrollment: z.literal(true) }).meta({ id: 'DeviceLoginEnrol' }),
 ]);
+
+/** `auth.deviceLogin` 200: signed in, a second step to answer, or a new email code sent (`resend`). */
+export const DeviceLoginResponse = z
+  .union([
+    DeviceSignedInBody,
+    DeviceLoginChallenge,
+    z.object({ ok: z.literal(true), emailHint: z.string() }).meta({ id: 'DeviceLoginCodeResent' }),
+  ])
+  .meta({ id: 'DeviceLoginResponse' });
 
 export const OidcProvider = z.object({ id: Uuid, name: z.string(), slug: z.string() });
 
@@ -346,7 +359,7 @@ export const authRoutes = defineRoutes([
     method: 'GET',
     path: '/api/auth/events',
     auth: 'session',
-    query: z.object({ limit: z.string().optional(), before: z.string().optional() }),
+    query: z.object({ limit: queryInt(z.string()).optional(), before: z.string().optional() }),
     responses: { 200: z.object({ events: z.array(UserAuthEvent) }), 400: ErrorBody, 401: ErrorBody },
     spec: `${SPEC}#authevents`,
   },
@@ -357,11 +370,7 @@ export const authRoutes = defineRoutes([
     auth: 'none',
     body: DeviceLoginBody,
     responses: {
-      200: z.union([
-        DeviceSignedInBody,
-        DeviceLoginChallenge,
-        z.object({ ok: z.literal(true), emailHint: z.string() }),
-      ]),
+      200: DeviceLoginResponse,
       400: ErrorBody,
       401: ErrorBody,
       403: ErrorBody,

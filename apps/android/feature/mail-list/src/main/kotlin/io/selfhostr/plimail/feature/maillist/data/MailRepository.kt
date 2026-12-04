@@ -144,7 +144,7 @@ class MailRepository internal constructor(
         val res = mail.mailListMessages(
             accountId = folder?.accountId,
             folder = folder?.path,
-            limit = PAGE_SIZE.toString(),
+            limit = PAGE_SIZE,
             threaded = "true",
             cursor = cursor,
         ).bodyOrThrow()

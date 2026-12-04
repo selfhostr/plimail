@@ -2,7 +2,7 @@
 // headers, Bcc, reactions, attachments, raw source, the image proxy, and search.
 // Behaviour: specs/api/mail-read.md. Objects are not strict: they hold what the frontend reads.
 import { z } from 'zod';
-import { BinaryBody, ErrorBody, NoBody } from '../common.ts';
+import { BinaryBody, ErrorBody, NoBody, queryInt } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/mail-read.md';
@@ -187,9 +187,11 @@ const QueryFlag = z.string();
 export const ListMessagesQuery = z.object({
   accountId: z.string().optional(),
   folder: z.string().min(1).max(255).optional(),
-  limit: z.string().optional(),
-  offset: z.string().optional(),
+  limit: queryInt(z.string()).optional(),
+  offset: queryInt(z.string()).optional(),
   unreadOnly: QueryFlag.optional(),
+  /** New backend only: `"true"` keeps starred (flagged) messages only, like `unreadOnly` keeps unread ones. */
+  starredOnly: QueryFlag.optional(),
   threaded: QueryFlag.optional(),
   sort: z.enum(['date', 'from', 'subject']).optional(),
   dir: z.enum(['asc', 'desc']).optional(),
@@ -333,8 +335,8 @@ export const SearchQuery = z.object({
   q: z.string().optional(),
   accountId: z.string().optional(),
   folder: z.string().optional(),
-  limit: z.string().optional(),
-  offset: z.string().optional(),
+  limit: queryInt(z.string()).optional(),
+  offset: queryInt(z.string()).optional(),
 });
 
 /** `query` is the `q` sent, untrimmed; absent when `q` was blank or the user has no account. */

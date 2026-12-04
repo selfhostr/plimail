@@ -89,6 +89,9 @@ export const HeldSendResult = z.object({
   remainingMs: z.number(),
 });
 
+/** `mailSend.send` 200: held for the undo window (`pending`), or delivered. */
+export const SendOutcome = z.union([HeldSendResult, SendResult]).meta({ id: 'SendOutcome' });
+
 export const HeldSendStatusName = z.enum([
   'pending',
   'sending',
@@ -105,6 +108,14 @@ export const HeldSendStatus = z.object({
   error: z.string().optional(),
   code: z.string().optional(),
 });
+
+/** `mailSend.cancelSend` 200: cancelled, or too late (`cancelled: false` with the held send's status). */
+export const CancelSendResult = z
+  .union([
+    z.object({ cancelled: z.literal(true) }).meta({ id: 'SendCancelled' }),
+    HeldSendStatus.extend({ cancelled: z.literal(false) }).meta({ id: 'SendNotCancelled' }),
+  ])
+  .meta({ id: 'CancelSendResult' });
 
 export const ReactionBody = z.object({ messageId: uuid, emoji: z.string() });
 
@@ -349,7 +360,7 @@ export const mailSendRoutes = defineRoutes([
     auth: 'session',
     body: SendBody,
     responses: {
-      200: z.union([HeldSendResult, SendResult]),
+      200: SendOutcome,
       202: HeldSendResult,
       400: ErrorBody,
       403: ErrorBody,
@@ -397,10 +408,7 @@ export const mailSendRoutes = defineRoutes([
     auth: 'session',
     params: IdParams,
     responses: {
-      200: z.union([
-        z.object({ cancelled: z.literal(true) }),
-        HeldSendStatus.extend({ cancelled: z.literal(false) }),
-      ]),
+      200: CancelSendResult,
       400: ErrorBody,
     },
     spec: `${SPEC}#mailsendcancelsend`,

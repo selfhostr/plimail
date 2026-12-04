@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BinaryBody, ErrorBody, NoBody } from '../common.ts';
+import { BinaryBody, ErrorBody, NoBody, queryInt } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/contacts.md';
@@ -60,7 +60,7 @@ const IdParams = z.object({ id: z.string() });
 const ContactBody = z.preprocess((v) => (Array.isArray(v) ? {} : v), ContactInput);
 
 /** A repeated key (`?limit=1&limit=2`) arrives as an array: the old backend read `parseInt` of its text, so it passes. */
-const PagingValue = z.union([z.string(), z.array(z.string())]).optional();
+const PagingValue = queryInt(z.union([z.string(), z.array(z.string())])).optional();
 
 export const contactsRoutes = defineRoutes([
   {

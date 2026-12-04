@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CodedErrorBody, ErrorBody, OkBody, SmtpDisabledBody } from '../common.ts';
+import { CodedErrorBody, ErrorBody, OkBody, queryInt, SmtpDisabledBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/admin.md';
@@ -7,7 +7,7 @@ const SPEC = 'specs/api/admin.md';
 const Uuid = z.uuid();
 const IdParams = z.object({ id: z.string() });
 /** A repeated key (`?limit=1&limit=2`) arrives as an array: the old backend read `parseInt` of its text, so it passes. */
-const PagingValue = z.union([z.string(), z.array(z.string())]).optional();
+const PagingValue = queryInt(z.union([z.string(), z.array(z.string())])).optional();
 const Paging = z.object({ limit: PagingValue, offset: PagingValue });
 
 /** A row of the admin's Users list. `created_at` stays snake case, as the old backend sends it. */

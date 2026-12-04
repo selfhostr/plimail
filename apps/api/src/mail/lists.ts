@@ -32,6 +32,8 @@ export type ListOptions = {
   limit: number;
   offset: number;
   unreadOnly: boolean;
+  /** Starred rows only (the apps' "flagged" filter). */
+  starredOnly?: boolean;
   threaded: boolean;
   sort: 'date' | 'from' | 'subject';
   dir: 'asc' | 'desc';
@@ -206,6 +208,10 @@ export async function listMessages(db: Database, o: ListOptions): Promise<ListRe
   // unread: a NULL is not unread. Written this way the partial index `idx_messages_list_unread` (WHERE
   // is_deleted = false AND is_read = false) applies; `coalesce(is_read, false) = false` is not implied by it.
   if (o.unreadOnly) conds.push(sql`m.is_read = false`);
+  // No index of its own: the date-ordered list indexes walk past the unstarred rows (EXPLAIN on the perf seed,
+  // 20 000 message Archive with 5 % starred: page 0.6 ms, row count 5 ms). Written as `is_starred = true`
+  // so that a partial index on it would apply unchanged.
+  if (o.starredOnly) conds.push(sql`m.is_starred = true`);
   if (o.category) conds.push(categoryIs(o.category));
   conds.push(NOT_PLACEHOLDER);
   const where = sql.join(conds, sql` AND `);
@@ -283,8 +289,8 @@ async function countTotal(
   where: RawBuilder<unknown>,
 ): Promise<number> {
   if (o.threaded && !snoozedView) return 0;
-  if (o.category && !snoozedView) {
-    // The folder counters count every category: a tab's pages are its own rows.
+  // The folder counters count every category and have no starred counter: these lists count their rows.
+  if ((o.category && !snoozedView) || o.starredOnly) {
     const { rows } = await sql<{
       n: number;
     }>`SELECT count(*)::int AS n FROM messages m WHERE ${where}`.execute(db);

@@ -41,6 +41,9 @@ const keys = {
   drafts: ['mailSend.replyDraftIndicators'],
   secure: ['secureMessages.list'],
   notifications: ['notifications.list'],
+  qrPairing: ['auth.qrPairStatus', { id: 'p1' }],
+  qrOther: ['auth.qrPairStatus', { id: 'p2' }],
+  devices: ['auth.listDevices'],
   me: ['auth.me'],
   calendars: ['calendar.listCalendars'],
 } as const;
@@ -247,6 +250,16 @@ const table: Row[] = [
     name: 'notification',
     event: { type: 'notification', id: '5b0d3c3e-2f43-4f6b-9a8e-0c1d2e3f4a5b', kind: 'rule_failed' },
     invalidates: ['notifications'],
+  },
+  {
+    name: 'qr_pairing claimed',
+    event: { type: 'qr_pairing', id: 'p1', status: 'claimed' },
+    invalidates: ['qrPairing'],
+  },
+  {
+    name: 'qr_pairing completed',
+    event: { type: 'qr_pairing', id: 'p1', status: 'completed' },
+    invalidates: ['devices', 'qrPairing'],
   },
 ];
 

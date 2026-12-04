@@ -340,7 +340,7 @@ const BOOK_COLUMNS = ['account_id', 'user_id', 'name', 'description', 'read_only
 /** A card as `addressBooks.listContacts` shows it: its summary (the vCard is not sent) and etag. */
 const CARD_COLUMNS = ['book_id', 'user_id', 'etag', 'summary'];
 
-/** A row of `contacts.list` (not `vcard`, `address_book_id` or `updated_at` alone). */
+/** A row of `contacts.list` (not `vcard` or `address_book_id`); `updated_at` is in the payload too. */
 const CONTACT_COLUMNS = [
   'user_id',
   'uid',
@@ -356,6 +356,7 @@ const CONTACT_COLUMNS = [
   'send_count',
   'last_sent',
   'etag',
+  'updated_at',
   '(photo_data IS NULL)',
 ];
 
@@ -446,8 +447,10 @@ BEGIN
   ${UPSERT};
   IF OLD.book_id IS DISTINCT FROM NEW.book_id OR (OLD.summary ? 'invalid') IS DISTINCT FROM (NEW.summary ? 'invalid') THEN
     INSERT INTO sync_changes (user_id, kind, entity_id, op)
+    -- In book order: two moves between the same books in opposite directions take the feed rows alike.
     SELECT DISTINCT b.user_id, 'addressBook', b.id::text, 'upsert'
     FROM carddav_books b WHERE b.id IN (OLD.book_id, NEW.book_id)
+    ORDER BY 3
     ${UPSERT};
   END IF;
   RETURN NULL;

@@ -129,7 +129,7 @@ rollback all feed it, in the same transaction as the write):
   writing back the same resource only moves `updated_at` and is not a change.
 - addressBook: insert, delete, a change of its name, description, `read_only`, `last_error` (not the CardDAV
   `sync_state` or `url`), a rename of its account, and a card added to it, removed, moved or turned unreadable.
-- contact: insert, delete, a change of a field of the list row (`updated_at` alone is not one; the photo counts
+- contact: insert, delete, a change of a field of the list row (`updated_at` included; the vCard text alone is not one; the photo counts
   through `has_contact_photo`), and for a card a change of its etag, book or summary.
 - `has_contact_photo` of a message follows the contacts table and is not a change.
 
@@ -146,8 +146,9 @@ snapshot. When nothing more is ready, the cursor moves up to (xmin, 0).
 Cursors are sealed: `v2.` and 32 base64url characters, the position (transaction, number) as one AES-256 block
 and 8 bytes of HMAC-SHA256 over it, under two keys derived from `ENCRYPTION_KEY` (`sync-cursor-enc`,
 `sync-cursor-mac`). A user polling the feed sees neither the server-wide transaction id nor the sequence, which
-would tell the activity of every user of the instance. The `v1.<tx>.<number>` cursors issued before stay readable
-(answered in v2), so installed clients move over on their next call. A v2 cursor whose tag does not verify (a
+would tell the activity of every user of the instance. A `v1.<tx>.<number>` cursor (in clear, issued before v2) is
+answered with a reset whatever it names, its position is never read: with the reset of a cursor past xmax,
+crafted v1 cursors would find the server's xmax by bisection. No client used v1, so nobody pays for it. A v2 cursor whose tag does not verify (a
 key rotation, a cursor of another instance) is answered with a reset, not a 400.
 
 The cost: a change shows only once every write transaction that started before it has ended. Writes are short

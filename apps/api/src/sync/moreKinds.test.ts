@@ -292,8 +292,13 @@ describe('sync.changes: address books and contacts', { timeout: 180_000 }, () =>
       },
     ]);
     cursor = r.cursor;
-    await q('UPDATE contacts SET updated_at = NOW() WHERE id = $1', [id]);
+    // A vCard rewrite (not in the payload) alone is no change; `updated_at` is in the payload, so it is one.
+    await q("UPDATE contacts SET vcard = 'BEGIN:VCARD' WHERE id = $1", [id]);
     expect((await drain(u.cookie, cursor)).changes).toEqual([]);
+    await q("UPDATE contacts SET updated_at = NOW() + interval '1 second' WHERE id = $1", [id]);
+    r = await drain(u.cookie, cursor);
+    expect(r.changes).toMatchObject([{ kind: 'contact', id, op: 'upsert' }]);
+    cursor = r.cursor;
     await q("UPDATE contacts SET photo_data = 'data:image/png;base64,AAAA', send_count = 3 WHERE id = $1", [
       id,
     ]);

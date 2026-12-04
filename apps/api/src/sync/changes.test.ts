@@ -127,21 +127,12 @@ describe('cursor', () => {
       tx: 2n ** 64n - 1n,
       seq: 0n,
     });
-    for (const bad of [
-      '',
-      'v1.1',
-      'v2.1.2',
-      'v1.-1.2',
-      'v1.1.2.3',
-      'v1.99999999999999999999.1',
-      'abc',
-      'v2.abc',
-      `${c}A`,
-    ])
+    for (const bad of ['', 'v1.1', 'v2.1.2', 'v1.-1.2', 'v1.1.2.3', 'abc', 'v2.abc', `${c}A`])
       expect(decodeCursor(bad, KEYS), bad).toBeUndefined();
   });
-  it('still reads the v1 cursors issued before', () => {
-    expect(decodeCursor('v1.123.45', KEYS)).toEqual({ tx: 123n, seq: 45n });
+  it('answers every v1 cursor with a reset, never reading its position (no xmax to bisect)', () => {
+    for (const v1 of ['v1.123.45', 'v1.0.0', 'v1.99999999999999999999.1'])
+      expect(decodeCursor(v1, KEYS), v1).toBeNull();
   });
   it('a v2 cursor of another key or altered is not ours (null: a reset), not a bad request', () => {
     const c = encodeCursor({ tx: 7n, seq: 8n }, KEYS);
@@ -357,15 +348,19 @@ describe('sync.changes', { timeout: 180_000 }, () => {
     expect(r.body.reset).toBe(true);
   });
 
-  it('a v1 cursor goes on in v2; a v2 cursor of another key is a reset', async () => {
+  it('a v1 cursor is a reset whatever position it names; a v2 cursor of another key is a reset', async () => {
     const u = await user();
     const v2 = await start(u.cookie);
     const { tx, seq } = position(v2);
-    const id = await message(u.accountId, 'Through v1');
-    const { changes: got, cursor } = await drain(u.cookie, `v1.${tx}.${seq}`);
-    expect(got.map((c) => c.id)).toEqual([id]);
-    expect(cursor).toMatch(/^v2\./);
-    expect(got[0]?.seq).toMatch(/^v2\./);
+    await message(u.accountId, 'After the cursor');
+    await settle();
+    // The same position as a valid v2 cursor, one far past xmax, one at 0: always the same reset.
+    for (const v1 of [`v1.${tx}.${seq}`, `v1.${2n ** 62n}.0`, 'v1.0.0']) {
+      const body = (await changes(u.cookie, v1)).body;
+      expect(body, v1).toMatchObject({ reset: true, hasMore: false, changes: [] });
+      expect(body.cursor).toMatch(/^v2\./);
+    }
+    expect((await changes(u.cookie, v2)).body.reset).toBe(false);
     const foreign = encodeCursor({ tx, seq }, cursorKeys('ee'.repeat(32)));
     expect((await changes(u.cookie, foreign)).body).toMatchObject({ reset: true, changes: [] });
   });

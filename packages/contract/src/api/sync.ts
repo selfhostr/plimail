@@ -47,9 +47,9 @@ export const SyncStatusBody = z.object({ accounts: z.array(SyncAccountStatus) })
 
 /**
  * Opaque position in the user's change feed. Pass back as `cursor`; never parse it. The server issues `v2.`
- * cursors (sealed: no server-wide counter shows through) and still reads the `v1.` ones it issued before.
+ * cursors (sealed: no server-wide counter shows through); a `v1.` cursor of an earlier version gets a reset.
  */
-export const SyncCursor = z.string().regex(/^(v1\.\d{1,20}\.\d{1,20}|v2\.[A-Za-z0-9_-]{32})$/);
+export const SyncCursor = z.string().regex(/^v2\.[A-Za-z0-9_-]{32}$/);
 
 export const SyncChangesQuery = z.object({
   /** `cursor` of the previous answer. Absent: the answer is a `reset` with a cursor to start from. */

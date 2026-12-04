@@ -172,7 +172,7 @@ describe('sync contract', () => {
     expect(
       SyncChangesBody.safeParse({
         reset: true,
-        cursor: 'v1.5.0',
+        cursor: C1,
         hasMore: false,
         pending: false,
         changes: [],
@@ -187,7 +187,7 @@ describe('sync contract', () => {
     expect(SyncChangesBody.safeParse({ ...page, changes: [{ ...page.changes[0], seq: '17' }] }).success).toBe(
       false,
     );
-    expect(SyncCursor.safeParse('v1.1.2').success).toBe(true);
+    expect(SyncCursor.safeParse('v1.1.2').success).toBe(false);
     expect(SyncCursor.safeParse(C1).success).toBe(true);
     expect(SyncCursor.safeParse(`${C1}x`).success).toBe(false);
     expect(SyncCursor.safeParse('1.2').success).toBe(false);

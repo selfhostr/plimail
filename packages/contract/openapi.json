@@ -37250,7 +37250,7 @@
       },
       "SyncCursor": {
         "type": "string",
-        "pattern": "^(v1\\.\\d{1,20}\\.\\d{1,20}|v2\\.[A-Za-z0-9_-]{32})$"
+        "pattern": "^v2\\.[A-Za-z0-9_-]{32}$"
       },
       "SyncedFoldersBody": {
         "type": "object",

@@ -25,9 +25,9 @@ export const KEEP_DAYS = 30;
 /** A position in the feed: the writing transaction (xid8), then the sequence number. */
 export type Position = { tx: bigint; seq: bigint };
 
-const CURSOR_V1 = /^v1\.(\d{1,20})\.(\d{1,20})$/;
+/** The clear cursors of the first version: answered with a reset, never read (see decodeCursor). */
+const CURSOR_V1 = /^v1\.\d{1,20}\.\d{1,20}$/;
 const CURSOR_V2 = /^v2\.([A-Za-z0-9_-]{32})$/;
-const U64_MAX = 2n ** 64n - 1n;
 
 /**
  * The keys of the v2 cursors, derived from the instance ENCRYPTION_KEY: a cursor is the position (tx, seq)
@@ -56,19 +56,13 @@ export function encodeCursor(p: Position, keys: CursorKeys): string {
 }
 
 /**
- * The position of a cursor: undefined when it is not a cursor at all (the route answers 400), null for a v2
- * cursor this key did not seal (ENCRYPTION_KEY rotated, another instance): the route answers a reset.
- * v1 cursors (`v1.<tx>.<seq>`, in clear, issued before v2) are still read, so clients move over on their next
- * page; the server only issues v2.
+ * The position of a cursor: undefined when it is not a cursor at all (the route answers 400), null for one the
+ * server answers with a reset: a v2 cursor this key did not seal (ENCRYPTION_KEY rotated, another instance), and
+ * any `v1.<tx>.<seq>` cursor (in clear, issued before v2). Reading v1 positions would keep the side channel
+ * open: with the reset of a cursor past xmax, crafted v1 cursors find the server's xmax by bisection.
  */
 export function decodeCursor(raw: string, keys: CursorKeys): Position | null | undefined {
-  const v1 = CURSOR_V1.exec(raw);
-  if (v1) {
-    const tx = BigInt(v1[1] as string);
-    const seq = BigInt(v1[2] as string);
-    if (tx > U64_MAX || seq > U64_MAX) return undefined;
-    return { tx, seq };
-  }
+  if (CURSOR_V1.test(raw)) return null;
   const v2 = CURSOR_V2.exec(raw);
   if (!v2) return undefined;
   const bytes = Buffer.from(v2[1] as string, 'base64url');

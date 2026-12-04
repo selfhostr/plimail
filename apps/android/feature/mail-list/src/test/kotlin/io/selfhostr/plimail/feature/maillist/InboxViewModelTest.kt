@@ -2,6 +2,7 @@ package io.selfhostr.plimail.feature.maillist
 
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
+import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.maillist.data.FailReason
 import io.selfhostr.plimail.feature.maillist.data.MailAction
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
@@ -27,7 +28,8 @@ class InboxViewModelTest {
     private val mock = MockServer(token = "plmd_test")
     private val routes = Routes(mock)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val repo = MailRepository(mock.api(), mock.api(), scope, undoWindowMs = 300)
+    private val repo = MailRepository(mock.api(), mock.api())
+    private val undo = UndoCenter(scope, windowMs = 300)
 
     private val today = row("11111111-0000-4000-8000-000000000001", "2026-12-03T09:42:00.000Z", count = 3, unread = 2, attachments = true)
     private val yesterday = row("22222222-0000-4000-8000-000000000002", "2026-12-02T08:00:00.000Z", from = "GitHub", read = true)
@@ -36,7 +38,7 @@ class InboxViewModelTest {
         routes.on("GET /api/accounts", 200, "[${account(ACCOUNT_A, "Noé", "noe@exemple.ch", "#7da9ff")}]")
     }
 
-    private fun vm() = InboxViewModel(repo) { NOON }
+    private fun vm() = InboxViewModel(repo, { NOON }, undo)
 
     @AfterEach
     fun close() {
@@ -112,6 +114,32 @@ class InboxViewModelTest {
     }
 
     @Test
+    fun `an archive is held for the undo window, and Annuler keeps the mail without a server call`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        val vm = vm()
+        val (a, b) = vm.state.await { it.rows.size == 2 }.rows.map { it.id }
+        vm.archive(a)
+        assertEquals(listOf(b), vm.state.await { it.rows.size == 1 }.rows.map { it.id })
+        assertTrue(undo.toast.value!!.undoable)
+        vm.undo()
+        assertEquals(listOf(a, b), vm.state.await { it.rows.size == 2 }.rows.map { it.id })
+        Thread.sleep(500)
+        assertEquals(0, routes.count("POST /api/mail/messages/bulk-archive"))
+    }
+
+    @Test
+    fun `Annuler after a swipe to read sends the opposite`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(yesterday, today))
+        routes.on("POST /api/mail/messages/bulk-read", 200, """{"ok":true,"updated":[]}""")
+        val vm = vm()
+        val id = vm.state.await { it.rows.size == 2 }.rows[1].id
+        vm.toggleRead(id)
+        assertEquals("""{"ids":["$id"],"read":true}""", routes.take("POST /api/mail/messages/bulk-read").body.readUtf8())
+        vm.undo()
+        assertEquals("""{"ids":["$id"],"read":false}""", routes.take("POST /api/mail/messages/bulk-read").body.readUtf8())
+    }
+
+    @Test
     fun `a full swipe left trashes after the undo window, and Annuler keeps the mail`() = runBlocking<Unit> {
         routes.on("GET /api/mail/messages", 200, list(today, yesterday))
         routes.on("POST /api/mail/messages/bulk-delete", 200, """{"ok":true,"deleted":["${"22222222-0000-4000-8000-000000000002"}"],"failed":[]}""")
@@ -119,8 +147,8 @@ class InboxViewModelTest {
         val (a, b) = vm.state.await { it.rows.size == 2 }.rows.map { it.id }
 
         vm.trash(a)
-        val hidden = vm.state.await { it.rows.size == 1 }
-        assertEquals(Notice.Trashed(1), hidden.notice)
+        vm.state.await { it.rows.size == 1 }
+        assertTrue(undo.toast.value!!.undoable)
         vm.undo()
         assertEquals(listOf(a, b), vm.state.await { it.rows.size == 2 }.rows.map { it.id })
         Thread.sleep(500)
@@ -129,6 +157,7 @@ class InboxViewModelTest {
         vm.trash(b)
         assertEquals("""{"ids":["$b"]}""", routes.take("POST /api/mail/messages/bulk-delete").body.readUtf8())
         repo.hidden.await { it.isEmpty() }
+        undo.hidden.await { it.isEmpty() }
         assertEquals(listOf(a), vm.state.value.rows.map { it.id })
     }
 

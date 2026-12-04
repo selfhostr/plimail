@@ -28,8 +28,8 @@ import androidx.compose.ui.unit.dp
 /** The four sections of the bottom bar (Inbox.dc.html): Courrier, Agenda, Contacts, Réglages. */
 enum class MainTab { Mail, Agenda, Contacts, Settings }
 
-/** One entry of [PlimailTabBar]: its label comes from the calling module's strings. */
-data class TabItem(val tab: MainTab, val label: String, val icon: ImageVector)
+/** One entry of [PlimailTabBar]: its label comes from the calling module's strings; [selectedIcon] when current. */
+data class TabItem(val tab: MainTab, val label: String, val icon: ImageVector, val selectedIcon: ImageVector = icon)
 
 /** The bottom bar of the mobile mockups: icon over a 11 sp label, the current tab in `ink`, the others `ink2`. */
 @Composable
@@ -51,7 +51,7 @@ fun PlimailTabBar(items: List<TabItem>, selected: MainTab, onSelect: (MainTab) -
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(Space.s2, Alignment.CenterVertically),
                 ) {
-                    Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+                    Icon(if (current) item.selectedIcon else item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
                     Text(
                         item.label,
                         style = TextStyle(fontSize = FontSize.xs, fontWeight = if (current) FontWeight.Medium else FontWeight.Normal),
@@ -70,10 +70,10 @@ fun PlimailTabBar(items: List<TabItem>, selected: MainTab, onSelect: (MainTab) -
 @Composable
 fun MainTabBar(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifier = Modifier) {
     val items = listOf(
-        TabItem(MainTab.Mail, stringResource(R.string.tab_mail), PlimailIcons.Mail),
-        TabItem(MainTab.Agenda, stringResource(R.string.tab_agenda), PlimailIcons.Calendar),
-        TabItem(MainTab.Contacts, stringResource(R.string.tab_contacts), PlimailIcons.Person),
-        TabItem(MainTab.Settings, stringResource(R.string.tab_settings), PlimailIcons.Settings),
+        TabItem(MainTab.Mail, stringResource(R.string.tab_mail), Symbols.Mail, Symbols.MailFilled),
+        TabItem(MainTab.Agenda, stringResource(R.string.tab_agenda), Symbols.CalendarMonth, Symbols.CalendarMonthFilled),
+        TabItem(MainTab.Contacts, stringResource(R.string.tab_contacts), Symbols.Person, Symbols.PersonFilled),
+        TabItem(MainTab.Settings, stringResource(R.string.tab_settings), Symbols.Settings, Symbols.SettingsFilled),
     )
     PlimailTabBar(items, selected, onSelect, modifier)
 }

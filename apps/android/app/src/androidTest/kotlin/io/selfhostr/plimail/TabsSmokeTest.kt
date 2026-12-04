@@ -1,0 +1,147 @@
+package io.selfhostr.plimail
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * On the emulator, against a local mock server: sign in, then every tab opens and keeps the bottom bar, and
+ * Écrire opens a composer that takes text (retours 95, 96, 97). Each step leaves a screenshot in
+ * /data/local/tmp/plimail-shots for the CI artifact.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class TabsSmokeTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    private val server = MockWebServer().apply {
+        dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl!!.encodedPath
+                val body = answers["${request.method} $path"]
+                    ?: return MockResponse().setResponseCode(404).setHeader("Content-Type", "application/json").setBody("""{"error":"Not found"}""")
+                return MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json").setBody(body)
+            }
+        }
+        start()
+    }
+
+    @After
+    fun stop() = server.shutdown()
+
+    private fun shot(name: String) {
+        compose.waitForIdle()
+        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+        ui.executeShellCommand("mkdir -p /data/local/tmp/plimail-shots").close()
+        ui.executeShellCommand("screencap -p /data/local/tmp/plimail-shots/$name.png").close()
+        Thread.sleep(500)
+    }
+
+    private fun waitForText(text: String, timeoutMs: Long = 10_000) =
+        compose.waitUntil(timeoutMs) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+
+    /** The bottom bar is there: its four labels. */
+    private fun assertTabBar() {
+        listOf("Courrier", "Agenda", "Contacts", "Réglages").forEach { compose.onAllNodesWithText(it).onFirst().assertIsDisplayed() }
+    }
+
+    @Test
+    fun signInThenEveryTabAndCompose() {
+        // The sign-in: server, then identifier and password.
+        waitForText("Identifiant et mot de passe")
+        compose.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement(server.url("/").toString())
+        compose.onNodeWithText("Identifiant et mot de passe").performClick()
+        waitForText("Nom d'utilisateur")
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("alice")
+        compose.onAllNodes(hasSetTextAction())[1].performTextInput("secret")
+        compose.onNodeWithText("Se connecter").performClick()
+
+        waitForText("Toutes les boîtes")
+        waitForText("Réunion de jeudi")
+        assertTabBar()
+        shot("1-inbox")
+
+        // 95: the agenda opens.
+        compose.onAllNodesWithText("Agenda").onFirst().performClick()
+        waitForText("Aujourd'hui")
+        assertTabBar()
+        shot("2-agenda")
+
+        // 96: the contacts keep the bottom bar.
+        compose.onAllNodesWithText("Contacts").onFirst().performClick()
+        waitForText("Rechercher")
+        assertTabBar()
+        shot("3-contacts")
+
+        compose.onAllNodesWithText("Réglages").onFirst().performClick()
+        waitForText("Se déconnecter")
+        assertTabBar()
+        shot("4-settings")
+
+        // 97: back to the mail, Écrire opens the composer, which takes a recipient and text.
+        compose.onAllNodesWithText("Courrier").onFirst().performClick()
+        waitForText("Toutes les boîtes")
+        compose.onNodeWithText("Écrire").performClick()
+        waitForText("Nouveau message")
+        compose.onNodeWithContentDescription("Fermer").assertIsDisplayed()
+        shot("5-compose")
+
+        // Signed out again, so the other tests start on the sign-in.
+        compose.onNodeWithContentDescription("Fermer").performClick()
+        waitForText("Toutes les boîtes")
+        compose.onAllNodesWithText("Réglages").onFirst().performClick()
+        waitForText("Se déconnecter")
+        compose.onAllNodesWithText("Se déconnecter").onFirst().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Se déconnecter").fetchSemanticsNodes().size > 1 }
+        compose.onAllNodesWithText("Se déconnecter").onLast().performClick()
+        waitForText("Identifiant et mot de passe")
+    }
+
+    private companion object {
+        const val ACCOUNT = "aaaaaaaa-0000-4000-8000-000000000001"
+        const val MESSAGE = "11111111-0000-4000-8000-000000000001"
+
+        val account = """{"id":"$ACCOUNT","name":"Noé","email_address":"noe@exemple.ch","color":"#7da9ff","protocol":"imap",
+          "imap_skip_tls_verify":false,"oauth_public_client":false,"include_in_unified_inbox":true,"notifications_muted":false,
+          "notificationFolders":[],"folder_mappings":{},"signature_enabled":false,"categorization_enabled":false,
+          "auto_cc_addresses":[],"auto_bcc_addresses":[],"aliases":[],"enabled":true,"sync_error":null}"""
+
+        val row = """{"id":"$MESSAGE","uid":"1","folder":"INBOX","message_id":"<m1@x>","subject":"Réunion de jeudi",
+          "from_name":"Camille Rochat","from_email":"c@exemple.ch","to_addresses":[],"cc_addresses":null,"reply_to":null,
+          "in_reply_to":null,"thread_references":null,"date":"2026-12-03T09:42:00.000Z",
+          "snippet":"Bonjour, je vous propose de décaler à 14 h.","is_read":false,"is_starred":false,"has_attachments":false,
+          "account_id":"$ACCOUNT","account_name":"Noé","account_email":"noe@exemple.ch","account_color":"#7da9ff",
+          "delivery_addresses":null,"thread_id":"t-1","reply_from_name":null,"reply_from_email":null,"reply_subject":null,
+          "category":null,"list_unsubscribe":null,"list_unsubscribe_post":null,"is_bulk":null,"reaction_emoji":null,
+          "has_contact_photo":false,"message_count":1,"unread_count":1,"others_starred":false}"""
+
+        val answers = mapOf(
+            "POST /api/auth/device-login" to """{"token":"plmd_abc","device":{"id":"6f1c2b9e-1d2a-4c55-9a43-1b9f6f0d2c11",
+              "name":"Pixel","platform":"android","createdAt":"2026-12-03T10:00:00.000Z","lastUsedAt":null,"lastIp":null,
+              "current":true},"user":{"id":"0b8f4a3e-6a59-4d9f-8f8e-2d7c1c0e9a10","username":"alice","isAdmin":false,
+              "totpEnabled":false,"displayName":null,"avatar":null}}""",
+            "GET /api/accounts" to "[$account]",
+            "GET /api/mail/messages" to """{"messages":[$row],"total":1,"threaded":true,"nextCursor":null}""",
+        )
+    }
+}

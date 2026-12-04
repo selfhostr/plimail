@@ -32,7 +32,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -124,7 +123,15 @@ fun InboxScreen(state: InboxUiState, actions: InboxActions, onTab: (MainTab) -> 
             if (state.selecting) SelectionBar(state, actions) else Header(state, actions)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = actions::refresh, modifier = Modifier.fillMaxSize()) {
+            // No sync button: a pull syncs, and screen readers get it as an action of the list.
+            val syncLabel = stringResource(R.string.mail_sync)
+            PullToRefreshBox(
+                isRefreshing = state.refreshing,
+                onRefresh = actions::refresh,
+                modifier = Modifier.fillMaxSize().semantics {
+                    customActions = listOf(CustomAccessibilityAction(syncLabel) { actions.refresh(); true })
+                },
+            ) {
                 MessageList(state, actions)
             }
             if (!state.selecting) {
@@ -149,27 +156,25 @@ private fun Header(state: InboxUiState, actions: InboxActions) {
         Modifier.padding(start = Space.s8, end = Space.s8, top = Space.s4, bottom = Space.s4),
         verticalArrangement = Arrangement.spacedBy(Space.s6),
     ) {
+        // The title shares the top line with the mailboxes button (retour 86): no sync button, a pull on the
+        // list syncs.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = actions::openMailboxes, modifier = Modifier.offset(x = (-10).dp).size(44.dp)) {
-                Icon(PlimailIcons.Menu, stringResource(R.string.mail_mailboxes), tint = colors.ink, modifier = Modifier.size(22.dp))
+                Icon(PlimailIcons.Menu, stringResource(R.string.mail_mailboxes), tint = colors.ink, modifier = Modifier.size(24.dp))
             }
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = actions::refresh, modifier = Modifier.offset(x = 10.dp).size(44.dp)) {
-                Icon(PlimailIcons.Sync, stringResource(R.string.mail_sync), tint = colors.ink2, modifier = Modifier.size(20.dp))
+            val title = when (val t = state.title) {
+                InboxTitle.Unified -> stringResource(R.string.mail_unified)
+                is InboxTitle.Folder -> folderLabel(t.kind)
             }
+            Text(
+                title,
+                style = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp),
+                color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).offset(x = (-4).dp).semantics { heading() },
+            )
         }
-        val title = when (val t = state.title) {
-            InboxTitle.Unified -> stringResource(R.string.mail_unified)
-            is InboxTitle.Folder -> folderLabel(t.kind)
-        }
-        Text(
-            title,
-            style = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp),
-            color = colors.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.semantics { heading() },
-        )
         if (state.accounts.size > 1) AccountPills(state, actions)
         SearchField(actions::search)
     }
@@ -483,22 +488,12 @@ private fun Toast(notice: Notice, actions: InboxActions, modifier: Modifier) {
             color = colors.canvas,
             modifier = Modifier.weight(1f).padding(vertical = Space.s5),
         )
-        if (notice is Notice.Trashed) {
-            TextButton(onClick = actions::undo) {
-                Text(stringResource(R.string.mail_undo), style = TextStyle(fontSize = FontSize.base, fontWeight = FontWeight.SemiBold), color = colors.canvas)
-            }
-        } else {
-            Spacer(Modifier.width(Space.s6))
-        }
+        Spacer(Modifier.width(Space.s6))
     }
 }
 
 @Composable
 private fun noticeText(notice: Notice): String = when (notice) {
-    is Notice.Trashed ->
-        if (notice.count == 1) stringResource(R.string.mail_done_trashed_one) else stringResource(R.string.mail_done_trashed_many, notice.count)
-    is Notice.Archived ->
-        if (notice.count == 1) stringResource(R.string.mail_done_archived_one) else stringResource(R.string.mail_done_archived_many, notice.count)
     Notice.SyncLimited -> stringResource(R.string.mail_sync_limited)
     Notice.Offline -> stringResource(R.string.mail_offline)
     is Notice.Failed -> stringResource(

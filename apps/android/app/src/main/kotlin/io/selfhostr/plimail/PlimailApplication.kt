@@ -8,6 +8,7 @@ import dagger.hilt.android.HiltAndroidApp
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.DeviceTokenRefresher
 import io.selfhostr.plimail.core.auth.SessionRepository
+import io.selfhostr.plimail.core.ui.UndoCenter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,6 +25,9 @@ class PlimailApplication : Application() {
 
     @Inject
     lateinit var refresher: DeviceTokenRefresher
+
+    @Inject
+    lateinit var undo: UndoCenter
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -43,7 +47,11 @@ class PlimailApplication : Application() {
                     }
                 }
 
-                override fun onStop(owner: LifecycleOwner) = appLock.onBackground()
+                override fun onStop(owner: LifecycleOwner) {
+                    appLock.onBackground()
+                    // A held archive or trash goes now: the process may not live to the end of its window.
+                    undo.flush()
+                }
             },
         )
     }

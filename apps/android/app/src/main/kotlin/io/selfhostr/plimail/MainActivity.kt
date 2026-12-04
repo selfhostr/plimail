@@ -8,14 +8,18 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.lifecycleScope
@@ -24,6 +28,8 @@ import dagger.hilt.android.AndroidEntryPoint
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import io.selfhostr.plimail.core.ui.ActionToastHost
+import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.lock.LockRoute
 import io.selfhostr.plimail.feature.settings.AppearanceStore
 import kotlinx.coroutines.launch
@@ -39,6 +45,9 @@ class MainActivity : FragmentActivity() {
     @Inject
     lateinit var appLock: AppLock
 
+    @Inject
+    lateinit var undo: UndoCenter
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -48,7 +57,7 @@ class MainActivity : FragmentActivity() {
         lifecycleScope.launch { appLock.secure.collect(::secureWindow) }
         setContent {
             val mode by appearance.mode.collectAsStateWithLifecycle()
-            PlimailTheme(dark = mode.isDark(isSystemInDarkTheme())) { PlimailApp() }
+            PlimailTheme(dark = mode.isDark(isSystemInDarkTheme())) { PlimailApp(undo) }
         }
     }
 
@@ -63,7 +72,7 @@ class MainActivity : FragmentActivity() {
  * field focused before the lock) while locked. The lock screen's Surface takes every touch.
  */
 @Composable
-private fun PlimailApp(app: AppViewModel = hiltViewModel()) {
+private fun PlimailApp(undo: UndoCenter, app: AppViewModel = hiltViewModel()) {
     val locked by app.locked.collectAsStateWithLifecycle()
     val auth by app.auth.collectAsStateWithLifecycle()
     if (auth is AuthState.Unavailable) {
@@ -85,7 +94,11 @@ private fun PlimailApp(app: AppViewModel = hiltViewModel()) {
         Modifier
     }
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().then(hidden)) { PlimailNavHost(app) }
+        Box(Modifier.fillMaxSize().then(hidden)) {
+            PlimailNavHost(app)
+            // Over every screen, above the bottom bar and the Écrire button of the lists.
+            ActionToastHost(undo, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 136.dp))
+        }
         if (showLock) LockRoute()
     }
 }

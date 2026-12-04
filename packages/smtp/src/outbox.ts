@@ -1,9 +1,9 @@
 import { type DeliverDeps, type Delivery, deliverAndRecord, type SendResult } from './deliver.ts';
 import { DeliveryError, SendError } from './errors.ts';
 import { SMTP_DISABLED_CODE } from './guard.ts';
-import { type HeldAnswer, HeldSends, holdMs, IdempotencyCache } from './held.ts';
+import { type HeldAnswer, HeldSends, holdMs, IdempotencyCache, type IdempotencyKeys } from './held.ts';
 import { missingSendFields, type SendInput, validateSendInput } from './input.ts';
-import type { DraftPointer } from './ports.ts';
+import { type DraftPointer, type Log, silentLog } from './ports.ts';
 
 // `POST /api/mail/send` without the HTTP: idempotency, the undo hold and the answers of
 // specs/api/mail-send.md (mailSend.send). apps/api passes the body, the header and `prepare`, which
@@ -21,16 +21,18 @@ const ALREADY_SENDING = 'This message is already being sent.';
 
 export class Outbox {
   readonly held: HeldSends;
-  readonly idempotency: IdempotencyCache;
+  readonly idempotency: IdempotencyKeys;
   private readonly deps: DeliverDeps;
   private readonly now: () => number;
+  private readonly log: Log;
 
   constructor(
     deps: DeliverDeps,
-    options: { held?: HeldSends; idempotency?: IdempotencyCache; now?: () => number } = {},
+    options: { held?: HeldSends; idempotency?: IdempotencyKeys; now?: () => number } = {},
   ) {
     this.deps = deps;
     this.now = options.now ?? Date.now;
+    this.log = deps.log ?? silentLog;
     this.held = options.held ?? new HeldSends({ now: this.now, ...(deps.log ? { log: deps.log } : {}) });
     this.idempotency = options.idempotency ?? new IdempotencyCache(this.now);
   }
@@ -51,7 +53,7 @@ export class Outbox {
     const key = IdempotencyCache.key(idempotencyHeader);
 
     if (key) {
-      const cached = this.idempotency.get(userId, key);
+      const cached = await this.idempotency.get(userId, key);
       if (cached === 'inflight') return { status: 409, body: { error: ALREADY_SENDING } };
       if (cached && !('pending' in cached)) return { status: 200, body: cached };
       if (cached && 'pending' in cached) {
@@ -59,7 +61,7 @@ export class Outbox {
         if (this.held.status(userId, cached.pendingId).status !== 'lost') {
           return { status: 200, body: { ...cached, remainingMs: this.remaining(cached.sendAt) } };
         }
-        this.idempotency.release(userId, key);
+        await this.idempotency.release(userId, key);
       }
     }
 
@@ -78,14 +80,29 @@ export class Outbox {
       draft: draft ? { uid: draft.uid, folder: draft.folder, accountId: draft.accountId } : null,
     };
 
-    if (key && !this.idempotency.reserve(userId, key))
+    if (key && !(await this.idempotency.reserve(userId, key)))
       return { status: 409, body: { error: ALREADY_SENDING } };
-    const free = () => {
-      if (key) this.idempotency.release(userId, key);
+    // Once the message may have left, a failing key store must not turn the answer into an error: it is
+    // logged, and the marker lapses on its own (5 min) or the answer is not replayed.
+    const free = async () => {
+      if (!key) return;
+      try {
+        await this.idempotency.release(userId, key);
+      } catch (err) {
+        this.log.warn({ err }, 'idempotency key release failed');
+      }
     };
-    const remember = (r: SendResult | HeldAnswer) => {
-      if (key) this.idempotency.store(userId, key, r);
+    const remember = async (r: SendResult | HeldAnswer) => {
+      if (!key) return;
+      try {
+        await this.idempotency.store(userId, key, r);
+      } catch (err) {
+        this.log.error({ err }, 'idempotency key store failed: a retry of this send may send it again');
+      }
     };
+    // The held answer is stored before the result can be: a held send started at once (shutdown) must not
+    // have its result overwritten by the pending answer.
+    let answerStored: Promise<void> = Promise.resolve();
 
     const ms = holdMs(b.undoSeconds);
     if (ms > 0) {
@@ -97,10 +114,11 @@ export class Outbox {
             const result = await deliverAndRecord(job, this.deps, {
               onAccepted: () => accepted({ ok: true }),
             });
-            remember(result);
+            await answerStored;
+            await remember(result);
             return result;
           } catch (err) {
-            free();
+            await free();
             throw err;
           }
         },
@@ -114,16 +132,17 @@ export class Outbox {
         sendAt,
         remainingMs: this.remaining(sendAt),
       };
-      remember(answer);
+      answerStored = remember(answer);
+      await answerStored;
       return { status: 202, body: answer };
     }
 
     try {
       const result = await deliverAndRecord(job, this.deps);
-      remember(result);
+      await remember(result);
       return { status: 200, body: result };
     } catch (err) {
-      free();
+      await free();
       if (err instanceof DeliveryError) {
         return {
           // Sending switched off (SMTP_DISABLED) is the server's state, not a failed delivery.

@@ -3,10 +3,11 @@ import type { SendResult } from './deliver.ts';
 import type { Log } from './ports.ts';
 import { silentLog } from './ports.ts';
 
-// Undo send (specs/api/mail-send.md, "Undo send" and "Idempotency of a send"). Both live in process
-// memory: the new backend has no Redis and the current schema has no table for them (see the PR, a
-// decision for Theroxat). After a crash a status request therefore answers `unknown` ("check Sent")
-// where the old backend could say `lost`; a graceful stop delivers every held send first (flush).
+// Undo send (specs/api/mail-send.md, "Undo send" and "Idempotency of a send"). Held sends live in
+// process memory (the new backend has no Redis); after a crash a status request therefore answers
+// `unknown` ("check Sent") where the old backend could say `lost`, and a graceful stop delivers every
+// held send first (flush). Idempotency keys go through `IdempotencyKeys`: in memory here, in Postgres in
+// apps/api (send/pgIdempotency.ts), so they outlive a restart.
 
 export const MAX_UNDO_SECONDS = 30;
 const STATUS_TTL_MS = 60 * 60 * 1000;
@@ -185,17 +186,38 @@ export class HeldSends {
 /** The answer of a held send, as sent and as replayed with a fresh `remainingMs`. */
 export type HeldAnswer = { ok: true; pending: true; pendingId: string; sendAt: string; remainingMs: number };
 
-type IdemEntry = { value: 'inflight' | SendResult | HeldAnswer; until: number };
+/** What a key holds: the in-flight marker, or the answer to replay. */
+export type IdempotencyValue = 'inflight' | SendResult | HeldAnswer;
 
-const INFLIGHT_TTL_MS = 5 * 60 * 1000;
-const RESULT_TTL_MS = 24 * 60 * 60 * 1000;
+type IdemEntry = { value: IdempotencyValue; until: number };
+
+/** An in-flight marker lapses after this (a process that died mid-send frees the key). */
+export const IDEMPOTENCY_INFLIGHT_TTL_MS = 5 * 60 * 1000;
+/** An answer is replayed for this long. */
+export const IDEMPOTENCY_RESULT_TTL_MS = 24 * 60 * 60 * 1000;
+const INFLIGHT_TTL_MS = IDEMPOTENCY_INFLIGHT_TTL_MS;
+const RESULT_TTL_MS = IDEMPOTENCY_RESULT_TTL_MS;
 const MAX_KEYS = 50_000;
+
+/**
+ * Where the `X-Idempotency-Key`s of sends are kept, per user: `IdempotencyCache` (process memory) or, in
+ * apps/api, a Postgres table that outlives a restart. `reserve` must be atomic: of two concurrent calls for
+ * one key, only one gets true.
+ */
+export interface IdempotencyKeys {
+  get(userId: string, key: string): IdempotencyValue | null | Promise<IdempotencyValue | null>;
+  /** Takes the in-flight marker (5 min); false when the key is already taken (answer 409). */
+  reserve(userId: string, key: string): boolean | Promise<boolean>;
+  /** Replaces the marker by the answer (24 h). */
+  store(userId: string, key: string, value: SendResult | HeldAnswer): void | Promise<void>;
+  release(userId: string, key: string): void | Promise<void>;
+}
 
 /**
  * The `X-Idempotency-Key` of a send, per user, in memory. A reservation is taken just before delivery
  * (5 min), replaced by the answer (24 h), freed by a failure before delivery or by Undo.
  */
-export class IdempotencyCache {
+export class IdempotencyCache implements IdempotencyKeys {
   private readonly entries = new Map<string, IdemEntry>();
   private readonly now: () => number;
 

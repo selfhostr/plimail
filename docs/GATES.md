@@ -572,7 +572,7 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       `0014_user_ai_settings` (#244), `0015_search_functions` (#358, core), `0016_calendar_shares` (#409),
       `0017_mail_attachment_uploads` (#410), `0053_device_tokens` (native app tokens), `0054_push_installs` (native
       app push, specs/api/push.md), `0056_sync_changes` and `0059_sync_truncate` (the change feed of the mobile
-      clients, see below). There is no 0007 on `main` (the number was held for the search
+      clients, see below), `0062_send_idempotency` (the idempotency keys of sends, a new table only). There is no 0007 on `main` (the number was held for the search
       functions, which landed as 0015). The old backend ignores the new tables after a rollback. All are idempotent
       (no migrations table) and run in one transaction at start, before the server listens, so their time
       counts against `HEALTH_TIMEOUT`.
@@ -738,6 +738,7 @@ new    calendar_share_recipients   0019
 new    device_tokens               0053
 new    push_devices                0054
 new    device_token_history        0060
+new    send_idempotency            0062
 new    cutover_preferences_backup  data step (originals of the converted preferences)
 grow   system_settings             0002 inserts the missing defaults
 grow   recovery_email_displaced    0004 (one row per displaced address)

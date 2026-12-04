@@ -235,9 +235,15 @@ the user. A retry with a key whose send finished gets the cached answer (24 h). 
 answer is returned with a fresh `remainingMs`, unless its status is `lost`, in which case the key is
 freed and the request sends anew. A concurrent request with the same key while delivery runs (an
 in-flight marker, 5 min TTL, taken just before delivery) gets `409`. A failure before delivery frees
-the key. The new backend keeps the keys and the held-send status in process memory (decided in #52:
-one process serves an instance); the old backend's `503` when its Redis store was down cannot happen
-any more. After a crash a held send that was still pending reads `unknown`, not `lost`.
+the key. The new backend keeps the keys in Postgres (table `send_idempotency`, migration 0062): a
+deploy or a restart between two retries of the native app replays the answer instead of sending again,
+and two replicas share them (the reservation is one atomic statement). A held send delivered by a
+stopping process (graceful stop) is replayed as its result. The held-send status stays in process memory
+(decided in #52); the old backend's `503` when its Redis store was down cannot happen any more: a database
+error before delivery is a `500`, and one after delivery is logged without changing the answer (that send
+is then not replayed). After a crash a held send that was still pending reads `unknown`, not `lost`, and
+its key keeps replaying the pending answer for 24 h (never a second send); a marker left in flight by a
+crash lapses after 5 min.
 Source: `routes/send.js` l. 43-67, 85-110, 127-139.
 
 ### PGP fields (V1.1)

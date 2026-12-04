@@ -44,6 +44,7 @@ import { scrubEmails } from '../logging.ts';
 import { sendAccessToken } from '../oauth/sendToken.ts';
 import type { EngineRef, SendMailbox } from './engineMailbox.ts';
 import { htmlTools } from './html.ts';
+import { PgIdempotencyKeys } from './pgIdempotency.ts';
 import type { AccountRow, MessageRow, SendStore } from './store.ts';
 
 export const MAILER = 'Plimail';
@@ -540,7 +541,8 @@ export function createSendServices(o: CreateSendServicesOptions): SendServices {
     store: o.store,
     mailbox: o.mailbox,
     smtp: o.smtp,
-    outbox: new Outbox(deliver, { now }),
+    // With Postgres the idempotency keys outlive a restart (a deploy between two retries of the app).
+    outbox: new Outbox(deliver, { now, ...(o.db ? { idempotency: new PgIdempotencyKeys(o.db) } : {}) }),
     deliver,
     html: o.html ?? htmlTools,
     key: o.key,

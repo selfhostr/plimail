@@ -124,6 +124,21 @@ class ComposeScreenshotTest {
     }
 
     @Test
+    fun assistant() = shot(
+        "ai",
+        reply.copy(
+            aiReady = true,
+            ai = AiChatState(
+                turns = listOf(
+                    AiTurn(fromUser = true, text = "Propose une réponse polie"),
+                    AiTurn(fromUser = false, text = "Bonjour Camille,\n\nC'est noté pour jeudi 14 h, salle 2. À jeudi !"),
+                ),
+                input = "Plus court",
+            ),
+        ),
+    )
+
+    @Test
     fun held() = shot("held", reply.copy(phase = SendPhase.Held("p", 8)))
 
     @Test

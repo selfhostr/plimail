@@ -12,7 +12,7 @@ import kotlinx.serialization.encoding.Encoder
  * A field of a PATCH body that the server can be told to leave, to clear or to set: absent from the JSON, an
  * explicit `null`, or a value. The generated models use it for every optional nullable property of a PATCH
  * request body (`PrepareOpenApiSpec` marks them, `openapi-templates/data_class_opt_var.mustache` types them),
- * since `T? = null` with [PlimailHttp.json] (`explicitNulls = false`) cannot send the `null` that clears.
+ * since `T? = null` is the default and so is never sent: it cannot send the `null` that clears.
  *
  * The default is [Absent], left out of the JSON (`encodeDefaults` is off), so a body built with only the fields
  * that change sends only those. Every other property and request is encoded as before.

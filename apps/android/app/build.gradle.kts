@@ -28,6 +28,7 @@ dependencies {
     implementation(project(":core:network"))
     implementation(project(":core:auth"))
     implementation(project(":feature:login"))
+    implementation(project(":feature:mail-list"))
     implementation(project(":feature:contacts"))
     implementation(project(":feature:settings"))
     implementation(project(":feature:mail-read"))

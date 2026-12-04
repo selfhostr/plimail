@@ -1,0 +1,63 @@
+package io.selfhostr.plimail.core.designsystem
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+
+/** The four sections of the bottom bar (Inbox.dc.html): Courrier, Agenda, Contacts, Réglages. */
+enum class MainTab { Mail, Agenda, Contacts, Settings }
+
+/** One entry of [PlimailTabBar]: its label comes from the calling module's strings. */
+data class TabItem(val tab: MainTab, val label: String, val icon: ImageVector)
+
+/** The bottom bar of the mobile mockups: icon over a 11 sp label, the current tab in `ink`, the others `ink2`. */
+@Composable
+fun PlimailTabBar(items: List<TabItem>, selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifier = Modifier) {
+    val colors = PlimailTheme.colors
+    Column(modifier.fillMaxWidth().background(colors.surface).navigationBarsPadding()) {
+        HorizontalDivider(color = colors.line, thickness = 1.dp)
+        Row(
+            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = Space.s4).selectableGroup(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEach { item ->
+                val current = item.tab == selected
+                val tint = if (current) colors.ink else colors.ink2
+                Column(
+                    Modifier.weight(1f).heightIn(min = Size.touch)
+                        .selectable(selected = current, role = Role.Tab, onClick = { onSelect(item.tab) }),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(Space.s2, Alignment.CenterVertically),
+                ) {
+                    Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+                    Text(
+                        item.label,
+                        style = TextStyle(fontSize = FontSize.xs, fontWeight = if (current) FontWeight.Medium else FontWeight.Normal),
+                        color = tint,
+                    )
+                }
+            }
+        }
+    }
+}

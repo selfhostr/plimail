@@ -192,6 +192,28 @@ export default defineFixtures({
       legacySkip: 'new route (native apps): the old backend has none',
     },
   ],
+  'auth.deviceRefresh': [
+    {
+      name: 'a device token swaps itself',
+      anonymous: true,
+      headers: async (ctx) => {
+        const signedIn = await ctx.http.post('/api/auth/device-login', {
+          ...credentials(ctx),
+          deviceName: `contract refresh ${ctx.runId}`,
+          platform: 'other',
+        });
+        const token = (signedIn.body as { token?: string }).token;
+        if (!token) throw new Error(`auth.deviceLogin answered ${signedIn.status}`);
+        return { authorization: `Bearer ${token}` };
+      },
+      legacySkip: 'new route (native apps): the old backend has none',
+    },
+    {
+      name: 'a cookie session cannot refresh',
+      expectStatus: 400,
+      legacySkip: 'new route (native apps): the old backend has none',
+    },
+  ],
   'auth.listDevices': { name: 'ok', legacySkip: 'new route (native apps): the old backend has none' },
   'auth.revokeDevice': [
     {

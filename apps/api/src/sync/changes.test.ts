@@ -162,6 +162,19 @@ describe('sync.changes', { timeout: 180_000 }, () => {
     expect(res.status).toBe(401);
   });
 
+  it('limits a user to 120 pages a minute, with Retry-After, and not the others', async () => {
+    const u = await user();
+    for (let i = 0; i < 120; i++) expect((await changes(u.cookie, 'nope')).status).toBe(400);
+    const res = await app.request('/api/sync/changes', { headers: { cookie: u.cookie } });
+    expect(res.status).toBe(429);
+    expect(Number(res.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect(await res.json()).toEqual({
+      error: 'Too many sync requests, try again in a minute',
+      code: 'rate_limited',
+    });
+    expect((await changes((await user()).cookie)).status).toBe(200);
+  });
+
   it('gives new rows with the payloads of the list routes', async () => {
     const u = await user();
     const cursor = await start(u.cookie);

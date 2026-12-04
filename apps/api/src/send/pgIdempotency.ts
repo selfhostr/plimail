@@ -58,4 +58,14 @@ export class PgIdempotencyKeys implements IdempotencyKeys {
   async release(userId: string, key: string): Promise<void> {
     await sql`DELETE FROM send_idempotency WHERE user_id = ${userId}::uuid AND key = ${key}`.execute(this.db);
   }
+
+  /** One statement: deletes the row only while it is still this held answer, never started. */
+  async releaseLost(userId: string, key: string, pendingId: string): Promise<boolean> {
+    const { rows } = await sql<{ key: string }>`
+      DELETE FROM send_idempotency
+       WHERE user_id = ${userId}::uuid AND key = ${key} AND expires_at > NOW()
+         AND value->>'pendingId' = ${pendingId} AND value ? 'pending' AND NOT (value ? 'started')
+      RETURNING key`.execute(this.db);
+    return rows.length === 1;
+  }
 }

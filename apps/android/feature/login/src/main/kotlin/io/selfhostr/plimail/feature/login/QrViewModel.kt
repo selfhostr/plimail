@@ -80,6 +80,8 @@ data class QrUiState(
     val pinError: QrError? = null,
     val busy: Boolean = false,
     val torch: Boolean = false,
+    /** "Ce n'était pas moi": the request is refused, the app now opens Sessions et appareils (once). */
+    val openSessions: Boolean = false,
 )
 
 @HiltViewModel
@@ -215,7 +217,13 @@ class QrViewModel @Inject constructor(
         }
     }
 
-    fun deny() {
+    /** "Ce n'était pas moi": refuse, then show the sessions and devices so the user can end what they do not know. */
+    fun notMe() = deny(openSessions = true)
+
+    /** The route opened Sessions et appareils after [notMe]. */
+    fun sessionsOpened() = _state.update { it.copy(openSessions = false) }
+
+    fun deny(openSessions: Boolean = false) {
         val s = _state.value
         val step = s.step as? QrStep.Approve ?: return
         if (s.busy) return
@@ -230,7 +238,7 @@ class QrViewModel @Inject constructor(
                     return@launch
                 }
             }
-            _state.update { it.copy(busy = false, pin = "", step = QrStep.Refused) }
+            _state.update { it.copy(busy = false, pin = "", step = QrStep.Refused, openSessions = openSessions) }
         }
     }
 

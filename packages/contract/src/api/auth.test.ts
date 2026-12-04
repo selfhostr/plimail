@@ -80,6 +80,7 @@ const examples: Record<string, [number, unknown]> = {
     200,
     {
       token: 'plmd_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG',
+      expiresAt: '2027-03-03T08:00:00.000Z',
       device: {
         id: '8a7b6c5d-4e3f-4a1b-9c8d-7e6f5a4b3c2d',
         name: 'Pixel 9',
@@ -90,6 +91,22 @@ const examples: Record<string, [number, unknown]> = {
         current: false,
       },
       user: USER,
+    },
+  ],
+  'auth.deviceRefresh': [
+    200,
+    {
+      token: 'plmd_GFEDCBAzyxwvutsrqponmlkjihgfedcba9876543210',
+      expiresAt: '2027-03-04T08:00:00.000Z',
+      device: {
+        id: '8a7b6c5d-4e3f-4a1b-9c8d-7e6f5a4b3c2d',
+        name: 'Pixel 9',
+        platform: 'android',
+        createdAt: '2026-12-03T08:00:00.000Z',
+        lastUsedAt: '2026-12-04T08:00:00.000Z',
+        lastIp: '203.0.113.7',
+        current: true,
+      },
     },
   ],
   'auth.listDevices': [

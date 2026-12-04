@@ -5,6 +5,7 @@
 import type { Database } from '@plimail/core';
 import { type Generated, sql } from 'kysely';
 import type { SessionData } from '../session.ts';
+import { endReplacedTokenGraces } from './deviceTokens.ts';
 
 export type UserSessionEpochsTable = { user_id: string; epoch: number; updated_at: Generated<Date> };
 
@@ -32,6 +33,8 @@ export async function bumpSessionEpoch(db: Database, userId: string): Promise<nu
     )
     .returning('epoch')
     .executeTakeFirst();
+  // The tokens a device replaced lose their grace: they must not outlive the revocation.
+  await endReplacedTokenGraces(db, userId);
   return row?.epoch ?? 0;
 }
 

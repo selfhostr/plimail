@@ -5,7 +5,7 @@ import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQue
 import { type AccountsDeps, createAccountsDeps } from './accounts/deps.ts';
 import { MemoryAccountStore } from './accounts/memoryStore.ts';
 import { type CreateAppOptions, createApp } from './app.ts';
-import { deviceVerifier } from './auth/deviceTokens.ts';
+import { deviceReuseHandler, deviceVerifier } from './auth/deviceTokens.ts';
 import { isPublicHost } from './auth/hosts.ts';
 import {
   type AuthServices,
@@ -116,7 +116,16 @@ export function createTestDeps(config: Partial<ApiConfig> = {}, db: Database = e
   const hub = new WsHub({
     sessions,
     users: { find: (userId) => (deps?.users ?? users).find(userId) },
-    devices: deviceVerifier(() => deps?.db ?? db),
+    devices: deviceVerifier(
+      () => deps?.db ?? db,
+      Date.now,
+      undefined,
+      deviceReuseHandler(
+        () => deps?.db ?? db,
+        log,
+        (id) => hub.closeSession(id, 'Unauthorized'),
+      ),
+    ),
     sessionSecret: full.sessionSecret,
     appUrl: full.appUrl,
     production: full.production,

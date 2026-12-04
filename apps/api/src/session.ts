@@ -196,6 +196,11 @@ export class Session {
   /** Ids to delete from the store when the request ends (regenerate, destroy). */
   readonly dropped: string[] = [];
   destroyed = false;
+  /**
+   * Set by `signOut()`: the user asked to end this sign-in (auth.logout, or the PIN failure that signs out),
+   * as opposed to a guard that ends a session already dead by its epoch. A device token is revoked on it.
+   */
+  signedOut = false;
   /** Set by `unlock()`: the save may clear a `locked` the store holds. */
   unlocking = false;
   /** Run once the session is saved (or deleted) in the store, e.g. closing sockets after a lock. */
@@ -242,6 +247,12 @@ export class Session {
     this.id = null;
     this.data = {};
     this.destroyed = true;
+  }
+
+  /** Ends the session because the user signs out: `destroy()`, and the device token too (auth/bearer.ts). */
+  signOut(): void {
+    this.destroy();
+    this.signedOut = true;
   }
 
   /** True when the session must be written (new data, or changed data). */

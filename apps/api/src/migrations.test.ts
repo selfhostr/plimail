@@ -194,6 +194,32 @@ describe('totp_recovery_codes', () => {
   });
 });
 
+describe('0060_device_token_rotation', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('adds the history table, runs again without error, and goes with its device', async () => {
+    t = await createTestDb();
+    const m = MIGRATIONS.find((x) => x.name === '0060_device_token_rotation');
+    expect(m).toBeDefined();
+    // Every statement is idempotent: run them again by hand (applyMigrations would skip a recorded name).
+    for (const statement of m?.statements ?? []) await t.pool.query(statement);
+    const { rows: users } = await t.pool.query(
+      "INSERT INTO users (username, password_hash) VALUES ('dora', 'x') RETURNING id",
+    );
+    const { rows: devices } = await t.pool.query(
+      "INSERT INTO device_tokens (user_id, token_hash, name, platform) VALUES ($1, 'h1', 'P', 'ios') RETURNING id",
+      [users[0].id],
+    );
+    await t.pool.query(
+      "INSERT INTO device_token_history (token_hash, device_id, grace_until) VALUES ('h0', $1, NOW())",
+      [devices[0].id],
+    );
+    await t.pool.query('DELETE FROM users WHERE id = $1', [users[0].id]);
+    expect((await t.pool.query('SELECT count(*)::int AS n FROM device_token_history')).rows[0].n).toBe(0);
+  });
+});
+
 describe('pending_flag_pushes', () => {
   let t: TestDb;
   afterEach(() => t.close());
@@ -363,6 +389,7 @@ describe('applying to a database in each state', () => {
       'carddav_accounts',
       'carddav_books',
       'carddav_cards',
+      'device_token_history',
       'device_tokens',
       'folder_sync_exclusions',
       'instance_keys',

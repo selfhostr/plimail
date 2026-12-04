@@ -70,6 +70,7 @@ import { requestIsSecure } from '../middleware.ts';
 import type { Api } from '../route.ts';
 import { clearSessionCookie } from '../session.ts';
 import { byId, type Ctx, loose, sendingOff, str } from './helpers.ts';
+import { pushDevicesOf } from './push.ts';
 
 export const SECOND_FACTOR_MS = 5 * 60 * 1000;
 export const EMAIL_CODE_MS = 10 * 60 * 1000;
@@ -619,6 +620,15 @@ export function registerAuthRoutes(api: Api): void {
     const sessionId = session.id;
     if (userId) {
       await forgetDevice(c, userId);
+      // The app installs this sign-in registered for push (specs/api/push.md) stop with it.
+      const devices = pushDevicesOf(deps);
+      const deviceId = (session as { deviceId?: string | null }).deviceId;
+      await (deviceId
+        ? devices.removeForDeviceToken(userId, deviceId)
+        : sessionId
+          ? devices.removeForSession(userId, sessionId)
+          : Promise.resolve(0)
+      ).catch((err) => deps.log.error({ err }, 'removing the app push installs at logout failed'));
       if (typeof body.pushEndpoint === 'string' && body.pushEndpoint) {
         await deps.db
           .deleteFrom('push_subscriptions')

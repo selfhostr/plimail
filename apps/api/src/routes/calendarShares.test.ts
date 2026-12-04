@@ -528,6 +528,8 @@ describe('share targets', () => {
     await setup();
     const typed = await addUser(kit.pg.db, 'typed');
     await mailAccount(typed, 'ceo@example.org', false);
-    expect((await json(await kit.call('GET', '/api/calendar/share-targets?q=ceo%40example.org'))).users).toEqual([]);
+    expect(
+      (await json(await kit.call('GET', '/api/calendar/share-targets?q=ceo%40example.org'))).users,
+    ).toEqual([]);
   });
 });

@@ -13,6 +13,7 @@ import {
   searchSetupGaps,
 } from '@plimail/core';
 import { sql } from 'kysely';
+import { SYNC_CHANGES_STATEMENTS, SYNC_TRUNCATE_STATEMENTS } from './sync/schema.ts';
 
 export type Migration = { name: string; statements: string[] };
 
@@ -479,6 +480,36 @@ const APP_MIGRATIONS: Migration[] = [
         last_push_at     TIMESTAMPTZ
       )`,
       'CREATE INDEX IF NOT EXISTS push_devices_user_idx ON push_devices (user_id)',
+    ],
+  },
+  {
+    // specs/api/sync.md#syncchanges: the change feed of the offline (mobile) clients. New tables, our own
+    // functions, and AFTER triggers on messages, folders, email_accounts, account_aliases,
+    // account_notification_folders, folder_sync_exclusions and users: no column is added or changed, but every
+    // write to those tables (the old backend's too, after a rollback) also writes `sync_changes`. See
+    // apps/api/src/sync/schema.ts and docs/GATES.md (Migrations).
+    name: '0056_sync_changes',
+    statements: SYNC_CHANGES_STATEMENTS,
+  },
+  {
+    // specs/api/sync.md#syncchanges (Resets): a TRUNCATE of a tracked table, such as the old backend's backup
+    // restore, resets every client. Our own functions and AFTER TRUNCATE triggers only; nothing is rewritten.
+    name: '0059_sync_truncate',
+    statements: SYNC_TRUNCATE_STATEMENTS,
+  },
+  {
+    // specs/api/auth.md#device-tokens: rotation of device tokens. A new table of the tokens a device replaced
+    // (SHA-256 only), dropped with the device; its newest `retired_at` dates the current token. No change to
+    // an existing table; the old backend ignores it after a rollback.
+    name: '0060_device_token_rotation',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS device_token_history (
+        token_hash   TEXT PRIMARY KEY,
+        device_id    UUID NOT NULL REFERENCES device_tokens(id) ON DELETE CASCADE,
+        retired_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        grace_until  TIMESTAMPTZ NOT NULL
+      )`,
+      'CREATE INDEX IF NOT EXISTS device_token_history_device_idx ON device_token_history (device_id)',
     ],
   },
 ];

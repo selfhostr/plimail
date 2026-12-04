@@ -12,24 +12,16 @@ import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 
 /**
- * Turns the OpenAPI file written from `packages/contract` into what openapi-generator's Kotlin client can
- * compile and decode. Every step is a workaround for a generator limit, listed in the review of #424; drop a
- * step once the spec no longer needs it. The meaning of the API is never changed:
+ * Prepares the OpenAPI file written from `packages/contract` for openapi-generator's Kotlin client
+ * (`jvm-retrofit2` with `generateOneOfAnyOfWrappers`), which since #442 takes the spec as it is otherwise:
  *
- * 1. Keeps only the operations whose tag is in [tags] (the screens built so far), then only the schemas they
- *    reach, so the WebSocket (`Ws*`) and DAV (`Dav*`) models, which no route uses, never reach the generator.
- * 2. Drops an operation whose path has a `{param}` it does not declare (the generator refuses the spec).
- * 3. `const` on a boolean, number or string becomes the plain type (the generator writes a boolean `const`
- *    as an enum of strings, which does not compile).
- * 4. An `anyOf` or `oneOf` whose branches are all objects becomes one object with the union of their
- *    properties, all optional, with or without a `discriminator` (the generator writes a discriminated union as a
- *    non-sealed `@Serializable` interface, which does not compile). The generator otherwise merges them with every field required,
- *    and no real answer decodes (`auth.login`, `auth.deviceLogin`). A screen tells the cases apart by the
- *    field that is set (`requiresTOTP`, `token`...). Any other union becomes a free-form value (JsonElement).
- * 5. `{ "not": {} }` (a `z.never()` property) is removed.
- * 6. A nullable property (`type: [X, "null"]` or `anyOf: [X, null]`) becomes an optional one of type X: the
- *    generator cannot write a nullable inline object (`AnyOf<>`), and an optional Kotlin property decodes an
- *    explicit `null` the same way.
+ * 1. Keeps the operations whose tag is in [tags] (the groups a phone uses), then only the schemas they reach.
+ * 2. A query parameter that is one value or a list of them (`anyOf [X, array of X]`, `?exclude=a&exclude=b`)
+ *    becomes the list: the generator writes the union as a sealed wrapper that Retrofit can only send with
+ *    `toString()` (`StringValue(value=a)`), while a list is sent as one `name=value` per item.
+ * 3. An optional nullable property of a PATCH request body gets `x-plimail-patch: true`, which
+ *    `core/network/openapi-templates/data_class_opt_var.mustache` types as `Patch<T>` (absent, `null` or a
+ *    value) instead of `T? = null`, which cannot send the `null` that clears a field.
  */
 @CacheableTask
 abstract class PrepareOpenApiSpec : DefaultTask() {
@@ -54,38 +46,61 @@ abstract class PrepareOpenApiSpec : DefaultTask() {
 
 @Suppress("UNCHECKED_CAST")
 internal class OpenApiPrep(private val spec: MutableMap<String, Any?>, private val tags: Set<String>) {
-    private val schemas: MutableMap<String, Any?> =
-        ((spec["components"] as? MutableMap<String, Any?>)?.get("schemas") as? MutableMap<String, Any?>) ?: mutableMapOf()
+    private val schemas: Map<String, Any?> =
+        ((spec["components"] as? Map<String, Any?>)?.get("schemas") as? Map<String, Any?>).orEmpty()
 
     fun run(): Map<String, Any?> {
-        val paths = spec["paths"] as MutableMap<String, Any?>
+        val paths = spec["paths"] as Map<String, Any?>
         val keptPaths = linkedMapOf<String, Any?>()
         for ((path, item) in paths) {
             val ops = (item as Map<String, Any?>).filter { (method, op) ->
-                method in METHODS && op is Map<*, *> && keep(path, op as Map<String, Any?>)
+                method !in METHODS || (op as? Map<String, Any?>)?.let(::tagged) == true
             }
-            if (ops.isNotEmpty()) keptPaths[path] = LinkedHashMap(ops)
+            if (ops.keys.any { it in METHODS }) keptPaths[path] = ops.mapValues { (method, op) -> if (method in METHODS) withListParams(op as Map<String, Any?>) else op }
         }
         spec["paths"] = keptPaths
-        // Fix every schema first (unions are merged from the original branches), then prune.
-        val fixed = schemas.mapValues { (_, s) -> fix(s) }
-        schemas.clear()
-        schemas.putAll(fixed)
-        spec["paths"] = fix(keptPaths)
+        keptPaths.values.forEach { item -> ((item as Map<String, Any?>)["patch"] as? Map<String, Any?>)?.let(::markPatchBody) }
         val reached = linkedSetOf<String>()
-        collectRefs(spec["paths"], reached)
-        val kept = schemas.filterKeys { it in reached }.toSortedMap()
-        (spec["components"] as MutableMap<String, Any?>)["schemas"] = kept
+        collectRefs(keptPaths, reached)
+        (spec["components"] as MutableMap<String, Any?>)["schemas"] = schemas.filterKeys { it in reached }.toSortedMap()
         return spec
     }
 
-    private fun keep(path: String, op: Map<String, Any?>): Boolean {
-        val opTags = (op["tags"] as? List<String>).orEmpty()
-        if (opTags.none { it in tags }) return false
-        val declared = (op["parameters"] as? List<Map<String, Any?>>).orEmpty()
-            .filter { it["in"] == "path" }.map { it["name"] }.toSet()
-        val used = Regex("""\{([^}]+)}""").findAll(path).map { it.groupValues[1] }.toSet()
-        return declared.containsAll(used)
+    private fun tagged(op: Map<String, Any?>): Boolean = (op["tags"] as? List<String>).orEmpty().any { it in tags }
+
+    private fun withListParams(op: Map<String, Any?>): Map<String, Any?> {
+        val params = op["parameters"] as? List<Map<String, Any?>> ?: return op
+        return op + ("parameters" to params.map { param ->
+            val schema = param["schema"] as? Map<String, Any?>
+            val list = (schema?.get("anyOf") as? List<Map<String, Any?>>)?.let(::oneOrList)
+            if (param["in"] == "query" && list != null) param + ("schema" to list) else param
+        })
+    }
+
+    private fun markPatchBody(op: Map<String, Any?>) {
+        val content = (op["requestBody"] as? Map<String, Any?>)?.get("content") as? Map<String, Any?>
+        var body = (content?.get("application/json") as? Map<String, Any?>)?.get("schema") as? Map<String, Any?>
+        while (body != null && body["\$ref"] is String) body = schemas[(body["\$ref"] as String).removePrefix(REF)] as? Map<String, Any?>
+        val properties = body?.get("properties") as? Map<String, Any?> ?: return
+        val required = (body["required"] as? List<String>).orEmpty()
+        for ((name, property) in properties) {
+            if (name !in required && property is MutableMap<*, *> && nullable(property as Map<String, Any?>)) {
+                (property as MutableMap<String, Any?>)[PATCH_MARK] = true
+            }
+        }
+    }
+
+    /** `type: [X, "null"]`, `nullable: true` or a union with a `null` branch. */
+    private fun nullable(schema: Map<String, Any?>): Boolean =
+        schema["type"] == "null" || (schema["type"] as? List<*>)?.contains("null") == true || schema["nullable"] == true ||
+            listOf("anyOf", "oneOf").any { key -> (schema[key] as? List<Map<String, Any?>>).orEmpty().any(::nullable) }
+
+    /** The array branch of `anyOf [X, array of X]`, or null for any other union. */
+    private fun oneOrList(branches: List<Map<String, Any?>>): Map<String, Any?>? {
+        if (branches.size != 2) return null
+        val list = branches.firstOrNull { it["type"] == "array" } ?: return null
+        val one = branches.first { it !== list }
+        return list.takeIf { it["items"] == one }
     }
 
     private fun collectRefs(node: Any?, into: MutableSet<String>) {
@@ -100,124 +115,9 @@ internal class OpenApiPrep(private val spec: MutableMap<String, Any?>, private v
         }
     }
 
-    private fun resolve(schema: Any?, depth: Int = 0): Map<String, Any?>? {
-        val map = schema as? Map<String, Any?> ?: return null
-        val ref = map["\$ref"] as? String ?: return map
-        if (depth > 20) return null
-        return resolve(schemas[ref.removePrefix(REF)], depth + 1)
-    }
-
-    private fun fix(node: Any?): Any? = when (node) {
-        is Map<*, *> -> fixMap(node as Map<String, Any?>)
-        is List<*> -> node.map { fix(it) }
-        else -> node
-    }
-
-    private fun fixMap(map: Map<String, Any?>): Map<String, Any?> {
-        val union = (map["anyOf"] ?: map["oneOf"]) as? List<Any?>
-        if (union != null) {
-            val nonNull = union.filterNot { (it as? Map<*, *>)?.get("type") == "null" }
-            val nullable = nonNull.size != union.size
-            val merged = if (nonNull.size == 1) fix(nonNull[0]) as Map<String, Any?> else mergeObjects(nonNull)
-            return if (nullable) nullableOf(merged) else merged
-        }
-        val out = linkedMapOf<String, Any?>()
-        for ((key, value) in map) {
-            when {
-                key == "const" -> Unit
-                key == "properties" && value is Map<*, *> ->
-                    out[key] = (value as Map<String, Any?>).filterValues { !isNever(it) }
-                        .mapValues { withoutNull(fix(it.value)) }
-                key == "required" && value is List<*> -> {
-                    val props = map["properties"] as? Map<String, Any?>
-                    out[key] = value.filter { name ->
-                        val prop = props?.get(name as String) ?: return@filter true
-                        !isNever(prop) && !isNullable(fix(prop))
-                    }
-                }
-                else -> out[key] = fix(value)
-            }
-        }
-        if ("const" in map && "type" !in out) out["type"] = constType(map["const"])
-        return out
-    }
-
-    /** `{ X, nullable }` in the 3.1 form the generator reads: a type array, or `anyOf [X, null]` for a `$ref`. */
-    private fun nullableOf(schema: Map<String, Any?>): Map<String, Any?> {
-        val type = schema["type"]
-        return when {
-            type is String -> schema + ("type" to listOf(type, "null"))
-            type is List<*> -> if ("null" in type) schema else schema + ("type" to type + "null")
-            else -> mapOf("anyOf" to listOf(schema, mapOf("type" to "null")))
-        }
-    }
-
-    private fun isNullable(schema: Any?): Boolean {
-        val map = schema as? Map<*, *> ?: return false
-        val type = map["type"]
-        if (type is List<*> && "null" in type) return true
-        val anyOf = map["anyOf"] as? List<*> ?: return false
-        return anyOf.any { (it as? Map<*, *>)?.get("type") == "null" }
-    }
-
-    /** The schema of a nullable property without its `null`: the property is made optional instead. */
-    private fun withoutNull(schema: Any?): Any? {
-        val map = schema as? Map<String, Any?> ?: return schema
-        if (!isNullable(map)) return map
-        val type = map["type"]
-        if (type is List<*>) {
-            val rest = type.filter { it != "null" }
-            return map + ("type" to (if (rest.size == 1) rest[0] else rest))
-        }
-        val branches = (map["anyOf"] as List<*>).filterNot { (it as? Map<*, *>)?.get("type") == "null" }
-        return if (branches.size == 1) branches[0] else map - "anyOf" + ("anyOf" to branches)
-    }
-
-    private fun mergeObjects(branches: List<Any?>): Map<String, Any?> {
-        val resolved = branches.map { b -> resolve(b)?.let { fix(it) as Map<String, Any?> } }
-        if (resolved.any { it == null || !isObject(it) }) return mapOf() // free-form: JsonElement
-        val props = linkedMapOf<String, Any?>()
-        val conflicting = mutableSetOf<String>()
-        for (branch in resolved) {
-            val branchProps = (branch!!["properties"] as? Map<String, Any?>).orEmpty()
-            for ((name, schema) in branchProps) {
-                val previous = props[name]
-                if (previous == null) props[name] = schema
-                else if (previous != schema && !sameType(previous, schema)) conflicting += name
-            }
-        }
-        conflicting.forEach { props[it] = mapOf<String, Any?>() }
-        val description = resolved.mapNotNull { it!!["description"] as? String }.firstOrNull()
-        return buildMap {
-            put("type", "object")
-            if (description != null) put("description", description)
-            put("properties", props)
-        }
-    }
-
-    private fun isObject(schema: Map<String, Any?>): Boolean =
-        schema["type"] == "object" || (schema["type"] == null && schema["properties"] is Map<*, *>)
-
-    private fun sameType(a: Any?, b: Any?): Boolean {
-        val ta = (a as? Map<*, *>)?.let { it["type"] ?: it["\$ref"] }
-        val tb = (b as? Map<*, *>)?.let { it["type"] ?: it["\$ref"] }
-        return ta != null && ta == tb && (a as Map<*, *>)["type"] != "object" && (a["type"] != "array")
-    }
-
-    private fun isNever(schema: Any?): Boolean {
-        val map = schema as? Map<*, *> ?: return false
-        return map.size == 1 && (map["not"] as? Map<*, *>)?.isEmpty() == true
-    }
-
-    private fun constType(value: Any?): String = when (value) {
-        is Boolean -> "boolean"
-        is Int, is Long -> "integer"
-        is Number -> "number"
-        else -> "string"
-    }
-
     private companion object {
         const val REF = "#/components/schemas/"
+        const val PATCH_MARK = "x-plimail-patch"
         val METHODS = setOf("get", "post", "put", "patch", "delete")
     }
 }

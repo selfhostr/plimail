@@ -1,8 +1,9 @@
 package io.selfhostr.plimail.core.auth
 
 import io.selfhostr.plimail.api.endpoints.AuthApi
-import io.selfhostr.plimail.api.models.AuthDeviceLogin200Response
+import io.selfhostr.plimail.api.models.DeviceLoginResponse
 import io.selfhostr.plimail.api.models.DeviceLoginBody
+import io.selfhostr.plimail.api.models.DeviceLoginChallenge
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.CurrentServer
 import io.selfhostr.plimail.core.network.ServerUrl
@@ -42,8 +43,8 @@ class SignInException(val error: SignInError, cause: Throwable? = null) : Except
 
 /**
  * The device sign-in: password, then the second factor, ending in a device token kept by [SessionRepository].
- * The 200 answer of `auth.deviceLogin` is a union without discriminator; the generated model has every field
- * optional and [toStep] tells the cases apart by the field that is set (the only hand-written decoding).
+ * The 200 answer of `auth.deviceLogin` is a union: the generated client decodes it to a sealed type (signed in,
+ * code resent, or a challenge, itself TOTP, email code or enrollment) and [toStep] maps each case to a step.
  */
 class DeviceSignIn @Inject constructor(
     private val api: AuthApi,
@@ -51,11 +52,9 @@ class DeviceSignIn @Inject constructor(
     private val sessions: SessionRepository,
 ) {
     private var server: ServerUrl? = null
-    private var username: String = ""
 
     suspend fun start(server: ServerUrl, username: String, password: String, deviceName: String): SignInStep {
         this.server = server
-        this.username = username
         current.set(server, null)
         return call(first = true) {
             api.authDeviceLogin(
@@ -80,7 +79,7 @@ class DeviceSignIn @Inject constructor(
         first: Boolean,
         email: Boolean = false,
         resend: Boolean = false,
-        request: suspend () -> retrofit2.Response<AuthDeviceLogin200Response>,
+        request: suspend () -> retrofit2.Response<DeviceLoginResponse>,
     ): SignInStep {
         val body = try {
             request().bodyOrThrow()
@@ -96,26 +95,26 @@ class DeviceSignIn @Inject constructor(
         return toStep(body)
     }
 
-    internal fun toStep(body: AuthDeviceLogin200Response): SignInStep {
-        val token = body.token
-        val device = body.device
-        return when {
-            token != null && device != null -> {
-                val session = StoredSession(
-                    serverUrl = server.toString(),
-                    token = token,
-                    deviceId = device.id,
-                    username = body.user?.username ?: username,
-                )
-                sessions.signedIn(session)
-                SignInStep.SignedIn(session)
-            }
-            body.requiresTOTP == true && body.challenge != null -> SignInStep.NeedsTotp(body.challenge!!, body.expiresIn ?: 300)
-            body.requiresEmailOTP == true && body.challenge != null ->
-                SignInStep.NeedsEmailCode(body.challenge!!, body.emailHint.orEmpty(), body.expiresIn ?: 600)
-            body.requiresMFAEnrollment == true -> SignInStep.NeedsEnrollment
-            body.ok == true -> SignInStep.CodeResent(body.emailHint.orEmpty())
-            else -> throw SignInException(SignInError.NotPlimail)
+    internal fun toStep(body: DeviceLoginResponse): SignInStep = when (body) {
+        is DeviceLoginResponse.DeviceSignedInBodyValue -> {
+            val signedIn = body.value
+            val session = StoredSession(
+                serverUrl = server.toString(),
+                token = signedIn.token,
+                deviceId = signedIn.device.id,
+                username = signedIn.user.username,
+                expiresAt = signedIn.expiresAt,
+            )
+            sessions.signedIn(session)
+            SignInStep.SignedIn(session)
+        }
+        is DeviceLoginResponse.DeviceLoginCodeResentValue -> SignInStep.CodeResent(body.value.emailHint)
+        is DeviceLoginResponse.DeviceLoginChallengeValue -> when (val challenge = body.value) {
+            is DeviceLoginChallenge.DeviceLoginEmailCodeValue ->
+                challenge.value.let { SignInStep.NeedsEmailCode(it.challenge, it.emailHint, it.expiresIn) }
+            is DeviceLoginChallenge.DeviceLoginTotpValue ->
+                challenge.value.let { SignInStep.NeedsTotp(it.challenge, it.expiresIn) }
+            is DeviceLoginChallenge.DeviceLoginEnrolValue -> SignInStep.NeedsEnrollment
         }
     }
 

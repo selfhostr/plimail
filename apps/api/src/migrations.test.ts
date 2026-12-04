@@ -13,7 +13,7 @@ import { createTestDb, PGLITE_EXTENSIONS, type TestDb } from './testing/db.ts';
  * extension lives): its dollar-quoted body must create or replace `public.plimail_*` functions and nothing else.
  */
 const PLAIN_OK =
-  /^(CREATE TABLE IF NOT EXISTS|CREATE (UNIQUE )?INDEX IF NOT EXISTS|CREATE EXTENSION IF NOT EXISTS|CREATE OR REPLACE FUNCTION public\.plimail_|INSERT INTO)/;
+  /^(CREATE TABLE IF NOT EXISTS|CREATE (UNIQUE )?INDEX IF NOT EXISTS|CREATE EXTENSION IF NOT EXISTS|CREATE OR REPLACE FUNCTION public\.plimail_|CREATE SEQUENCE IF NOT EXISTS plimail_|CREATE OR REPLACE TRIGGER plimail_|INSERT INTO)/;
 const OUR_FUNCTION = /CREATE OR REPLACE FUNCTION public\.plimail_\w+/g;
 /** In a DO block, to catch the error of a role that may not create it (the search extensions). */
 const EXTENSION = /CREATE EXTENSION IF NOT EXISTS \w+ WITH SCHEMA public/g;
@@ -237,6 +237,32 @@ describe('totp_recovery_codes', () => {
   });
 });
 
+describe('0060_device_token_rotation', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('adds the history table, runs again without error, and goes with its device', async () => {
+    t = await createTestDb();
+    const m = MIGRATIONS.find((x) => x.name === '0060_device_token_rotation');
+    expect(m).toBeDefined();
+    // Every statement is idempotent: run them again by hand (applyMigrations would skip a recorded name).
+    for (const statement of m?.statements ?? []) await t.pool.query(statement);
+    const { rows: users } = await t.pool.query(
+      "INSERT INTO users (username, password_hash) VALUES ('dora', 'x') RETURNING id",
+    );
+    const { rows: devices } = await t.pool.query(
+      "INSERT INTO device_tokens (user_id, token_hash, name, platform) VALUES ($1, 'h1', 'P', 'ios') RETURNING id",
+      [users[0].id],
+    );
+    await t.pool.query(
+      "INSERT INTO device_token_history (token_hash, device_id, grace_until) VALUES ('h0', $1, NOW())",
+      [devices[0].id],
+    );
+    await t.pool.query('DELETE FROM users WHERE id = $1', [users[0].id]);
+    expect((await t.pool.query('SELECT count(*)::int AS n FROM device_token_history')).rows[0].n).toBe(0);
+  });
+});
+
 describe('pending_flag_pushes', () => {
   let t: TestDb;
   afterEach(() => t.close());
@@ -327,7 +353,8 @@ describe('MIGRATIONS', () => {
   });
 
   it('only creates objects or inserts, never alters or drops an existing table', () => {
-    // 0003 and 0004 are the data migrations agreed on #49 (option A), guarded and idempotent.
+    // 0003 and 0004 are the data migrations agreed on #49 (option A), guarded and idempotent. A trigger of
+    // ours (`plimail_*`, 0056) is the one thing attached to an existing table: no column changes.
     for (const m of MIGRATIONS.filter((x) => !/^000[34]_/.test(x.name))) {
       for (const s of m.statements) expect(isAllowedStatement(s), s).toBe(true);
     }
@@ -364,6 +391,13 @@ describe('isAllowedStatement', () => {
     expect(isAllowedStatement(fold.replace('END $do$', 'CREATE TABLE t (a int); END $do$'))).toBe(false);
     expect(isAllowedStatement(`DO $do$ BEGIN PERFORM 1; END $do$`)).toBe(false);
     expect(isAllowedStatement('DO $do$ BEGIN CREATE OR REPLACE FUNCTION public.plimail_x() ...')).toBe(false);
+  });
+  it('accepts our own sequences and triggers only', () => {
+    expect(isAllowedStatement('CREATE SEQUENCE IF NOT EXISTS plimail_x')).toBe(true);
+    expect(isAllowedStatement('CREATE SEQUENCE other_x')).toBe(false);
+    expect(isAllowedStatement('CREATE OR REPLACE TRIGGER plimail_x AFTER INSERT ON messages')).toBe(true);
+    expect(isAllowedStatement('CREATE OR REPLACE TRIGGER other AFTER INSERT ON messages')).toBe(false);
+    expect(isAllowedStatement('DROP TRIGGER plimail_x ON messages')).toBe(false);
   });
   it('still holds the plain statements to the allow list', () => {
     expect(isAllowedStatement('CREATE TABLE IF NOT EXISTS t (a int)')).toBe(true);
@@ -409,6 +443,7 @@ describe('applying to a database in each state', () => {
       'carddav_accounts',
       'carddav_books',
       'carddav_cards',
+      'device_token_history',
       'device_tokens',
       'email_account_verifications',
       'folder_sync_exclusions',
@@ -418,6 +453,8 @@ describe('applying to a database in each state', () => {
       'push_devices',
       'recovery_email_changes',
       'sessions',
+      'sync_change_horizons',
+      'sync_changes',
       'totp_recovery_codes',
       'user_ai_settings',
       'user_notifications',

@@ -98,7 +98,8 @@ function operation(route: RouteContract): ZodOpenApiOperationObject {
   const requestParams: NonNullable<ZodOpenApiOperationObject['requestParams']> = {};
   if (route.params) requestParams.path = route.params as z.ZodObject;
   if (route.query) requestParams.query = route.query as z.ZodObject;
-  if (route.params || route.query) op.requestParams = requestParams;
+  if (route.headers) requestParams.header = route.headers as z.ZodObject;
+  if (route.params || route.query || route.headers) op.requestParams = requestParams;
   if (route.body && !isEmpty(route.body)) op.requestBody = { required: true, content: content(route.body) };
   for (const [code, schema] of Object.entries(route.responses)) {
     if (!schema) continue;
@@ -126,7 +127,12 @@ function nullableAsTypeArray(node: unknown, schemas: Record<string, Json>): unkn
   const anyOf = out.anyOf;
   if (!Array.isArray(anyOf) || anyOf.length !== 2 || !anyOf.some(isNull)) return out;
   let inner = anyOf.find((s) => !isNull(s)) as Json;
-  if (typeof inner.$ref === 'string') inner = schemas[inner.$ref.split('/').pop() ?? ''] ?? inner;
+  // The inlined component goes through this pass too, or its own nullable keys stay `anyOf` with null
+  // (`Occurrence.recurrence.count` did).
+  if (typeof inner.$ref === 'string') {
+    const target = schemas[inner.$ref.split('/').pop() ?? ''];
+    if (target) inner = nullableAsTypeArray(target, schemas) as Json;
+  }
   if (typeof inner.type !== 'string' || inner.anyOf || inner.$ref) return out;
   const { anyOf: _, ...rest } = out;
   const merged: Json = { ...rest, ...inner, type: [inner.type, 'null'] };
@@ -369,10 +375,14 @@ export function buildWsSchema() {
   };
 }
 
-const outputs: [string, unknown][] = [
-  [OUT, buildDocument()],
-  [WS_OUT, buildWsSchema()],
-];
+// Writes (or checks) only when run as the script, not when a test imports the builders.
+const outputs: [string, unknown][] =
+  process.argv[1] === fileURLToPath(import.meta.url)
+    ? [
+        [OUT, buildDocument()],
+        [WS_OUT, buildWsSchema()],
+      ]
+    : [];
 for (const [file, value] of outputs) {
   const text = `${JSON.stringify(value, null, 2)}\n`;
   if (!process.argv.includes('--check')) {

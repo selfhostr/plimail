@@ -96,6 +96,16 @@ try {
     'list Archive starredFirst',
     list({ accountId: WORK, folder: 'Archive', starredFirst: true }),
   ]);
+  scenarios.push([
+    'list Archive starred only',
+    list({ accountId: WORK, folder: 'Archive', starredOnly: true }),
+  ]);
+  scenarios.push([
+    'list Archive starred only offset 500',
+    list({ accountId: WORK, folder: 'Archive', starredOnly: true, offset: 500 }),
+  ]);
+  scenarios.push(['list unified INBOX starred only', list({ starredOnly: true })]);
+  scenarios.push(['list threaded unified INBOX starred only', list({ threaded: true, starredOnly: true })]);
   scenarios.push(['list Archive sort from', list({ accountId: WORK, folder: 'Archive', sort: 'from' })]);
   scenarios.push([
     'list Archive sort subject offset 5000',

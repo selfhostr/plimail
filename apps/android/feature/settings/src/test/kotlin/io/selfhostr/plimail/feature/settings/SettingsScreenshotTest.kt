@@ -43,7 +43,7 @@ class SettingsScreenshotTest {
     @Test
     fun main() = shot("main") {
         SettingsScreen(
-            SettingsUiState(username = "noe", server = "mail.exemple.ch", accountCount = 4, notifiedCount = 4, deviceCount = 3, theme = ThemeMode.Dark),
+            SettingsUiState(username = "noe", server = "mail.exemple.ch", accountCount = 4, notifiedCount = 4, deviceCount = 3, theme = ThemeMode.Dark, lock = io.selfhostr.plimail.core.auth.LockSettings(hasPin = true, autoLockMinutes = 30)),
             object : SettingsActions {},
         )
     }
@@ -76,6 +76,22 @@ class SettingsScreenshotTest {
     }
 
     @Test
+    fun lock() = shot("lock") {
+        LockSettingsScreen(
+            LockSettingsUiState(lock = io.selfhostr.plimail.core.auth.LockSettings(hasPin = true, autoLockMinutes = 30, biometric = true), biometricAvailable = true),
+            object : LockSettingsActions {},
+        )
+    }
+
+    @Test
+    fun lockNoPin() = shot("lock_no_pin") { LockSettingsScreen(LockSettingsUiState(), object : LockSettingsActions {}) }
+
+    @Test
+    fun pinChange() = shot("pin_change") {
+        PinEditScreen(PinEditUiState(mode = PinEditMode.Change, current = "1234", pin = "56", error = PinFormError.Format), object : PinEditActions {})
+    }
+
+    @Test
     fun appearance() = shot("appearance") { AppearanceScreen(ThemeMode.System, onBack = {}, onSelect = {}) }
 
     @Test
@@ -83,8 +99,8 @@ class SettingsScreenshotTest {
         DevicesScreen(
             DevicesUiState(
                 devices = listOf(
-                    AuthDevice("d1", "Pixel 8", "android", "2026-12-01T10:00:00Z", current = true),
-                    AuthDevice("d2", "iPad de Noé", "ios", "2026-11-01T10:00:00Z", current = false, lastUsedAt = "2026-12-02T10:00:00Z"),
+                    AuthDevice("d1", "Pixel 8", "android", "2026-12-01T10:00:00Z", lastUsedAt = null, lastIp = null, current = true),
+                    AuthDevice("d2", "iPad de Noé", "ios", "2026-11-01T10:00:00Z", lastUsedAt = "2026-12-02T10:00:00Z", lastIp = null, current = false),
                 ),
                 loading = false,
             ),

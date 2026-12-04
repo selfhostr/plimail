@@ -83,6 +83,7 @@ interface QrActions {
     fun onPin(value: String) {}
     fun approve() {}
     fun deny() {}
+    fun notMe() {}
 }
 
 /**
@@ -90,8 +91,14 @@ interface QrActions {
  * approves a browser that shows a sign-in code (specs/api/auth.md#qr-sign-in). The payload says which.
  */
 @Composable
-fun QrRoute(onClose: () -> Unit, viewModel: QrViewModel = hiltViewModel()) {
+fun QrRoute(onClose: () -> Unit, onOpenSessions: () -> Unit = {}, viewModel: QrViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state.openSessions) {
+        if (state.openSessions) {
+            viewModel.sessionsOpened()
+            onOpenSessions()
+        }
+    }
     val context = LocalContext.current
     val hasCamera = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
     fun granted() = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
@@ -127,6 +134,7 @@ fun QrRoute(onClose: () -> Unit, viewModel: QrViewModel = hiltViewModel()) {
         override fun onPin(value: String) = viewModel.onPin(value)
         override fun approve() = viewModel.approve()
         override fun deny() = viewModel.deny()
+        override fun notMe() = viewModel.notMe()
     }
 
     when (val step = state.step) {

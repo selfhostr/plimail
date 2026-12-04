@@ -32,12 +32,19 @@ class AppViewModel @Inject constructor(
         // Signed out (here or elsewhere): the next user must not see this one's mail or lock, even for a frame.
         viewModelScope.launch {
             auth.collect {
-                if (it !is AuthState.SignedIn) {
+                // Not on Unavailable: the session is still there, only unreadable for now.
+                if (it is AuthState.SignedOut) {
                     mail.clear()
                     appLock.reset()
                 }
             }
         }
+    }
+
+    /** "Réessayer" on the unavailable screen: reads the store again, then the lock as on a return. */
+    fun retrySession() {
+        sessions.retryIfUnavailable()
+        appLock.onForeground()
     }
 
     /** `auth.logout` with the token revokes the device on the server; the local copy goes either way. */

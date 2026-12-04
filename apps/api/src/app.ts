@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { sessionOrBearer } from './auth/bearer.ts';
 import { warnOnExposedProxyTrust } from './clientAddress.ts';
 import { mountDav } from './dav/index.ts';
 import type { AppDeps, AppEnv } from './env.ts';
@@ -44,7 +45,8 @@ export function createApp(deps: AppDeps, opts: CreateAppOptions = {}): Hono<AppE
     isSecure: (c) => requestIsSecure(c, config.trustProxy),
     now: opts.now,
   });
-  app.use('/api/*', sessionMw);
+  // `/api` also takes a device token (`Authorization: Bearer`, the native apps) in place of the cookie.
+  app.use('/api/*', sessionOrBearer(sessionMw));
   app.use('/oauth/*', sessionMw);
   app.use('/api/*', bodyLimits());
   // CSRF and the screen lock hold `/api` only, as in the old chain: `/oauth/*` (V1.1-empty today) is reached

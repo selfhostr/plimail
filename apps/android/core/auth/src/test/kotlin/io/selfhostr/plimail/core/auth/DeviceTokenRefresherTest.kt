@@ -97,11 +97,31 @@ class DeviceTokenRefresherTest {
     }
 
     @Test
-    fun `lost twice, the old token stays, the next foreground tries again`() = runTest {
+    fun `a cut of several tries is ridden out inside the grace`() = runTest {
         signIn()
-        repeat(2) { mock.server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)) }
+        repeat(3) { mock.server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)) }
+        mock.enqueueJson(200, refreshed("plmd_fourth"))
+        assertEquals(RefreshOutcome.Refreshed, refresher.refreshIfDue())
+        assertEquals(4, mock.server.requestCount)
+        assertEquals("plmd_fourth", store.read()?.token)
+    }
+
+    @Test
+    fun `no retry that would land past the grace`() = runTest {
+        signIn()
+        // 3 min between the first send and the next try: with its own call it would end past the 5 minutes.
+        val slow = DeviceTokenRefresher(mock.api<AuthApi>(), sessions, clock).apply { retryDelayMillis = 4 * 60_000L }
+        mock.server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        assertEquals(RefreshOutcome.Failed, slow.refreshIfDue())
+        assertEquals(1, mock.server.requestCount)
+    }
+
+    @Test
+    fun `lost on every try, the old token stays, the next foreground tries again`() = runTest {
+        signIn()
+        repeat(5) { mock.server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)) }
         assertEquals(RefreshOutcome.Failed, refresher.refreshIfDue())
-        assertEquals(2, mock.server.requestCount)
+        assertEquals(5, mock.server.requestCount)
         assertEquals("plmd_old", store.read()?.token)
         assertTrue(sessions.state.value is AuthState.SignedIn)
     }

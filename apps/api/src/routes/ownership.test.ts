@@ -102,6 +102,8 @@ type Owned = {
   categorySourceId: string;
   /** Public handle of the user's session (auth.sessions). */
   sessionHandle: string;
+  /** A device token of the user (auth.listDevices). */
+  deviceId: string;
 };
 
 type World = {
@@ -254,6 +256,12 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     calendar_id: calendarId,
     email: `carol-${tag}@example.org`,
   });
+  const deviceId = await insert('device_tokens', {
+    user_id: userId,
+    token_hash: `hash-${tag}`,
+    name: 'Phone',
+    platform: 'ios',
+  });
   const uploadId = await insert('mail_attachment_uploads', {
     user_id: userId,
     filename: 'a.txt',
@@ -335,6 +343,7 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     signatureImageId: pick(image, 'id'),
     categorySourceId: pick(categorySource, 'id'),
     sessionHandle: sessionHandle(sessionId),
+    deviceId,
   } satisfies Owned;
 }
 
@@ -413,6 +422,10 @@ function sieveCases(reqs: Record<string, Case['req']>): Record<string, Case> {
 
 const CASES: Record<string, Case> = {
   // Auth
+  'auth.revokeDevice': {
+    error: 'Device not found',
+    req: (v) => del(`/api/auth/devices/${v.deviceId}`),
+  },
   'auth.revokeSession': {
     error: 'Session not found',
     req: (v) => del(`/api/auth/sessions/${v.sessionHandle}`),

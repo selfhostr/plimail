@@ -102,8 +102,9 @@ export class PgSessionStore implements SessionStore {
       .execute();
   }
 
-  async destroy(id: string): Promise<void> {
-    await this.db.deleteFrom('sessions').where('id', '=', id).execute();
+  async destroy(id: string): Promise<boolean> {
+    const r = await this.db.deleteFrom('sessions').where('id', '=', id).executeTakeFirst();
+    return Number(r.numDeletedRows) > 0;
   }
 
   async destroyUser(userId: string, exceptId?: string): Promise<string[]> {

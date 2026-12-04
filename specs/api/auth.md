@@ -24,17 +24,21 @@ Every `/api` request goes through these steps, in this order
    A JSON body that does not parse answers `400 { "error": "Invalid JSON body" }` (new: the old backend's
    generic handler turned the parser error into `500 "Internal server error"`). A body that is not JSON
    (another content type, or none) reads as `{}`, as in the old backend.
-4. Session lookup from the cookie (see [Session](#session)).
+4. Session lookup from the cookie (see [Session](#session)), or, new, from a device token sent as
+   `Authorization: Bearer` (see [Device tokens](#device-tokens), which also gives the precedence).
 5. CSRF guard: a `POST`, `PUT`, `PATCH` or `DELETE` without an `X-Requested-With` header (any value;
    the frontend sends `Plimail`) answers `403 { "error": "Missing required X-Requested-With header" }`.
    `GET`, `HEAD` and `OPTIONS` pass. (Source: `backend/src/middleware/csrfGuard.js:13-20`)
+   New: a request authenticated by a device token and `POST /api/auth/device-login` pass without it (no
+   cookie is involved, see [Device tokens](#device-tokens)).
 6. Screen lock gate: a session with `locked = true` gets
    `423 { "error": "Locked", "locked": true }` on every `/api` path except `/api/auth/unlock`,
    `/api/auth/logout`, `/api/auth/me`, `/api/health` and `/api/version` (path compared without the
    query string), and the session-less recipient routes of a secure message
    (`/api/s/:token/meta`, `/open`, `/reply`, V1.1-empty). (Source: `backend/src/middleware/screenLock.js:8-20`)
 
-API tokens (`Authorization: Bearer`) are V1.1 and are not described here.
+The old backend's API tokens (`api_tokens`, `/api/api-tokens`) are V1.1 and are not described here. The
+only bearer credential of V1 is the native apps' [device token](#device-tokens).
 
 ### Authentication guards
 
@@ -230,6 +234,9 @@ untouched, and the old backend ignores it after a rollback):
 
 There is no "log out everywhere" route in V1; it would bump the epoch the same way.
 
+[Device tokens](#device-tokens) carry an epoch too, checked the same way: every bump ends them all. A device
+whose own request changes the password moves to the new epoch and stays signed in, as the cookie session does.
+
 ### WebSocket binding
 
 `/ws` authenticates with the same cookie. On upgrade (Source: `backend/src/services/websocket.js:51-104`):
@@ -254,7 +261,61 @@ Closing sockets (Source: `backend/src/services/imapManager.js:8254-8265`), alway
 - password change by the user: every other session's sockets; reset, admin password set: all
   sockets of the user (except the admin's own current session when the admin targets themselves).
 
+New: a native app authenticates its socket with its [device token](#device-tokens) instead of the cookie,
+either as `Authorization: Bearer <token>` on the upgrade request, or, for a client that cannot set headers, by
+offering the subprotocols `plimail.bearer` and `plimail.token.<token>`; the server then selects
+`plimail.bearer` and never echoes the one that carries the token. The token is never accepted in the URL
+(query strings end up in proxy logs). A bearer upgrade that also carries `connect.sid`, or whose token is
+not valid, is closed `1008 "Unauthorized"`. A device socket is tagged with `sessionId = device:<device id>`;
+the 60-second re-check reads the device row (revoked, idle, epoch) instead of the session. Revoking a device,
+signing it out, or any epoch bump closes its sockets like a session's.
+
 Event payloads are in `specs/ws.md`.
+
+## Device tokens
+
+New (native apps, Android and iOS): a long-lived, revocable credential per device, sent as
+`Authorization: Bearer <token>` instead of the session cookie. The web app never uses it.
+
+- **Token.** `plmd_` followed by 43 base64url characters (32 random bytes, 256 bits), returned once by
+  [auth.deviceLogin](#authdevicelogin) and never again. Only its SHA-256 (hex) is stored.
+- **Table** (migration `0053_device_tokens`, `apps/api/src/migrations.ts`, a new table the old backend
+  ignores): `device_tokens (id UUID PK, user_id UUID NOT NULL -> users ON DELETE CASCADE, token_hash TEXT
+  NOT NULL UNIQUE, name TEXT NOT NULL, platform TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0, created_at
+  TIMESTAMPTZ, last_used_at TIMESTAMPTZ, last_ip TEXT, revoked_at TIMESTAMPTZ)`.
+- **Valid** while `revoked_at` is NULL, `epoch` equals the user's [session epoch](#session-epoch), and the
+  token was used (else created) in the last 90 days. `last_used_at` and `last_ip` are rewritten at most
+  once a minute per device, after the answer.
+- **Precedence.** A request whose `Authorization` header is `Bearer plmd_...` (well formed or not) is
+  authenticated by the token alone. Another bearer value is not a device token: the request goes on as
+  without one (the monitoring `HEALTH_TOKEN` of `/api/health` keeps working). For a device token:
+  - with a `connect.sid` cookie as well: `400 { "error": "Send either the session cookie or a bearer token,
+    not both", "code": "ambiguous_credentials" }`, whatever the token (other cookies do not count);
+  - on a cookie sign-in step (`auth.register`, `auth.login`, `auth.deviceLogin`, the `/api/auth/2fa/...`
+    routes, `passkeys.loginOptions`, `passkeys.loginVerify`): `400 { "error": "Already signed in with a
+    device token", "code": "bearer_not_allowed" }`;
+  - a malformed, unknown, revoked, idle or outdated device token: `401 { "error": "Not authenticated", "code":
+    "invalid_token" }` with `WWW-Authenticate: Bearer error="invalid_token"`, on every `/api` path
+    (including `auth: none` ones), so the app knows to sign in again;
+  - otherwise the routes see a session built from the device (`userId`, `username`, `isAdmin`,
+    `sessionEpoch` = the device's), with id `device:<device id>`. It is never stored and no `Set-Cookie`
+    is ever sent. The guards, the admin guard and the screen lock gate apply unchanged.
+- **CSRF.** Not needed with a token: a browser never attaches `Authorization: Bearer` by itself, and a
+  cross-site page would need a CORS preflight the server refuses.
+- **Revocation.** By the user ([auth.revokeDevice](#authrevokedevice), or
+  [auth.revokeOtherSessions](#authrevokeothersessions), which ends the other devices too); by
+  [auth.logout](#authlogout) sent with the token (it revokes that token); by any epoch bump: password change
+  (except the device that made it), password reset, admin password set, `admin.revokeUserSessions`; by deleting the user
+  (cascade). A request refused by a guard because the epoch moved while it ran does not revoke the token
+  (it is dead by its epoch already, unless its own concurrent password change moves it to the new one). Each closes the device's sockets.
+- **Pruning.** Every hour, with the `auth_events` retention, rows revoked more than 90 days ago or idle for
+  more than 90 days (they can never sign in again) are deleted.
+- **Screen lock.** It holds browser sessions only: [auth.lock](#authlock) with a token answers 400, the app
+  locks itself.
+- **Not done (open).** Token rotation: a device keeps its token until it is revoked or idle for 90 days. A
+  later `auth.rotateDevice` could swap it for a new one (old one revoked in the same transaction), the app
+  storing the new one before dropping the old. A bad bearer token is not counted against the sign-in budget
+  (256 random bits cannot be guessed; counting would lock out an app that retries with a revoked token).
 
 ## Trusted devices (migration 0020)
 
@@ -330,6 +391,10 @@ invites (id UUID PK, email VARCHAR(255) NOT NULL, token VARCHAR(64) UNIQUE NOT N
   used_at TIMESTAMPTZ, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())
 push_subscriptions (id SERIAL PK, user_id UUID NOT NULL -> users ON DELETE CASCADE, endpoint TEXT NOT NULL,
   p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW(), UNIQUE (user_id, endpoint))
+-- new (apps/api 0053): native app tokens, see Device tokens
+device_tokens (id UUID PK, user_id UUID NOT NULL -> users ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL, platform TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL
+  DEFAULT NOW(), last_used_at TIMESTAMPTZ, last_ip TEXT, revoked_at TIMESTAMPTZ)
 -- 0001, V1.1 (single sign-on): read only to answer empty lists
 oidc_providers (...), user_identities (...)
 ```
@@ -557,6 +622,9 @@ Body (optional): `{ pushEndpoint?: string }`.
 - Destroy the session, close the sockets of this session, clear cookies `connect.sid` and `mf_td`
   (same `Path`, `SameSite`, `Secure`), stop the user's mail connections.
 
+New: sent with a [device token](#device-tokens), it revokes that token and closes its sockets instead; no
+cookie is cleared (none is involved).
+
 `200 { "ok": true, "endSessionUrl": null }`. `endSessionUrl` is a provider logout URL only with OIDC
 (V1.1); the frontend navigates to it when not null, else to `/login`.
 
@@ -605,8 +673,9 @@ Source: new; session storage as in [Storage in Postgres](#storage-in-postgres).
 `POST /api/auth/sessions/revoke-others`. Auth: session. No body. New route.
 
 Ends every other session of the user (one `DELETE` on `user_id`, the current one kept) and closes their
-WebSocket connections. `200 { "ok": true, "revoked": number }`. Logs `sessions_revoked` in
-`auth_events` when at least one was ended. No password asked: ending sessions only protects the account.
+WebSocket connections. New: it also revokes every [device token](#device-tokens) of the user but the one of
+this request (when the request is made with a token). `200 { "ok": true, "revoked": number }`, sessions and
+devices counted together. Logs `sessions_revoked` in `auth_events` when at least one was ended. No password asked: ending sessions only protects the account.
 
 Source: new; same store call as the password change (`auth.changePassword`).
 
@@ -644,11 +713,99 @@ one of the previous page (microsecond timestamps make this rare).
 
 Source: new; table as in [Auth events](#auth-events).
 
+## auth.deviceLogin
+
+`POST /api/auth/device-login`. Auth: none. No `X-Requested-With` needed. New route (native apps): the
+password sign-in of [auth.login](#authlogin) and its second factor, ending in a
+[device token](#device-tokens) instead of a cookie. It never sets a cookie and never reads one.
+
+The body says which step it is: with `challenge`, the second step (or a resend); without, the first.
+
+**First step.** Body `{ username, password, deviceName, platform }`. Rate limits: the sign-in budget of the
+address, then the per-account login limit, the same counters as `auth.login` (a guess here counts against
+the web sign-in too). Order:
+
+1. Sign-in budget: `429`.
+2. `username` or `password` missing or not a string: `400 "Username and password required"`.
+3. `deviceName` not a string of 1 to 100 characters once control characters are blanked and it is trimmed:
+   `400 "deviceName is required (1 to 100 characters)"`. `platform` not one of `android`, `ios`, `other`:
+   `400 "platform must be one of android, ios, other"`.
+4. `internal_auth_disabled = 'true'`: `403` as `auth.login`.
+5. Per-account limit `429`; unknown user, user without password, wrong password: `login_fail`,
+   `401 "Invalid credentials"`, timing equalized, exactly as `auth.login`.
+6. Password right: the per-account and budget hits are handed back. The epoch is the one read with the hash.
+   No trusted-device skip (a token outlives any browser trust): the second factor is always asked.
+7. `totp_enabled`: `200 { "requiresTOTP": true, "challenge": string, "expiresIn": 300 }`.
+8. `mfa_enforcement = 'required'` and a `recovery_email` the code could be sent to:
+   `200 { "requiresEmailOTP": true, "emailHint": string, "challenge": string, "expiresIn": 600 }` (the
+   code mail of `auth.login`). Required without either: `200 { "requiresMFAEnrollment": true }`, no
+   challenge: the user enrolls in the web app, then signs the device in.
+9. Otherwise the device is signed in (below).
+
+The challenge is 32 random bytes (base64url), stored for its lifetime in the session store under
+`devchal:<SHA-256 of it>` with the user, the method, the epoch, the device name and platform. It is not a
+session (no `userId`, no `pendingUserId`), so it signs nothing in as a cookie.
+
+**Second step.** Body `{ challenge, code }`. Sign-in budget first (`429`). An unknown or malformed challenge:
+`400 "No pending authentication"`; an expired one is dropped, `400 "Authentication timed out. Please log in
+again."`. `code` missing: `400 "Code required"`. Then the per-user second factor budget shared with the web
+(`totp:<userId>`, `429 "Too many attempts. Please log in again."`).
+
+- TOTP: a 6-digit code, checked with the same replay guard as the web (one code signs in once, browser or
+  device), else a recovery code (single use, logs `recovery_code_used`, the answer adds
+  `recoveryCodesRemaining`). Wrong: `totp_fail` or `recovery_code_fail`, `401 "Invalid code"`.
+- Email code: as `auth.verifyEmailOtp`; wrong or expired: `totp_fail`, `401 "Invalid or expired code"`.
+- Right: the challenge is claimed by deleting it; only the request whose delete removed the row goes on
+  (two valid codes sent at once on one challenge sign in one device, the other answers
+  `400 "No pending authentication"`). The budgets are reset, and the device is signed in under the epoch of
+  the first step: a password changed in between leaves the new token revoked.
+
+**Resend.** Body `{ challenge, resend: true }` for an email challenge: same checks and limits as
+`auth.sendEmailOtp` (`503 smtp_disabled`, `429 "Too many code requests..."`, `500` when the mail fails),
+`200 { "ok": true, "emailHint": string }`.
+
+**Signed in.** A user may hold at most 50 active devices: past that,
+`409 { "error": "Too many devices are signed in. Sign one out in Settings > Security.", "code":
+"too_many_devices" }`. Otherwise a `device_tokens` row is written, the user's mail connections start,
+`device_login` is logged, and the answer is
+`200 { "token": string, "device": Device, "user": AuthUser }` (`Device` as in
+[auth.listDevices](#authlistdevices), `current: false`). The token is shown only here.
+
+Any unexpected error of the first step: `500 "Login failed"`; a saturated password hashing pool: `429` as
+`auth.login`.
+
+Source: new; behaviour of [auth.login](#authlogin), [auth.totpChallenge](#authtotpchallenge) and
+[auth.verifyEmailOtp](#authverifyemailotp).
+
+## auth.listDevices
+
+`GET /api/auth/devices`. Auth: session (cookie or device token). New route.
+
+`200 { "devices": [{ id, name, platform, createdAt, lastUsedAt, lastIp, current }] }`: the user's valid
+devices (not revoked, current epoch, used in the last 90 days), the one of this request first, then by last
+use, newest first. `id` is the row's UUID (not a secret: the token is). `current` is true only for the device
+whose token made this request (never from a browser). `lastUsedAt` and `lastIp` are to within a minute.
+
+Source: new.
+
+## auth.revokeDevice
+
+`DELETE /api/auth/devices/:id`. Auth: session (cookie or device token). New route.
+
+Looks the id up among the user's own devices only (INV-24): a malformed id, another user's device or one
+already revoked: `404 "Device not found"`. Otherwise sets `revoked_at`, closes the device's sockets
+(`Unauthorized`), logs `device_revoked`, and answers `200 { "ok": true }`. The current device may revoke
+itself (the app's "sign out" can use this or [auth.logout](#authlogout)).
+
+Source: new.
+
 ## auth.lock
 
 `POST /api/auth/lock`. Auth: session. No body.
 
 Sets `locked = true`, saves the session, then closes the sockets of this session with reason `Locked`.
+New: with a [device token](#device-tokens), `400 { "error": "The screen lock is for browser sessions",
+"code": "device_session" }` (a device session is never stored, so it could not stay locked).
 A request of this session already in flight keeps the lock when it saves later (see
 [Storage in Postgres](#storage-in-postgres)).
 `200 { "ok": true }`. Works even when the user has no PIN (the frontend offers Lock only with one).

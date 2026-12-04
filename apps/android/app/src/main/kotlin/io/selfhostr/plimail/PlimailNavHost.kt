@@ -12,17 +12,16 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.designsystem.MainTab
+import io.selfhostr.plimail.feature.contacts.ContactsGraph
+import io.selfhostr.plimail.feature.contacts.contactsGraph
 import io.selfhostr.plimail.feature.login.LoginGraph
 import io.selfhostr.plimail.feature.login.loginGraph
 import io.selfhostr.plimail.feature.maillist.MailGraph
 import io.selfhostr.plimail.feature.maillist.mailListGraph
+import io.selfhostr.plimail.feature.settings.SettingsGraph
+import io.selfhostr.plimail.feature.settings.settingsGraph
 import io.selfhostr.plimail.feature.mailread.mailReadGraph
 import io.selfhostr.plimail.feature.mailread.navigateToRead
-import kotlinx.serialization.Serializable
-
-/** Réglages until `feature/settings` lands: who is signed in, and the sign-out. */
-@Serializable
-data object HomeDestination
 
 /**
  * One NavHost for the app. Each feature module adds its graph with a `NavGraphBuilder.<feature>Graph`
@@ -47,19 +46,23 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
         mailListGraph(
             navController,
             onOpenMessage = { navController.navigateToRead(it.id, it.threadId) },
-            // Compose (a new mail), search, Agenda and Contacts land with their own modules.
+            // Compose (a new mail), search and Agenda land with their own modules.
             onCompose = {},
             onSearch = {},
-            onTab = { tab -> if (tab == MainTab.Settings) navController.navigate(HomeDestination) { launchSingleTop = true } },
+            onTab = { tab ->
+                when (tab) {
+                    MainTab.Contacts -> navController.navigate(ContactsGraph) { launchSingleTop = true }
+                    MainTab.Settings -> navController.navigate(SettingsGraph) { launchSingleTop = true }
+                    MainTab.Mail, MainTab.Agenda -> Unit
+                }
+            },
         )
+        contactsGraph(navController)
+        settingsGraph(navController, appVersion = BuildConfig.VERSION_NAME)
         mailReadGraph(
             onBack = { navController.popBackStack() },
             onCompose = { mode, messageId -> navController.navigate(ComposePlaceholderDestination(mode.name, messageId)) },
         )
         composable<ComposePlaceholderDestination> { ComposePlaceholderScreen(onBack = { navController.popBackStack() }) }
-        composable<HomeDestination> {
-            val session = (auth as? AuthState.SignedIn)?.session
-            HomeScreen(username = session?.username.orEmpty(), server = session?.serverUrl.orEmpty(), onSignOut = app::signOut)
-        }
     }
 }

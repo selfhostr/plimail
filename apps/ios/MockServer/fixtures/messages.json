@@ -1,0 +1,294 @@
+{
+  "3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11/INBOX": {
+    "messages": [
+      {
+        "id": "c1a20001-3b4c-4d5e-9f6a-7b8c9d0e1f2a",
+        "uid": "1208",
+        "folder": "INBOX",
+        "message_id": "<m1@example.net>",
+        "subject": "Dîner samedi ?",
+        "from_name": "Camille Durand",
+        "from_email": "camille@example.net",
+        "to_addresses": [
+          {
+            "name": "Alex Martin",
+            "email": "alex@example.org"
+          }
+        ],
+        "cc_addresses": null,
+        "reply_to": null,
+        "in_reply_to": null,
+        "thread_references": null,
+        "date": "2026-12-03T07:42:00.000Z",
+        "snippet": "On se retrouve vers 19 h chez moi, j'apporte le dessert.",
+        "is_read": false,
+        "is_starred": false,
+        "has_attachments": false,
+        "account_id": "3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11",
+        "account_name": "Personnel",
+        "account_email": "alex@example.org",
+        "account_color": "#7da9ff",
+        "delivery_addresses": null,
+        "category": null,
+        "list_unsubscribe": null,
+        "list_unsubscribe_post": null,
+        "is_bulk": false,
+        "reaction_emoji": null,
+        "has_contact_photo": false
+      },
+      {
+        "id": "c1a20002-3b4c-4d5e-9f6a-7b8c9d0e1f2a",
+        "uid": "1207",
+        "folder": "INBOX",
+        "message_id": "<m2@example.net>",
+        "subject": "Votre réservation est disponible",
+        "from_name": "Bibliothèque municipale",
+        "from_email": "noreply@example.net",
+        "to_addresses": [
+          {
+            "name": "Alex Martin",
+            "email": "alex@example.org"
+          }
+        ],
+        "cc_addresses": null,
+        "reply_to": null,
+        "in_reply_to": null,
+        "thread_references": null,
+        "date": "2026-12-03T06:15:00.000Z",
+        "snippet": "Le livre « Les Années » vous attend à l'accueil jusqu'au 10 décembre.",
+        "is_read": false,
+        "is_starred": false,
+        "has_attachments": false,
+        "account_id": "3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11",
+        "account_name": "Personnel",
+        "account_email": "alex@example.org",
+        "account_color": "#7da9ff",
+        "delivery_addresses": null,
+        "category": null,
+        "list_unsubscribe": null,
+        "list_unsubscribe_post": null,
+        "is_bulk": false,
+        "reaction_emoji": null,
+        "has_contact_photo": false
+      },
+      {
+        "id": "c1a20003-3b4c-4d5e-9f6a-7b8c9d0e1f2a",
+        "uid": "1206",
+        "folder": "INBOX",
+        "message_id": "<m3@example.net>",
+        "subject": "Photos de la randonnée",
+        "from_name": "Jonas Weber",
+        "from_email": "jonas@example.net",
+        "to_addresses": [
+          {
+            "name": "Alex Martin",
+            "email": "alex@example.org"
+          }
+        ],
+        "cc_addresses": null,
+        "reply_to": null,
+        "in_reply_to": null,
+        "thread_references": null,
+        "date": "2026-12-02T18:03:00.000Z",
+        "snippet": "Voici les photos du col, la vue était incroyable.",
+        "is_read": false,
+        "is_starred": false,
+        "has_attachments": true,
+        "account_id": "3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11",
+        "account_name": "Personnel",
+        "account_email": "alex@example.org",
+        "account_color": "#7da9ff",
+        "delivery_addresses": null,
+        "category": null,
+        "list_unsubscribe": null,
+        "list_unsubscribe_post": null,
+        "is_bulk": false,
+        "reaction_emoji": null,
+        "has_contact_photo": false
+      },
+      {
+        "id": "c1a20004-3b4c-4d5e-9f6a-7b8c9d0e1f2a",
+        "uid": "1205",
+        "folder": "INBOX",
+        "message_id": "<m4@example.net>",
+        "subject": "Votre relevé de novembre",
+        "from_name": "Banque Exemple",
+        "from_email": "info@example.com",
+        "to_addresses": [
+          {
+            "name": "Alex Martin",
+            "email": "alex@example.org"
+          }
+        ],
+        "cc_addresses": null,
+        "reply_to": null,
+        "in_reply_to": null,
+        "thread_references": null,
+        "date": "2026-12-02T09:30:00Z",
+        "snippet": "Votre relevé mensuel est disponible dans votre espace client.",
+        "is_read": true,
+        "is_starred": false,
+        "has_attachments": false,
+        "account_id": "3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11",
+        "account_name": "Personnel",
+        "account_email": "alex@example.org",
+        "account_color": "#7da9ff",
+        "delivery_addresses": null,
+        "category": null,
+        "list_unsubscribe": null,
+        "list_unsubscribe_post": null,
+        "is_bulk": false,
+        "reaction_emoji": null,
+        "has_contact_photo": false
+      },
+      {
+        "id": "c1a20005-3b4c-4d5e-9f6a-7b8c9d0e1f2a",
+        "uid": "1204",
+        "folder": "INBOX",
+        "message_id": "<m5@example.net>",
+        "subject": "Re: Covoiturage lundi",
+        "from_name": "Léa Rossi",
+        "from_email": "lea@example.net",
+        "to_addresses": [
+          {
+            "name": "Alex Martin",
+            "email": "alex@example.org"
+          }
+        ],
+        "cc_addresses": null,
+        "reply_to": null,
+        "in_reply_to": null,
+        "thread_references": null,
+        "date": "2026-12-01T21:11:00.000Z",
+        "snippet": "Parfait, je passe te prendre à 7 h 45 devant la gare.",
+        "is_read": true,
+        "is_starred": true,
+        "has_attachments": false,
+        "account_id": "3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11",
+        "account_name": "Personnel",
+        "account_email": "alex@example.org",
+        "account_color": "#7da9ff",
+        "delivery_addresses": null,
+        "category": null,
+        "list_unsubscribe": null,
+        "list_unsubscribe_post": null,
+        "is_bulk": false,
+        "reaction_emoji": null,
+        "has_contact_photo": false
+      },
+      {
+        "id": "c1a20006-3b4c-4d5e-9f6a-7b8c9d0e1f2a",
+        "uid": "1203",
+        "folder": "INBOX",
+        "message_id": "<m6@example.net>",
+        "subject": "Votre vélo est prêt",
+        "from_name": "Atelier vélo",
+        "from_email": "atelier@example.com",
+        "to_addresses": [
+          {
+            "name": "Alex Martin",
+            "email": "alex@example.org"
+          }
+        ],
+        "cc_addresses": null,
+        "reply_to": null,
+        "in_reply_to": null,
+        "thread_references": null,
+        "date": "2026-11-30T16:20:00.000Z",
+        "snippet": "La révision est terminée, vous pouvez passer le récupérer aux heures d'ouverture.",
+        "is_read": true,
+        "is_starred": false,
+        "has_attachments": false,
+        "account_id": "3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11",
+        "account_name": "Personnel",
+        "account_email": "alex@example.org",
+        "account_color": "#7da9ff",
+        "delivery_addresses": null,
+        "category": null,
+        "list_unsubscribe": null,
+        "list_unsubscribe_post": null,
+        "is_bulk": false,
+        "reaction_emoji": null,
+        "has_contact_photo": false
+      }
+    ],
+    "total": 6,
+    "nextCursor": null
+  },
+  "7a1d9c34-2e5f-4b8a-a3c6-0f9e8d7c6b52/INBOX": {
+    "messages": [
+      {
+        "id": "c1a20007-3b4c-4d5e-9f6a-7b8c9d0e1f2a",
+        "uid": "311",
+        "folder": "INBOX",
+        "message_id": "<m7@example.net>",
+        "subject": "Ordre du jour de jeudi",
+        "from_name": "Sophie Bernard",
+        "from_email": "sophie@example.com",
+        "to_addresses": [
+          {
+            "name": "Alex Martin",
+            "email": "contact@example.com"
+          }
+        ],
+        "cc_addresses": null,
+        "reply_to": null,
+        "in_reply_to": null,
+        "thread_references": null,
+        "date": "2026-12-03T08:05:00.000Z",
+        "snippet": "Je propose de commencer par le point budget, puis la feuille de route.",
+        "is_read": false,
+        "is_starred": false,
+        "has_attachments": false,
+        "account_id": "7a1d9c34-2e5f-4b8a-a3c6-0f9e8d7c6b52",
+        "account_name": "Travail",
+        "account_email": "contact@example.com",
+        "account_color": "#2fd17c",
+        "delivery_addresses": null,
+        "category": null,
+        "list_unsubscribe": null,
+        "list_unsubscribe_post": null,
+        "is_bulk": false,
+        "reaction_emoji": null,
+        "has_contact_photo": false
+      },
+      {
+        "id": "c1a20008-3b4c-4d5e-9f6a-7b8c9d0e1f2a",
+        "uid": "310",
+        "folder": "INBOX",
+        "message_id": "<m8@example.net>",
+        "subject": "Ticket 4821 résolu",
+        "from_name": "Équipe support",
+        "from_email": "support@example.com",
+        "to_addresses": [
+          {
+            "name": "Alex Martin",
+            "email": "contact@example.com"
+          }
+        ],
+        "cc_addresses": null,
+        "reply_to": null,
+        "in_reply_to": null,
+        "thread_references": null,
+        "date": "2026-12-02T14:47:00.000Z",
+        "snippet": "Le ticket a été fermé. Répondez à ce message pour le rouvrir.",
+        "is_read": true,
+        "is_starred": false,
+        "has_attachments": false,
+        "account_id": "7a1d9c34-2e5f-4b8a-a3c6-0f9e8d7c6b52",
+        "account_name": "Travail",
+        "account_email": "contact@example.com",
+        "account_color": "#2fd17c",
+        "delivery_addresses": null,
+        "category": null,
+        "list_unsubscribe": null,
+        "list_unsubscribe_post": null,
+        "is_bulk": false,
+        "reaction_emoji": null,
+        "has_contact_photo": false
+      }
+    ],
+    "total": 2,
+    "nextCursor": null
+  }
+}

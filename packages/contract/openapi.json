@@ -44,7 +44,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/AccountWithAliasesOutput"
+                    "$ref": "#/components/schemas/AccountWithAliases"
                   }
                 }
               }
@@ -25281,7 +25281,7 @@
           "lastError"
         ]
       },
-      "AccountWithAliasesOutput": {
+      "AccountWithAliases": {
         "type": "object",
         "properties": {
           "id": {
@@ -34079,6 +34079,239 @@
           "null"
         ]
       },
+      "SyncAccount": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sender_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email_address": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "imap_host": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "imap_port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "imap_tls": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "imap_skip_tls_verify": {
+            "type": "boolean"
+          },
+          "smtp_host": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "smtp_port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "smtp_tls": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "auth_user": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "smtp_auth_user": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "oauth_provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "microsoft",
+              "google",
+              null
+            ]
+          },
+          "oauth_public_client": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "include_in_unified_inbox": {
+            "type": "boolean"
+          },
+          "notifications_muted": {
+            "type": "boolean"
+          },
+          "notificationFolders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "last_sync": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sync_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sync_error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sort_order": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "folder_mappings": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          },
+          "signature": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "signature_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "signature_enabled": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "categorization_enabled": {
+            "type": "boolean"
+          },
+          "auto_cc_addresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "auto_bcc_addresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountAlias"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "sender_name",
+          "email_address",
+          "color",
+          "icon",
+          "protocol",
+          "imap_host",
+          "imap_port",
+          "imap_tls",
+          "imap_skip_tls_verify",
+          "smtp_host",
+          "smtp_port",
+          "smtp_tls",
+          "auth_user",
+          "smtp_auth_user",
+          "oauth_provider",
+          "oauth_public_client",
+          "enabled",
+          "include_in_unified_inbox",
+          "notifications_muted",
+          "notificationFolders",
+          "last_sync",
+          "sync_error",
+          "sync_error_code",
+          "sort_order",
+          "folder_mappings",
+          "signature",
+          "signature_id",
+          "signature_enabled",
+          "created_at",
+          "categorization_enabled",
+          "auto_cc_addresses",
+          "auto_bcc_addresses",
+          "aliases"
+        ]
+      },
       "SyncAccountStatus": {
         "type": "object",
         "properties": {
@@ -34152,15 +34385,7 @@
           "folders"
         ]
       },
-      "SyncChangeKind": {
-        "type": "string",
-        "enum": [
-          "account",
-          "folder",
-          "message"
-        ]
-      },
-      "SyncChangeOutput": {
+      "SyncChange": {
         "anyOf": [
           {
             "type": "object",
@@ -34183,7 +34408,7 @@
                 "pattern": "^\\d+$"
               },
               "payload": {
-                "$ref": "#/components/schemas/AccountWithAliasesOutput"
+                "$ref": "#/components/schemas/SyncAccount"
               }
             },
             "required": [
@@ -34285,6 +34510,14 @@
           }
         ]
       },
+      "SyncChangeKind": {
+        "type": "string",
+        "enum": [
+          "account",
+          "folder",
+          "message"
+        ]
+      },
       "SyncChangesBody": {
         "type": "object",
         "properties": {
@@ -34303,7 +34536,7 @@
           "changes": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/SyncChangeOutput"
+              "$ref": "#/components/schemas/SyncChange"
             }
           }
         },

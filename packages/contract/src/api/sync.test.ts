@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SyncChangesBody, SyncChangesQuery, SyncCursor, SyncStatusBody, syncRoutes } from './sync.ts';
 
@@ -113,5 +114,15 @@ describe('sync contract', () => {
     expect(SyncCursor.safeParse('1.2').success).toBe(false);
     expect(SyncChangesQuery.safeParse({ cursor: 'v1.1.2', limit: '50' }).success).toBe(true);
     expect(SyncChangesQuery.safeParse({ limit: 'many' }).success).toBe(false);
+  });
+
+  it('keeps the public model names of the generated clients (no `*Output` copy of a reused schema)', () => {
+    const doc = JSON.parse(readFileSync(new URL('../../openapi.json', import.meta.url), 'utf8')) as {
+      components: { schemas: Record<string, unknown> };
+    };
+    const names = Object.keys(doc.components.schemas);
+    expect(names.filter((n) => n.endsWith('Output'))).toEqual([]);
+    expect(names).toContain('AccountWithAliases');
+    expect(names).toContain('SyncAccount');
   });
 });

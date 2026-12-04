@@ -64,6 +64,14 @@ export const SyncMessage = MessageListItem.omit({ snooze_until: true, snoozed_fo
   thread_id: z.string(),
 });
 
+/**
+ * An account as `accounts.list` sends it. Its own schema rather than `AccountWithAliases`, whose
+ * `notificationFolders` has a default (optional on input, required on output): referenced from here, the
+ * OpenAPI generator would see it on the input side too and rename the public model to `AccountWithAliasesOutput`,
+ * breaking the generated clients. The server always sends `notificationFolders`.
+ */
+export const SyncAccount = AccountWithAliases.extend({ notificationFolders: z.array(z.string()) });
+
 /** Change position, as a decimal string: increases along the feed (for logs; page with `cursor`). */
 const Seq = z.string().regex(/^\d+$/);
 
@@ -73,7 +81,7 @@ export const SyncChange = z.union([
     op: z.literal('upsert'),
     id: z.uuid(),
     seq: Seq,
-    payload: AccountWithAliases,
+    payload: SyncAccount,
   }),
   z.object({
     kind: z.literal('folder'),

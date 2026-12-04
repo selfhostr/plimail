@@ -1,0 +1,142 @@
+package io.selfhostr.plimail.feature.mailread
+
+import androidx.compose.ui.graphics.ImageBitmap
+import io.selfhostr.plimail.api.models.AttachmentInfo
+import io.selfhostr.plimail.api.models.MailAddress
+import io.selfhostr.plimail.api.models.MessageBody
+import io.selfhostr.plimail.api.models.MessageDetail
+import io.selfhostr.plimail.api.models.ThreadMessage
+import java.io.File
+import java.time.Instant
+
+data class Address(val name: String, val email: String) {
+    /** The name when there is one, else the address. */
+    val label: String get() = name.ifBlank { email }
+}
+
+/** One message of the reader: the opened one, or another of its thread. */
+data class ReaderMessage(
+    val id: String,
+    val accountId: String,
+    val accountEmail: String,
+    val folder: String,
+    val subject: String?,
+    val fromName: String?,
+    val fromEmail: String?,
+    val to: List<Address>,
+    val cc: List<Address>,
+    val replyTo: List<Address>,
+    val date: Instant?,
+    val snippet: String?,
+    val isRead: Boolean,
+    val isStarred: Boolean,
+    val isDraft: Boolean = false,
+) {
+    /** The account's own address is among the recipients ("À moi"). */
+    val toMe: Boolean get() = (to + cc).any { it.email.equals(accountEmail, ignoreCase = true) }
+    val senderLabel: String get() = fromName?.takeIf { it.isNotBlank() } ?: fromEmail.orEmpty()
+}
+
+data class Attachment(val part: String, val filename: String, val type: String, val size: Long) {
+    /** The types the thumbnail route makes (spec mail.getAttachmentThumbnail): PNG and JPEG. */
+    val thumbnailable: Boolean
+        get() = type.substringBefore(';').trim().lowercase() in setOf("image/png", "image/jpeg", "image/jpg", "image/pjpeg")
+
+    /** The extension shown on the badge when there is no thumbnail (`PDF`). */
+    val badge: String
+        get() = filename.substringAfterLast('.', "").takeIf { it.isNotEmpty() && it.length <= 4 && it != filename }?.uppercase()
+            ?: type.substringAfter('/').substringBefore(';').take(4).uppercase()
+}
+
+/** The body of `mail.getBody`, as the reader shows it. */
+data class ReaderBody(
+    val html: String?,
+    val text: String?,
+    val darkCss: String?,
+    val lightOnly: Boolean,
+    val attachments: List<Attachment>,
+    /** Blocking removed remote images from this HTML: the banner offers to show them. */
+    val imagesHidden: Boolean,
+    /** Loaded with `remoteImages=1` (the user asked to see the images). */
+    val remoteImagesRequested: Boolean = false,
+)
+
+sealed interface BodyState {
+    data object Loading : BodyState
+    data class Ready(val body: ReaderBody) : BodyState
+    data class Failed(val error: ReadError) : BodyState
+}
+
+data class AttachmentKey(val messageId: String, val part: String)
+
+sealed interface DownloadState {
+    /** [progress] in 0..1, null while the size is unknown. */
+    data class Running(val progress: Float?) : DownloadState
+    data class Done(val file: File) : DownloadState
+    data object Failed : DownloadState
+}
+
+enum class ReadError { NotFound, Network, ServerBusy, Unknown }
+
+/** A short message in the snackbar. */
+enum class ReadNotice { ActionFailed, DownloadFailed, NoApp }
+
+data class FolderChoice(val path: String, val name: String)
+
+/** The "Déplacer" sheet: [folders] null while they load. */
+data class MoveSheet(val folders: List<FolderChoice>? = null, val failed: Boolean = false)
+
+data class ReadUiState(
+    val messageId: String,
+    val loading: Boolean = true,
+    val error: ReadError? = null,
+    /** The thread, oldest first; just the message when it has no thread. */
+    val thread: List<ReaderMessage> = emptyList(),
+    val expanded: Set<String> = emptySet(),
+    val detailsOpen: Set<String> = emptySet(),
+    val bodies: Map<String, BodyState> = emptyMap(),
+    val downloads: Map<AttachmentKey, DownloadState> = emptyMap(),
+    val thumbnails: Map<AttachmentKey, ImageBitmap> = emptyMap(),
+    /** A link the user touched in a body, waiting for the confirmation to open it. */
+    val pendingLink: String? = null,
+    val move: MoveSheet? = null,
+    /** An action on the message is running: the action bar waits. */
+    val busy: Boolean = false,
+    val notice: ReadNotice? = null,
+) {
+    val message: ReaderMessage? get() = thread.firstOrNull { it.id == messageId }
+}
+
+sealed interface ReadEvent {
+    /** The message left this folder (archived, deleted, moved, marked unread): back to the list. */
+    data object Close : ReadEvent
+    data class Compose(val mode: ComposeMode, val messageId: String) : ReadEvent
+    data class OpenLink(val url: String) : ReadEvent
+    data class OpenFile(val file: File, val type: String) : ReadEvent
+}
+
+private fun List<MailAddress>?.addresses() = orEmpty().map { Address(it.name, it.email) }
+
+private fun String?.instant(): Instant? = this?.let { runCatching { Instant.parse(it) }.getOrNull() }
+
+internal fun MessageDetail.toReader() = ReaderMessage(
+    id = id, accountId = accountId, accountEmail = accountEmail, folder = folder, subject = subject,
+    fromName = fromName, fromEmail = fromEmail, to = toAddresses.addresses(), cc = ccAddresses.addresses(),
+    replyTo = replyTo.addresses(), date = date.instant(), snippet = snippet, isRead = isRead, isStarred = isStarred,
+)
+
+internal fun ThreadMessage.toReader() = ReaderMessage(
+    id = id, accountId = accountId, accountEmail = accountEmail, folder = folder, subject = subject,
+    fromName = fromName, fromEmail = fromEmail, to = toAddresses.addresses(), cc = ccAddresses.addresses(),
+    replyTo = replyTo.addresses(), date = date.instant(), snippet = snippet, isRead = isRead, isStarred = isStarred,
+    isDraft = isDraft,
+)
+
+internal fun AttachmentInfo.toReader() = Attachment(part, filename, type, propertySize.toLong().coerceAtLeast(0))
+
+internal fun MessageBody.toReader(remoteImagesRequested: Boolean) = ReaderBody(
+    html = html, text = text, darkCss = darkCss, lightOnly = lightOnly,
+    attachments = attachments.map { it.toReader() },
+    imagesHidden = hasBlockedRemoteImages,
+    remoteImagesRequested = remoteImagesRequested,
+)

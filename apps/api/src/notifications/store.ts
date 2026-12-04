@@ -4,6 +4,7 @@
 import type { WsServerEvent } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
 import { type Generated, sql } from 'kysely';
+import { background } from '../background.ts';
 
 export type UserNotificationsTable = {
   id: Generated<string>;
@@ -18,7 +19,7 @@ export type UserNotificationsTable = {
 };
 type NotifDb = { user_notifications: UserNotificationsTable };
 
-export type NotificationKind = 'rule_failed' | 'ai_quota';
+export type NotificationKind = 'rule_failed' | 'ai_quota' | 'new_sign_in';
 export type NewNotification = {
   kind: NotificationKind;
   title: string;
@@ -78,7 +79,8 @@ export class NotificationStore {
 
   /** Same as `add`, never throws: a notification that cannot be stored is logged. */
   addQuietly(userId: string, n: NewNotification): void {
-    this.add(userId, n).catch((err: unknown) =>
+    // Tracked as background work: shutdown (and the tests) wait for it before the pool closes.
+    void background(this.add(userId, n)).catch((err: unknown) =>
       this.#log.warn({ err, kind: n.kind }, 'notification not stored'),
     );
   }

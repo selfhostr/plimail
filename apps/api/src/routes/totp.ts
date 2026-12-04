@@ -12,12 +12,22 @@ import {
   replaceRecoveryCodes,
   useRecoveryCode,
 } from '../auth/recoveryCodes.ts';
-import { decryptTotpSecret, encryptTotpSecret, normalizeCode, totpSetup, verifyTotp } from '../auth/totp.ts';
+import {
+  decryptTotpSecret,
+  encryptTotpSecret,
+  normalizeCode,
+  setTotpLastStep,
+  totpSetup,
+  totpStep,
+  useTotpCode,
+} from '../auth/totp.ts';
 import type { Api } from '../route.ts';
 import { requireReauth } from './auth.ts';
 import { byId, type Ctx, loose } from './helpers.ts';
 
 const SETUP_MS = 10 * 60 * 1000;
+
+const DEVICE_SESSION_TEXT = 'Set up two-step sign-in from the web app; it cannot be set up from a device.';
 
 export function registerTotpRoutes(api: Api): void {
   const R = byId(authRoutes);
@@ -30,6 +40,13 @@ export function registerTotpRoutes(api: Api): void {
     return r.limited ? tooMany(c, r.resetMs, { error: 'Too many attempts. Try again later.' }) : null;
   };
 
+  /**
+   * The pending secret lives in the session, and a device-token session is never stored: a native app
+   * could set up but never enable. It is told so up front (specs/api/auth.md#totpsetup).
+   */
+  const deviceSession = (c: Ctx) =>
+    c.get('session').deviceId ? c.json({ error: DEVICE_SESSION_TEXT, code: 'device_session' }, 400) : null;
+
   const clearPending = (c: Ctx) => {
     const d = c.get('session').data;
     delete d.pendingTOTPSecret;
@@ -37,6 +54,8 @@ export function registerTotpRoutes(api: Api): void {
   };
 
   api.route(R['totp.setup'], async (c) => {
+    const device = deviceSession(c);
+    if (device) return device;
     const { max, windowMs } = TOTP_SETUP_LIMIT;
     const limit = deps.auth.limiter.consume(`totp-setup:${c.get('userId')}`, max, windowMs);
     if (limit.limited) return tooMany(c, limit.resetMs, { error: 'Too many attempts. Try again later.' });
@@ -53,6 +72,8 @@ export function registerTotpRoutes(api: Api): void {
   });
 
   api.route(loose(R['totp.enable']), async (c, { body }) => {
+    const device = deviceSession(c);
+    if (device) return device;
     const limited = settingsHit(c);
     if (limited) return limited;
     if (!body.code) return c.json({ error: 'Code required' }, 400);
@@ -63,7 +84,8 @@ export function registerTotpRoutes(api: Api): void {
       clearPending(c);
       return c.json({ error: 'Setup session expired. Start over.' }, 400);
     }
-    if (!(await verifyTotp(secret, normalizeCode(body.code), deps.auth.now()))) {
+    const step = await totpStep(secret, normalizeCode(body.code), deps.auth.now());
+    if (step === null) {
       return c.json({ error: 'Invalid code, check your device clock and try again.' }, 400);
     }
     // Made on the first generation of the instance, outside the user's transaction.
@@ -75,6 +97,8 @@ export function registerTotpRoutes(api: Api): void {
         .set({ totp_secret: encryptTotpSecret(secret, deps.config.encryptionKey), totp_enabled: true })
         .where('id', '=', c.get('userId'))
         .execute();
+      // The code just typed cannot sign in again.
+      await setTotpLastStep(trx, c.get('userId'), step);
       // Codes of an earlier secret would no longer match anyway; they are replaced by the new set, which
       // the answer shows this once.
       return replaceRecoveryCodes(trx, hmacKey, c.get('userId'), secret);
@@ -123,7 +147,7 @@ export function registerTotpRoutes(api: Api): void {
       const recovery = /^\d{6}$/.test(code) ? null : normalizeRecoveryCode(body.code);
       const valid = recovery
         ? await useRecoveryCode(deps.db, deps.config.encryptionKey, deps.log, userId, secret, recovery)
-        : await verifyTotp(secret, code, deps.auth.now());
+        : await useTotpCode(deps.db, userId, secret, code, deps.auth.now());
       if (!valid) return c.json({ error: 'Invalid code' }, 403);
     }
     await deps.db.transaction().execute(async (trx) => {

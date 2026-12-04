@@ -20,7 +20,9 @@ export const a = {
       enable: 'Activer',
       disable: 'Désactiver',
       remove: 'Supprimer',
+      verify: "Vérifier l'adresse",
     },
+    unverified: 'Adresse non vérifiée',
     reconnecting: (name: string) => `Reconnexion de ${name}…`,
     reconnected: (name: string) => `${name} : connecté.`,
     reconnectBusy: (name: string) => `${name} : connexion en cours, le serveur n'a pas encore répondu.`,
@@ -30,6 +32,29 @@ export const a = {
     removeBody: (name: string, email: string) =>
       `${name} (${email}) disparaît de Plimail, avec ses dossiers synchronisés. Votre courrier reste sur le serveur : vous pourrez réajouter le compte plus tard.`,
     removeConfirm: 'Supprimer le compte',
+  },
+  verify: {
+    title: (email: string) => `Vérifier ${email}`,
+    intro: (email: string) =>
+      `Plimail envoie un code à ${email} pour s'assurer que cette adresse est bien la tienne. Le partage d'agendas avec cette adresse en dépend.`,
+    sent: (email: string) =>
+      `Un code a été envoyé à ${email}. Saisis-le ci-dessous (il reste valable 30 minutes).`,
+    send: 'Envoyer le code',
+    resend: 'Renvoyer un code',
+    confirm: 'Vérifier',
+    code: 'Code reçu',
+    errors: {
+      system_email_unavailable:
+        "L'envoi de mails du serveur n'est pas configuré. Demande à son administrateur de le faire.",
+      verification_send_failed: "Le code n'a pas pu être envoyé. Réessaie plus tard.",
+      verification_rate_limited: "Un code vient d'être envoyé. Attends un peu avant d'en demander un autre.",
+      already_verified: 'Cette adresse est déjà vérifiée.',
+      invalid_address: "L'adresse de ce compte n'est pas une adresse e-mail valide.",
+      verification_code_invalid: "Ce code n'est pas le bon.",
+      verification_not_pending: 'Aucun code en attente pour cette adresse. Demandes-en un nouveau.',
+      verification_attempts: 'Trop de codes erronés. Demandes-en un nouveau.',
+      default: "L'action a échoué. Réessaie dans un instant.",
+    } as Record<string, string>,
   },
   codes: {
     ms_imap_disabled_personal:

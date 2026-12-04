@@ -1,0 +1,264 @@
+import PlimailKit
+import SwiftUI
+
+// The pieces the screens of docs/design/mobile share.
+
+/// The large title of a tab: 30 pt semibold.
+struct ScreenTitle: View {
+    let text: String
+    var identifier: String?
+    /// 30 pt at the default text size (the mockups), larger with the user's Dynamic Type setting.
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 30
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: size, weight: .semibold))
+            .kerning(-0.3)
+            .foregroundStyle(Color.ink)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier(identifier ?? "")
+    }
+}
+
+/// A small grey heading above a group of rows ("Aujourd'hui", a contact letter).
+struct SectionLabel: View {
+    let text: String
+    var top: CGFloat = 10
+    var weight: Font.Weight = .medium
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 13, weight: weight))
+            .foregroundStyle(Color.ink2)
+            .padding(.horizontal, 16)
+            .padding(.top, top)
+            .padding(.bottom, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Rows on the raised surface, in a rounded box.
+struct Card<Content: View>: View {
+    var radius: CGFloat = 14
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 0) { content }
+            .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: radius))
+            .overlay(RoundedRectangle(cornerRadius: radius).stroke(Color.line, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: radius))
+    }
+}
+
+/// The line under a row.
+struct RowDivider: View {
+    var body: some View {
+        Rectangle().fill(Color.line).frame(height: 1)
+    }
+}
+
+/// The two letters of an account on its colour.
+struct AccountChip: View {
+    let account: MailAccount
+    /// The mockups' size (32 in the list's header, 24 in the mailboxes), scaled with Dynamic Type.
+    @ScaledMetric private var size: CGFloat
+
+    init(account: MailAccount, size: CGFloat) {
+        self.account = account
+        _size = ScaledMetric(wrappedValue: size, relativeTo: .body)
+    }
+
+    var body: some View {
+        Text(account.initials)
+            // 12 pt in 32, 10 pt in 24 (Inbox.dc.html, Mailboxes.dc.html), a bit above that when scaled.
+            .font(.system(size: size * (size < 30 ? 0.42 : 0.375), weight: .semibold))
+            .foregroundStyle(Color.onAccent)
+            .frame(width: size, height: size)
+            .background(Color(accountHex: account.color) ?? Color.info, in: Circle())
+    }
+}
+
+/// A person's first letter in a grey circle.
+struct InitialAvatar: View {
+    let initial: String
+    var size: CGFloat = 40
+    var background = Color.selected
+
+    var body: some View {
+        Text(initial)
+            .font(.system(size: size * 0.38, weight: .semibold))
+            .foregroundStyle(Color.ink)
+            .frame(width: size, height: size)
+            .background(background, in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
+/// The search box of the lists.
+struct SearchField: View {
+    @Binding var text: String
+    let prompt: String
+    var identifier = "searchField"
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .semibold))
+            TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Color.ink2))
+                .font(.system(size: 15))
+                .foregroundStyle(Color.ink)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .submitLabel(.search)
+                .accessibilityLabel("Rechercher")
+                .accessibilityIdentifier(identifier)
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 15))
+                        .frame(width: 32, height: 40)
+                }
+                .accessibilityLabel("Effacer")
+            }
+        }
+        .foregroundStyle(Color.ink2)
+        .padding(.horizontal, 12)
+        .frame(height: 40)
+        .background(Color.surface2, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// A filter chip: filled when chosen ("Toutes", "Contacts", "Collectés").
+struct FilterChip: View {
+    let title: String
+    let selected: Bool
+    var height: CGFloat = 32
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                .padding(.horizontal, 12)
+                .frame(height: height)
+                .foregroundStyle(selected ? Color.onPrimary : Color.ink)
+                .background(selected ? Color.primaryFill : Color.surface2, in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// The round icon buttons of the headers: 44 pt.
+struct IconButton: View {
+    let symbol: String
+    let label: String
+    var size: CGFloat = 20
+    var color = Color.ink
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: size))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .foregroundStyle(color)
+        .accessibilityLabel(label)
+    }
+}
+
+/// The floating button at the bottom right ("Écrire", "Nouvel événement").
+struct FloatingButton: View {
+    let symbol: String
+    let title: String?
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.system(size: 18, weight: .semibold))
+                if let title { Text(title).font(.system(size: 15, weight: .semibold)) }
+            }
+            .padding(.horizontal, title == nil ? 0 : 20)
+            .frame(width: title == nil ? 56 : nil, height: title == nil ? 56 : 52)
+            .foregroundStyle(Color.onPrimary)
+            .background(Color.primaryFill, in: Capsule())
+            .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
+        }
+        .accessibilityLabel(label)
+        .padding(.trailing, 16)
+        .padding(.bottom, 16)
+    }
+}
+
+/// The message at the bottom of the screen, with "Annuler" when the action can be undone.
+struct ToastView: View {
+    let toast: MailStore.Toast
+    let undo: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(toast.text)
+                .font(.system(size: 14))
+                .foregroundStyle(toast.isError ? Color.warningInk : Color.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("toastText")
+            if toast.canUndo {
+                Button("Annuler", action: undo)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.info)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityIdentifier("toastUndo")
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 48)
+        .background(Color.surface2, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.lineStrong, lineWidth: 1))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+}
+
+/// A placeholder in the middle of an empty or failed list.
+struct EmptyState: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 15))
+            .foregroundStyle(Color.ink2)
+            .multilineTextAlignment(.center)
+            .padding(32)
+    }
+}
+
+extension Date {
+    /// "10:42" today, "Hier", the weekday within the week ("Lun."), then the day and month.
+    var listLabel: String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(self) { return formatted(date: .omitted, time: .shortened) }
+        if calendar.isDateInYesterday(self) { return String(localized: "Hier") }
+        if let days = calendar.dateComponents([.day], from: self, to: .now).day, days < 7 {
+            return formatted(.dateTime.weekday(.abbreviated)).capitalized
+        }
+        return formatted(.dateTime.day().month(.abbreviated))
+    }
+
+    /// "aujourd'hui 10:42", "hier 18:03", else "2 déc. 2026 18:03".
+    var readLabel: String {
+        let calendar = Calendar.current
+        let time = formatted(date: .omitted, time: .shortened)
+        if calendar.isDateInToday(self) { return String(localized: "aujourd'hui \(time)") }
+        if calendar.isDateInYesterday(self) { return String(localized: "hier \(time)") }
+        return formatted(.dateTime.day().month(.abbreviated).year().hour().minute())
+    }
+}
+
+extension String {
+    /// The first letter in capitals ("mercredi 3 décembre" → "Mercredi 3 décembre").
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}

@@ -5,6 +5,8 @@ import { type Ctx, defineFixtures } from './types.ts';
 const user2 = async (ctx: Ctx) => ({ id: (await invitedUser(ctx)).id });
 const inviteEmail = (ctx: Ctx) => `invitee.${ctx.runId}@contract.plimail.test`;
 const NEW_ADMIN = 'new route (#49, administration): the old backend has none';
+const NEW_BACKUP =
+  'new backup flow (specs/api/admin.md#adminbackupprepare): the old backend has no prepare step';
 const v11 = 'V1.1-empty: the contract has the new answer, the old backend implements the route';
 
 /** Fixtures of the admin routes, by route id. See e2e/README.md. */
@@ -98,12 +100,22 @@ export default defineFixtures({
   'admin.deleteSystemEmail': {},
   ...Object.fromEntries(
     adminRoutes
-      .filter((r) => /^admin\.(\w+OidcProvider|backup\w+)$/.test(r.id) && r.id !== 'admin.listOidcProviders')
+      .filter((r) => /^admin\.\w+OidcProvider$/.test(r.id) && r.id !== 'admin.listOidcProviders')
       .map((r) => [r.id, v11EmptyCase(r, v11)]),
   ),
-  ...Object.fromEntries(
-    adminRoutes
-      .filter((r) => /^admin\.(\w+OidcProvider|backup\w+)$/.test(r.id) && r.id !== 'admin.listOidcProviders')
-      .map((r) => [r.id, v11EmptyCase(r, v11)]),
-  ),
+  // Backup: only the answers before the admin confirms (no backup of the lab is made or restored here).
+  'admin.backupReauth': {},
+  'admin.backupConfirm': {
+    name: 'wrong password',
+    body: { password: 'not-the-admin-password' },
+    expectStatus: 400,
+  },
+  'admin.backupCheck': { query: { scope: 'setup' }, expectStatus: 403 },
+  'admin.backupPrepare': { body: { includeSecrets: false }, expectStatus: 403, legacySkip: NEW_BACKUP },
+  'admin.backupDownload': { query: { token: 'unknown' }, expectStatus: 404, legacySkip: NEW_BACKUP },
+  'admin.backupRestore': {
+    query: { dryRun: '1' },
+    raw: { bytes: new Uint8Array([0x1f, 0x8b]), type: 'application/gzip' },
+    expectStatus: 403,
+  },
 });

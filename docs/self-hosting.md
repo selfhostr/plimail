@@ -9,7 +9,8 @@ This page covers the common case; every variable is documented in full in [`CONF
 - A host name with TLS terminated by a reverse proxy (Caddy, nginx, Traefik, Cloudflare Tunnel...). The
   backend serves plain HTTP only.
 - Outbound access to your mail providers' IMAP and SMTP servers.
-- PostgreSQL 16 (the version CI and the lab use).
+- PostgreSQL 14 or newer is required (the start and `--check-config=schema` refuse an older server); 16 is
+  the version CI and the lab use.
 
 ## Ready-made files
 
@@ -164,7 +165,10 @@ process at start with a message on stderr; values are never printed.
 | `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT_ID`                                        | Same for Microsoft accounts.                                                                                                                         | none, none, `common`                                                |
 | `INVITE_CATCHUP`                                                                          | `0` or `false` turns off the one-time catch-up of calendar invitations in recent mail after start.                                                   | on                                                                  |
 | `PUSH_RELAY_URL`, `PUSH_RELAY_TOKEN`                                                      | Push relay of the native apps (both or neither; https URL, token of 32 characters or more; read only when the VAPID pair is set).                    | none                                                                |
+| `DEVICE_TOKEN_TTL_DAYS`, `DEVICE_TOKEN_TTL_ADMIN_DAYS`                                    | Days a native app token is accepted after it was issued, for a user and an admin; the app refreshes it before.                                       | 90, 30                                                              |
+| `DEVICE_MAX_AGE_DAYS`, `DEVICE_MAX_AGE_ADMIN_DAYS`                                        | Days after its sign-in a native app may go on refreshing, for a user and an admin; then it signs in again.                                           | 365, 90                                                             |
 | `HEALTH_TOKEN`                                                                            | Bearer token (32 characters or more) that unlocks per-account detail on `/api/health`.                                                               | off                                                                 |
+| `BACKUP_MAX_BYTES`                                                                        | Largest backup file a restore accepts, in bytes.                                                                                                     | 50 MiB                                                              |
 | `UPDATE_CHECK_DISABLED`                                                                   | `1`, `true`, `yes` or `on` turns off the release check (no outbound request).                                                                        | off                                                                 |
 | `UPDATE_CHECK_REPO`                                                                       | `owner/name` queried for the latest release.                                                                                                         | the project's repository                                            |
 | `PLIMAIL_FAVICON_PROVIDER`                                                                | `https://` URL of the icon service asked last for a sender's favicon; `off` keeps every lookup on the instance.                                      | `https://twenty-icons.com`                                          |
@@ -221,6 +225,18 @@ mail.example.com {
 ```
 
 ## Backups
+
+### From the admin settings
+
+Settings > Admin > Backup downloads a `plimail-backup` file of the setup: users and their preferences, mail
+accounts, signatures, rules, calendars, contacts, PGP keys, scheduled messages and system settings. The
+mail itself is not in it: it syncs again from the IMAP servers. Passwords and keys are encrypted with a
+passphrase you choose (at least 12 characters), not with `ENCRYPTION_KEY`, so the file restores on another
+instance. Passkeys are not carried: users add them again. A restore replaces the whole setup of the
+instance after a dry run that shows what it will do. Uploads are limited to `BACKUP_MAX_BYTES` (50 MiB by
+default). Format and rules: `specs/api/admin.md#backup-format`.
+
+### The database
 
 All state is in PostgreSQL (accounts, cached mail headers and bodies, sessions, settings). Back up the
 database and your `.env` (the `ENCRYPTION_KEY` in particular: a dump is useless without it).

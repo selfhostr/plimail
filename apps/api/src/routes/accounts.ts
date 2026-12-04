@@ -4,8 +4,22 @@
 // itself belongs to the MailEngine, which this module starts, stops and asks about.
 import { accountsRoutes } from '@plimail/contract';
 import { decrypt, encrypt } from '@plimail/core';
+import { SmtpDisabledError } from '@plimail/smtp';
 import type { Context } from 'hono';
 import type { z } from 'zod';
+import {
+  CODE_TTL_MS,
+  cleanCode,
+  codeHash,
+  MAX_ATTEMPTS,
+  newCode,
+  normalizeAddress,
+  provesAddress,
+  SEND_LIMITS,
+  sameHash,
+  sendLimitHit,
+  verificationKey,
+} from '../accounts/addressVerification.ts';
 import { discoverAccountSettings } from '../accounts/autodiscover.ts';
 import { classifyAccountError } from '../accounts/errorCodes.ts';
 import { IMAP_PORTS, SMTP_PORTS, validateHost, validatePort } from '../accounts/hosts.ts';
@@ -20,6 +34,10 @@ import {
   passwordMissingForNewHost,
   ValidationError,
 } from '../accounts/validation.ts';
+import { clientIp } from '../auth/http.ts';
+import { rateLimitAddress } from '../auth/limits.ts';
+import { SystemEmailNotConfigured } from '../auth/mailer.ts';
+import { syncShareBindings } from '../calendar/shares.ts';
 import type { AppEnv } from '../env.ts';
 import type { EngineExtras } from '../mail/engine.ts';
 import type { InputPart, RouteModule } from '../route.ts';
@@ -41,6 +59,8 @@ const [
   updateNotificationFolders,
   testConnection,
   setSynced,
+  sendVerification,
+  confirmVerification,
 ] = accountsRoutes;
 
 const AUTODISCOVER_PER_MINUTE = 20;
@@ -66,7 +86,7 @@ const nameOf = (name: string, email: string): string => {
 };
 
 /** What the API returns of an account: no password, no token; the signature sanitized on every read. */
-function publicAccount(a: AccountRow) {
+export function publicAccount(a: AccountRow, verified = false) {
   return {
     id: a.id,
     name: a.name,
@@ -102,10 +122,11 @@ function publicAccount(a: AccountRow) {
     categorization_enabled: a.categorization_enabled,
     auto_cc_addresses: a.auto_cc_addresses,
     auto_bcc_addresses: a.auto_bcc_addresses,
+    verified,
   };
 }
 
-const publicAlias = (a: AliasRow) => ({
+export const publicAlias = (a: AliasRow) => ({
   id: a.id,
   account_id: a.account_id,
   name: a.name,
@@ -201,12 +222,21 @@ export const registerAccountRoutes: RouteModule = (api) => {
     return null;
   }
 
+  /** The account as the API returns it, with whether its address is proven. */
+  async function shown(row: AccountRow) {
+    const [proof] = await store.addressVerifications([row.id]);
+    return publicAccount(row, provesAddress(proof, row.email_address));
+  }
+
   api.route(list, async (c) => {
     const rows = await store.list(ownerId(c));
     const aliases = await store.aliasesOf(rows.map((r) => r.id));
+    const proofs = new Map(
+      (await store.addressVerifications(rows.map((r) => r.id))).map((v) => [v.account_id, v]),
+    );
     return c.json(
       rows.map((r) => ({
-        ...publicAccount(r),
+        ...publicAccount(r, provesAddress(proofs.get(r.id), r.email_address)),
         aliases: aliases.filter((a) => a.account_id === r.id).map(publicAlias),
       })),
       200,
@@ -511,7 +541,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
           if (fresh?.enabled && fresh.protocol === 'imap') await connect(fresh, 'reconnect');
         }).catch((err) => log.warn({ err, accountId: updated.id }, 'reconnect after update failed'));
       }
-      return c.json(publicAccount(updated), 200);
+      return c.json(await shown(updated), 200);
     },
     { onInvalid: (c, part, error) => (part === 'params' ? badId(c, part, error) : invalidUpdate(c, error)) },
   );
@@ -728,7 +758,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
       const folders = [...new Set(body.folders)];
       const updated = await store.update(ownerId(c), params.id, { notification_folders: folders });
       if (!updated) return notFound(c);
-      return c.json(publicAccount(updated), 200);
+      return c.json(await shown(updated), 200);
     },
     {
       onInvalid: (c, part, error) =>
@@ -906,6 +936,161 @@ export const registerAccountRoutes: RouteModule = (api) => {
         part === 'params'
           ? badId(c, part, error)
           : c.json({ error: 'paths must be a list of 1 to 2000 folder paths' }, 400),
+    },
+  );
+
+  // ── Address verification (specs/api/accounts.md#address-verification) ──
+  // The code goes through the system email only: the account's own SMTP server is the user's choice and
+  // would see the code, which would prove nothing. Every write to a pending code is conditional on the code
+  // read (a try is taken before the comparison), so parallel requests cannot get past MAX_ATTEMPTS.
+
+  const verifyKey = verificationKey(acc.encryptionKey);
+
+  api.route(
+    sendVerification,
+    async (c, { params }) => {
+      const userId = ownerId(c);
+      const account = await store.find(userId, params.id);
+      if (!account) return notFound(c);
+      const address = normalizeAddress(account.email_address);
+      if (!address) {
+        return c.json({ error: 'This account has no valid address', code: 'invalid_address' }, 400);
+      }
+      const [previous] = await store.addressVerifications([account.id]);
+      if (provesAddress(previous, account.email_address)) {
+        return c.json({ error: 'This address is already verified', code: 'already_verified' }, 409);
+      }
+      // The send is counted first, then the limits read with it: parallel sends see each other. The log is
+      // per user and per address, so removing and adding the account again starts no new budget.
+      const now = new Date();
+      const reserved = await store.reserveVerificationSend(userId, address, now);
+      const counted = sendLimitHit(await store.verificationSendCounts(userId, address, now));
+      // Per client address last, in memory, so a send refused above does not use that budget.
+      const byIp = counted
+        ? null
+        : acc.rateLimiter.consume(
+            `verification-send-ip:${rateLimitAddress(clientIp(c))}`,
+            SEND_LIMITS.ipHour,
+            3_600_000,
+          );
+      const hit = counted ?? (byIp?.limited ? { windowMs: byIp.resetMs } : null);
+      if (hit) {
+        await store.releaseVerificationSend(reserved);
+        c.header('Retry-After', String(Math.max(1, Math.ceil(hit.windowMs / 1000))));
+        return c.json(
+          { error: 'Too many codes sent; wait before asking for another', code: 'verification_rate_limited' },
+          429,
+        );
+      }
+      const code = newCode();
+      const to = account.email_address.trim();
+      try {
+        await deps.auth.mailer.send({
+          to,
+          subject: `Your Plimail verification code: ${code}`,
+          text: [
+            `Someone asked to use ${to} in Plimail.`,
+            '',
+            `Code: ${code}`,
+            '',
+            `It is valid for ${CODE_TTL_MS / 60_000} minutes. If you did not ask for it, ignore this message.`,
+          ].join('\n'),
+        });
+      } catch (err) {
+        if (err instanceof SystemEmailNotConfigured || err instanceof SmtpDisabledError) {
+          await store.releaseVerificationSend(reserved);
+          return c.json(
+            {
+              error: 'Address verification needs the system email, which is not set up',
+              code: 'system_email_unavailable',
+            },
+            503,
+          );
+        }
+        log.warn({ err, accountId: account.id }, 'address verification code not sent');
+        return c.json({ error: 'The code could not be sent', code: 'verification_send_failed' }, 502);
+      }
+      const expires = new Date(now.getTime() + CODE_TTL_MS);
+      await store.saveSentCode({
+        account_id: account.id,
+        user_id: userId,
+        address,
+        account_email: account.email_address,
+        verified_at: null,
+        code_hash: codeHash(verifyKey, account.id, address, code),
+        code_expires_at: expires,
+        attempts: 0,
+      });
+      return c.json({ sent: true as const, expires_at: expires.toISOString() }, 200);
+    },
+    { onInvalid: badId },
+  );
+
+  api.route(
+    confirmVerification,
+    async (c, { params, body }) => {
+      const account = await store.find(ownerId(c), params.id);
+      if (!account) return notFound(c);
+      const proven = async () =>
+        provesAddress((await store.addressVerifications([account.id]))[0], account.email_address);
+      const [row] = await store.addressVerifications([account.id]);
+      if (provesAddress(row, account.email_address)) return c.json({ verified: true as const }, 200);
+      const notPending = () =>
+        c.json(
+          { error: 'No code is pending for this address; send a new one', code: 'verification_not_pending' },
+          409,
+        );
+      const tooMany = () =>
+        c.json({ error: 'Too many wrong codes; send a new one', code: 'verification_attempts' }, 429);
+      const pending = row?.code_hash;
+      if (
+        !row ||
+        !pending ||
+        row.account_email !== account.email_address ||
+        row.address !== normalizeAddress(account.email_address)
+      ) {
+        return notPending();
+      }
+      // One try taken atomically before comparing: no try left (or the code changed or expired) ends here.
+      const now = new Date();
+      const attempts = await store.consumeVerificationAttempt(account.id, pending, MAX_ATTEMPTS, now);
+      if (attempts === null) {
+        if (await proven()) return c.json({ verified: true as const }, 200);
+        const [after] = await store.addressVerifications([account.id]);
+        if (after?.code_hash === pending && after.attempts >= MAX_ATTEMPTS) {
+          await store.dropVerificationCode(account.id, pending);
+          return tooMany();
+        }
+        return notPending();
+      }
+      if (sameHash(codeHash(verifyKey, account.id, row.address, cleanCode(body.code)), pending)) {
+        if (await store.markAddressVerified(account.id, pending, now)) {
+          // Calendar shares made to this address while nobody proved it are this user's now (pending).
+          await syncShareBindings(deps.db, [row.address]).catch((err: unknown) => {
+            log.warn({ err, accountId: account.id }, 'calendar shares not bound after an address proof');
+          });
+          return c.json({ verified: true as const }, 200);
+        }
+        return (await proven()) ? c.json({ verified: true as const }, 200) : notPending();
+      }
+      if (attempts >= MAX_ATTEMPTS) {
+        await store.dropVerificationCode(account.id, pending);
+        return tooMany();
+      }
+      return c.json(
+        {
+          error: 'This code is not the right one',
+          code: 'verification_code_invalid',
+          attempts_left: MAX_ATTEMPTS - attempts,
+        },
+        400,
+      );
+    },
+    {
+      onInvalid: (c, part, error) =>
+        part === 'params'
+          ? badId(c, part, error)
+          : c.json({ error: `Invalid body: ${error.issues[0]?.message}` }, 400),
     },
   );
 

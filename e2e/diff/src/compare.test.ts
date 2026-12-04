@@ -1014,3 +1014,179 @@ describe('shipped allowlist, G2 run 13: calendar sharing, uploaded attachments',
     expect(unexplained([contract(c, 'status', 'status', 401, 200)])).toBe(1);
   });
 });
+
+describe('shipped allowlist, G2 run 14: recurrence, thumbnails, ranges, admin users, reorder bound', () => {
+  const contract = (
+    c: string,
+    path: string,
+    kind: Difference['kind'],
+    legacy: Json | undefined,
+    neu: Json | undefined,
+  ): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId: c.replace(/ \[.*$/, ''),
+    case: c,
+    path,
+    kind,
+    legacy,
+    new: neu,
+  });
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+
+  it('new routes: the old 404 page, or a case that could not run there', () => {
+    expect(unexplained([contract('calendar.setEventRecurrence [ok]', 'status', 'status', 404, 200)])).toBe(0);
+    expect(unexplained([contract('admin.revokeUserSessions [ok]', 'status', 'status', 0, 200)])).toBe(0);
+    expect(
+      unexplained([contract('mail.getAttachmentThumbnail [png, 128]', 'status', 'status', 404, 200)]),
+    ).toBe(0);
+    expect(
+      unexplained([
+        contract('admin.revokeUserSessions [unknown]', 'response', 'type', '<!DOCTYPE html>\n<html>', {
+          error: 'User not found',
+        }),
+      ]),
+    ).toBe(0);
+    expect(unexplained([contract('admin.createUser [ok]', 'status', 'status', 200, 500)])).toBe(1);
+    expect(unexplained([contract('admin.listUsers', 'status', 'status', 404, 200)])).toBe(1);
+  });
+
+  it('attachment ranges: 206 and 416 where the old backend sent the whole file', () => {
+    expect(unexplained([contract('mail.getAttachment [range]', 'status', 'status', 200, 206)])).toBe(0);
+    expect(
+      unexplained([contract('mail.getAttachment [range past the end]', 'status', 'status', 200, 416)]),
+    ).toBe(0);
+    expect(unexplained([contract('mail.getAttachment [range]', 'status', 'status', 200, 500)])).toBe(1);
+    expect(unexplained([contract('mail.getAttachment', 'status', 'status', 200, 206)])).toBe(1);
+  });
+
+  it('rules.reorder: only the message of the empty body names the new bound', () => {
+    const c = 'rules.reorder [empty body]';
+    const old = 'ids must be an array';
+    expect(
+      unexplained([
+        contract(c, 'response.error', 'value', old, 'ids must be an array of at most 1000 rule ids'),
+      ]),
+    ).toBe(0);
+    expect(unexplained([contract(c, 'response.error', 'value', old, 'Internal server error')])).toBe(1);
+    expect(unexplained([contract(c, 'status', 'status', 400, 500)])).toBe(1);
+  });
+});
+
+describe('shipped allowlist, G2 run 15: change feed, device rotation, address verification', () => {
+  const diff = (
+    source: 'har' | 'contract',
+    c: string,
+    path: string,
+    kind: Difference['kind'],
+    legacy: Json | undefined,
+    neu: Json | undefined,
+  ): Difference => ({
+    source,
+    key: source === 'har' ? c : '(contract)',
+    routeId: source === 'har' ? undefined : c.replace(/ \[.*$/, ''),
+    case: source === 'har' ? undefined : c,
+    path,
+    kind,
+    legacy,
+    new: neu,
+  });
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+
+  it('new routes: the old 404 page, or a case that could not run there', () => {
+    expect(unexplained([diff('contract', 'sync.changes [no session]', 'status', 'status', 404, 401)])).toBe(
+      0,
+    );
+    expect(
+      unexplained([
+        diff('contract', 'auth.deviceRefresh [a device token swaps itself]', 'status', 'status', 0, 200),
+      ]),
+    ).toBe(0);
+    expect(
+      unexplained([
+        diff(
+          'contract',
+          'accounts.confirmVerification [not found]',
+          'response',
+          'type',
+          '<!DOCTYPE html>\n<html>',
+          {
+            error: 'Account not found',
+          },
+        ),
+      ]),
+    ).toBe(0);
+    expect(unexplained([diff('contract', 'sync.changes [bad cursor]', 'status', 'status', 400, 500)])).toBe(
+      1,
+    );
+    expect(unexplained([diff('contract', 'sync.status', 'status', 'status', 200, 401)])).toBe(1);
+  });
+
+  it('accounts: only a boolean `verified` the old side does not have', () => {
+    expect(
+      unexplained([diff('har', 'POST /api/accounts', 'response.verified', 'extra-key', undefined, false)]),
+    ).toBe(0);
+    expect(
+      unexplained([
+        diff('contract', 'accounts.list [auto]', 'response[].verified', 'extra-key', undefined, false),
+      ]),
+    ).toBe(0);
+    expect(
+      unexplained([
+        diff('contract', 'accounts.list [auto]', 'response[].verified', 'extra-key', undefined, 'yes'),
+      ]),
+    ).toBe(1);
+    expect(
+      unexplained([
+        diff('contract', 'accounts.list [auto]', 'response[].verified_at', 'extra-key', undefined, false),
+      ]),
+    ).toBe(1);
+    expect(unexplained([diff('har', 'POST /api/accounts', 'response.verified', 'value', true, false)])).toBe(
+      1,
+    );
+  });
+});
+
+describe('shipped allowlist, G2 run 14: reply draft hints asked once less', () => {
+  const har = (
+    path: string,
+    kind: Difference['kind'],
+    legacy: Json | undefined,
+    neu: Json | undefined,
+  ): Difference => ({
+    source: 'har',
+    key: 'POST /api/mail/reply-drafts/indicators',
+    routeId: 'mail.replyDraftIndicators',
+    path,
+    kind,
+    legacy,
+    new: neu,
+  });
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+  const no = { exists: false };
+
+  it('one call fewer and the shifted pairs, with no draft on either side', () => {
+    expect(
+      unexplained([
+        har('(call)', 'missing-call', 200, undefined),
+        har('request.ids', 'length', 4, 3),
+        har('request.ids', 'length', 3, 4),
+        har('response.indicators.<id#4>', 'missing-key', no, undefined),
+        har('response.indicators.<id#4>', 'extra-key', undefined, no),
+      ]),
+    ).toBe(0);
+  });
+
+  it('still reports a second missing call, a longer gap or a hint that says a draft exists', () => {
+    expect(
+      unexplained([
+        har('(call)', 'missing-call', 200, undefined),
+        har('(call)', 'missing-call', 200, undefined),
+      ]),
+    ).toBe(1);
+    expect(unexplained([har('request.ids', 'length', 4, 2)])).toBe(1);
+    expect(unexplained([har('response.indicators.<id#4>', 'extra-key', undefined, { exists: true })])).toBe(
+      1,
+    );
+  });
+});

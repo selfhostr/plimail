@@ -1,0 +1,142 @@
+# Native app push API
+
+Push notifications for the native apps (Android in Kotlin, iOS in SwiftUI). New in the rewrite (the old
+backend had browser Web Push only, `auth.pushSubscribe`); asked on #49 for the mobile apps.
+Contract: `packages/contract/src/api/push.ts`.
+
+## How it fits the relay
+
+The apps do not hold a Web Push endpoint of their own: FCM and APNs only know device tokens. The push relay
+(`apps/push-relay`, see its README) turns one into the other, and it is the only place that holds the FCM
+service account and the APNs key. The instance never sees an FCM or APNs token:
+
+1. The app reads `push.config`: the instance's VAPID public key and the relay origin.
+2. The app generates a P-256 key pair and a 16-byte auth secret (Web Push, RFC 8291), then calls the relay,
+   `POST <relayUrl>/register {platform: "fcm" | "apns", deviceToken, applicationServerKey: vapidPublicKey,
+   sandbox?}`, and gets `{endpoint, token}`.
+3. The app calls `push.registerDevice` with that endpoint and its public keys.
+4. On new mail the instance encrypts the payload for those keys (aes128gcm) and posts it to the endpoint with
+   its VAPID signature and `X-Relay-Token` (`PUSH_RELAY_URL`, `PUSH_RELAY_TOKEN`). The relay forwards the
+   ciphertext to FCM or APNs; the app decrypts it.
+5. To stop for good (sign out, uninstall flow), the app calls `push.unregisterDevice`, then the relay's
+   `DELETE /register/:token {deviceToken}` (only the device can prove that token).
+
+Configuration: on the instance, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (as for browser push) and
+`PUSH_RELAY_URL`, `PUSH_RELAY_TOKEN` (both or neither, https, token of 32 characters or more). On the relay,
+`FCM_SERVICE_ACCOUNT_FILE` and the four `APNS_*` (see `apps/push-relay/relay.env.example`). Without a relay,
+`push.config` answers `relayUrl: null` and `push.registerDevice` 503.
+
+Storage: `push_devices` (migration `0054_push_installs`, a new table the old backend ignores): one row per
+install, at most 20 per user, deleted with the user. Endpoint and keys are capabilities: never listed,
+never logged (logs carry the install id).
+
+The endpoint is unique across users. The relay answers the same endpoint for the same phone and instance,
+so when a second user registers it (a phone handed over, an app signed out of one account and into
+another), the first user's row is deleted in the same transaction, with any browser subscription on that
+endpoint: the phone only ever gets the mail of the last user who registered it.
+
+An install lives as long as the sign-in that registered it, never one named in the body:
+
+- registered with a device token (`Authorization: Bearer`, specs/api/auth.md#device-tokens): pushes only
+  while that token is not revoked, was used in the last 90 days and is on the user's current session epoch
+  (a password change or "sign out everywhere" ends it); `deviceTokenId` names it;
+- registered with a cookie session: pushes only while that session exists, is unexpired and is on the
+  current epoch; `auth.logout` of that session deletes it (a bearer `auth.logout` deletes the installs of
+  its token).
+
+The check runs at each send; an install whose sign-in is gone is deleted then. Until the `device_tokens`
+table exists (its migration), an install can only come from a cookie session.
+
+Every route needs a session (401 otherwise) and only reads or changes the session user's rows (INV-24).
+
+`PushDevice`: `{ id: uuid, platform: "android" | "ios", deviceTokenId: string | null, appVersion, locale,
+previews: boolean, createdAt (ISO), updatedAt (ISO), lastPushAt: ISO | null }`.
+
+## Payload
+
+The decrypted JSON an app gets for new mail, at most 2897 bytes:
+
+```json
+{
+  "v": 1,
+  "type": "new_mail",
+  "accountId": "uuid",
+  "folder": "INBOX",
+  "count": 2,
+  "messageId": "uuid",
+  "unreadCount": 14
+}
+```
+
+- No mail content by default: the app fetches the message (`messageId`, the latest of the `count` new
+  ones) over its authenticated connection. `unreadCount` (unread INBOX mail over the enabled accounts, the
+  badge) is left out when it could not be read.
+- `from` (sender name, else address) and `subject` are added only when the install registered with
+  `previews: true`, cut on a grapheme boundary (ellipsis) to fit the relay's 3000-byte ciphertext cap.
+- Who gets a push, when, and for which folders is the same as for browser push: nothing for a muted or
+  disabled account (mute is per account, there is no per-device or per-user mute), only for the folders the account notifies about (`accounts.updateNotificationFolders`,
+  INBOX by default), INBOX alerts as the engine filtered them (rules that mark read, INV-23), the same
+  10-minute dedup of message ids and the same per-user budget (10 pushes a minute). The user's
+  notification rules (muted threads, important senders, quiet hours, `auth.md#authpatchpreferences`) apply
+  to native and browser pushes alike. The important-sender override (past quiet hours or a folder that is
+  not notified) never applies in a folder whose special use is `\Junk` or `\Trash`, so a spoofed
+  important sender in spam or deleted mail does not push; a Junk folder the account notifies about still
+  pushes like any notified folder outside quiet hours; the apps may add the system's do-not-disturb. `PUSH_DISABLED` and `IMAP_READ_ONLY`
+  stop native pushes too.
+- Delivery: a send whose connection to the relay failed (ECONNRESET, ETIMEDOUT, ENOTFOUND, EAI_AGAIN,
+  ECONNREFUSED, EPIPE, socket timeout) or that the relay answered 503 or 504 is tried once more after 2 s
+  (a retry after a timeout may deliver twice). 429 (a relay limit) and 502 (the relay already backed off on
+  FCM or APNs) are not retried, nor any other error. 404 or 410 (the relay, or FCM/APNs through
+  it, says the device is gone) deletes the install. Other failures are logged with the install id.
+  `lastPushAt` is set on each delivered push.
+
+## push.config
+
+`GET /api/push/config`.
+
+200 `{ "vapidPublicKey": string | null, "relayUrl": string | null }`. `vapidPublicKey` is null without VAPID
+keys; `relayUrl` (an origin, no path) is null without `PUSH_RELAY_URL` or without VAPID keys. Native push
+works only when both are set.
+
+## push.listDevices
+
+`GET /api/push/devices`.
+
+200 `{ "devices": PushDevice[] }`, oldest first. The Settings > Security device list shows them next to
+the device tokens, matched by `deviceTokenId`.
+
+## push.registerDevice
+
+`POST /api/push/devices`. Body:
+
+- `platform`: `android` or `ios`.
+- `endpoint`: what the relay answered, at most 2048 characters. Must be `https` on the configured relay's
+  origin, path `/push/<token>`: any other endpoint is 400 `Push endpoint is not on this instance's relay.`
+  (browsers keep using `auth.pushSubscribe`).
+- `keys`: `{ p256dh, auth }`, base64url, the uncompressed P-256 public key (65 bytes, starting 0x04) and the
+  16-byte auth secret; anything else is 400.
+- `appVersion`: 1 to 32 characters. `locale`: BCP 47 (`fr-CH`), for the app's own wording.
+- `previews` (optional, default false): let pushes carry the sender and subject.
+
+The sign-in it is tied to is the request's own (see above); a `deviceTokenId` in the body is ignored.
+Registering the same endpoint again updates the row (keys, versions, locale, previews, sign-in) and keeps
+its id; registered by another user, it becomes theirs (new id). A browser subscription on the same endpoint
+(`push_subscriptions`) is deleted, so the device is not pushed twice.
+
+200 `{ "device": PushDevice }`. 400 for an invalid body or an endpoint off the relay. 409 `Too many
+devices registered: remove one first.` when the user already has 20 other installs. 503 `Native push is not
+configured on this server.` without VAPID keys or relay. 429 `Too many push registrations. Try again in
+a minute.` with `Retry-After` (seconds) past 30 calls a minute per user (each call is a transaction under an
+advisory lock; an app registers at start and when its push token changes). A body that fails validation
+answers 400 and is not counted; every other call counts, before the relay check.
+
+## push.unregisterDevice
+
+`DELETE /api/push/devices/:id`. Deletes the install: no more pushes to it. The app then also unregisters from
+the relay with its device token.
+
+200 `{ "ok": true }`. 400 `Invalid id` when `id` is not a uuid. 404 `Device not found` when the user has no
+such install.
+
+Source: none in the old backend (new routes); the relay protocol is `apps/push-relay/src/app.ts`, the
+alerting rules are `packages/push/src/notify.ts` and `apps/api/src/push/notifier.ts`.

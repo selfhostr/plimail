@@ -27,6 +27,36 @@ export const SmtpDisabledBody = ErrorBody.extend({ code: z.literal('smtp_disable
  */
 export const CaldavReadOnlyBody = ErrorBody.extend({ code: z.literal('caldav_read_only') });
 
+// Headers (RouteContract `headers` and `responseHeaders`). Not exported under a type-like name on purpose:
+// they are expanded into per-header parameters, never models.
+
+const etag = z
+  .string()
+  .meta({ description: 'Opaque validator of the bytes, to send back in `If-None-Match`.' });
+
+/** A cacheable download: its `ETag` (also on the 304). */
+export const etagHeader = z.object({ ETag: etag });
+
+/** A conditional GET: `If-None-Match` naming the ETag answers 304 with no body. */
+export const conditionalHeaders = z.object({
+  'If-None-Match': z
+    .string()
+    .optional()
+    .meta({ description: 'An `ETag` received before: 304 when unchanged.' }),
+});
+
+/** A conditional GET that also takes one byte range (attachments). */
+export const rangeHeaders = conditionalHeaders.extend({
+  Range: z
+    .string()
+    .optional()
+    .meta({ description: 'One `bytes=first-last` range (resuming a download): the answer is a 206.' }),
+  'If-Range': z
+    .string()
+    .optional()
+    .meta({ description: 'The `ETag` the range belongs to: a different one gets the whole file (200).' }),
+});
+
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
 const NO_CONTROL = /^[^\x00-\x1f\x7f]*$/;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
@@ -46,3 +76,17 @@ export const multilineText = (max: number) =>
     .max(max)
     .transform((s) => s.replace(/\r\n/g, '\n'))
     .pipe(z.string().regex(NO_CONTROL_BUT_LF, 'must not contain control characters other than line breaks'));
+
+/**
+ * A paging number of the query string (`limit`, `offset`). The server reads it from the text as it always
+ * did (`parseInt`, a repeated key arrives as an array and passes), so the validation is unchanged; the
+ * OpenAPI document (scripts/openapi.ts) shows it as a plain integer, which is what a client sends and what
+ * the Swift and Kotlin generators need instead of a string-or-array type.
+ */
+export const queryInt = <T extends z.ZodType>(schema: T) =>
+  schema.meta({
+    override: ({ jsonSchema }: { jsonSchema: Record<string, unknown> }) => {
+      for (const key of Object.keys(jsonSchema)) delete jsonSchema[key];
+      jsonSchema.type = 'integer';
+    },
+  });

@@ -1,11 +1,23 @@
 // Calendar sharing (specs/api/calendar.md#sharing): shares and public links live in Postgres, because CalDAV has
-// no sharing standard. A share names an address and is bound, when it is made, to the one other user of the
-// instance with a mail account at that address (`calendar_share_recipients`). Only that user ever sees it. A mail
-// account's address is typed by its user and proved by nothing, so who holds an address later, or holds it too,
-// gets nothing; an address no user or several users hold binds nobody. An address a CalDAV server merely lists
-// never counts.
+// no sharing standard. A share names an address and is bound (`calendar_share_recipients`) to the one other user
+// of the instance who has **verified** that address (accounts/addressVerification.ts): a code sent there and typed
+// back. A typed `email_address` alone, an alias, or an address a CalDAV server lists never counts.
+// - At creation, the share is bound when exactly one other user holds a proof for the address.
+// - A share nobody could be bound to is bound when a proof appears (`syncSharesFor`, run when the user verifies
+//   an address and when they list the shares made to them, best effort: the calendar reads never run it).
+// - A bound user sees the share only while they hold the proof; a binding to a user without one (the 0019
+//   backfill bound shares to holders of unproven addresses) gives way to the one user who proves the address,
+//   and the share is pending again for that user.
 import type { Database } from '@plimail/core';
 import { type ColumnType, type Generated, sql } from 'kysely';
+import {
+  firstVerifiedAddressSql,
+  isVerifiedAddressOf,
+  normalizeAddress,
+  provenAddressSql,
+  verifiedAddressesOf,
+  verifiedAddressHolders,
+} from '../accounts/addressVerification.ts';
 import { FALLBACK_COLOR } from './store.ts';
 
 type SharesTable = {
@@ -50,19 +62,97 @@ export async function ownedCalendar(db: Database, userId: string, calendarId: st
 }
 
 /**
- * The user a new share to `email` is for: the one user other than the owner with a mail account at that address,
- * or null when there is none or more than one (an address is not proved, so a second claimant voids it).
+ * The user a new share to `email` is for: the one user other than the owner who verified that address, or null
+ * when there is none or more than one.
  */
 export async function recipientFor(db: Database, ownerId: string, email: string): Promise<string | null> {
-  const rows = await db
-    .selectFrom('email_accounts')
-    .select('user_id')
-    .distinct()
-    .where(sql<boolean>`lower(email_address) = ${email}`)
-    .where('user_id', '<>', ownerId)
-    .limit(2)
+  const address = normalizeAddress(email);
+  if (!address) return null;
+  const holders = ((await verifiedAddressHolders(db, [address])).get(address) ?? []).filter(
+    (u) => u !== ownerId,
+  );
+  return holders.length === 1 ? (holders[0] ?? null) : null;
+}
+
+/** The form a share's address is stored in: normalized when it can be, else as typed in lower case. */
+export const shareAddress = (email: string): string => normalizeAddress(email) ?? email.trim().toLowerCase();
+
+/**
+ * Brings the bindings of the shares made to these addresses in line with the proofs: a share whose bound user no
+ * longer proves its address, or that nobody was bound to, goes to the one other user who proves it now (pending
+ * again), or to nobody. A binding to a user who still proves the address is kept.
+ */
+export async function syncShareBindings(db: Database, addresses: string[]): Promise<void> {
+  const wanted = [...new Set(addresses.map(shareAddress))];
+  if (!wanted.length) return;
+  await normalizeStoredShareAddresses(db);
+  const holders = await verifiedAddressHolders(db, wanted);
+  const shares = await sharing(db)
+    .selectFrom('calendar_shares as s')
+    .innerJoin('calendars as c', 'c.id', 's.calendar_id')
+    .leftJoin('calendar_share_recipients as r', 'r.share_id', 's.id')
+    .select(['s.id', 's.email', 'c.user_id as owner_id', 'r.user_id as bound'])
+    .where('s.email', 'in', wanted)
     .execute();
-  return rows.length === 1 ? (rows[0]?.user_id ?? null) : null;
+  for (const sh of shares) {
+    const proven = (holders.get(sh.email) ?? []).filter((u) => u !== sh.owner_id);
+    if (sh.bound && proven.includes(sh.bound)) continue;
+    const next = proven.length === 1 ? (proven[0] as string) : null;
+    if (next === sh.bound) continue;
+    await db.transaction().execute(async (trx) => {
+      // Only if the binding is still the one read: two syncs at once do not undo each other.
+      const gone = sh.bound
+        ? await sharing(trx)
+            .deleteFrom('calendar_share_recipients')
+            .where('share_id', '=', sh.id)
+            .where('user_id', '=', sh.bound)
+            .executeTakeFirst()
+        : null;
+      if (sh.bound && Number(gone?.numDeletedRows ?? 0) === 0) return;
+      if (next) {
+        const added = await sharing(trx)
+          .insertInto('calendar_share_recipients')
+          .values({ share_id: sh.id, user_id: next })
+          .onConflict((oc) => oc.column('share_id').doNothing())
+          .executeTakeFirst();
+        if (Number(added?.numInsertedOrUpdatedRows ?? 0) === 0) return;
+      }
+      // Whoever accepted before was someone else: the new recipient answers for themselves.
+      await sharing(trx)
+        .updateTable('calendar_shares')
+        .set({ status: 'pending' })
+        .where('id', '=', sh.id)
+        .execute();
+    });
+  }
+}
+
+/**
+ * Shares stored before addresses were normalized kept a non-ASCII domain as typed: rewritten once in the form the
+ * proofs use (IDNA), so they can match. Idempotent; a row whose normalized form is already shared on the same
+ * calendar is left as it is (that share exists under the new form).
+ */
+export async function normalizeStoredShareAddresses(db: Database): Promise<void> {
+  const rows = await sharing(db)
+    .selectFrom('calendar_shares')
+    .select(['id', 'email'])
+    .where(sql<boolean>`email !~ '^[ -~]*$'`)
+    .execute();
+  for (const r of rows) {
+    const next = normalizeAddress(r.email);
+    if (!next || next === r.email) continue;
+    await sql`
+      UPDATE calendar_shares s SET email = ${next}
+      WHERE s.id = ${r.id} AND s.email = ${r.email}
+        AND NOT EXISTS (
+          SELECT 1 FROM calendar_shares o WHERE o.calendar_id = s.calendar_id AND o.email = ${next}
+        )`.execute(db);
+  }
+}
+
+/** syncShareBindings for the addresses the user proves now. */
+export async function syncSharesFor(db: Database, userId: string): Promise<void> {
+  await syncShareBindings(db, await verifiedAddressesOf(db, userId));
 }
 
 type ShareRow = { id: string; email: string; permission: string; status: string };
@@ -107,7 +197,11 @@ export async function insertShare(
   return db.transaction().execute(async (trx) => {
     const row = await sharing(trx)
       .insertInto('calendar_shares')
-      .values({ calendar_id: share.calendarId, email: share.email, permission: share.permission })
+      .values({
+        calendar_id: share.calendarId,
+        email: shareAddress(share.email),
+        permission: share.permission,
+      })
       .onConflict((oc) => oc.columns(['calendar_id', 'email']).doNothing())
       .returning(['id', 'email', 'permission', 'status'])
       .executeTakeFirst();
@@ -123,15 +217,14 @@ export async function insertShare(
   });
 }
 
-/** The addresses of the user's own mail accounts, lower case. */
+/** The addresses the user proved, normalized: only those make a share theirs. */
 export async function ownMailAddresses(db: Database, userId: string): Promise<string[]> {
-  const rows = await db
-    .selectFrom('email_accounts')
-    .select(sql<string>`lower(email_address)`.as('email'))
-    .where('user_id', '=', userId)
-    .execute();
-  return [...new Set(rows.map((r) => r.email))];
+  return verifiedAddressesOf(db, userId);
 }
+
+/** True when the user proved this address (sharing with it would be sharing with themselves). */
+export const isOwnAddress = (db: Database, userId: string, email: string): Promise<boolean> =>
+  isVerifiedAddressOf(db, userId, email);
 
 export type SharedCalendarRow = {
   share_id: string;
@@ -144,7 +237,10 @@ export type SharedCalendarRow = {
   status: string;
 };
 
-/** The shares addressed to the user (pending and active) on calendars that are still there. */
+/**
+ * The shares addressed to the user (pending and active) on calendars that are still there: bound to the user,
+ * and only while the user proves the share's address.
+ */
 export async function sharedWithUser(db: Database, userId: string): Promise<SharedCalendarRow[]> {
   const rows = await sharing(db)
     .selectFrom('calendar_shares as s')
@@ -157,13 +253,13 @@ export async function sharedWithUser(db: Database, userId: string): Promise<Shar
       sql<string>`COALESCE(c.display_name, c.name)`.as('name'),
       sql<string>`COALESCE(c.color, c.server_color, ${FALLBACK_COLOR})`.as('color'),
       'o.display_name as owner_name',
-      sql<string>`COALESCE(
-        (SELECT lower(e.email_address) FROM email_accounts e WHERE e.user_id = o.id ORDER BY e.created_at LIMIT 1),
-        o.username)`.as('owner_email'),
+      // Only an address the owner proved is shown as theirs.
+      sql<string>`COALESCE(${firstVerifiedAddressSql('o.id')}, o.username)`.as('owner_email'),
       's.permission',
       's.status',
     ])
     .where('r.user_id', '=', userId)
+    .where(provenAddressSql('r.user_id', 's.email'))
     .where('c.ignored', '=', false)
     .where('c.user_id', '<>', userId)
     .orderBy('s.created_at')
@@ -192,6 +288,7 @@ export async function shareForUser(db: Database, userId: string, shareId: string
       .select(['s.id', 's.status'])
       .where('s.id', '=', shareId)
       .where('r.user_id', '=', userId)
+      .where(provenAddressSql('r.user_id', 's.email'))
       .where('c.user_id', '<>', userId)
       .executeTakeFirst()) ?? null
   );
@@ -236,22 +333,35 @@ const PRIVATE_CLASS = /^CLASS(?:;[^:\r\n]*)?:(PRIVATE|CONFIDENTIAL)\s*$/im;
 /** An event its owner marked private: shared and published calendars leave it out. */
 export const isPrivateEvent = (ical: string): boolean => PRIVATE_CLASS.test(unfold(ical));
 
+/** Resources merged between two yields to the event loop, so a large feed does not stall other requests. */
+const MERGE_BATCH = 200;
+
 /**
- * One VCALENDAR with the events of many resources. Each VTIMEZONE appears once, and an event the owner
- * marked `CLASS:PRIVATE` or `CONFIDENTIAL` is left out: a link anyone can open must not publish it. The owner's
- * own export (`calendar.exportIcs`) keeps those and has no METHOD (`{ owner: true }`).
+ * One VCALENDAR with the events of many resources. Each VTIMEZONE appears once. A resource whose events
+ * the owner marked `CLASS:PRIVATE` or `CONFIDENTIAL` is left out whole, its exceptions (`RECURRENCE-ID`
+ * overrides) included even when they carry no class of their own: a link anyone can open must not publish
+ * them. The owner's own export (`calendar.exportIcs`) keeps those and has no METHOD (`{ owner: true }`).
+ * Every `MERGE_BATCH` resources it yields to the event loop.
  */
-export function mergeIcs(name: string, icals: string[], opts: { owner?: boolean } = {}): string {
+export async function mergeIcs(
+  name: string,
+  icals: readonly string[],
+  opts: { owner?: boolean } = {},
+): Promise<string> {
   const zones = new Map<string, string>();
   const events: string[] = [];
-  for (const ical of icals) {
+  for (let i = 0; i < icals.length; i++) {
+    if (i > 0 && i % MERGE_BATCH === 0) await new Promise<void>((r) => setImmediate(r));
+    const ical = icals[i] as string;
+    const hidden = isPrivateEvent(ical);
     for (const block of components(ical)) {
       const text = block.join('\r\n');
       if (block[0]?.toUpperCase() === 'BEGIN:VTIMEZONE') {
+        if (hidden && !opts.owner) continue;
         const tzid = /^TZID:(.+)$/m.exec(unfold(text))?.[1]?.trim() ?? text;
         if (!zones.has(tzid)) zones.set(tzid, text);
       } else if (block[0]?.toUpperCase() === 'BEGIN:VEVENT') {
-        if (opts.owner || !PRIVATE_CLASS.test(unfold(text))) events.push(text);
+        if (opts.owner || !hidden) events.push(text);
       }
     }
   }

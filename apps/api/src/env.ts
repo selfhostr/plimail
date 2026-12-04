@@ -4,6 +4,7 @@ import type { Database, EventBus, Logger } from '@plimail/core';
 import type { AccountsDeps } from './accounts/deps.ts';
 import type { RemoteDavClients } from './addressBooks/clients.ts';
 import type { AiServices } from './ai/services.ts';
+import type { DeviceLifetimes } from './auth/deviceTokens.ts';
 import type { AuthServices } from './auth/services.ts';
 import type { CalendarServices } from './calendar/services.ts';
 import type { CategoryListDeps } from './categories/sources.ts';
@@ -35,6 +36,18 @@ export type ApiConfig = {
   encryptionKey: string;
   /** `VAPID_PUBLIC_KEY`, when both VAPID keys are set: web push is configured. */
   vapidPublicKey: string | null;
+  /**
+   * The origin of `PUSH_RELAY_URL` (https only), when set: native app push goes through it. Left out or null:
+   * no relay. Validated with `PUSH_RELAY_TOKEN` at boot (`loadPushRelay`).
+   */
+  pushRelayOrigin?: string | null;
+  /**
+   * The absolute lifetimes of device tokens (`DEVICE_TOKEN_TTL_DAYS` and co, auth/deviceTokens.ts). Left out:
+   * the defaults.
+   */
+  deviceLifetimes?: DeviceLifetimes;
+  /** `BACKUP_MAX_BYTES`: the largest backup upload a restore reads. Left out: 50 MiB. */
+  backupMaxBytes?: number;
 };
 
 /** One row of `users` as the guards need it. */
@@ -97,6 +110,8 @@ export type AppDeps = {
    * on the guarded outbound fetch and `mailAccounts.discoveryDns` (davDiscovery/services.ts). Tests set doubles.
    */
   davDiscovery?: DavDiscoveryServices;
+  /** Backup settings for tests: a cheaper passphrase derivation (scrypt N = 2^kdfLogN). Default 2^17. */
+  backup?: { kdfLogN?: number };
 };
 
 export type AppEnv = {

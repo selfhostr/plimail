@@ -1936,6 +1936,12 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       const until = new Date(Date.now() + 86_400_000).toISOString();
       expect((await call('POST', `/api/mail/messages/${a.id}/snooze`, { until })).data).toEqual({ ok: true });
       expect(deps.engine.folders(acc)).toContain('Snoozed');
+      // The new folder is synced while still empty, before the first move into it (G2 run 14).
+      const order = deps.engine.calls
+        .filter((c) => (c.method === 'syncFolder' && c.args[1] === 'Snoozed') || c.method === 'move')
+        .map((c) => c.method);
+      expect(order[0]).toBe('syncFolder');
+      expect(order).toContain('move');
       expect((await rowById(a.id))?.folder).toBe('Snoozed');
       expect((await rowById(b.id))?.folder).toBe('Snoozed');
       expect((await rowById(c.id))?.folder).toBe('INBOX');
@@ -2484,7 +2490,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((body.data.attachments as Row[]).map((a) => a.part)).toEqual(['3']);
       expect(body.data.inlineImagesFitted).toBe(false);
       const stored = await rowById(m.id);
-      expect(stored?.body_html).toContain('<!--mf-cids-settled:3-->');
+      expect(stored?.body_html).toContain('<!--mf-cids-settled:4-->');
 
       // Settled: served from the database, no new fetch, and a prefetch gets it too.
       const before = deps.engine.calls.length;

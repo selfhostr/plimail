@@ -22,4 +22,13 @@ export default defineFixtures({
       legacySkip: NEW,
     },
   ],
+  'sync.changes': [
+    { name: 'first call is a reset', legacySkip: 'new route (#49, mobile): the old backend has none' },
+    {
+      name: 'bad cursor',
+      query: { cursor: 'not-a-cursor' },
+      expectStatus: 400,
+      legacySkip: 'new route (#49, mobile): the old backend has none',
+    },
+  ],
 });

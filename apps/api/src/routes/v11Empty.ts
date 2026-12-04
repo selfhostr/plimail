@@ -86,7 +86,6 @@ const ADMIN = new Set([
   'ai.codexStatus',
   'ai.codexCancel',
   'ai.codexDisconnect',
-  'backup.download',
 ]);
 
 /**

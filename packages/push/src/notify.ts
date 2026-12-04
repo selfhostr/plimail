@@ -1,16 +1,34 @@
 import type { Logger } from '@plimail/core';
+import { fanOutToDevices, type MobileFanoutDeps, mobileNewMailPayload, type RetryOptions } from './mobile.ts';
 import { type AlertMessage, newMailPayload } from './payload.ts';
+import { applyNotifyRules, inQuietHours, NO_RULES, type NotifyRules, type ThreadIds } from './rules.ts';
 import type { PushSender } from './sender.ts';
 import type { PushStore } from './store.ts';
 
 export type NotifierDeps = {
-  store: Pick<PushStore, 'list' | 'removeIds' | 'accountState' | 'unreadCount'>;
+  /**
+   * `notifyRules` and `threadIds` apply the user's notification rules (important senders, muted threads,
+   * quiet hours); without them no rule applies beyond the account mute and its folders. `folderSpecialUse`
+   * keeps the important-sender override out of Junk and Trash.
+   */
+  store: Pick<PushStore, 'list' | 'removeIds' | 'accountState' | 'unreadCount'> &
+    Partial<Pick<PushStore, 'notifyRules' | 'threadIds' | 'folderSpecialUse'>>;
   send: PushSender;
   log: Pick<Logger, 'warn' | 'error'>;
+  /**
+   * The native app installs (`push_devices`). They get the same pushes, after the same mute, folder and
+   * dedup checks, with the minimal payload of `mobileNewMailPayload`, through the relay.
+   */
+  devices?: MobileFanoutDeps['devices'];
+  /** Retries of a native app send (tests pass no delays). */
+  retry?: RetryOptions;
   /** How long a message id stays remembered so a re-listed message does not alert twice. Default 10 minutes. */
   dedupMs?: number;
   now?: () => number;
 };
+
+/** What a push is about, once the account and the user's rules let it through. */
+export type PushSelection = { messages: AlertMessage[]; count: number };
 
 export type NewMailNotifier = {
   /**
@@ -28,6 +46,21 @@ export type NewMailNotifier = {
   ): Promise<void>;
   /** Whether the account is set to push for `folder` (and is not muted or disabled); false on any error. */
   wants(accountId: string, folder: string): Promise<boolean>;
+  /**
+   * The messages that would push, after the account (mute, disabled, owner) and the user's rules: muted
+   * threads dropped, then only important senders when the folder is not notified or quiet hours are on
+   * (never in Junk or Trash).
+   * Null when nothing pushes, also on a database error of the account read. Never throws.
+   */
+  select(
+    userId: string,
+    accountId: string,
+    messages: AlertMessage[],
+    alertCount: number | undefined,
+    folder: string,
+  ): Promise<PushSelection | null>;
+  /** Sends a selection from `select` to every device of the user (dedup, payload, pruning). Never throws. */
+  deliver(userId: string, accountId: string, folder: string, selection: PushSelection): Promise<void>;
 };
 
 type NewMessagesLike = {
@@ -82,28 +115,93 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
     return out;
   }
 
-  async function notifyNewMail(
+  async function rulesOf(userId: string): Promise<NotifyRules> {
+    if (!store.notifyRules) return NO_RULES;
+    try {
+      return await store.notifyRules(userId);
+    } catch (err) {
+      // A push is never dropped because the rules could not be read: they only narrow it.
+      log.warn({ err, userId }, 'push: notification rules unavailable, pushing without them');
+      return NO_RULES;
+    }
+  }
+
+  /**
+   * The folder's special use, for the important-sender override. Fails closed: on a database error the
+   * folder counts as Junk unless it is INBOX, so a spoofed important sender in spam never pushes because
+   * of a read error.
+   */
+  async function specialUseOf(accountId: string, folder: string): Promise<string | null> {
+    if (folder === 'INBOX' || !store.folderSpecialUse) return null;
+    try {
+      return await store.folderSpecialUse(accountId, folder);
+    } catch (err) {
+      log.warn({ err, accountId }, 'push: folder special use unavailable, no important-sender override');
+      return '\\Junk';
+    }
+  }
+
+  async function threadsOf(
+    userId: string,
+    rules: NotifyRules,
+    messages: AlertMessage[],
+  ): Promise<Map<string, ThreadIds> | undefined> {
+    if (rules.mutedThreads.size === 0 || !store.threadIds) return undefined;
+    try {
+      return await store.threadIds(messages.map((m) => m.id));
+    } catch (err) {
+      log.warn({ err, userId }, 'push: thread ids unavailable, muted threads not applied');
+      return undefined;
+    }
+  }
+
+  async function select(
     userId: string,
     accountId: string,
     messages: AlertMessage[],
-    alertCount?: number,
-    folder = 'INBOX',
-  ) {
+    alertCount: number | undefined,
+    folder: string,
+  ): Promise<PushSelection | null> {
     try {
-      if (messages.length === 0) return;
+      if (messages.length === 0) return null;
       // The account decides, read fresh: a muted or disabled account never pushes, and a mismatched owner never leaks.
       const state = await store.accountState(accountId);
-      if (!state || state.userId !== userId || state.muted || !state.enabled) return;
-      if (!state.folders.includes(folder)) return;
+      if (!state || state.userId !== userId || state.muted || !state.enabled) return null;
+      const folderNotified = state.folders.includes(folder);
+      const rules = await rulesOf(userId);
+      // A folder that is not notified pushes only for important senders: none, no further read.
+      if (!folderNotified && rules.vips.size === 0) return null;
+      const at = new Date(now());
+      const vipOnly = rules.vips.size > 0 && (!folderNotified || inQuietHours(rules.quietHours, at));
+      return applyNotifyRules({
+        rules,
+        messages,
+        count: alertCount ?? messages.length,
+        folderNotified,
+        // Read only when the important-sender override decides.
+        folderSpecialUse: vipOnly ? await specialUseOf(accountId, folder) : null,
+        now: at,
+        threads: await threadsOf(userId, rules, messages),
+      });
+    } catch (err) {
+      log.error({ err, userId, accountId }, 'push: notification check failed');
+      return null;
+    }
+  }
 
+  async function deliver(userId: string, accountId: string, folder: string, selection: PushSelection) {
+    try {
+      const { messages } = selection;
+      if (messages.length === 0) return;
       const subs = await store.list(userId);
-      if (subs.length === 0) return;
+      // A user without a browser subscription or an app install costs no unread count and no dedup entry.
+      const devices = deps.devices && (await deps.devices.any(userId)) ? deps.devices : null;
+      if (subs.length === 0 && !devices) return;
 
-      const total = alertCount ?? messages.length;
+      const total = selection.count;
       const list = fresh(messages);
       if (list.length === 0) return;
       const count = Math.max(list.length, total - (messages.length - list.length));
-
       const payload = newMailPayload(list, count);
       // Without the unread count the push still goes out: a notification is never dropped for a badge.
       try {
@@ -114,7 +212,7 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
       const body = JSON.stringify(payload);
 
       const stale: number[] = [];
-      await Promise.allSettled(
+      const browsers = Promise.allSettled(
         subs.map(async (s) => {
           try {
             await send(s, body);
@@ -125,14 +223,33 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
           }
         }),
       );
+      const apps = devices
+        ? fanOutToDevices({ devices, send, log, ...(deps.retry ? { retry: deps.retry } : {}) }, userId, (d) =>
+            JSON.stringify(
+              mobileNewMailPayload(accountId, folder, list, count, d.previews, payload.unreadCount),
+            ),
+          )
+        : Promise.resolve();
+      await Promise.all([browsers, apps]);
       if (stale.length > 0) {
         await store
           .removeIds(stale)
           .catch((err) => log.error({ err, userId }, 'push: could not prune expired subscriptions'));
       }
     } catch (err) {
-      log.error({ err, userId, accountId }, 'push: notifyNewMail failed');
+      log.error({ err, userId, accountId }, 'push: delivery failed');
     }
+  }
+
+  async function notifyNewMail(
+    userId: string,
+    accountId: string,
+    messages: AlertMessage[],
+    alertCount?: number,
+    folder = 'INBOX',
+  ) {
+    const selection = await select(userId, accountId, messages, alertCount, folder);
+    if (selection) await deliver(userId, accountId, folder, selection);
   }
 
   async function wants(accountId: string, folder: string) {
@@ -144,5 +261,5 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
     }
   }
 
-  return { notifyNewMail, wants };
+  return { notifyNewMail, wants, select, deliver };
 }

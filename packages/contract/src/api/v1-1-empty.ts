@@ -421,14 +421,6 @@ export const v11EmptyRoutes = defineRoutes([
     spec: 'specs/api/v1-1-empty.md#aicodexdisconnect',
   },
   {
-    id: 'ai.chat',
-    method: 'POST',
-    path: '/api/ai/chat',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#aichat',
-  },
-  {
     id: 'ai.translateMessage',
     method: 'POST',
     path: '/api/ai/messages/:id/translate',
@@ -547,13 +539,5 @@ export const v11EmptyRoutes = defineRoutes([
     auth: 'session',
     responses: { 401: ErrorBody, 404: V11NotAvailable },
     spec: 'specs/api/v1-1-empty.md#diagnosticsreport',
-  },
-  {
-    id: 'backup.download',
-    method: 'GET',
-    path: '/api/admin/backup',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#backupdownload',
   },
 ]);

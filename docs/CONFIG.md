@@ -175,6 +175,19 @@ There is no variable for sessions beyond `SESSION_SECRET` (above), `APP_URL`, `N
 - The `Secure` flag follows the request: set when the proxy says the browser used HTTPS (see
   `TRUST_PROXY_HOPS`).
 
+### Device tokens of the native apps
+
+Read by `deviceLifetimesFromEnv` (`apps/api/src/auth/deviceTokens.ts`); behaviour in
+`specs/api/auth.md#device-tokens`. Absolute lifetimes, never extended by use; the admin ones apply while the
+user is an admin.
+
+| Variable                      | Role                                                                                                           | Default | Accepted values and handling of invalid values                                                                  | Sensitive |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------- | --------- |
+| `DEVICE_TOKEN_TTL_DAYS`       | How long one device token is accepted after it was issued; the app refreshes it before (`auth.deviceRefresh`). | `90`    | whole days, 1 to 3650; unset or blank is the default; **anything else stops the start** (also `--check-config`) | no        |
+| `DEVICE_TOKEN_TTL_ADMIN_DAYS` | The same for an admin.                                                                                         | `30`    | as above; a value above `DEVICE_TOKEN_TTL_DAYS` is lowered to it                                                | no        |
+| `DEVICE_MAX_AGE_DAYS`         | How long after its sign-in a device may go on, refreshes included; then the app signs in again.                | `365`   | as above                                                                                                        | no        |
+| `DEVICE_MAX_AGE_ADMIN_DAYS`   | The same for an admin.                                                                                         | `90`    | as above; a value above `DEVICE_MAX_AGE_DAYS` is lowered to it                                                  | no        |
+
 ## Shadow run safeguards
 
 The shadow run (`deploy/shadow/`) starts the new backend on a copy of production data and real IMAP accounts
@@ -360,6 +373,14 @@ Read by `systemInfoFromEnv` (`apps/api/src/systemInfo.ts`) for the admin "about"
 | `UPDATE_CHECK_DISABLED`    | Turns the release check off (no outbound request).                                                                                                    | off                          | `1`, `true`, `yes`, `on` (any case) is on; anything else is off                                                                                                                                   | no        |
 | `PLIMAIL_FAVICON_PROVIDER` | Icon service asked last for a sender's favicon, after the site itself.                                                                                | `https://twenty-icons.com`   | an `https://` URL; `off` (any case) or a value that is not `https://` turns the service off; empty is the default                                                                                 | no        |
 | `HEALTH_TOKEN`             | Bearer token that unlocks the per-account detail of `GET /api/health` for a monitor. Failed attempts are limited to 10 per minute per client address. | off                          | at least 32 characters (`openssl rand -hex 32`); a shorter one stops the process at start, before the database, with an explicit error (also reported by `--check-config`); unset or blank is off | yes       |
+
+## Backup
+
+Read by `apiConfigFromEnv` (`apps/api/src/config.ts`); behaviour in `specs/api/admin.md#adminbackuprestore`.
+
+| Variable           | Role                                                                         | Default    | Accepted values and handling of invalid values                       | Sensitive |
+| ------------------ | ---------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------- | --------- |
+| `BACKUP_MAX_BYTES` | Largest backup upload `POST /api/admin/backup/restore` reads; larger is 413. | `52428800` | whole bytes, 1 MiB to 2 GiB; unset, blank or anything else is 50 MiB | no        |
 
 ## Tests, lab and tooling
 

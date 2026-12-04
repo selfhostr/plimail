@@ -1,0 +1,357 @@
+package io.selfhostr.plimail.feature.agenda
+
+import app.cash.turbine.test
+import io.selfhostr.plimail.api.endpoints.CalendarApi
+import io.selfhostr.plimail.core.network.PlimailHttp
+import io.selfhostr.plimail.core.testing.MainDispatcherExtension
+import io.selfhostr.plimail.core.testing.MockServer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.RegisterExtension
+import java.time.LocalDate
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+
+class AgendaViewModelTest {
+    @JvmField
+    @RegisterExtension
+    val main = MainDispatcherExtension()
+
+    private val mock = MockServer()
+    private val requests = CopyOnWriteArrayList<Pair<RecordedRequest, String>>()
+
+    /** "METHOD /path" (no query) to (status, body); listEvents and listCalendars answer the fixtures. */
+    private val routes = ConcurrentHashMap(
+        mapOf(
+            "GET /api/calendar/calendars" to (200 to Fixtures.CALENDARS),
+            "GET /api/calendar/events" to (200 to Fixtures.EVENTS),
+            "POST /api/calendar/events" to (200 to """{"ok":true,"eventId":"new-1"}"""),
+        ),
+    )
+
+    init {
+        mock.server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requests += request to request.body.readUtf8()
+                val key = "${request.method} ${request.requestUrl!!.encodedPath}"
+                val (status, body) = routes[key] ?: (200 to """{"ok":true}""")
+                return MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody(body)
+            }
+        }
+    }
+
+    private val store = InMemoryAgendaViewStore()
+    private val vm by lazy { AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store).also { it.undoWindowMs = Long.MAX_VALUE } }
+
+    @AfterEach
+    fun close() = mock.close()
+
+    private suspend fun until(predicate: (AgendaUiState) -> Boolean): AgendaUiState {
+        var found: AgendaUiState? = null
+        vm.state.test {
+            var s = awaitItem()
+            while (!predicate(s)) s = awaitItem()
+            found = s
+            cancelAndIgnoreRemainingEvents()
+        }
+        return found!!
+    }
+
+    /** Waits, in real time, for the server to have seen [count] requests (a reload may not change the state). */
+    private suspend fun awaitRequests(count: Int) = withContext(Dispatchers.IO) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (requests.size < count && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertTrue(requests.size >= count, "expected $count requests, got ${requests.size}")
+    }
+
+    private suspend fun loaded() = until { !it.loading && it.loaded != null }
+
+    private fun sent(method: String, path: String): Pair<RecordedRequest, String> =
+        requests.last { it.first.method == method && it.first.requestUrl!!.encodedPath == path }
+
+    private fun json(body: String): JsonObject = Json.parseToJsonElement(body).jsonObject
+
+    @Test
+    fun `loads the calendars and the month around today, in the device zone`() = runTest {
+        val s = loaded()
+        assertEquals(LocalDate.of(2026, 12, 3), s.selected)
+        assertEquals(3, s.calendars.size)
+        val url = sent("GET", "/api/calendar/events").first.requestUrl!!
+        // The grid of December 2026 starts on Monday 30 November, ends on Sunday 10 January; midnight in Zurich.
+        assertEquals("2026-11-29T23:00:00Z", url.queryParameter("from"))
+        assertEquals("2027-01-10T23:00:00Z", url.queryParameter("to"))
+        assertEquals("Europe/Zurich", url.queryParameter("tz"))
+        val today = s.events.on(s.selected, s.zone).map { it.summary }
+        assertEquals(listOf("Point hebdo", "Réunion de jeudi (déplacée)", "Sport"), today)
+        assertTrue(s.events.first { it.id == "e-jeudi" }.awaitsAnswer)
+    }
+
+    @Test
+    fun `moving inside the loaded range does not reload, leaving it does`() = runTest {
+        loaded()
+        val before = requests.count { it.first.requestUrl!!.encodedPath == "/api/calendar/events" }
+        vm.shift(forward = true)
+        assertEquals(LocalDate.of(2026, 12, 10), vm.state.value.selected)
+        assertEquals(before, requests.count { it.first.requestUrl!!.encodedPath == "/api/calendar/events" })
+        vm.setView(AgendaView.Month)
+        vm.shift(forward = true)
+        until { !it.loading && it.loaded?.start == LocalDate.of(2026, 12, 28) }
+        assertEquals(before + 1, requests.count { it.first.requestUrl!!.encodedPath == "/api/calendar/events" })
+        vm.today()
+        assertEquals(LocalDate.of(2026, 12, 3), vm.state.value.selected)
+    }
+
+    @Test
+    fun `hiding a calendar patches it and reloads the events`() = runTest {
+        loaded()
+        routes["PATCH /api/calendar/calendars/c-home"] = 200 to
+            Fixtures.calendars.let { PlimailHttp.json.encodeToString(it.last().copy(visible = false)) }
+        val before = requests.size
+        vm.toggleCalendar("c-home")
+        assertFalse(vm.state.value.calendar("c-home")!!.visible)
+        awaitRequests(before + 2)
+        assertNull(vm.state.value.error)
+        val (_, body) = sent("PATCH", "/api/calendar/calendars/c-home")
+        assertEquals("false", json(body)["visible"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `a failed toggle puts the calendar back`() = runTest {
+        loaded()
+        routes["PATCH /api/calendar/calendars/c-home"] = 503 to """{"error":"off","code":"caldav_read_only"}"""
+        vm.toggleCalendar("c-home")
+        val s = until { it.error != null }
+        assertTrue(s.calendar("c-home")!!.visible)
+        assertEquals(AgendaError.WritesOff, s.error)
+    }
+
+    @Test
+    fun `a new event is created with its zone, repeat, reminder and guests`() = runTest {
+        loaded()
+        vm.newEvent()
+        val e = vm.state.value.editor!!
+        assertEquals("c-work", e.calendarId)
+        assertEquals(LocalDate.of(2026, 12, 3).atTime(11, 0), e.start)
+        vm.updateEditor { it.copy(title = " Revue ", repeat = Repeat.Weekly, reminder = 10, location = "Salle 1") }
+        vm.onAttendeeInput("pas-une-adresse")
+        vm.save()
+        assertTrue(vm.state.value.editor!!.attendeeError)
+        vm.onAttendeeInput("Bob@Exemple.ch")
+        routes["POST /api/calendar/events"] = 200 to """{"ok":true,"eventId":"new-1","invitesSent":1}"""
+        vm.save()
+        until { it.editor == null && !it.loading }
+        val body = json(sent("POST", "/api/calendar/events").second)
+        assertEquals("c-work", body["calendarId"]!!.jsonPrimitive.content)
+        assertEquals("Revue", body["summary"]!!.jsonPrimitive.content)
+        assertEquals("2026-12-03T10:00:00Z", body["start"]!!.jsonPrimitive.content)
+        assertEquals("2026-12-03T11:00:00Z", body["end"]!!.jsonPrimitive.content)
+        assertEquals("Europe/Zurich", body["timezone"]!!.jsonPrimitive.content)
+        assertEquals("false", body["allDay"]!!.jsonPrimitive.content)
+        assertEquals("WEEKLY", body["recurrence"]!!.jsonObject["freq"]!!.jsonPrimitive.content)
+        assertEquals("10", body["reminderMinutes"]!!.jsonPrimitive.content)
+        assertEquals("""[{"email":"bob@exemple.ch"}]""", body["attendees"].toString())
+    }
+
+    @Test
+    fun `an all-day event sends plain dates with an exclusive end`() = runTest {
+        loaded()
+        vm.newEvent()
+        vm.setAllDay(true)
+        vm.updateEditor { it.copy(title = "Congé", end = it.start.plusDays(1)) }
+        vm.save()
+        until { it.editor == null }
+        val body = json(sent("POST", "/api/calendar/events").second)
+        assertEquals("2026-12-03", body["start"]!!.jsonPrimitive.content)
+        assertEquals("2026-12-05", body["end"]!!.jsonPrimitive.content)
+        assertNull(body["timezone"])
+    }
+
+    @Test
+    fun `the end before the start is refused without a call`() = runTest {
+        loaded()
+        vm.newEvent()
+        vm.updateEditor { it.copy(end = it.start.minusHours(2)) }
+        val before = requests.size
+        vm.save()
+        assertEquals(AgendaError.Dates, vm.state.value.editor!!.error)
+        assertEquals(before, requests.size)
+    }
+
+    @Test
+    fun `editing the series sends only what changed, a cleared reminder as an explicit null`() = runTest {
+        loaded()
+        vm.open(Fixtures.event("e-hebdo:2026-12-03T09:00:00"))
+        vm.askEdit()
+        assertEquals(Prompt.EditScope, vm.state.value.prompt)
+        vm.edit(EditScope.All)
+        val e = vm.state.value.editor!!
+        assertEquals(Repeat.Weekly, e.repeat)
+        assertEquals(10, e.reminder)
+        vm.updateEditor { it.copy(title = "Point hebdo (équipe)", reminder = null) }
+        vm.save()
+        until { it.editor == null }
+        val body = json(sent("PATCH", "/api/calendar/events/e-hebdo").second)
+        assertEquals("Point hebdo (équipe)", body["summary"]!!.jsonPrimitive.content)
+        assertEquals(JsonNull, body["reminderMinutes"])
+        assertEquals("all", body["scope"]!!.jsonPrimitive.content)
+        assertNull(body["start"])
+        assertNull(body["recurrence"])
+        assertNull(body["location"])
+        assertNull(body["recurrenceId"])
+    }
+
+    @Test
+    fun `removing the repeat and the place sends explicit nulls`() = runTest {
+        loaded()
+        vm.open(Fixtures.event("e-hebdo:2026-12-03T09:00:00"))
+        vm.edit(EditScope.All)
+        vm.updateEditor { it.copy(repeat = Repeat.None, location = " ", reminder = 15) }
+        vm.save()
+        until { it.editor == null }
+        val body = json(sent("PATCH", "/api/calendar/events/e-hebdo").second)
+        assertEquals(JsonNull, body["recurrence"])
+        assertEquals(JsonNull, body["location"])
+        assertEquals("15", body["reminderMinutes"]!!.jsonPrimitive.content)
+        assertNull(body["description"])
+    }
+
+    @Test
+    fun `editing one occurrence sends its id and its dates`() = runTest {
+        loaded()
+        vm.open(Fixtures.event("e-hebdo:2026-12-03T09:00:00"))
+        vm.edit(EditScope.This)
+        vm.setStart(LocalDate.of(2026, 12, 3).atTime(9, 30))
+        vm.save()
+        until { it.editor == null }
+        val body = json(sent("PATCH", "/api/calendar/events/e-hebdo").second)
+        assertEquals("this", body["scope"]!!.jsonPrimitive.content)
+        assertEquals("2026-12-03T09:00:00", body["recurrenceId"]!!.jsonPrimitive.content)
+        assertEquals("2026-12-03T08:30:00Z", body["start"]!!.jsonPrimitive.content)
+        assertEquals("2026-12-03T09:00:00Z", body["end"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `a read-only calendar refusal is shown in the editor`() = runTest {
+        loaded()
+        vm.open(Fixtures.event("e-sport"))
+        vm.askEdit()
+        routes["PATCH /api/calendar/events/e-sport"] = 403 to """{"error":"This calendar is read-only","code":"read_only"}"""
+        vm.updateEditor { it.copy(title = "Course") }
+        vm.save()
+        val s = until { it.editor?.error != null }
+        assertEquals(AgendaError.ReadOnly, s.editor!!.error)
+        assertFalse(s.editor!!.saving)
+    }
+
+    private fun deleteRequests() = requests.filter { it.first.method == "DELETE" }
+
+    @Test
+    fun `deleting one occurrence of a series is held back, then sent`() = runTest {
+        loaded()
+        vm.open(Fixtures.event("e-hebdo:2026-12-03T09:00:00"))
+        vm.askDelete()
+        assertEquals(Prompt.DeleteScope, vm.state.value.prompt)
+        vm.delete(EditScope.This)
+        assertNull(vm.state.value.detail)
+        assertTrue(vm.state.value.events.none { it.id == "e-hebdo:2026-12-03T09:00:00" })
+        assertTrue(vm.state.value.events.any { it.id == "e-hebdo:2026-12-10T09:00:00" })
+        assertTrue(deleteRequests().isEmpty())
+        vm.commitPending()
+        awaitRequests(requests.size.coerceAtLeast(1))
+        withContext(Dispatchers.IO) { while (deleteRequests().isEmpty()) Thread.sleep(10) }
+        val (request, body) = sent("DELETE", "/api/calendar/events/e-hebdo")
+        assertEquals("this", request.requestUrl!!.queryParameter("scope"))
+        assertEquals("2026-12-03T09:00:00", request.requestUrl!!.queryParameter("recurrenceId"))
+        assertEquals("Europe/Zurich", json(body)["timezone"]!!.jsonPrimitive.content)
+        assertNull(vm.state.value.pending)
+    }
+
+    @Test
+    fun `undoing a delete brings the event back and sends nothing`() = runTest {
+        loaded()
+        vm.open(Fixtures.event("e-sport"))
+        vm.askDelete()
+        assertEquals(Prompt.ConfirmDelete, vm.state.value.prompt)
+        vm.delete(EditScope.All)
+        assertNull(vm.state.value.prompt)
+        assertTrue(vm.state.value.events.none { it.id == "e-sport" })
+        vm.undo()
+        assertTrue(vm.state.value.events.any { it.id == "e-sport" })
+        assertNull(vm.state.value.pending)
+        vm.commitPending()
+        assertTrue(deleteRequests().isEmpty())
+    }
+
+    @Test
+    fun `a reload while a delete waits keeps the event hidden`() = runTest {
+        loaded()
+        vm.open(Fixtures.event("e-sport"))
+        vm.delete(EditScope.All)
+        vm.refresh()
+        val s = until { !it.loading }
+        assertTrue(s.events.none { it.id == "e-sport" })
+    }
+
+    @Test
+    fun `a failed delete puts the event back from the server`() = runTest {
+        loaded()
+        routes["DELETE /api/calendar/events/e-sport"] = 403 to """{"error":"x","code":"read_only"}"""
+        vm.open(Fixtures.event("e-sport"))
+        vm.delete(EditScope.All)
+        vm.commitPending()
+        val s = until { it.error != null && !it.loading && it.events.any { e -> e.id == "e-sport" } }
+        assertEquals(AgendaError.ReadOnly, s.error)
+    }
+
+    @Test
+    fun `answering an invitation shows it at once and sends it on commit`() = runTest {
+        loaded()
+        vm.answer(Fixtures.event("e-jeudi"), Answer.Tentative)
+        assertEquals("TENTATIVE", vm.state.value.events.first { it.id == "e-jeudi" }.myStatus)
+        assertTrue(requests.none { it.first.method == "POST" && it.first.requestUrl!!.encodedPath.endsWith("/reply") })
+        vm.commitPending()
+        withContext(Dispatchers.IO) { while (requests.none { it.first.requestUrl!!.encodedPath.endsWith("/reply") }) Thread.sleep(10) }
+        assertEquals("TENTATIVE", json(sent("POST", "/api/calendar/events/e-jeudi/reply").second)["status"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `undoing an answer restores the previous one`() = runTest {
+        loaded()
+        vm.answer(Fixtures.event("e-jeudi"), Answer.Declined)
+        vm.undo()
+        assertEquals("NEEDS-ACTION", vm.state.value.events.first { it.id == "e-jeudi" }.myStatus)
+        vm.commitPending()
+        assertTrue(requests.none { it.first.requestUrl!!.encodedPath.endsWith("/reply") })
+    }
+
+    @Test
+    fun `the chosen view is remembered and read at start`() = runTest {
+        loaded()
+        vm.setView(AgendaView.List)
+        assertEquals(AgendaView.List, store.view)
+        val again = AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store)
+        assertEquals(AgendaView.List, again.state.value.view)
+    }
+
+    @Test
+    fun `a failed load says so`() = runTest {
+        routes["GET /api/calendar/calendars"] = 500 to """{"error":"boom"}"""
+        val s = until { it.error != null }
+        assertEquals(AgendaError.Load, s.error)
+    }
+}

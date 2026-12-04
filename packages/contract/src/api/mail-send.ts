@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BinaryBody, ErrorBody, NoBody, SmtpDisabledBody } from '../common.ts';
+import { BinaryBody, CodedErrorBody, ErrorBody, NoBody, SmtpDisabledBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 // Compose and send: immediate and held sends, reactions, read receipts, drafts, scheduled send and
@@ -27,6 +27,10 @@ export const UploadedAttachment = z.object({
   encoding: z.string().optional(),
 });
 
+/**
+ * A part of another message of the user, fetched by the server. `part: 'rfc822'` is the whole message, attached
+ * as message/rfc822 (`<subject>.eml`), as `forwardedMessages` does; at most 20 whole messages in all.
+ */
 export const ForwardedAttachment = z.object({ messageId: uuid, part: z.string() });
 
 export const ComposeFont = z.object({ family: z.string().optional(), size: z.string().optional() });
@@ -100,6 +104,9 @@ export const HeldSendResult = z.object({
   remainingMs: z.number(),
 });
 
+/** `mailSend.send` 200: held for the undo window (`pending`), or delivered. */
+export const SendOutcome = z.union([HeldSendResult, SendResult]).meta({ id: 'SendOutcome' });
+
 export const HeldSendStatusName = z.enum([
   'pending',
   'sending',
@@ -116,6 +123,14 @@ export const HeldSendStatus = z.object({
   error: z.string().optional(),
   code: z.string().optional(),
 });
+
+/** `mailSend.cancelSend` 200: cancelled, or too late (`cancelled: false` with the held send's status). */
+export const CancelSendResult = z
+  .union([
+    z.object({ cancelled: z.literal(true) }).meta({ id: 'SendCancelled' }),
+    HeldSendStatus.extend({ cancelled: z.literal(false) }).meta({ id: 'SendNotCancelled' }),
+  ])
+  .meta({ id: 'CancelSendResult' });
 
 export const ReactionBody = z.object({ messageId: uuid, emoji: z.string() });
 
@@ -163,6 +178,10 @@ export const DraftBodyContent = z.object({
   attachments: z
     .array(z.object({ part: z.string(), filename: z.string(), type: z.string(), size: z.number() }))
     .optional(),
+  /** Read from the saved copy's headers (`X-Priority`, `Importance`); absent when they could not be read. */
+  priority: z.enum(['high', 'normal', 'low']).optional(),
+  /** Whether the saved copy asks for a read receipt (`Disposition-Notification-To`); absent likewise. */
+  readReceipt: z.boolean().optional(),
 });
 
 /** A file kept by `mailSend.uploadAttachment` until a send or a draft uses it. */
@@ -194,6 +213,9 @@ export const SaveDraftBody = z.object({
   editedSignature: z.string().nullable().optional(),
   inReplyTo: z.string().optional(),
   references: z.string().optional(),
+  /** Written to the saved copy as on a send; `getReplyDraft?open=true` gives them back. */
+  priority: z.enum(['high', 'normal', 'low']).optional(),
+  readReceipt: z.boolean().optional(),
   existingUid: z.union([z.number(), z.string()]).optional(),
   existingFolder: z.string().optional(),
   existingAccountId: z.string().optional(),
@@ -352,15 +374,38 @@ export const SignatureImage = z.object({
 
 const confirmBody = z.object({ confirm: z.boolean().optional() });
 
+/** The headers `mailSend.send` reads: one stable key per logical send, reused on every retry. */
+export const SendHeaders = z.object({
+  'X-Idempotency-Key': z
+    .string()
+    .optional()
+    .meta({
+      description:
+        'One key per logical send (a UUID), reused on every retry of it; cut to 128 characters, scoped ' +
+        'to the user. A retry after the send finished gets the same answer (kept 24 h); one sent while ' +
+        'the first is still being delivered gets 409.',
+    }),
+});
+
+/** The upload's file name, which the raw body cannot carry. */
+const UploadHeaders = z.object({
+  'X-Filename': z.string().meta({
+    description:
+      'The file name, `encodeURIComponent`-encoded (at most 200 characters decoded, no path separator or ' +
+      'control character): 400 when missing or unsafe.',
+  }),
+});
+
 export const mailSendRoutes = defineRoutes([
   {
     id: 'mailSend.send',
     method: 'POST',
     path: '/api/mail/send',
     auth: 'session',
+    headers: SendHeaders,
     body: SendBody,
     responses: {
-      200: z.union([HeldSendResult, SendResult]),
+      200: SendOutcome,
       202: HeldSendResult,
       400: ErrorBody,
       403: ErrorBody,
@@ -408,10 +453,7 @@ export const mailSendRoutes = defineRoutes([
     auth: 'session',
     params: IdParams,
     responses: {
-      200: z.union([
-        z.object({ cancelled: z.literal(true) }),
-        HeldSendStatus.extend({ cancelled: z.literal(false) }),
-      ]),
+      200: CancelSendResult,
       400: ErrorBody,
     },
     spec: `${SPEC}#mailsendcancelsend`,
@@ -507,7 +549,14 @@ export const mailSendRoutes = defineRoutes([
     path: '/api/mail/draft',
     auth: 'session',
     body: SaveDraftBody,
-    responses: { 200: SaveDraftResult, 400: ErrorBody, 404: ErrorBody, 422: ErrorBody, 500: ErrorBody },
+    responses: {
+      200: SaveDraftResult,
+      400: ErrorBody,
+      404: ErrorBody,
+      422: ErrorBody,
+      429: CodedErrorBody,
+      500: ErrorBody,
+    },
     spec: `${SPEC}#mailsendsavedraft`,
   },
   {
@@ -749,6 +798,7 @@ export const mailSendRoutes = defineRoutes([
     method: 'POST',
     path: '/api/mail/attachments',
     auth: 'session',
+    headers: UploadHeaders,
     body: BinaryBody,
     responses: {
       201: AttachmentUpload,

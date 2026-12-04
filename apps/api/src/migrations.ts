@@ -13,6 +13,18 @@ import {
   searchSetupGaps,
 } from '@plimail/core';
 import { sql } from 'kysely';
+import {
+  isLockTimeout,
+  lockedTable,
+  lockHolders,
+  lockTimeoutMessage,
+  MigrationLockTimeoutError,
+  recordStatement,
+  statementNeeded,
+} from './migrationLocks.ts';
+import { SYNC_CHANGES_STATEMENTS, SYNC_MORE_STATEMENTS, SYNC_TRUNCATE_STATEMENTS } from './sync/schema.ts';
+
+export { MigrationLockTimeoutError } from './migrationLocks.ts';
 
 export type Migration = { name: string; statements: string[] };
 
@@ -419,7 +431,7 @@ const APP_MIGRATIONS: Migration[] = [
     // whoever has a mail account with its address when it is read (an address is typed, never proved). A share
     // without a row here is for nobody: no user, or more than one, had the address then. New tables only, the
     // old backend ignores them after a rollback. Shares made before are bound once, to the one user holding the
-    // address: the marker table makes later starts skip it, or a later claim of the address would still capture
+    // address: the marker table makes later starts skip it, or a later claim of the address would still take
     // a share. Everything here runs in the one migration transaction.
     name: '0019_calendar_share_recipients',
     statements: [
@@ -461,6 +473,150 @@ const APP_MIGRATIONS: Migration[] = [
           AND NOT (message_id IS NULL AND (subject IS NULL OR subject = '(no subject)') AND coalesce(snippet, '') = '')`,
     ],
   },
+  {
+    // auth/totp.ts: the time step of the last TOTP code accepted for each user, so each code is used once now
+    // that the steps either side of the current one are accepted too. No row until the first one. A table
+    // beside `users`, like user_session_epochs: `users` keeps the old backend's shape, and the old backend
+    // ignores the table after a rollback.
+    name: '0023_user_totp_steps',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS user_totp_steps (
+        user_id     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        last_step   BIGINT NOT NULL,
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    ],
+  },
+  {
+    // specs/api/accounts.md#address-verification: proof that the user receives mail at an account's address,
+    // by a code the system email sends there, and the codes sent lately (for the send limits, which must
+    // outlive an account that is removed and added again). Two new tables, nothing existing touched: the old
+    // backend ignores them after a rollback. `address` is normalized by the API; `account_email` is the
+    // account's address byte for byte when the code was sent: the proof holds only while it is unchanged.
+    name: '0050_account_address_verifications',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS email_account_verifications (
+        account_id       UUID PRIMARY KEY REFERENCES email_accounts(id) ON DELETE CASCADE,
+        user_id          UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        address          TEXT NOT NULL,
+        account_email    TEXT NOT NULL,
+        verified_at      TIMESTAMPTZ,
+        code_hash        TEXT,
+        code_expires_at  TIMESTAMPTZ,
+        attempts         INTEGER NOT NULL DEFAULT 0
+      )`,
+      'CREATE INDEX IF NOT EXISTS email_account_verifications_address_idx ON email_account_verifications (address) WHERE verified_at IS NOT NULL',
+      `CREATE TABLE IF NOT EXISTS address_verification_sends (
+        id       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id  UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        address  TEXT NOT NULL,
+        sent_at  TIMESTAMPTZ NOT NULL
+      )`,
+      'CREATE INDEX IF NOT EXISTS address_verification_sends_user_idx ON address_verification_sends (user_id, sent_at)',
+      'CREATE INDEX IF NOT EXISTS address_verification_sends_address_idx ON address_verification_sends (address, sent_at)',
+    ],
+  },
+  {
+    // specs/api/auth.md#device-tokens: the long-lived bearer tokens of the native apps, one row per device,
+    // only the SHA-256 of the token stored. A new table; the old backend ignores it after a rollback.
+    name: '0053_device_tokens',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS device_tokens (
+        id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        token_hash    TEXT NOT NULL UNIQUE,
+        name          TEXT NOT NULL,
+        platform      TEXT NOT NULL,
+        epoch         INTEGER NOT NULL DEFAULT 0,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_used_at  TIMESTAMPTZ,
+        last_ip       TEXT,
+        revoked_at    TIMESTAMPTZ
+      )`,
+      'CREATE INDEX IF NOT EXISTS device_tokens_user_idx ON device_tokens (user_id)',
+    ],
+  },
+  {
+    // specs/api/push.md: native app installs that get new-mail pushes through the push relay (endpoint and
+    // Web Push keys only; the FCM or APNs token stays on the relay). A new table; the old backend ignores it
+    // after a rollback. The endpoint is unique across users (the last user to register it owns it). An install
+    // is tied to the sign-in that registered it: `device_token_id` (a `device_tokens` id, no foreign key so
+    // this does not depend on that table's migration) or `session_hash` (SHA-256 of the cookie session id).
+    name: '0054_push_installs',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS push_devices (
+        id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id          UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        platform         TEXT NOT NULL CHECK (platform IN ('android', 'ios')),
+        endpoint         TEXT NOT NULL UNIQUE,
+        p256dh           TEXT NOT NULL,
+        auth             TEXT NOT NULL,
+        device_token_id  TEXT,
+        session_hash     TEXT,
+        app_version      TEXT NOT NULL,
+        locale           TEXT NOT NULL,
+        previews         BOOLEAN NOT NULL DEFAULT false,
+        created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_push_at     TIMESTAMPTZ
+      )`,
+      'CREATE INDEX IF NOT EXISTS push_devices_user_idx ON push_devices (user_id)',
+    ],
+  },
+  {
+    // specs/api/sync.md#syncchanges: the change feed of the offline (mobile) clients. New tables, our own
+    // functions, and AFTER triggers on messages, folders, email_accounts, account_aliases,
+    // account_notification_folders, folder_sync_exclusions and users: no column is added or changed, but every
+    // write to those tables (the old backend's too, after a rollback) also writes `sync_changes`. See
+    // apps/api/src/sync/schema.ts and docs/GATES.md (Migrations).
+    name: '0056_sync_changes',
+    statements: SYNC_CHANGES_STATEMENTS,
+  },
+  {
+    // specs/api/sync.md#syncchanges (Resets): a TRUNCATE of a tracked table, such as the old backend's backup
+    // restore, resets every client. Our own functions and AFTER TRUNCATE triggers only; nothing is rewritten.
+    name: '0059_sync_truncate',
+    statements: SYNC_TRUNCATE_STATEMENTS,
+  },
+  {
+    // specs/api/auth.md#device-tokens: rotation of device tokens. A new table of the tokens a device replaced
+    // (SHA-256 only), dropped with the device; its newest `retired_at` dates the current token. No change to
+    // an existing table; the old backend ignores it after a rollback.
+    name: '0060_device_token_rotation',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS device_token_history (
+        token_hash   TEXT PRIMARY KEY,
+        device_id    UUID NOT NULL REFERENCES device_tokens(id) ON DELETE CASCADE,
+        retired_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        grace_until  TIMESTAMPTZ NOT NULL
+      )`,
+      'CREATE INDEX IF NOT EXISTS device_token_history_device_idx ON device_token_history (device_id)',
+    ],
+  },
+  {
+    // specs/api/sync.md#syncchanges: the kinds calendar, event, addressBook and contact in the change feed, and
+    // `verified` of an account. Our own functions and AFTER triggers on calendars, calendar_events,
+    // caldav_accounts, carddav_books, carddav_cards, carddav_accounts, contacts and email_account_verifications:
+    // no column is added or changed, nothing is rewritten. Plain CREATE OR REPLACE TRIGGER statements, so the
+    // start skips them once in place. See apps/api/src/sync/schema.ts.
+    name: '0061_sync_more_kinds',
+    statements: SYNC_MORE_STATEMENTS,
+  },
+  {
+    // specs/api/mail-send.md ("Idempotency of a send"): the `X-Idempotency-Key`s of sends, kept across a
+    // restart (an in-flight marker for 5 min, the answer for 24 h; `value` NULL while in flight). A new table
+    // only, dropped with its user; the old backend ignores it after a rollback.
+    name: '0062_send_idempotency',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS send_idempotency (
+        user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        key         TEXT NOT NULL,
+        value       JSONB,
+        expires_at  TIMESTAMPTZ NOT NULL,
+        PRIMARY KEY (user_id, key)
+      )`,
+    ],
+  },
 ];
 
 /**
@@ -476,18 +632,101 @@ export const MIGRATIONS: Migration[] = [...APP_MIGRATIONS, ...CORE_MIGRATIONS].s
 const LOCK_KEY = 7_361_204_919;
 
 /**
+ * How long one statement of the migrations waits for a table lock before the attempt gives up. Short: while a
+ * CREATE TRIGGER waits for its lock, every write to that table queues behind it.
+ */
+export const MIGRATION_LOCK_TIMEOUT_MS = 3_000;
+/**
+ * Pauses between attempts. With the 3 s lock_timeout, eight attempts give up after at most 99 s (24 s of
+ * waiting, writers free the rest of the time), inside the cutover's HEALTH_TIMEOUT (120 s): the error is
+ * logged before rollback.sh fires.
+ */
+export const MIGRATION_RETRY_DELAYS_MS = [5_000, 5_000, 10_000, 10_000, 15_000, 15_000, 15_000];
+
+export type ApplyMigrationsOptions = {
+  lockTimeoutMs?: number;
+  /** One more attempt per entry; `[]` gives up at the first lock timeout. */
+  retryDelaysMs?: number[];
+  log?: Pick<Logger, 'warn'>;
+  sleep?: (ms: number) => Promise<void>;
+  /** For tests. */
+  migrations?: Migration[];
+};
+
+class StatementLockTimeout extends Error {
+  readonly migration: string;
+  readonly statement: string;
+  constructor(cause: unknown, migration: string, statement: string) {
+    super((cause as Error).message, { cause });
+    this.migration = migration;
+    this.statement = statement;
+  }
+}
+
+/**
  * Runs MIGRATIONS in order in one transaction under an advisory lock: all or nothing, serialized across
  * processes, and a no-op on a database that already has everything. There is no migrations table, the
  * statements themselves are idempotent.
+ *
+ * Locks (migrationLocks.ts): a trigger or an index already in place is skipped without touching its table, so
+ * a start on an up-to-date database takes no lock on the old backend's tables. What still runs waits at most
+ * `lockTimeoutMs` per lock (a session idle in a transaction would otherwise hold the start, and every writer
+ * queued behind it, without end). On a lock timeout the whole transaction is rolled back, the holders are
+ * logged, and the migrations are tried again after each of `retryDelaysMs`; then a MigrationLockTimeoutError
+ * says who holds the lock. Any other error is thrown at once.
  */
-export async function applyMigrations(db: Database): Promise<void> {
+export async function applyMigrations(db: Database, options: ApplyMigrationsOptions = {}): Promise<void> {
+  const lockTimeoutMs = options.lockTimeoutMs ?? MIGRATION_LOCK_TIMEOUT_MS;
+  const delays = options.retryDelaysMs ?? MIGRATION_RETRY_DELAYS_MS;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const migrations = options.migrations ?? MIGRATIONS;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await applyOnce(db, migrations, lockTimeoutMs);
+      return;
+    } catch (err) {
+      if (!(err instanceof StatementLockTimeout)) throw err;
+      const table = lockedTable(err.statement);
+      const holders = await lockHolders(db, table).catch(() => []);
+      const message = lockTimeoutMessage({
+        migration: err.migration,
+        table,
+        lockTimeoutMs,
+        attempts: attempt,
+        holders,
+      });
+      const delay = delays[attempt - 1];
+      if (delay === undefined) throw new MigrationLockTimeoutError(message, err.migration, table, holders);
+      options.log?.warn(
+        { migration: err.migration, table, holders },
+        `${message} Trying again in ${delay / 1000} s.`,
+      );
+      await sleep(delay);
+    }
+  }
+}
+
+async function applyOnce(db: Database, migrations: Migration[], lockTimeoutMs: number): Promise<void> {
   await db.transaction().execute(async (trx) => {
     // The pool's statement_timeout (PG_STATEMENT_TIMEOUT_MS) is for requests: a long migration (an index on
     // a large table, a backfill) must not be cancelled half way. Lifted for this transaction only.
     await sql`SET LOCAL statement_timeout = 0`.execute(trx);
+    // A second replica waits here for the first one's migrations as long as they take (0003 may scan
+    // `messages` for a while): no lock_timeout on the advisory lock, whatever the role or database sets.
+    await sql`SET LOCAL lock_timeout = 0`.execute(trx);
     await sql`SELECT pg_advisory_xact_lock(${LOCK_KEY})`.execute(trx);
-    for (const m of MIGRATIONS) {
-      for (const statement of m.statements) await sql.raw(statement).execute(trx);
+    await sql.raw(`SET LOCAL lock_timeout = ${Math.max(1, Math.round(lockTimeoutMs))}`).execute(trx);
+    for (const m of migrations) {
+      for (const statement of m.statements) {
+        if (!(await statementNeeded(trx, statement))) continue;
+        try {
+          await sql.raw(statement).execute(trx);
+          await recordStatement(trx, statement);
+        } catch (err) {
+          if (isLockTimeout(err)) throw new StatementLockTimeout(err, m.name, statement);
+          throw err;
+        }
+      }
     }
   });
 }

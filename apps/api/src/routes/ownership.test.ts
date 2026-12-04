@@ -138,6 +138,12 @@ type Owned = {
   pgpFingerprint: string;
   /** Public handle of the user's session (auth.sessions). */
   sessionHandle: string;
+  /** A device token of the user (auth.listDevices). */
+  deviceId: string;
+  /** A QR pairing the user's session created (auth.qrPairCreate), still waiting. */
+  qrPairingId: string;
+  /** A QR sign-in request the user's session scanned (auth.qrLoginScan). */
+  qrLoginId: string;
 };
 
 type World = {
@@ -200,7 +206,8 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
   deps.users.add(userId);
   await q("INSERT INTO user_ai_settings (user_id, enabled, provider) VALUES ($1, true, 'ollama')", [userId]);
   const sessionId = `sess-${tag}`;
-  const cookie = await loginCookie(deps, { userId }, sessionId);
+  // A recent re-authentication: auth.qrPairCreate (a device token outlives the session) asks for one.
+  const cookie = await loginCookie(deps, { userId, reauthAt: Date.now() }, sessionId);
   const as = (method: string, path: string, body?: unknown) => call(app, cookie, method, path, body);
   const email = `${tag}@example.org`;
   const accountId = await insert('email_accounts', {
@@ -290,6 +297,12 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     calendar_id: calendarId,
     email: `carol-${tag}@example.org`,
   });
+  const deviceId = await insert('device_tokens', {
+    user_id: userId,
+    token_hash: `hash-${tag}`,
+    name: 'Phone',
+    platform: 'ios',
+  });
   const uploadId = await insert('mail_attachment_uploads', {
     user_id: userId,
     filename: 'a.txt',
@@ -354,6 +367,9 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     protection: 'passphrase',
   });
   await pgpStore.addToKeyring(userId, { armored: keys.ring.publicKey, source: 'manual', email: null });
+  const pairing = await json(await as('POST', '/api/auth/qr/pairings'));
+  const qrLogin = await json(await as('POST', '/api/auth/qr/logins', { codeChallenge: QR_CHALLENGE }));
+  await as('POST', `/api/auth/qr/logins/${pick(qrLogin, 'id')}/scan`);
   deps.engine.calls.length = 0;
   return {
     pgpKeyId: ownKey.id,
@@ -382,6 +398,9 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     signatureImageId: pick(image, 'id'),
     categorySourceId: pick(categorySource, 'id'),
     sessionHandle: sessionHandle(sessionId),
+    deviceId,
+    qrPairingId: pick(pairing, 'id'),
+    qrLoginId: pick(qrLogin, 'id'),
   } satisfies Owned;
 }
 
@@ -433,6 +452,9 @@ const patch = (path: string, body: unknown = {}): Req => ({ method: 'PATCH', pat
 const del = (path: string, body?: unknown): Req => ({ method: 'DELETE', path, body });
 
 const ACCOUNT = 'Account not found';
+/** S256 of a verifier the test never sends, and a verifier that is not its match. */
+const QR_CHALLENGE = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
+const QR_OTHER_VERIFIER = 'x'.repeat(43);
 const MESSAGE = 'Message not found';
 const SCHEDULED = 'Scheduled message not found';
 const EVENT = 'Event not found';
@@ -460,6 +482,40 @@ function sieveCases(reqs: Record<string, Case['req']>): Record<string, Case> {
 
 const CASES: Record<string, Case> = {
   // Auth
+  'auth.revokeDevice': {
+    error: 'Device not found',
+    req: (v) => del(`/api/auth/devices/${v.deviceId}`),
+  },
+  'auth.qrPairStatus': {
+    error: 'Pairing not found',
+    req: (v) => get(`/api/auth/qr/pairings/${v.qrPairingId}`),
+  },
+  'auth.qrPairApprove': {
+    error: 'Pairing not found',
+    req: (v) => post(`/api/auth/qr/pairings/${v.qrPairingId}/approve`),
+  },
+  'auth.qrPairDeny': {
+    error: 'Pairing not found',
+    req: (v) => post(`/api/auth/qr/pairings/${v.qrPairingId}/deny`),
+  },
+  'auth.qrLoginPoll': {
+    status: 403,
+    error: 'Wrong verifier',
+    noControl: 'no session owns it: the verifier does (authQr.test.ts), so the owner gets the same answer',
+    req: (v) => post(`/api/auth/qr/logins/${v.qrLoginId}/poll`, { codeVerifier: QR_OTHER_VERIFIER }),
+  },
+  'auth.qrLoginScan': {
+    error: 'Sign-in request not found',
+    req: (v) => post(`/api/auth/qr/logins/${v.qrLoginId}/scan`),
+  },
+  'auth.qrLoginApprove': {
+    error: 'Sign-in request not found',
+    req: (v) => post(`/api/auth/qr/logins/${v.qrLoginId}/approve`),
+  },
+  'auth.qrLoginDeny': {
+    error: 'Sign-in request not found',
+    req: (v) => post(`/api/auth/qr/logins/${v.qrLoginId}/deny`),
+  },
   'auth.revokeSession': {
     error: 'Session not found',
     req: (v) => del(`/api/auth/sessions/${v.sessionHandle}`),
@@ -482,6 +538,14 @@ const CASES: Record<string, Case> = {
   'accounts.setSyncedFolders': {
     error: ACCOUNT,
     req: (v) => put(`/api/accounts/${v.accountId}/synced-folders`, { paths: ['INBOX'] }),
+  },
+  'accounts.sendVerification': {
+    error: ACCOUNT,
+    req: (v) => post(`/api/accounts/${v.accountId}/verification`),
+  },
+  'accounts.confirmVerification': {
+    error: ACCOUNT,
+    req: (v) => post(`/api/accounts/${v.accountId}/verification/confirm`, { code: '12345678' }),
   },
   'accounts.listAliases': { error: ACCOUNT, req: (v) => get(`/api/accounts/${v.accountId}/aliases`) },
   'accounts.createAlias': {
@@ -1029,6 +1093,14 @@ const CASES: Record<string, Case> = {
     error: MESSAGE,
     req: (v) => post('/api/ai/run', { action: 'summarize', messageId: v.messageId }),
   },
+  'ai.chat': {
+    error: MESSAGE,
+    req: (v) =>
+      post('/api/ai/chat', {
+        messages: [{ role: 'user', content: 'Shorter?' }],
+        context: { draft: { subject: 's', text: 'b', to: [] }, replyTo: { messageId: v.messageId } },
+      }),
+  },
 
   // Out-of-office reply: reading and saving a reply that is off never connect to the mail server
   // (specs/api/autoreply.md).
@@ -1092,6 +1164,8 @@ const EXEMPT: Record<string, string> = {
   'notifications.markRead':
     'scoped by user_id in SQL; another user’s id is not marked (notifications.test.ts); no engine, SMTP or CalDAV',
   'oidc.unlinkIdentity': 'the session user’s own identities (oidc tests); no engine, SMTP or CalDAV',
+  'push.unregisterDevice':
+    'scoped by user_id in SQL; another user’s install answers 404 (routes/push.test.ts); no engine, SMTP or CalDAV',
   'passkeys.rename': 'the session user’s own passkeys (passkeys tests); no engine, SMTP or CalDAV',
   'passkeys.remove': 'the session user’s own passkeys (passkeys tests); no engine, SMTP or CalDAV',
   'addressBooks.updateAccount':

@@ -81,6 +81,8 @@ export const ICS_IMPORT_BYTES = 12 * MB;
  * Removed upload routes (specs/api/v1-1-empty.md) answer `not_available` without reading the body, so
  * no limit applies: a large import file reads that answer, not a misleading 413 about attachments.
  */
+/** A backup restore reads its own upload with its own limit (`BACKUP_MAX_BYTES`, routes/adminBackup.ts). */
+const BACKUP_UPLOAD = /^\/api\/admin\/backup\/restore\/?$/;
 const UNREAD_UPLOAD = /^\/api\/(?:mail-transfer\/import|secure-messages|s\/[^/]+\/reply)\/?$/;
 
 /**
@@ -127,15 +129,27 @@ export function bodyLimits(): MiddlewareHandler<AppEnv> {
     }
     if (IMAGE_UPLOAD.test(c.req.path) && c.req.method === 'POST') return image(c, next);
     if (UNREAD_UPLOAD.test(c.req.path) && c.req.method === 'POST') return next();
+    if (BACKUP_UPLOAD.test(c.req.path) && c.req.method === 'POST') {
+      if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
+      return next();
+    }
     return small(c, next);
   };
 }
 
 const CSRF_SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-/** A mutating /api request must carry X-Requested-With (any value), which a cross-site form cannot set. */
+/** `auth.deviceLogin` sets no cookie and its answer is readable by the caller only: no CSRF header needed. */
+const DEVICE_LOGIN = /^\/api\/auth\/device-login\/?$/;
+
+/**
+ * A mutating /api request must carry X-Requested-With (any value), which a cross-site form cannot set. Not
+ * needed with a device token: a browser never attaches `Authorization: Bearer` on its own (a cross-site page
+ * would need a CORS preflight the server refuses), so the header proves the caller holds the token.
+ */
 export const csrfGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (CSRF_SAFE.has(c.req.method) || c.req.header('x-requested-with')) return next();
+  if (c.get('session').deviceId || DEVICE_LOGIN.test(c.req.path)) return next();
   return c.json({ error: 'Missing required X-Requested-With header' }, 403);
 };
 

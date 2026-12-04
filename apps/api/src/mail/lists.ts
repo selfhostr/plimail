@@ -4,7 +4,7 @@
 import type { MessageCategory } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import { type RawBuilder, sql } from 'kysely';
-import { enabledAccounts, IS_DRAFT, NOT_PLACEHOLDER, resolveScope } from './store.ts';
+import { enabledAccounts, IS_DRAFT, NOT_PLACEHOLDER, resolveScope, SPAM_RULE, TRASH_RULE } from './store.ts';
 
 export const SNOOZED_FOLDER = 'Snoozed';
 
@@ -32,6 +32,14 @@ export type ListOptions = {
   limit: number;
   offset: number;
   unreadOnly: boolean;
+  /** Starred rows only (the apps' "flagged" filter). */
+  starredOnly?: boolean;
+  /**
+   * With `starredOnly`, when the request named no folder: the Suivis list, starred mail of every folder of the
+   * account (or of every account) but Trash and Junk, each message once (`starredAnywhere`). `folder` is then
+   * not read.
+   */
+  allFolders?: boolean;
   threaded: boolean;
   sort: 'date' | 'from' | 'subject';
   dir: 'asc' | 'desc';
@@ -188,6 +196,26 @@ export const categoryIs = (category: MessageCategory) =>
     ? sql`(m.category IS NULL OR m.category = 'primary')`
     : sql`m.category = ${category}`;
 
+const folderOf = (rule: RawBuilder<unknown>) => sql`EXISTS (SELECT 1 FROM folders f
+  WHERE f.account_id = m.account_id AND f.path = m.folder AND ${rule})`;
+/** Trash and Junk, as the folder roles find them (alias `f`). */
+const BIN = sql`coalesce(${TRASH_RULE} OR ${SPAM_RULE}, false)`;
+/** Gmail's views of mail that lives elsewhere: All Mail, and Starred. */
+const VIEW = sql`coalesce(f.special_use IN ('\\All', '\\Flagged'), false)`;
+
+/**
+ * The rows of the Suivis list: starred mail in any folder but Trash and Junk. Gmail shows one message in its
+ * label folders, All Mail and Starred at once: a copy in All Mail or Starred is left out when a starred copy
+ * of the same message sits in a folder of its own, and a copy in Starred when one sits in All Mail, so each
+ * message is listed once (by `idx_messages_account_message_id`, on the few starred rows only).
+ */
+const starredAnywhere = sql`m.is_starred = true AND NOT ${folderOf(BIN)} AND NOT (m.message_id IS NOT NULL
+  AND ${folderOf(VIEW)} AND EXISTS (
+    SELECT 1 FROM messages o JOIN folders f ON f.account_id = o.account_id AND f.path = o.folder
+    WHERE o.account_id = m.account_id AND o.message_id = m.message_id AND o.id <> m.id
+      AND o.is_deleted = false AND o.is_starred = true AND NOT ${BIN}
+      AND (NOT ${VIEW} OR (f.special_use = '\\All' AND ${folderOf(sql`f.special_use = '\\Flagged'`)}))))`;
+
 export async function listMessages(db: Database, o: ListOptions): Promise<ListResult> {
   const accounts = await enabledAccounts(db, o.userId);
   const snoozedView = o.folder === SNOOZED_FOLDER;
@@ -196,7 +224,14 @@ export async function listMessages(db: Database, o: ListOptions): Promise<ListRe
   if (ids.length === 0) return { messages: [], total: 0, ...(cursorPageable(o) ? { nextCursor: null } : {}) };
 
   const conds: RawBuilder<unknown>[] = [sql`m.is_deleted = false`];
-  if (scope.accountId !== null) {
+  if (o.allFolders && o.starredOnly && !snoozedView) {
+    conds.push(
+      scope.accountId !== null
+        ? sql`m.account_id = ${scope.accountId}`
+        : sql`m.account_id = ANY(${ids}::uuid[])`,
+      starredAnywhere,
+    );
+  } else if (scope.accountId !== null) {
     conds.push(sql`m.account_id = ${scope.accountId}`, sql`m.folder = ${o.folder}`);
   } else {
     conds.push(sql`m.account_id = ANY(${ids}::uuid[])`);
@@ -206,6 +241,10 @@ export async function listMessages(db: Database, o: ListOptions): Promise<ListRe
   // unread: a NULL is not unread. Written this way the partial index `idx_messages_list_unread` (WHERE
   // is_deleted = false AND is_read = false) applies; `coalesce(is_read, false) = false` is not implied by it.
   if (o.unreadOnly) conds.push(sql`m.is_read = false`);
+  // No index of its own: the date-ordered list indexes walk past the unstarred rows (EXPLAIN on the perf seed,
+  // 20 000 message Archive with 5 % starred: page 0.6 ms, row count 5 ms). Written as `is_starred = true`
+  // so that a partial index on it would apply unchanged.
+  if (o.starredOnly) conds.push(sql`m.is_starred = true`);
   if (o.category) conds.push(categoryIs(o.category));
   conds.push(NOT_PLACEHOLDER);
   const where = sql.join(conds, sql` AND `);
@@ -283,8 +322,8 @@ async function countTotal(
   where: RawBuilder<unknown>,
 ): Promise<number> {
   if (o.threaded && !snoozedView) return 0;
-  if (o.category && !snoozedView) {
-    // The folder counters count every category: a tab's pages are its own rows.
+  // The folder counters count every category and have no starred counter: these lists count their rows.
+  if ((o.category && !snoozedView) || o.starredOnly) {
     const { rows } = await sql<{
       n: number;
     }>`SELECT count(*)::int AS n FROM messages m WHERE ${where}`.execute(db);

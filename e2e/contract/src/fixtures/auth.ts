@@ -165,6 +165,78 @@ export default defineFixtures({
   'auth.pushUnsubscribe': { body: (ctx) => ({ endpoint: pushEndpoint(ctx) }) },
   // The totp routes share a per-user budget of 5 calls per 15 minutes: a fresh user each run.
   'auth.sessions': { name: 'ok', legacySkip: 'new route (#49): the old backend has none' },
+  'auth.deviceLogin': [
+    {
+      name: 'ok',
+      anonymous: true,
+      body: (ctx) => ({ ...credentials(ctx), deviceName: `contract ${ctx.runId}`, platform: 'other' }),
+      legacySkip: 'new route (native apps): the old backend has none',
+    },
+    {
+      name: 'wrong password',
+      anonymous: true,
+      body: (ctx) => ({
+        username: ctx.admin.username,
+        password: 'not-the-password',
+        deviceName: 'contract',
+        platform: 'other',
+      }),
+      expectStatus: 401,
+      legacySkip: 'new route (native apps): the old backend has none',
+    },
+    {
+      name: 'no device name',
+      anonymous: true,
+      body: credentials,
+      expectStatus: 400,
+      legacySkip: 'new route (native apps): the old backend has none',
+    },
+  ],
+  'auth.deviceRefresh': [
+    {
+      name: 'a device token swaps itself',
+      anonymous: true,
+      headers: async (ctx) => {
+        const signedIn = await ctx.http.post('/api/auth/device-login', {
+          ...credentials(ctx),
+          deviceName: `contract refresh ${ctx.runId}`,
+          platform: 'other',
+        });
+        const token = (signedIn.body as { token?: string }).token;
+        if (!token) throw new Error(`auth.deviceLogin answered ${signedIn.status}`);
+        return { authorization: `Bearer ${token}` };
+      },
+      legacySkip: 'new route (native apps): the old backend has none',
+    },
+    {
+      name: 'a cookie session cannot refresh',
+      expectStatus: 400,
+      legacySkip: 'new route (native apps): the old backend has none',
+    },
+  ],
+  'auth.listDevices': { name: 'ok', legacySkip: 'new route (native apps): the old backend has none' },
+  'auth.revokeDevice': [
+    {
+      name: 'unknown device',
+      params: { id: NO_ID },
+      expectStatus: 404,
+      legacySkip: 'new route (native apps): the old backend has none',
+    },
+    {
+      name: 'a device of its own',
+      params: async (ctx) => {
+        const signedIn = await ctx.http.post('/api/auth/device-login', {
+          ...credentials(ctx),
+          deviceName: `contract revoke ${ctx.runId}`,
+          platform: 'other',
+        });
+        const id = (signedIn.body as { device?: { id?: string } }).device?.id;
+        if (!id) throw new Error(`auth.deviceLogin answered ${signedIn.status}`);
+        return { id };
+      },
+      legacySkip: 'new route (native apps): the old backend has none',
+    },
+  ],
   'auth.revokeSession': [
     {
       name: 'unknown handle',

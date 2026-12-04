@@ -20,6 +20,8 @@ export const WsCloseReason = {
   sessionUnavailable: 'Session unavailable',
   shuttingDown: 'Shutting down',
   restarting: 'Restarting',
+  /** The user already holds the most sockets the server allows (10). */
+  tooManyConnections: 'Too many connections',
 } as const;
 
 // Client to server
@@ -136,7 +138,12 @@ export const WsSecureMessageReply = event('secure_message_reply', { id: z.string
 /** A server notification was added for the user (specs/api/notifications.md): read `notifications.list` again. */
 export const WsNotification = event('notification', {
   id: z.string(),
-  kind: z.enum(['rule_failed', 'ai_quota']),
+  kind: z.enum(['rule_failed', 'ai_quota', 'new_sign_in']),
+});
+/** A QR pairing of the user changed (specs/api/auth.md#qr-sign-in): the browser showing the QR updates. */
+export const WsQrPairing = event('qr_pairing', {
+  id: z.string(),
+  status: z.enum(['waiting', 'claimed', 'approved', 'completed', 'denied', 'expired']),
 });
 
 /** Every event the server pushes, discriminated on `type`. */
@@ -165,6 +172,7 @@ export const WsServerEvent = z.discriminatedUnion('type', [
   WsRulesRunComplete,
   WsSecureMessageReply,
   WsNotification,
+  WsQrPairing,
 ]);
 export type WsServerEvent = z.infer<typeof WsServerEvent>;
 export type WsServerEventType = WsServerEvent['type'];

@@ -202,6 +202,15 @@ thread.
   - `limit`: integer, default 50, clamped to 1..500 (a non-number means 50).
   - `offset`: integer, default 0, negative or non-number means 0.
   - `unreadOnly`: `"true"` keeps unread messages only.
+  - `starredOnly`: new backend only (the apps' "flagged" list). `"true"` keeps starred messages only
+    (`is_starred = true`); combines with every other filter, flat or threaded (a thread row is then its
+    newest starred message), offset or cursor pages. `total` is then the number of matching rows
+    (threaded: threads), since the folder counters have no starred count. Without `folder` (the apps'
+    Suivis list), the starred mail of **every folder** of the account, or of every account in the
+    unified scope, except Trash and Junk (found as the folder roles find them). Gmail's copies are
+    listed once: a copy in All Mail (`\All`) or Starred (`\Flagged`) is left out when a starred copy
+    of the same Message-ID is in another folder, and the Starred one when one is in All Mail. With
+    `folder` (Snoozed included) the list stays that folder, as without `starredOnly`.
   - `threaded`: `"true"` groups by thread (ignored in the Snoozed view).
   - `sort`: `date` (default), `from` or `subject`; anything else is 400.
   - `dir`: `desc` (default) or `asc`; anything else is 400.
@@ -235,6 +244,7 @@ thread.
     scope.
   - Flat with a `category` (not the Snoozed view): the number of matching rows, since the folder
     counters count every category.
+  - Flat with `starredOnly` (Snoozed view included): the number of matching rows.
   - Threaded: the number of distinct thread keys among the matching rows.
   - Any failure of the count query gives 0, not an error.
   - The user has no account in scope: `{ "messages": [], "total": 0 }`.
@@ -247,7 +257,7 @@ thread.
   row moved before the cursor (a new message) shows up on the next refetch of the first page, not in the
   following pages. `nextCursor` comes from one extra row read past `limit`, so it is null exactly on the
   last page. `total` is computed as for an offset page (threaded: every thread of the list, not the
-  rest). The other filters (`accountId`, `folder`, `unreadOnly`) are taken from the request, not the
+  rest). The other filters (`accountId`, `folder`, `unreadOnly`, `starredOnly`) are taken from the request, not the
   cursor: keep them the same while following one. Cost: flat, the date range starts on the list
   indexes (`idx_messages_list`, `idx_messages_list_unread`, `idx_messages_date` for the unified
   INBOX), so a deep page costs what the first one does (EXPLAIN on 150k rows: page 51 in 0.3 ms, the
@@ -734,7 +744,9 @@ attachment.
 - **415.** `{ "error": "Not thumbnailable" }` (type, magic bytes, or an image the decoder refuses).
 - **500.** `{ "error": "Failed to make the thumbnail" }` (IMAP failure).
 - **503.** `{ "error": "Thumbnails are busy, try again shortly" }` with `Retry-After: 5`, when 16 jobs
-  already wait.
+  already wait, or when this user already has 4 jobs running or waiting (the queue is shared by the
+  instance: one user cannot make everyone else get 503). A request for a thumbnail already being made
+  joins that job and does not count.
 
 Source: none (new route).
 

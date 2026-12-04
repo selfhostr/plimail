@@ -2,7 +2,7 @@
 // @plimail/carddav: accounts on a CardDAV server, their address books synced into Postgres, cards read
 // and written back under an etag precondition, and recipient suggestions over the synced cards.
 import { z } from 'zod';
-import { BinaryBody, ErrorBody, lineText, multilineText, OkBody } from '../common.ts';
+import { BinaryBody, ErrorBody, lineText, multilineText, OkBody, queryInt } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/address-books.md';
@@ -349,7 +349,7 @@ export const addressBooksRoutes = defineRoutes([
     auth: 'session',
     query: z.object({
       q: z.string().optional(),
-      limit: z.string().optional(),
+      limit: queryInt(z.string()).optional(),
       exclude: z.union([z.string(), z.array(z.string())]).optional(),
     }),
     responses: { 200: z.object({ suggestions: z.array(RecipientSuggestion) }), 401: ErrorBody },

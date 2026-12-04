@@ -39,6 +39,14 @@ Do not run both on the same soak mailboxes at the same time.
      are dropped and the API starts again with the same secrets, so their background build runs over the
      synced table under a burst of searches; the boot time, the old session and the time until every account
      is healthy again.
+   - with `--bulk-every-minutes`: a bulk round by the first user on one of its accounts: bulk read, unread, star,
+     unstar of its INBOX (up to 500 ids), a bulk move to `Archive` and back. Each step is followed by
+     `--bulk-settle-seconds` (15) so the engine's follow-up and the table statistics land, then the step's write
+     cost goes to `events.jsonl` (`bulk-step`): tuples written to `messages` and `folders`
+     (`pg_stat_user_tables`), change feed rows written (from its sequence `plimail_sync_seq`, exact) and WAL
+     bytes (cluster wide, so other databases on the lab Postgres add noise). The other client leaves that account
+     alone during the round.
+   - every minute: the change feed table `sync_changes` (rows, dead tuples, size, vacuums) in `samples.jsonl`.
 6. A quiet phase of 90 s, a last comparison, a summary, and the clean-up.
 
 Exit code 0 when the verdict passes: heap slope after warm-up under `--max-heap-mb-per-hour`, no persistent
@@ -80,6 +88,8 @@ Without Toxiproxy, `--no-faults` points the accounts straight at Dovecot.
 | `--mailpit`                    | `http://127.0.0.1:8025` (the lab Mailpit)           |
 | `--restart-at-minutes`         | 0 (no restart)                                      |
 | `--held-sends`                 | 4                                                   |
+| `--bulk-every-minutes`         | 0 (no bulk rounds)                                  |
+| `--bulk-settle-seconds`        | 15                                                  |
 | `--out`                        | `$TMPDIR/plimail-api-soak/<date>`                   |
 
 `--api-entry` runs another checkout's API, for example a temporary worktree with an unmerged branch.

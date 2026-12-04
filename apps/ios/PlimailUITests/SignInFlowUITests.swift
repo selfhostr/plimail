@@ -1,0 +1,294 @@
+import XCTest
+
+/// Runs the app against `MockServer/server.mjs` (started by the workflow) from the server screen through the
+/// mail screens, and keeps a screenshot of each screen in the test results.
+final class SignInFlowUITests: XCTestCase {
+    private var mockURL: String {
+        ProcessInfo.processInfo.environment["PLIMAIL_MOCK_URL"] ?? "http://localhost:8787"
+    }
+
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    private func launchAtCredentials(_ shot: String? = nil) -> XCUIApplication {
+        let app = XCUIApplication()
+        // Three messages a page: the fixtures then take several pages, as a real mailbox does.
+        app.launchArguments += ["-reset", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-pageSize", "3"]
+        app.launch()
+
+        let server = app.textFields["serverField"]
+        XCTAssertTrue(server.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["scanQRButton"].isEnabled, "pairing waits for the device-token routes")
+        tap(server, in: app)
+        server.typeText(mockURL)
+        if let shot {
+            tap(app.staticTexts["Plimail"], in: app)  // closes the keyboard, as in the mockup
+            screenshot(shot)
+        }
+        XCTAssertTrue(tap(app.buttons["credentialsButton"], in: app, until: app.textFields["usernameField"]))
+        return app
+    }
+
+    @MainActor
+    func testServerSignInTOTPAndMail() throws {
+        let app = launchAtCredentials("1-serveur")
+
+        let username = app.textFields["usernameField"]
+        tap(username, in: app)
+        username.typeText("alex")
+        let password = app.secureTextFields["passwordField"]
+        tap(password, in: app)
+        password.typeText("demo-password")
+        screenshot("2-identifiant")
+        let code = app.textFields["totpField"]
+        XCTAssertTrue(tap(app.buttons["signInButton"], in: app, until: code))
+        tap(code, in: app)
+        code.typeText("123456")
+        screenshot("3-double-authentification")
+        _ = tap(app.buttons["verifyButton"], in: app, until: app.staticTexts["Dîner samedi ?"])
+
+        // Every account's inbox, newest first, split into today and older.
+        XCTAssertTrue(waitPastSavePasswordPrompt(app, until: app.staticTexts["Dîner samedi ?"]))
+        XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].exists)
+        XCTAssertTrue(app.staticTexts["Aujourd'hui"].exists)
+        XCTAssertTrue(app.staticTexts["Plus anciens"].exists)
+        XCTAssertTrue(app.buttons["chip-AL"].exists)
+        XCTAssertTrue(app.buttons["chip-CO"].exists)
+        screenshot("4-courrier")
+
+        // One account through its chip.
+        tap(app.buttons["chip-CO"], in: app)
+        XCTAssertTrue(app.staticTexts["listTitle"].waitForLabel("Travail"))
+        XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForDisappearance())
+        XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].exists)
+
+        // The mailboxes, then one of them.
+        tap(app.buttons["mailboxesButton"], in: app)
+        let inbox = app.buttons["mailbox-Personnel-INBOX"]
+        XCTAssertTrue(inbox.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["mailbox-Travail-INBOX"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["accountError-CO"].exists, "the account whose sync failed")
+        screenshot("5-boites")
+        tap(inbox, in: app)
+        XCTAssertTrue(app.staticTexts["listTitle"].waitForLabel("Boîte de réception"))
+        XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].waitForDisappearance())
+        XCTAssertTrue(app.staticTexts["Photos de la randonnée"].waitForExistence(timeout: 15))
+        screenshot("6-boite-de-reception")
+        // The sixth message is on the second page: scrolling down reads it.
+        let lastOfPageTwo = app.staticTexts["Votre vélo est prêt"]
+        for _ in 0..<4 where !lastOfPageTwo.exists { app.swipeUp() }
+        XCTAssertTrue(lastOfPageTwo.waitForExistence(timeout: 15), "the next page, read while scrolling")
+        app.swipeDown()
+        app.swipeDown()
+
+        // Reading: the sender's address under the name, the hidden images, then archive and "Annuler".
+        tap(app.staticTexts["Dîner samedi ?"], in: app)
+        let email = app.staticTexts["senderEmail"]
+        XCTAssertTrue(email.waitForExistence(timeout: 15))
+        XCTAssertEqual(email.label, "camille@example.net")
+        XCTAssertEqual(app.staticTexts["senderName"].label, "Camille Durand")
+        XCTAssertTrue(app.buttons["showImagesButton"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.webViews.firstMatch.waitForHeight(above: 40), "the body is drawn, not collapsed")
+        let greeting = NSPredicate(format: "label CONTAINS %@", "Bonjour Alex")
+        XCTAssertTrue(app.webViews.staticTexts.matching(greeting).firstMatch.exists, "the body's text")
+        screenshot("8-lecture")
+        tap(app.buttons["showImagesButton"], in: app)
+        XCTAssertTrue(app.buttons["showImagesButton"].waitForDisappearance())
+        tap(app.buttons["archiveButton"], in: app)
+        XCTAssertTrue(app.staticTexts["listTitle"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForDisappearance(timeout: 5))
+        let undo = app.buttons["toastUndo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        undo.tap()  // at once: the toast goes after a few seconds
+        XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForExistence(timeout: 5))
+
+        // Writing: a reply from the reader, to the sender, in the thread, sent.
+        tap(app.staticTexts["Dîner samedi ?"], in: app)
+        let reply = app.buttons["replyButton"]
+        XCTAssertTrue(reply.waitForExistence(timeout: 15))
+        XCTAssertTrue(reply.waitForEnabled())
+        tap(reply, in: app)
+        let subject = app.textFields["subjectField"]
+        XCTAssertTrue(subject.waitForExistence(timeout: 15))
+        XCTAssertEqual(subject.value as? String, "Re: Dîner samedi ?")
+        XCTAssertTrue(app.buttons["camille@example.net"].exists, "the sender as a chip")
+        let text = app.descendants(matching: .any)["bodyField"]
+        tap(text, in: app)
+        text.typeText("Avec plaisir, à samedi !")
+        screenshot("10-ecrire")
+        tap(app.buttons["sendButton"], in: app)
+        XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Message envoyé"))
+        XCTAssertTrue(subject.waitForDisappearance())
+        tap(app.navigationBars.buttons.element(boundBy: 0), in: app)
+
+        // The server's search: it finds a draft, which no loaded list holds.
+        tap(app.buttons["chip-all"], in: app)
+        let search = app.textFields["searchField"]
+        XCTAssertTrue(search.waitForExistence(timeout: 15))
+        tap(search, in: app)
+        search.typeText("vélo\n")  // Return closes the keyboard, which would cover the tab bar later
+        XCTAssertTrue(app.staticTexts["Sortie vélo dimanche"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Résultats"].exists)
+        screenshot("15-recherche")
+        tap(app.buttons["Effacer"], in: app)
+
+        // A draft opens in the composer, saves itself as it changes, and is kept on closing.
+        tap(app.buttons["mailboxesButton"], in: app)
+        let drafts = app.buttons["mailbox-Personnel-Drafts"]
+        XCTAssertTrue(drafts.waitForExistence(timeout: 15))
+        tap(drafts, in: app)
+        XCTAssertTrue(app.staticTexts["listTitle"].waitForLabel("Brouillons"))
+        let draft = app.staticTexts["Sortie vélo dimanche"]
+        XCTAssertTrue(draft.waitForExistence(timeout: 15))
+        tap(draft, in: app)
+        let draftSubject = app.textFields["subjectField"]
+        XCTAssertTrue(draftSubject.waitForExistence(timeout: 15))
+        XCTAssertEqual(draftSubject.value as? String, "Sortie vélo dimanche")
+        XCTAssertTrue(app.buttons["jonas@example.com"].exists, "its recipient")
+        XCTAssertTrue(app.buttons["lea.rossi@example.net"].exists, "its Bcc")
+        tap(draftSubject, in: app)
+        draftSubject.typeText(" matin")
+        XCTAssertTrue(app.staticTexts["draftStatus"].waitForLabel("Brouillon enregistré", timeout: 20))
+        screenshot("16-brouillon")
+        tap(app.buttons["cancelComposeButton"], in: app)
+        let keep = app.buttons["Enregistrer le brouillon"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 5))
+        tap(keep, in: app)
+        XCTAssertTrue(draftSubject.waitForDisappearance())
+
+        // The agenda: today's events, and the answer to an invitation.
+        tap(app.tabBars.buttons["Agenda"], in: app)
+        XCTAssertTrue(app.staticTexts["Point hebdo"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Réunion de jeudi (déplacée)"].exists)
+        let accept = app.buttons["Accepter"]
+        XCTAssertTrue(accept.exists)
+        screenshot("11-agenda")
+        tap(accept, in: app)
+        XCTAssertTrue(accept.waitForDisappearance())
+
+        // Contacts: the list by letter, then the collected ones only.
+        tap(app.tabBars.buttons["Contacts"], in: app)
+        XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Claire Dubois"].exists, "a name made of first and last name")
+        screenshot("12-contacts")
+        tap(app.buttons["filter-collected"], in: app)
+        XCTAssertTrue(app.staticTexts["Camille Durand"].waitForDisappearance())
+        XCTAssertTrue(app.staticTexts["Jonas Weber"].exists)
+
+        // Settings: the user, the accounts, the signed-in devices.
+        tap(app.tabBars.buttons["Réglages"], in: app)
+        XCTAssertTrue(app.buttons["devicesRow"].waitForExistence(timeout: 15))
+        screenshot("13-reglages")
+        tap(app.buttons["devicesRow"], in: app)
+        XCTAssertTrue(app.staticTexts["Firefox · Linux"].waitForExistence(timeout: 15))
+        screenshot("14-appareils")
+    }
+
+    @MainActor
+    func testWrongPasswordShowsAnError() throws {
+        let app = launchAtCredentials()
+        let username = app.textFields["usernameField"]
+        tap(username, in: app)
+        username.typeText("alex")
+        let password = app.secureTextFields["passwordField"]
+        tap(password, in: app)
+        password.typeText("wrong")
+        tap(app.buttons["signInButton"], in: app)
+
+        let error = app.staticTexts["errorMessage"]
+        XCTAssertTrue(error.waitForExistence(timeout: 15))
+        XCTAssertEqual(error.label, "Identifiant ou mot de passe incorrect.")
+        screenshot("7-erreur-connexion")
+    }
+
+    /// Taps `element`, first closing the offer to save the password that iOS may show over the screen at any
+    /// moment after the sign-in, long after the first screen of mail.
+    @MainActor
+    private func tap(_ element: XCUIElement, in app: XCUIApplication) {
+        let offers = ["Not Now", "Plus tard", "Pas maintenant"].map { app.buttons[$0] }
+        // The offer can slide in at any moment: wait until the element can be touched, closing the offer meanwhile.
+        for _ in 0..<30 {
+            if let offer = offers.first(where: \.exists) {
+                offer.tap()
+                sleep(1)
+            } else if element.exists, element.isHittable {
+                break
+            } else {
+                usleep(500_000)
+            }
+        }
+        element.tap()
+    }
+
+    /// Taps `element` until `target` shows: once more when the first tap was lost (it can land while the keyboard
+    /// still moves), never when the screen already changed.
+    @MainActor
+    private func tap(_ element: XCUIElement, in app: XCUIApplication, until target: XCUIElement) -> Bool {
+        for _ in 0..<2 {
+            tap(element, in: app)
+            if target.waitForExistence(timeout: 15) { return true }
+            guard element.exists, element.isHittable else { return target.exists }
+        }
+        return target.exists
+    }
+
+    /// Waits for `element` while closing the offer to save the password that iOS may show after a sign-in,
+    /// at any moment: the element must be there with no offer on screen for three checks in a row.
+    @MainActor
+    private func waitPastSavePasswordPrompt(_ app: XCUIApplication, until element: XCUIElement) -> Bool {
+        let offers = ["Not Now", "Plus tard", "Pas maintenant"].map { app.buttons[$0] }
+        var calm = 0
+        for _ in 0..<40 {
+            if let offer = offers.first(where: \.exists) {
+                offer.tap()
+                calm = 0
+            } else if element.exists {
+                calm += 1
+                if calm == 3 { return true }
+            }
+            sleep(1)
+        }
+        screenshot("echec-attente")
+        return false
+    }
+
+    @MainActor
+    private func screenshot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}
+
+extension XCUIElement {
+    func waitForDisappearance(timeout: TimeInterval = 15) -> Bool {
+        let predicate = NSPredicate(format: "exists == false")
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout)
+            == .completed
+    }
+
+    /// Polls the frame: a web view that never measured its page stays 1 pt tall.
+    func waitForHeight(above minimum: CGFloat, timeout: TimeInterval = 15) -> Bool {
+        let end = Date.now.addingTimeInterval(timeout)
+        while Date.now < end {
+            if exists, frame.height > minimum { return true }
+            usleep(250_000)
+        }
+        return false
+    }
+
+    func waitForEnabled(timeout: TimeInterval = 15) -> Bool {
+        let predicate = NSPredicate(format: "isEnabled == true")
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout)
+            == .completed
+    }
+
+    func waitForLabel(_ label: String, timeout: TimeInterval = 15) -> Bool {
+        let predicate = NSPredicate(format: "label == %@", label)
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout)
+            == .completed
+    }
+}

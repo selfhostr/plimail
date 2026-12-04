@@ -826,18 +826,31 @@ in Postgres (`calendar_shares`, `calendar_public_links`, migration `0016_calenda
 to the CalDAV server. A shared calendar is **read-only** for the person it is shared with: the events are the
 owner's rows, read as they were last synced. A share with `permission: 'write'` is refused with
 `400 { code: 'write_unavailable' }` rather than accepted and silently read-only. Events the owner marked
-`CLASS:PRIVATE` or `CLASS:CONFIDENTIAL` are left out of shared calendars and of the public feed.
+`CLASS:PRIVATE` or `CLASS:CONFIDENTIAL` are left out of shared calendars and of the public feed. The test is on the
+whole stored resource: when the series or any of its exceptions (`RECURRENCE-ID` overrides) carries such a class,
+every event of the resource is left out, exceptions without a class of their own included.
 
-A share names an address (lower case). It is bound when it is made to its recipient: the one other user of
-the instance with a mail account at that address (`calendar_share_recipients`, migration
-`0019_calendar_share_recipients`). The address of a mail account is typed by its user and proved by nothing,
-so a user who adds the address later, or holds it too, gets nothing: an address no user or several users hold
-binds the share to nobody (to reach that person, remove the share and add it again once they are the only one
-with the address). An address that a CalDAV server merely lists for someone grants nothing. `kind` is `user`
-when the share is bound to a user, `email` otherwise. A share starts `pending`; the recipient accepts it
-(`calendar.answerShare`) and it becomes `active`, which adds the calendar to `calendar.listCalendars`
-(`readOnly: true`, `accountId` = the share id, `accountName` = the owner) and its events to
-`calendar.listEvents`. Removing the share, or the calendar, takes it away at once.
+A share names an address (normalized: `normalizeAddress` of `accounts/addressVerification.ts`). Its recipient
+(`calendar_share_recipients`, migration `0019_calendar_share_recipients`) is the one other user of the instance
+who **verified** that address (specs/api/accounts.md#address-verification): a typed `email_address`, an alias,
+or an address a CalDAV server lists grants nothing.
+
+- When the share is made, it is bound if exactly one other user proves the address; otherwise it waits.
+- A waiting share is bound when one other user, and only one, proves the address (checked when an address is
+  verified and when the user lists the shares made to them, best effort: a failure there never fails the list,
+  and the calendar reads never run it); it is `pending` for that user. A share stored before addresses were
+  normalized, with a non-ASCII domain as typed, is rewritten in the normalized form at that check.
+- A bound user sees the share (list, answer, leave, its events) only while they prove its address: a proof
+  that expired or an account address changed since hides it. A binding to a user who does not prove the
+  address (the `0019` backfill bound shares to holders of typed addresses) gives way to the one other user who
+  proves it, and the share is `pending` again; an address several users prove binds nobody new.
+- `calendar.shareTargets` offers verified addresses only; `own_address` means an address the owner proved; the
+  owner is shown to the recipient by an address the owner proved, else by user name.
+  `kind` is `user`
+  when the share is bound to a user, `email` otherwise. A share starts `pending`; the recipient accepts it
+  (`calendar.answerShare`) and it becomes `active`, which adds the calendar to `calendar.listCalendars`
+  (`readOnly: true`, `accountId` = the share id, `accountName` = the owner) and its events to
+  `calendar.listEvents`. Removing the share, or the calendar, takes it away at once.
 
 ## calendar.listShares
 
@@ -860,7 +873,8 @@ the user's.
 ## calendar.createPublicLink
 
 `PUT /api/calendar/calendars/:id/public-link` creates, or returns the existing, read-only ICS link. The token is
-32 random bytes (base64url) and is the only credential.
+32 random bytes (base64url) and is the only credential. It is stored as is, not hashed: `calendar.listShares`
+shows the owner the same link again later (the share dialog copies it), which a hash cannot give back.
 
 ## calendar.revokePublicLink
 
@@ -870,8 +884,18 @@ new `PUT` makes a different token.
 ## calendar.publicFeed
 
 `GET /api/calendar/public/:token` (the link ends in `.ics`, accepted with or without). No session. `text/calendar`,
-`Cache-Control: no-store`, one VCALENDAR with the calendar's events and their time zones. 404 for an unknown or
-revoked token.
+one VCALENDAR with the calendar's events and their time zones. 404 for an unknown or revoked token.
+
+- Headers: `ETag` (quoted SHA-256 of a feed format version, the calendar's name, the number of events and an
+  MD5 of their ids, `updated_at` and CalDAV etags; every event write bumps `updated_at`), `Cache-Control:
+  private, no-cache`, `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer`.
+- `If-None-Match` naming the current `ETag` (or `*`; weak and strong forms compare alike): `304`, no body, same
+  headers. It is decided before any event body is loaded or merged.
+- Rate limits, in memory, per minute: 60 misses per client address (IPv6 by /64; every request counts first,
+  and a request whose token is known hands its hit back, so Google or Outlook polling many feeds from a few
+  addresses are not throttled while guessing tokens stays bounded), then 30 per known token (keyed on its
+  hash). Past either: `429 { error }` with `Retry-After` in seconds.
+- Building the feed yields to the event loop every 200 resources, so a large calendar does not stall the API.
 
 ## calendar.listSharedWithMe
 
@@ -889,7 +913,8 @@ a share not bound to the user.
 ## calendar.shareTargets
 
 `GET /api/calendar/share-targets?q=` (2 characters or more, else 400): accounts of the instance whose mail
-address or name contains `q`, never the asker, at most 8.
+address or name contains `q`, never the asker, at most 8. Rate limited to 30 lookups per minute and user, counted
+before the length check: `429 { error }` with `Retry-After`.
 
 ## calendar.recurrenceSupport
 

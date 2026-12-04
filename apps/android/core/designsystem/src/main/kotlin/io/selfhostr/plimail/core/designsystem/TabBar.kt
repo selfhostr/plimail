@@ -1,0 +1,79 @@
+package io.selfhostr.plimail.core.designsystem
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+
+/** The four sections of the bottom bar (Inbox.dc.html): Courrier, Agenda, Contacts, Réglages. */
+enum class MainTab { Mail, Agenda, Contacts, Settings }
+
+/** One entry of [PlimailTabBar]: its label comes from the calling module's strings; [selectedIcon] when current. */
+data class TabItem(val tab: MainTab, val label: String, val icon: ImageVector, val selectedIcon: ImageVector = icon)
+
+/** The bottom bar of the mobile mockups: icon over a 11 sp label, the current tab in `ink`, the others `ink2`. */
+@Composable
+fun PlimailTabBar(items: List<TabItem>, selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifier = Modifier) {
+    val colors = PlimailTheme.colors
+    Column(modifier.fillMaxWidth().background(colors.surface).navigationBarsPadding()) {
+        HorizontalDivider(color = colors.line, thickness = 1.dp)
+        Row(
+            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = Space.s4).selectableGroup(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEach { item ->
+                val current = item.tab == selected
+                val tint = if (current) colors.ink else colors.ink2
+                Column(
+                    Modifier.weight(1f).heightIn(min = Size.touch)
+                        .selectable(selected = current, role = Role.Tab, onClick = { onSelect(item.tab) }),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(Space.s2, Alignment.CenterVertically),
+                ) {
+                    Icon(if (current) item.selectedIcon else item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+                    Text(
+                        item.label,
+                        style = TextStyle(fontSize = FontSize.xs, fontWeight = if (current) FontWeight.Medium else FontWeight.Normal),
+                        color = tint,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The bottom bar of the four top-level screens (Courrier, Agenda, Contacts, Réglages), the same on each: a
+ * screen only says which tab it is.
+ */
+@Composable
+fun MainTabBar(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifier = Modifier) {
+    val items = listOf(
+        TabItem(MainTab.Mail, stringResource(R.string.tab_mail), Symbols.Mail, Symbols.MailFilled),
+        TabItem(MainTab.Agenda, stringResource(R.string.tab_agenda), Symbols.CalendarMonth, Symbols.CalendarMonthFilled),
+        TabItem(MainTab.Contacts, stringResource(R.string.tab_contacts), Symbols.Person, Symbols.PersonFilled),
+        TabItem(MainTab.Settings, stringResource(R.string.tab_settings), Symbols.Settings, Symbols.SettingsFilled),
+    )
+    PlimailTabBar(items, selected, onSelect, modifier)
+}

@@ -9,7 +9,10 @@
       "!e2e/diff/out",
       "!docs/design",
       "!apps/web/mock-public",
-      "!packages/contract/openapi.json"
+      "!packages/contract/openapi.json",
+      "!apps/ios/PlimailKit/Sources/PlimailKit/openapi.json",
+      "!packages/contract/ws.schema.json",
+      "!apps/android"
     ]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 110 },

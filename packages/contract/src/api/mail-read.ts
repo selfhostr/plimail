@@ -2,7 +2,15 @@
 // headers, Bcc, reactions, attachments, raw source, the image proxy, and search.
 // Behaviour: specs/api/mail-read.md. Objects are not strict: they hold what the frontend reads.
 import { z } from 'zod';
-import { BinaryBody, ErrorBody, NoBody } from '../common.ts';
+import {
+  BinaryBody,
+  conditionalHeaders,
+  ErrorBody,
+  etagHeader,
+  NoBody,
+  queryInt,
+  rangeHeaders,
+} from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/mail-read.md';
@@ -187,9 +195,11 @@ const QueryFlag = z.string();
 export const ListMessagesQuery = z.object({
   accountId: z.string().optional(),
   folder: z.string().min(1).max(255).optional(),
-  limit: z.string().optional(),
-  offset: z.string().optional(),
+  limit: queryInt(z.string()).optional(),
+  offset: queryInt(z.string()).optional(),
   unreadOnly: QueryFlag.optional(),
+  /** New backend only: `"true"` keeps starred (flagged) messages only, like `unreadOnly` keeps unread ones. */
+  starredOnly: QueryFlag.optional(),
   threaded: QueryFlag.optional(),
   sort: z.enum(['date', 'from', 'subject']).optional(),
   dir: z.enum(['asc', 'desc']).optional(),
@@ -333,8 +343,8 @@ export const SearchQuery = z.object({
   q: z.string().optional(),
   accountId: z.string().optional(),
   folder: z.string().optional(),
-  limit: z.string().optional(),
-  offset: z.string().optional(),
+  limit: queryInt(z.string()).optional(),
+  offset: queryInt(z.string()).optional(),
 });
 
 /** `query` is the `q` sent, untrimmed; absent when `q` was blank or the user has no account. */
@@ -519,6 +529,7 @@ export const mailReadRoutes = defineRoutes([
     auth: 'session',
     params: z.object({ id: LooseId, part: z.string().min(1) }),
     query: AttachmentQuery,
+    headers: rangeHeaders,
     responses: {
       ...binary,
       /** A `Range` request (one `bytes=` range). */
@@ -533,6 +544,18 @@ export const mailReadRoutes = defineRoutes([
       416: ErrorBody,
       500: ErrorBody,
     },
+    responseHeaders: {
+      200: etagHeader.extend({
+        'Accept-Ranges': z.string().meta({ description: 'Always `bytes`.' }),
+        'Content-Disposition': z.string(),
+      }),
+      206: etagHeader.extend({
+        'Content-Range': z.string().meta({ description: '`bytes first-last/total`.' }),
+        'Content-Disposition': z.string(),
+      }),
+      304: etagHeader,
+      416: z.object({ 'Content-Range': z.string().meta({ description: '`bytes */total`.' }) }),
+    },
     spec: `${SPEC}#mailgetattachment`,
   },
   {
@@ -542,6 +565,7 @@ export const mailReadRoutes = defineRoutes([
     auth: 'session',
     params: z.object({ id: LooseId, part: z.string().min(1) }),
     query: ThumbnailQuery,
+    headers: conditionalHeaders,
     responses: {
       /** `image/jpeg`. */
       ...binary,
@@ -553,6 +577,12 @@ export const mailReadRoutes = defineRoutes([
       415: ErrorBody,
       500: ErrorBody,
       503: ErrorBody,
+    },
+    responseHeaders: {
+      200: etagHeader,
+      304: etagHeader,
+      /** The thumbnail workers are busy. */
+      503: z.object({ 'Retry-After': z.int().meta({ description: 'Seconds to wait (5).' }) }),
     },
     spec: `${SPEC}#mailgetattachmentthumbnail`,
   },
@@ -580,6 +610,7 @@ export const mailReadRoutes = defineRoutes([
     auth: 'session',
     params: MessageIdParams,
     query: ImageQuery,
+    headers: conditionalHeaders,
     responses: {
       ...binary,
       304: NoBody,
@@ -590,6 +621,7 @@ export const mailReadRoutes = defineRoutes([
       415: NoBody,
       502: NoBody,
     },
+    responseHeaders: { 200: etagHeader, 304: etagHeader },
     spec: `${SPEC}#mailgetimage`,
   },
   {

@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- French copy of the composer: docs/design/mobile/Compose.dc.html (vouvoiement), and the web composer
+     (apps/web/src/strings.ts, t.composer; apps/web/src/screens/compose/strings.ts) for what the mockup does not show. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <string name="compose_title_new">Nouveau message</string>
+    <string name="compose_title_reply">Réponse</string>
+    <string name="compose_title_forward">Transfert</string>
+    <string name="compose_send">Envoyer</string>
+    <string name="compose_from">De</string>
+    <string name="compose_to">À</string>
+    <string name="compose_cc">Cc</string>
+    <string name="compose_bcc">Cci</string>
+    <string name="compose_cc_bcc">Cc, Cci</string>
+    <string name="compose_subject">Objet</string>
+    <string name="compose_body">Corps du message</string>
+    <string name="compose_choose_from">Choisir l\'expéditeur</string>
+    <string name="compose_add_recipient_in">Ajouter un destinataire (%1$s)</string>
+    <string name="compose_remove">Retirer %1$s</string>
+    <string name="compose_suggestions">Suggestions</string>
+    <string name="compose_attach">Joindre un fichier</string>
+    <string name="compose_photo">Photo</string>
+    <string name="compose_formatting">Mise en forme</string>
+    <string name="compose_bold">Gras</string>
+    <string name="compose_italic">Italique</string>
+    <string name="compose_list">Liste</string>
+    <string name="compose_emoji">Emoji</string>
+    <string name="compose_options">Options</string>
+    <string name="compose_ai">Assistant IA</string>
+    <string name="compose_ai_close">Fermer l\'assistant</string>
+    <string name="compose_ai_hint">Demandez une réponse, une reformulation ou un résumé. L\'assistant lit votre brouillon et le message auquel vous répondez.</string>
+    <string name="compose_ai_field">Votre demande</string>
+    <string name="compose_ai_ask">Demander</string>
+    <string name="compose_ai_insert">Insérer</string>
+    <string name="compose_ai_not_configured">L\'assistant n\'est pas configuré. Réglez-le sur ordinateur.</string>
+    <string name="compose_ai_quota">Le quota de l\'assistant est atteint. Réessayez plus tard.</string>
+    <string name="compose_ai_unreachable">L\'assistant n\'a pas répondu. Vérifiez la connexion et réessayez.</string>
+    <string name="compose_ai_failed">L\'assistant n\'a pas pu répondre.</string>
+    <string name="compose_high_priority">Priorité haute</string>
+    <string name="compose_read_receipt">Demander un accusé de lecture</string>
+    <string name="compose_delete_draft">Supprimer le brouillon</string>
+    <string name="compose_show_quote">Afficher le message d\'origine</string>
+    <string name="compose_hide_quote">Masquer le message d\'origine</string>
+    <string name="compose_quoted_note">Le message d\'origine sera cité à la suite.</string>
+    <string name="compose_remove_signature">Retirer la signature</string>
+    <string name="compose_add_signature">Ajouter la signature</string>
+    <string name="compose_no_signature">Sans signature</string>
+    <string name="compose_forwarded">Pièce jointe du message transféré</string>
+    <string name="compose_uploading">%1$s, %2$d %%</string>
+    <string name="compose_saving">Enregistrement…</string>
+    <string name="compose_saved_at">Brouillon enregistré à %1$s</string>
+    <string name="compose_save_failed">Brouillon non enregistré.</string>
+    <string name="compose_held">Envoi dans %1$d s</string>
+    <string name="compose_sending">Envoi…</string>
+    <string name="compose_undo">Annuler</string>
+    <string name="compose_retry">Réessayer</string>
+    <string name="compose_close">Fermer</string>
+    <string name="compose_dismiss">Masquer le message</string>
+    <!-- Dialogs -->
+    <string name="compose_confirm_title">Envoyer quand même ?</string>
+    <string name="compose_confirm_no_subject">Le message n\'a pas d\'objet.</string>
+    <string name="compose_back_to_message">Revenir au message</string>
+    <string name="compose_discard_title">Garder ce brouillon ?</string>
+    <string name="compose_discard_hint">Vous pourrez le reprendre dans Brouillons.</string>
+    <string name="compose_keep_draft">Enregistrer le brouillon</string>
+    <string name="compose_keep_writing">Continuer la rédaction</string>
+    <!-- Errors -->
+    <string name="compose_error_load">Impossible de charger le message.</string>
+    <string name="compose_error_network">Le serveur ne répond pas. Vérifiez votre connexion.</string>
+    <string name="compose_error_no_account">Aucun compte pour envoyer.</string>
+    <string name="compose_error_no_recipient">Ajoutez au moins un destinataire.</string>
+    <string name="compose_error_bad_recipient">Adresse non reconnue : %1$s</string>
+    <string name="compose_error_wait_files">Attendez la fin de l\'ajout des pièces jointes.</string>
+    <string name="compose_error_too_large">%1$s est trop lourd : 25 Mo de pièces jointes au plus par message.</string>
+    <string name="compose_error_storage_full">Vos fichiers en attente dépassent 100 Mo : retirez-en avant d\'en ajouter.</string>
+    <string name="compose_error_upload">Impossible d\'ajouter %1$s.</string>
+    <string name="compose_error_rate_limited">Trop de messages envoyés en peu de temps. Réessayez dans une minute.</string>
+    <string name="compose_error_smtp_disabled">L\'envoi est désactivé sur ce serveur.</string>
+    <string name="compose_error_send">L\'envoi a échoué.</string>
+    <string name="compose_error_send_detail">L\'envoi a échoué. %1$s</string>
+    <string name="compose_error_unknown">Le message est peut-être parti : vérifiez Envoyés.</string>
+    <string name="compose_error_undo_late">Trop tard : le message est parti.</string>
+    <string name="compose_error_undo_failed">L\'annulation a échoué : vérifiez Envoyés.</string>
+    <string name="compose_error_delete">Le brouillon n\'a pas pu être supprimé.</string>
+</resources>

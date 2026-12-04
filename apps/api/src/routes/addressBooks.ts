@@ -38,6 +38,7 @@ import {
   loadBook,
   loadCard,
   publicAccount,
+  publicBook,
   publicCard,
   saveAccount,
   tables,
@@ -323,19 +324,7 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
 
   api.route(R['addressBooks.list'], async (c) => {
     const rows = await listBooks(db, c.get('userId'));
-    return c.json(
-      rows.map((b) => ({
-        id: b.id,
-        accountId: b.account_id,
-        accountName: b.account_name,
-        name: b.name,
-        description: b.description,
-        readOnly: b.read_only,
-        contactCount: Number(b.contact_count ?? 0),
-        lastError: b.last_error,
-      })),
-      200,
-    );
+    return c.json(rows.map(publicBook), 200);
   });
 
   api.route(R['addressBooks.listContacts'], async (c, { params, query }) => {

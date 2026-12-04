@@ -1,0 +1,504 @@
+package io.selfhostr.plimail.feature.compose
+
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import io.selfhostr.plimail.core.network.PlimailHttp
+import io.selfhostr.plimail.core.testing.MainDispatcherExtension
+import io.selfhostr.plimail.core.testing.MockServer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.RegisterExtension
+import java.time.LocalTime
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
+
+private const val ACCOUNTS = """[{"id":"a1","name":"Perso","sender_name":"Noé","email_address":"noe@exemple.ch","color":"#7da9ff",
+"icon":null,"protocol":"imap","imap_skip_tls_verify":false,"oauth_public_client":false,"include_in_unified_inbox":true,
+"notifications_muted":false,"notificationFolders":["INBOX"],"folder_mappings":{},"signature":"<p>Noé</p>","signature_enabled":true,
+"categorization_enabled":false,"auto_cc_addresses":[],"auto_bcc_addresses":[],
+"aliases":[{"id":"al1","account_id":"a1","name":"Support","email":"support@exemple.ch","reply_to":null,"signature":null,
+"signature_id":null,"created_at":"2026-01-01T00:00:00Z"}]}]"""
+
+private const val MESSAGE = """{"id":"11111111-1111-4111-8111-111111111111","uid":"7","folder":"INBOX","message_id":"<m2@exemple.ch>",
+"subject":"Réunion de jeudi","from_name":"Camille Rochat","from_email":"camille@exemple.ch",
+"to_addresses":[{"name":"","email":"support@exemple.ch"},{"name":"Luc","email":"luc@exemple.ch"}],
+"cc_addresses":[{"name":"","email":"lea@exemple.ch"}],"reply_to":null,"in_reply_to":null,"thread_references":null,
+"date":"2026-12-01T13:05:00Z","snippet":"Bonjour","is_read":true,"is_starred":false,"has_attachments":true,"account_id":"a1",
+"account_name":"Perso","account_email":"noe@exemple.ch","account_color":"#7da9ff","delivery_addresses":null,"category":null,
+"list_unsubscribe":null,"list_unsubscribe_post":null,"unsubscribed_at":null}"""
+
+private const val BODY = """{"lightOnly":false,"inlineImagesFitted":false,"hasBlockedRemoteImages":false,"remoteImagesBlocked":false,
+"remoteImagesProxied":false,"trackersBlocked":0,"bccAddresses":[],"text":"Bonjour,\nOn se voit jeudi ?","html":null,
+"attachments":[{"part":"2","filename":"ordre-du-jour.pdf","type":"application/pdf","size":98304,"disposition":"attachment"}]}"""
+
+private const val HELD = """{"ok":true,"pending":true,"pendingId":"22222222-2222-4222-8222-222222222222","sendAt":"2026-12-03T10:00:10Z","remainingMs":10000}"""
+private const val PENDING_ID = "22222222-2222-4222-8222-222222222222"
+
+class ComposeViewModelTest {
+    @JvmField
+    @RegisterExtension
+    val main = MainDispatcherExtension()
+
+    /** Answers by `METHOD /path` (without the query), each route a queue whose last answer repeats. */
+    private val routes = ConcurrentHashMap<String, ConcurrentLinkedQueue<MockResponse>>()
+    private val requests = CopyOnWriteArrayList<RecordedRequest>()
+    private val mock = MockServer().apply {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requests += request
+                val key = "${request.method} ${request.requestUrl!!.encodedPath}"
+                val queue = routes[key] ?: return MockResponse().setResponseCode(404).setBody("""{"error":"no route $key"}""")
+                return if (queue.size > 1) queue.poll()!! else queue.peek()!!
+            }
+        }
+    }
+
+    private fun on(route: String, status: Int, body: String) {
+        routes.getOrPut(route) { ConcurrentLinkedQueue() }
+            .add(MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody(body))
+    }
+
+    private fun reset(route: String) = routes.remove(route)
+
+    private val client = PlimailHttp.client(mock.current)
+    private val vm = ComposeViewModel(
+        ComposeRepository(mock.api(), mock.api(), mock.api(), mock.api(), mock.api(), mock.api(), client),
+        HttpAttachmentUploader(client),
+        ComposeTimings(autosaveMs = 3_000, suggestMs = 200, pollMs = 2_000, pollForMs = 10_000, now = { LocalTime.of(10, 42) }),
+        HttpAiChatClient(client),
+    )
+
+    private fun onStream(route: String, events: String) {
+        routes.getOrPut(route) { ConcurrentLinkedQueue() }
+            .add(MockResponse().setResponseCode(200).setHeader("Content-Type", "text/event-stream").setBody(events))
+    }
+
+    @AfterEach
+    fun close() = mock.close()
+
+    private fun until(what: String = "", condition: (ComposeUiState) -> Boolean) {
+        val end = System.currentTimeMillis() + 5_000
+        while (!condition(vm.state.value)) {
+            check(System.currentTimeMillis() < end) { "timed out waiting for $what: ${vm.state.value}" }
+            Thread.sleep(5)
+        }
+    }
+
+    /** Moves the virtual clock of `viewModelScope` (autosave, suggestions, undo countdown, polling). */
+    /**
+     * The send answer comes back on an OkHttp thread and the countdown starts there (unconfined main): it shows
+     * Held a moment before its first delay is on the test clock, and a clock advanced in between is lost (the
+     * flake of CI run 47334351472). Real time lets the delay register first.
+     */
+    private fun heldTimerArmed() = Thread.sleep(200)
+
+    private fun advance(ms: Long) {
+        main.dispatcher.scheduler.advanceTimeBy(ms)
+        main.dispatcher.scheduler.runCurrent()
+    }
+
+    private fun json(r: RecordedRequest): JsonObject = Json.parseToJsonElement(r.body.readUtf8()).jsonObject
+
+    private fun sent(route: String): List<RecordedRequest> = requests.filter { "${it.method} ${it.requestUrl!!.encodedPath}" == route }
+
+    private fun baseRoutes(prefs: String = """{"undoSend":true,"undoSendDelay":5}""") {
+        on("GET /api/accounts", 200, ACCOUNTS)
+        on("GET /api/auth/preferences", 200, prefs)
+    }
+
+    @Test
+    fun `new message, autocomplete, autosave, undo, then sent`() {
+        baseRoutes()
+        on("GET /api/address-books/suggest", 200, """{"suggestions":[{"name":"Camille Rochat","email":"camille@exemple.ch","uid":null}]}""")
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
+        on("POST /api/mail/draft", 200, """{"uid":42,"folder":"Drafts"}""")
+        vm.start(ComposeMode.New, null)
+        until("accounts") { !it.loading }
+        val s0 = vm.state.value
+        assertEquals(listOf("noe@exemple.ch", "support@exemple.ch"), s0.identities.map { it.email })
+        assertEquals("noe@exemple.ch", s0.from?.email)
+        assertEquals("Noé", s0.signature)
+        assertTrue(s0.pristine)
+
+        // A typed address becomes a chip at the comma; a suggestion is picked.
+        vm.onFocus(RecipientField.To)
+        vm.onRecipientInput(RecipientField.To, "luc@exemple.ch,")
+        assertEquals(listOf(Recipient("luc@exemple.ch")), vm.state.value.to)
+        vm.onRecipientInput(RecipientField.To, "cam")
+        advance(200)
+        until("suggestions") { it.suggestions.isNotEmpty() }
+        assertEquals("cam", sent("GET /api/address-books/suggest").single().requestUrl!!.queryParameter("q"))
+        vm.pickSuggestion(RecipientField.To, vm.state.value.suggestions.single())
+        assertEquals(listOf("luc@exemple.ch", "camille@exemple.ch"), vm.state.value.to.map { it.email })
+        assertEquals("", vm.state.value.input(RecipientField.To))
+
+        vm.onSubject("Jeudi")
+        vm.onBody(TextFieldValue("C'est noté.", TextRange(11)))
+        advance(3_000)
+        until("first save") { it.draftStatus == DraftStatus.Saved("10:42") }
+        assertEquals(DraftRef(41, "Drafts", "a1"), vm.state.value.draft)
+        val first = json(sent("POST /api/mail/draft").single())
+        assertEquals("a1", first["accountId"]!!.jsonPrimitive.content)
+        assertEquals(listOf("luc@exemple.ch", "camille@exemple.ch"), first["to"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertNull(first["existingUid"])
+        assertNull(first["editedSignature"])
+
+        // The next save replaces the previous copy.
+        vm.onBody(TextFieldValue("C'est noté pour jeudi.", TextRange(22)))
+        advance(3_000)
+        until("second save") { it.draft?.uid == 42L }
+        val second = json(sent("POST /api/mail/draft")[1])
+        assertEquals("41", second["existingUid"]!!.jsonPrimitive.content)
+        assertEquals("Drafts", second["existingFolder"]!!.jsonPrimitive.content)
+
+        // Held, then undone: the message is back as it was.
+        on("POST /api/mail/send", 202, HELD)
+        on("POST /api/mail/send/$PENDING_ID/cancel", 200, """{"cancelled":true}""")
+        vm.send()
+        until("held") { it.phase is SendPhase.Held }
+        heldTimerArmed()
+        // The user's 5 s window, shorter than the server's 10 s remainingMs.
+        assertEquals(SendPhase.Held(PENDING_ID, 5), vm.state.value.phase)
+        val body = json(sent("POST /api/mail/send").single())
+        assertEquals("5", body["undoSeconds"]!!.jsonPrimitive.content)
+        assertEquals("42", body["draft"]!!.jsonObject["uid"]!!.jsonPrimitive.content)
+        assertEquals("C'est noté pour jeudi.", body["body"]!!.jsonPrimitive.content)
+        assertEquals(false, body["bodyIsHtml"]!!.jsonPrimitive.content.toBoolean())
+        advance(3_000)
+        assertEquals(SendPhase.Held(PENDING_ID, 2), vm.state.value.phase)
+        vm.undo()
+        until("undone") { it.phase == SendPhase.Editing }
+        assertEquals("C'est noté pour jeudi.", vm.state.value.body.text)
+        assertFalse(vm.state.value.closed)
+
+        // Sent for good: the window runs out, the status says sent, the screen closes.
+        on("GET /api/mail/send/$PENDING_ID", 200, """{"status":"sent","result":{"ok":true}}""")
+        vm.send()
+        until("held again") { it.phase is SendPhase.Held }
+        heldTimerArmed()
+        advance(5_000)
+        assertEquals(SendPhase.Delivering, vm.state.value.phase)
+        advance(1_000)
+        until("sent") { it.closed }
+        assertEquals(SendPhase.Sent, vm.state.value.phase)
+    }
+
+    @Test
+    fun `reply to all starts from the original and sends without undo`() {
+        baseRoutes(prefs = """{"undoSend":false}""")
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111", 200, MESSAGE)
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/body", 200, BODY)
+        on("POST /api/mail/send", 200, """{"ok":true,"sentFolder":"Sent","messageId":"<x@exemple.ch>"}""")
+        vm.start(ComposeMode.ReplyAll, "11111111-1111-4111-8111-111111111111")
+        until("message") { !it.loading }
+        val s = vm.state.value
+        assertEquals(listOf("camille@exemple.ch", "luc@exemple.ch"), s.to.map { it.email })
+        assertEquals(listOf("lea@exemple.ch"), s.cc.map { it.email })
+        assertTrue(s.showCcBcc)
+        assertEquals("Re: Réunion de jeudi", s.subject)
+        // Written to the alias: answered from it, with the account's signature (the alias has none).
+        assertEquals("support@exemple.ch", s.from?.email)
+        assertEquals("Noé", s.signature)
+
+        vm.toggleSignature()
+        vm.bold()
+        vm.onBody(TextFieldValue("**Oui**, à jeudi", TextRange(16)))
+        vm.send()
+        until("sent") { it.closed }
+        val body = json(sent("POST /api/mail/send").single())
+        assertEquals("al1", body["aliasId"]!!.jsonPrimitive.content)
+        assertEquals("<m2@exemple.ch>", body["inReplyTo"]!!.jsonPrimitive.content)
+        assertEquals("", body["editedSignature"]!!.jsonPrimitive.content)
+        assertEquals(true, body["bodyIsHtml"]!!.jsonPrimitive.content.toBoolean())
+        assertEquals("<div><strong>Oui</strong>, à jeudi</div>", body["body"]!!.jsonPrimitive.content)
+        assertTrue(body["quotedBody"]!!.jsonPrimitive.content.contains("> On se voit jeudi ?"))
+        assertNull(body["undoSeconds"])
+    }
+
+    @Test
+    fun `a forward carries the files of the original, and a failed delivery reopens the message`() {
+        baseRoutes()
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111", 200, MESSAGE)
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/body", 200, BODY)
+        on("POST /api/mail/send", 202, HELD)
+        on("GET /api/mail/send/$PENDING_ID", 200, """{"status":"failed","error":"Mailbox unavailable"}""")
+        vm.start(ComposeMode.Forward, "11111111-1111-4111-8111-111111111111")
+        until("message") { !it.loading }
+        assertEquals("Fwd: Réunion de jeudi", vm.state.value.subject)
+        assertEquals(listOf("ordre-du-jour.pdf"), vm.state.value.attachments.map { it.name })
+
+        vm.send()
+        assertEquals(ComposeError.NoRecipient, vm.state.value.error)
+        vm.onRecipientInput(RecipientField.To, "luc")
+        vm.send()
+        assertEquals(ComposeError.BadRecipient("luc"), vm.state.value.error)
+        vm.removeRecipient(RecipientField.To, Recipient("luc"))
+        vm.onRecipientInput(RecipientField.To, "luc@exemple.ch ")
+        vm.send()
+        until("held") { it.phase is SendPhase.Held }
+        heldTimerArmed()
+        val body = json(sent("POST /api/mail/send").single())
+        val forwarded = body["forwardedAttachments"]!!.jsonArray.single().jsonObject
+        assertEquals("2", forwarded["part"]!!.jsonPrimitive.content)
+        advance(11_000)
+        until("failed") { it.phase == SendPhase.Editing }
+        assertEquals(ComposeError.SendFailed("Mailbox unavailable"), vm.state.value.error)
+    }
+
+    @Test
+    fun `files upload with progress, can be removed, and a refused one says why`() {
+        baseRoutes()
+        on(
+            "POST /api/mail/attachments",
+            201,
+            """{"id":"33333333-3333-4333-8333-333333333333","filename":"plan.pdf","contentType":"application/pdf","size":40000,"expiresAt":"2026-12-04T10:00:00Z"}""",
+        )
+        on("DELETE /api/mail/attachments/33333333-3333-4333-8333-333333333333", 200, """{"ok":true}""")
+        vm.start(ComposeMode.New, null)
+        until("accounts") { !it.loading }
+        val bytes = ByteArray(40_000) { 1 }
+        vm.addFiles(listOf(PickedFile("plan été.pdf", "application/pdf", bytes.size.toLong()) { bytes.inputStream() }))
+        until("uploaded") { s -> s.attachments.any { (it as ComposeAttachment.Upload).serverId != null } }
+        val upload = sent("POST /api/mail/attachments").single()
+        assertEquals("plan%20%C3%A9t%C3%A9.pdf", upload.getHeader("X-Filename"))
+        assertEquals("application/pdf", upload.getHeader("Content-Type"))
+        assertEquals(40_000L, upload.bodySize)
+        assertEquals(1f, (vm.state.value.attachments.single() as ComposeAttachment.Upload).progress)
+
+        vm.removeAttachment(vm.state.value.attachments.single().key)
+        assertTrue(vm.state.value.attachments.isEmpty())
+        until("deleted") { sent("DELETE /api/mail/attachments/33333333-3333-4333-8333-333333333333").isNotEmpty() }
+
+        reset("POST /api/mail/attachments")
+        on("POST /api/mail/attachments", 413, """{"error":"Attachment too large","maxBytes":26214400}""")
+        vm.addFiles(listOf(PickedFile("film.mov", "video/quicktime", 1_000L) { ByteArray(1_000).inputStream() }))
+        until("refused") { it.error != null }
+        assertEquals(ComposeError.TooLarge("film.mov"), vm.state.value.error)
+        assertTrue(vm.state.value.attachments.isEmpty())
+
+        // Over 25 MB together: refused before any upload.
+        vm.addFiles(listOf(PickedFile("gros.zip", "application/zip", MAX_ATTACHMENT_BYTES + 1) { error("not read") }))
+        assertEquals(ComposeError.TooLarge("gros.zip"), vm.state.value.error)
+    }
+
+    @Test
+    fun `sending switched off, a dead server, and leaving with a draft`() {
+        baseRoutes()
+        on("POST /api/mail/send", 503, """{"error":"Sending mail is turned off on this server (SMTP_DISABLED).","code":"smtp_disabled"}""")
+        on("POST /api/mail/draft", 200, """{"uid":9,"folder":"Drafts"}""")
+        on("DELETE /api/mail/draft/9", 200, """{"ok":true}""")
+        vm.start(ComposeMode.New, null)
+        until("accounts") { !it.loading }
+        vm.onRecipientInput(RecipientField.To, "luc@exemple.ch,")
+        vm.send()
+        assertEquals(ComposeDialog.NoSubject, vm.state.value.dialog)
+        vm.confirmSend()
+        until("refused") { it.error != null }
+        assertEquals(ComposeError.SmtpDisabled, vm.state.value.error)
+        assertEquals(SendPhase.Editing, vm.state.value.phase)
+
+        vm.cancel()
+        assertEquals(ComposeDialog.Discard, vm.state.value.dialog)
+        vm.saveAndClose()
+        until("saved and closed") { it.closed }
+        assertEquals(DraftRef(9, "Drafts", "a1"), vm.state.value.draft)
+    }
+
+    @Test
+    fun `discarding deletes the draft`() {
+        baseRoutes()
+        on("POST /api/mail/draft", 200, """{"uid":9,"folder":"Drafts"}""")
+        on("DELETE /api/mail/draft/9", 200, """{"ok":true}""")
+        vm.start(ComposeMode.New, null)
+        until("accounts") { !it.loading }
+        vm.onSubject("Brouillon")
+        advance(3_000)
+        until("saved") { it.draft != null }
+        vm.cancel()
+        vm.discard()
+        until("closed") { it.closed }
+        val delete = sent("DELETE /api/mail/draft/9").single().requestUrl!!
+        assertEquals("a1", delete.queryParameter("accountId"))
+        assertEquals("Drafts", delete.queryParameter("folder"))
+    }
+
+    @Test
+    fun `a message that cannot be loaded can be retried`() {
+        baseRoutes()
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111", 404, """{"error":"Message not found"}""")
+        vm.start(ComposeMode.Reply, "11111111-1111-4111-8111-111111111111")
+        until("error") { !it.loading }
+        assertEquals(ComposeError.LoadFailed, vm.state.value.loadError)
+        reset("GET /api/mail/messages/11111111-1111-4111-8111-111111111111")
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111", 200, MESSAGE)
+        vm.retry()
+        until("loaded") { !it.loading && it.loadError == null }
+        // The body failed (404): the snippet is quoted instead.
+        assertTrue(vm.state.value.quote!!.text.endsWith("> Bonjour"))
+    }
+
+    @Test
+    fun `one idempotency key per message, the same on a retry`() {
+        baseRoutes(prefs = """{"undoSend":false}""")
+        on("POST /api/mail/send", 500, """{"error":"Could not connect to the mail server."}""")
+        vm.start(ComposeMode.New, null)
+        until("accounts") { !it.loading }
+        vm.onRecipientInput(RecipientField.To, "luc@exemple.ch,")
+        vm.onSubject("Jeudi")
+        vm.send()
+        until("failed") { it.error != null && it.phase == SendPhase.Editing }
+        reset("POST /api/mail/send")
+        on("POST /api/mail/send", 200, """{"ok":true,"sentFolder":"Sent"}""")
+        vm.send()
+        until("sent") { it.closed }
+        val keys = sent("POST /api/mail/send").map { it.getHeader("X-Idempotency-Key") }
+        assertEquals(2, keys.size)
+        assertTrue(Regex("^[0-9a-f-]{36}$").matches(keys[0]!!), keys[0])
+        assertEquals(keys[0], keys[1])
+    }
+
+    @Test
+    fun `a reply reopens its saved draft as it was, files and options included`() {
+        baseRoutes(prefs = """{"undoSend":false}""")
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111", 200, MESSAGE)
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/body", 200, BODY)
+        on(
+            "GET /api/mail/messages/11111111-1111-4111-8111-111111111111/reply-draft",
+            200,
+            """{"draft":{"id":"44444444-4444-4444-8444-444444444444","account_id":"a1","folder":"Drafts","uid":17,
+            "uid_validity":3,"message_id":"<d@exemple.ch>","subject":"Re: Réunion de jeudi","from_email":"support@exemple.ch",
+            "to_addresses":[{"name":"Camille Rochat","email":"camille@exemple.ch"}],"cc_addresses":[],
+            "bcc_addresses":[{"name":"","email":"archives@exemple.ch"}],"in_reply_to":"<m2@exemple.ch>",
+            "thread_references":"<m1@exemple.ch> <m2@exemple.ch>","thread_id":null,"has_attachments":true,"attachments_complete":true},
+            "body":{"html":null,"text":"Oui, à jeudi.\n\n-- \nNoé\n\nLe 1 décembre, Camille a écrit :\n> On se voit jeudi ?",
+            "attachments":[{"part":"2","filename":"plan.pdf","type":"application/pdf","size":5}],"priority":"high","readReceipt":true}}""",
+        )
+        on("GET /api/mail/messages/44444444-4444-4444-8444-444444444444/attachments/2", 200, "%PDF-")
+        on(
+            "POST /api/mail/attachments",
+            201,
+            """{"id":"55555555-5555-4555-8555-555555555555","filename":"plan.pdf","contentType":"application/pdf","size":5,"expiresAt":"2026-12-05T10:00:00Z"}""",
+        )
+        on("POST /api/mail/draft", 200, """{"uid":18,"folder":"Drafts"}""")
+        on("POST /api/mail/send", 200, """{"ok":true,"sentFolder":"Sent"}""")
+        vm.start(ComposeMode.Reply, "11111111-1111-4111-8111-111111111111")
+        until("draft") { !it.loading }
+        val s = vm.state.value
+        assertEquals("open=true", sent("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/reply-draft").single().requestUrl!!.query)
+        assertEquals(listOf(Recipient("camille@exemple.ch", "Camille Rochat")), s.to)
+        assertEquals(listOf("archives@exemple.ch"), s.bcc.map { it.email })
+        assertTrue(s.body.text.startsWith("Oui, à jeudi."))
+        assertEquals(DraftRef(17, "Drafts", "a1"), s.draft)
+        assertEquals("support@exemple.ch", s.from?.email)
+        assertTrue(s.highPriority)
+        assertTrue(s.readReceipt)
+        // The text holds the signature: none is shown or added.
+        assertNull(s.signature)
+
+        // The draft's file is read from the server and uploaded again as the composer's own.
+        until("file") { st -> st.attachments.any { (it as ComposeAttachment.Upload).serverId != null } }
+        assertEquals("%PDF-", sent("POST /api/mail/attachments").single().body.readUtf8())
+        // The autosave starts once the upload is done, on the test thread's virtual clock.
+        val end = System.currentTimeMillis() + 5_000
+        while (vm.state.value.draft?.uid != 18L) {
+            check(System.currentTimeMillis() < end) { "timed out waiting for the save: ${vm.state.value}" }
+            advance(3_000)
+            Thread.sleep(10)
+        }
+        val save = json(sent("POST /api/mail/draft").single())
+        assertEquals("17", save["existingUid"]!!.jsonPrimitive.content)
+        assertEquals("high", save["priority"]!!.jsonPrimitive.content)
+        assertEquals(true, save["readReceipt"]!!.jsonPrimitive.content.toBoolean())
+        assertEquals("", save["editedSignature"]!!.jsonPrimitive.content)
+        assertNull(save["quotedBody"])
+
+        vm.send()
+        until("sent") { it.closed }
+        val body = json(sent("POST /api/mail/send").single())
+        assertEquals("<m2@exemple.ch>", body["inReplyTo"]!!.jsonPrimitive.content)
+        assertEquals("<m1@exemple.ch> <m2@exemple.ch>", body["references"]!!.jsonPrimitive.content)
+        assertEquals("", body["editedSignature"]!!.jsonPrimitive.content)
+        assertEquals("high", body["priority"]!!.jsonPrimitive.content)
+        assertEquals("18", body["draft"]!!.jsonObject["uid"]!!.jsonPrimitive.content)
+    }
+
+    private val aiSettings = """{"enabled":true,"provider":"mistral","model":null,"baseUrl":null,"hasKey":true,"translateTo":"fr",
+        "providers":[{"id":"mistral","label":"Mistral","local":false,"needsKey":true,"needsBaseUrl":false,"defaultModel":"mistral-small"}]}"""
+
+    @Test
+    fun `the assistant streams an answer that is inserted into the message`() {
+        baseRoutes()
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111", 200, MESSAGE)
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/body", 200, BODY)
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/reply-draft", 200, """{"draft":null}""")
+        on("GET /api/ai/settings", 200, aiSettings)
+        onStream(
+            "POST /api/ai/chat",
+            "event: delta\ndata: {\"text\":\"Bonjour Camille,\"}\n\nevent: delta\ndata: {\"text\":\" c'est noté.\"}\n\nevent: done\ndata: {}\n\n",
+        )
+        vm.start(ComposeMode.Reply, "11111111-1111-4111-8111-111111111111")
+        until("ai ready") { !it.loading && it.aiReady }
+        vm.onBody(TextFieldValue("Brouillon", TextRange(9)))
+        vm.openAi()
+        vm.onAiInput("Propose une réponse polie")
+        vm.askAi()
+        until("answer") { it.ai?.lastAnswer != null }
+        assertEquals("Bonjour Camille, c'est noté.", vm.state.value.ai!!.lastAnswer)
+        val request = sent("POST /api/ai/chat").single()
+        assertEquals("text/event-stream", request.getHeader("Accept"))
+        val chat = json(request)
+        val message = chat["messages"]!!.jsonArray.single().jsonObject
+        assertEquals("user", message["role"]!!.jsonPrimitive.content)
+        assertEquals("Propose une réponse polie", message["content"]!!.jsonPrimitive.content)
+        val context = chat["context"]!!.jsonObject
+        assertEquals("Brouillon", context["draft"]!!.jsonObject["text"]!!.jsonPrimitive.content)
+        assertEquals("11111111-1111-4111-8111-111111111111", context["replyTo"]!!.jsonObject["messageId"]!!.jsonPrimitive.content)
+
+        vm.insertAi()
+        assertNull(vm.state.value.ai)
+        assertTrue(vm.state.value.body.text.contains("Bonjour Camille, c'est noté."), vm.state.value.body.text)
+    }
+
+    @Test
+    fun `an assistant error is shown, and no assistant set up hides the button`() {
+        baseRoutes()
+        on("GET /api/ai/settings", 200, aiSettings)
+        onStream("POST /api/ai/chat", "event: delta\ndata: {\"text\":\"Bon\"}\n\nevent: error\ndata: {\"error\":\"quota\",\"code\":\"ai_quota\"}\n\n")
+        vm.start(ComposeMode.New, null)
+        until("ai ready") { !it.loading && it.aiReady }
+        vm.openAi()
+        vm.onAiInput("Résume")
+        vm.askAi()
+        until("failure") { it.ai?.failure != null }
+        assertEquals(AiFailure.Quota, vm.state.value.ai!!.failure)
+        // What came before the error stays in view, but a cut answer is not offered for insertion.
+        assertEquals("Bon", vm.state.value.ai!!.turns.last().text)
+        assertNull(vm.state.value.ai!!.lastAnswer)
+    }
+
+    @Test
+    fun `no assistant without a usable provider`() {
+        baseRoutes()
+        on("GET /api/ai/settings", 200, aiSettings.replace("\"hasKey\":true", "\"hasKey\":false"))
+        vm.start(ComposeMode.New, null)
+        until("accounts") { !it.loading }
+        until("settings read") { sent("GET /api/ai/settings").isNotEmpty() }
+        Thread.sleep(50)
+        assertFalse(vm.state.value.aiReady)
+        vm.openAi()
+        assertNull(vm.state.value.ai)
+    }
+}

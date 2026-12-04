@@ -1,0 +1,107 @@
+name: android
+
+# The native Android app (apps/android). Runs only when the app, the spec it is generated from, or the web
+# tokens it mirrors change, so the web and API jobs are not slowed down. Third-party actions are pinned by
+# commit SHA (comment = release).
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "apps/android/**"
+      - "packages/contract/openapi.json"
+      - "packages/tokens/src/tokens.css"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: apps/android
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Generate the API client from the OpenAPI spec
+        run: ./gradlew --no-daemon :core:network:generateApiClient
+      - name: Lint, JVM tests (with screenshots), debug build
+        run: ./gradlew --no-daemon lint test assembleDebug -Proborazzi.test.record=true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: android-screenshots-jvm
+          path: apps/android/feature/*/build/outputs/roborazzi/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: android-reports
+          path: |
+            apps/android/**/build/reports/
+            apps/android/**/build/test-results/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-debug-apk
+          path: apps/android/app/build/outputs/apk/debug/app-debug.apk
+
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Enable KVM
+        working-directory: .
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build the app and its instrumented tests
+        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+      - name: Instrumented tests and screenshots on an emulator
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          working-directory: apps/android
+          # The instrumented tests leave screenshots of each tab in /data/local/tmp/plimail-shots (TabsSmokeTest):
+          # pulled even when a test failed, then the job fails.
+          script: |
+            mkdir -p build/emulator-screenshots
+            ./gradlew --no-daemon :app:connectedDebugAndroidTest || touch build/instrumented-failed
+            adb pull /data/local/tmp/plimail-shots build/emulator-screenshots/ || true
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell am start -W -n io.selfhostr.plimail/.MainActivity
+            sleep 5
+            adb exec-out screencap -p > build/emulator-screenshots/login.png
+            test ! -f build/instrumented-failed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: android-screenshots-emulator
+          path: |
+            apps/android/build/emulator-screenshots/
+            apps/android/app/build/reports/androidTests/
+          if-no-files-found: warn

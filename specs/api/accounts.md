@@ -50,6 +50,7 @@ What `GET`, `POST` and `PUT` return (the old `SAFE_FIELDS`). Credentials and OAu
 | `created_at`                              | ISO timestamp                 |                                                                                                                                                                                                          |
 | `categorization_enabled`                  | boolean                       | V1.1 feature flag, see `v1-1-empty.md`                                                                                                                                                                   |
 | `auto_cc_addresses`, `auto_bcc_addresses` | string[]                      | automatic recipients, see below                                                                                                                                                                          |
+| `verified`                                | boolean                       | true once the user proved they receive mail at `email_address`, see Address verification. New, absent from the old backend                                                                               |
 
 `GET /api/accounts` adds `aliases` (array of alias objects, oldest first) to each account. `POST` and `PUT`
 return the account without `aliases`.
@@ -202,6 +203,12 @@ admin changes them; admin API is out of this spec).
   (Teredo), 2001:2::/48, 2001:db8::/32, 3fff::/20, 5f00::/16, fc00::/7, fe80::/10, fec0::/10, ff00::/8. An
   IPv4 address carried in IPv6 must itself be public: `::ffff:0:0/96`, `::ffff:0:0:0/96`, `64:ff9b::/96`,
   `64:ff9b:1::/48` (RFC 8215, IPv4 in bits 48-63 and 72-87; a non-zero bits 64-71 is refused) and 2002::/16.
+- Even when `allow_private_hosts` (or the env switch) allows private hosts, a host is refused when it is, or
+  resolves to, loopback, link-local (169.254.169.254 included), the unspecified address, multicast, broadcast
+  or a cloud metadata address (fd00:ec2::254, 168.63.129.16, ...), in any spelling
+  (`apps/api/src/privateTargets.ts`): `Host is a loopback, link-local or reserved address`. The same holds for
+  the connection test, the SMTP send and ManageSieve. Loopback is let through only by
+  `PLIMAIL_LAB_LOOPBACK_MAIL_HOSTS` outside production (lab and test stacks).
 - The error is returned as `400 { "error": "IMAP: <text>" }` or `"SMTP: <text>"`.
 - `imap_skip_tls_verify=true` is refused on `POST`, and on `PUT` when it turns the flag on, while
   `allow_insecure_tls` is false: `400 { "error": "Skipping TLS verification is not allowed: admin must enable
@@ -593,7 +600,10 @@ muted or disabled account, or for a folder not in the list (all read fresh on ev
 alerts (`alertMessages`, INV-23: new unread mail, rules and block list applied). Another folder in the list
 pushes the event's `messages` (new to the database and unread; the first sync and backfill list none, so
 nothing from them alerts, INV-23) with the same payload. A folder that is not notified does not use the
-user's push rate budget.
+user's push rate budget. The user's notification rules then apply (`auth.md#authpatchpreferences`): a muted thread never
+pushes, an important sender (`notifyVips`) pushes from any folder and in quiet hours
+(except from a `\Junk` or `\Trash` special-use folder), quiet hours silence
+the rest.
 
 Push payload (JSON, all devices): `title`, `body`, `icon`, `badge`, `url`, `count` (number of messages the push
 is about, also the N of the English body `"N new messages"`), `messageId` (only when `count` is 1),
@@ -643,3 +653,69 @@ choice, no column and no route.
 - **Rollback.** The old backend ignores `folder_sync_exclusions` and syncs every folder again.
 
 Source: none in the old backend (new route, #49). Storage: core migration `0009_folder_sync_exclusions`.
+
+## Address verification
+
+New in the new backend; the old backend had none. `email_address` is free text at `accounts.create`, and a
+successful IMAP login proves nothing about it (the user chooses the server). Any feature that grants access by
+address (calendar sharing first) must not trust `email_address` alone: it asks
+`isVerifiedAddressOf(db, userId, address)` (`apps/api/src/accounts/addressVerification.ts`), or reads the
+verified addresses with `verifiedAddressesOf` / `verifiedAddressHolders` from the same file. Aliases
+(`account_aliases`) are not verified and must not be used to grant access either.
+
+- **Proof.** A code of 8 digits goes to `email_address` through the instance's **system email** (the admin's
+  `system_email_config`), never through the account's own SMTP server: that server is the user's choice and
+  would see the code. The user types the code back.
+- **Which address.** Addresses compare in one form, computed in one place (`normalizeAddress`): an ASCII
+  local part and an IDNA (ASCII) domain, both lower case. An address with a non-ASCII local part, spaces,
+  quotes or a list cannot be verified (`invalid_address`).
+- **How long.** A proof holds while the account's `email_address` is byte for byte the one the code was
+  sent to, and for 365 days; then `verified` turns false and the user verifies again.
+- **Tries.** A code is valid 30 minutes and allows 5 tries. A try is taken (atomically) before the code is
+  compared, and every write to the pending code is conditional on the code read, so parallel requests never
+  compare more than 5 codes. After the fifth wrong code the pending code is dropped.
+- **Sends.** Counted per user and per address in a log that outlives the account (removing and adding it
+  again starts no new budget): one per minute for a user and an address, 10 an hour and 20 a day per user,
+  5 an hour per address whoever asks, and 200 an hour for the whole instance (sign-up may be open: many
+  accounts must not turn the system email into a flood of outside addresses). Then, in memory, 30 an hour
+  per client address (IPv6 by /64), across users; it is checked after the others, so only a send that goes
+  out uses it. A send the system email could not attempt (`503`) is not counted in the log.
+- **Storage.** `email_account_verifications` and `address_verification_sends` (migration
+  `0050_account_address_verifications`): one proof row per account (`ON DELETE CASCADE`) with the normalized
+  address, the account's address as it was, `verified_at`, an HMAC of the pending code (key derived from
+  `ENCRYPTION_KEY` for this use only), its expiry and the tries; the send log, one row per code sent, kept a
+  day. The code itself is never stored.
+- Accounts created before this have `verified: false` until their user verifies them.
+
+## accounts.sendVerification
+
+`POST /api/accounts/:id/verification`. Session. No body. Sends a new code to the account's address.
+
+- `200 { "sent": true, "expires_at": ISO timestamp }`.
+- `400 { "error": "This account has no valid address", "code": "invalid_address" }`.
+- `401`. `404 { "error": "Account not found" }` (INV-24).
+- `409 { "error": "This address is already verified", "code": "already_verified" }`.
+- `429 { "error": "Too many codes sent; wait before asking for another", "code": "verification_rate_limited" }`
+  with `Retry-After` (seconds): one of the send limits above.
+- `502 { "error": "The code could not be sent", "code": "verification_send_failed" }`: the system email
+  server refused it.
+- `503 { "error": "Address verification needs the system email, which is not set up", "code":
+  "system_email_unavailable" }`, also while `SMTP_DISABLED` is on.
+
+Source: none in the old backend (new route).
+
+## accounts.confirmVerification
+
+`POST /api/accounts/:id/verification/confirm`. Session. Body `{ "code": string }` (1 to 32 characters;
+spaces and dashes are ignored).
+
+- `200 { "verified": true }`, also when the address is already verified.
+- `400 { "error": "This code is not the right one", "code": "verification_code_invalid", "attempts_left":
+  number }`. `400 { "error": "Invalid body: ..." }` for a missing code.
+- `401`. `404 { "error": "Account not found" }` (INV-24).
+- `409 { "error": "No code is pending for this address; send a new one", "code": "verification_not_pending" }`:
+  none sent, expired, or sent to another address.
+- `429 { "error": "Too many wrong codes; send a new one", "code": "verification_attempts" }`: the fifth wrong
+  code, or a try after it; the pending code is dropped.
+
+Source: none in the old backend (new route).

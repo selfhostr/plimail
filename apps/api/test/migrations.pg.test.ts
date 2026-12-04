@@ -5,6 +5,7 @@ import { createDb, createLogger } from '@plimail/core';
 import pg from 'pg';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { ensureBaseSchema, loadBaselineSchema } from '../src/baseline.ts';
+import { statementNeeded } from '../src/migrationLocks.ts';
 import { applyMigrations, MIGRATIONS, MigrationLockTimeoutError } from '../src/migrations.ts';
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 
@@ -68,6 +69,15 @@ describe.skipIf(!url)('applyMigrations on PostgreSQL', () => {
       'account_notification_folders',
       'folder_sync_exclusions',
       'users',
+      // 0061_sync_more_kinds
+      'calendars',
+      'calendar_events',
+      'caldav_accounts',
+      'carddav_accounts',
+      'carddav_books',
+      'carddav_cards',
+      'contacts',
+      'email_account_verifications',
     ];
     const holder = async (sqlText: string) => {
       // Another session on the test database (the kind is postgres here).
@@ -103,6 +113,17 @@ describe.skipIf(!url)('applyMigrations on PostgreSQL', () => {
         await client.query('ROLLBACK');
         client.release();
       }
+    });
+
+    it('after a start, no trigger of 0056, 0059 or 0061 is needed again (their WHEN clauses included)', async () => {
+      await applyMigrations(testDb.db);
+      const ours = MIGRATIONS.filter((m) => /^00(56|59|61)_/.test(m.name))
+        .flatMap((m) => m.statements)
+        .filter((st) => st.startsWith('CREATE OR REPLACE TRIGGER'));
+      expect(ours.length).toBeGreaterThan(30);
+      const needed: string[] = [];
+      for (const st of ours) if (await statementNeeded(testDb.db, st)) needed.push(st.slice(0, 80));
+      expect(needed).toEqual([]);
     });
 
     it('a trigger to replace behind a writer idle in transaction fails fast and says who holds the lock', async () => {

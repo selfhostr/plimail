@@ -1027,6 +1027,8 @@ const EXEMPT: Record<string, string> = {
   'notifications.markRead':
     'scoped by user_id in SQL; another user’s id is not marked (notifications.test.ts); no engine, SMTP or CalDAV',
   'oidc.unlinkIdentity': 'the session user’s own identities (oidc tests); no engine, SMTP or CalDAV',
+  'push.unregisterDevice':
+    'scoped by user_id in SQL; another user’s install answers 404 (routes/push.test.ts); no engine, SMTP or CalDAV',
   'passkeys.rename': 'the session user’s own passkeys (passkeys tests); no engine, SMTP or CalDAV',
   'passkeys.remove': 'the session user’s own passkeys (passkeys tests); no engine, SMTP or CalDAV',
   'addressBooks.updateAccount':

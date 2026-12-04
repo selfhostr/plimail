@@ -23,6 +23,7 @@ import { registerNotificationRoutes } from './notifications.ts';
 import { registerOidcRoutes } from './oidc.ts';
 import { registerPasskeyRoutes } from './passkeys.ts';
 import { registerPgpRoutes } from './pgp.ts';
+import { registerPushRoutes } from './push.ts';
 import { registerRulesRoutes } from './rules.ts';
 import { senderFaviconRoutes } from './senderFavicons.ts';
 import { registerSieveRoutes } from './sieve.ts';
@@ -61,6 +62,7 @@ export const routeModules: RouteModule[] = [
   registerOidcRoutes,
   registerPasskeyRoutes,
   registerPgpRoutes,
+  registerPushRoutes,
   registerRulesRoutes,
   registerSieveRoutes,
   senderFaviconRoutes(),

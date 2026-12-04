@@ -14,6 +14,7 @@ import mailActions from './mail-actions.ts';
 import mailRead from './mail-read.ts';
 import mailSend from './mail-send.ts';
 import notifications from './notifications.ts';
+import push from './push.ts';
 import rules from './rules.ts';
 import senderFavicons from './sender-favicons.ts';
 import { withIdErrors } from './shared-errors.ts';
@@ -40,6 +41,7 @@ const domainFiles: readonly DomainFixtures[] = [
   mailRead,
   mailSend,
   notifications,
+  push,
   rules,
   sieve,
   senderFavicons,

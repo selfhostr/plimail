@@ -20,6 +20,7 @@ internal object ComposeIcons {
     val Emoji by lazy { icon("Emoji", 1.8f, "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01") }
     val Options by lazy { icon("Options", 2.4f, "M5 12h.01M12 12h.01M19 12h.01") }
     val Close by lazy { icon("Close", 2f, "M6 6l12 12M18 6L6 18") }
+    val Assistant by lazy { icon("Assistant", 1.8f, "m12 3 1.8 4.7L18 9.5l-4.2 1.8L12 16l-1.8-4.7L6 9.5l4.2-1.8z") }
     val File by lazy { icon("File", 1.8f, "M14 3H6v18h12V7zM14 3v4h4") }
 
     private fun icon(name: String, stroke: Float, d: String) =

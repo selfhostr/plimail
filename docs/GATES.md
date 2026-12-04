@@ -590,7 +590,8 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       `sync_change_horizons` and the triggers), `0059_sync_truncate` and `0061_sync_more_kinds` (#477, triggers
       only, on `calendars`, `calendar_events`, `caldav_accounts`, `carddav_*`, `contacts` and
       `email_account_verifications`) (the change feed of the mobile clients, see below),
-      `0060_device_token_rotation` (`device_token_history`). There is no 0007 on `main` (the number was held for
+      `0060_device_token_rotation` (`device_token_history`), `0062_send_idempotency` (#482, `send_idempotency`,
+      the idempotency keys of sends, a new table only). There is no 0007 on `main` (the number was held for
       the search functions, which landed as 0015), and no 0018 or 0020 yet. The old backend ignores the new
       tables after a rollback. All are idempotent (no migrations table) and run in one transaction at start,
       before the server listens, so their time
@@ -758,8 +759,8 @@ indexes build):
    to sign in, which is expected (health may say `degraded`). The shadow guards (`IMAP_READ_ONLY` and the
    others) are not used: the cutover preflight refuses them, and the preflight is part of what is rehearsed.
    No OAuth client, no VAPID pair.
-3. The old image (`--old-image`, default `ghcr.io/laupernoe/plimail:latest`, 1.4.0 as in production) starts on
-   the copy. Then the real scripts of `deploy/cutover`: `migrate-data.sh --dry-run` beside the old backend,
+3. The old image (`--old-image`, default `ghcr.io/laupernoe/plimail:1.4.0` pinned by digest, as in
+   production; the report prints its version) starts on the copy. Then the real scripts of `deploy/cutover`: `migrate-data.sh --dry-run` beside the old backend,
    `cutover.sh --dry-run`, `cutover.sh` (preflight, schema check, dump, data step, switch, health), a second
    `cutover.sh` (must say `already on`) and `migrate-data.sh --dry-run` again (must convert nothing and move
    no sequence), `rollback.sh` (with `--revert` of the preferences), `TRUNCATE sessions;` as in Rollback
@@ -780,6 +781,9 @@ indexes build):
 7. Everything is removed at the end, Ctrl-C included: containers, the volume with the copy, the dumps
    cutover.sh wrote, the work directory (`REHEARSE_TMP`, default `/var/tmp`) and the built image. Delete the
    dump file itself by hand once the rehearsal is read. `REHEARSE_KEEP=1` (debugging only) leaves it all up.
+
+It refuses to start (exit 2) when the Docker root or `REHEARSE_TMP` has less free space than 5 times the dump
+(`REHEARSE_DISK_FACTOR`), before anything is created.
 
 Exit 0 on `PASS` or `WARN`, 1 on `FAIL`, 2 when it refused to start. Tested end to end on the synthetic data of
 `cutover-check` (`deploy/cutover/rehearsal/sample-dump.sh <out.dump>`: the old image writes the seed of
@@ -815,6 +819,8 @@ new    push_devices                0054
 new    sync_changes                0056 (one row per entity written since)
 new    sync_change_horizons        0056 (pruning and TRUNCATE horizons)
 new    device_token_history        0060
+new    send_idempotency            0062
+new    send_idempotency            0062
 new    cutover_preferences_backup  data step (originals of the converted preferences)
 grow   system_settings             0002 inserts the missing defaults
 grow   recovery_email_displaced    0004 (one row per displaced address)
@@ -822,6 +828,7 @@ grow   calendar_share_recipients   0019 backfill
 grow   sync_changes                0056/0061 triggers: every write to mail, calendar or contact rows, by either backend
 grow   sync_change_horizons        0059 a TRUNCATE of a tracked table, pruning
 grow   user_totp_steps             TOTP sign-ins on the new backend
+grow   send_idempotency            sends on the new backend
 grow   auth_events                 sign-ins
 grow   sessions                    sign-ins on the new backend
 shrink sessions                    TRUNCATE before the roll forward
@@ -855,6 +862,7 @@ image, same database). The data is **not** restored; a restore from the dump los
   `calendar_share_recipients` and `calendar_share_recipients_backfill` (0019), `user_totp_steps` (0023),
   `email_account_verifications` and `address_verification_sends` (0050), `device_tokens` (0053),
   `push_devices` (0054), `sync_changes` and `sync_change_horizons` (0056), `device_token_history` (0060),
+  `send_idempotency` (0062),
   with their indexes; the `mail_invites` markers the new backend writes in the old
   table; the read indexes of 0012 and the search functions (0015) and indexes stay and are harmless to
   the old backend (the old search indexes were kept). To get the disk back after a rollback that is meant to last:

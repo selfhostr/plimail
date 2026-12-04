@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildMessage, type HtmlTools } from './compose.ts';
 import { type Delivery, sentRowMeta } from './deliver.ts';
 import { SendError } from './errors.ts';
+import { HELD_LOST_AFTER_MS, IdempotencyCache } from './held.ts';
 import type { SendInput } from './input.ts';
 import { Outbox } from './outbox.ts';
 import type { OutgoingMailbox, SendBookkeeping } from './ports.ts';
@@ -18,7 +19,10 @@ const identity = {
   plaintextEmail: true,
 };
 
-function setup(smtp: () => Promise<unknown> = async () => ({ accepted: ['b@x'], rejected: [] })) {
+function setup(
+  smtp: () => Promise<unknown> = async () => ({ accepted: ['b@x'], rejected: [] }),
+  options: ConstructorParameters<typeof Outbox>[1] = {},
+) {
   const send = vi.fn(smtp) as unknown as Delivery['send'];
   const mailbox: OutgoingMailbox = {
     append: async () => 1,
@@ -32,7 +36,7 @@ function setup(smtp: () => Promise<unknown> = async () => ({ accepted: ['b@x'], 
     deleteSentDraft: vi.fn(async () => {}),
     learnRecipients: async () => {},
   };
-  const outbox = new Outbox({ mailbox, bookkeeping, later: () => {} });
+  const outbox = new Outbox({ mailbox, bookkeeping, later: () => {} }, options);
   const prepare = vi.fn(async (input: SendInput): Promise<Delivery> => {
     const built = buildMessage(input, identity, html);
     return {
@@ -144,5 +148,61 @@ describe('Outbox.send', () => {
     await outbox.send('u', { ...body, undoSeconds: 10 }, null, prepare);
     await outbox.held.flush(1_000);
     expect(send).toHaveBeenCalledOnce();
+  });
+});
+
+describe('a held send after its process stopped (keys shared, held jobs not)', () => {
+  const held = { ...body, undoSeconds: 10 };
+
+  it('replays pending until well past sendAt, then frees the key and sends it once', async () => {
+    const keys = new IdempotencyCache(Date.now);
+    const crashed = setup(undefined, { idempotency: keys });
+    expect((await crashed.outbox.send('u', held, 'k', crashed.prepare)).status).toBe(202);
+    // The process dies: its timer never fires (fake timers are not advanced for it).
+    let offset = 0;
+    const next = setup(undefined, { idempotency: keys, now: () => Date.now() + offset });
+    offset = 5_000;
+    const early = await next.outbox.send('u', held, 'k', next.prepare);
+    expect(early).toMatchObject({ status: 200, body: { pending: true, remainingMs: 5_000 } });
+    expect(early.body).not.toHaveProperty('started');
+    offset = 10_000 + HELD_LOST_AFTER_MS + 1;
+    expect(await next.outbox.send('u', body, 'k', next.prepare)).toEqual({ status: 200, body: { ok: true } });
+    expect(await next.outbox.send('u', body, 'k', next.prepare)).toEqual({ status: 200, body: { ok: true } });
+    expect(crashed.send).not.toHaveBeenCalled();
+    expect(next.send).toHaveBeenCalledOnce();
+  });
+
+  it('never sends again once the job had started delivering: 409 check_sent', async () => {
+    const keys = new IdempotencyCache(Date.now);
+    const crashed = setup(() => new Promise(() => {}), { idempotency: keys });
+    const first = await crashed.outbox.send('u', held, 'k', crashed.prepare);
+    expect(first.status).toBe(202);
+    crashed.outbox.held.sendNow('u', (first.body as { pendingId: string }).pendingId);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(crashed.send).toHaveBeenCalledOnce();
+    const next = setup(undefined, { idempotency: keys, now: () => Date.now() + 3_600_000 });
+    expect(await next.outbox.send('u', held, 'k', next.prepare)).toEqual({
+      status: 409,
+      body: {
+        error: 'This message may already have been sent. Check the Sent folder before sending it again.',
+        code: 'check_sent',
+      },
+    });
+    expect(next.send).not.toHaveBeenCalled();
+  });
+
+  it('frees the key of a held send that fails at once during a shutdown, after its answer was stored', async () => {
+    const keys = new IdempotencyCache(Date.now);
+    const stopping = setup(
+      async () => {
+        throw Object.assign(new Error('refused'), { responseCode: 550 });
+      },
+      { idempotency: keys },
+    );
+    stopping.outbox.held.beginShutdown();
+    expect((await stopping.outbox.send('u', held, 'k', stopping.prepare)).status).toBe(202);
+    await vi.advanceTimersByTimeAsync(0);
+    await stopping.outbox.held.flush(1000);
+    expect(keys.get('u', 'k')).toBeNull();
   });
 });

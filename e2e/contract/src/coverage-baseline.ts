@@ -1,7 +1,8 @@
 import type { Exemption } from './coverage.ts';
 
 const REASON = 'not written yet (debt of 2026-12-02): add a fixture and delete this line';
-const QR = 'QR sign-in: contract first, routes not on main yet; fixtures come with the routes';
+const QR =
+  'QR sign-in: skipped by the run (two clients needed), covered by routes/authQr.test.ts; a fixture may come later';
 
 /** Gaps that are only not written yet. `pnpm --filter @plimail/e2e-contract coverage` fails when one is covered. */
 export const baseline: readonly Exemption[] = [

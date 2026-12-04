@@ -75,8 +75,10 @@ final class SignInFlowUITests: XCTestCase {
         screenshot("4-courrier")
 
         // One account through its chip.
-        tap(app.buttons["chip-CO"], in: app)
-        XCTAssertTrue(app.staticTexts["listTitle"].waitForLabel("Travail"))
+        // The offer to save the password can close just as the chip is tapped and take the tap with it: once more.
+        let work = app.staticTexts.matching(NSPredicate(format: "identifier == 'listTitle' AND label == 'Travail'"))
+            .firstMatch
+        XCTAssertTrue(tap(app.buttons["chip-CO"], in: app, until: work))
         XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForDisappearance())
         XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].exists)
 

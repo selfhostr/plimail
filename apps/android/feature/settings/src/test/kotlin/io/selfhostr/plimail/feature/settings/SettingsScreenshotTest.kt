@@ -83,8 +83,8 @@ class SettingsScreenshotTest {
         DevicesScreen(
             DevicesUiState(
                 devices = listOf(
-                    AuthDevice("d1", "Pixel 8", "android", "2026-12-01T10:00:00Z", current = true),
-                    AuthDevice("d2", "iPad de Noé", "ios", "2026-11-01T10:00:00Z", current = false, lastUsedAt = "2026-12-02T10:00:00Z"),
+                    AuthDevice("d1", "Pixel 8", "android", "2026-12-01T10:00:00Z", lastUsedAt = null, lastIp = null, current = true),
+                    AuthDevice("d2", "iPad de Noé", "ios", "2026-11-01T10:00:00Z", lastUsedAt = "2026-12-02T10:00:00Z", lastIp = null, current = false),
                 ),
                 loading = false,
             ),

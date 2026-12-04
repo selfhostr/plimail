@@ -1,7 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
     <string name="app_name">Plimail</string>
-    <string name="compose_placeholder_title">Écrire</string>
-    <string name="compose_placeholder_text">L\'écriture d\'un message arrive dans une prochaine version.</string>
-    <string name="compose_placeholder_back">Retour</string>
 </resources>

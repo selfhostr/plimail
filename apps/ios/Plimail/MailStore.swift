@@ -25,9 +25,13 @@ final class MailStore {
         var canUndo: Bool { undo != nil }
     }
 
-    static let toastSeconds = 4.0
+    /// The UI tests lengthen it with `-toastSeconds`: on a slow simulator a tap can take longer than a toast shows.
+    static let toastSeconds = { () -> Double in
+        let set = UserDefaults.standard.double(forKey: "toastSeconds")
+        return set > 0 ? set : 4
+    }()
     /// Longer when the toast offers "Annuler".
-    static let undoSeconds = 6.0
+    static let undoSeconds = max(6, toastSeconds)
 
     let client: PlimailClient
     let user: User

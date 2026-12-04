@@ -40,11 +40,12 @@ class KeystoreSessionStore(context: Context) : SessionStore {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val sealed = cipher.iv + cipher.doFinal(json.encodeToString(StoredSession.serializer(), session).encodeToByteArray())
-        prefs.edit { putString(KEY_SESSION, Base64.encodeToString(sealed, Base64.NO_WRAP)) }
+        // Committed, not applied: a refreshed token must be on disk before the old one stops being sent.
+        prefs.edit(commit = true) { putString(KEY_SESSION, Base64.encodeToString(sealed, Base64.NO_WRAP)) }
     }
 
     override fun clear() {
-        prefs.edit { remove(KEY_SESSION) }
+        prefs.edit(commit = true) { remove(KEY_SESSION) }
     }
 
     private fun key(): SecretKey {

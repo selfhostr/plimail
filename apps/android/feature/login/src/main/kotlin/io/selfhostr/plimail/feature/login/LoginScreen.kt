@@ -1,6 +1,31 @@
 package io.selfhostr.plimail.feature.login
 
 import androidx.annotation.StringRes
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import io.selfhostr.plimail.core.auth.TotpUri
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -72,6 +97,9 @@ interface LoginActions {
     fun toggleRecovery() {}
     fun restart() {}
     fun scanQr() {}
+    fun submitEnrollment() {}
+    fun onCodesNoted(value: Boolean) {}
+    fun finishEnrollment() {}
 }
 
 @Composable
@@ -90,6 +118,9 @@ fun LoginRoute(onScanQr: () -> Unit, viewModel: LoginViewModel = hiltViewModel()
         override fun toggleRecovery() = viewModel.toggleRecovery()
         override fun restart() = viewModel.restart()
         override fun scanQr() = onScanQr()
+        override fun submitEnrollment() = viewModel.submitEnrollment()
+        override fun onCodesNoted(value: Boolean) = viewModel.onCodesNoted(value)
+        override fun finishEnrollment() = viewModel.finishEnrollment()
     }
     LoginScreen(state, actions)
 }
@@ -103,7 +134,9 @@ fun LoginScreen(state: LoginUiState, actions: LoginActions) {
             LoginStep.Credentials, LoginStep.Done -> Credentials(state, actions)
             is LoginStep.Totp -> SecondFactor(state, actions, step.recovery, email = null)
             is LoginStep.EmailCode -> SecondFactor(state, actions, recovery = false, email = step)
-            LoginStep.Enrollment -> Enrollment(actions)
+            is LoginStep.Enrollment ->
+                if (step.enrollmentToken == null) EnrollOnWeb(actions) else Enrollment(state, step, state.username.trim(), actions)
+            is LoginStep.RecoveryCodes -> RecoveryCodes(state, step, actions)
         }
     }
 }
@@ -253,13 +286,140 @@ private fun ColumnScope.SecondFactor(state: LoginUiState, actions: LoginActions,
     }
 }
 
+/** A server before the enrollment routes: the user turns the second factor on in the web app. */
 @Composable
-private fun ColumnScope.Enrollment(actions: LoginActions) {
+private fun ColumnScope.EnrollOnWeb(actions: LoginActions) {
     Column {
         Title(stringResource(R.string.enroll_title), stringResource(R.string.enroll_hint))
     }
     Spacer(Modifier.height(40.dp))
     SecondaryButton(stringResource(R.string.back_to_login), onClick = actions::restart)
+}
+
+@Composable
+private fun ColumnScope.Enrollment(state: LoginUiState, step: LoginStep.Enrollment, username: String, actions: LoginActions) {
+    val setup = step.setup
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    var notice by remember { mutableStateOf<Int?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
+        Title(stringResource(R.string.enroll_title), stringResource(R.string.enroll_steps))
+        if (setup == null) {
+            Text(stringResource(R.string.enroll_loading), style = TextStyle(fontSize = FontSize.lg), color = PlimailTheme.colors.ink2)
+        } else {
+            SecondaryButton(
+                stringResource(R.string.enroll_open_app),
+                onClick = {
+                    val link = Intent(Intent.ACTION_VIEW, Uri.parse(TotpUri.build(username, setup.secret)))
+                    notice = try {
+                        context.startActivity(link)
+                        null
+                    } catch (_: ActivityNotFoundException) {
+                        R.string.enroll_no_app
+                    }
+                },
+                icon = PlimailIcons.Key,
+            )
+            notice?.let { Text(stringResource(it), color = PlimailTheme.colors.warningInk, style = TextStyle(fontSize = FontSize.base)) }
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+                Text(stringResource(R.string.enroll_secret), style = TextStyle(fontSize = FontSize.base), color = PlimailTheme.colors.ink2)
+                Text(
+                    TotpUri.grouped(setup.secret),
+                    modifier = Modifier.semantics { contentDescription = setup.secret.toList().joinToString(" ") },
+                    style = TextStyle(fontSize = FontSize.xl, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium),
+                    color = PlimailTheme.colors.ink,
+                )
+                TextButton(onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("secret", setup.secret))) } }) {
+                    Text(stringResource(R.string.enroll_copy_secret))
+                }
+            }
+            QrImage(setup.qrCode)
+            Text(stringResource(R.string.enroll_qr_hint), style = TextStyle(fontSize = FontSize.base), color = PlimailTheme.colors.ink2)
+            PlimailTextField(
+                value = state.code,
+                onValueChange = actions::onCode,
+                label = stringResource(R.string.second_code),
+                error = state.codeError?.let { stringResource(it.message()) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done, autoCorrectEnabled = false),
+                keyboardActions = KeyboardActions(onDone = { actions.submitEnrollment() }),
+                fieldModifier = Modifier.semantics { contentType = ContentType.SmsOtpCode },
+            )
+            ErrorText(state.error)
+        }
+        if (setup == null) ErrorText(state.error)
+    }
+    Spacer(Modifier.height(40.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
+        PrimaryButton(stringResource(R.string.enroll_submit), onClick = actions::submitEnrollment, loading = state.loading, enabled = setup != null)
+        TextButton(onClick = actions::restart, enabled = !state.loading, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.second_back), color = PlimailTheme.colors.ink2)
+        }
+    }
+}
+
+/** The QR of the server (`data:image/png;base64,...`), on white so any authenticator reads it, for a second device. */
+@Composable
+private fun QrImage(dataUrl: String) {
+    val bitmap = remember(dataUrl) { decodeDataUrl(dataUrl) } ?: return
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = stringResource(R.string.enroll_qr_description),
+            filterQuality = FilterQuality.None,
+            modifier = Modifier.size(200.dp).background(Color.White).padding(Space.s4),
+        )
+    }
+}
+
+internal fun decodeDataUrl(dataUrl: String): ImageBitmap? = runCatching {
+    val bytes = Base64.decode(dataUrl.substringAfter("base64,"), Base64.DEFAULT)
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+}.getOrNull()
+
+@Composable
+private fun ColumnScope.RecoveryCodes(state: LoginUiState, step: LoginStep.RecoveryCodes, actions: LoginActions) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val text = step.codes.joinToString("\n")
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
+        Title(stringResource(R.string.codes_title), stringResource(R.string.codes_hint))
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+            step.codes.forEach {
+                Text(it, style = TextStyle(fontSize = FontSize.xl, fontFamily = FontFamily.Monospace), color = PlimailTheme.colors.ink)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
+            SecondaryButton(
+                stringResource(R.string.codes_copy),
+                onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("recovery codes", text))) } },
+                modifier = Modifier.weight(1f),
+            )
+            SecondaryButton(
+                stringResource(R.string.codes_share),
+                onClick = {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                    context.startActivity(Intent.createChooser(send, null))
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().toggleable(
+                value = state.codesNoted,
+                role = Role.Checkbox,
+                onValueChange = actions::onCodesNoted,
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = state.codesNoted, onCheckedChange = null)
+            Spacer(Modifier.width(Space.s6))
+            Text(stringResource(R.string.codes_noted), style = TextStyle(fontSize = FontSize.lg), color = PlimailTheme.colors.ink)
+        }
+    }
+    Spacer(Modifier.height(40.dp))
+    PrimaryButton(stringResource(R.string.codes_continue), onClick = actions::finishEnrollment, enabled = state.codesNoted)
 }
 
 @Composable
@@ -297,6 +457,7 @@ internal fun SignInError.message(): Int = when (this) {
     SignInError.PasswordSignInDisabled -> R.string.error_password_off
     SignInError.TooManyDevices -> R.string.error_too_many_devices
     SignInError.SmtpDisabled -> R.string.error_smtp_off
+    SignInError.CodeNotSent -> R.string.error_code_not_sent
     SignInError.ResendWait -> R.string.error_resend_wait
     SignInError.NotPlimail -> R.string.error_not_plimail
     SignInError.Unreachable -> R.string.error_unreachable

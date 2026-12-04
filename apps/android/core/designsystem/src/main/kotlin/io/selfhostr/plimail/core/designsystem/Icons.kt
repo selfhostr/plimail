@@ -23,6 +23,9 @@ object PlimailIcons {
 
     val Close: ImageVector get() = Symbols.Close
 
+    /** Une clé: la clé de configuration d'une application d'authentification. */
+    val Key: ImageVector get() = Symbols.Key
+
     val Back: ImageVector get() = Symbols.ArrowBack
 
     /** A selected row. */

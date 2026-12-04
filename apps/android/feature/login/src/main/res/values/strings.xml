@@ -31,6 +31,21 @@
     <string name="second_use_totp">Utiliser l\'application d\'authentification</string>
     <string name="second_back">Utiliser un autre compte</string>
     <string name="enroll_title">Activez la vérification en deux étapes</string>
+    <string name="enroll_steps">Ce serveur l\'exige. Ajoutez Plimail dans votre application d\'authentification, puis saisissez le code à 6 chiffres qu\'elle affiche.</string>
+    <string name="enroll_loading">Préparation…</string>
+    <string name="enroll_open_app">Ouvrir dans l\'application d\'authentification</string>
+    <string name="enroll_no_app">Aucune application d\'authentification n\'a été trouvée sur ce téléphone. Saisissez la clé à la main ou scannez le QR code depuis un autre appareil.</string>
+    <string name="enroll_secret">Clé de configuration</string>
+    <string name="enroll_copy_secret">Copier la clé</string>
+    <string name="enroll_qr_description">QR code à scanner depuis un autre appareil</string>
+    <string name="enroll_qr_hint">Pour utiliser un autre appareil, scannez ce QR code avec son application d\'authentification.</string>
+    <string name="enroll_submit">Activer et se connecter</string>
+    <string name="codes_title">Codes de récupération</string>
+    <string name="codes_hint">Conservez ces codes en lieu sûr : ils permettent de vous connecter si vous perdez votre application d\'authentification. Chaque code ne sert qu\'une fois et ne sera plus affiché.</string>
+    <string name="codes_copy">Copier</string>
+    <string name="codes_share">Partager</string>
+    <string name="codes_noted">Je les ai notés</string>
+    <string name="codes_continue">Continuer</string>
     <string name="enroll_hint">Ce serveur l\'exige. Activez-la dans Plimail sur ordinateur (Réglages › Sécurité), puis connectez ce téléphone.</string>
     <string name="back_to_login">Retour à la connexion</string>
 
@@ -112,6 +127,7 @@
     <string name="error_email_code">Code incorrect ou expiré.</string>
     <string name="error_resend_wait">Attendez quelques minutes avant de demander un nouveau code.</string>
     <string name="error_smtp_off">L\'envoi de mails est désactivé sur ce serveur.</string>
+    <string name="error_code_not_sent">Le code de connexion n\'a pas pu être envoyé. Réessayez dans quelques minutes.</string>
     <string name="error_password_off">La connexion par mot de passe est désactivée sur ce serveur.</string>
     <string name="error_too_many_devices">Trop d\'appareils sont connectés. Déconnectez-en un dans Réglages › Sécurité › Appareils.</string>
     <string name="error_not_plimail">Ce serveur ne répond pas comme un serveur Plimail. Vérifiez l\'adresse.</string>

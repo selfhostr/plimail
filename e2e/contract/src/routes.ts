@@ -1,10 +1,13 @@
-import type { DavRouteContract, RouteContract } from '@plimail/contract';
+import { type DavRouteContract, davRoutes, type RouteContract } from '@plimail/contract';
 
-/** A REST route, or a CardDAV one (`dav.*`: WebDAV methods, text bodies, Basic auth). */
+/** A REST route, or a CardDAV one (`davRoutes`: WebDAV methods, text bodies, Basic auth). */
 export type AnyRoute = RouteContract | DavRouteContract;
 
+// By membership, not by the `dav.` prefix: `dav.discover` (davDiscoveryRoutes) is a JSON route with a session.
+const DAV_IDS: ReadonlySet<string> = new Set(davRoutes.map((r) => r.id));
+
 export function isDav(route: AnyRoute): route is DavRouteContract {
-  return route.id.startsWith('dav.');
+  return DAV_IDS.has(route.id);
 }
 
 export type DomainRoutes = { domain: string; exportName: string; routes: readonly AnyRoute[] };

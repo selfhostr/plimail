@@ -8,6 +8,7 @@ import {
   corsMiddleware,
   csrfGuard,
   errorHandler,
+  expectedUserGuard,
   notFound,
   requestIsSecure,
   screenLockGate,
@@ -52,6 +53,7 @@ export function createApp(deps: AppDeps, opts: CreateAppOptions = {}): Hono<AppE
   // CSRF and the screen lock hold `/api` only, as in the old chain: `/oauth/*` (V1.1-empty today) is reached
   // by browser navigations and by the front's raw fetch of the device flow, which sends no X-Requested-With.
   app.use('/api/*', csrfGuard);
+  app.use('/api/*', expectedUserGuard);
   app.use('/api/*', screenLockGate);
 
   const api = createApi(app, deps, opts);

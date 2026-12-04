@@ -52,6 +52,8 @@ export type EngineExtras = {
   createFolder?(accountId: string, path: string): Promise<string>;
   renameFolder?(accountId: string, oldPath: string, newPath: string): Promise<void>;
   deleteFolder?(accountId: string, path: string): Promise<void>;
+  /** The "sync now" button: wakes the account's own sync cycle, never opens a connection of its own. */
+  syncNow?(accountId: string): Promise<void>;
   /** Reads again which folders the account does not sync (`folder_sync_exclusions`). */
   reloadSyncSelection?(accountId: string): Promise<void>;
   /**
@@ -92,6 +94,11 @@ export class MailOps {
 
   syncFolder(accountId: string, folder: string): Promise<void> {
     return this.engine.syncFolder(accountId, folder);
+  }
+
+  /** A tick of the account's own cycle when the engine has one; else (fake engine) an INBOX sync. */
+  syncNow(accountId: string): Promise<void> {
+    return this.engine.syncNow ? this.engine.syncNow(accountId) : this.engine.syncFolder(accountId, 'INBOX');
   }
 
   syncFolders(accountId: string): Promise<void> {

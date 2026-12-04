@@ -3,14 +3,17 @@
 //   encryptBytes/AAD involved, plain columns. No size limit or eviction here; a body stays until replaced.
 // - body_html holds already-sanitized HTML (the caller sanitizes). When the fetch was complete (every inline image read)
 //   it ends with CIDS_SETTLED so the body is not fetched again for unresolved cid: references.
-// - NUL bytes are stripped from every string (PostgreSQL text rejects 0x00). HTML with nothing left is stored as NULL.
+// - NUL bytes are stripped from text and snippet (PostgreSQL text rejects 0x00). In HTML they become U+FFFD instead:
+//   the sanitizer already removed them, and deleting characters from sanitized HTML could join a `</sty` and a `le>`
+//   into a tag it never saw. HTML with nothing left is stored as NULL.
 // - Nothing is written when the fetch gave no html, text or attachments: a transient empty fetch must not overwrite a
 //   good cached body. The snippet is replaced only by a non-empty one.
 // - `over` (the row as read before the fetch) makes the write conditional: it lands only while the row still holds that
 //   body at that uid and folder, so a late repair cannot clobber a body stored since or a reused UID (#640).
 // - Stale = cached but worth fetching again: cid: references without the current marker (needsCidRefetch), or an image
 //   attachment and no current marker (needsImageRefetch). A body under an older marker is `settledEarlier`. Bumping the
-//   marker version invalidates every body fetched before it. Served HTML never carries the marker.
+//   marker version invalidates every body fetched before it. Served HTML never carries the marker. The marker counts
+//   only as the very end of the body, where settleCids writes it, so taking it off never joins two pieces of HTML.
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
 
@@ -63,26 +66,32 @@ export interface BodyGuard {
 export const stripNul = <T>(value: T): T =>
   typeof value === 'string' ? (value.replace(/\0/g, '') as T) : value;
 
-export const withoutCidMarker = (html: string | null): string | null =>
-  html === null
-    ? null
-    : [CIDS_SETTLED, ...LEGACY_CIDS_SETTLED].reduce((out, m) => out.split(m).join(''), html);
+const ALL_CIDS_SETTLED = [CIDS_SETTLED, ...LEGACY_CIDS_SETTLED];
+
+// Replacement, not deletion: see the NUL rule above.
+const nulInHtml = (html: string): string => html.replace(/\0/g, '\uFFFD');
+
+export const withoutCidMarker = (html: string | null): string | null => {
+  if (html === null) return null;
+  const marker = ALL_CIDS_SETTLED.find((m) => html.endsWith(m));
+  return marker ? html.slice(0, -marker.length) : html;
+};
 
 export const hasCidReference = (html: string | null | undefined): boolean =>
   !!html && CID_REFERENCE.test(html);
 
 export const needsCidRefetch = (html: string | null | undefined): boolean =>
-  hasCidReference(html) && !(html as string).includes(CIDS_SETTLED);
+  hasCidReference(html) && !(html as string).endsWith(CIDS_SETTLED);
 
 export const settledEarlier = (html: string | null | undefined): boolean =>
-  !!html && LEGACY_CIDS_SETTLED.some((m) => html.includes(m));
+  !!html && LEGACY_CIDS_SETTLED.some((m) => html.endsWith(m));
 
 export const needsImageRefetch = (
   html: string | null | undefined,
   attachments: StoredAttachment[],
 ): boolean =>
   !!html &&
-  !IMAGES_SETTLED.some((m) => html.includes(m)) &&
+  !IMAGES_SETTLED.some((m) => html.endsWith(m)) &&
   attachments.some(
     (a) =>
       /^image\//i.test(String(a?.type ?? '')) || RASTER_IMAGE_NAME.test(String(a?.filename ?? '').trim()),
@@ -90,8 +99,14 @@ export const needsImageRefetch = (
 
 /** Marks `html` settled when the fetch was complete. */
 export function settleCids(html: string | null, complete: boolean | undefined): string | null {
-  if (!complete || !html || html.includes(CIDS_SETTLED)) return html;
+  if (!complete || !html || html.endsWith(CIDS_SETTLED)) return html;
   return `${withoutCidMarker(html)}${CIDS_SETTLED}`;
+}
+
+/** `body_html` as storeBody writes it: NUL replaced, marked settled when complete, NULL when blank. */
+export function htmlToStore(html: string | null | undefined, complete: boolean | undefined): string | null {
+  const cleaned = html ? nulInHtml(html) : null;
+  return cleaned?.trim() ? settleCids(cleaned, complete) : null;
 }
 
 function parseAttachments(value: unknown): StoredAttachment[] {
@@ -121,8 +136,7 @@ export async function storeBody(
   body: StoredBodyInput,
   opts: { over?: BodyGuard } = {},
 ): Promise<boolean> {
-  const cleaned = body.html ? stripNul(body.html) : null;
-  const html = cleaned?.trim() ? settleCids(cleaned, body.cidsComplete) : null;
+  const html = htmlToStore(body.html, body.cidsComplete);
   const text = stripNul(body.text ?? null);
   const attachments = body.attachments ?? [];
   const snippet = stripNul(body.snippet ?? '');

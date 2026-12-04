@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Button as AriaButton, GridList, GridListItem, useDragAndDrop } from 'react-aria-components';
 import { useGeneral } from '../../settings/prefs.ts';
 import { t } from '../../strings.ts';
+import { SyncButton } from '../../syncbutton/SyncButton.tsx';
 import { useAllTasks, useTaskWrites } from './api.ts';
 import type { Task } from './contract.ts';
 import { TaskDetail } from './Detail.tsx';
@@ -136,9 +137,13 @@ export function TasksPage({ now = new Date() }: { now?: Date }) {
             <div className={s.titleRow}>
               <h1 className={s.title}>{title}</h1>
               <ListMenu list={current} taskCount={tasks.filter((x) => x.listId === current.id).length} />
+              <SyncButton kind="tasks" className={s.sync} />
             </div>
           ) : (
-            <h1 className={s.title}>{title}</h1>
+            <div className={s.titleRow}>
+              <h1 className={s.title}>{title}</h1>
+              <SyncButton kind="tasks" className={s.sync} />
+            </div>
           )}
           <p className={s.subtitle}>{subtitle}</p>
 
@@ -206,7 +211,7 @@ export function TasksPage({ now = new Date() }: { now?: Date }) {
               />
               <Section
                 id="today"
-                title={t.tasksScreen.today}
+                title={view === 'today' ? t.tasksScreen.dueToday : t.tasksScreen.today}
                 first={grouped.overdue.length === 0}
                 rows={grouped.today}
                 onMove={move}

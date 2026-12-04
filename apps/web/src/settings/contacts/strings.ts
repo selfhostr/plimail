@@ -1,6 +1,6 @@
 export const t = {
   title: "Carnets d'adresses",
-  noAccountBefore: "Aucun compte CardDAV n'est connecté. Ajoute-en un dans ",
+  noAccountBefore: "Aucun compte CardDAV n'est connecté. Ajoutez-en un dans ",
   noAccountLink: 'Réglages > Comptes',
   noAccountAfter: '.',
   noBooks: "Ce compte n'a pas encore de carnet.",
@@ -16,5 +16,5 @@ export const t = {
   syncOk: 'Synchronisé.',
   syncFailed: (reason: string) => `La synchronisation a échoué : ${reason}`,
   syncBusy: 'Une synchronisation est déjà en cours pour ce compte.',
-  syncLimited: 'Trop de synchronisations de suite. Réessaie dans un instant.',
+  syncLimited: 'Trop de synchronisations de suite. Réessayez dans un instant.',
 };

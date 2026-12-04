@@ -43,6 +43,49 @@ describe('validateSendInput', () => {
     ]);
   });
 
+  it('takes a PGP message only where the caller allows it, with nothing in the clear beside it', () => {
+    const armored = '-----BEGIN PGP MESSAGE-----\n\nwcBMA0\n=abcd\n-----END PGP MESSAGE-----';
+    const signature = '-----BEGIN PGP SIGNATURE-----\n\niQEz\n=abcd\n-----END PGP SIGNATURE-----';
+    const allowed = (b: unknown) => validateSendInput(b, { allowPgp: true });
+    expect(allowed({ ...base, pgp: { encrypted: armored } }).pgp).toEqual({
+      kind: 'encrypted',
+      armored: `${armored.replace(/\n/g, '\r\n')}\r\n`,
+    });
+    const entity = Buffer.from('Content-Type: text/plain\r\n\r\nbonjour');
+    expect(
+      allowed({ ...base, pgp: { signed: { content: entity.toString('base64'), signature } } }).pgp,
+    ).toEqual({
+      kind: 'signed',
+      content: entity,
+      signature: signature.replace(/\n/g, '\r\n'),
+    });
+    expect(allowed({ ...base, pgp: null }).pgp).toBeUndefined();
+    // A scheduled message and a draft keep refusing it: their content would be stored.
+    expect(fails({ ...base, pgp: { encrypted: armored } })).toEqual([
+      400,
+      'Encrypted messages are not supported yet',
+    ]);
+    for (const extra of [
+      { attachments: [{ filename: 'a', content: 'eA==' }] },
+      { forwardedMessages: ['11111111-1111-4111-8111-111111111111'] },
+    ]) {
+      expect(() => allowed({ ...base, ...extra, pgp: { encrypted: armored } })).toThrow(
+        /inside the encryption/,
+      );
+    }
+    for (const pgp of [
+      { encrypted: 'hello' },
+      'x',
+      {},
+      { encrypted: armored.replace('wcBMA0', 'wcBMé0') },
+      { signed: { content: '@@@', signature } },
+      { signed: { content: entity.toString('base64'), signature: 'not a signature' } },
+      { signed: 'x' },
+    ]) {
+      expect(() => allowed({ ...base, pgp }), JSON.stringify(pgp)).toThrow(/OpenPGP|signed/);
+    }
+  });
+
   it('refuses a PGP field instead of sending an empty body', () => {
     expect(fails({ ...base, pgp: { encrypted: '-----BEGIN PGP MESSAGE-----' } })).toEqual([
       400,

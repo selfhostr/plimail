@@ -2,7 +2,7 @@ import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { api } from '../../app/api.ts';
-import { Row as ControlRow, Segmented, Select, Toggle } from '../Controls.tsx';
+import { Row as ControlRow, Select, Toggle } from '../Controls.tsx';
 import {
   Empty,
   ErrorText,
@@ -117,7 +117,7 @@ function Calendars() {
     );
   if (byAccount.length === 0)
     return (
-      <Group title={c.calendarsTitle} hint={c.calendarsHint} wide>
+      <Group title={c.calendarsTitle} wide>
         <Empty>{c.empty}</Empty>
       </Group>
     );
@@ -125,7 +125,7 @@ function Calendars() {
   return (
     <>
       {byAccount.map(([accountId, g], i) => (
-        <Group key={accountId} title={g.name} hint={i === 0 ? c.calendarsHint : undefined}>
+        <Group key={accountId} title={g.name}>
           <List label={c.listLabel(g.name)}>
             {g.items.map((cal) => (
               <li key={cal.id}>
@@ -152,7 +152,6 @@ function Calendars() {
                       {
                         id: 'ignore',
                         label: cal.ignored ? c.unignore : c.ignore,
-                        hint: cal.ignored ? undefined : c.ignoreHint,
                         onAction: () => update.mutate({ id: cal.id, patch: { ignored: !cal.ignored } }),
                       },
                     ]}
@@ -171,6 +170,7 @@ function Calendars() {
 
 function Display() {
   const prefs = useCalendarPrefs();
+  const writable = (useCalendars().data ?? []).filter((cal) => !cal.readOnly && !cal.ignored);
   const save = useSetCalendarPref();
   const zones = useMemo(() => {
     let list: string[] = [];
@@ -183,23 +183,39 @@ function Display() {
     return list.map((z) => ({ value: z, label: z }));
   }, [prefs.timezone]);
   return (
-    <Group title={c.prefsTitle} hint={c.prefsHint}>
-      <ControlRow label={c.timezone} hint={c.timezoneHint}>
+    <Group title={c.prefsTitle}>
+      <ControlRow label={c.timezone}>
         {(aria) => <Select {...aria} value={prefs.timezone} options={zones} onChange={save.setTimezone} />}
       </ControlRow>
       <ControlRow label={c.weekStart}>
-        {() => (
-          <Segmented<WeekStart>
-            legend={c.weekStart}
+        {(aria) => (
+          <Select<WeekStart>
+            {...aria}
             value={prefs.weekStart}
             onChange={save.setWeekStart}
             options={[
               { value: 'monday', label: c.weeks.monday },
-              { value: 'sunday', label: c.weeks.sunday },
               { value: 'saturday', label: c.weeks.saturday },
+              { value: 'sunday', label: c.weeks.sunday },
             ]}
           />
         )}
+      </ControlRow>
+      <ControlRow label={c.defaultCalendar} info={c.defaultCalendarHint}>
+        {(aria) => (
+          <Select
+            {...aria}
+            value={writable.some((cal) => cal.id === prefs.defaultCalendarId) ? prefs.defaultCalendarId : ''}
+            onChange={save.setDefaultCalendar}
+            options={[
+              { value: '', label: c.lastUsed },
+              ...writable.map((cal) => ({ value: cal.id, label: `${cal.name} (${cal.accountName})` })),
+            ]}
+          />
+        )}
+      </ControlRow>
+      <ControlRow label={c.tasks}>
+        {(aria) => <Toggle {...aria} checked={prefs.tasksEnabled} onChange={save.setTasks} />}
       </ControlRow>
       {save.error && <ErrorText>{k.saveError}</ErrorText>}
     </Group>

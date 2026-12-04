@@ -1,4 +1,4 @@
-import type { Database } from '@plimail/core';
+import type { Database, Logger } from '@plimail/core';
 import { sql } from 'kysely';
 import type { FolderState, StatusSample } from './rules.ts';
 
@@ -16,7 +16,15 @@ export interface StatusStore {
   checkpoint(folderId: string, sample: StatusSample): Promise<boolean>;
 }
 
-export function createStatusStore(db: Database): StatusStore {
+/**
+ * A stored revision above the sequence's last value was never issued by it: rows restored or copied from
+ * another database (a data-only restore leaves the sequence behind). Ordering a new sample against it means
+ * nothing, and honouring it would drop every sample of the folder until the sequence caught up, hours later,
+ * while the API kept serving the copied counts.
+ */
+const lastIssuedRevision = sql<string>`(select last_value from folder_status_revision)`;
+
+export function createStatusStore(db: Database, log?: Pick<Logger, 'warn'>): StatusStore {
   return {
     async listSelectable(accountId) {
       const rows = await db
@@ -75,10 +83,27 @@ export function createStatusStore(db: Database): StatusStore {
         })
         .where('id', '=', folderId)
         .where((eb) =>
-          eb.or([eb('server_count_revision', 'is', null), eb('server_count_revision', '<', revision)]),
+          eb.or([
+            eb('server_count_revision', 'is', null),
+            eb('server_count_revision', '<', revision),
+            eb('server_count_revision', '>', lastIssuedRevision),
+          ]),
+        )
+        // the statement's snapshot: the revision this update replaced
+        .returning(
+          sql<
+            string | null
+          >`(select p.server_count_revision::text from folders p where p.id = ${folderId})`.as('replaced'),
         )
         .executeTakeFirst();
-      return Number(res.numUpdatedRows) > 0;
+      if (!res) return false;
+      if (res.replaced !== null && BigInt(res.replaced) > BigInt(revision)) {
+        log?.warn(
+          { folderId, replaced: res.replaced, revision },
+          'folder status: stored revision was never issued by this database (restored rows), replaced',
+        );
+      }
+      return true;
     },
 
     async recordError(folderId, revision, message) {
@@ -91,7 +116,11 @@ export function createStatusStore(db: Database): StatusStore {
         })
         .where('id', '=', folderId)
         .where((eb) =>
-          eb.or([eb('status_attempt_revision', 'is', null), eb('status_attempt_revision', '<', revision)]),
+          eb.or([
+            eb('status_attempt_revision', 'is', null),
+            eb('status_attempt_revision', '<', revision),
+            eb('status_attempt_revision', '>', lastIssuedRevision),
+          ]),
         )
         .execute();
     },

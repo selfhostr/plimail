@@ -7,11 +7,11 @@ export const ta = {
   askLabel: "Demander à l'IA",
   askPlaceholder: 'Demander quelque chose sur ce mail…',
   draftLabel: 'Rédiger à partir de quelques mots',
-  draftPlaceholder: 'Quelques mots sur ce que tu veux écrire…',
+  draftPlaceholder: 'Quelques mots sur ce que vous voulez écrire…',
   read: {
     summarize: { label: 'Résumer', hint: 'Les points clés du fil en 3 lignes' },
     reply: { label: 'Rédiger une réponse', hint: 'Un brouillon à relire avant envoi' },
-    translate: { label: 'Traduire', hint: 'Dans la langue de ton choix' },
+    translate: { label: 'Traduire', hint: 'Dans la langue de votre choix' },
     tasks: { label: 'Extraire les tâches', hint: 'Dates, demandes, rendez-vous' },
     event: { label: 'Ajouter à l’agenda', hint: 'Si le mail parle d’un rendez-vous' },
   },
@@ -57,7 +57,7 @@ export const ta = {
     discard: 'Ignorer',
     openCompose: 'Ouvrir dans Écrire',
     language: 'Langue',
-    disclaimer: "Écrit par l'IA : relis avant de t'en servir.",
+    disclaimer: "Écrit par l'IA : relisez avant de vous en servir.",
   },
   tasks: {
     none: "L'IA n'a trouvé aucune tâche dans ce mail.",
@@ -85,13 +85,13 @@ export const ta = {
   errors: {
     ai_disabled: "L'assistant IA est désactivé : rien n'a été envoyé.",
     ai_not_configured:
-      "L'assistant IA n'est pas configuré : choisis un fournisseur et sa clé dans les réglages.",
+      "L'assistant IA n'est pas configuré : choisissez un fournisseur et sa clé dans les réglages.",
     ai_quota: 'Quota atteint.',
     /** `left` is the countdown, `1:30`. */
-    ai_quota_in: (left: string) => `Réessaie dans ${left}.`,
-    ai_quota_ready: 'Quota rétabli : tu peux réessayer.',
-    ai_unreachable: 'Le fournisseur est injoignable. Réessaie dans un moment.',
-    ai_provider_error: 'Le fournisseur a refusé la demande. Vérifie la clé et le modèle dans les réglages.',
+    ai_quota_in: (left: string) => `Réessayez dans ${left}.`,
+    ai_quota_ready: 'Quota rétabli : vous pouvez réessayer.',
+    ai_unreachable: 'Le fournisseur est injoignable. Réessayez dans un moment.',
+    ai_provider_error: 'Le fournisseur a refusé la demande. Vérifiez la clé et le modèle dans les réglages.',
     network: 'Pas de connexion au serveur.',
     unknown: "L'assistant n'a pas pu répondre.",
   },
@@ -99,13 +99,13 @@ export const ta = {
     hint: "Résumer, traduire, rédiger. Rien ne part tant qu'il est désactivé.",
     enable: "Activer l'assistant IA",
     enableHint:
-      'Quand il est actif, le texte du mail ou du brouillon sur lequel tu lances une action est envoyé au fournisseur choisi. Jamais automatiquement.',
+      'Quand il est actif, le texte du mail ou du brouillon sur lequel vous lancez une action est envoyé au fournisseur choisi. Jamais automatiquement.',
     provider: 'Fournisseur',
     providerLocal: 'sur ce serveur',
     model: 'Modèle',
     modelHint: (defaultModel: string | null) =>
       defaultModel
-        ? `Modèle par défaut : ${defaultModel}. Remplace-le pour en utiliser un autre.`
+        ? `Modèle par défaut : ${defaultModel}. Remplacez-le pour en utiliser un autre.`
         : "Obligatoire : ce fournisseur n'a pas de modèle par défaut.",
     baseUrl: 'Adresse du serveur',
     baseUrlHint:
@@ -113,17 +113,16 @@ export const ta = {
     providerKeyWarning:
       "Changer de fournisseur ou d'adresse efface la clé enregistrée : il faudra en saisir une nouvelle.",
     modelRequired: 'Nom du modèle',
-    keyCleared: 'La clé enregistrée a été effacée. Saisis celle de ce fournisseur.',
+    keyCleared: 'La clé enregistrée a été effacée. Saisissez celle de ce fournisseur.',
     key: 'Clé API',
     keyHint: "Enregistrée sur le serveur et chiffrée. Elle n'est jamais réaffichée.",
     keyStored: 'Une clé est enregistrée.',
     keyNone: 'Aucune clé enregistrée.',
-    keyPlaceholder: 'Colle la clé ici',
+    keyPlaceholder: 'Collez la clé ici',
     keySave: 'Enregistrer la clé',
     keyReplace: 'Remplacer',
     keyDelete: 'Supprimer la clé',
     translateTo: 'Traduire vers',
-    translateToHint: 'La langue par défaut de « Traduire ».',
     saved: 'Enregistré.',
     saveError: "L'enregistrement a échoué.",
     loadError: 'Impossible de charger les réglages de l’assistant.',

@@ -1,3 +1,4 @@
+import { netMeter } from '@plimail/core';
 import nodemailer from 'nodemailer';
 import type Mail from 'nodemailer/lib/mailer/index.js';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
@@ -54,7 +55,20 @@ export function createSmtpTransport(options: SMTPTransport.Options): SmtpTranspo
   assertSmtpEnabled();
   if ((options as { streamTransport?: unknown }).streamTransport)
     throw new Error('createSmtpTransport opens SMTP connections only; use renderTransport');
-  return nodemailer.createTransport(options);
+  const transport = nodemailer.createTransport(options);
+  const scope = String(options.host ?? '-');
+  // Not pooled: each sendMail and verify is one SMTP session of its own.
+  return {
+    sendMail(mail) {
+      netMeter.count('smtp', scope, 'session');
+      return transport.sendMail(mail);
+    },
+    verify() {
+      netMeter.count('smtp', scope, 'verify');
+      return transport.verify();
+    },
+    close: () => transport.close(),
+  };
 }
 
 /** A transport that only renders the raw message in memory: no network, allowed while sending is off. */

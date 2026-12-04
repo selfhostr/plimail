@@ -12,6 +12,10 @@ export type Actions = {
   move: (o: Occurrence, start: Date, end: Date) => void;
   /** Moves by whole days (`move`) and moves the last edge by whole days (`grow`). */
   moveDays: (o: Occurrence, move: number, grow: number) => void;
+  /** A single copy of the event, in the same calendar. */
+  duplicate: (o: Occurrence) => void;
+  /** Moves the event to another calendar. */
+  changeCalendar: (o: Occurrence, calendarId: string) => void;
   create: (slot: { day: Date; start: number; end: number }) => void;
   /**
    * Asks, once, for the details of the occurrence `id` to come up: true for the first caller (an all-day event of

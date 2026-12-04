@@ -252,4 +252,5 @@ export const preferences = {
   shortcutsEnabled: true,
   undoSend: true,
   undoSendDelay: 10,
+  tasksEnabled: true,
 };

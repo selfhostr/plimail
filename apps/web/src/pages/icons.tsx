@@ -43,3 +43,9 @@ export const IconSparkle = (p: SVGProps<SVGSVGElement>) => (
     <path d="M12 4l1.8 5.2L19 11l-5.2 1.8L12 18l-1.8-5.2L5 11l5.2-1.8z" />
   </Svg>
 );
+export const IconLogout = (p: SVGProps<SVGSVGElement>) => (
+  <Svg {...p}>
+    <path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4" />
+    <path d="M15 8l4 4-4 4M19 12H9" />
+  </Svg>
+);

@@ -27,6 +27,13 @@ type Held = {
 
 type Slot = { offer: UndoOffer; undo: () => void; held: Held | null };
 
+/** The "Annuler" bar is on (Réglages > Courrier). Off, an action is applied at once and nothing is offered. */
+let notices = true;
+
+export function setUndoNotices(on: boolean) {
+  notices = on;
+}
+
 let slot: Slot | null = null;
 let nextId = 1;
 /** Ids of messages whose removal is held: lists drop them even if a refetch brings them back. */
@@ -70,6 +77,7 @@ function replace(next: Slot | null) {
 
 /** An action already sent: `undo` sends its opposite. */
 export function offerUndo(label: string, undo: () => void) {
+  if (!notices) return;
   const id = nextId++;
   replace({ offer: { id, label }, undo, held: null });
   setTimeout(() => {
@@ -92,6 +100,12 @@ export function holdAction(opts: {
   commit: () => Promise<void>;
 }) {
   opts.apply();
+  if (!notices) {
+    // No bar, so no undo: the action goes to the server now, its messages hidden until it is done.
+    setHidden(new Set([...hidden, ...opts.ids]));
+    void opts.commit().finally(() => unhide(opts.ids));
+    return;
+  }
   setHidden(new Set([...hidden, ...opts.ids]));
   const id = nextId++;
   const held: Held = {

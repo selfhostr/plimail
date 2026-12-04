@@ -13,8 +13,15 @@ const dotClass: Record<Level, string | undefined> = {
   off: s.off,
 };
 
-export function SyncDot({ level, className }: { level: Level; className?: string }) {
-  return <span aria-hidden="true" data-level={level} className={cx(s.dot, dotClass[level], className)} />;
+export function SyncDot({ level, className, title }: { level: Level; className?: string; title?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      title={title}
+      data-level={level}
+      className={cx(s.dot, dotClass[level], className)}
+    />
+  );
 }
 
 /** Wraps the account's button: the tooltip says what its dot means. */

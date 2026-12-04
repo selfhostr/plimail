@@ -24,3 +24,27 @@
   color: var(--c-ink-2);
   font-size: var(--fs-md);
 }
+
+/* A page stacked in a tab: its own title, a rule above it, then its groups. */
+.part {
+  scroll-margin-top: var(--space-4);
+  margin-top: var(--space-10);
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--c-line);
+}
+
+.part:first-of-type {
+  margin-top: var(--space-4);
+}
+
+.partTitle {
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-xl, 18px);
+  font-weight: var(--fw-semibold);
+}
+
+.partSub {
+  margin: 0 0 var(--space-6);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}

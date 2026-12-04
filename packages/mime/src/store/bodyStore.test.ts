@@ -15,7 +15,9 @@ describe('cid marker', () => {
     expect(once).toBe(`<p>x</p>${CIDS_SETTLED}`);
     expect(settleCids(once, true)).toBe(once);
     expect(settleCids('<p>x</p>', false)).toBe('<p>x</p>');
-    expect(withoutCidMarker(`a<!--mf-cids-settled:2-->b${CIDS_SETTLED}`)).toBe('ab');
+    expect(withoutCidMarker(`ab${CIDS_SETTLED}`)).toBe('ab');
+    expect(withoutCidMarker('ab<!--mf-cids-settled:2-->')).toBe('ab');
+    expect(settleCids('ab<!--mf-cids-settled-->', true)).toBe(`ab${CIDS_SETTLED}`);
   });
 
   it('flags stale bodies', () => {

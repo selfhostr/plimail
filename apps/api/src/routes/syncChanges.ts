@@ -4,7 +4,7 @@ import { syncRoutes } from '@plimail/contract';
 import type { Api } from '../route.ts';
 import { cursorKeys, DEFAULT_LIMIT, decodeCursor, MAX_LIMIT, readChanges } from '../sync/changes.ts';
 
-const [, changesRoute] = syncRoutes;
+const [, , changesRoute] = syncRoutes; // [sync.status, sync.now, sync.changes]
 
 /** Pages a user may read in a minute: each is a REPEATABLE READ transaction of up to 500 payloads. */
 export const SYNC_CHANGES_PER_MINUTE = 120;

@@ -1,6 +1,6 @@
-import { Button, cx, IconPlus } from '@plimail/ui';
+import { Button, cx, IconChevronLeft, IconChevronRight, IconPlus, NavItem } from '@plimail/ui';
 import { Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
-import { Suspense, useEffect } from 'react';
+import { type CSSProperties, type KeyboardEvent, type PointerEvent, Suspense, useEffect } from 'react';
 import { Announcer } from '../a11y/Announcer.tsx';
 import { AdminNav, CalendarNav, ContactsNav, ReminderToasts, SettingsNav, TasksNav } from '../app/lazy.ts';
 import { TitleSync } from '../pages/TitleSync.tsx';
@@ -10,6 +10,7 @@ import { usePwa } from '../pwa/usePwa.ts';
 import { ComposeLayer } from '../screens/compose/ComposeLayer.tsx';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { usePreferencesQuery } from '../settings/prefs.ts';
+import { shortcutLabel } from '../shortcuts/platform.ts';
 import { AccountIssues } from '../status/AccountIssues.tsx';
 import { OfflineBanner } from '../status/OfflineBanner.tsx';
 import { t } from '../strings.ts';
@@ -19,6 +20,7 @@ import { type AppId, BottomBar } from './BottomBar.tsx';
 import { ConnectionBanner } from './ConnectionBanner.tsx';
 import { MailNav } from './MailNav.tsx';
 import s from './Shell.module.css';
+import { clampWidth, SIDEBAR_COMPACT, SIDEBAR_MAX, SIDEBAR_MIN, useSidebar } from './sidebar.ts';
 import { Upcoming } from './Upcoming.tsx';
 
 export function appOf(pathname: string): AppId {
@@ -42,6 +44,7 @@ const primaryAction: Partial<Record<AppId, string>> = {
 /** The app frame: the left column (per-app top, then the profile and app switcher) and the page. */
 export function Shell() {
   usePwa();
+  const sidebar = useSidebar();
   const pathname = useRouterState({ select: (st) => st.location.pathname });
   const app = appOf(pathname);
   const action = primaryAction[app];
@@ -61,9 +64,24 @@ export function Shell() {
       <a className="skip" href="#main">
         {t.skipToContent}
       </a>
-      <aside className={s.sidebar}>
+      <aside
+        className={s.sidebar}
+        data-compact={sidebar.compact ? '' : undefined}
+        style={{ width: sidebar.compact ? SIDEBAR_COMPACT : sidebar.width } as CSSProperties}
+      >
         <div className={s.top}>
-          {mailNav && <MailNav />}
+          {mailNav && <MailNav compact={sidebar.compact} />}
+          {pathname.split('/')[1] === 'help' && (
+            // Same back button as the settings: the help is a full page with no navigation of its own.
+            <NavItem
+              href="/mail"
+              icon={<IconChevronLeft />}
+              className={s.back}
+              aria-label={`${t.back} : ${t.help.page}`}
+            >
+              {t.help.page}
+            </NavItem>
+          )}
           {app === 'tasks' && (
             <Suspense fallback={null}>
               <TasksNav />
@@ -106,9 +124,55 @@ export function Shell() {
             </Suspense>
           )}
         </div>
-        {mailNav && <Upcoming />}
-        <NotificationBell />
+        <div className={s.hideCompact}>
+          {mailNav && <Upcoming />}
+          <NotificationBell />
+        </div>
         <BottomBar app={app} />
+        {!sidebar.compact && (
+          // biome-ignore lint/a11y/useSemanticElements: a draggable splitter, not a horizontal rule
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={t.sidebar.resize}
+            aria-valuemin={SIDEBAR_MIN}
+            aria-valuemax={SIDEBAR_MAX}
+            aria-valuenow={sidebar.width}
+            tabIndex={0}
+            className={s.handle}
+            onPointerDown={(e: PointerEvent<HTMLDivElement>) => {
+              e.preventDefault();
+              const left = e.currentTarget.parentElement?.getBoundingClientRect().left ?? 0;
+              const move = (ev: globalThis.PointerEvent) => sidebar.setWidth(clampWidth(ev.clientX - left));
+              const up = () => {
+                window.removeEventListener('pointermove', move);
+                window.removeEventListener('pointerup', up);
+                document.body.style.removeProperty('cursor');
+              };
+              document.body.style.cursor = 'col-resize';
+              window.addEventListener('pointermove', move);
+              window.addEventListener('pointerup', up);
+            }}
+            onDoubleClick={() => sidebar.setWidth(260)}
+            onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
+              if (e.key === 'ArrowLeft') sidebar.setWidth(sidebar.width - 16);
+              else if (e.key === 'ArrowRight') sidebar.setWidth(sidebar.width + 16);
+              else return;
+              e.preventDefault();
+            }}
+          />
+        )}
+        {/* On the column's edge, over the resize handle: out of the flow, so it moves nothing. It shows when the
+            pointer is over the column or the button has the focus; Ctrl or ⌘ B does the same. */}
+        <button
+          type="button"
+          className={s.edge}
+          aria-label={`${sidebar.compact ? t.sidebar.expand : t.sidebar.collapse} (${shortcutLabel('B')})`}
+          aria-expanded={!sidebar.compact}
+          onClick={sidebar.toggle}
+        >
+          {sidebar.compact ? <IconChevronRight /> : <IconChevronLeft />}
+        </button>
       </aside>
       <main id="main" className={s.main} tabIndex={-1}>
         <UpdateBanner />

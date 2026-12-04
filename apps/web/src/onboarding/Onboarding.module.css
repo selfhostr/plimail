@@ -287,3 +287,118 @@
   padding: 0;
   list-style: none;
 }
+
+.labelLine {
+  display: inline-flex;
+  align-items: center;
+}
+
+.welcome {
+  max-width: 560px;
+}
+
+.outline {
+  margin: 0;
+  padding-left: var(--space-10);
+  color: var(--c-ink);
+  font-size: var(--fs-base);
+  line-height: 2;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.themes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.themeCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 180px;
+  cursor: pointer;
+}
+
+.themeCard input {
+  position: absolute;
+  opacity: 0;
+}
+
+/* A fixed drawing of each theme, so a card does not change with the theme in use. */
+.preview {
+  display: flex;
+  gap: var(--space-3);
+  height: 104px;
+  padding: var(--space-4);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-block);
+  background: var(--p-bg);
+}
+
+.themeCard:has(input:checked) .preview {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.themeCard:has(input:focus-visible) .preview {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 4px;
+}
+
+.previewBar {
+  flex: 0 0 24%;
+  border-radius: 4px;
+  background: var(--p-side);
+}
+
+.previewList {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.previewList span {
+  height: 14px;
+  border-radius: 3px;
+  background: var(--p-row);
+}
+
+.themeCard[data-theme-preview="light"] {
+  --p-bg: #fcfcfc;
+  --p-side: #ececec;
+  --p-row: #e0e0e0;
+}
+
+.themeCard[data-theme-preview="dark"] {
+  --p-bg: #07080a;
+  --p-side: #16191e;
+  --p-row: #23272e;
+}
+
+.themeCard[data-theme-preview="system"] .preview {
+  background: linear-gradient(105deg, #fcfcfc 50%, #07080a 50%);
+}
+
+.themeCard[data-theme-preview="system"] {
+  --p-side: #8a8f98;
+  --p-row: #8a8f98;
+}
+
+.themeName {
+  color: var(--c-ink);
+  font-size: var(--fs-base);
+}

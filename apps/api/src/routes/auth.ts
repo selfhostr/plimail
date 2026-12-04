@@ -40,9 +40,10 @@ import {
 } from '../auth/password.ts';
 import { effectivePreferences, normalizePreferencesPatch } from '../auth/preferences.ts';
 import {
-  deleteRecoveryCodes,
   normalizeRecoveryCode,
   recoveryCodesStatus,
+  recoveryKey,
+  replaceRecoveryCodes,
   useRecoveryCode,
 } from '../auth/recoveryCodes.ts';
 import {
@@ -78,6 +79,7 @@ import { retimeScheduler, syncIntervalChanged } from '../mail/syncInterval.ts';
 import { requestIsSecure } from '../middleware.ts';
 import type { Api } from '../route.ts';
 import { clearSessionCookie } from '../session.ts';
+import { dropFromBundle, endBundle, lockBundle } from './browserSessions.ts';
 import { byId, type Ctx, loose, sendingOff, str } from './helpers.ts';
 import { pushDevicesOf } from './push.ts';
 
@@ -456,7 +458,12 @@ export function registerAuthRoutes(api: Api): void {
               deviceTrustAvailable,
             });
           } catch (err) {
-            deps.log.warn({ err }, 'sign-in code not sent, falling back to enrollment');
+            // Enrollment here would let a password alone register its own authenticator on the account.
+            deps.log.warn({ err }, 'sign-in code not sent, sign-in refused');
+            delete session.data.pendingUserId;
+            delete session.data.pendingTOTPExpiry;
+            delete session.data.pendingSessionEpoch;
+            return c.json({ error: 'The sign-in code could not be sent, try again in a few minutes' }, 503);
           }
         }
         session.data.pendingMFAEnrollment = true;
@@ -606,7 +613,9 @@ export function registerAuthRoutes(api: Api): void {
     if (step === null) {
       return c.json({ error: 'Invalid code, check your device clock and try again.' }, 400);
     }
-    await deps.db.transaction().execute(async (trx) => {
+    const hmacKey = await recoveryKey(deps.db, deps.config.encryptionKey, deps.log, { create: true });
+    if (!hmacKey) throw new Error('TOTP recovery code key missing after creation');
+    const recoveryCodes = await deps.db.transaction().execute(async (trx) => {
       await trx
         .updateTable('users')
         .set({ totp_secret: encryptTotpSecret(secret, deps.config.encryptionKey), totp_enabled: true })
@@ -614,15 +623,16 @@ export function registerAuthRoutes(api: Api): void {
         .execute();
       // The code just typed cannot sign in again.
       await setTotpLastStep(trx, pending.userId, step);
-      // Codes of an earlier secret would no longer match anyway; they go.
-      await deleteRecoveryCodes(trx, pending.userId);
+      // Codes of an earlier secret would no longer match anyway; the new set replaces them and the
+      // answer shows it this once.
+      return replaceRecoveryCodes(trx, hmacKey, pending.userId, secret);
     });
     const user = await selectUser(c, pending.userId);
     if (!user) return c.json({ error: 'Authentication failed' }, 401);
     const answer = await completeSignIn(c, user, 'totp_success', pendingEpoch(c, user));
     budget.release();
     deps.auth.limiter.reset(`totp:${pending.userId}`);
-    return c.json(answer);
+    return c.json({ ...answer, recoveryCodes });
   });
 
   api.route(loose(R['auth.logout']), async (c, { body }) => {
@@ -654,6 +664,8 @@ export function registerAuthRoutes(api: Api): void {
     session.signOut();
     if (userId && sessionId) session.afterSave.push(() => deps.hub.closeSession(sessionId, 'Unauthorized'));
     if (!device) {
+      // The other users signed in on this browser stay signed in (multi-session).
+      if (sessionId) dropFromBundle(c, sessionId);
       c.header('Set-Cookie', clearSessionCookie(requestIsSecure(c, deps.config.trustProxy)), {
         append: true,
       });
@@ -692,6 +704,8 @@ export function registerAuthRoutes(api: Api): void {
     const id = session.id;
     // After the save: a socket that reconnects at once is then refused as locked.
     if (id) session.afterSave.push(() => deps.hub.closeSession(id, 'Locked'));
+    // The lock holds the whole browser: the other users signed in here are locked too (multi-session).
+    await lockBundle(c);
     return c.json({ ok: true as const });
   });
 
@@ -710,6 +724,8 @@ export function registerAuthRoutes(api: Api): void {
       // Only failures count, so a right PIN is never throttled; the 5th failure signs out.
       if (deps.auth.limiter.consume(failKey, UNLOCK_FAILS - 1, UNLOCK_WINDOW_MS).limited) {
         deps.auth.limiter.reset(failKey);
+        // Everyone signed in on this browser goes, or a switch would step around the lock.
+        if (c.get('session').deviceId === null) await endBundle(c);
         c.get('session').signOut();
         return c.json({ error: 'Too many attempts', signedOut: true as const }, 401);
       }

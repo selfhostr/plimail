@@ -5,7 +5,13 @@ import type { Env, Hono } from 'hono';
 // Paths the backend answers itself; anything else that is not a file is a client-side route of the SPA.
 const BACKEND_PATH = /^\/(?:api|ws|oauth|auth\/oidc|carddav|\.well-known)(?:\/|$)/;
 
+// Built files: a name under it that is not there is a chunk of an older build, not a client-side route.
+const ASSET_PATH = /^\/assets\//;
+
 // Serves the built frontend from `root` (relative to the working directory) and falls back to index.html.
+// A missing built file is a 404: a page loaded before a deploy asks for chunks the new build does not have,
+// and index.html in their place fails as a script with a bare TypeError, which a service worker would also
+// keep as if it were the file.
 export function mountStatic<E extends Env>(
   app: Hono<E>,
   root = process.env.PLIMAIL_STATIC_DIR || 'public',
@@ -13,6 +19,7 @@ export function mountStatic<E extends Env>(
   app.use('*', async (c, next) => (BACKEND_PATH.test(c.req.path) ? next() : serveStatic({ root })(c, next)));
   app.get('*', async (c, next) => {
     if (BACKEND_PATH.test(c.req.path)) return next();
+    if (ASSET_PATH.test(c.req.path)) return c.text('Not found', 404);
     try {
       return c.html(await readFile(`${root}/index.html`, 'utf8'));
     } catch {

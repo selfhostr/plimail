@@ -93,6 +93,54 @@ export function folderStaleMs(selectableFolders: number): number {
   return Math.max(STATUS_STALE_MS, cycles * STATUS_INTERVAL_MS * 1.5);
 }
 
+/**
+ * The STATUS cadence the scheduler measured for one account (`StatusScheduler.cadence`): a poll-only account
+ * runs its cycles on its sync tick, a slow server stretches them, so the 60 s of `STATUS_INTERVAL_MS` is only
+ * a floor. Null until two rotation cycles were seen (the fixed allowances apply meanwhile).
+ */
+export type StatusCadence = {
+  /** Smoothed time between the starts of two rotation cycles. */
+  cycleMs: number;
+  /** Time to visit every non-INBOX folder once at that pace. */
+  rotationMs: number;
+  /** End of the last rotation cycle that observed at least one folder. */
+  lastCycleAt: number;
+};
+
+/** A healthy rotation may take this many times its measured period before a folder is called stale. */
+export const ROTATION_SLACK = 2;
+/** The rotation counts as stalled after this many measured cycles without one observing a folder. */
+export const STALL_CYCLES = 3;
+
+/** INBOX's allowance, or the one of a rotation that stalled: three measured cycles, at least 180 s. */
+const cyclesAllowanceMs = (cadence: StatusCadence): number =>
+  Math.max(STATUS_STALE_MS, STALL_CYCLES * cadence.cycleMs);
+
+/** No rotation cycle observed a folder for `STALL_CYCLES` measured cycles: nothing refreshes the counts. */
+export function rotationStalled(cadence: StatusCadence, now: number): boolean {
+  return now - cadence.lastCycleAt > cyclesAllowanceMs(cadence);
+}
+
+/**
+ * Rule 76 with the measured cadence. Without one: the fixed allowances (`STATUS_STALE_MS`, `folderStaleMs`).
+ * With one, while the rotation goes on: INBOX (asked every cycle) gets three measured cycles, other folders
+ * `ROTATION_SLACK` measured rotations, never less than the fixed allowance. Once the rotation stalls, every
+ * folder gets only the three cycles: counts that nothing refreshes any more turn stale within minutes,
+ * instead of after the long allowance a healthy 24-folder rotation needs.
+ */
+export function folderAllowanceMs(
+  path: string,
+  selectableFolders: number,
+  cadence: StatusCadence | null,
+  now: number,
+): number {
+  const inbox = path.toUpperCase() === 'INBOX';
+  const fixed = inbox ? STATUS_STALE_MS : folderStaleMs(selectableFolders);
+  if (!cadence) return fixed;
+  if (inbox || rotationStalled(cadence, now)) return cyclesAllowanceMs(cadence);
+  return Math.max(fixed, ROTATION_SLACK * cadence.rotationMs);
+}
+
 /** The last good STATUS sample. A failed attempt keeps it and records `lastError`. */
 export type ServerCountsSample = { total: number; unread: number; observedAt: number };
 
@@ -113,11 +161,12 @@ export function servedFolderCounts(
     lastError: string | null;
     cached: CachedCounts;
     selectableFolders: number;
+    cadence?: StatusCadence | null;
   },
   now: number,
 ): ServedCounts {
   const { server } = input;
-  const staleMs = input.path === 'INBOX' ? STATUS_STALE_MS : folderStaleMs(input.selectableFolders);
+  const staleMs = folderAllowanceMs(input.path, input.selectableFolders, input.cadence ?? null, now);
   return {
     total: server ? server.total : null,
     unread: server ? server.unread : null,

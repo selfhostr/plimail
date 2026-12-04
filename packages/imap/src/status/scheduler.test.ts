@@ -1,9 +1,9 @@
 import type { ImapFlow } from 'imapflow';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WsEvent } from '../events/index.ts';
-import { folderStaleMs } from '../sync/counts.ts';
+import { folderAllowanceMs, folderStaleMs, type StatusCadence } from '../sync/counts.ts';
 import type { FolderState } from './rules.ts';
-import { StatusScheduler } from './scheduler.ts';
+import { rotationShare, StatusScheduler } from './scheduler.ts';
 import type { StatusStore } from './store.ts';
 
 const silent = { debug() {}, info() {}, warn() {}, error() {}, fatal() {}, trace() {} };
@@ -547,5 +547,137 @@ describe('StatusScheduler and a removed account', () => {
     await t.sched.tick();
     expect(t.warns).toEqual([]);
     expect(t.events).toEqual([]);
+  });
+});
+
+describe('StatusScheduler cadence (poll-only, #49)', () => {
+  const paths = ['INBOX', ...Array.from({ length: 23 }, (_, i) => `F${String(i).padStart(2, '0')}`)];
+  /** Counts older than their allowance, at this instant (the sample time is the attempt time here). */
+  const staleNow = (folders: FolderState[], cadence: StatusCadence | null) =>
+    folders
+      .filter(
+        (f) =>
+          !f.attemptedAt ||
+          Date.now() - f.attemptedAt.getTime() >
+            folderAllowanceMs(f.path, folders.length, cadence, Date.now()),
+      )
+      .map((f) => f.path);
+
+  it('grows the share of a late cycle, up to four times the regular one', () => {
+    expect(rotationShare(Number.NEGATIVE_INFINITY)).toBe(5);
+    expect(rotationShare(50_000)).toBe(5);
+    expect(rotationShare(60_000)).toBe(5);
+    expect(rotationShare(150_000)).toBe(13);
+    expect(rotationShare(240_000)).toBe(20);
+    expect(rotationShare(3_600_000)).toBe(20);
+  });
+
+  it('measures the cycle and rotation of a tick-driven account', async () => {
+    const folders = paths.map((p) => mkFolder(p));
+    const t = setup(folders, undefined, { tickDriven: true });
+    expect(t.sched.cadence('acc')).toBeNull();
+    for (let i = 0; i < 12; i++) {
+      await t.sched.runOn('acc', t.client);
+      await vi.advanceTimersByTimeAsync(240_000);
+    }
+    const c = t.sched.cadence('acc');
+    expect(c?.cycleMs).toBe(240_000);
+    // 23 rotating folders, 20 a cycle: two cycles
+    expect(c?.rotationMs).toBe(480_000);
+    expect(t.sched.cadence('other')).toBeNull();
+  });
+
+  it('flags no folder of a healthy 24-folder rotation on a 240 s tick, and every one once it stalls', async () => {
+    const folders = paths.map((p) => mkFolder(p));
+    const t = setup(folders, undefined, { tickDriven: true });
+    let fixedWouldFlag = 0;
+    // two hours of ticks, the counts checked every 20 s after the first rotation
+    for (let ms = 0; ms < 2 * 3_600_000; ms += 20_000) {
+      if (ms % 240_000 === 0) await t.sched.runOn('acc', t.client);
+      if (ms >= 15 * 60_000) {
+        expect(staleNow(folders, t.sched.cadence('acc'))).toEqual([]);
+        fixedWouldFlag += staleNow(folders, null).length;
+      }
+      await vi.advanceTimersByTimeAsync(20_000);
+    }
+    // the fixed allowances (60 s cycles) would have flagged healthy folders, INBOX included
+    expect(fixedWouldFlag).toBeGreaterThan(0);
+
+    // The ticks stop (connection lost, engine wedged): within three cycles and one more, all of them are stale.
+    await vi.advanceTimersByTimeAsync(4 * 240_000);
+    expect(staleNow(folders, t.sched.cadence('acc'))).toEqual(paths);
+  });
+
+  it('keeps measuring when one folder fails every time', async () => {
+    const folders = paths.map((p) => mkFolder(p));
+    const t = setup(folders, (p) => (p === 'F03' ? new Error('NO STATUS') : goodAnswer), {
+      tickDriven: true,
+    });
+    for (let i = 0; i < 20; i++) {
+      await t.sched.runOn('acc', t.client);
+      await vi.advanceTimersByTimeAsync(240_000);
+    }
+    const c = t.sched.cadence('acc');
+    expect(c).not.toBeNull();
+    expect(Date.now() - (c?.lastCycleAt ?? 0)).toBeLessThanOrEqual(240_000);
+  });
+});
+
+describe('StatusScheduler load on the server (review of #49 cadence)', () => {
+  const many = (n: number) => [
+    'INBOX',
+    ...Array.from({ length: n - 1 }, (_, i) => `M${String(i).padStart(2, '0')}`),
+  ];
+  const never = () => new Promise<never>(() => {});
+
+  it('backs off after a STATUS timeout even when INBOX answered: logins over 30 min stay at the base', async () => {
+    // INBOX answers, every other folder hangs: the 10 s timeout closes the connection each cycle.
+    const t = setup(
+      many(24).map((p) => mkFolder(p)),
+      (p) => (p === 'INBOX' ? goodAnswer : never()),
+    );
+    for (let ms = 0; ms < 30 * 60_000; ms += 10_000) {
+      void t.sched.tick();
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+    // backoff 60, 120, 240, 480, 600, 600... s: 6 cycles in 30 min on the base, one login each
+    expect(t.withClientCalls.mock.calls.length).toBeLessThanOrEqual(6);
+    expect(t.closed.mock.calls.length).toBeLessThanOrEqual(6);
+  });
+
+  it('keeps the regular share on a slow persistent account: 61 folders at 8 s per STATUS', async () => {
+    const t = setup(
+      many(61).map((p) => mkFolder(p)),
+      () => new Promise((r) => setTimeout(() => r(goodAnswer), 8_000)),
+    );
+    for (let ms = 0; ms < 60 * 60_000; ms += 10_000) {
+      void t.sched.tick();
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+    // 6 STATUS of 8 s, then 60 s: one cycle every ~108 s, about 3.3 STATUS a minute
+    expect(t.asked.length / 60).toBeLessThanOrEqual(3.5);
+    // never more than INBOX and 5 rotating folders in a cycle
+    expect(rotationShare(Number.POSITIVE_INFINITY)).toBe(5);
+  });
+
+  it('takes no catch-up burst on a tick-driven account right after a backoff', async () => {
+    let down = true;
+    const folders = many(30).map((p) => mkFolder(p));
+    const t = setup(folders, () => (down ? new Error('NO server down') : goodAnswer), { tickDriven: true });
+    await t.sched.runOn('acc', t.client); // first cycle: full pass, everything fails
+    for (let i = 0; i < 8; i++) {
+      await vi.advanceTimersByTimeAsync(240_000);
+      await t.sched.runOn('acc', t.client);
+    }
+    down = false;
+    await vi.advanceTimersByTimeAsync(600_000);
+    t.asked.length = 0;
+    await t.sched.runOn('acc', t.client);
+    expect(t.asked.length).toBeLessThanOrEqual(6);
+    // the next late cycle of the healthy account may catch up again
+    await vi.advanceTimersByTimeAsync(240_000);
+    t.asked.length = 0;
+    await t.sched.runOn('acc', t.client);
+    expect(t.asked.length).toBe(21);
   });
 });

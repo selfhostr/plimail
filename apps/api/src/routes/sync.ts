@@ -70,7 +70,7 @@ const iso = (v: Date | string | null | undefined): string | null =>
   v == null ? null : new Date(v).toISOString();
 
 export function registerSyncRoutes(api: Api, now: () => number = Date.now): void {
-  const [status] = syncRoutes;
+  const [status] = syncRoutes; // sync.now lives in syncNow.ts
   const { engine, db } = api.deps;
   const recent = new RecentErrors();
   engine.on('account_error', (e) =>

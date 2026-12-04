@@ -12,9 +12,108 @@
 .sidebar {
   display: flex;
   flex-direction: column;
+  position: relative;
   flex-shrink: 0;
   width: var(--size-sidebar);
   border-right: 1px solid var(--c-line);
+}
+
+.handle {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  z-index: 10;
+  width: 6px;
+  cursor: col-resize;
+  outline: none;
+  touch-action: none;
+}
+
+.handle:hover,
+.handle:focus-visible,
+.handle:active {
+  background: var(--c-line-strong);
+}
+
+/* The fold button: half out of the column, centred on its right edge, and out of the layout. */
+.edge {
+  position: absolute;
+  top: var(--space-12);
+  right: -12px;
+  z-index: 11;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-round);
+  background: var(--c-canvas);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  opacity: 0;
+  outline: none;
+}
+
+.edge svg {
+  width: 14px;
+  height: 14px;
+}
+
+.sidebar:hover .edge,
+.edge:focus-visible {
+  opacity: 1;
+}
+
+.edge:hover {
+  background: var(--c-surface);
+  color: var(--c-ink);
+}
+
+.edge:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 1px;
+}
+
+/* Compact: the column keeps only icons. Labels, badges, the account trees and the agenda panel go; the
+   links stay as icon buttons and every one still has its name for assistive technology. */
+.sidebar[data-compact] .top {
+  align-items: center;
+  padding-inline: var(--space-3);
+}
+
+.sidebar[data-compact] .top > div,
+.sidebar[data-compact] .top nav > div:not([data-chips]),
+.sidebar[data-compact] .top nav > p,
+.sidebar[data-compact] .top nav > button {
+  display: none;
+}
+
+.sidebar[data-compact] .top a:not([data-chip]) {
+  justify-content: center;
+  width: 40px;
+  padding: 0;
+}
+
+.sidebar[data-compact] .top a:not([data-chip]) > span,
+.sidebar[data-compact] .top a > [role="status"] {
+  display: none;
+}
+
+.sidebar[data-compact] .top > button {
+  width: 40px;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  font-size: 0;
+  gap: 0;
+}
+
+.sidebar[data-compact] .hideCompact {
+  display: none;
 }
 
 .top {
@@ -197,4 +296,91 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* "Dossiers masqués (n)": folded under an account's folders, to find a hidden folder again. */
+.hiddenGroup {
+  margin-top: var(--space-2);
+}
+
+.hiddenToggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: var(--size-nav-item);
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink-3);
+  font: var(--fw-regular) var(--fs-sm) var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+
+.hiddenToggle[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+/* The folded column's mailboxes: a round chip each, under the app icons. */
+.chips {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--c-line);
+}
+
+.chip {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-round);
+  font: var(--fw-semibold) var(--fs-sm) var(--font-ui);
+  text-decoration: none;
+  outline: none;
+}
+
+.chip[data-hovered] {
+  filter: brightness(1.08);
+}
+
+.chip[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.chipActive {
+  box-shadow:
+    0 0 0 2px var(--c-canvas),
+    0 0 0 4px var(--c-ink);
+}
+
+.chipMark {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--c-canvas);
+  border-radius: 50%;
+  box-sizing: content-box;
+  background: var(--c-ink);
+}
+
+.chipError {
+  background: var(--c-warning);
+}
+
+.chipAll {
+  background: var(--c-surface);
+  color: var(--c-ink);
 }

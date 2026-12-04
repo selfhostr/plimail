@@ -142,8 +142,87 @@ describe('mailSend.send', () => {
     expect(await bad.json()).toEqual({ error: 'to[0] is not a valid email address' });
     const pgp = await call('POST', '/api/mail/send', { accountId, to: ['a@b.c'], pgp: { encrypted: 'x' } });
     expect(pgp.status).toBe(400);
-    expect(await pgp.json()).toEqual({ error: 'Encrypted messages are not supported yet' });
+    expect(await pgp.json()).toEqual({ error: 'pgp.encrypted must be an armored OpenPGP message' });
     expect(deps.smtp.sent).toHaveLength(0);
+  });
+
+  describe('an encrypted message', () => {
+    const ARMOR = '-----BEGIN PGP MESSAGE-----\n\nwcBMA0hello\n=abcd\n-----END PGP MESSAGE-----';
+
+    it('goes out as RFC 3156 multipart/encrypted with the ciphertext and nothing of the text in the clear', async () => {
+      const res = await call('POST', '/api/mail/send', {
+        accountId,
+        to: ['a@b.c'],
+        bcc: ['hidden@b.c'],
+        subject: 'Hello',
+        body: '',
+        pgp: { encrypted: ARMOR },
+      });
+      expect(res.status).toBe(200);
+      expect(deps.smtp.sent).toHaveLength(1);
+      const mail = deps.smtp.sent[0]?.mail as { raw: Buffer; envelope: { to: string[] } };
+      const raw = mail.raw.toString('latin1');
+      expect(raw).toMatch(/^Content-Type: multipart\/encrypted; protocol="application\/pgp-encrypted";/im);
+      expect(raw).toContain('Version: 1');
+      expect(raw).toContain(ARMOR.replace(/\n/g, '\r\n'));
+      expect(raw).toMatch(/^Subject: Hello/im);
+      // Blind copies are in the envelope only: no header tells the other recipients.
+      expect(raw).not.toMatch(/^bcc:/im);
+      expect(raw).not.toContain('hidden@b.c');
+      expect(mail.envelope.to).toEqual(['a@b.c', 'hidden@b.c']);
+    });
+
+    it('goes out as multipart/signed with the signed entity byte for byte, and no Bcc header', async () => {
+      const entity =
+        'Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\nSigned text\r\n';
+      const signature =
+        '-----BEGIN PGP SIGNATURE-----\n\niQEzBAABCAAdFiEE\n=abcd\n-----END PGP SIGNATURE-----';
+      const res = await call('POST', '/api/mail/send', {
+        accountId,
+        to: ['a@b.c'],
+        bcc: ['hidden@b.c'],
+        subject: 'Signed',
+        pgp: { signed: { content: Buffer.from(entity).toString('base64'), signature } },
+      });
+      expect(res.status).toBe(200);
+      const mail = deps.smtp.sent[0]?.mail as { raw: Buffer; envelope: { to: string[] } };
+      const raw = mail.raw.toString('latin1');
+      expect(raw).toMatch(
+        /^Content-Type: multipart\/signed; protocol="application\/pgp-signature";\s+micalg=pgp-sha256/im,
+      );
+      const boundary = /boundary="([^"]+)"/.exec(raw)?.[1] as string;
+      const first = raw.indexOf(`--${boundary}\r\n`) + boundary.length + 4;
+      const second = raw.indexOf(`\r\n--${boundary}\r\n`, first);
+      // what the browser signed, with nothing added or re-encoded on the way
+      expect(raw.slice(first, second)).toBe(entity);
+      expect(raw).toContain('Content-Type: application/pgp-signature');
+      expect(raw).toContain(signature.replace(/\n/g, '\r\n'));
+      expect(raw).not.toMatch(/^bcc:/im);
+      expect(mail.envelope.to).toEqual(['a@b.c', 'hidden@b.c']);
+    });
+
+    it('refuses files, forwarded parts and a malformed message, and never sends them in the clear', async () => {
+      const base = { accountId, to: ['a@b.c'], pgp: { encrypted: ARMOR } };
+      for (const extra of [
+        { attachments: [{ filename: 'a.txt', content: 'eA==' }] },
+        { forwardedMessages: [randomUUID()] },
+      ]) {
+        const res = await call('POST', '/api/mail/send', { ...base, ...extra });
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({
+          error: 'An encrypted message carries its attachments inside the encryption',
+        });
+      }
+      for (const encrypted of [
+        '-----BEGIN PGP MESSAGE-----\nx',
+        'hello\n',
+        ARMOR.replace('hello', 'h\u00e9llo'),
+      ]) {
+        const res = await call('POST', '/api/mail/send', { accountId, to: ['a@b.c'], pgp: { encrypted } });
+        expect(res.status, encrypted).toBe(400);
+      }
+      expect(deps.smtp.sent).toHaveLength(0);
+    });
   });
 
   it('refuses more than 100 recipients in to, cc and bcc together, before any SMTP', async () => {
@@ -282,6 +361,31 @@ describe('mailSend.send', () => {
     ).toBe(1);
   });
 
+  it('inlines signature images kept in the body and drops other images of this server', async () => {
+    const { url } = await json(
+      app.request('/api/signature-images', {
+        method: 'POST',
+        headers: { cookie, ...XRW, 'content-type': 'image/png' },
+        body: PNG_1x1,
+      }),
+    );
+    const body = `<p>Hi</p><div data-mailflow-signature="1"><img src="${url}" width="120"></div><img src="/api/mail/messages/x/attachments/1"><img src="https://example.org/a.png">`;
+    await call('POST', '/api/mail/send', { accountId, to: ['a@b.c'], body, bodyIsHtml: true });
+    const mail = (deps.smtp.sent[0] as (typeof deps.smtp.sent)[number]).mail;
+    const html = String(mail.html);
+    expect(html).toMatch(/<img src="cid:[0-9a-f]+@example\.test" width="120"/);
+    expect(html).not.toMatch(/\/api\//);
+    expect(html).toContain('https://example.org/a.png');
+    const parts = mail.attachments as Array<{
+      cid?: string;
+      contentDisposition?: string;
+      contentType?: string;
+    }>;
+    expect(parts).toHaveLength(1);
+    expect(parts[0]).toMatchObject({ contentDisposition: 'inline', contentType: 'image/png' });
+    expect(html).toContain(`cid:${parts[0]?.cid}`);
+  });
+
   it('forwards a whole message from the mail server, or 502 when the server cannot be read', async () => {
     const raw = Buffer.from('Message-ID: <fw@x>\r\nSubject: Old news\r\n\r\nbody\r\n');
     const uid = deps.engine.seed(accountId, 'INBOX', { messageId: '<fw@x>', raw });
@@ -335,6 +439,33 @@ describe('drafts', () => {
     expect(uids).not.toContain(first.uid);
   });
 
+  it('saves a draft with its signature image as one inline part, never as a Plimail URL', async () => {
+    const { url } = await json(
+      app.request('/api/signature-images', {
+        method: 'POST',
+        headers: { cookie, ...XRW, 'content-type': 'image/png' },
+        body: PNG_1x1,
+      }),
+    );
+    const saved = await json(
+      call('POST', '/api/mail/draft', {
+        accountId,
+        subject: 'With logo',
+        body: `<p>Draft</p><img src="${url}">`,
+        bodyIsHtml: true,
+        editedSignature: `<p>Ana</p><img src="${url}">`,
+      }),
+    );
+    const m = deps.engine.messages(accountId, 'Drafts').find((x) => x.uid === saved.uid);
+    const raw = Buffer.from(m?.raw ?? []).toString('latin1');
+    expect(raw).toMatch(/Content-Type: multipart\/related/i);
+    // One image named in the body and in the signature: one part, referenced twice.
+    expect(raw.match(/^Content-ID: </gim)).toHaveLength(1);
+    // The HTML part is quoted-printable: soft line breaks joined, `=3D` is `=`.
+    const html = raw.replace(/=\r?\n/g, '').replaceAll('=3D', '=');
+    expect(html.match(/<img src="cid:/g)).toHaveLength(2);
+    expect(html).not.toContain('/api/signature-images');
+  });
   it('limits a user to 60 draft saves a minute, with Retry-After, and not the others', async () => {
     // Counted first, whatever the body: an invalid one is as cheap to refuse as to count.
     for (let i = 0; i < 59; i++) expect((await call('POST', '/api/mail/draft', {})).status).toBe(400);

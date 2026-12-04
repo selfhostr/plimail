@@ -6,10 +6,12 @@ import { createQueryClient } from './app/api.ts';
 import { makeRouter, preloadScreens } from './app/router.tsx';
 import { prepareOffline } from './offline/offline.ts';
 import { ErrorBoundary } from './pages/ErrorBoundary.tsx';
+import { listenEarlyPaletteKey } from './palette/openState.ts';
 import { registerAppWorker, workerWanted } from './pwa/register.ts';
 import './styles/global.css';
 
 async function main() {
+  listenEarlyPaletteKey();
   if (import.meta.env.MODE === 'mock') {
     const { startMockApi } = await import('./mocks/browser.ts');
     await startMockApi();

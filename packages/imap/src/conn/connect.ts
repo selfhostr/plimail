@@ -1,7 +1,7 @@
 // The one way to open an IMAP connection (SPEC.md rules 3-11).
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import { isBlockedAddress, type Logger } from '@plimail/core';
+import { isBlockedAddress, type Logger, netMeter } from '@plimail/core';
 import type { ImapFlow, ImapFlowOptions } from 'imapflow';
 import type { Timings } from './constants.ts';
 import { extractImapError, imapErrorForLog, isConnectionRefusal, TimeoutError } from './errors.ts';
@@ -179,6 +179,7 @@ export class Connector {
       ...(kind === 'persistent' ? idleOptions(profile, this.t) : { disableAutoIdle: true }),
     };
     const client = this.factory(options);
+    meterCommands(client, `${hostKey}/${opts.accountId?.slice(0, 8) ?? '-'}`, kind);
     // Registered before connect() and kept for the client's life: an unhandled 'error' event
     // takes the whole process down.
     client.on('error', (err: unknown) => {
@@ -206,6 +207,21 @@ export class Connector {
       release();
     }
   }
+}
+
+/**
+ * Counts the connection and every command it sends (LOGIN, SELECT, STATUS, UID FETCH, IDLE, NOOP...) in the
+ * process-wide net meter. imapflow sends each command through its `exec`, its own internal ones included.
+ */
+function meterCommands(client: ImapFlow, scope: string, kind: ConnKind): void {
+  netMeter.count('imap', scope, `connect:${kind}`);
+  const target = client as unknown as { exec?: (command: string, ...rest: unknown[]) => unknown };
+  const exec = target.exec;
+  if (typeof exec !== 'function') return;
+  target.exec = function meteredExec(this: unknown, command: string, ...rest: unknown[]) {
+    netMeter.count('imap', scope, command);
+    return exec.call(this, command, ...rest);
+  };
 }
 
 /** Closes the socket without a LOGOUT. Never throws. */

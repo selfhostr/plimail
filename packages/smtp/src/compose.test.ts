@@ -137,6 +137,39 @@ describe('buildMessage', () => {
     expect(atts[1]).toMatchObject({ filename: 'f.txt' });
   });
 
+  it('sends one part for an image named in the body, the signature and the quote', () => {
+    const img = '<img src="data:image/png;base64,iVBORw0KGgo=">';
+    const other = '<img src="data:image/gif;base64,R0lGODlh">';
+    const { mail } = buildMessage(
+      validateSendInput({
+        ...base,
+        body: `${img}${img}${other}`,
+        bodyIsHtml: true,
+        quotedBodyHtml: `<blockquote>${img}</blockquote>`,
+      }),
+      { ...me, signature: `<p>Ann</p>${img}` },
+      html,
+    );
+    const atts = mail.attachments ?? [];
+    expect(atts).toHaveLength(2);
+    expect(String(mail.html).match(new RegExp(`cid:${atts[0]?.cid}`, 'g'))).toHaveLength(4);
+    expect(String(mail.html).match(new RegExp(`cid:${atts[1]?.cid}`, 'g'))).toHaveLength(1);
+  });
+
+  it('runs the quote through the compose sanitizer, like the body', () => {
+    const { mail } = buildMessage(
+      validateSendInput({
+        ...base,
+        body: 'Hi',
+        quotedBodyHtml: '<blockquote>old<script>x</script></blockquote>',
+      }),
+      me,
+      html,
+    );
+    expect(String(mail.html)).toContain('<blockquote>old</blockquote>');
+    expect(String(mail.html)).not.toContain('<script>');
+  });
+
   it('sets priority, the read receipt header and threading headers', async () => {
     const { text } = await raw({ priority: 'high', readReceipt: true, inReplyTo: '<p@x>\r\nBcc: evil@x' });
     expect(text).toMatch(/^X-Priority: 1/m);

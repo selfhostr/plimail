@@ -462,6 +462,24 @@ async function threadedPage(
 export type CategoryCountsResult = { counts: Record<string, number>; totals?: Record<string, number> };
 
 /**
+ * The statement behind the category badges. `is_deleted = false` and `folder = 'INBOX'` are written as the partial
+ * index `idx_messages_inbox_category_counts` (migration 0020) declares them: a `coalesce(is_deleted, false)` here
+ * made the planner read the whole table of every folder (mail/indexes.test.ts).
+ */
+export const categoryCountsQuery = (accountIds: readonly string[]) => sql<{
+  category: string;
+  unread: number;
+  total: number;
+}>`
+  SELECT coalesce(m.category, 'primary') AS category,
+         count(*) FILTER (WHERE NOT coalesce(m.is_read, false))::int AS unread,
+         count(*)::int AS total
+  FROM messages m
+  WHERE m.account_id = ANY(${accountIds as string[]}::uuid[]) AND m.folder = 'INBOX'
+    AND m.is_deleted = false AND ${NOT_PLACEHOLDER}
+  GROUP BY 1`;
+
+/**
  * The category tab badges (specs/api/mail-read.md#mailcategorycounts): per category of the live INBOX rows
  * in scope (NULL counts as `primary`), unread rows and all rows. No account in scope: `{ counts: {} }`.
  */
@@ -472,14 +490,7 @@ export async function categoryCounts(
 ): Promise<CategoryCountsResult> {
   const scope = resolveScope(await enabledAccounts(db, userId), accountId);
   if (scope.ids.length === 0) return { counts: {} };
-  const { rows } = await sql<{ category: string; unread: number; total: number }>`
-    SELECT coalesce(m.category, 'primary') AS category,
-           count(*) FILTER (WHERE NOT coalesce(m.is_read, false))::int AS unread,
-           count(*)::int AS total
-    FROM messages m
-    WHERE m.account_id = ANY(${scope.ids}::uuid[]) AND m.folder = 'INBOX'
-      AND coalesce(m.is_deleted, false) = false AND ${NOT_PLACEHOLDER}
-    GROUP BY 1`.execute(db);
+  const { rows } = await categoryCountsQuery(scope.ids).execute(db);
   const counts: Record<string, number> = {};
   const totals: Record<string, number> = {};
   for (const r of rows) {

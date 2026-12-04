@@ -31,7 +31,7 @@ export function RemoveMailAccount() {
     },
   });
   return (
-    <Group title={d.removeTitle} hint={d.removeHint} wide>
+    <Group title={d.removeTitle} info={d.removeHint} wide>
       {accounts.isPending && <Loading />}
       {accounts.isError && <ErrorText>{k.loadError}</ErrorText>}
       {accounts.data?.length === 0 && <Empty>{d.removeEmpty}</Empty>}
@@ -119,10 +119,10 @@ export function DeleteAccount() {
   };
 
   return (
-    <Group title={d.deleteTitle} hint={d.deleteHint} wide>
+    <Group title={d.deleteTitle} info={d.deleteHint} wide>
       <Row
         label={scheduledFor ? d.scheduled(dateOf(scheduledFor)) : d.deleteRow}
-        hint={scheduledFor ? d.scheduledHint : d.deleteRowHint}
+        hint={scheduledFor ? d.scheduledHint : undefined}
       >
         {scheduledFor ? (
           <TextButton isDisabled={cancel.isPending} onPress={() => cancel.mutate()}>

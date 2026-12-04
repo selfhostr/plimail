@@ -45,7 +45,7 @@ export function AccountRules({
   const accounts = useAccounts();
   const setFolders = useSetFolders();
   return (
-    <Group title={n.accountsTitle} hint={n.accountsHint} wide>
+    <Group title={n.accountsTitle} wide>
       {accounts.isPending && <Loading />}
       {accounts.isError && <ErrorText>{k.loadError}</ErrorText>}
       {accounts.data && accounts.data.length === 0 && <Empty>{n.accountsEmpty}</Empty>}
@@ -102,7 +102,6 @@ function AccountRow({
       {on && open ? (
         <fieldset id={panel} className={s.folders}>
           <legend className={s.legend}>{n.foldersLabel(account.name)}</legend>
-          <p className={s.hint}>{n.foldersHint}</p>
           {folders.isPending && <Loading />}
           {folders.isError && <ErrorText>{n.foldersError}</ErrorText>}
           {folders.data
@@ -143,7 +142,7 @@ export function Vips() {
     patch.mutate({ notifyVips: addVip(vips, address) });
   };
   return (
-    <Group title={n.vipsTitle} hint={n.vipsHint}>
+    <Group title={n.vipsTitle} info={n.vipsHint}>
       {rules.isPending && <Loading />}
       {rules.isError && <ErrorText>{k.loadError}</ErrorText>}
       {rules.data && vips.length === 0 && <Empty>{n.vipsEmpty}</Empty>}
@@ -191,7 +190,7 @@ export function MutedThreads() {
   const patch = usePatchRules();
   const threads = rules.data?.mutedThreads ?? [];
   return (
-    <Group title={n.threadsTitle} hint={n.threadsHint}>
+    <Group title={n.threadsTitle} info={n.threadsHint}>
       {rules.isPending && <Loading />}
       {rules.isError && <ErrorText>{k.loadError}</ErrorText>}
       {rules.data && threads.length === 0 && <Empty>{n.threadsEmpty}</Empty>}
@@ -238,7 +237,7 @@ export function QuietHoursGroup({ now = new Date() }: { now?: Date }) {
     a.value.localeCompare(b.value),
   );
   return (
-    <Group title={n.quietTitle} hint={n.quietHint(q.timezone)}>
+    <Group title={n.quietTitle} info={n.quietHint(q.timezone)}>
       {rules.isPending && <Loading />}
       {rules.isError && <ErrorText>{k.loadError}</ErrorText>}
       {rules.data && (
@@ -275,7 +274,6 @@ export function QuietHoursGroup({ now = new Date() }: { now?: Date }) {
               </Row>
               <fieldset className={s.days}>
                 <legend className={s.legend}>{n.quietDays}</legend>
-                <p className={s.hint}>{n.quietDaysHint}</p>
                 <span className={s.dayList}>
                   {ALL_DAYS.map((d) => (
                     <Check

@@ -17,7 +17,7 @@
   border: 1px solid var(--c-line-strong);
   border-radius: 16px;
   background: var(--c-surface);
-  box-shadow: 0 32px 96px color-mix(in srgb, #000 60%, transparent);
+  box-shadow: var(--shadow-float);
   overflow: hidden;
   outline: none;
 }

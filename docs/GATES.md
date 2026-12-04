@@ -502,8 +502,9 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       `0009_folder_sync_exclusions` (#260, core), `0010_account_notification_folders` (#275),
       `0011_totp_recovery_codes` (#283), `0012_messages_read_indexes` (#289), `0013_user_notifications` (#310),
       `0014_user_ai_settings` (#244), `0015_search_functions` (#358, core), `0016_calendar_shares` (#409),
-      `0017_mail_attachment_uploads` (#410), `0054_push_installs` (native app push, specs/api/push.md) and
-      `0056_sync_changes` (the change feed of the mobile clients, see below). There is no 0007 on `main` (the number was held for the search
+      `0017_mail_attachment_uploads` (#410), `0053_device_tokens` (native app tokens), `0054_push_installs` (native
+      app push, specs/api/push.md), `0056_sync_changes` and `0059_sync_truncate` (the change feed of the mobile
+      clients, see below). There is no 0007 on `main` (the number was held for the search
       functions, which landed as 0015). The old backend ignores the new tables after a rollback. All are idempotent
       (no migrations table) and run in one transaction at start, before the server listens, so their time
       counts against `HEALTH_TIMEOUT`.

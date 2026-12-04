@@ -19,7 +19,12 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
 
     private let lock = NSLock()
     private var recorded: [HTTPRequest] = []
+    private var recordedBodies: [Data] = []
     public var requests: [HTTPRequest] { lock.withLock { recorded } }
+    /// The JSON body of the last request that had one.
+    public var lastBody: [String: Any]? {
+        lock.withLock { recordedBodies.last }.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+    }
 
     public init() {}
 
@@ -42,6 +47,7 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
         let json: [String: Any]
         if let body {
             let data = try await Data(collecting: body, upTo: 1 << 20)
+            lock.withLock { recordedBodies.append(data) }
             json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         } else {
             json = [:]
@@ -79,14 +85,114 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
             let lists = try Self.fixture("messages") as? [String: Any] ?? [:]
             let key = "\(query["accountId"] ?? "")/\(query["folder"] ?? "")"
             return try reply(200, lists[key] ?? ["messages": [], "total": 0, "nextCursor": NSNull()])
-        default:
-            let parts = components.path.split(separator: "/")
-            if request.method == .get, parts.count == 4, parts[1] == "accounts", parts[3] == "folders" {
-                let folders = try Self.fixture("folders") as? [String: Any] ?? [:]
-                return try reply(200, folders[String(parts[2])] ?? [])
+        case "POST /api/mail/sync":
+            return try reply(200, ["ok": true])
+        case "POST /api/mail/messages/bulk-archive":
+            return try reply(200, ["ok": true, "archived": json["ids"] ?? [], "noArchiveFolder": []])
+        case "POST /api/mail/messages/bulk-move":
+            return try reply(200, ["ok": true, "moved": json["ids"] ?? []])
+        case "POST /api/mail/send":
+            guard let to = json["to"] as? [String], !to.isEmpty else {
+                return try reply(400, ["error": "At least one recipient is required"])
             }
+            return try reply(200, ["ok": true, "sentCopySaved": true, "rejected": [], "sentFolder": "Sent"])
+        case "GET /api/calendar/accounts":
+            return try reply(200, try Self.calendar("accounts"))
+        case "GET /api/calendar/calendars":
+            return try reply(200, try Self.calendar("calendars"))
+        case "GET /api/calendar/events":
+            return try reply(200, ["events": try Self.calendar("events")])
+        case "POST /api/calendar/events":
+            return try reply(200, ["ok": true, "eventId": "new-event"])
+        case "GET /api/contacts":
+            let all = try Self.fixture("contacts") as? [[String: Any]] ?? []
+            let q = (query["q"] ?? "").lowercased()
+            let list = all.filter { contact in
+                let text = ["display_name", "first_name", "last_name", "primary_email"]
+                    .compactMap { contact[$0] as? String }.joined(separator: " ").lowercased()
+                let auto = (contact["is_auto"] as? Bool).map { $0 ? "true" : "false" }
+                return (query["is_auto"] == nil || query["is_auto"] == auto) && (q.isEmpty || text.contains(q))
+            }
+            return try reply(200, ["contacts": list, "total": list.count])
+        case "POST /api/contacts":
+            var contact = (try Self.fixture("contacts") as? [[String: Any]])?.first ?? [:]
+            contact.removeValue(forKey: "has_contact_photo")
+            let emails = json["emails"] as? [[String: Any]] ?? []
+            contact.merge([
+                "id": "c0000000-0000-4000-8000-000000000099", "display_name": json["displayName"] ?? NSNull(),
+                "primary_email": emails.first?["value"] ?? NSNull(), "emails": emails, "phones": json["phones"] ?? [],
+                "organization": json["organization"] ?? NSNull(),
+            ]) { _, new in new }
+            return try reply(201, contact)
+        case "GET /api/auth/sessions":
+            return try reply(200, try Self.fixture("sessions"))
+        default:
+            break
+        }
+        let parts = components.path.split(separator: "/").map(String.init)
+        if request.method == .get, parts.count == 4, parts[1] == "accounts", parts[3] == "folders" {
+            let folders = try Self.fixture("folders") as? [String: Any] ?? [:]
+            return try reply(200, folders[parts[2]] ?? [])
+        }
+        if parts.count == 5, parts[1] == "calendar", parts[2] == "accounts", parts[4] == "sync" {
+            return try reply(200, ["ok": true, "account": (try Self.calendar("accounts") as? [Any])?.first ?? [:]])
+        }
+        if parts.count == 5, parts[1] == "calendar", parts[2] == "events", parts[4] == "reply" {
+            return try reply(200, ["ok": true, "invitesSent": 1])
+        }
+        if parts.count >= 4, parts[1] == "mail", parts[2] == "messages" {
+            return try message(parts[3], action: parts.dropFirst(4).joined(separator: "/"), method: request.method, json)
+        }
+        return try reply(404, ["error": "Not found"])
+    }
+
+    /// `/api/mail/messages/<id>[/action]`, on the messages of `messages.json`.
+    private func message(_ id: String, action: String, method: HTTPRequest.Method, _ json: [String: Any]) throws
+        -> (HTTPResponse, HTTPBody?)
+    {
+        let lists = try Self.fixture("messages") as? [String: [String: Any]] ?? [:]
+        let all = lists.values.flatMap { $0["messages"] as? [[String: Any]] ?? [] }
+        guard var message = all.first(where: { $0["id"] as? String == id }) else {
+            return try reply(404, ["error": "Message not found"])
+        }
+        switch (method, action) {
+        case (.get, ""):
+            message["unsubscribed_at"] = NSNull()
+            return try reply(200, message)
+        case (.delete, ""):
+            return try reply(200, ["ok": true])
+        case (.get, "body"):
+            let bodies = try Self.fixture("bodies") as? [String: Any] ?? [:]
+            return try reply(200, bodies[id] ?? Self.textBody(message["snippet"] as? String ?? ""))
+        case (.patch, "read"):
+            return try reply(200, ["ok": true, "is_read": json["read"] as? Bool ?? false])
+        case (.patch, "star"):
+            return try reply(200, ["ok": true, "is_starred": json["starred"] as? Bool ?? false])
+        case (.get, "image"), (.get, _) where action.hasPrefix("attachments/"):
+            var fields = HTTPFields()
+            fields[.contentType] = "application/octet-stream"
+            return (HTTPResponse(status: .ok, headerFields: fields), HTTPBody(Self.pixel))
+        default:
             return try reply(404, ["error": "Not found"])
         }
+    }
+
+    /// A 1×1 PNG, the answer of the image proxy and of an attachment download.
+    public static let pixel = Data(
+        base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=")!
+
+    private static func calendar(_ key: String) throws -> Any {
+        (try fixture("calendar") as? [String: Any])?[key] ?? []
+    }
+
+    private static func textBody(_ text: String) -> [String: Any] {
+        [
+            "html": NSNull(), "darkCss": NSNull(), "lightOnly": false, "inlineImagesFitted": false, "text": text,
+            "attachments": [], "pgp": NSNull(), "hasBlockedRemoteImages": false, "remoteImagesBlocked": false,
+            "remoteImagesProxied": false, "trackersBlocked": 0, "senderEmail": NSNull(), "senderName": NSNull(),
+            "forwardedFromEmail": NSNull(), "forwardedFromName": NSNull(), "forwardedVia": NSNull(),
+            "bccAddresses": [],
+        ]
     }
 
     private func reply(_ status: Int, _ object: Any, cookie: String? = nil) throws -> (HTTPResponse, HTTPBody?) {

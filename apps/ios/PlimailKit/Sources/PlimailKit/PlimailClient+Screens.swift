@@ -1,0 +1,395 @@
+public import Foundation
+internal import OpenAPIRuntime
+
+// The calls of the reading, writing, agenda, contacts and settings screens.
+
+extension PlimailClient {
+    // MARK: Mail
+
+    /// Asks the server to sync now (`accountId` nil: every account). The server limits how often.
+    public func syncNow(accountId: String? = nil) async throws {
+        try await signedIn {
+            switch try await client.mailSyncNow(body: .json(.init(accountId: accountId))) {
+            case .ok: return
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .tooManyRequests(let r): throw PlimailError.rejected("tooManyRequests", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    public func message(id: String) async throws -> MessageDetail {
+        try await signedIn {
+            switch try await client.mailGetMessage(path: .init(id: id)) {
+            case .ok(let ok): return MessageDetail(try ok.body.json)
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// The sanitized body. `remoteImages`: this once, through the server's image proxy.
+    public func body(messageId: String, remoteImages: Bool = false) async throws -> MessageBody {
+        try await signedIn {
+            let query = Operations.MailGetBody.Input.Query(remoteImages: remoteImages ? "1" : nil)
+            switch try await client.mailGetBody(path: .init(id: messageId), query: query) {
+            case .ok(let ok): return MessageBody(try ok.body.json)
+            case .noContent: return MessageBody(html: nil, text: nil)
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .serviceUnavailable(let r): throw PlimailError.rejected("serviceUnavailable", message: try? r.body.json.error)
+            case .gatewayTimeout(let r): throw PlimailError.rejected("gatewayTimeout", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// An image of a body, through the server's proxy: `reference` is the `u` of the proxy URL in the HTML.
+    public func proxiedImage(messageId: String, reference: String, width: String? = nil) async throws -> Data {
+        try await signedIn {
+            let query = Operations.MailGetImage.Input.Query(u: reference, w: width)
+            switch try await client.mailGetImage(path: .init(id: messageId), query: query) {
+            case .ok(let ok): return try await Data(collecting: try ok.body.binary, upTo: 20 << 20)
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    public func attachment(messageId: String, part: String, maxBytes: Int = 100 << 20) async throws -> Data {
+        try await signedIn {
+            switch try await client.mailGetAttachment(path: .init(id: messageId, part: part)) {
+            case .ok(let ok): return try await Data(collecting: try ok.body.binary, upTo: maxBytes)
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    public func setRead(messageId: String, _ read: Bool) async throws {
+        try await signedIn {
+            switch try await client.mailSetRead(path: .init(id: messageId), body: .json(.init(read: read))) {
+            case .ok: return
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    public func setStarred(messageId: String, _ starred: Bool) async throws {
+        try await signedIn {
+            switch try await client.mailSetStar(path: .init(id: messageId), body: .json(.init(starred: starred))) {
+            case .ok: return
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// To the account's Trash; permanently when it is already in the Trash or the Drafts.
+    public func delete(messageId: String) async throws {
+        try await signedIn {
+            switch try await client.mailDeleteMessage(path: .init(id: messageId)) {
+            case .ok: return
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .conflict(let r): throw PlimailError.rejected("conflict", message: try? r.body.json.error)
+            case .unprocessableContent(let r):
+                throw PlimailError.rejected("unprocessableContent", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// The ids that were archived; an account without an archive folder leaves its messages where they are.
+    @discardableResult
+    public func archive(messageIds: [String]) async throws -> [String] {
+        try await signedIn {
+            switch try await client.mailBulkArchive(body: .json(.init(ids: messageIds))) {
+            case .ok(let ok): return try ok.body.json.archived
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// Moves to `mailboxPath` of the messages' account; returns the ids that moved.
+    @discardableResult
+    public func move(messageIds: [String], to mailboxPath: String) async throws -> [String] {
+        try await signedIn {
+            switch try await client.mailBulkMove(body: .json(.init(ids: messageIds, folder: mailboxPath))) {
+            case .ok(let ok): return try ok.body.json.moved
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    public func send(_ message: OutgoingMessage) async throws -> SendOutcome {
+        let files = message.files.map {
+            Components.Schemas.UploadedAttachment(
+                filename: $0.filename, content: $0.data.base64EncodedString(), contentType: $0.contentType,
+                encoding: "base64")
+        }
+        let body = Components.Schemas.SendBody(
+            accountId: message.from.accountId,
+            aliasId: message.from.aliasId,
+            to: message.to,
+            cc: message.cc.isEmpty ? nil : message.cc,
+            bcc: message.bcc.isEmpty ? nil : message.bcc,
+            subject: message.subject,
+            body: message.body,
+            bodyIsHtml: false,
+            quotedBody: message.quotedBody,
+            inReplyTo: message.inReplyTo,
+            references: message.references,
+            priority: message.priority == .normal ? nil : .init(rawValue: message.priority.rawValue),
+            readReceipt: message.readReceipt ? true : nil,
+            attachments: files.isEmpty ? nil : files
+        )
+        return try await signedIn {
+            switch try await client.mailSendSend(body: .json(body)) {
+            case .ok(let ok):
+                let result = try ok.body.json
+                if let held = result.value1 { return .held(pendingId: held.pendingId, sendAt: Self.instant(held.sendAt)) }
+                return .sent(rejected: result.value2?.rejected ?? [])
+            case .accepted(let accepted):
+                let held = try accepted.body.json
+                return .held(pendingId: held.pendingId, sendAt: Self.instant(held.sendAt))
+            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case .forbidden(let r): throw PlimailError.rejected("forbidden", message: try? r.body.json.error)
+            case .tooManyRequests(let r): throw PlimailError.rejected("tooManyRequests", message: try? r.body.json.error)
+            case .internalServerError(let r):
+                throw PlimailError.rejected("internalServerError", message: try? r.body.json.error)
+            case .badGateway(let r): throw PlimailError.rejected("badGateway", message: try? r.body.json.error)
+            case .serviceUnavailable(let r):
+                throw PlimailError.rejected("serviceUnavailable", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// Stops a held send. False when it had already left.
+    public func cancelSend(pendingId: String) async throws -> Bool {
+        try await signedIn {
+            switch try await client.mailSendCancelSend(path: .init(id: pendingId)) {
+            case .ok(let ok):
+                let result = try ok.body.json
+                return result.value1?.cancelled ?? result.value2?.cancelled ?? false
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    // MARK: Agenda
+
+    public func calendars() async throws -> [CalendarInfo] {
+        try await signedIn {
+            switch try await client.calendarListCalendars() {
+            case .ok(let ok):
+                return try ok.body.json.filter { $0.visible && !$0.ignored }.map {
+                    CalendarInfo(
+                        id: $0.id, accountId: $0.accountId, name: $0.displayName?.nilIfEmpty ?? $0.serverName.nilIfEmpty ?? $0.name, color: $0.color,
+                        readOnly: $0.readOnly)
+                }
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// The occurrences between two instants, sorted by start.
+    public func events(from start: Date, to end: Date, timeZone: TimeZone = .current) async throws -> [CalendarEvent] {
+        let iso = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        let query = Operations.CalendarListEvents.Input.Query(
+            from: start.formatted(iso), to: end.formatted(iso), tz: timeZone.identifier)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return try await signedIn {
+            switch try await client.calendarListEvents(query: query) {
+            case .ok(let ok):
+                return try ok.body.json.events.compactMap { CalendarEvent($0, calendar: calendar) }
+                    .sorted { ($0.allDay ? 0 : 1, $0.start) < ($1.allDay ? 0 : 1, $1.start) }
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    public func answer(eventId: String, _ answer: CalendarEvent.Answer) async throws {
+        let status = Operations.CalendarReplyEvent.Input.Body.JsonPayload.StatusPayload(rawValue: answer.rawValue)!
+        try await signedIn {
+            let body = Operations.CalendarReplyEvent.Input.Body.json(
+                .init(status: status, lang: "fr", timezone: TimeZone.current.identifier))
+            switch try await client.calendarReplyEvent(path: .init(eventId: eventId), body: body) {
+            case .ok: return
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .conflict(let r): throw PlimailError.rejected("conflict", message: try? r.body.json.error)
+            case .forbidden(let r): throw PlimailError.rejected("forbidden", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    public func create(_ event: NewEvent) async throws {
+        let dates = event.apiDates()
+        let body = Components.Schemas.CreateEventBody(
+            calendarId: event.calendarId,
+            lang: "fr",
+            timezone: event.allDay ? nil : TimeZone.current.identifier,
+            summary: event.summary,
+            location: event.location.nilIfEmpty,
+            allDay: event.allDay,
+            start: dates.start,
+            end: dates.end
+        )
+        try await signedIn {
+            switch try await client.calendarCreateEvent(body: .json(body)) {
+            case .ok: return
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case .forbidden(let r): throw PlimailError.rejected("forbidden", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// Syncs every CalDAV account now.
+    public func syncCalendars() async throws {
+        try await signedIn {
+            let accounts: [Components.Schemas.CalendarAccount]
+            switch try await client.calendarListAccounts() {
+            case .ok(let ok): accounts = try ok.body.json
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case let other: throw Self.rejection(other)
+            }
+            for account in accounts {
+                switch try await client.calendarSyncAccount(path: .init(id: account.id)) {
+                case .ok, .conflict: continue  // conflict: a sync of this account is already running
+                case .unauthorized: throw PlimailError.unauthorized(nil)
+                case let other: throw Self.rejection(other)
+                }
+            }
+        }
+    }
+
+    // MARK: Contacts
+
+    /// `collected`: nil for every contact, true for the collected ones only, false for the others.
+    public func contacts(query: String? = nil, collected: Bool? = nil, limit: Int = 500) async throws
+        -> (contacts: [Contact], total: Int)
+    {
+        let input = Operations.ContactsList.Input.Query(
+            q: query?.nilIfEmpty, limit: .init(value1: String(limit)), isAuto: collected.map { $0 ? "true" : "false" })
+        return try await signedIn {
+            switch try await client.contactsList(query: input) {
+            case .ok(let ok):
+                let page = try ok.body.json
+                return (page.contacts.map(Contact.init), page.total)
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    public func create(_ contact: NewContact) async throws -> Contact {
+        let email = contact.email.trimmingCharacters(in: .whitespaces)
+        let phone = contact.phone.trimmingCharacters(in: .whitespaces)
+        let input = Components.Schemas.ContactInput(
+            displayName: contact.name.trimmingCharacters(in: .whitespaces).nilIfEmpty,
+            emails: email.isEmpty ? nil : [.init(value: email, primary: true)],
+            phones: phone.isEmpty ? nil : [.init(value: phone)],
+            organization: contact.organization.trimmingCharacters(in: .whitespaces).nilIfEmpty
+        )
+        return try await signedIn {
+            switch try await client.contactsCreate(body: .json(input)) {
+            case .created(let created): return Contact(try created.body.json)
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case .conflict(let r): throw PlimailError.rejected("conflict", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    // MARK: Settings
+
+    public func sessions() async throws -> [DeviceSession] {
+        try await signedIn {
+            switch try await client.authSessions() {
+            case .ok(let ok):
+                return try ok.body.json.sessions.map {
+                    DeviceSession(
+                        id: $0.id, isCurrent: $0.current, lastSeen: Self.instant($0.lastSeenAt), userAgent: $0.userAgent,
+                        ip: $0.ip)
+                }
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    static func instant(_ text: String) -> Date? {
+        try? FlexibleISO8601Transcoder().decode(text)
+    }
+}
+
+extension MessageDetail {
+    init(_ row: Components.Schemas.MessageDetail) {
+        let addresses = { (list: [Components.Schemas.MailAddress]?) in
+            (list ?? []).map { MailAddress(name: $0.name, email: $0.email) }
+        }
+        self.init(
+            id: row.id, accountId: row.accountId, accountEmail: row.accountEmail, folder: row.folder,
+            messageId: row.messageId, references: row.threadReferences, subject: row.subject,
+            from: row.fromEmail.map { MailAddress(name: row.fromName ?? "", email: $0) },
+            to: addresses(row.toAddresses), cc: addresses(row.ccAddresses), replyTo: addresses(row.replyTo),
+            date: row.date, isRead: row.isRead, isStarred: row.isStarred)
+    }
+}
+
+extension MessageBody {
+    init(_ body: Components.Schemas.MessageBody) {
+        self.init(
+            html: body.html, text: body.text, darkCss: body.darkCss, lightOnly: body.lightOnly,
+            attachments: body.attachments.map {
+                Attachment(part: $0.part, filename: $0.filename, type: $0._type, size: Int($0.size))
+            },
+            remoteImagesBlocked: body.hasBlockedRemoteImages && body.remoteImagesBlocked)
+    }
+}
+
+extension CalendarEvent {
+    init?(_ row: Components.Schemas.Occurrence, calendar: Calendar) {
+        guard let start = Self.parseDate(row.start, allDay: row.allDay, calendar: calendar),
+            let end = Self.parseDate(row.end, allDay: row.allDay, calendar: calendar)
+        else { return nil }
+        self.init(
+            id: row.id, eventId: row.eventId, calendarId: row.calendarId, summary: row.summary,
+            location: row.location, allDay: row.allDay, start: start, end: end, readOnly: row.readOnly,
+            awaitsAnswer: !row.organizerIsMe && row.myStatus == "NEEDS-ACTION" && !row.readOnly)
+    }
+}
+
+extension Contact {
+    init(_ row: Components.Schemas.ContactListItem) {
+        let emails = row.emails.map(\.value)
+        let email = row.primaryEmail?.nilIfEmpty ?? emails.first
+        let name = row.displayName?.nilIfEmpty
+            ?? [row.firstName, row.lastName].compactMap { $0?.nilIfEmpty }.joined(separator: " ").nilIfEmpty
+            ?? email ?? ""
+        self.init(
+            id: row.id, name: name, email: email, otherEmails: emails.filter { $0 != email },
+            phones: row.phones.map(\.value), organization: row.organization?.nilIfEmpty, isCollected: row.isAuto)
+    }
+
+    init(_ row: Components.Schemas.Contact) {
+        let emails = row.emails.map(\.value)
+        let email = row.primaryEmail?.nilIfEmpty ?? emails.first
+        let name = row.displayName?.nilIfEmpty
+            ?? [row.firstName, row.lastName].compactMap { $0?.nilIfEmpty }.joined(separator: " ").nilIfEmpty
+            ?? email ?? ""
+        self.init(
+            id: row.id, name: name, email: email, otherEmails: emails.filter { $0 != email },
+            phones: row.phones.map(\.value), organization: row.organization?.nilIfEmpty, isCollected: row.isAuto)
+    }
+}

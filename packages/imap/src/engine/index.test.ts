@@ -15,6 +15,18 @@ vi.mock('../conn/manager.ts', async (importOriginal) => {
   return { ...real, ConnectionManager: Recorded };
 });
 
+const stalenessIntervals: Array<number | undefined> = [];
+vi.mock('./staleness.ts', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./staleness.ts')>();
+  class Recorded extends real.StalenessWatch {
+    constructor(deps: ConstructorParameters<typeof real.StalenessWatch>[0]) {
+      super(deps);
+      stalenessIntervals.push(deps.intervalMs);
+    }
+  }
+  return { ...real, StalenessWatch: Recorded };
+});
+
 const silent = {
   debug() {},
   info() {},
@@ -68,5 +80,26 @@ describe('IMAP_READ_ONLY', () => {
       await engine.shutdown();
       expect(managerOptions.map((o) => o.readOnly)).toEqual([expected]);
     }
+  });
+});
+
+describe('IMAP_SYNC_INTERVAL_FLOOR_SECONDS', () => {
+  it('spaces the staleness probe, a fresh login each time, at least as far as the floor', async () => {
+    const intervals = async (env: Record<string, string>) => {
+      stalenessIntervals.length = 0;
+      const engine = createMailEngine({
+        db: {} as Database,
+        config: { encryptionKey: '0'.repeat(64) },
+        log: silent,
+        policy: {},
+        env,
+      });
+      await engine.shutdown();
+      return [...stalenessIntervals];
+    };
+    expect(await intervals({ IMAP_SYNC_INTERVAL_FLOOR_SECONDS: '300' })).toEqual([300_000]);
+    // no floor, or one below the probe's own 180 s: the probe keeps its pace
+    expect(await intervals({})).toEqual([180_000]);
+    expect(await intervals({ IMAP_SYNC_INTERVAL_FLOOR_SECONDS: '60' })).toEqual([180_000]);
   });
 });

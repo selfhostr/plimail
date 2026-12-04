@@ -7,11 +7,12 @@ import { LockGroup } from './LockGroup.tsx';
 import { PasskeysGroup } from './PasskeysGroup.tsx';
 import { PasswordGroup } from './PasswordGroup.tsx';
 import { PgpGroup } from './PgpGroup.tsx';
+import { PhonesGroup } from './PhonesGroup.tsx';
 import { SessionsGroup } from './SessionsGroup.tsx';
 import { TokensGroup } from './TokensGroup.tsx';
 import { TotpGroup } from './TotpGroup.tsx';
 
-/** Réglages > Sécurité: password, two-factor, passkeys, active sessions, OpenPGP keys, the mobile apps, the security log and API tokens. */
+/** Réglages > Sécurité: password, two-factor, passkeys, active sessions, the mobile apps, OpenPGP keys, the security log and API tokens. */
 export function SecuritySection() {
   const me = useMe();
   if (me.isPending) return <Loading />;
@@ -25,6 +26,7 @@ export function SecuritySection() {
       <LockGroup hasPin={hasLockPin} />
       <TokensGroup />
       <PgpGroup />
+      <PhonesGroup />
       <SessionsGroup />
       <DevicesGroup />
       <EventsGroup />

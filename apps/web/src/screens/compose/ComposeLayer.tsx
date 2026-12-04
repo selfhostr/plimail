@@ -5,6 +5,7 @@ import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { Suspense, useEffect, useEffectEvent, useRef } from 'react';
 import { Button } from 'react-aria-components';
 import { ComposeWindow } from '../../app/lazy.ts';
+import { useLingering } from '../../motion/useLingering.ts';
 import { useCommand } from '../../palette/bus.ts';
 import { t } from '../../strings.ts';
 import s from './Compose.module.css';
@@ -53,18 +54,20 @@ function useComposeEntries() {
 }
 
 export function SendToast() {
-  const toast = useCompose((st) => st.toast);
+  const live = useCompose((st) => st.toast);
   const dismiss = useCompose((st) => st.dismissToast);
+  // The bar plays its exit for a moment after the store let go of it; the timer follows the live one only.
+  const { value: toast, leaving } = useLingering(live);
   useEffect(() => {
-    if (!toast) return;
-    const ms = toast.undo ? Math.max(0, toast.undo.until - Date.now()) : TOAST_MS;
-    const timer = setTimeout(() => dismiss(toast.key), ms);
+    if (!live) return;
+    const ms = live.undo ? Math.max(0, live.undo.until - Date.now()) : TOAST_MS;
+    const timer = setTimeout(() => dismiss(live.key), ms);
     return () => clearTimeout(timer);
-  }, [toast, dismiss]);
+  }, [live, dismiss]);
   return (
     <div className={s.toastRegion} role="status">
       {toast && (
-        <div className={s.toast}>
+        <div className={s.toast} data-leaving={leaving || undefined}>
           <span>{toast.text}</span>
           {toast.undo && (
             <>

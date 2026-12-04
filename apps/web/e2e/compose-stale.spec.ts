@@ -2,6 +2,7 @@
 // It used to take the whole app to the error page (a bare TypeError, "Failed to fetch dynamically imported
 // module"). The deploy is played by answering the chunk with the page, as the server did for a missing file.
 import { type BrowserContext, expect, type Page, test } from '@playwright/test';
+import { fromPicker } from './fromPicker.ts';
 
 const CHUNK = /\/assets\/ComposeWindow-[\w-]+\.js$/;
 
@@ -14,9 +15,7 @@ async function deploy(context: BrowserContext): Promise<() => Promise<void>> {
 }
 
 async function expectComposeOpen(page: Page) {
-  await expect(
-    page.getByRole('region', { name: 'Nouveau message' }).getByRole('combobox', { name: 'De' }),
-  ).toBeVisible();
+  await expect(fromPicker(page.getByRole('region', { name: 'Nouveau message' }))).toBeVisible();
   await expect(page.getByText("Quelque chose s'est mal passé")).toHaveCount(0);
 }
 

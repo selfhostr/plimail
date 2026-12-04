@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { IconAlert, IconLock, IconSignature } from '../screens/mail/safety/icons.tsx';
 import type { Sign } from '../screens/mail/safety/Safety.tsx';
 import s from './Pgp.module.css';
-import type { PgpReading, Plain, Verdict } from './reader.ts';
+import { type PgpReading, type Plain, usePgpReading, type Verdict } from './reader.ts';
 import { readerStrings } from './readerStrings.ts';
 
 const r = readerStrings.reader;
@@ -124,4 +124,29 @@ export function PgpBody({ reading }: { reading: Extract<PgpReading, { kind: 'enc
       {reading.dialog}
     </div>
   );
+}
+
+/** What a message of the reading pane takes from OpenPGP: the plates beside the sender, and the body of an encrypted one. */
+export type PgpPart = { signs: Sign[]; body: ReactNode | null };
+
+/**
+ * `usePgpReading` as a component, so that the reading pane loads the reader (OpenPGP, the keys, the unlock prompt)
+ * only for a message the server recognized as OpenPGP, and not with the first screen.
+ */
+export function PgpHost({
+  id,
+  kind,
+  from,
+  children,
+}: {
+  id: string;
+  kind: 'encrypted' | 'signed';
+  from: string | null;
+  children: (part: PgpPart) => ReactNode;
+}) {
+  const reading = usePgpReading(id, kind, from);
+  return children({
+    signs: pgpSigns(reading),
+    body: reading.kind === 'encrypted' ? <PgpBody reading={reading} /> : null,
+  });
 }

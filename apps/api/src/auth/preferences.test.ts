@@ -248,6 +248,12 @@ describe('frontend preference keys (#49)', () => {
       error: 'undoNotices must be a boolean',
     });
     expect(normalizePreferencesPatch({ undoNotices: false })).toEqual({ set: { undoNotices: false } });
+    expect(normalizePreferencesPatch({ readingTheme: 'light' })).toEqual({ set: { readingTheme: 'light' } });
+    expect(normalizePreferencesPatch({ readingTheme: 'sepia' })).toEqual({
+      error: 'readingTheme must be light or dark',
+    });
+    expect(effectivePreferences({ readingTheme: 'dark' }).readingTheme).toBe('dark');
+    expect(effectivePreferences({ readingTheme: 'sepia' }).readingTheme).toBeUndefined();
     expect(normalizePreferencesPatch({ shortcutsEnabled: 'yes' })).toEqual({
       error: 'shortcutsEnabled must be a boolean',
     });
@@ -340,6 +346,18 @@ describe('saved searches', () => {
   it('is returned as stored', () => {
     const savedSearches = [{ id: id.toLowerCase(), name: 'Invoices', q: 'from:billing' }];
     expect(effectivePreferences({ savedSearches })).toMatchObject({ savedSearches });
+  });
+});
+
+describe('notification sound', () => {
+  it('stores the sound and the volume as text, and the contract knows both', () => {
+    expect(normalizePreferencesPatch({ notificationSound: 'marimba', notificationVolume: 40 })).toEqual({
+      set: { notificationSound: 'marimba', notificationVolume: '40' },
+    });
+    expect(
+      Preferences.safeParse(effectivePreferences({ notificationSound: 'marimba', notificationVolume: '40' }))
+        .data,
+    ).toMatchObject({ notificationSound: 'marimba', notificationVolume: '40' });
   });
 });
 
@@ -460,6 +478,7 @@ describe('preferences imported from MailFlow, read in the contract shape', () =>
     });
   });
 });
+
 describe('notification rules (notifyVips, mutedThreads, quietHours)', () => {
   const VIPS = { error: 'notifyVips must be a list of addresses' };
   const THREADS = { error: 'mutedThreads must be a list of { id, subject }' };

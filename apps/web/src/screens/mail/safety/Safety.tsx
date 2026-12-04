@@ -88,7 +88,8 @@ function useOrgDomain(
     queryFn: ({ signal }) =>
       api.call(route('contacts.list'), { query: { q: `@${domain}`, limit: '20' } }, { signal }),
     enabled: enabled && !!domain,
-    staleTime: 5 * 60_000,
+    // The account's domain does not change from one message to the next.
+    staleTime: 30 * 60_000,
   });
   return (q.data?.contacts ?? []).some((c) =>
     [c.primary_email ?? '', ...c.emails.map((e) => e.value)].some((e) => {

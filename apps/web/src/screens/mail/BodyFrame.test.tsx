@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useCompose } from '../compose/store.ts';
 import { BodyFrame, SANDBOX } from './BodyFrame.tsx';
@@ -85,5 +85,46 @@ describe('body frame', () => {
       ['e', true],
       ['j', false],
     ]);
+  });
+
+  it('takes link clicks before the body has finished loading, and lets no click through until then', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const { container } = render(<BodyFrame id="m1" theme="dark" />);
+    const frame = container.querySelector('iframe') as HTMLIFrameElement;
+    // Nothing reaches the frame until its listeners are on.
+    expect(frame.style.pointerEvents).toBe('none');
+    const doc = frame.contentDocument as Document;
+    doc.appendChild(doc.createElement('html')).appendChild(doc.createElement('body'));
+    const a = doc.createElement('a');
+    a.setAttribute('href', 'https://example.org/early');
+    a.textContent = 'early';
+    doc.body.append(a);
+    // No load event (an image of the body still loading): the click is caught all the same.
+    await waitFor(() => {
+      const e = new MouseEvent('click', { bubbles: true, cancelable: true });
+      a.dispatchEvent(e);
+      expect(e.defaultPrevented).toBe(true);
+    });
+    expect(open).toHaveBeenCalledWith('https://example.org/early', '_blank', 'noopener,noreferrer');
+    fireEvent.load(frame);
+    expect(frame.style.pointerEvents).toBe('');
+  });
+
+  it('keeps its listeners when the body names an element after a document method', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const { container } = render(<BodyFrame id="m1" theme="dark" />);
+    const frame = container.querySelector('iframe') as HTMLIFrameElement;
+    const doc = frame.contentDocument as Document;
+    doc.appendChild(doc.createElement('html')).appendChild(doc.createElement('body'));
+    // What `<img name="addEventListener">` does to a document: the name stands in for the method.
+    Object.defineProperty(doc, 'addEventListener', { value: {}, configurable: true });
+    expect(() => fireEvent.load(frame)).not.toThrow();
+    const a = doc.createElement('a');
+    a.setAttribute('href', 'https://example.org/x');
+    doc.body.append(a);
+    const e = new MouseEvent('click', { bubbles: true, cancelable: true });
+    a.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(true);
+    expect(open).toHaveBeenCalledWith('https://example.org/x', '_blank', 'noopener,noreferrer');
   });
 });

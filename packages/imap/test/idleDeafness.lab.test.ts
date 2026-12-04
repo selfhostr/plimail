@@ -123,7 +123,8 @@ describe.skipIf(!url)('IDLE deafness probe in the engine', () => {
     // Dovecot itself would only tell the idling session about 30 s after IDLE began
     await until(() => row(accountId, id), 12_000, 'the message, well before Dovecot looks on its own');
     expect(Date.now() - sent).toBeLessThan(12_000);
-    expect(warnings).toContainEqual(expect.objectContaining({ accountId, signal: 'idle_deaf' }));
+    // The engine keys a connection by its mailbox (`mbx:...`), shared by the accounts on it, not by account id.
+    expect(warnings).toContainEqual(expect.objectContaining({ signal: 'idle_deaf' }));
     expect(e.health(accountId).idleProbe.misses).toBeGreaterThanOrEqual(1);
     expect(e.health(accountId).idleProbe.lastMissAt).not.toBeNull();
   }, 60_000);
@@ -132,13 +133,14 @@ describe.skipIf(!url)('IDLE deafness probe in the engine', () => {
     const user = uniqueName('idleok');
     const accountId = await account(user, lab.imap.port);
     const e = await idling(accountId);
+    const deafBefore = warnings.filter((w) => w.signal === 'idle_deaf').length;
     for (let i = 0; i < 3; i++) {
       const id = `${uniqueName('ok')}@lab.test`;
       await deliver(user, mail(user, id));
       await until(() => row(accountId, id), 5_000, 'the message announced by IDLE');
       await sleep(2_500); // at least one probe after each delivery
     }
-    expect(warnings.filter((w) => w.accountId === accountId && w.signal === 'idle_deaf')).toEqual([]);
+    expect(warnings.filter((w) => w.signal === 'idle_deaf')).toHaveLength(deafBefore);
     expect(e.health(accountId).idleProbe).toMatchObject({ misses: 0, lastError: null });
     expect(e.health(accountId).idleProbe.lastProbeAt).not.toBeNull();
   }, 60_000);

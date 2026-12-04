@@ -21,8 +21,6 @@ const ALLOWED: Record<string, string[]> = {
     '#23272e',
     '#8a8f98',
   ],
-  // The print sheet: ink on paper whatever the theme on screen.
-  'screens/mail/actions/Extra.module.css': ['#fff', '#000', '#999', '#555'],
 };
 
 function stylesheets(dir: string): string[] {

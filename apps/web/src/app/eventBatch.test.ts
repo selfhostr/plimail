@@ -157,3 +157,74 @@ describe('createEventBatcher', () => {
     expect(seen).toEqual([]);
   });
 });
+
+describe("an event that echoes this client's own flag change", () => {
+  const echo: WsServerEvent = {
+    type: 'message_flags',
+    accountId: ACCOUNT,
+    changes: [{ id: 'm1', is_read: true }],
+  };
+
+  async function run(isOwn: boolean) {
+    const qc = new QueryClient();
+    const timers = manualTimers();
+    const threaded = observedList(qc, LIST);
+    const batcher = createEventBatcher(
+      qc,
+      () => {},
+      timers,
+      () => isOwn,
+    );
+    await tick();
+    threaded.fetches[0]?.resolve({ messages: [] });
+    await tick();
+    batcher.push(echo);
+    timers.advance(BATCH_MS);
+    await tick();
+    const fetches = threaded.fetches.length;
+    batcher.stop();
+    threaded.unsubscribe();
+    return fetches;
+  }
+
+  it('does not refetch the threaded list', async () => {
+    expect(await run(true)).toBe(1);
+  });
+
+  it("another client's change does", async () => {
+    expect(await run(false)).toBe(2);
+  });
+});
+
+describe('a hidden page', () => {
+  const setVisibility = (state: 'hidden' | 'visible') => {
+    Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  afterEach(() => setVisibility('visible'));
+
+  it('marks the lists stale but reads them when the page shows, once', async () => {
+    const qc = new QueryClient();
+    const timers = manualTimers();
+    const list = observedList(qc, LIST);
+    const batcher = createEventBatcher(qc, () => {}, timers);
+    await tick();
+    list.fetches[0]?.resolve({ messages: [] });
+    await tick();
+
+    setVisibility('hidden');
+    batcher.push(newMessages);
+    timers.advance(BATCH_MS);
+    batcher.push(newMessages);
+    timers.advance(BATCH_MS);
+    await tick();
+    expect(list.fetches).toHaveLength(1);
+    expect(qc.getQueryState(LIST)?.isInvalidated).toBe(true);
+
+    setVisibility('visible');
+    await tick();
+    expect(list.fetches).toHaveLength(2);
+    batcher.stop();
+    list.unsubscribe();
+  });
+});

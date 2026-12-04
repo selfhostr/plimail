@@ -3,16 +3,15 @@
 // selection are local.
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { type DragEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type DragEvent, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { accountMarks } from '../../accounts/AccountDot.tsx';
-import { AccountFilter } from '../../accounts/AccountFilter.tsx';
-import { sortAccounts } from '../../accounts/order.ts';
-import { useAccounts, useFolders, useUnreadCounts } from '../../app/api.ts';
+import { useAccounts, useFolders } from '../../app/api.ts';
 import { HighlightTerms } from '../../search/Highlight.tsx';
 import { searchErrorText, useSearchResults } from '../../search/queries.ts';
 import { highlightTerms } from '../../search/query.ts';
 import { SearchBox } from '../../search/SearchBox.tsx';
 import { folderLabel, folderRole } from '../../shell/folders.ts';
+import { shortcutsEnabled } from '../../shortcuts/enabled.ts';
 import { t } from '../../strings.ts';
 import { SyncButton } from '../../syncbutton/SyncButton.tsx';
 import { openCompose } from '../compose/store.ts';
@@ -25,12 +24,14 @@ import type { ListPage, Row, ThreadResult } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
 import { endDrag, setRowDragImage, startDrag, useDropHandler } from './dnd.ts';
 import { buildItems, type Entry, entries, type ThreadState } from './items.ts';
-import { useShortcuts } from './keyboard.ts';
+import { typingIn, useShortcuts } from './keyboard.ts';
 import { ListResizer } from './ListResizer.tsx';
+import { sortable } from './listSort.ts';
 import { useListWidth } from './listWidth.ts';
 import s from './MailScreen.module.css';
 import { MessageList } from './MessageList.tsx';
 import { MovePopover } from './MoveMenu.tsx';
+import { useMarkAllRead } from './markAllRead.ts';
 import { Notices } from './Notices.tsx';
 import { usePendingOverlay } from './pendingOverlay.ts';
 import {
@@ -43,8 +44,10 @@ import {
   useMailActions,
   useMessage,
   useMessageList,
+  usePreferences,
 } from './queries.ts';
 import { entryOfDetail, ReadingPane } from './ReadingPane.tsx';
+import { SortMenu } from './SortMenu.tsx';
 import { emptySelection, extend, prune, type Selection, toggle } from './selection.ts';
 import { useHiddenIds, useUndoKeys } from './undo.ts';
 
@@ -101,6 +104,7 @@ export function MailScreen({
   useUndoKeys();
   usePendingOverlay();
 
+  const afterRemove = usePreferences().data?.afterRemove ?? 'list';
   const accounts = useAccounts();
   const ownAddresses = new Set(
     (accounts.data ?? []).flatMap((a) => [a.email_address, ...a.aliases.map((al) => al.email)].map(lower)),
@@ -116,12 +120,7 @@ export function MailScreen({
       : [folder ? folderLabel(folder) : scope.folder, account?.name].filter(Boolean).join(' · ');
 
   const searching = q.length > 0;
-  // The quick filter of the unified inbox is that account's own INBOX list; threads and marks stay unified.
-  const [accountFilter, setAccountFilter] = useState<string | undefined>();
-  const unreadCounts = useUnreadCounts();
-  const sortedAccounts = sortAccounts(accounts.data ?? []);
-  const filtered = unified ? sortedAccounts.find((a) => a.id === accountFilter) : undefined;
-  const listScope = filtered ? { accountId: filtered.id, folder: 'INBOX' } : scope;
+  const listScope = scope;
   const folderList = useMessageList(cat ? { ...listScope, category: cat } : listScope, !searching);
   const found = useSearchResults(q, scope, acc);
   const list = searching ? found : folderList;
@@ -160,12 +159,29 @@ export function MailScreen({
 
   const [cursorId, setCursorId] = useState<string | undefined>(openId);
   const [focusRequest, setFocusRequest] = useState(0);
+  const [confirmAllRead, setConfirmAllRead] = useState(false);
+  const markAllRead = useMarkAllRead(scope);
   const [pendingDelete, setPendingDelete] = useState<Entry[] | null>(null);
   const [rawSelection, setSelection] = useState<Selection>(emptySelection);
   const [dragging, setDragging] = useState<Entry[] | null>(null);
   const autoPicked = useRef(false);
   const selection = prune(rawSelection, orderIds);
   const selected = order.filter((e) => selection.ids.has(e.id));
+  /** Every row listed: the ones not loaded yet are not part of it. */
+  const selectAll = () => setSelection({ ids: new Set(orderIds), anchor: orderIds[0] });
+  const selectAllNow = useEffectEvent(selectAll);
+  // Ctrl or ⌘ A in the list selects its rows; in the message, the field or the page it keeps its own meaning.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!shortcutsEnabled() || e.defaultPrevented || typingIn(e.target)) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'a') return;
+      if (!(e.target instanceof Node) || !listPaneRef.current?.contains(e.target)) return;
+      e.preventDefault();
+      selectAllNow();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
 
   const open = useMessage(openId);
   const openEntry = open.data && open.data.id === openId ? entryOfDetail(open.data) : undefined;
@@ -231,7 +247,12 @@ export function MailScreen({
       .reverse()
       .find((e) => !ids.has(e.id));
     const neighbour = first < 0 ? undefined : (after ?? before);
-    if (openId && ids.has(openId)) closeMessage();
+    if (openId && ids.has(openId)) {
+      // « Après suppression ou archivage »: the next message, the previous one, or the list.
+      const successor = afterRemove === 'next' ? after : afterRemove === 'previous' ? before : undefined;
+      if (successor) openMessage(successor.id);
+      else closeMessage();
+    }
     if ((cursorId && ids.has(cursorId)) || (openId && ids.has(openId))) moveCursor(neighbour);
     setSelection(emptySelection);
   };
@@ -410,18 +431,17 @@ export function MailScreen({
               ) : (
                 <div className={s.searchRow}>
                   <SearchBox q={q} acc={acc} cat={cat} onCategory={filterCategory} onSearch={search} />
+                  {sortable(scope, searching) && (
+                    <SortMenu
+                      scope={scope}
+                      onSelectAll={selectAll}
+                      onMarkAllRead={() => setConfirmAllRead(true)}
+                    />
+                  )}
                   <SyncButton kind="mail" />
                 </div>
               )}
             </div>
-            {unified && !searching && sortedAccounts.length > 1 ? (
-              <AccountFilter
-                accounts={sortedAccounts}
-                counts={unreadCounts.data}
-                value={filtered?.id}
-                onChange={setAccountFilter}
-              />
-            ) : null}
             <MessageList
               items={items}
               status={list.status}
@@ -449,6 +469,9 @@ export function MailScreen({
               hrefFor={hrefFor}
               onCursor={setCursorId}
               onStar={(entry) => actions.setStar([entry], !entry.isStarred)}
+              onArchive={(entry) => archive([entry])}
+              onDelete={(entry) => void requestDelete([entry])}
+              onToggleRead={(entry) => actions.setRead([entry], !entry.isRead, { undo: true })}
               checked={selection.ids}
               onPick={pick}
               onDragStart={onDragStart}
@@ -489,6 +512,17 @@ export function MailScreen({
             onLeave={(entry) => leave([entry])}
           />
           <Notices />
+          <ConfirmDialog
+            open={confirmAllRead}
+            title={t.sort.markAllTitle}
+            body={unified ? t.sort.markAllBodyInboxes : t.sort.markAllBody}
+            confirm={t.sort.markAllConfirm}
+            onCancel={() => setConfirmAllRead(false)}
+            onConfirm={() => {
+              setConfirmAllRead(false);
+              if (requireNetwork()) markAllRead.mutate();
+            }}
+          />
           <ConfirmDialog
             open={pendingDelete !== null}
             title={t.messages.confirmDeleteTitle(permanent.length)}

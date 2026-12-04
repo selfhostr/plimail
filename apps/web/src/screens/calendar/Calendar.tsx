@@ -476,7 +476,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   return (
     <ActionsContext.Provider value={actions}>
       <div className={s.page}>
-        <header className={s.header}>
+        <header className={s.header} data-print-header>
           <h1 className={s.title}>{periodTitle(view, anchor, first)}</h1>
           <AriaButton className={s.icon} aria-label={LABELS[view].previous} onPress={() => step(-1)}>
             <Prev />
@@ -557,19 +557,31 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
               void navigate({ to: '/calendar', search: { ...searchFor(next, day), open: e.id } });
             }}
           />
-        ) : view === 'list' ? (
-          <ListView days={days} now={now} zone={zone} events={visible} calendars={calendars} />
-        ) : view === 'month' ? (
-          <MonthGrid
-            days={days}
-            month={startOfMonth(anchor)}
-            now={now}
-            events={visible}
-            calendars={calendars}
-            onOpenDay={(d) => go('day', d)}
-          />
         ) : (
-          <TimeGrid days={days} now={now} zone={zone} events={visible} calendars={calendars} ghost={ghost} />
+          // Another view (day, week, month, list) fades in; moving along the same one does not.
+          <div key={view} className={`${s.view} motion-fade-in`}>
+            {view === 'list' ? (
+              <ListView days={days} now={now} zone={zone} events={visible} calendars={calendars} />
+            ) : view === 'month' ? (
+              <MonthGrid
+                days={days}
+                month={startOfMonth(anchor)}
+                now={now}
+                events={visible}
+                calendars={calendars}
+                onOpenDay={(d) => go('day', d)}
+              />
+            ) : (
+              <TimeGrid
+                days={days}
+                now={now}
+                zone={zone}
+                events={visible}
+                calendars={calendars}
+                ghost={ghost}
+              />
+            )}
+          </div>
         )}
       </div>
 

@@ -7,6 +7,7 @@ import { HttpResponse, http } from 'msw';
 import type { z } from 'zod';
 import * as fx from './fixtures.ts';
 import * as mail from './mailFixtures.ts';
+import { echoFlags } from './onboardingMock.ts';
 
 type In<S extends z.ZodType> = z.input<S>;
 
@@ -108,12 +109,14 @@ export const mailExtraHandlers = [
     const { ids, read } = await json<{ ids: string[]; read: boolean }>(request);
     const updated = ids.filter((id) => mail.findMail(id));
     for (const id of updated) mail.setRead(id, read);
+    echoFlags(updated, { is_read: read }, false, (m) => mail.findMail(m)?.account.id);
     return HttpResponse.json({ ok: true, updated });
   }),
   http.post(path('mail.bulkStar'), async ({ request }) => {
     const { ids, starred } = await json<{ ids: string[]; starred: boolean }>(request);
     const updated = ids.filter((id) => mail.findMail(id));
     for (const id of updated) mail.setStarred(id, starred);
+    echoFlags(updated, { is_starred: starred }, false, (m) => mail.findMail(m)?.account.id);
     return HttpResponse.json({ ok: true, updated });
   }),
   http.post(path('mail.bulkDelete'), async ({ request }) => {
@@ -224,7 +227,7 @@ export const mailExtraHandlers = [
       headers: {
         'Content-Type': a.type,
         'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${a.filename}"`,
-        'Content-Security-Policy': "sandbox; default-src 'none'",
+        'Content-Security-Policy': "sandbox; default-src 'none'; base-uri 'none'",
       },
     });
   }),

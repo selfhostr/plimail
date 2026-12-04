@@ -51,16 +51,14 @@ async function capture(page: Page, name: string, theme: string) {
 
 for (const theme of ['dark', 'light']) {
   test.describe(theme, () => {
-    test('colours, marks and the quick filter in the unified inbox', async ({ page }) => {
+    test('colours and marks in the unified inbox, no account filter', async ({ page }) => {
       await open(page, '/mail', theme);
       const list = page.getByRole('region', { name: 'Liste des mails' });
       await expect(list.locator('[data-account-mark]').first()).toBeVisible();
       await capture(page, 'unified', theme);
       expect(await violations(page)).toEqual([]);
-      await list.getByRole('button', { name: /^selfhostr/ }).click();
-      await expect(list.getByRole('button', { name: /^selfhostr/ })).toHaveAttribute('aria-pressed', 'true');
-      await capture(page, 'filtered', theme);
-      expect(await violations(page)).toEqual([]);
+      // Retour 73: no account filter above the list; the mark on each row is what tells accounts apart.
+      await expect(list.getByRole('group', { name: 'Filtrer par compte' })).toHaveCount(0);
     });
 
     test('reading says which account the mail came to', async ({ page }) => {

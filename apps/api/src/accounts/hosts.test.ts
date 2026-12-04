@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { anyPortFromEnv } from './deps.ts';
 import { sameHost, validateHost, validateHostLiteral, validatePort } from './hosts.ts';
 
 describe('validateHostLiteral', () => {
@@ -79,5 +80,15 @@ describe('sameHost', () => {
     expect(sameHost(' IMAP.Example.org.. ', 'imap.example.org')).toBe(true);
     expect(sameHost('a.example', 'b.example')).toBe(false);
     expect(sameHost(null, '')).toBe(true);
+  });
+});
+
+describe('anyPortFromEnv', () => {
+  it('opens every port only with ALLOW_NONSTANDARD_PORTS, not with ALLOW_PRIVATE_IMAP_HOSTS', () => {
+    expect(anyPortFromEnv({ ALLOW_PRIVATE_IMAP_HOSTS: 'true' })).toBe(false);
+    expect(anyPortFromEnv({ ALLOW_NONSTANDARD_PORTS: 'true' })).toBe(true);
+    expect(anyPortFromEnv({ ALLOW_NONSTANDARD_PORTS: '1' })).toBe(true);
+    expect(anyPortFromEnv({ ALLOW_NONSTANDARD_PORTS: 'yes' })).toBe(false);
+    expect(anyPortFromEnv({})).toBe(false);
   });
 });

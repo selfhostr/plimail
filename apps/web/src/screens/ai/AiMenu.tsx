@@ -113,8 +113,7 @@ function Content({
     );
   }
 
-  const provider = providerOf(data);
-  if (!provider || !isConfigured(data)) {
+  if (!providerOf(data) || !isConfigured(data)) {
     return (
       <div className={s.off}>
         <p>{ta.errors.ai_not_configured}</p>
@@ -179,9 +178,6 @@ function Content({
           </MenuItem>
         ))}
       </Menu>
-      <p className={s.notice}>
-        {provider.local ? ta.sendsToLocal(provider.label) : ta.sendsTo(provider.label)}
-      </p>
     </>
   );
 }

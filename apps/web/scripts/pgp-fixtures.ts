@@ -4,11 +4,16 @@
 import * as openpgp from 'openpgp';
 
 const CRLF = '\r\n';
+// Keys and signatures are dated before every clock the e2e specs freeze (mail-safety pins 30 Nov 2026): a key created
+// "after" the reader's clock is not yet valid, and the verdict turns invalid.
+const KEYS_AT = new Date('2026-11-01T09:00:00Z');
+const SIGNED_AT = new Date('2026-11-02T09:00:00Z');
 const gen = async (email: string, name: string, passphrase?: string) => {
   const { privateKey, publicKey } = await openpgp.generateKey({
     type: 'ecc',
     curve: 'curve25519Legacy',
     userIDs: [{ name, email }],
+    date: KEYS_AT,
     ...(passphrase ? { passphrase } : {}),
     format: 'armored',
   });
@@ -60,6 +65,7 @@ const encrypted = async (from: string, id: number, subject: string, text: string
     message,
     encryptionKeys: await openpgp.readKey({ armoredKey: own.publicKey }),
     ...(signer ? { signingKeys: await openpgp.readPrivateKey({ armoredKey: signer }) } : {}),
+    date: SIGNED_AT,
     format: 'armored',
   })) as string;
   const b = '=_outer_b';
@@ -97,6 +103,7 @@ const signed = async (
     message,
     signingKeys: await openpgp.readPrivateKey({ armoredKey: signer }),
     detached: true,
+    date: SIGNED_AT,
     format: 'armored',
   })) as string;
   const b = '=_signed_b';

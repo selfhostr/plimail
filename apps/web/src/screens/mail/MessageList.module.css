@@ -21,6 +21,25 @@
   width: 100%;
 }
 
+/* A mail that just left: its row folds to nothing (the grid row shrinks from 1fr to 0fr) and fades. */
+.folding {
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: fold var(--motion-fast) var(--motion-standard) forwards;
+}
+
+.folding > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@keyframes fold {
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
 .day {
   margin: 0;
   padding: var(--space-5) var(--space-7) var(--space-2);
@@ -227,6 +246,13 @@
   display: flex;
 }
 
+/* The hover bar carries its own Favori button over this star's spot: while the bar shows, only one star is
+   visible and clickable. The bar appears on hover and on focus, so the keyboard reaches the bar's button. */
+.row:hover .star,
+.row:focus-within .star {
+  display: none;
+}
+
 .row[data-selected] .fromLine {
   min-height: 20px;
 }
@@ -316,4 +342,79 @@
 
 .row[draggable="true"] {
   -webkit-user-drag: element;
+}
+
+/* Favourite, read state, archive and delete, over the right end of a hovered row: nothing on the others. */
+.hoverActions {
+  position: absolute;
+  top: 50%;
+  right: var(--space-5);
+  z-index: 3;
+  display: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--c-surface-raised);
+  box-shadow:
+    0 0 0 1px var(--c-line-strong),
+    var(--shadow-lift);
+  transform: translateY(-50%);
+}
+
+.row:hover .hoverActions,
+.row:focus-within .hoverActions {
+  display: flex;
+}
+
+.hoverBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink-2);
+  cursor: pointer;
+}
+
+.hoverBtn:hover {
+  background: var(--c-line);
+  color: var(--c-ink);
+}
+
+.hoverBtn:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 0;
+}
+
+.hoverBtn[aria-pressed="true"] {
+  color: var(--c-advisory);
+}
+
+.hoverBtn[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+
+.readDot {
+  width: 9px;
+  height: 9px;
+  border: 1.6px solid currentColor;
+  border-radius: 50%;
+}
+
+.readDot[data-unread] {
+  background: currentColor;
+}
+
+/* Réglages > Général > Densité de la liste. */
+:global(html[data-density="compact"]) .row {
+  padding-block: var(--space-3);
+}
+
+:global(html[data-density="airy"]) .row {
+  padding-block: var(--space-8);
 }

@@ -295,6 +295,14 @@ export const RECORDS: readonly RecordSpec[] = [
     columns: { account_id: true, folders: true },
   },
   {
+    table: 'oauth_account_identities',
+    kind: 'oauthAccountIdentity',
+    entity: 'accounts',
+    v: 1,
+    key: ['account_id'],
+    columns: { account_id: true, provider: true, subject: true, updated_at: true },
+  },
+  {
     table: 'mail_autoreply_settings',
     kind: 'mailAutoreply',
     entity: 'accounts',

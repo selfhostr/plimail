@@ -27,7 +27,7 @@ export type Healths = {
 export function useAccountHealths(intervalMs = 60_000): Healths {
   const accounts = useLiveAccounts(intervalMs);
   const status = useSyncStatus(intervalMs);
-  useFollowAccounts(accounts.dataUpdatedAt);
+  useFollowAccounts(accounts.data);
   const sync = useSyncState();
   const now = useNow();
   const health: Record<string, AccountHealth> = {};

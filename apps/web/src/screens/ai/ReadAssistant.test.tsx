@@ -8,6 +8,7 @@ import { id } from '../../mocks/fixtures.ts';
 import * as mail from '../../mocks/mailFixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { allTasks, resetTasks } from '../../mocks/tasksFixtures.ts';
+import { findFromPicker } from '../../test/fromPicker.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 const thread = id(7001);
@@ -75,7 +76,8 @@ describe('the assistant in the reading pane', () => {
       '✓Extraire les tâchesDates, demandes, rendez-vous',
       '◷Ajouter à l’agendaSi le mail parle d’un rendez-vous',
     ]);
-    expect(within(dialog).getByText('Le texte part chez Mistral AI.')).toBeTruthy();
+    // No line about the provider under the menu.
+    expect(within(dialog).queryByText(/Le texte part chez/)).toBeNull();
     expect(runs).toEqual([]);
   });
 
@@ -94,7 +96,7 @@ describe('the assistant in the reading pane', () => {
   it('drafts a reply and opens it in Écrire', async () => {
     const { user, dialog } = await openMenu();
     await user.click(within(dialog).getByRole('menuitem', { name: /Rédiger une réponse/ }));
-    await screen.findByRole('combobox', { name: 'De' }, { timeout: 3000 });
+    await findFromPicker(document.body, 3000);
     const reply = screen.getByRole('region', { name: 'Réponse' });
     expect(within(reply).getByRole('textbox', { name: 'Corps du message' }).textContent).toMatch(
       /Merci pour la relecture/,

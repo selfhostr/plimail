@@ -94,7 +94,7 @@ function patchAccount(cache: CacheClient, id: string, patch: (a: Account) => Par
 }
 
 /** One row per event of the contract: a new event fails the typecheck until it is mapped here. */
-const effects: { [T in WsServerEventType]: (event: Event<T>) => Effect } = {
+const effects: { [T in WsServerEventType]: (event: Event<T>, own: boolean) => Effect } = {
   connected: () => ({}),
   pong: () => ({}),
   // EXISTS counts messages, not unread ones: the sync that follows sends what matters.
@@ -113,14 +113,24 @@ const effects: { [T in WsServerEventType]: (event: Event<T>) => Effect } = {
   folders_synced: (e) => ({ invalidate: [foldersOf(e.accountId)], synced: e.accountId }),
   sync_complete: (e) => ({ invalidate: mailOf(e.accountId), synced: e.accountId }),
   flags_synced: (e) => ({ invalidate: mailOf(e.accountId), synced: e.accountId }),
-  message_flags: (e) => ({
+  message_flags: (e, own) => ({
     // Flat rows are patched in place; a threaded row also carries the thread's unread count, which only
     // the server can recompute. A patched query whose fetch is already running is restarted: that fetch may
     // have read the rows before the change, and its answer would put the old flags back with no sign.
+    //
+    // The echo of this client's own change (`own`) already is in the threaded rows: the optimistic write
+    // patched them, so only the counts are read again (and a fetch that may predate the change restarted).
     invalidate: [
       counts,
       foldersOf(e.accountId),
-      { predicate: (q) => q.queryKey[0] === 'mail.listMessages' && inputOf(q).threaded === 'true' },
+      ...(own
+        ? []
+        : [
+            {
+              predicate: (q: Query) =>
+                q.queryKey[0] === 'mail.listMessages' && inputOf(q).threaded === 'true',
+            },
+          ]),
       { predicate: (q) => patchedByFlags(q) && q.state.fetchStatus === 'fetching' },
     ],
     write: (cache) => {
@@ -208,6 +218,8 @@ export function patchFlags(data: unknown, byId: Map<string, FlagChange>): unknow
 export type ApplyOptions = {
   /** The time of the event, `Date.now()` by default. */
   now?: number;
+  /** The event only repeats a change this client made and already wrote to its cache (`message_flags`). */
+  own?: boolean;
 };
 
 /**
@@ -217,7 +229,10 @@ export type ApplyOptions = {
  */
 export async function applyEvent(cache: CacheClient, event: WsServerEvent, options: ApplyOptions = {}) {
   const now = options.now ?? Date.now();
-  const effect = (effects[event.type] as (e: WsServerEvent) => Effect)(event);
+  const effect = (effects[event.type] as (e: WsServerEvent, own: boolean) => Effect)(
+    event,
+    options.own ?? false,
+  );
   effect.write?.(cache, now);
   if (effect.synced) {
     const at = new Date(now).toISOString();

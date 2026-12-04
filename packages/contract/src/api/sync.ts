@@ -52,6 +52,7 @@ export const SyncNowBody = z.object({
   /** One account of the user; absent: all of the user's accounts of that kind. */
   accountId: z.uuid().optional(),
 });
+
 // ── sync.changes: the change feed of the offline clients ───────────────────
 
 /**

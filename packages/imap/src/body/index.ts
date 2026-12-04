@@ -9,6 +9,9 @@ export {
   type ParseWarningReporter,
 } from './parseWarnings.ts';
 export {
+  BACKFILL_PACE_MS,
+  type BackfillDeps,
+  backfillBodies,
   isProviderRefusal,
   PREFETCH_MAX_CONSECUTIVE_ERRORS,
   type PrefetchDeps,

@@ -26,22 +26,41 @@ export function corsMiddleware(origin: string): MiddlewareHandler<AppEnv> {
   return (c, next) => (/^\/carddav(?:\/|$)/.test(c.req.path) ? next() : handler(c, next));
 }
 
-function contentSecurityPolicy(secure: boolean): string {
+/** The WebSocket origin of APP_URL (`wss://host` or `ws://host`), or null without a usable APP_URL. */
+export function socketOrigin(appUrl: string | null): string | null {
+  if (!appUrl) return null;
+  try {
+    const u = new URL(appUrl);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    return `${u.protocol === 'https:' ? 'wss' : 'ws'}://${u.host}`;
+  } catch {
+    return null;
+  }
+}
+
+function contentSecurityPolicy(secure: boolean, socket: string | null): string {
   return `${[
     "default-src 'self'",
     "script-src 'self'",
     "style-src 'self' 'unsafe-inline'",
-    "font-src 'self' data: https:",
+    "font-src 'self' data:",
+    // https: stays for the images people write or keep in Écrire and in signatures, shown as written.
     "img-src 'self' data: https: blob:",
-    `connect-src 'self' wss:${secure ? '' : ' ws:'}`,
+    // The app's own /ws only (the WebSocket accepts no other origin); any ws host only without APP_URL (development).
+    `connect-src 'self' ${socket ?? `wss:${secure ? '' : ' ws:'}`}`,
     "frame-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
+    "form-action 'self'",
   ].join('; ')};`;
 }
 
 /** On every response. A route that sets its own Content-Security-Policy keeps it. */
-export function securityHeaders(trustProxy: boolean): MiddlewareHandler<AppEnv> {
+export function securityHeaders(
+  trustProxy: boolean,
+  appUrl: string | null = null,
+): MiddlewareHandler<AppEnv> {
+  const socket = socketOrigin(appUrl);
   return async (c, next) => {
     await next();
     const secure = requestIsSecure(c, trustProxy);
@@ -50,7 +69,7 @@ export function securityHeaders(trustProxy: boolean): MiddlewareHandler<AppEnv> 
       ['X-Frame-Options', 'DENY'],
       ['Referrer-Policy', 'same-origin'],
       ['Permissions-Policy', 'camera=(), microphone=(), geolocation=()'],
-      ['Content-Security-Policy', contentSecurityPolicy(secure)],
+      ['Content-Security-Policy', contentSecurityPolicy(secure, socket)],
     ];
     // Only behind a proxy that says HTTPS: over plain HTTP it would lock a LAN install out.
     const viaProxy = trustProxy && secure && new URL(c.req.url).protocol !== 'https:';

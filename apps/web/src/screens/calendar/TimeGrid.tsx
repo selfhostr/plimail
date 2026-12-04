@@ -108,7 +108,7 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost }: Props) {
 
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region has to be reachable by keyboard */}
       <section ref={scroller} className={s.scroller} tabIndex={0} aria-label={t.agenda.grid}>
-        <div className={s.body} style={cols}>
+        <div className={s.body} style={cols} data-print-body>
           <div className={s.hours} aria-hidden="true">
             {HOURS.map((h) => (
               <span key={h} className={s.hour}>
@@ -208,6 +208,7 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost }: Props) {
               role="img"
               aria-label={t.agenda.now(timeLabel(now, zone))}
               className={s.now}
+              data-noprint
               style={{ top: today.minutes }}
             >
               <div

@@ -129,3 +129,19 @@ export function useReadAssistant(message: Message | undefined, { onReplyDraft }:
 
   return { menu, panel };
 }
+
+/**
+ * `useReadAssistant` as a component, so that the reading pane loads this file (the menu, the answer panel, the
+ * assistant's words) only when a message is open, and not with the first screen.
+ */
+export function ReadAssistantHost({
+  message,
+  onReplyDraft,
+  children,
+}: {
+  message: Message | undefined;
+  onReplyDraft?: (text: string) => void;
+  children: (assistant: { menu: ReactNode; panel: ReactNode }) => ReactNode;
+}) {
+  return children(useReadAssistant(message, { onReplyDraft }));
+}

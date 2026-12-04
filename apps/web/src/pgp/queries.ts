@@ -40,8 +40,12 @@ export function useKeyMutations() {
   const refreshRing = () => qc.invalidateQueries({ queryKey: RING_KEYS });
   return {
     addKey: useMutation({
-      mutationFn: (body: { armoredPrivate: string; accountId: string | null }) =>
-        api.call(route('pgp.addKey'), { body }),
+      mutationFn: (body: {
+        armoredPrivate: string;
+        accountId: string | null;
+        protection?: 'passphrase' | 'login';
+        auto?: boolean;
+      }) => api.call(route('pgp.addKey'), { body }),
       onSuccess: refreshOwn,
     }),
     linkKey: useMutation({

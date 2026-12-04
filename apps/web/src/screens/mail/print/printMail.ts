@@ -2,7 +2,13 @@
 // prints its sheet and not the app. Resolves once the print dialog is closed; rejects when the body cannot
 // be read.
 import { renderUrl } from '../BodyFrame.tsx';
-import { buildPrintDocument, type PrintHeader, type PrintLabels, splitRendered } from './printDocument.ts';
+import {
+  buildConversationDocument,
+  buildPrintDocument,
+  type PrintHeader,
+  type PrintLabels,
+  splitRendered,
+} from './printDocument.ts';
 
 /** Images wait this long at most: a slow one prints as a hole rather than holding the dialog back. */
 const IMAGES_WAIT_MS = 8000;
@@ -22,11 +28,29 @@ function imagesLoaded(doc: Document): Promise<void> {
   return Promise.race([all.then(() => undefined), new Promise<void>((r) => setTimeout(r, IMAGES_WAIT_MS))]);
 }
 
-export async function printMail(id: string, header: PrintHeader, labels: PrintLabels): Promise<void> {
+async function rendered(id: string) {
   const res = await fetch(renderUrl(id, 'light'), { credentials: 'same-origin' });
   if (!res.ok) throw new Error(`render ${res.status}`);
-  const rendered = splitRendered(new DOMParser().parseFromString(await res.text(), 'text/html'));
+  return splitRendered(new DOMParser().parseFromString(await res.text(), 'text/html'));
+}
 
+export async function printMail(id: string, header: PrintHeader, labels: PrintLabels): Promise<void> {
+  return printSrcdoc(buildPrintDocument(header, labels, await rendered(id)));
+}
+
+/** The messages of a conversation, oldest first, on one sheet. Rejects when one body cannot be read. */
+export async function printConversation(
+  subject: string,
+  labels: PrintLabels,
+  messages: { id: string; header: PrintHeader }[],
+): Promise<void> {
+  const parts = await Promise.all(
+    messages.map(async (m) => ({ header: m.header, rendered: await rendered(m.id) })),
+  );
+  return printSrcdoc(buildConversationDocument(subject, labels, parts));
+}
+
+async function printSrcdoc(srcdoc: string): Promise<void> {
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.tabIndex = -1;
@@ -34,7 +58,7 @@ export async function printMail(id: string, header: PrintHeader, labels: PrintLa
   frame.setAttribute('sandbox', 'allow-same-origin allow-modals');
   frame.style.cssText =
     'position:fixed;left:-10000px;top:0;width:210mm;height:297mm;border:0;visibility:hidden';
-  frame.srcdoc = buildPrintDocument(header, labels, rendered);
+  frame.srcdoc = srcdoc;
   const loaded = new Promise<void>((resolve) =>
     frame.addEventListener('load', () => resolve(), { once: true }),
   );

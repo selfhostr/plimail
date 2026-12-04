@@ -12,6 +12,7 @@ import { DataSection } from './data/DataSection.tsx';
 import { GeneralFields } from './GeneralFields.tsx';
 import { NotificationsSection } from './notifications/NotificationsSection.tsx';
 import { RulesSection } from './rules/RulesSection.tsx';
+import { ShortcutsPart } from './ShortcutsPart.tsx';
 import type { PartId, SectionId } from './sections.tsx';
 import { SecuritySection } from './security/SecuritySection.tsx';
 import { SignaturesSection } from './signatures/SignaturesSection.tsx';
@@ -30,6 +31,7 @@ export const sectionContent: Record<SectionId, ComponentType | Part[]> = {
   ],
   mail: [
     { id: 'behaviour', Content: BehaviourPart },
+    { id: 'shortcuts', Content: ShortcutsPart },
     { id: 'rules', Content: RulesSection },
     { id: 'autoreply', Content: AutoreplySection },
     { id: 'signatures', Content: SignaturesSection },

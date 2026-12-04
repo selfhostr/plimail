@@ -80,15 +80,32 @@ const PROTOCOL_RELATIVE_HTTPS =
   'protocol-relative image and CSS URLs are written as https when the body is stored (./localUrls.ts); the old sanitizer kept `//` for serve time';
 const CDO_IN_STYLE =
   '`<!--` in <style> text (a CDO token, which CSS skips like white space) becomes a space when the body is stored, so a stored body holds no comment that could pass for a storage marker';
+const STYLE_URLS_PARKED =
+  'remote url() and image-set() URLs in <style> text are parked when the body is stored (an inert data: URL holding the URL) instead of emptied, so serve time blocks them, and reports them for the banner, or proxies them like remote <img>; the old sanitizer emptied them for good';
 const all = (reason: string) => ({ sanitized: reason, blocked: reason, proxied: reason, split: reason });
 
 const DIFFERENCES: Record<string, Partial<Record<keyof Outputs, string>>> = {
   'math-mxss': all(STYLE_IN_FOREIGN_CONTENT),
   'css-expression': all(SCRIPT_CSS_NEUTRALIZED),
-  'style-close-early': all(SCRIPT_CSS_NEUTRALIZED),
+  'style-close-early': {
+    ...all(`${SCRIPT_CSS_NEUTRALIZED}; ${STYLE_URLS_PARKED}`),
+    hasRemoteImages: STYLE_URLS_PARKED,
+    refs: STYLE_URLS_PARKED,
+  },
   'style-block-attacks': {
-    ...all(`${SCRIPT_CSS_NEUTRALIZED}; ${IMPORTS_DROPPED_AT_STORE}`),
-    hasRemoteImages: IMPORTS_DROPPED_AT_STORE,
+    ...all(`${SCRIPT_CSS_NEUTRALIZED}; ${IMPORTS_DROPPED_AT_STORE}; ${STYLE_URLS_PARKED}`),
+    refs: STYLE_URLS_PARKED,
+  },
+  'entity-and-unicode': {
+    ...all(STYLE_URLS_PARKED),
+    hasRemoteImages: STYLE_URLS_PARKED,
+    refs: STYLE_URLS_PARKED,
+  },
+  'image-set-css': {
+    sanitized: STYLE_URLS_PARKED,
+    proxied: STYLE_URLS_PARKED,
+    refs: STYLE_URLS_PARKED,
+    split: STYLE_URLS_PARKED,
   },
   'svg-vectors': all(LOCAL_URLS_DROPPED),
   'svg-style-mxss': all(LOCAL_URLS_DROPPED),
@@ -97,7 +114,11 @@ const DIFFERENCES: Record<string, Partial<Record<keyof Outputs, string>>> = {
   'nested-comments': all(LOCAL_URLS_DROPPED),
   'srcset-vectors': all(LOCAL_URLS_DROPPED),
   'unterminated-tags': all(LOCAL_URLS_DROPPED),
-  'newsletter-full': { blocked: PLACEHOLDER_SIZE },
+  'newsletter-full': {
+    ...all(STYLE_URLS_PARKED),
+    blocked: `${PLACEHOLDER_SIZE}; ${STYLE_URLS_PARKED}`,
+    refs: STYLE_URLS_PARKED,
+  },
   'tracking-pixels': { blocked: PLACEHOLDER_SIZE },
   'protocol-relative': {
     ...all(PROTOCOL_RELATIVE_HTTPS),

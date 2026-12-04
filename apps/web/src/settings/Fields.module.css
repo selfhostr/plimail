@@ -174,3 +174,50 @@
   color: var(--c-warning-ink);
   font-size: var(--fs-md);
 }
+
+/* Réglages > Courrier > Raccourcis clavier: the key of an action, pressed to change it. */
+.keyCtl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.keyBtn {
+  min-width: 72px;
+  height: var(--sel-h, 34px);
+  padding: 0 var(--sel-pad, 10px);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-item);
+  background: var(--ctl-bg, var(--c-surface-2));
+  color: var(--c-ink);
+  font: var(--fs-md) var(--font-ui);
+  cursor: pointer;
+}
+
+.keyBtn kbd {
+  font: 600 var(--fs-md) var(--font-mono, var(--font-ui));
+}
+
+.keyBtn[data-capturing] {
+  border-color: var(--c-ink-2);
+  color: var(--c-ink-2);
+}
+
+.keyReset,
+.keyResetAll {
+  border: 0;
+  background: transparent;
+  color: var(--c-ink-2);
+  font: var(--fs-md) var(--font-ui);
+  cursor: pointer;
+}
+
+.keyReset:hover,
+.keyResetAll:hover {
+  color: var(--c-ink);
+}
+
+.keyResetAll {
+  align-self: flex-start;
+  padding: 12px 0;
+}

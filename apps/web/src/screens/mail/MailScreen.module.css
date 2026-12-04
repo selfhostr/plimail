@@ -142,6 +142,26 @@
   color: var(--c-ink);
   font-size: var(--fs-md);
   line-height: 1.4;
+  animation: notice-in var(--motion-base) var(--motion-standard);
+}
+
+.notice[data-leaving] {
+  pointer-events: none;
+  animation: notice-out var(--motion-base) var(--motion-standard) forwards;
+}
+
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes notice-out {
+  to {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 
 /* The time left to take the action back: the bar runs out over `UNDO_MS`. Hidden when motion is reduced. */

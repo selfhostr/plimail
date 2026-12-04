@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPrintDocument, PRINT_CSS } from './printDocument.ts';
+import { buildConversationDocument, buildPrintDocument, PRINT_CSS } from './printDocument.ts';
 
 const labels = { from: 'De', to: 'À', cc: 'Cc', date: 'Date', attachments: 'Pièces jointes' };
 const header = {
@@ -29,5 +29,24 @@ describe('buildPrintDocument', () => {
   it('puts the body after the headers, inside the repeated margins', () => {
     expect(doc.indexOf('class="head"')).toBeLessThan(doc.indexOf('<p>Bonjour</p>'));
     expect(doc.match(/class="gap"/g)).toHaveLength(2);
+  });
+});
+
+describe('buildConversationDocument', () => {
+  const part = (subject: string, body: string) => ({
+    header: { ...header, subject },
+    rendered: { css: '', html: `<p>${body}</p>` },
+  });
+  const doc = buildConversationDocument('Devis', labels, [
+    part('Devis', 'premier'),
+    part('Re: Devis', 'second'),
+  ]);
+
+  it('puts every message under its own headers, in the order given, on one A4 sheet', () => {
+    expect(doc.match(/class="head"/g)).toHaveLength(2);
+    expect(doc.indexOf('premier')).toBeLessThan(doc.indexOf('Re: Devis'));
+    expect(doc.indexOf('Re: Devis')).toBeLessThan(doc.indexOf('second'));
+    expect(doc.match(/class="gap"/g)).toHaveLength(2);
+    expect(doc).toContain("script-src 'none'");
   });
 });

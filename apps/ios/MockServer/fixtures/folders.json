@@ -124,7 +124,7 @@
       "counts_stale": false,
       "server_counts_at": "2026-12-03T08:00:00.000Z",
       "status_attempt_revision": "12",
-      "synced": true
+      "synced": false
     }
   ],
   "7a1d9c34-2e5f-4b8a-a3c6-0f9e8d7c6b52": [

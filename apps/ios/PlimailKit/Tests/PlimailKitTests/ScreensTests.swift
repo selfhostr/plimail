@@ -1,0 +1,316 @@
+import Foundation
+import HTTPTypes
+import PlimailKitTesting
+import Testing
+
+@testable import PlimailKit
+
+private func signedIn() async throws -> (PlimailClient, FixtureTransport) {
+    let transport = FixtureTransport()
+    let client = PlimailClient(
+        serverURL: URL(string: "https://mail.example.org")!, store: InMemoryCredentialStore(), transport: transport)
+    _ = try await client.login(username: FixtureTransport.username, password: FixtureTransport.password)
+    _ = try await client.verifyTOTP(code: FixtureTransport.totpCode)
+    return (client, transport)
+}
+
+private let camille = "c1a20001-3b4c-4d5e-9f6a-7b8c9d0e1f2a"
+private let jonas = "c1a20003-3b4c-4d5e-9f6a-7b8c9d0e1f2a"
+
+private var utc: Calendar {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "UTC")!
+    return calendar
+}
+
+@Suite struct Reading {
+    @Test func messageHeadersKeepTheSenderAddress() async throws {
+        let (client, _) = try await signedIn()
+        let message = try await client.message(id: camille)
+        #expect(message.subject == "Dîner samedi ?")
+        #expect(message.from == MailAddress(name: "Camille Durand", email: "camille@example.net"))
+        #expect(message.to == [MailAddress(name: "Alex Martin", email: "alex@example.org")])
+        #expect(message.messageId == "<m1@example.net>")
+        #expect(message.folder == "INBOX")
+        #expect(message.accountEmail == "alex@example.org")
+    }
+
+    @Test func bodyWithBlockedImagesAndAttachments() async throws {
+        let (client, transport) = try await signedIn()
+        let body = try await client.body(messageId: camille)
+        #expect(body.html?.contains("Bonjour Alex") == true)
+        #expect(body.remoteImagesBlocked)
+
+        let withImages = try await client.body(messageId: camille, remoteImages: true)
+        #expect(withImages.html != nil)
+        let path = try #require(transport.requests.last?.path)
+        #expect(URLComponents(string: path)?.queryItems?.contains(URLQueryItem(name: "remoteImages", value: "1")) == true)
+
+        let attached = try await client.body(messageId: jonas)
+        #expect(attached.attachments == [
+            Attachment(part: "2", filename: "Parcours-Moléson.pdf", type: "application/pdf", size: 188416)
+        ])
+        #expect(attached.attachments[0].badge == "PDF")
+        #expect(try await client.attachment(messageId: jonas, part: "2") == FixtureTransport.pixel)
+    }
+
+    @Test func aMessageWithoutStoredHTMLReadsAsText() async throws {
+        let (client, _) = try await signedIn()
+        let body = try await client.body(messageId: "c1a20002-3b4c-4d5e-9f6a-7b8c9d0e1f2a")
+        #expect(body.html == nil)
+        #expect(body.text?.isEmpty == false)
+        #expect(!body.remoteImagesBlocked)
+    }
+
+    @Test func actionsSendTheMessageIds() async throws {
+        let (client, transport) = try await signedIn()
+        try await client.setRead(messageId: camille, true)
+        #expect(transport.lastBody?["read"] as? Bool == true)
+        try await client.setStarred(messageId: camille, true)
+        #expect(transport.lastBody?["starred"] as? Bool == true)
+        #expect(try await client.archive(messageIds: [camille]) == [camille])
+        #expect(try await client.move(messageIds: [camille], to: "Voyages") == [camille])
+        #expect(transport.lastBody?["folder"] as? String == "Voyages")
+        try await client.delete(messageId: camille)
+        #expect(transport.requests.last?.method == .delete)
+        try await client.syncNow()
+        await #expect(throws: PlimailError.rejected("notFound", message: nil)) {
+            try await client.message(id: "00000000-0000-4000-8000-000000000000")
+        }
+    }
+
+    @Test func proxiedImageTakesTheReference() async throws {
+        let (client, transport) = try await signedIn()
+        let data = try await client.proxiedImage(messageId: camille, reference: "https://example.net/a.png")
+        #expect(data == FixtureTransport.pixel)
+        let path = try #require(transport.requests.last?.path)
+        #expect(URLComponents(string: path)?.queryItems?.first?.value == "https://example.net/a.png")
+    }
+}
+
+@Suite struct Writing {
+    private let detail = MessageDetail(
+        id: "m", accountId: "acc", accountEmail: "alex@example.org", folder: "INBOX", messageId: "<m1@example.net>",
+        references: "<m0@example.net>", subject: "Dîner samedi ?",
+        from: MailAddress(name: "Camille Durand", email: "camille@example.net"),
+        to: [MailAddress(name: "Alex", email: "alex@example.org"), MailAddress(email: "lea@example.net")],
+        cc: [MailAddress(email: "Camille@example.net"), MailAddress(email: "jonas@example.com")],
+        date: Date(timeIntervalSince1970: 0), isRead: true)
+
+    @Test func replyGoesToTheSenderInTheThread() {
+        let draft = Draft.answering(.reply, to: detail, bodyText: "Salut\nÀ samedi", ownAddresses: ["alex@example.org"])
+        #expect(draft.to == ["camille@example.net"])
+        #expect(draft.cc.isEmpty)
+        #expect(draft.subject == "Re: Dîner samedi ?")
+        #expect(draft.inReplyTo == "<m1@example.net>")
+        #expect(draft.references == "<m0@example.net> <m1@example.net>")
+        #expect(draft.accountId == "acc")
+        #expect(draft.quotedBody?.hasSuffix("> Salut\n> À samedi") == true)
+    }
+
+    @Test func replyToAllLeavesOutTheUserAndTheSender() {
+        let draft = Draft.answering(.replyAll, to: detail, bodyText: nil, ownAddresses: ["ALEX@example.org"])
+        #expect(draft.to == ["camille@example.net"])
+        #expect(draft.cc == ["lea@example.net", "jonas@example.com"])
+        #expect(draft.quotedBody == nil)
+    }
+
+    @Test func replyToHeaderWinsAndRePrefixIsNotDoubled() {
+        var message = detail
+        message.replyTo = [MailAddress(email: "list@example.net")]
+        message.subject = "RE: Dîner"
+        let draft = Draft.answering(.reply, to: message, bodyText: nil, ownAddresses: [])
+        #expect(draft.to == ["list@example.net"])
+        #expect(draft.subject == "RE: Dîner")
+    }
+
+    @Test func forwardHasNoRecipientAndCarriesTheHeaders() {
+        let draft = Draft.answering(.forward, to: detail, bodyText: "Texte", ownAddresses: [])
+        #expect(draft.to.isEmpty)
+        #expect(draft.subject == "Tr: Dîner samedi ?")
+        #expect(draft.inReplyTo == nil)
+        #expect(draft.quotedBody?.contains("De : Camille Durand <camille@example.net>") == true)
+        #expect(draft.quotedBody?.hasSuffix("\n\nTexte") == true)
+    }
+
+    @Test func quotedTextComesFromTheHTMLWhenThereIsNoText() {
+        let body = MessageBody(
+            html: "<style>\np{color:red}\n</style><p>Bonjour&nbsp;Alex,</p><p>A &lt; B &amp; C<br>fin</p>\n\n\n<div></div>",
+            text: nil)
+        #expect(body.plainText == "Bonjour Alex,\nA < B & C\nfin")
+        #expect(MessageBody(html: "<p>x</p>", text: "Texte").plainText == "Texte")
+        #expect(MessageBody(html: nil, text: nil).plainText == nil)
+    }
+
+    @Test func mailtoLinkFillsTheDraft() throws {
+        let url = try #require(URL(string: "mailto:camille@example.net,lea@example.net?subject=D%C3%AEner&cc=jonas@example.com&body=Salut"))
+        let draft = try #require(Draft(mailto: url))
+        #expect(draft.to == ["camille@example.net", "lea@example.net"])
+        #expect(draft.cc == ["jonas@example.com"])
+        #expect(draft.subject == "Dîner")
+        #expect(draft.body == "Salut")
+        #expect(Draft(mailto: try #require(URL(string: "https://example.net"))) == nil)
+    }
+
+    @Test func recipientsSplitAndValidate() {
+        #expect(Recipients.split("a@b.ch, c@d.org;e@f.net\ng@h.io ") == ["a@b.ch", "c@d.org", "e@f.net", "g@h.io"])
+        #expect(Recipients.isValid("camille@example.net"))
+        #expect(!Recipients.isValid("camille@example"))
+        #expect(!Recipients.isValid("@example.net"))
+        #expect(!Recipients.isValid("a b@example.net"))
+        #expect(!Recipients.isValid("a@@example.net"))
+    }
+
+    @Test func identitiesListAccountsThenAliases() {
+        let accounts = [
+            MailAccount(
+                id: "a", name: "Personnel", email: "alex@example.org", color: "#7da9ff", senderName: "Alex Martin",
+                aliases: [SenderAlias(id: "x", name: "Alex", email: "hello@example.org")]),
+            MailAccount(id: "b", name: "Travail", email: "alex@corp.example", color: "#2fd17c"),
+        ]
+        let identities = SenderIdentity.all(accounts)
+        #expect(identities.map(\.email) == ["alex@example.org", "hello@example.org", "alex@corp.example"])
+        #expect(identities.map(\.name) == ["Alex Martin", "Alex", "Travail"])
+        #expect(identities[1].aliasId == "x")
+        #expect(Set(identities.map(\.id)).count == 3)
+    }
+
+    @Test func sendCarriesTheFieldsTheServerReads() async throws {
+        let (client, transport) = try await signedIn()
+        let from = SenderIdentity(accountId: "acc", aliasId: "al", name: "Alex", email: "hello@example.org")
+        let file = OutgoingMessage.File(filename: "a.txt", contentType: "text/plain", data: Data("hi".utf8))
+        let outcome = try await client.send(
+            OutgoingMessage(
+                from: from, to: ["camille@example.net"], cc: ["lea@example.net"], subject: "Re: Dîner", body: "Oui",
+                quotedBody: "> Salut", inReplyTo: "<m1@example.net>", references: "<m1@example.net>",
+                priority: .high, files: [file]))
+        #expect(outcome == .sent(rejected: []))
+        let body = try #require(transport.lastBody)
+        #expect(body["accountId"] as? String == "acc")
+        #expect(body["aliasId"] as? String == "al")
+        #expect(body["to"] as? [String] == ["camille@example.net"])
+        #expect(body["cc"] as? [String] == ["lea@example.net"])
+        #expect(body["bcc"] == nil)
+        #expect(body["bodyIsHtml"] as? Bool == false)
+        #expect(body["quotedBody"] as? String == "> Salut")
+        #expect(body["inReplyTo"] as? String == "<m1@example.net>")
+        #expect(body["priority"] as? String == "high")
+        let attachments = try #require(body["attachments"] as? [[String: Any]])
+        #expect(attachments.first?["content"] as? String == "aGk=")
+        #expect(attachments.first?["encoding"] as? String == "base64")
+    }
+
+    @Test func sendWithoutRecipientIsRefusedWithTheServerMessage() async throws {
+        let (client, _) = try await signedIn()
+        let from = SenderIdentity(accountId: "acc", name: "Alex", email: "alex@example.org")
+        await #expect(throws: PlimailError.rejected("badRequest", message: "At least one recipient is required")) {
+            try await client.send(OutgoingMessage(from: from, to: [], subject: "", body: ""))
+        }
+    }
+}
+
+@Suite struct Agenda {
+    @Test func calendarsLeaveOutIgnoredOnes() async throws {
+        let (client, _) = try await signedIn()
+        let calendars = try await client.calendars()
+        #expect(calendars.map(\.name) == ["Travail", "Réunions", "Sport"])
+        #expect(calendars[0].color == "#7da9ff")
+    }
+
+    @Test func eventsParseTimedAndAllDayDates() async throws {
+        let (client, transport) = try await signedIn()
+        let start = Date(timeIntervalSince1970: 1_764_720_000)  // 2025-12-03, any range: the fixture ignores it
+        let events = try await client.events(
+            from: start, to: start.addingTimeInterval(7 * 86400), timeZone: TimeZone(identifier: "Europe/Zurich")!)
+        #expect(events.count == 6)
+        #expect(events.first?.allDay == true)
+        #expect(events.first?.summary == "Anniversaire de Léa")
+        let day = try #require(utc.date(from: DateComponents(year: 2026, month: 12, day: 3)))
+        let today = events.filter { $0.occurs(on: day, in: utc) }
+        #expect(today.map(\.summary) == ["Point hebdo", "Réunion de jeudi (déplacée)", "Sport"])
+        #expect(today.map(\.awaitsAnswer) == [false, true, false])
+        #expect(today[0].timeLabel(in: utc) == "08:00 – 08:30 · Visio")
+        let items = URLComponents(string: try #require(transport.requests.last?.path))?.queryItems ?? []
+        #expect(items.contains(URLQueryItem(name: "tz", value: "Europe/Zurich")))
+        #expect(items.contains { $0.name == "from" && $0.value?.hasPrefix("2025-12-03T") == true })
+    }
+
+    @Test func allDayEventCoversItsDaysOnly() throws {
+        let start = try #require(CalendarEvent.parseDate("2026-12-06", allDay: true, calendar: utc))
+        let end = try #require(CalendarEvent.parseDate("2026-12-07", allDay: true, calendar: utc))
+        let event = CalendarEvent(id: "e", eventId: "e", calendarId: "c", summary: "A", allDay: true, start: start, end: end)
+        #expect(event.occurs(on: start, in: utc))
+        #expect(!event.occurs(on: end, in: utc))
+        #expect(event.timeLabel(in: utc) == "Toute la journée")
+    }
+
+    @Test func newAllDayEventEndsTheNextDay() throws {
+        let day = try #require(utc.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 15)))
+        let event = NewEvent(calendarId: "c", summary: "Fête", allDay: true, start: day, end: day)
+        let dates = event.apiDates(in: utc)
+        #expect(dates.start == "2026-12-31")
+        #expect(dates.end == "2027-01-01")
+        let timed = NewEvent(calendarId: "c", summary: "A", allDay: false, start: day, end: day.addingTimeInterval(3600))
+        #expect(timed.apiDates(in: utc).start == "2026-12-31T15:00:00.000Z")
+    }
+
+    @Test func weekStartsOnMonday() throws {
+        let thursday = try #require(utc.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 12)))
+        let days = Week.days(around: thursday, calendar: utc)
+        #expect(days.count == 7)
+        #expect(days.map { utc.component(.day, from: $0) } == [30, 1, 2, 3, 4, 5, 6])
+    }
+
+    @Test func answerAndCreateAndSync() async throws {
+        let (client, transport) = try await signedIn()
+        try await client.answer(eventId: "ce000002", .accepted)
+        #expect(transport.lastBody?["status"] as? String == "ACCEPTED")
+        let start = Date(timeIntervalSince1970: 1_796_000_000)
+        try await client.create(NewEvent(calendarId: "cal", summary: "Sport", allDay: false, start: start, end: start))
+        #expect(transport.lastBody?["calendarId"] as? String == "cal")
+        #expect(transport.lastBody?["allDay"] as? Bool == false)
+        try await client.syncCalendars()
+        #expect(transport.requests.last?.path?.hasSuffix("/sync") == true)
+    }
+}
+
+@Suite struct People {
+    @Test func contactsAndTheirFilters() async throws {
+        let (client, transport) = try await signedIn()
+        let all = try await client.contacts()
+        #expect(all.total == 7)
+        #expect(all.contacts.first { $0.id.hasSuffix("2") }?.name == "Claire Dubois")
+        let collected = try await client.contacts(collected: true)
+        #expect(collected.contacts.map(\.name) == ["Jonas Weber", "Équipe support"])
+        let items = URLComponents(string: try #require(transport.requests.last?.path))?.queryItems ?? []
+        #expect(items.contains(URLQueryItem(name: "is_auto", value: "true")))
+        #expect(try await client.contacts(query: "léa").contacts.map(\.email) == ["lea.rossi@example.net"])
+    }
+
+    @Test func groupedByLetterWithoutAccents() {
+        let contacts = ["Émile", "camille", "Claire", "Zoé", "42", "Éva"].enumerated().map {
+            Contact(id: "\($0.offset)", name: $0.element, email: nil)
+        }
+        let groups = Contact.grouped(contacts)
+        #expect(groups.map(\.letter) == ["C", "E", "Z", "#"])
+        #expect(groups[0].contacts.map(\.name) == ["camille", "Claire"])
+        #expect(groups[1].contacts.map(\.name) == ["Émile", "Éva"])
+    }
+
+    @Test func createdContactComesBack() async throws {
+        let (client, transport) = try await signedIn()
+        let contact = try await client.create(NewContact(name: " Zoé ", email: "zoe@example.net"))
+        #expect(contact.name == "Zoé")
+        #expect(contact.email == "zoe@example.net")
+        #expect(transport.lastBody?["displayName"] as? String == "Zoé")
+        #expect(transport.lastBody?["phones"] == nil)
+    }
+
+    @Test func sessionsNameTheirDevice() async throws {
+        let (client, _) = try await signedIn()
+        let sessions = try await client.sessions()
+        #expect(sessions.map(\.isCurrent) == [true, false, false])
+        #expect(sessions.map(\.label) == ["Plimail · iPhone", "Firefox · Linux", "Safari · macOS"])
+        #expect(sessions[0].lastSeen != nil)
+    }
+}

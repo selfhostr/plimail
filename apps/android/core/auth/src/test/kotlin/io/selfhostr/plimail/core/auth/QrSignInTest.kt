@@ -51,6 +51,57 @@ class QrSignInTest {
     }
 
     @Test
+    fun `the origin shown is the real host, in ASCII, without user info or path`() {
+        fun origin(text: String) = QrPayload.parse(text)?.origin
+        // User info before the @ is not the host.
+        assertEquals("https://evil.example", origin("https://mail.example.org@evil.example/qr#pair=$code"))
+        assertEquals("https://evil.example", origin("https://mail.example.org:x@evil.example/qr#pair=$code"))
+        // A backslash is a slash in an http(s) URL (WHATWG, OkHttp): the host stays evil.example.
+        assertEquals("https://evil.example", origin("https://evil.example\\@mail.example.org/qr#pair=$code"))
+        // The path is not shown: it would read as the real name.
+        assertEquals("https://evil.example", origin("https://evil.example/mail.example.org/qr#pair=$code"))
+        // A lookalike IDN (Cyrillic a) is shown as punycode, the host is lower case, a non default port stays.
+        assertEquals("https://xn--mil-6cd.example.org", origin("https://m\u0430il.example.org/qr#pair=$code"))
+        assertEquals("https://mail.example.org:8443", origin("HTTPS://MAIL.Example.org:8443/qr#pair=$code"))
+        assertEquals("https://mail.example.org", origin("https://mail.example.org:443/qr#pair=$code"))
+        assertEquals("http://10.0.2.2:3000", origin("http://10.0.2.2:3000/qr#pair=$code"))
+        // The stored server has no user info either.
+        assertEquals("https://evil.example", QrPayload.parse("https://a:b@evil.example/qr#login=$id")!!.server.toString())
+    }
+
+    @Test
+    fun `a claim never prints its verifier`() {
+        val verifier = Pkce.verifier()
+        val claim = QrClaim(ServerUrl.parse("https://mail.example.org")!!, id, verifier, 120)
+        assertTrue(verifier !in claim.toString())
+        assertTrue(verifier !in QrException(QrError.Expired).toString())
+    }
+
+    @Test
+    fun `flow A waits paced, stops at the expiry, and a failed claim leaves no server behind`() = runTest {
+        val payload = QrPayload.Pair(ServerUrl.parse(base)!!, code)
+        mock.current.clear()
+        mock.enqueueJson(404, """{"error":"Pairing code not found or expired","code":"expired"}""")
+        assertThrows<QrException> { pairing.claim(payload, "P") }
+        assertNull(mock.current.url)
+
+        // A server that answers `claimed` at once: polled again only after the minimum interval.
+        val claim = QrClaim(payload.server, id, Pkce.verifier(), 120)
+        repeat(2) { mock.enqueueJson(200, """{"status":"claimed","expiresAt":"2026-12-04T10:02:00.000Z"}""") }
+        mock.enqueueJson(200, completed)
+        mock.current.set(payload.server, null)
+        assertEquals("plmd_qr", pairing.await(claim, minInterval = kotlin.time.Duration.parse("200ms")).token)
+        // Two short answers, two pauses of almost 200 ms (virtual time of runTest).
+        assertTrue(testScheduler.currentTime >= 300, "${testScheduler.currentTime}")
+
+        // Past the expiry: nothing is sent.
+        val before = mock.server.requestCount
+        val expired = QrClaim(payload.server, id, Pkce.verifier(), 0)
+        assertEquals(QrError.Expired, assertThrows<QrException> { pairing.await(expired) }.error)
+        assertEquals(before, mock.server.requestCount)
+    }
+
+    @Test
     fun `S256 challenge of RFC 7636 appendix B, fresh 43 character verifiers`() {
         assertEquals("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", Pkce.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"))
         val a = Pkce.verifier()
@@ -108,6 +159,8 @@ class QrSignInTest {
         mock.enqueueJson(429, """{"error":"Too many attempts. Please try again later."}""")
         assertEquals(QrError.TooManyAttempts, assertThrows<QrException> { pairing.claim(payload, "P") }.error)
 
+        // A claim that succeeded points the client at the server of the QR (a failed one clears it).
+        mock.current.set(payload.server, null)
         val claim = QrClaim(payload.server, id, Pkce.verifier(), 120)
         suspend fun exchange(status: Int, json: String): QrError {
             mock.enqueueJson(status, json)

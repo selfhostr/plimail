@@ -34,6 +34,11 @@ export type DiscoveryResult = {
   smtpUsername: string | null;
   oauth: 'google' | 'microsoft' | null;
   caldavUrl: string | null;
+  /**
+   * Internal, not sent to the web: `caldavUrl` came from the `_caldavs._tcp` SRV record, which DNS without
+   * DNSSEC does not vouch for (RFC 6764 section 8).
+   */
+  caldavFromSrv?: boolean;
 };
 
 type Policy = { allowPrivate: boolean; allowNonstandardPorts: boolean };
@@ -368,5 +373,6 @@ export async function discoverAccountSettings(email: string, ctx: Ctx): Promise<
     oauth,
     // A provider with its own sign-in has no CalDAV to reach with a password.
     caldavUrl: oauth ? null : (found.caldavUrl ?? caldavSrv ?? null),
+    caldavFromSrv: !oauth && !found.caldavUrl && !!caldavSrv,
   };
 }

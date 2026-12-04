@@ -18,7 +18,6 @@ const notFound = () => HttpResponse.json({ error: 'Message not found' }, { statu
 
 const extras = {
   folders: new Map<string, In<typeof MailFolder>[]>(),
-  whitelist: [] as string[],
   scheduled: [] as In<typeof ScheduledMessage>[],
 };
 
@@ -84,7 +83,6 @@ const undoTokens = new Map<string, In<typeof ScheduledMessage>>();
 
 export function resetMailExtras() {
   extras.folders.clear();
-  extras.whitelist = [];
   extras.scheduled = [];
   seeded = false;
   undoTokens.clear();
@@ -103,6 +101,8 @@ async function json<T>(request: Request): Promise<T> {
 }
 
 export const mailExtraHandlers = [
+  // No message of the mock mailbox asks for a read receipt.
+  http.get(path('mailSend.getReadReceipt'), () => HttpResponse.json({ status: 'none', mode: 'ask' })),
   http.get(path('mail.listFolders'), ({ params }) => HttpResponse.json(foldersOf(String(params.id)))),
   http.post(path('mail.bulkRead'), async ({ request }) => {
     const { ids, read } = await json<{ ids: string[]; read: boolean }>(request);
@@ -212,11 +212,6 @@ export const mailExtraHandlers = [
     if (!m.unsubscribe) return HttpResponse.json({ error: 'No unsubscribe header' }, { status: 400 });
     mail.unsubscribeMail(id);
     return HttpResponse.json({ ok: true, type: 'one-click' });
-  }),
-  http.post(path('auth.whitelistAdd'), async ({ request }) => {
-    const { value } = await json<{ value: string }>(request);
-    extras.whitelist.push(value);
-    return HttpResponse.json({ ok: true });
   }),
   // A tiny PNG and PDF, so that the preview has something to show.
   http.get(path('mail.getAttachment'), ({ params, request }) => {

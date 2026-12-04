@@ -10,6 +10,7 @@ import {
   FAVICON_TTL_MS,
   FaviconCache,
   type FaviconResult,
+  faviconProviderFrom,
   normalizeSenderDomain,
   registrableDomain,
   resolveFavicon,
@@ -29,6 +30,8 @@ export type SenderFaviconOptions = {
   outbound?: Outbound;
   cache?: FaviconCache;
   now?: () => number;
+  /** Icon service of the last fallback; default from PLIMAIL_FAVICON_PROVIDER. */
+  provider?: string;
   /** How a first read of another user's cache entry waits out the fetch time (tests record it). */
   sleep?: (ms: number) => Promise<void>;
 };
@@ -40,6 +43,7 @@ export function senderFaviconRoutes(opts: SenderFaviconOptions = {}): RouteModul
   const cache = opts.cache ?? new FaviconCache(opts.now);
   const limiter = new UserLimiter(PER_USER);
   const sleep = opts.sleep ?? realSleep;
+  const provider = 'provider' in opts ? opts.provider : faviconProviderFrom(process.env);
   return (api) => {
     const { db, auth } = api.deps;
     api.route(
@@ -77,7 +81,7 @@ export function senderFaviconRoutes(opts: SenderFaviconOptions = {}): RouteModul
           result = cached.result;
         } else {
           result = await limiter.run(userId, () =>
-            resolveFavicon(domain, { outbound, cache, now: opts.now }),
+            resolveFavicon(domain, { outbound, cache, now: opts.now, provider }),
           );
           cache.markRead(domain, userId);
         }

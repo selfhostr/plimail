@@ -2,7 +2,7 @@ import { createDb } from '@plimail/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { MessageRow } from '../sync/exec/rows.ts';
 import { upsertMessages } from '../sync/exec/store.ts';
-import { storedNormalizedSubject } from './threading.ts';
+import { accountLookups, storedNormalizedSubject } from './threading.ts';
 
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const silent = {
@@ -397,5 +397,30 @@ describe.skipIf(!url)('read-model columns on the sync insert path (postgres)', (
       .execute();
     expect(rows).toHaveLength(subjects.length);
     for (const r of rows) expect(storedNormalizedSubject(r.subject)).toBe(r.normalized_subject);
+  });
+  it('reads the stored mail of several subjects in one query, as it reads each one alone', async () => {
+    await sync(
+      [
+        { mid: '<s1>', subject: 'Plan' },
+        { mid: '<s2>', subject: 'Re: Plan', from: OWNER, to: ['anna@partner.com'] },
+        { mid: '<s3>', subject: 'Budget' },
+        { mid: '<s4>', subject: 'Re: Budget' },
+        { mid: '<s5>', subject: 'Other' },
+      ],
+      'one-batch',
+    );
+    const lookups = accountLookups(db, accountId);
+    const since = new Date(base - 86_400_000);
+    const subjects = ['plan', 'budget', 'other', 'missing'];
+    const batched = await (lookups.bySubjects as NonNullable<typeof lookups.bySubjects>)(subjects, since, 1);
+    for (const subject of subjects) {
+      const alone = await lookups.bySubject(subject, since, 1);
+      expect(batched.get(subject) ?? []).toEqual(alone);
+    }
+    const two = await (lookups.bySubjects as NonNullable<typeof lookups.bySubjects>)(['plan'], since, 10);
+    expect(two.get('plan')).toHaveLength(2);
+    expect(await (lookups.bySubjects as NonNullable<typeof lookups.bySubjects>)([], since, 10)).toEqual(
+      new Map(),
+    );
   });
 });

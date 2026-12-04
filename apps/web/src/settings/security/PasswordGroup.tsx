@@ -66,7 +66,7 @@ export function PasswordGroup({ hasPassword }: { hasPassword: boolean }) {
   return (
     <Group title={p.title}>
       {hasPassword ? (
-        <Row label={p.label} hint={p.hint}>
+        <Row label={p.label}>
           <TextButton
             onPress={() => {
               setDone(false);

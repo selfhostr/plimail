@@ -30,7 +30,7 @@ export function EventsGroup() {
   });
   const events = list.data?.pages.flatMap((p) => p.events) ?? [];
   return (
-    <Group title={t.title} hint={t.hint} wide>
+    <Group title={t.title} wide>
       {list.isPending ? (
         <Loading />
       ) : list.isError ? (

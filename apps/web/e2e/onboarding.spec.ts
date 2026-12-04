@@ -19,42 +19,75 @@ async function axe(page: Page) {
   expect(violations).toEqual([]);
 }
 
+let tag = '';
+let current: 'light' | 'dark' = 'dark';
+
 async function shot(page: Page, name: string) {
   mkdirSync(outDir, { recursive: true });
-  await page.screenshot({ path: join(outDir, `onboarding-${name}.png`) });
+  // The mock preferences say dark and come back after a step: the theme under test goes over them.
+  await page.evaluate((t) => {
+    document.documentElement.dataset.theme = t;
+  }, current);
+  await page.screenshot({ path: join(outDir, `onboarding-${name}${tag}.png`) });
 }
 
-test('a user with no account goes from the address to a synced mailbox', async ({ page }) => {
-  await page.addInitScript(() => {
-    (window as unknown as { __mockNoAccounts: boolean }).__mockNoAccounts = true;
+/** Starts a page in the given theme before its first paint. */
+async function inTheme(page: Page, theme: 'light' | 'dark') {
+  tag = `-${theme === 'light' ? 'clair' : 'sombre'}`;
+  current = theme;
+  await page.addInitScript((t) => {
+    try {
+      localStorage.setItem('plimail.theme', t);
+    } catch {
+      // storage blocked
+    }
+  }, theme);
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`a user with no account goes from the welcome to a synced mailbox, then the theme (${theme})`, async ({
+    page,
+  }) => {
+    await inTheme(page, theme);
+    await page.addInitScript(() => {
+      (window as unknown as { __mockNoAccounts: boolean }).__mockNoAccounts = true;
+    });
+    await page.goto('/mail');
+    await expect(page.getByRole('heading', { name: 'Bienvenue sur Plimail' })).toBeVisible();
+    await shot(page, '0-bienvenue');
+    await axe(page);
+    await page.getByRole('button', { name: 'Ajouter un compte mail' }).click();
+    await page.getByRole('textbox', { name: 'Adresse e-mail' }).fill('noe@perso.test');
+    await shot(page, '1-adresse');
+    await axe(page);
+    await page.getByRole('button', { name: 'Continuer' }).click();
+
+    await page.getByLabel('Mot de passe').fill('wrong');
+    await page.getByRole('button', { name: 'Se connecter' }).click();
+    await expect(page.getByRole('alert')).toContainText('Mot de passe refusé');
+    await shot(page, '2-mot-de-passe-refuse');
+    await axe(page);
+
+    await page.getByLabel('Mot de passe').fill('secret');
+    await page.getByRole('button', { name: 'Se connecter' }).click();
+    await expect(page.getByRole('list', { name: 'Dossiers à synchroniser' })).toBeVisible();
+    await page.getByRole('checkbox', { name: /Archive/ }).uncheck();
+    await shot(page, '3-dossiers');
+    await axe(page);
+    await page.getByRole('button', { name: 'Continuer' }).click();
+
+    await expect(page.getByText(/\d+ sur 600 mails/)).toBeVisible({ timeout: 10_000 });
+    await shot(page, '4-synchro');
+    await axe(page);
+    await expect(page.getByText('Votre boîte est prête.')).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Continuer', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Choisissez l’apparence' })).toBeVisible();
+    await shot(page, '5-apparence');
+    await axe(page);
+    await page.getByRole('button', { name: 'Ouvrir mon courrier' }).click();
+    await expect(page).toHaveURL(/\/mail/);
   });
-  await page.goto('/mail');
-  await page.getByRole('textbox', { name: 'Adresse e-mail' }).fill('noe@perso.test');
-  await shot(page, '1-adresse');
-  await axe(page);
-  await page.getByRole('button', { name: 'Continuer' }).click();
-
-  await page.getByLabel('Mot de passe').fill('wrong');
-  await page.getByRole('button', { name: 'Se connecter' }).click();
-  await expect(page.getByRole('alert')).toContainText('Mot de passe refusé');
-  await shot(page, '2-mot-de-passe-refuse');
-  await axe(page);
-
-  await page.getByLabel('Mot de passe').fill('secret');
-  await page.getByRole('button', { name: 'Se connecter' }).click();
-  await expect(page.getByRole('list', { name: 'Dossiers à synchroniser' })).toBeVisible();
-  await page.getByRole('checkbox', { name: /Archive/ }).uncheck();
-  await shot(page, '3-dossiers');
-  await axe(page);
-  await page.getByRole('button', { name: 'Continuer' }).click();
-
-  await expect(page.getByText(/\d+ sur 600 mails/)).toBeVisible({ timeout: 10_000 });
-  await shot(page, '4-synchro');
-  await axe(page);
-  await expect(page.getByText('Ta boîte est prête.')).toBeVisible({ timeout: 15_000 });
-  await page.getByRole('button', { name: 'Ouvrir ma boîte' }).click();
-  await expect(page).toHaveURL(/\/mail/);
-});
+}
 
 test('an account in error shows its cause and the action, and axe finds no violation', async ({ page }) => {
   await page.addInitScript(() => {

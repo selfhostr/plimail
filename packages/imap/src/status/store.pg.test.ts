@@ -1,5 +1,5 @@
 import { createDb } from '@plimail/core';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { publicFolderCounts, type StatusSample } from './rules.ts';
 import { createStatusStore } from './store.ts';
 
@@ -90,6 +90,41 @@ describe.skipIf(!url)('folder status store (postgres)', () => {
     expect(await store.recordSample(id, newer, sample({ messages: 20 }))).toBe(true);
     expect(await store.recordSample(id, older, sample({ messages: 1 }))).toBe(false);
     expect((await get(id)).server?.total).toBe(20);
+  });
+
+  it('a revision the sequence never issued (rows restored from another database) does not freeze the counts', async () => {
+    // A data-only restore copies the rows' revisions but not the sequence: they sit above anything it issues.
+    const id = await addFolder(
+      'R',
+      'server_total_count, server_unread_count, server_counts_at, server_count_revision, status_attempt_revision',
+      `2, 1, now() - interval '3 hours', (select last_value + 5000 from folder_status_revision), (select last_value + 5000 from folder_status_revision)`,
+    );
+    const warn = vi.fn();
+    const logged = createStatusStore(db, { warn });
+    expect(
+      await logged.recordSample(id, await store.nextRevision(), sample({ messages: 0, unseen: 0 })),
+    ).toBe(true);
+    expect(warn).toHaveBeenCalledOnce();
+    const f = await get(id);
+    expect(f.server).toMatchObject({ total: 0, unread: 0 });
+    expect(Date.now() - (f.server?.at.getTime() ?? 0)).toBeLessThan(60_000);
+    expect(publicFolderCounts(f, 2, new Date()).counts_stale).toBe(false);
+    // ordering against the revisions it does issue holds again from there
+    const older = await store.nextRevision();
+    expect(await logged.recordSample(id, await store.nextRevision(), sample({ messages: 3 }))).toBe(true);
+    expect(await logged.recordSample(id, older, sample({ messages: 9 }))).toBe(false);
+    expect((await get(id)).server?.total).toBe(3);
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it('a failed STATUS is recorded over a revision the sequence never issued', async () => {
+    const id = await addFolder(
+      'S',
+      'status_attempt_revision, status_attempted_at',
+      `(select last_value + 5000 from folder_status_revision), now() - interval '3 hours'`,
+    );
+    await store.recordError(id, await store.nextRevision(), 'timeout');
+    expect((await get(id)).statusError).toBe('timeout');
   });
 
   it('an error keeps the last good counts, caps the message at 300 chars, and a good sample clears it', async () => {

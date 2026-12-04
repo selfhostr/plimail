@@ -22,6 +22,7 @@ import {
 import { sql } from 'kysely';
 import type { MailOps } from './engine.ts';
 import { sniffImageType } from './imageProxy.ts';
+import { paintsItsOwnColors } from './render.ts';
 import { FOLDER_UID_VALIDITY, IS_DRAFT, refOf } from './store.ts';
 
 export const BODY_FETCH_TIMEOUT_MS = 40_000;
@@ -166,13 +167,25 @@ export async function imagePrefs(db: Database, userId: string): Promise<ImagePre
   const row = await db.selectFrom('users').select('preferences').where('id', '=', userId).executeTakeFirst();
   const p = (row?.preferences ?? {}) as Record<string, unknown>;
   const list = (p.imageWhitelist ?? {}) as Record<string, unknown>;
-  const strings = (v: unknown) =>
-    Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').map((x) => x.toLowerCase()) : [];
+  // MailFlow kept `{ domains, addresses }` as typed by the user: tolerate case, spaces, `@example.com` and
+  // `.example.com`, which all mean the domain.
+  const strings = (v: unknown, bare = false) =>
+    Array.isArray(v)
+      ? v
+          .filter((x): x is string => typeof x === 'string')
+          .map((x) =>
+            x
+              .trim()
+              .toLowerCase()
+              .replace(bare ? /^[@.]+/ : /^$/, ''),
+          )
+          .filter(Boolean)
+      : [];
   return {
     block: p.blockRemoteImages !== false,
     never: p.remoteImages === 'never' && p.blockRemoteImages !== false,
     addresses: strings(list.addresses),
-    domains: strings(list.domains),
+    domains: strings(list.domains, true),
   };
 }
 
@@ -453,7 +466,7 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
     const parts = splitDarkScheme(shown);
     html = parts.html;
     darkCss = parts.darkCss;
-    lightOnly = parts.lightOnly;
+    lightOnly = parts.lightOnly || (!darkCss && html !== null && paintsItsOwnColors(html));
     // What drives the "load images" button: a change to the HTML itself, as before.
     hasBlocked = blocked && html !== splitDarkScheme(local).html;
   }

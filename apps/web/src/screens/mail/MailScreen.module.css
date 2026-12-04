@@ -144,6 +144,38 @@
   line-height: 1.4;
 }
 
+/* The time left to take the action back: the bar runs out over `UNDO_MS`. Hidden when motion is reduced. */
+[data-undo-notice] {
+  position: relative;
+  overflow: hidden;
+}
+
+.undoProgress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: var(--c-primary);
+  transform-origin: left center;
+  animation: undo-run linear forwards;
+}
+
+@keyframes undo-run {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .undoProgress {
+    display: none;
+  }
+}
+
 .noticeText {
   flex: 1;
 }

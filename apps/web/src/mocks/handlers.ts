@@ -22,6 +22,7 @@ import { applyPreferencesPatch } from './preferences.ts';
 import * as reactions from './reactions.ts';
 import { searchContacts } from './safetyFixtures.ts';
 import { settingsHandlers } from './settings/index.ts';
+import { pgpRawHandlers } from './settings/pgp.ts';
 import { syncHandlers, syncSocket } from './syncStatusFixtures.ts';
 import * as tasksFx from './tasksFixtures.ts';
 
@@ -43,9 +44,11 @@ const notFound = () => HttpResponse.json({ error: 'Message not found' }, { statu
 
 /** The mail screen's routes, on the in-memory mailbox of `mailFixtures.ts`. */
 export const mailHandlers = [
-  http.get(path('contacts.list'), ({ request }) =>
-    HttpResponse.json(searchContacts(new URL(request.url).searchParams.get('q'))),
-  ),
+  // Without `q` it is the contacts screen listing everything: those tests bring their own `contacts.list`.
+  http.get(path('contacts.list'), ({ request }) => {
+    const q = new URL(request.url).searchParams.get('q');
+    return HttpResponse.json(q === null ? { contacts: [], total: 0 } : searchContacts(q));
+  }),
   http.get(path('mail.listMessages'), ({ request }) => {
     const q = new URL(request.url).searchParams;
     if (q.get('folder') === 'Snoozed') return HttpResponse.json(mail.snoozedList(new Date()));
@@ -284,16 +287,27 @@ function contactWrites() {
 }
 
 /** The preferences the mock server holds: a PATCH changes them, so a reload shows what was saved. */
-let preferences: Record<string, unknown> = { ...fx.preferences };
+let preferences: Record<string, unknown> = { ...fx.preferences, ...mockTheme() };
 /** The bodies of the PATCH requests it received, oldest first. */
 export const preferencePatches: Record<string, unknown>[] = [];
+/** `localStorage['plimail.mock.theme']` = `light` starts the mock account on the light theme (screenshots, QA). */
+function mockTheme(): Record<string, unknown> {
+  try {
+    return globalThis.localStorage?.getItem('plimail.mock.theme') === 'light'
+      ? { theme: 'selfhostr-light' }
+      : {};
+  } catch {
+    return {};
+  }
+}
 export function resetPreferences() {
-  preferences = { ...fx.preferences };
+  preferences = { ...fx.preferences, ...mockTheme() };
   preferencePatches.length = 0;
 }
 
 export const handlers = [
   signatureSwitch,
+  ...pgpRawHandlers,
   ...syncHandlers,
   ...calendarWriteHandlers(),
   ...calendarMoreHandlers,
@@ -310,6 +324,15 @@ export const handlers = [
     const patch = (await request.json()) as Record<string, unknown>;
     preferencePatches.push(patch);
     preferences = applyPreferencesPatch(preferences, patch);
+    return HttpResponse.json({ ok: true });
+  }),
+  // The trusted-sender lists live in the preferences, as `imageWhitelist: { addresses, domains }`.
+  http.post(`*${contractRoute('auth.whitelistAdd').path}`, async ({ request }) => {
+    const { type, value } = (await request.json()) as { type: 'address' | 'domain'; value: string };
+    const key = type === 'address' ? 'addresses' : 'domains';
+    const list = (preferences.imageWhitelist ?? {}) as { addresses?: string[]; domains?: string[] };
+    const next = [...new Set([...(list[key] ?? []), value.trim().toLowerCase()])];
+    preferences = { ...preferences, imageWhitelist: { ...list, [key]: next } };
     return HttpResponse.json({ ok: true });
   }),
   ...onboardingHandlers,

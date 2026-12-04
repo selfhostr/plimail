@@ -66,6 +66,7 @@ import { categoryCounts, cursorPageable, decodeCursor, listMessages, pageOf } fr
 import { type Outbound, systemOutbound } from '../mail/outbound.ts';
 import { PartSizes } from '../mail/partStream.ts';
 import {
+  cadenceOf,
   getMessage,
   getReactions,
   getThread,
@@ -295,15 +296,16 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
   /** Users with a message source being fetched: it is buffered whole, so one at a time per user. */
   const rawsInProgress = new Set<string>();
   const { db } = ctx;
+  const cadence = cadenceOf(api.deps.engine);
 
   api.route(readRoute('mail.listFolders'), async (c, { params }) => {
-    const folders = await listFolders(db, c.get('userId'), params.id);
+    const folders = await listFolders(db, c.get('userId'), params.id, Date.now(), cadence);
     return folders ? c.json(folders) : fail(c, 404, 'Account not found');
   });
 
   api.route(readRoute('mail.unreadCounts'), async (c) => {
     c.header('Cache-Control', 'no-store');
-    return c.json(await unreadCounts(db, c.get('userId')));
+    return c.json(await unreadCounts(db, c.get('userId'), Date.now(), cadence));
   });
 
   api.route(
@@ -1180,7 +1182,7 @@ function registerActions(api: Api, ctx: MailContext) {
       // disabled, engine not bridged yet). For all accounts the null one is always ours.
       ctx.runtime.background(ctx.log, 'manual sync', async () => {
         const announced = await syncAnnounced(ctx, userId, () =>
-          Promise.allSettled(ids.map((id) => ctx.ops.syncFolder(id, 'INBOX'))).then((results) => {
+          Promise.allSettled(ids.map((id) => ctx.ops.syncNow(id))).then((results) => {
             for (const r of results) {
               if (r.status === 'rejected') ctx.log.warn({ err: r.reason }, 'manual sync failed');
             }

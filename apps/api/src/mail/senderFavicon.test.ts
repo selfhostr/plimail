@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { fakeOutbound } from './fakeOutbound.ts';
+import { fakeOutbound, PNG } from './fakeOutbound.ts';
 import { guardedFetch } from './outbound.ts';
-import { iconLinks, normalizeSenderDomain, registrableDomain } from './senderFavicon.ts';
+import {
+  faviconProviderFrom,
+  fetchDomainFavicon,
+  iconLinks,
+  normalizeSenderDomain,
+  registrableDomain,
+} from './senderFavicon.ts';
 
 describe('sender favicon helpers', () => {
   it('normalizes a domain to lowercase ASCII and refuses anything else', () => {
@@ -72,5 +78,96 @@ describe('sender favicon helpers', () => {
       timeoutMs: 1000,
     });
     expect((await res.readPrefix(10)).byteLength).toBe(10);
+  });
+});
+
+describe('fetchDomainFavicon fallbacks', () => {
+  const ICO = new Uint8Array([0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 32, 0, 0, 0, 0, 0, 22, 0, 0, 0]);
+  const html = (body: string) => ({
+    status: 200,
+    headers: { 'content-type': 'text/html' },
+    body: new TextEncoder().encode(body),
+  });
+  const setup = () => {
+    const net = fakeOutbound();
+    for (const h of ['a.example.com', 'www.a.example.com', 'twenty-icons.com'])
+      net.dns.set(h, ['93.184.216.34']);
+    const get = (url: string, accept: string) =>
+      guardedFetch(net.outbound, url, {
+        method: 'GET',
+        headers: { Accept: accept },
+        headersTimeoutMs: 1000,
+        timeoutMs: 1000,
+      });
+    return { net, get };
+  };
+
+  it('finds the icon on the www host when the bare domain has nothing', async () => {
+    const { net, get } = setup();
+    net.replies.set('https://www.a.example.com/favicon.ico', { status: 200, body: PNG });
+    const r = await fetchDomainFavicon(get, 'a.example.com');
+    expect(r.kind).toBe('image');
+    expect(net.requests.some((q) => q.url.toString() === 'https://www.a.example.com/favicon.ico')).toBe(true);
+  });
+
+  it('falls back to the apple-touch-icon at the root when the page declares no icon', async () => {
+    const { net, get } = setup();
+    net.replies.set('https://a.example.com/', html('<html><head></head></html>'));
+    net.replies.set('https://a.example.com/apple-touch-icon.png', { status: 200, body: PNG });
+    expect((await fetchDomainFavicon(get, 'a.example.com')).kind).toBe('image');
+  });
+
+  it('reads an ICO and a linked icon of the home page', async () => {
+    const { net, get } = setup();
+    net.replies.set('https://a.example.com/favicon.ico', { status: 200, body: ICO });
+    expect(await fetchDomainFavicon(get, 'a.example.com')).toMatchObject({
+      kind: 'image',
+      type: 'image/x-icon',
+    });
+    const second = setup();
+    second.net.replies.set('https://a.example.com/', html('<link rel="icon" href="/i/x.png">'));
+    second.net.replies.set('https://a.example.com/i/x.png', { status: 200, body: PNG });
+    expect((await fetchDomainFavicon(second.get, 'a.example.com')).kind).toBe('image');
+  });
+
+  it('asks the icon service last, and only when a provider is given', async () => {
+    const { net, get } = setup();
+    for (const host of ['a.example.com', 'www.a.example.com'])
+      for (const path of ['favicon.ico', '', 'apple-touch-icon.png'])
+        net.replies.set(`https://${host}/${path}`, { status: 404 });
+    net.replies.set('https://twenty-icons.com/a.example.com/64', { status: 200, body: PNG });
+    expect(await fetchDomainFavicon(get, 'a.example.com')).toEqual({ kind: 'miss', reason: 'not-found' });
+    expect(net.requests.some((q) => q.url.host === 'twenty-icons.com')).toBe(false);
+    expect((await fetchDomainFavicon(get, 'a.example.com', 'https://twenty-icons.com')).kind).toBe('image');
+  });
+
+  it('refuses SVG, HTML soft 404 and a redirect to a private address; transient stays retryable', async () => {
+    const { net, get } = setup();
+    net.replies.set('https://a.example.com/favicon.ico', {
+      status: 200,
+      headers: { 'content-type': 'image/svg+xml' },
+      body: new TextEncoder().encode('<svg onload="x"/>'),
+    });
+    net.replies.set('https://www.a.example.com/favicon.ico', {
+      status: 302,
+      headers: { location: 'https://10.0.0.1/favicon.ico' },
+    });
+    net.replies.set('https://a.example.com/', html('<p>soft 404</p>'));
+    net.replies.set('https://a.example.com/apple-touch-icon.png', { status: 404 });
+    net.replies.set('https://www.a.example.com/', html('<p>soft 404</p>'));
+    net.replies.set('https://www.a.example.com/apple-touch-icon.png', { status: 404 });
+    expect(await fetchDomainFavicon(get, 'a.example.com')).toEqual({ kind: 'miss', reason: 'not-found' });
+    expect(net.requests.some((q) => q.url.hostname === '10.0.0.1')).toBe(false);
+    net.replies.set('https://a.example.com/favicon.ico', { status: 503 });
+    expect(await fetchDomainFavicon(get, 'a.example.com')).toEqual({ kind: 'miss', reason: 'transient' });
+  });
+
+  it('reads the provider from the environment', () => {
+    expect(faviconProviderFrom({})).toBe('https://twenty-icons.com');
+    expect(faviconProviderFrom({ PLIMAIL_FAVICON_PROVIDER: 'off' })).toBeUndefined();
+    expect(faviconProviderFrom({ PLIMAIL_FAVICON_PROVIDER: 'http://x.test' })).toBeUndefined();
+    expect(faviconProviderFrom({ PLIMAIL_FAVICON_PROVIDER: 'https://icons.test' })).toBe(
+      'https://icons.test',
+    );
   });
 });

@@ -12,7 +12,7 @@ export function DataSection() {
     <Grid>
       <FullExport />
       <ExportGroup />
-      <Group title={d.importTitle} hint={d.importHint} wide>
+      <Group title={d.importTitle} info={d.importHint} wide>
         <ImportMail />
         <ImportIcs />
         <ImportVcf />

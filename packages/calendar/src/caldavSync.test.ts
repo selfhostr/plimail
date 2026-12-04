@@ -98,6 +98,7 @@ function memoryStore() {
   const calendars: CalendarRow[] = [];
   const events = new Map<string, StoredEvent & { calendarId: string; updatedAt: number }>();
   const key = (calendarId: string, href: string) => `${calendarId} ${href}`;
+  let statements = 0;
   const store: CalendarSyncStore = {
     async now() {
       clock += 1000;
@@ -137,13 +138,16 @@ function memoryStore() {
         if (e && e.updatedAt < startedAt.getTime()) events.delete(key(calendarId, href));
       }
     },
-    async upsertEvent(calendar, ev, startedAt) {
+    async upsertEvents(calendar, batch, startedAt) {
+      statements++;
       const row = calendars.find((c) => c.id === calendar.id);
       if (!row || row.ignored) return;
-      const old = events.get(key(calendar.id, ev.href));
-      if (old && old.updatedAt >= startedAt.getTime()) return;
-      clock += 1;
-      events.set(key(calendar.id, ev.href), { ...ev, calendarId: calendar.id, updatedAt: clock });
+      for (const ev of batch) {
+        const old = events.get(key(calendar.id, ev.href));
+        if (old && old.updatedAt >= startedAt.getTime()) continue;
+        clock += 1;
+        events.set(key(calendar.id, ev.href), { ...ev, calendarId: calendar.id, updatedAt: clock });
+      }
     },
     async setCtag(calendarId, ctag) {
       const row = calendars.find((c) => c.id === calendarId);
@@ -169,6 +173,8 @@ function memoryStore() {
     account,
     calendars,
     events,
+    /** Calls to upsertEvents so far. */
+    statements: () => statements,
     touch: () => {
       clock += 10_000;
     },
@@ -214,6 +220,26 @@ describe('CaldavSync', () => {
     const again = seen.slice(before);
     // The kept home is listed directly (no discovery) and no event is listed or fetched.
     expect(again.map((r) => r.method)).toEqual(['PROPFIND']);
+  });
+
+  it('writes the events of a first sync in a few statements, not one per event', async () => {
+    const { remote, mem, sync } = setup();
+    remote.calendars.set('/cal/ann/work/', {
+      name: 'Work',
+      ctag: 'c1',
+      events: new Map(
+        Array.from({ length: 450 }, (_, i) => [
+          `e${i}.ics`,
+          { etag: `"v${i}"`, ical: ics(`e${i}`, `Event ${i}`) },
+        ]),
+      ),
+    });
+    expect(await sync.syncAccount('acc1')).toEqual({ ok: true });
+    expect(mem.events.size).toBe(450);
+    expect(mem.statements()).toBe(3);
+    // Nothing changed: nothing written.
+    expect(await sync.syncAccount('acc1')).toEqual({ ok: true });
+    expect(mem.statements()).toBe(3);
   });
 
   it('fetches only changed events, drops deleted ones, and never resurrects one the user removed', async () => {

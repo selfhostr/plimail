@@ -62,7 +62,7 @@ describe('delete an account', () => {
     const { user, list } = await open();
     await pick(user, rowOf(list, 'Factures'), 'Factures', 'Supprimer');
     const dialog = await screen.findByRole('alertdialog', { name: 'Supprimer le compte Factures ?' });
-    expect(within(dialog).getByText(/Ton courrier reste sur le serveur/)).toBeTruthy();
+    expect(within(dialog).getByText(/Votre courrier reste sur le serveur/)).toBeTruthy();
     expect(within(dialog).getByText(/factures@perso\.test/)).toBeTruthy();
     expect(calls('accounts.delete')).toHaveLength(0);
     await user.click(within(dialog).getByRole('button', { name: 'Supprimer le compte' }));
@@ -150,6 +150,86 @@ describe('add an account', () => {
     expect(calls('accounts.test')).toHaveLength(1);
     expect(calls('accounts.create')).toHaveLength(1);
     expect(await within(list).findByText('exemple.ch')).toBeTruthy();
+  });
+
+  it('offers the calendar and the contacts found for the new account, both unticked', async () => {
+    const { user } = await open();
+    const dialog = await fillAndDetect(user, 'iris@cloud.test');
+    await within(dialog).findByText(/Réglages de cloud\.test trouvés/);
+    await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    const offer = await screen.findByRole('dialog', { name: 'Agenda et contacts' });
+    const cal = await within(offer).findByRole('checkbox', { name: /Activer l'agenda/ });
+    const card = within(offer).getByRole('checkbox', { name: /Activer les contacts/ });
+    expect(cal).toHaveProperty('checked', false);
+    expect(card).toHaveProperty('checked', false);
+    const created = calls('accounts.create')[0];
+    expect(calls('dav.discover')).toHaveLength(1);
+    await user.click(cal);
+    await user.click(within(offer).getByRole('button', { name: 'Activer et terminer' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(created).toBeTruthy();
+    expect(calls('calendar.addAccountFromMail')[0]?.body).toEqual({
+      accountId: (calls('dav.discover')[0]?.body as { accountId: string } | undefined)?.accountId,
+      serverUrl: 'https://cloud.test/remote.php/dav/',
+    });
+    expect(calls('addressBooks.addAccount')).toHaveLength(0);
+  });
+
+  it('creates nothing when the offer is left unticked', async () => {
+    const { user } = await open();
+    const dialog = await fillAndDetect(user, 'iris@cloud.test');
+    await within(dialog).findByText(/Réglages de cloud\.test trouvés/);
+    await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    const offer = await screen.findByRole('dialog', { name: 'Agenda et contacts' });
+    await within(offer).findByRole('checkbox', { name: /Activer les contacts/ });
+    await user.click(within(offer).getByRole('button', { name: 'Terminer' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls('calendar.addAccountFromMail')).toHaveLength(0);
+    expect(calls('addressBooks.addAccount')).toHaveLength(0);
+  });
+
+  it('shows the host of a server the DNS suggests outside the domain, unticked', async () => {
+    const { user } = await open();
+    const dialog = await fillAndDetect(user, 'iris@srv.test');
+    await within(dialog).findByText(/Réglages de srv\.test trouvés/);
+    await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    const offer = await screen.findByRole('dialog', { name: 'Agenda et contacts' });
+    const cal = await within(offer).findByRole('checkbox', {
+      name: /Activer l'agenda \(sur dav\.hoster\.test\)/,
+    });
+    expect(cal).toHaveProperty('checked', false);
+    expect(within(offer).getByText(/Plimail ne l'a pas contacté/)).toBeTruthy();
+    expect(within(offer).queryByRole('checkbox', { name: /Activer les contacts/ })).toBeNull();
+    await user.click(cal);
+    // A server outside the domain: the mail password is asked again before anything is sent.
+    const submit = within(offer).getByRole('button', { name: 'Activer et terminer' });
+    expect(submit).toHaveProperty('disabled', true);
+    const pw = within(offer).getByLabelText('Mot de passe du compte mail');
+    await user.type(pw, 'wrong');
+    await user.click(submit);
+    expect(await within(offer).findByText("Ce n'est pas le mot de passe du compte mail.")).toBeTruthy();
+    await user.clear(pw);
+    await user.type(pw, 'secret');
+    await user.click(submit);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls('calendar.addAccountFromMail').at(-1)?.body).toMatchObject({
+      serverUrl: 'https://dav.hoster.test/dav/',
+      confirmPassword: 'secret',
+    });
+  });
+
+  it('says when the DAV server refused the mail password', async () => {
+    const { user } = await open();
+    const dialog = await fillAndDetect(user, 'iris@refuse.test');
+    await within(dialog).findByText(/Réglages de refuse\.test trouvés/);
+    await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    const offer = await screen.findByRole('dialog', { name: 'Agenda et contacts' });
+    expect(await within(offer).findByText(/a refusé le mot de passe/)).toBeTruthy();
+    expect(within(offer).queryByRole('checkbox')).toBeNull();
   });
 
   it('shows the failure and creates nothing, until the person adds anyway', async () => {
@@ -240,7 +320,7 @@ describe('edit an account', () => {
     await user.clear(host);
     await user.type(host, 'imap.autre.test');
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    expect(await within(dialog).findByText(/saisis à nouveau le mot de passe/)).toBeTruthy();
+    expect(await within(dialog).findByText(/saisissez à nouveau le mot de passe/)).toBeTruthy();
     expect(calls('accounts.update')).toHaveLength(0);
 
     await user.type(within(dialog).getByLabelText('Mot de passe'), 'nouveau');
@@ -277,7 +357,7 @@ describe('edit an account', () => {
     );
     await user.type(within(dialog).getByLabelText('Nom du compte'), ' bis');
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    expect(await within(dialog).findByText(/saisis à nouveau le mot de passe/)).toBeTruthy();
+    expect(await within(dialog).findByText(/saisissez à nouveau le mot de passe/)).toBeTruthy();
   });
 
   it('saves the name, the sender name and the unified inbox flag', async () => {

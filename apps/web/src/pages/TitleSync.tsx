@@ -23,9 +23,10 @@ export function TitleSync() {
   else if (first === 'mail' || first === '' || first === undefined) {
     if (scoped) {
       const f = folders.data?.find((x) => x.path === folderPath);
-      title = titleOf(f ? folderLabel(f) : t.mail, f?.unread_count ?? 0);
+      // a count the server has not confirmed lately is not put in the title as a fact
+      title = titleOf(f ? folderLabel(f) : t.mail, f && !f.counts_stale ? (f.unread_count ?? 0) : 0);
     } else {
-      title = titleOf(t.folders.inbox, counts?.total ?? 0);
+      title = titleOf(t.folders.inbox, counts?.complete ? counts.total : 0);
     }
   } else title = titleOf(pageOf(pathname) ?? t.mail);
   useEffect(() => {

@@ -20,7 +20,7 @@ export function TokensGroup() {
       ) : tokens.isError ? (
         <ErrorText>{k.loadError}</ErrorText>
       ) : (
-        <Row label={t.label} hint={t.hint}>
+        <Row label={t.label}>
           <Status tone="muted">{t.off}</Status>
         </Row>
       )}

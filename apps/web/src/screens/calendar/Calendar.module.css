@@ -10,7 +10,7 @@
   flex-shrink: 0;
   align-items: center;
   gap: var(--space-4);
-  height: 56px;
+  height: 70px;
   padding: 0 var(--space-8) 0 var(--space-12);
   border-bottom: 1px solid var(--c-line);
 }

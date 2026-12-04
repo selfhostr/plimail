@@ -420,7 +420,7 @@ describe('agenda, deleting an event', () => {
     const popover = await openDentist(user);
     await user.click(within(popover).getByRole('button', { name: 'Supprimer' }));
     const ask = await screen.findByRole('alertdialog', { name: 'Supprimer cet événement ?' });
-    expect(within(ask).getByText('« Dentiste » sera supprimé de ton agenda.')).toBeTruthy();
+    expect(within(ask).getByText('« Dentiste » sera supprimé de votre agenda.')).toBeTruthy();
     await user.click(within(ask).getByRole('button', { name: 'Annuler' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(sent).toHaveLength(0);
@@ -654,7 +654,7 @@ describe('agenda, search', () => {
     await user.click(screen.getByRole('button', { name: 'Rechercher' }));
     const field = screen.getByRole('searchbox', { name: "Rechercher dans l'agenda" });
     await user.type(field, 'd');
-    expect(screen.getByText('Saisis au moins deux caractères.')).toBeTruthy();
+    expect(screen.getByText('Saisissez au moins deux caractères.')).toBeTruthy();
     await user.type(field, 'ent');
     const result = await screen.findByRole('button', { name: /Dentiste/ });
     expect(result.textContent).toContain('jeudi 3 décembre 2026, 14:30 – 15:30 · Rue du Lac 12, Vevey');
@@ -680,6 +680,6 @@ describe('agenda, search', () => {
     expect(await screen.findByText('Aucun événement trouvé.')).toBeTruthy();
     await user.clear(field);
     await user.type(field, 'trop');
-    expect(await screen.findByText('Trop de recherches, réessaie dans une minute.')).toBeTruthy();
+    expect(await screen.findByText('Trop de recherches, réessayez dans une minute.')).toBeTruthy();
   });
 });

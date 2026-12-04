@@ -6,8 +6,11 @@ import { indexOfCi, replaceElements } from './text.ts';
 // `</style` and `<style` inside CSS text turned into `<\/style` and `<\style`: the same text to
 // CSS, but no tag to the HTML parser. Deleting part of the CSS joins the text on either side, and
 // `</` before the deletion with `style` after it would close the element early, letting whatever
-// followed in the CSS reach the document as markup.
-export const sealStyleText = (css: string): string => css.replace(/<(\/?)(style)/gi, '<\\$1$2');
+// followed in the CSS reach the document as markup. `<!--` (a CDO token, which CSS skips like
+// white space) becomes a space, so no stored body holds a comment, and no comment-shaped storage
+// marker (<!--mf-…-->), outside the places Plimail writes one.
+export const sealStyleText = (css: string): string =>
+  css.replace(/<!--/g, ' ').replace(/<(\/?)(style)/gi, '<\\$1$2');
 
 // Every <style> element's text rewritten, then sealed.
 export const mapStyleBlocks = (html: string, rewrite: (css: string) => string): string =>

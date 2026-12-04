@@ -30,6 +30,7 @@ export function createCaldavDiscovery(
       return null;
     }
     if (parsed.protocol !== 'https:') return null;
-    return (await validateHost(parsed.hostname, { allowPrivate })) ? null : url;
+    if (await validateHost(parsed.hostname, { allowPrivate })) return null;
+    return { url, fromSrv: found?.caldavFromSrv === true };
   };
 }

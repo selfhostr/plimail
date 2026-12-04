@@ -28,6 +28,15 @@ export function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (ch) => ESCAPES[ch] as string);
 }
 
+/**
+ * An email that paints its own colours (a `color`, a `bgcolor`, a `background`) was drawn for a white page: shown
+ * on the dark one, its black text disappears. Without a dark design of its own it opens light (`lightOnly`),
+ * and the reading pane's toggle shows it dark through an inversion (`renderDocument`).
+ */
+export function paintsItsOwnColors(html: string): boolean {
+  return /\bcolor\s*[:=]|\bbgcolor\s*=|\bbackground(?:-color|-image)?\s*[:=]/i.test(html);
+}
+
 function baseStyle(theme: RenderTheme): string {
   const { background, color } = PALETTE[theme];
   return [
@@ -38,8 +47,25 @@ function baseStyle(theme: RenderTheme): string {
   ].join('\n');
 }
 
-/** The whole document. `darkCss` is used with the dark theme only, and never when it could close its tag. */
-export function renderDocument(body: RenderInput, theme: RenderTheme): string {
+/**
+ * What makes a light-drawn email readable on the dark page when it has no dark design of its own: the page
+ * is drawn light, then inverted as a whole (hue kept), and the media are inverted back to their own colours.
+ */
+const INVERT = 'invert(.93) hue-rotate(180deg)';
+const INVERTED_PAGE = [
+  `html{filter:${INVERT}}`,
+  `img,video,picture,svg,canvas,[style*="url("]{filter:${INVERT}}`,
+].join('\n');
+
+/**
+ * The whole document. `darkCss` is used with the dark theme only, and never when it could close its tag.
+ * A dark request for an email that has colours of its own and no dark design inverts the light page: the
+ * toggle of the reading pane must always be able to show an email dark, whatever colours it imposes.
+ */
+export function renderDocument(body: RenderInput, requested: RenderTheme): string {
+  const inverts =
+    requested === 'dark' && !body.darkCss && body.html !== null && paintsItsOwnColors(body.html);
+  const theme: RenderTheme = inverts ? 'light' : requested;
   const darkCss = theme === 'dark' && body.darkCss && !/<\/style/i.test(body.darkCss) ? body.darkCss : '';
   const content =
     body.html !== null && body.html !== ''
@@ -50,7 +76,7 @@ export function renderDocument(body: RenderInput, theme: RenderTheme): string {
   return [
     '<!doctype html><html><head><meta charset="utf-8">',
     `<meta name="color-scheme" content="${theme}"><meta name="referrer" content="no-referrer">`,
-    `<style>${baseStyle(theme)}</style>`,
+    `<style>${baseStyle(theme)}${inverts ? `\n${INVERTED_PAGE}` : ''}</style>`,
     darkCss ? `<style>${darkCss}</style>` : '',
     `</head><body>${content}</body></html>`,
   ].join('');

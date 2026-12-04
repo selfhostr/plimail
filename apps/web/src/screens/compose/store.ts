@@ -2,8 +2,8 @@
 // nothing server-derived goes here).
 //
 // `openCompose({ mode, messageId })` is the one entry point: the Écrire button, the `c` key, and the
-// reading pane's Répondre / Répondre à tous / Transférer call it. The mail screen shows `<ComposePane />`
-// in place of the reading pane while `session` is set.
+// reading pane's Répondre / Répondre à tous / Transférer call it. The shell shows the floating window
+// (ComposeWindow.tsx) while `session` is set.
 import { create } from 'zustand';
 import type { ComposeDraft } from './draft.ts';
 import type { ComposeMode } from './reply.ts';
@@ -39,10 +39,13 @@ export type Toast = {
 
 type ComposeState = {
   session: ComposeSession | null;
+  /** The floating window is folded to its bar. */
+  minimized: boolean;
   toast: Toast | null;
   openCompose: (request?: OpenRequest) => void;
   reopen: (draft: ComposeDraft, notice?: string) => void;
   closeCompose: () => void;
+  setMinimized: (minimized: boolean) => void;
   showToast: (toast: Omit<Toast, 'key'>) => void;
   dismissToast: (key?: number) => void;
 };
@@ -51,14 +54,24 @@ let seq = 0;
 
 export const useCompose = create<ComposeState>()((set, get) => ({
   session: null,
+  minimized: false,
   toast: null,
   openCompose: ({ mode = 'new', messageId, prefill } = {}) => {
     const current = get().session;
     // A second "new message" while one is open keeps the one being written; a link with fields does not.
-    if (current && mode === 'new' && current.mode === 'new' && !prefill) return;
+    if (current && mode === 'new' && current.mode === 'new' && !prefill) {
+      set({ minimized: false });
+      return;
+    }
     // The draft being written is already open.
-    if (current && mode === 'draft' && current.mode === 'draft' && current.messageId === messageId) return;
-    set({ session: { key: ++seq, mode, messageId, prefill, restore: undefined, notice: undefined } });
+    if (current && mode === 'draft' && current.mode === 'draft' && current.messageId === messageId) {
+      set({ minimized: false });
+      return;
+    }
+    set({
+      session: { key: ++seq, mode, messageId, prefill, restore: undefined, notice: undefined },
+      minimized: false,
+    });
   },
   reopen: (draft, notice) =>
     set({
@@ -70,8 +83,10 @@ export const useCompose = create<ComposeState>()((set, get) => ({
         restore: draft,
         notice,
       },
+      minimized: false,
     }),
-  closeCompose: () => set({ session: null }),
+  closeCompose: () => set({ session: null, minimized: false }),
+  setMinimized: (minimized) => set({ minimized }),
   showToast: (toast) => set({ toast: { ...toast, key: ++seq } }),
   dismissToast: (key) => {
     if (key === undefined || get().toast?.key === key) set({ toast: null });

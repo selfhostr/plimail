@@ -3,11 +3,21 @@ import { IconButton, IconClose } from '@plimail/ui';
 import { useRouterState } from '@tanstack/react-router';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { closeLayer, useLayer } from '../palette/openState.ts';
+import { isMac } from '../shortcuts/platform.ts';
 import { allDefs, defsFor, type Scope, scopeOf } from '../shortcuts/registry.ts';
 import { t } from '../strings.ts';
 import s from './ShortcutsHelp.module.css';
 
-const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.userAgent);
+const mac = isMac();
+
+/** A key of the registry as the OS writes it: ⌘ ⇧ ⌫ ↩ on a Mac, Ctrl Maj Suppr Entrée elsewhere. */
+export function osKey(key: string, onMac = mac): string {
+  if (key === 'mod') return onMac ? '⌘' : 'Ctrl';
+  if (!onMac) return key;
+  return key === 'Maj' ? '⇧' : key === 'Suppr' ? '⌫' : key === 'Entrée' ? '↩' : key;
+}
+
+const MODIFIERS = new Set(['⌘', 'Ctrl', '⇧', 'Maj']);
 
 export type Group = { scope: Scope; title: string; rows: { id: string; label: string; keys: string[][] }[] };
 
@@ -19,7 +29,7 @@ export function shortcutRows(scope: Scope | 'all'): Group[] {
     rows: g.defs.map((d) => ({
       id: d.id,
       label: d.label,
-      keys: d.keys.map((seq) => seq.map((key) => (key === 'mod' ? (mac ? '⌘' : 'Ctrl') : key))),
+      keys: d.keys.map((seq) => seq.map((key) => osKey(key))),
     })),
   }));
 }
@@ -57,7 +67,7 @@ export function ShortcutsHelp() {
                           {i > 0 && <span className={s.or}>{t.help.or}</span>}
                           {seq.map((key, n) => (
                             <span key={key} className={s.alt}>
-                              {n > 0 && seq[0] !== (mac ? '⌘' : 'Ctrl') && (
+                              {n > 0 && !MODIFIERS.has(seq[n - 1] as string) && (
                                 <span className={s.or}>{t.help.followedBy}</span>
                               )}
                               <kbd className={s.kbd}>{key}</kbd>

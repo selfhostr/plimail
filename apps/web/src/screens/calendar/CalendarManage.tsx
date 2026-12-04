@@ -14,6 +14,7 @@ import {
 import type { Calendar } from '../../app/api.ts';
 import { useCalendars } from '../../app/api.ts';
 import d from './CalendarManage.module.css';
+import { type MenuPoint, PointPopover } from './ContextMenu.tsx';
 import { DefaultReminderDialog } from './DefaultReminderDialog.tsx';
 import { writeError } from './errors.ts';
 import { ImportDialog } from './ImportDialog.tsx';
@@ -64,10 +65,71 @@ function errorText(err: unknown): string {
 }
 
 /** The menu of one calendar of the left column: rename, color, hide, delete. */
-export function CalendarMenu({ calendar }: { calendar: Calendar }) {
+export function CalendarMenu({
+  calendar,
+  point,
+  onPointClose,
+  onRename,
+}: {
+  calendar: Calendar;
+  /** Where a right-click on the calendar asks for this same menu. */
+  point?: MenuPoint | null;
+  onPointClose?: () => void;
+  /** Renames in place, where the list shows the name; without it, a dialog asks. */
+  onRename?: () => void;
+}) {
   const [dialogue, setDialogue] = useState<Dialogue | null>(null);
   const edit = useEditCalendar();
   const name = calendar.displayName ?? calendar.name;
+  const menu = (
+    <Menu
+      className={d.menu}
+      aria-label={tc.manage.menu(name)}
+      autoFocus={point ? 'first' : undefined}
+      onAction={(key) => {
+        onPointClose?.();
+        if (key === 'hide') edit.mutate({ id: calendar.id, ignored: true });
+        else if (key === 'export') exportCalendar(calendar);
+        else if (key === 'rename' && onRename) onRename();
+        else
+          setDialogue({
+            kind: key as 'rename' | 'color' | 'delete' | 'share' | 'reminders' | 'import',
+            calendar,
+          });
+      }}
+    >
+      <MenuItem id="rename" className={d.item}>
+        {tc.manage.rename}
+      </MenuItem>
+      <MenuItem id="color" className={d.item}>
+        {tc.manage.color}
+      </MenuItem>
+      {!calendar.readOnly && (
+        <MenuItem id="share" className={d.item}>
+          {tc.share.menu}
+        </MenuItem>
+      )}
+      {!calendar.readOnly && (
+        <MenuItem id="reminders" className={d.item}>
+          {tr.defaultMenu}
+        </MenuItem>
+      )}
+      {!calendar.readOnly && (
+        <MenuItem id="import" className={d.item}>
+          {ti.menuImportHere}
+        </MenuItem>
+      )}
+      <MenuItem id="export" className={d.item}>
+        {ti.menuExport}
+      </MenuItem>
+      <MenuItem id="hide" className={d.item}>
+        {tc.manage.hide}
+      </MenuItem>
+      <MenuItem id="delete" className={d.item} data-danger>
+        {tc.manage.remove}
+      </MenuItem>
+    </Menu>
+  );
   return (
     <>
       <MenuTrigger>
@@ -75,51 +137,14 @@ export function CalendarMenu({ calendar }: { calendar: Calendar }) {
           <More />
         </AriaButton>
         <Popover placement="bottom end" className={d.popover}>
-          <Menu
-            className={d.menu}
-            onAction={(key) => {
-              if (key === 'hide') edit.mutate({ id: calendar.id, ignored: true });
-              else if (key === 'export') exportCalendar(calendar);
-              else
-                setDialogue({
-                  kind: key as 'rename' | 'color' | 'delete' | 'share' | 'reminders' | 'import',
-                  calendar,
-                });
-            }}
-          >
-            <MenuItem id="rename" className={d.item}>
-              {tc.manage.rename}
-            </MenuItem>
-            <MenuItem id="color" className={d.item}>
-              {tc.manage.color}
-            </MenuItem>
-            {!calendar.readOnly && (
-              <MenuItem id="share" className={d.item}>
-                {tc.share.menu}
-              </MenuItem>
-            )}
-            {!calendar.readOnly && (
-              <MenuItem id="reminders" className={d.item}>
-                {tr.defaultMenu}
-              </MenuItem>
-            )}
-            {!calendar.readOnly && (
-              <MenuItem id="import" className={d.item}>
-                {ti.menuImportHere}
-              </MenuItem>
-            )}
-            <MenuItem id="export" className={d.item}>
-              {ti.menuExport}
-            </MenuItem>
-            <MenuItem id="hide" className={d.item}>
-              {tc.manage.hide}
-            </MenuItem>
-            <MenuItem id="delete" className={d.item} data-danger>
-              {tc.manage.remove}
-            </MenuItem>
-          </Menu>
+          {menu}
         </Popover>
       </MenuTrigger>
+      {point && onPointClose && (
+        <PointPopover point={point} onClose={onPointClose} label={tc.manage.menu(name)}>
+          {menu}
+        </PointPopover>
+      )}
       {dialogue && <ManageDialogs dialogue={dialogue} close={() => setDialogue(null)} />}
     </>
   );

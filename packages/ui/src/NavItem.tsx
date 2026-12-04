@@ -19,12 +19,31 @@ export type NavItemProps =
       count?: number | null;
       /** Spoken instead of the bare count, e.g. "3 non lus". */
       countLabel?: (count: number) => string;
+      /** The count is no longer fresh: see `Badge`'s `unconfirmed`. */
+      countUnconfirmed?: string | undefined;
     })
-  | (Common & { variant: 'app'; 'aria-label': string; children?: never; count?: never; countLabel?: never });
+  | (Common & {
+      variant: 'app';
+      'aria-label': string;
+      children?: never;
+      count?: never;
+      countLabel?: never;
+      countUnconfirmed?: never;
+    });
 
 /** A link in a navigation list: a folder, a view, or (variant `app`) one of the app switcher icons. */
 export function NavItem(props: NavItemProps) {
-  const { icon, isActive, className, variant = 'item', count, countLabel, children, ...rest } = props;
+  const {
+    icon,
+    isActive,
+    className,
+    variant = 'item',
+    count,
+    countLabel,
+    countUnconfirmed,
+    children,
+    ...rest
+  } = props;
   return (
     <Link
       {...rest}
@@ -35,7 +54,11 @@ export function NavItem(props: NavItemProps) {
       {variant === 'item' && (
         <>
           <span className={styles.label}>{children}</span>
-          {count ? <Badge label={countLabel ? countLabel(count) : String(count)}>{count}</Badge> : null}
+          {count ? (
+            <Badge label={countLabel ? countLabel(count) : String(count)} unconfirmed={countUnconfirmed}>
+              {count}
+            </Badge>
+          ) : null}
         </>
       )}
     </Link>

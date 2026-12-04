@@ -51,7 +51,9 @@ describe('Tasks screen', () => {
     await openTasks();
     expect(screen.getByRole('heading', { level: 1, name: "Aujourd'hui" })).toBeTruthy();
     expect(screen.getByText('Mardi 1 décembre')).toBeTruthy();
-    for (const name of ['En retard', "Aujourd'hui", 'Plus tard']) {
+    // The page title says « Aujourd'hui »: its own section is not called the same.
+    expect(screen.queryByRole('heading', { level: 2, name: "Aujourd'hui" })).toBeNull();
+    for (const name of ['En retard', 'À faire', 'Plus tard']) {
       expect(screen.getByRole('heading', { level: 2, name })).toBeTruthy();
     }
     expect(screen.getByText('Hier · Perso')).toBeTruthy();

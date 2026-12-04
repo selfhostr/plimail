@@ -1,11 +1,13 @@
 // Sender favicons (specs/api/sender-favicons.md): the small icon of a sender's domain, shown in the
 // message list. The domain comes from a From address, so a sender chooses it: every fetch goes through
 // the outbound guard (mail/outbound.ts: https only, public addresses on every hop, socket pinned to the
-// checked address, deadlines, byte caps). Nothing is fetched from a third-party icon service: the
-// domain's own server is asked, so no list of the user's correspondents leaves the instance.
+// checked address, deadlines, byte caps). The domain's own server is asked first; only the last fallback
+// names the domain to an icon service, and PLIMAIL_FAVICON_PROVIDER=off keeps every lookup on the instance.
 //
-// For a domain: `https://<domain>/favicon.ico`, then the `<link rel="icon">` of its home page (first
-// bytes of the HTML only). Only raster images recognized by their first bytes are kept (PNG, ICO, JPEG,
+// For a domain, then for `www.<domain>`: `/favicon.ico`, the `<link rel="icon">` and Apple touch icons of
+// its home page (first bytes of the HTML only), `/apple-touch-icon.png`; last, an icon service (default
+// twenty-icons.com, as the old backend).
+// Only raster images recognized by their first bytes are kept (PNG, ICO, JPEG,
 // GIF, WebP; never SVG), at most FAVICON_MAX_BYTES. Results are cached in memory, the misses too, with a
 // TTL per kind, and one resolution per domain runs at a time.
 //
@@ -17,6 +19,7 @@
 
 import { isIP } from 'node:net';
 import { domainToASCII } from 'node:url';
+import { netMeter } from '@plimail/core';
 import { sniffImageType } from './imageProxy.ts';
 import { type GuardedResponse, guardedFetch, type Outbound, OutboundError } from './outbound.ts';
 import { ICANN_PUBLIC_SUFFIXES } from './publicSuffixList.ts';
@@ -27,7 +30,7 @@ export const HOMEPAGE_MAX_BYTES = 128 * 1024;
 export const FAVICON_FETCH_TIMEOUT_MS = 5000;
 export const FAVICON_HEADERS_TIMEOUT_MS = 4000;
 /** The whole resolution of one domain. */
-export const FAVICON_BUDGET_MS = 12_000;
+export const FAVICON_BUDGET_MS = 15_000;
 export const FAVICON_TTL_MS = {
   image: 7 * 24 * 3600_000,
   'not-found': 6 * 3600_000,
@@ -277,18 +280,52 @@ async function fetchHomepage(get: Fetcher, domain: string): Promise<{ html: stri
   }
 }
 
-/** One registrable domain: favicon.ico, then the icons its home page links to. */
-export async function fetchDomainFavicon(get: Fetcher, domain: string): Promise<FaviconResult> {
-  const ico = `https://${domain}/favicon.ico`;
+/** The apple-touch-icon at the root: many sites declare no `<link>` but serve it. */
+const TOUCH_ICON_PATH = '/apple-touch-icon.png';
+
+/** One host: favicon.ico, then the icons its home page links to, then the root apple-touch-icon. */
+async function fetchHostFavicon(get: Fetcher, host: string): Promise<FaviconResult> {
+  const ico = `https://${host}/favicon.ico`;
   const first = await fetchIcon(get, ico);
   if (first.kind === 'image') return first;
   if ('host' in first) return NOT_FOUND;
   let transient = first.reason === 'transient';
-  const page = await fetchHomepage(get, domain);
-  if ('kind' in page) return transient || page.reason === 'transient' ? TRANSIENT : NOT_FOUND;
-  const links = iconLinks(page.html, page.url).filter((u) => u !== ico);
-  for (const url of links.slice(0, MAX_LINK_ICONS)) {
+  const page = await fetchHomepage(get, host);
+  const tried = new Set([ico]);
+  const candidates: string[] = [];
+  if ('kind' in page) {
+    if (page.reason === 'transient') transient = true;
+  } else {
+    candidates.push(...iconLinks(page.html, page.url));
+  }
+  candidates.push(`https://${host}${TOUCH_ICON_PATH}`);
+  for (const url of candidates.filter((u) => !tried.has(u)).slice(0, MAX_LINK_ICONS + 1)) {
+    tried.add(url);
     const icon = await fetchIcon(get, url);
+    if (icon.kind === 'image') return icon;
+    if (icon.reason === 'transient') transient = true;
+  }
+  return transient ? TRANSIENT : NOT_FOUND;
+}
+
+/**
+ * One registrable domain, as the old backend did: the domain itself, then `www.` (many sites answer only
+ * there), then the optional icon service (`provider`, an https origin serving `/<domain>/64`), which is the
+ * only step that tells a third party which domain was looked up.
+ */
+export async function fetchDomainFavicon(
+  get: Fetcher,
+  domain: string,
+  provider?: string,
+): Promise<FaviconResult> {
+  let transient = false;
+  for (const host of [domain, `www.${domain}`]) {
+    const found = await fetchHostFavicon(get, host);
+    if (found.kind === 'image') return found;
+    if (found.reason === 'transient') transient = true;
+  }
+  if (provider) {
+    const icon = await fetchIcon(get, `${provider.replace(/\/+$/, '')}/${encodeURIComponent(domain)}/64`);
     if (icon.kind === 'image') return icon;
     if (icon.reason === 'transient') transient = true;
   }
@@ -373,7 +410,21 @@ export class FaviconCache {
   }
 }
 
-export type FaviconDeps = { outbound: Outbound; cache: FaviconCache; now?: () => number };
+/** The icon service asked last, as the old backend did; PLIMAIL_FAVICON_PROVIDER=off turns it off. */
+export const DEFAULT_FAVICON_PROVIDER = 'https://twenty-icons.com';
+
+export function faviconProviderFrom(env: Record<string, string | undefined>): string | undefined {
+  const v = env.PLIMAIL_FAVICON_PROVIDER?.trim();
+  if (v === undefined || v === '') return DEFAULT_FAVICON_PROVIDER;
+  return v.toLowerCase() === 'off' || !v.startsWith('https://') ? undefined : v;
+}
+
+export type FaviconDeps = {
+  outbound: Outbound;
+  cache: FaviconCache;
+  now?: () => number;
+  provider?: string;
+};
 
 /**
  * The favicon of a registrable domain (see registrableDomain: the caller never passes a subdomain), from
@@ -382,6 +433,7 @@ export type FaviconDeps = { outbound: Outbound; cache: FaviconCache; now?: () =>
 export function resolveFavicon(domain: string, deps: FaviconDeps): Promise<FaviconResult> {
   const now = deps.now ?? Date.now;
   const hit = deps.cache.get(domain);
+  netMeter.count('https', 'favicon cache', hit ? `hit:${hit.kind}` : 'miss');
   if (hit) return Promise.resolve(hit);
   return deps.cache.once(domain, async () => {
     const started = now();
@@ -396,7 +448,7 @@ export function resolveFavicon(domain: string, deps: FaviconDeps): Promise<Favic
         timeoutMs: Math.min(FAVICON_FETCH_TIMEOUT_MS, left),
       });
     };
-    const result = await fetchDomainFavicon(get, domain);
+    const result = await fetchDomainFavicon(get, domain, deps.provider);
     deps.cache.set(domain, result, now() - started);
     return result;
   });

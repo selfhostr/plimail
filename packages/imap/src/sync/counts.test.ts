@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   type FolderStatus,
+  folderAllowanceMs,
   folderNeedsSync,
   folderStaleMs,
   isValidFolderStatus,
   MEMBERSHIP_CHECK_INTERVAL_MS,
+  ROTATION_SLACK,
+  rotationStalled,
+  STALL_CYCLES,
   STATUS_STALE_MS,
   type SyncCheckpoint,
   servedFolderCounts,
@@ -83,6 +87,42 @@ describe('folderStaleMs', () => {
     // 16 folders: 15 rotate 5 per cycle, so 3 cycles with 50% slack.
     expect(folderStaleMs(16)).toBe(270_000);
     expect(folderStaleMs(Number.NaN)).toBe(STATUS_STALE_MS);
+  });
+});
+
+describe('folderAllowanceMs', () => {
+  const NOW_MS = 10_000_000;
+  const cadence = (cycleMs: number, rotationMs: number, lastCycleAt = NOW_MS) => ({
+    cycleMs,
+    rotationMs,
+    lastCycleAt,
+  });
+
+  it('keeps the fixed allowances until a cadence is measured', () => {
+    expect(folderAllowanceMs('INBOX', 24, null, NOW_MS)).toBe(STATUS_STALE_MS);
+    expect(folderAllowanceMs('Archive', 24, null, NOW_MS)).toBe(folderStaleMs(24));
+  });
+
+  it('follows a slow measured rotation: 24 folders, 4 min cycles of 20 folders', () => {
+    // poll-only on a 240 s tick: 23 rotating folders take 2 cycles, 8 min, past the fixed 7.5 min
+    const c = cadence(240_000, 480_000);
+    expect(folderAllowanceMs('Archive', 24, c, NOW_MS)).toBe(ROTATION_SLACK * 480_000);
+    expect(folderAllowanceMs('Archive', 24, c, NOW_MS)).toBeGreaterThan(folderStaleMs(24));
+    // INBOX is asked every cycle: three measured cycles
+    expect(folderAllowanceMs('INBOX', 24, c, NOW_MS)).toBe(STALL_CYCLES * 240_000);
+  });
+
+  it('never goes below the fixed allowance for a fast rotation', () => {
+    const c = cadence(60_000, 60_000);
+    expect(folderAllowanceMs('Archive', 24, c, NOW_MS)).toBe(folderStaleMs(24));
+    expect(folderAllowanceMs('INBOX', 24, c, NOW_MS)).toBe(STATUS_STALE_MS);
+  });
+
+  it('shrinks to three cycles once the rotation stalls', () => {
+    const c = cadence(240_000, 480_000, NOW_MS - 3 * 240_000 - 1);
+    expect(rotationStalled(c, NOW_MS)).toBe(true);
+    expect(folderAllowanceMs('Archive', 24, c, NOW_MS)).toBe(3 * 240_000);
+    expect(rotationStalled(cadence(240_000, 480_000, NOW_MS - 3 * 240_000), NOW_MS)).toBe(false);
   });
 });
 

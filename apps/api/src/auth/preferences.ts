@@ -2,6 +2,10 @@
 // (specs/api/auth.md#authpatchpreferences). Pure: returns the object to merge into
 // `users.preferences`, or the 400 message.
 
+import { Preferences } from '@plimail/contract';
+import type { z } from 'zod';
+import { sanitizeSignatureHtml } from '../signatureHtml.ts';
+
 type Json = string | number | boolean | null | Json[] | { [k: string]: Json };
 
 export type PreferencesPatchResult = { error: string } | { set: Record<string, Json> };
@@ -26,6 +30,7 @@ const TEXT_KEYS = [
   'scrollMode',
   'syncInterval',
   'language',
+  'defaultCalendarId',
 ];
 
 /** Booleans the old backend cast with `::boolean`. */
@@ -39,6 +44,7 @@ const BOOLEAN_KEYS = [
   'categorizationEnabled',
   'showMobileAvatars',
   'gravatarAvatars',
+  'tasksEnabled',
   'showMessagePreviews',
   ...STRICT_BOOLEANS,
 ];
@@ -166,6 +172,31 @@ export function sanitizeSavedSearches(value: unknown): Json[] | undefined {
   return clean;
 }
 
+export const REPLY_TEMPLATES_MAX = 50;
+const REPLY_TEMPLATE_HTML_MAX = 20_000;
+
+/**
+ * `[{ id, name, html }]`: the reusable texts of the composer. The html goes through the signature sanitizer
+ * (the same markup the composer inserts); undefined when any entry is malformed.
+ */
+export function sanitizeReplyTemplates(value: unknown): Json[] | undefined {
+  if (!Array.isArray(value) || value.length > REPLY_TEMPLATES_MAX) return undefined;
+  const clean: Json[] = [];
+  const ids = new Set<string>();
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return undefined;
+    const { id, name, html } = entry as Record<string, unknown>;
+    if (typeof id !== 'string' || !SAVED_SEARCH_ID.test(id) || ids.has(id.toLowerCase())) return undefined;
+    if (typeof name !== 'string' || typeof html !== 'string') return undefined;
+    const n = name.trim();
+    if (n.length < 1 || n.length > 80 || html.length > REPLY_TEMPLATE_HTML_MAX) return undefined;
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
+    if (/[\u0000-\u001f\u007f]/.test(n)) return undefined;
+    ids.add(id.toLowerCase());
+    clean.push({ id: id.toLowerCase(), name: n, html: sanitizeSignatureHtml(html) });
+  }
+  return clean;
+}
 export const NOTIFY_VIPS_MAX = 500;
 export const MUTED_THREADS_MAX = 1000;
 /** A thread key is a Message-ID or a row id; longer is not one. */
@@ -267,6 +298,9 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   if (body.shortcutsEnabled != null && typeof body.shortcutsEnabled !== 'boolean') {
     return { error: 'shortcutsEnabled must be a boolean' };
   }
+  if (body.undoNotices != null && typeof body.undoNotices !== 'boolean') {
+    return { error: 'undoNotices must be a boolean' };
+  }
   if (body.calendarTimezone != null && !isTimeZoneName(body.calendarTimezone)) {
     return { error: 'calendarTimezone must be an IANA time zone name' };
   }
@@ -278,6 +312,12 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
     const clean = sanitizeSavedSearches(body.savedSearches);
     if (!clean) return { error: 'savedSearches must be an array of { id, name, q }' };
     savedSearches = clean;
+  }
+  let replyTemplates: Json[] | null = null;
+  if (body.replyTemplates != null) {
+    const clean = sanitizeReplyTemplates(body.replyTemplates);
+    if (!clean) return { error: 'replyTemplates must be an array of { id, name, html }' };
+    replyTemplates = clean;
   }
   let notifyVips: string[] | null = null;
   if (body.notifyVips != null) {
@@ -310,6 +350,7 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   if (body.calendarTimezone != null) put('calendarTimezone', body.calendarTimezone as string);
   if (body.weekStart != null) put('weekStart', body.weekStart as string);
   put('savedSearches', savedSearches);
+  put('replyTemplates', replyTemplates);
   put('notifyVips', notifyVips);
   put('mutedThreads', mutedThreads);
   put('quietHours', quietHours);
@@ -367,6 +408,7 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
     set.undoSend = (body.undoSendDelay as number) > 0;
   }
   if (body.shortcutsEnabled != null) set.shortcutsEnabled = body.shortcutsEnabled as boolean;
+  if (body.undoNotices != null) set.undoNotices = body.undoNotices as boolean;
   return { set };
 }
 
@@ -391,8 +433,39 @@ export function effectivePreferences(stored: Record<string, unknown>): Record<st
   out.undoSendDelay = delay !== undefined && delay > 0 === undo ? delay : undo ? LEGACY_UNDO_SECONDS : 0;
 
   out.shortcutsEnabled = stored.shortcutsEnabled !== false;
+  out.undoNotices = stored.undoNotices !== false;
   out.replyDefault = oneOf(stored.replyDefault, ['reply', 'replyAll']) ?? 'reply';
   out.markReadBehavior = oneOf(stored.markReadBehavior, ['immediate', 'delay', 'manual']) ?? 'immediate';
   out.markReadDelay = intIn(stored.markReadDelay, 1, 10) ?? '1';
-  return out;
+  return contractShaped(out);
+}
+
+/** `{ [accountId]: path[] }`, how MailFlow kept `hiddenFolders`, as the `accountId:path` list. */
+function hiddenFoldersList(value: unknown): unknown {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  return Object.entries(value).flatMap(([accountId, paths]) =>
+    Array.isArray(paths)
+      ? paths.filter((p): p is string => typeof p === 'string').map((p) => `${accountId}:${p}`)
+      : [],
+  );
+}
+
+/** The keys MailFlow stored in another shape than the contract's, and how each reads in the contract's. */
+const LEGACY_SHAPES: Record<string, (value: unknown) => unknown> = { hiddenFolders: hiddenFoldersList };
+
+const CONTRACT_KEYS: Record<string, z.ZodType> = Preferences.shape;
+
+/**
+ * Each key of the contract in the contract's shape: a MailFlow shape it knows is converted, any other value of
+ * the wrong shape is left out of the answer (the frontend then uses its default) and stays stored as it is.
+ * One odd value must not break the whole answer: the frontend reads it as a whole. Other keys pass as stored.
+ */
+function contractShaped(prefs: Record<string, unknown>): Record<string, unknown> {
+  for (const [key, schema] of Object.entries(CONTRACT_KEYS)) {
+    if (!Object.hasOwn(prefs, key) || schema.safeParse(prefs[key]).success) continue;
+    const converted = LEGACY_SHAPES[key]?.(prefs[key]);
+    if (converted !== undefined && schema.safeParse(converted).success) prefs[key] = converted;
+    else delete prefs[key];
+  }
+  return prefs;
 }

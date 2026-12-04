@@ -75,7 +75,7 @@ describe('unread counts', () => {
   it('is stale, with its number, when the snapshot is stale', () => {
     const u = accountUnread(counts({ snapshots: { a: snap(true, true) } }), 'a');
     expect(u).toEqual({ state: 'stale', count: 4 });
-    expect(unreadText(u)).toBe('~4');
+    expect(unreadText(u)).toBe('4');
   });
   it('is unknown when the server never observed it, whatever number it carries', () => {
     expect(accountUnread(counts(), 'c')).toEqual({ state: 'unknown' });

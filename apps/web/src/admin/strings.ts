@@ -24,7 +24,7 @@ export const ad = {
 
   denied: {
     title: 'Accès réservé',
-    body: "Cette page est réservée aux administrateurs de l'instance. Demande à un administrateur si tu as besoin d'y accéder.",
+    body: "Cette page est réservée aux administrateurs de l'instance. Demandez à un administrateur si vous avez besoin d'y accéder.",
     back: 'Retour au courrier',
   },
 
@@ -38,7 +38,7 @@ export const ad = {
       shown === total ? `${total} utilisateur${total > 1 ? 's' : ''}` : `${shown} sur ${total}`,
     more: 'Afficher plus',
     none: 'Aucun utilisateur ne correspond à cette recherche.',
-    you: 'toi',
+    you: 'vous',
     admin: 'Administrateur',
     disabled: 'Désactivé',
     active: 'Actif',
@@ -90,7 +90,7 @@ export const ad = {
     }),
     disable: (name: string) => ({
       title: `Désactiver ${name} ?`,
-      body: "Ses sessions sont fermées, il ne peut plus se connecter et ses comptes mail ne sont plus synchronisés. Rien n'est supprimé : tu peux le réactiver.",
+      body: "Ses sessions sont fermées, il ne peut plus se connecter et ses comptes mail ne sont plus synchronisés. Rien n'est supprimé : vous pouvez le réactiver.",
       action: 'Désactiver',
     }),
     totp: (name: string) => ({
@@ -107,7 +107,7 @@ export const ad = {
       title: `Supprimer ${name} ?`,
       body: "Le compte, ses comptes mail, ses messages en cache, ses agendas et ses réglages sont supprimés de cette instance. C'est définitif. Les mails restent sur les serveurs de messagerie.",
       action: 'Supprimer définitivement',
-      typeLabel: `Tape « ${name} » pour confirmer`,
+      typeLabel: `Tapez « ${name} » pour confirmer`,
     }),
   },
 
@@ -156,7 +156,8 @@ export const ad = {
 
   inviteDialog: {
     title: 'Inviter quelqu’un',
-    intro: "Un lien d'inscription est envoyé à cette adresse par le mail système. Tu peux aussi le copier.",
+    intro:
+      "Un lien d'inscription est envoyé à cette adresse par le mail système. Vous pouvez aussi le copier.",
     email: 'Adresse e-mail',
     expiry: 'Expiration',
     expiries: [
@@ -170,8 +171,8 @@ export const ad = {
     sent: (email: string) => `Le lien a été envoyé à ${email}.`,
     notSent: (reason: string | null) =>
       reason
-        ? `Le mail n'est pas parti : ${reason} Copie le lien et transmets-le toi-même.`
-        : "Aucun mail système n'est configuré : copie le lien et transmets-le toi-même.",
+        ? `Le mail n'est pas parti : ${reason} Copiez le lien et transmettez-le vous-même.`
+        : "Aucun mail système n'est configuré : copiez le lien et transmettez-le vous-même.",
     link: "Lien d'inscription",
     close: 'Fermer',
   },

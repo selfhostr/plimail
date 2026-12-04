@@ -1,0 +1,11 @@
+.host {
+  display: flex;
+  min-width: 352px;
+  min-height: 120px;
+}
+
+.failed {
+  margin: var(--space-8);
+  color: var(--c-ink-2);
+  font: var(--fs-md) var(--font-ui);
+}

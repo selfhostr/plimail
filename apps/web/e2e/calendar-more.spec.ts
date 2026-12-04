@@ -69,7 +69,7 @@ for (const theme of ['dark', 'light'] as const) {
       const card = page.getByRole('region', { name: 'Invitation' });
       await expect(card).toBeVisible();
       await expect(card).toContainText('Événement modifié');
-      await expect(card).toContainText('1 conflit avec ton agenda');
+      await expect(card).toContainText('1 conflit avec votre agenda');
       await shot(page, `invitation-${theme}`);
       expect(await violations(page)).toEqual([]);
     });

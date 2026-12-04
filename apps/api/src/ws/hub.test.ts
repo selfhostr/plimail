@@ -70,6 +70,16 @@ describe('WsHub handshake', () => {
     });
   });
 
+  it('refuses a socket opened for another user than the session’s (`?uid=`, switched in another tab)', async () => {
+    const { url, deps } = await start();
+    const cookie = await loginCookie(deps, { userId: 'u1' });
+    expect(await open(`${url}/ws?uid=u9`, { cookie }).closed).toEqual({ code: 1008, reason: 'Unauthorized' });
+    const o = open(`${url}/ws?uid=u1`, { cookie });
+    await until(() => o.frames.length > 0);
+    expect(o.frames[0]).toEqual({ type: 'connected' });
+    o.ws.close();
+  });
+
   it('refuses a locked session with 1008 Locked', async () => {
     const { url, deps } = await start();
     const cookie = await loginCookie(deps, { userId: 'u1', locked: true });

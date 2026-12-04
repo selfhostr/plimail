@@ -27,20 +27,24 @@ export const IMPORT_FAILURES_IN_A_ROW = 3;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it removes
 const UNSAFE_NAME = /[\x00-\x1f\x7f/\\:*?"<>|]+/g;
 
-export function exportFilename(name: string): { ascii: string; utf8: string } {
+export function exportFilename(
+  name: string,
+  ext = 'vcf',
+  fallback = 'contacts',
+): { ascii: string; utf8: string } {
   const base = name
     .replace(UNSAFE_NAME, ' ')
     .replace(/\s+/g, ' ')
     .replace(/^[. ]+/, '')
     .trim()
     .slice(0, 100);
-  const utf8 = `${base || 'contacts'}.vcf`;
+  const utf8 = `${base || fallback}.${ext}`;
   const ascii =
     utf8
       .normalize('NFD')
       .replace(/\p{M}/gu, '')
       .replace(/[^A-Za-z0-9._ -]+/g, '_')
-      .replace(/^[._ ]+/, '') || 'contacts.vcf';
+      .replace(/^[._ ]+/, '') || `${fallback}.${ext}`;
   return { ascii, utf8 };
 }
 
@@ -87,11 +91,40 @@ export function stableUid(bookId: string, block: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
-/** The `BEGIN:VCARD` ... `END:VCARD` blocks of a file, each as its own text. */
-export function splitCards(vcf: string): string[] {
+/** The largest file an import reads, in characters (the route's own limit). */
+export const IMPORT_MAX_CHARS = 5 * 1024 * 1024;
+
+const BEGIN_LINE = /^BEGIN:VCARD[ \t]*$/i;
+const END_LINE = /^END:VCARD[ \t]*$/i;
+const LINE_BREAK = /[\n\r\u2028\u2029]/g;
+
+/**
+ * The `BEGIN:VCARD` ... `END:VCARD` blocks of a file, each as its own text: from a line that is only
+ * BEGIN:VCARD (any case, trailing blanks) to the next line that is only END:VCARD, a BEGIN before it staying
+ * inside the card. One pass over the lines, so a file of unclosed BEGINs costs its length, not its square.
+ * Stops after `max` blocks (the caller refuses more anyway).
+ */
+export function splitCards(vcf: string, max = Number.POSITIVE_INFINITY): string[] {
   const out: string[] = [];
-  const re = /^BEGIN:VCARD[ \t]*\r?$[\s\S]*?^END:VCARD[ \t]*\r?$/gim;
-  for (const m of vcf.matchAll(re)) out.push(m[0]);
+  let start = -1;
+  let lineStart = 0;
+  LINE_BREAK.lastIndex = 0;
+  while (lineStart <= vcf.length && out.length < max) {
+    const m = LINE_BREAK.exec(vcf);
+    const lineEnd = m ? m.index : vcf.length;
+    const line = vcf.slice(lineStart, lineEnd);
+    if (start === -1) {
+      if (BEGIN_LINE.test(line)) start = lineStart;
+    } else if (END_LINE.test(line)) {
+      // A CR right after END:VCARD belongs to its line when a line break or the end follows it.
+      const next = vcf[lineEnd + 1];
+      const withCr = vcf[lineEnd] === '\r' && (next === undefined || /[\n\r\u2028\u2029]/.test(next));
+      out.push(vcf.slice(start, withCr ? lineEnd + 1 : lineEnd));
+      start = -1;
+    }
+    if (!m) break;
+    lineStart = lineEnd + 1;
+  }
   return out;
 }
 
@@ -115,7 +148,8 @@ type ImportDeps = {
  * model (unknown properties kept verbatim), at its own version.
  */
 export async function importCards(deps: ImportDeps, vcf: string): Promise<ImportResult> {
-  const blocks = splitCards(vcf);
+  if (vcf.length > IMPORT_MAX_CHARS) return { error: 'This file is too large' };
+  const blocks = splitCards(vcf, IMPORT_MAX_CARDS + 1);
   if (!blocks.length) return { error: 'This file has no vCard' };
   if (blocks.length > IMPORT_MAX_CARDS) return { error: `At most ${IMPORT_MAX_CARDS} contacts per import` };
 

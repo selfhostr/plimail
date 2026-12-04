@@ -13,7 +13,9 @@ export function FirstRun({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [running, setRunning] = useState(false);
-  if (accounts.isSuccess && accounts.data.length === 0 && !running) setRunning(true);
+  // Skipping the flow with no account leaves the user in the app: it is not asked again until the next visit.
+  const [dismissed, setDismissed] = useState(false);
+  if (accounts.isSuccess && accounts.data.length === 0 && !running && !dismissed) setRunning(true);
   if (!running) return children;
   // Its code is a chunk of its own: only a user without an account sees it.
   return (
@@ -22,6 +24,7 @@ export function FirstRun({ children }: { children: ReactNode }) {
         onDone={() => {
           void queryClient.invalidateQueries({ queryKey: ['mail.unreadCounts'] });
           setRunning(false);
+          setDismissed(true);
           void navigate({ to: '/mail' });
         }}
       />

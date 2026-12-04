@@ -1569,6 +1569,14 @@
                     "type": "string",
                     "maxLength": 1000,
                     "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+                  },
+                  "mailAccountId": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "confirmPassword": {
+                    "type": "string",
+                    "maxLength": 1000
                   }
                 }
               }
@@ -1598,6 +1606,16 @@
           },
           "401": {
             "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "application/json": {
                 "schema": {
@@ -6949,6 +6967,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -7284,7 +7312,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SignedInBody"
+                  "$ref": "#/components/schemas/EnrolledBody"
                 }
               }
             }
@@ -7597,6 +7625,266 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/browser-sessions": {
+      "get": {
+        "operationId": "auth_browserSessions",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authbrowsersessions",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sessions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/BrowserSession"
+                      }
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "sessions",
+                    "max"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/browser-sessions/add": {
+      "post": {
+        "operationId": "auth_addBrowserSession",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authaddbrowsersession",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/browser-sessions/{id}/switch": {
+      "post": {
+        "operationId": "auth_switchBrowserSession",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authswitchbrowsersession",
+        "security": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user": {
+                      "$ref": "#/components/schemas/AuthUser"
+                    },
+                    "locked": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "user",
+                    "locked"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/browser-sessions/{id}/logout": {
+      "post": {
+        "operationId": "auth_logoutBrowserSession",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authlogoutbrowsersession",
+        "security": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pushEndpoint": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "description": "Always `true`."
+                    },
+                    "wasActive": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "wasActive"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/browser-sessions/logout-all": {
+      "post": {
+        "operationId": "auth_logoutAllBrowserSessions",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authlogoutallbrowsersessions",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pushEndpoint": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "description": "Always `true`."
+                    },
+                    "count": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "count"
+                  ]
                 }
               }
             }
@@ -9617,7 +9905,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OkBody"
+                  "$ref": "#/components/schemas/TotpEnabledBody"
                 }
               }
             }
@@ -9736,10 +10024,14 @@
                 "properties": {
                   "password": {
                     "type": "string"
+                  },
+                  "code": {
+                    "type": "string"
                   }
                 },
                 "required": [
-                  "password"
+                  "password",
+                  "code"
                 ]
               }
             }
@@ -10948,6 +11240,213 @@
         }
       }
     },
+    "/api/autoreply/{accountId}": {
+      "get": {
+        "operationId": "autoreply_get",
+        "tags": [
+          "autoreply"
+        ],
+        "description": "specs/api/autoreply.md#autoreplyget",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "accountId",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Autoreply"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "autoreply_update",
+        "tags": [
+          "autoreply"
+        ],
+        "description": "specs/api/autoreply.md#autoreplyupdate",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "accountId",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutoreplyInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Autoreply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again, when the server knows it.",
+                "schema": {
+                  "description": "Seconds to wait before trying again, when the server knows it.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/block-list": {
       "get": {
         "operationId": "blockList_list",
@@ -11215,6 +11714,10 @@
                   },
                   "mailAccountId": {
                     "type": "string"
+                  },
+                  "confirmPassword": {
+                    "type": "string",
+                    "maxLength": 1000
                   }
                 }
               }
@@ -11254,6 +11757,27 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again, when the server knows it.",
+                "schema": {
+                  "description": "Seconds to wait before trying again, when the server knows it.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -11334,6 +11858,10 @@
                   },
                   "serverUrl": {
                     "type": "string"
+                  },
+                  "confirmPassword": {
+                    "type": "string",
+                    "maxLength": 1000
                   }
                 },
                 "required": [
@@ -11376,6 +11904,27 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again, when the server knows it.",
+                "schema": {
+                  "description": "Seconds to wait before trying again, when the server knows it.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -15188,6 +15737,198 @@
         }
       }
     },
+    "/api/calendar/calendars/{id}/import": {
+      "post": {
+        "operationId": "calendar_importIcs",
+        "tags": [
+          "calendar"
+        ],
+        "description": "specs/api/calendar.md#calendarimportics",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ics": {
+                    "type": "string",
+                    "maxLength": 5000000
+                  },
+                  "dryRun": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "ics",
+                  "dryRun"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaldavReadOnlyBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/calendar/calendars/{id}/export": {
+      "get": {
+        "operationId": "calendar_exportIcs",
+        "tags": [
+          "calendar"
+        ],
+        "description": "specs/api/calendar.md#calendarexportics",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/categories/sources": {
       "get": {
         "operationId": "categories_listSources",
@@ -16089,6 +16830,96 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/dav-discovery": {
+      "post": {
+        "operationId": "dav_discover",
+        "tags": [
+          "dav"
+        ],
+        "description": "specs/api/dav-discovery.md#davdiscover",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DavDiscoverBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DavDiscoveryResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again, when the server knows it.",
+                "schema": {
+                  "description": "Seconds to wait before trying again, when the server knows it.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -23784,6 +24615,666 @@
         }
       }
     },
+    "/api/pgp/keys": {
+      "get": {
+        "operationId": "pgp_listKeys",
+        "tags": [
+          "pgp"
+        ],
+        "description": "specs/api/pgp.md#pgplistkeys",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PgpOwnKeys"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "pgp_addKey",
+        "tags": [
+          "pgp"
+        ],
+        "description": "specs/api/pgp.md#pgpaddkey",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PgpAddKeyBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "$ref": "#/components/schemas/PgpOwnKey"
+                    }
+                  },
+                  "required": [
+                    "key"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PgpErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PgpErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PgpErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/pgp/keys/protection": {
+      "put": {
+        "operationId": "pgp_setProtection",
+        "tags": [
+          "pgp"
+        ],
+        "description": "specs/api/pgp.md#pgpsetprotection",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PgpSetProtectionBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "updated": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "updated"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PgpErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PgpErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/pgp/keys/{id}": {
+      "patch": {
+        "operationId": "pgp_patchKey",
+        "tags": [
+          "pgp"
+        ],
+        "description": "specs/api/pgp.md#pgppatchkey",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PgpPatchKeyBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PgpErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PgpErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "pgp_removeKey",
+        "tags": [
+          "pgp"
+        ],
+        "description": "specs/api/pgp.md#pgpremovekey",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/pgp/keyring": {
+      "get": {
+        "operationId": "pgp_listKeyring",
+        "tags": [
+          "pgp"
+        ],
+        "description": "specs/api/pgp.md#pgplistkeyring",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PgpKeyringList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "pgp_addToKeyring",
+        "tags": [
+          "pgp"
+        ],
+        "description": "specs/api/pgp.md#pgpaddtokeyring",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PgpAddToKeyringBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "added": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PgpKeyringEntry"
+                      }
+                    }
+                  },
+                  "required": [
+                    "added"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PgpErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/pgp/keyring/{fingerprint}": {
+      "patch": {
+        "operationId": "pgp_setVerified",
+        "tags": [
+          "pgp"
+        ],
+        "description": "specs/api/pgp.md#pgpsetverified",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fingerprint",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PgpSetVerifiedBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PgpErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "pgp_removeFromKeyring",
+        "tags": [
+          "pgp"
+        ],
+        "description": "specs/api/pgp.md#pgpremovefromkeyring",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fingerprint",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/pgp/lookup": {
+      "post": {
+        "operationId": "pgp_lookup",
+        "tags": [
+          "pgp"
+        ],
+        "description": "specs/api/pgp.md#pgplookup",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PgpLookupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PgpLookupResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PgpErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again, when the server knows it.",
+                "schema": {
+                  "description": "Seconds to wait before trying again, when the server knows it.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PgpTooManyLookups"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/push/config": {
       "get": {
         "operationId": "push_config",
@@ -26083,6 +27574,84 @@
           },
           "500": {
             "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sync/now": {
+      "post": {
+        "operationId": "sync_now",
+        "tags": [
+          "sync"
+        ],
+        "description": "specs/api/sync.md#syncnow",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncNowBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "description": "Always `true`."
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "application/json": {
                 "schema": {
@@ -29093,6 +30662,167 @@
           "caldavUrl"
         ]
       },
+      "Autoreply": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "startDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "endDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "subjectMode": {
+            "$ref": "#/components/schemas/AutoreplySubjectMode"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "bodyText": {
+            "type": "string"
+          },
+          "bodyHtml": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "intervalDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30
+          },
+          "mode": {
+            "$ref": "#/components/schemas/AutoreplyMode"
+          },
+          "engine": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "sieve",
+              "plimail",
+              null
+            ]
+          },
+          "engineReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sievePending": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accountId",
+          "enabled",
+          "startDate",
+          "endDate",
+          "timeZone",
+          "subjectMode",
+          "subject",
+          "bodyText",
+          "bodyHtml",
+          "intervalDays",
+          "mode",
+          "engine",
+          "engineReason",
+          "updatedAt",
+          "sievePending"
+        ]
+      },
+      "AutoreplyInput": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "startDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "endDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "subjectMode": {
+            "$ref": "#/components/schemas/AutoreplySubjectMode"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "bodyText": {
+            "type": "string"
+          },
+          "bodyHtml": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "intervalDays": {
+            "type": "number"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/AutoreplyMode"
+          }
+        },
+        "required": [
+          "enabled",
+          "startDate",
+          "endDate",
+          "timeZone",
+          "subjectMode",
+          "subject",
+          "bodyText",
+          "intervalDays"
+        ]
+      },
+      "AutoreplyMode": {
+        "type": "string",
+        "enum": [
+          "auto",
+          "sieve",
+          "plimail"
+        ]
+      },
+      "AutoreplySubjectMode": {
+        "type": "string",
+        "enum": [
+          "custom",
+          "reply"
+        ]
+      },
       "BackupConfirmBody": {
         "type": "object",
         "properties": {
@@ -29458,6 +31188,29 @@
         },
         "required": [
           "error"
+        ]
+      },
+      "BrowserSession": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "user": {
+            "$ref": "#/components/schemas/AuthUser"
+          }
+        },
+        "required": [
+          "id",
+          "active",
+          "locked",
+          "user"
         ]
       },
       "CaldavReadOnlyBody": {
@@ -30781,6 +32534,123 @@
           "name"
         ]
       },
+      "DavDiscoverBody": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "accountId"
+        ]
+      },
+      "DavDiscoveryResult": {
+        "type": "object",
+        "properties": {
+          "caldav": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "serverUrl": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "well-known",
+                  "srv",
+                  "provider",
+                  "path"
+                ]
+              },
+              "provider": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "serverUrl",
+              "source",
+              "provider"
+            ]
+          },
+          "carddav": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "serverUrl": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "well-known",
+                  "srv",
+                  "provider",
+                  "path"
+                ]
+              },
+              "provider": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "serverUrl",
+              "source",
+              "provider"
+            ]
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DavSuggestion"
+            }
+          },
+          "authFailed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "caldav",
+          "carddav",
+          "suggestions",
+          "authFailed"
+        ]
+      },
+      "DavSuggestion": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "caldav",
+              "carddav"
+            ]
+          },
+          "serverUrl": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "serverUrl",
+          "host"
+        ]
+      },
       "DeviceLoginBody": {
         "type": "object",
         "properties": {
@@ -31161,6 +33031,24 @@
           "statusBefore"
         ]
       },
+      "EnrolledBody": {
+        "type": "object",
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/AuthUser"
+          },
+          "recoveryCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "user",
+          "recoveryCodes"
+        ]
+      },
       "ErrorBody": {
         "type": "object",
         "properties": {
@@ -31310,6 +33198,92 @@
       },
       "HtmlDocument": {
         "type": "string"
+      },
+      "ImportItem": {
+        "type": "object",
+        "properties": {
+          "uid": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          },
+          "allDay": {
+            "type": "boolean"
+          },
+          "recurring": {
+            "type": "boolean"
+          },
+          "duplicate": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "uid",
+          "summary",
+          "start",
+          "allDay",
+          "recurring",
+          "duplicate"
+        ]
+      },
+      "ImportReport": {
+        "type": "object",
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "created": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "skipped": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "summary": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "summary",
+                "reason"
+              ]
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportItem"
+            }
+          }
+        },
+        "required": [
+          "dryRun",
+          "total",
+          "created",
+          "skipped",
+          "failed",
+          "items"
+        ]
       },
       "InboxCountSnapshot": {
         "type": "object",
@@ -33203,18 +35177,437 @@
           "email"
         ]
       },
-      "PgpField": {
-        "type": [
-          "object",
-          "null"
-        ],
+      "PgpAddKeyBody": {
+        "type": "object",
         "properties": {
-          "encrypted": {
+          "armoredPrivate": {
+            "type": "string",
+            "maxLength": 524288
+          },
+          "armoredPublic": {
+            "type": "string",
+            "maxLength": 524288
+          },
+          "accountId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "protection": {
+            "$ref": "#/components/schemas/PgpProtection"
+          },
+          "auto": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "armoredPrivate"
+        ]
+      },
+      "PgpAddToKeyringBody": {
+        "type": "object",
+        "properties": {
+          "armored": {
+            "type": "string",
+            "maxLength": 524288
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "wkd",
+              "autocrypt",
+              "attachment"
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "explicit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "armored"
+        ]
+      },
+      "PgpErrorBody": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
             "type": "string"
           }
         },
         "required": [
-          "encrypted"
+          "error"
+        ]
+      },
+      "PgpField": {
+        "anyOf": [
+          {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "encrypted": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "encrypted"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "signed": {
+                    "type": "object",
+                    "properties": {
+                      "content": {
+                        "type": "string"
+                      },
+                      "signature": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "content",
+                      "signature"
+                    ]
+                  }
+                },
+                "required": [
+                  "signed"
+                ]
+              }
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "PgpKeyringEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "armored": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "wkd",
+              "autocrypt",
+              "attachment"
+            ]
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "firstSeen": {
+            "type": "string"
+          },
+          "lastSeen": {
+            "type": "string"
+          },
+          "auto": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "fingerprint",
+          "armored",
+          "source",
+          "verified",
+          "firstSeen",
+          "lastSeen",
+          "auto"
+        ]
+      },
+      "PgpKeyringList": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PgpKeyringEntry"
+            }
+          }
+        },
+        "required": [
+          "keys"
+        ]
+      },
+      "PgpLookupKey": {
+        "type": "object",
+        "properties": {
+          "fingerprint": {
+            "type": "string"
+          },
+          "armored": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "fingerprint",
+          "armored",
+          "source",
+          "verified"
+        ]
+      },
+      "PgpLookupRequest": {
+        "type": "object",
+        "properties": {
+          "emails": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 320
+            }
+          },
+          "local": {}
+        },
+        "required": [
+          "emails"
+        ]
+      },
+      "PgpLookupResult": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "own",
+                    "keyring",
+                    "wkd",
+                    null
+                  ]
+                },
+                "keys": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PgpLookupKey"
+                  }
+                },
+                "error": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "source",
+                "keys"
+              ]
+            }
+          }
+        },
+        "required": [
+          "results"
+        ]
+      },
+      "PgpOwnKey": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "accountId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "emails": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "userIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "algorithm": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "keyCreatedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "armoredPublic": {
+            "type": "string"
+          },
+          "armoredPrivate": {
+            "type": "string"
+          },
+          "protection": {
+            "$ref": "#/components/schemas/PgpProtection"
+          },
+          "auto": {
+            "type": "boolean"
+          },
+          "stale": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "accountId",
+          "fingerprint",
+          "emails",
+          "userIds",
+          "algorithm",
+          "keyCreatedAt",
+          "createdAt",
+          "armoredPublic",
+          "armoredPrivate",
+          "protection",
+          "auto",
+          "stale"
+        ]
+      },
+      "PgpOwnKeys": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PgpOwnKey"
+            }
+          }
+        },
+        "required": [
+          "keys"
+        ]
+      },
+      "PgpPatchKeyBody": {
+        "type": "object",
+        "properties": {
+          "stale": {
+            "type": "boolean"
+          },
+          "accountId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PgpProtection": {
+        "type": "string",
+        "enum": [
+          "passphrase",
+          "login"
+        ]
+      },
+      "PgpSetProtectionBody": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "armoredPrivate": {
+                  "type": "string",
+                  "maxLength": 524288
+                },
+                "protection": {
+                  "$ref": "#/components/schemas/PgpProtection"
+                }
+              },
+              "required": [
+                "id",
+                "armoredPrivate",
+                "protection"
+              ]
+            }
+          }
+        },
+        "required": [
+          "keys"
+        ]
+      },
+      "PgpSetVerifiedBody": {
+        "type": "object",
+        "properties": {
+          "verified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "verified"
+        ]
+      },
+      "PgpTooManyLookups": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "const": "rate_limited"
+          }
+        },
+        "required": [
+          "error",
+          "code"
         ]
       },
       "PortInput": {
@@ -33331,6 +35724,17 @@
           "shortcutsEnabled": {
             "type": "boolean"
           },
+          "readReceiptReply": {
+            "type": "string",
+            "enum": [
+              "ask",
+              "always",
+              "never"
+            ]
+          },
+          "undoNotices": {
+            "type": "boolean"
+          },
           "imageWhitelist": {
             "type": "object",
             "properties": {
@@ -33349,6 +35753,10 @@
             }
           },
           "favoriteFolders": {
+            "type": "array",
+            "items": {}
+          },
+          "hiddenFolders": {
             "type": "array",
             "items": {}
           },
@@ -33403,6 +35811,12 @@
               "saturday"
             ]
           },
+          "defaultCalendarId": {
+            "type": "string"
+          },
+          "tasksEnabled": {
+            "type": "boolean"
+          },
           "savedSearches": {
             "type": "array",
             "items": {
@@ -33422,6 +35836,28 @@
                 "id",
                 "name",
                 "q"
+              ]
+            }
+          },
+          "replyTemplates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "html": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "html"
               ]
             }
           },
@@ -38596,6 +41032,30 @@
           "thread_id"
         ]
       },
+      "SyncNowBody": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/SyncNowKind"
+          },
+          "accountId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "SyncNowKind": {
+        "type": "string",
+        "enum": [
+          "mail",
+          "calendar",
+          "contacts"
+        ]
+      },
       "SyncRecentError": {
         "type": "object",
         "properties": {
@@ -39620,6 +42080,25 @@
           "formal",
           "friendly",
           "direct"
+        ]
+      },
+      "TotpEnabledBody": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Always `true`."
+          },
+          "recoveryCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "recoveryCodes"
         ]
       },
       "TotpSetupBody": {

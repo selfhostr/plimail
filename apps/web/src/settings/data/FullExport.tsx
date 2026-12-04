@@ -67,7 +67,7 @@ export function FullExport() {
   };
 
   return (
-    <Group title={d.allTitle} hint={d.allHint} wide>
+    <Group title={d.allTitle} wide>
       <Row label={d.allTitle}>
         <Controls>
           {(!jobId || gone) && (

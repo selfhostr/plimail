@@ -32,7 +32,9 @@ Old paths below are in the old backend (`backend/src/...`); "front" paths are in
   connects to the address that was checked. The password leaves only over TLS: a server without STARTTLS is
   used in plain text only with `allow_insecure_tls` (otherwise `reason: "no_starttls"`), and the account's
   `imap_skip_tls_verify` skips the certificate check only with `allow_insecure_tls` too. SASL PLAIN only.
-- **One session at a time per account**, so two saves cannot interleave their read and write of the script.
+- **One session at a time per account**, so two saves cannot interleave their read and write of the script: in
+  the process, and across API replicas through a Postgres advisory lock held for the whole session (the
+  out-of-office reply and its upkeep take the same lock).
 - **Login failures.** After the server refuses the login, the same stored password is not tried again for
   10 minutes (the route answers `502 sieve_auth_failed` at once): a wrong password sent again and again gets an
   address banned by the server's fail2ban. A new password (account update) is tried at once.
@@ -222,7 +224,8 @@ Source: `backend/src/routes/sieve.js` l. 118-189.
 ## sieve.saveVacation
 
 `PUT /api/sieve/:accountId/vacation`. Session. Body `{ "vacation": Reply, "activate"?: boolean = true,
-"replaceActive"?: boolean = false, "overwrite"?: boolean = false }`.
+"replaceActive"?: boolean = false, "overwrite"?: boolean = false }`. After a successful save, the out-of-office
+reply settings of the account follow it (specs/api/autoreply.md, "A vacation already on the server").
 
 Like `sieve.saveRules`, with the reply checked first (`400 { error, code: "invalid_vacation" }`, also for a
 `vacation` that is not an object). A falsy `start` or `end` of any type (`null`, `""`, `0`, `false`) is no date,

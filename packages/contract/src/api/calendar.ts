@@ -270,6 +270,30 @@ export const SeriesException = z.object({
   newStart: z.string().nullable(),
 });
 /** What the server accepts of the recurrence the web can edit; a 404 reads as nothing. */
+/** One event of an imported .ics file, as the import dialog lists it. */
+export const ImportItem = z.object({
+  uid: z.string(),
+  summary: z.string(),
+  /** An instant (ISO, UTC), or `YYYY-MM-DD` for an all-day event. */
+  start: z.string(),
+  allDay: z.boolean(),
+  recurring: z.boolean(),
+  /** An event with this UID is already in the calendar. */
+  duplicate: z.boolean(),
+});
+export const ImportReport = z.object({
+  /** True for the preview: nothing was written, `created` is what the import would create. */
+  dryRun: z.boolean(),
+  /** The events of the file (a series with its exceptions counts once). */
+  total: z.number().int(),
+  created: z.number().int(),
+  /** Skipped because an event with the same UID is already there. */
+  skipped: z.number().int(),
+  failed: z.array(z.object({ summary: z.string(), reason: z.string() })),
+  /** At most the first 50 readable events of the file. */
+  items: z.array(ImportItem),
+});
+
 export const RecurrenceSupport = z.object({
   rules: z.boolean(),
   following: z.boolean(),
@@ -297,8 +321,13 @@ export const calendarRoutes = defineRoutes([
       name: z.string().optional(),
       intervalMin: z.number().optional(),
       mailAccountId: Uuid.optional(),
+      /**
+       * The mail account's password typed again: needed (code `mail_password_confirm`) when the server is an SRV
+       * target outside the mail domain. Checked against the stored one, never sent anywhere.
+       */
+      confirmPassword: z.string().max(1000).optional(),
     }),
-    responses: { 200: CalendarAccount, 400: CodedError, 401: ErrorBody, 404: NotFound },
+    responses: { 200: CalendarAccount, 400: CodedError, 401: ErrorBody, 404: NotFound, 429: ErrorBody },
     spec: `${SPEC}#calendaraddaccount`,
   },
   {
@@ -314,8 +343,13 @@ export const calendarRoutes = defineRoutes([
     method: 'POST',
     path: '/api/calendar/accounts/from-mail',
     auth: 'session',
-    body: z.object({ accountId: Uuid, serverUrl: z.string().optional() }),
-    responses: { 200: CalendarAccount, 400: CodedError, 401: ErrorBody, 404: NotFound },
+    body: z.object({
+      accountId: Uuid,
+      serverUrl: z.string().optional(),
+      /** As in `calendar.addAccount`. */
+      confirmPassword: z.string().max(1000).optional(),
+    }),
+    responses: { 200: CalendarAccount, 400: CodedError, 401: ErrorBody, 404: NotFound, 429: ErrorBody },
     spec: `${SPEC}#calendaraddaccountfrommail`,
   },
   {
@@ -823,5 +857,34 @@ export const calendarRoutes = defineRoutes([
       429: ErrorBody,
     },
     spec: `${SPEC}#calendarsharetargets`,
+  },
+  {
+    id: 'calendar.importIcs',
+    method: 'POST',
+    path: '/api/calendar/calendars/:id/import',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({ ics: z.string().max(5_000_000), dryRun: z.boolean() }),
+    responses: {
+      200: ImportReport,
+      400: CodedError,
+      401: ErrorBody,
+      403: CodedError,
+      404: NotFound,
+      413: ErrorBody,
+      502: ErrorBody,
+      503: CaldavReadOnlyBody,
+    },
+    spec: `${SPEC}#calendarimportics`,
+  },
+  {
+    /** The calendar as one `text/calendar` document, served as an attachment: raw bytes. */
+    id: 'calendar.exportIcs',
+    method: 'GET',
+    path: '/api/calendar/calendars/:id/export',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: z.union([z.string(), BinaryBody]), 401: ErrorBody, 404: NotFound },
+    spec: `${SPEC}#calendarexportics`,
   },
 ]);

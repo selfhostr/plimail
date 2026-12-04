@@ -183,6 +183,7 @@ describe('session routes', () => {
       undoSend: true,
       undoSendDelay: 10,
       shortcutsEnabled: true,
+      undoNotices: true,
       replyDefault: 'reply',
       markReadBehavior: 'immediate',
       markReadDelay: '1',

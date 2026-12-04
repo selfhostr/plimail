@@ -81,7 +81,10 @@ export class ImageFailure extends Error {
 export type ProxiedImage = { bytes: Uint8Array; type: string };
 
 /** Fetches one remote image under the proxy's rules. Throws ImageFailure. */
-export async function fetchImage(outbound: Outbound, url: string): Promise<ProxiedImage> {
+export async function fetchImage(outbound: Outbound, reference: string): Promise<ProxiedImage> {
+  // Plenty of mail still says http://: the guard fetches https only, so those are tried over https
+  // (what every image proxy does) instead of never loading.
+  const url = reference.replace(/^http:/i, 'https:');
   let res: Awaited<ReturnType<typeof guardedFetch>>;
   try {
     res = await guardedFetch(outbound, url, {

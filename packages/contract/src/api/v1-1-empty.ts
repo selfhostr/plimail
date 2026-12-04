@@ -21,9 +21,6 @@ export const V11EmptyObject = z.object({}).strict();
 export const V11Redirect = z.undefined();
 export const V11EmptyBody = z.undefined();
 
-/** `GET /api/pgp/keys` and `GET /api/pgp/keyring`. */
-export const PgpKeys = z.object({ keys: V11EmptyList });
-
 /** Stable per-user salt: base64 of at least 16 bytes. */
 export const PgpKdf = z.object({
   salt: z
@@ -36,17 +33,6 @@ export const PgpVerifyPasswordBody = z.object({ password: z.string().min(1).max(
 /** The login limiter refused the attempt; `Retry-After` carries the seconds. */
 export const PgpRateLimited = ErrorBody.extend({ code: z.literal('rate_limited') });
 export const PgpVerifyPassword = z.object({ ok: z.boolean(), hasPassword: z.boolean() });
-
-export const PgpLookupBody = z.object({
-  emails: z.array(z.string().max(320)).max(50),
-  // The old route read `local === true` and ignored any other value.
-  local: z.unknown().optional(),
-});
-
-/** One entry per requested address, none of them with a key. Never `error: true`. */
-export const PgpLookup = z.object({
-  results: z.record(z.string(), z.object({ source: z.null(), keys: V11EmptyList })),
-});
 
 /** `GET /api/contact-groups` and `/suggest`. */
 export const ContactGroupsEmpty = z.object({ groups: V11EmptyList });
@@ -98,46 +84,6 @@ export const v11EmptyRoutes = defineRoutes([
     spec: 'specs/api/v1-1-empty.md#categoriesaiclassify',
   },
   {
-    id: 'pgp.listKeys',
-    method: 'GET',
-    path: '/api/pgp/keys',
-    auth: 'session',
-    responses: { 401: ErrorBody, 200: PgpKeys },
-    spec: 'specs/api/v1-1-empty.md#pgplistkeys',
-  },
-  {
-    id: 'pgp.addKey',
-    method: 'POST',
-    path: '/api/pgp/keys',
-    auth: 'session',
-    responses: { 401: ErrorBody, 409: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#pgpaddkey',
-  },
-  {
-    id: 'pgp.setProtection',
-    method: 'PUT',
-    path: '/api/pgp/keys/protection',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#pgpsetprotection',
-  },
-  {
-    id: 'pgp.markStale',
-    method: 'PATCH',
-    path: '/api/pgp/keys/:id',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#pgpmarkstale',
-  },
-  {
-    id: 'pgp.removeKey',
-    method: 'DELETE',
-    path: '/api/pgp/keys/:id',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#pgpremovekey',
-  },
-  {
     id: 'pgp.kdf',
     method: 'GET',
     path: '/api/pgp/kdf',
@@ -153,47 +99,6 @@ export const v11EmptyRoutes = defineRoutes([
     body: PgpVerifyPasswordBody,
     responses: { 400: ErrorBody, 401: ErrorBody, 429: PgpRateLimited, 200: PgpVerifyPassword },
     spec: 'specs/api/v1-1-empty.md#pgpverifypassword',
-  },
-  {
-    id: 'pgp.listKeyring',
-    method: 'GET',
-    path: '/api/pgp/keyring',
-    auth: 'session',
-    responses: { 401: ErrorBody, 200: PgpKeys },
-    spec: 'specs/api/v1-1-empty.md#pgplistkeyring',
-  },
-  {
-    id: 'pgp.addToKeyring',
-    method: 'POST',
-    path: '/api/pgp/keyring',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#pgpaddtokeyring',
-  },
-  {
-    id: 'pgp.setVerified',
-    method: 'PATCH',
-    path: '/api/pgp/keyring/:fingerprint',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#pgpsetverified',
-  },
-  {
-    id: 'pgp.removeFromKeyring',
-    method: 'DELETE',
-    path: '/api/pgp/keyring/:fingerprint',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#pgpremovefromkeyring',
-  },
-  {
-    id: 'pgp.lookup',
-    method: 'POST',
-    path: '/api/pgp/lookup',
-    auth: 'session',
-    body: PgpLookupBody,
-    responses: { 401: ErrorBody, 200: PgpLookup },
-    spec: 'specs/api/v1-1-empty.md#pgplookup',
   },
   {
     id: 'contactGroups.list',

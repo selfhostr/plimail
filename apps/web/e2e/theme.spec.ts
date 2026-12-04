@@ -39,7 +39,7 @@ async function ready(page: Page) {
  */
 async function openWithTheme(page: Page, path: string, theme: 'Clair' | 'Système') {
   await open(page, '/settings/general');
-  await page.getByText(theme, { exact: true }).click();
+  await page.locator('#main').getByText(theme, { exact: true }).click();
   const link = appLink[path];
   if (link)
     await page.getByRole('navigation', { name: 'Applications' }).getByRole('link', { name: link }).click();

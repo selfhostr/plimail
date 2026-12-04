@@ -25,6 +25,23 @@ const calendarAccount = (ctx: Ctx) => ({ id: stored<string>(ctx, 'calendarAccoun
 const event = (ctx: Ctx) => ({ eventId: stored<string>(ctx, 'event') });
 
 const NEW_SHARING = 'new route (#49, calendar sharing): the old backend has none';
+const NEW_ICS = 'new route (#49, ICS import and export): the old backend has none';
+/** One event, its UID unique to the run. */
+const importFile = (ctx: Ctx) =>
+  [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Plimail//Contract//EN',
+    'BEGIN:VEVENT',
+    `UID:import-${ctx.runId}@contract.plimail.test`,
+    'DTSTAMP:20261201T090000Z',
+    'DTSTART:20261210T090000Z',
+    'DTEND:20261210T100000Z',
+    `SUMMARY:Contract import ${ctx.runId}`,
+    'END:VEVENT',
+    'END:VCALENDAR',
+    '',
+  ].join('\r\n');
 const shareEmail = (ctx: Ctx) => `share-${ctx.runId}@example.test`;
 const tokenOf = (ctx: Ctx) => {
   const url = stored<string>(ctx, 'calendarPublicUrl');
@@ -609,6 +626,41 @@ export default defineFixtures({
         calendarId: await calendarId(ctx),
         timezone: TZ,
       }),
+    },
+  ],
+  'calendar.importIcs': [
+    {
+      name: 'not found',
+      params: { id: NO_ID },
+      body: { ics: 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n', dryRun: true },
+      expectStatus: 404,
+      legacySkip: NEW_ICS,
+    },
+    {
+      name: 'not an iCalendar file',
+      phase: 'write',
+      params: async (ctx) => ({ id: await calendarId(ctx) }),
+      body: { ics: 'BEGIN:VCARD\r\nEND:VCARD\r\n', dryRun: true },
+      expectStatus: 400,
+      legacySkip: NEW_ICS,
+    },
+    {
+      // A dry run reads the file and writes nothing to the lab Radicale.
+      name: 'dry run',
+      phase: 'write',
+      params: async (ctx) => ({ id: await calendarId(ctx) }),
+      body: (ctx) => ({ ics: importFile(ctx), dryRun: true }),
+      legacySkip: NEW_ICS,
+    },
+  ],
+  'calendar.exportIcs': [
+    { name: 'not found', params: { id: NO_ID }, expectStatus: 404, legacySkip: NEW_ICS },
+    {
+      // After addAccount: runs in the write phase, behind it in the contract order.
+      name: 'ok',
+      phase: 'write',
+      params: async (ctx) => ({ id: await calendarId(ctx) }),
+      legacySkip: NEW_ICS,
     },
   ],
 });

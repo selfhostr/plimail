@@ -72,41 +72,26 @@ export function kyselySyncStore(db: Database): CalendarSyncStore {
 
     // Nothing is written into a calendar ignored meanwhile: ignoring it deletes its events, and the
     // share lock makes this insert either finish before that or see the calendar as ignored.
-    async upsertEvent(calendar: CalendarRow, ev: StoredEvent, startedAt: Date) {
-      await db
-        .insertInto('calendar_events')
-        .columns(['calendar_id', 'user_id', 'href', 'etag', 'uid', 'ical', 'range_start', 'range_end'])
-        .expression(
-          db
-            .selectFrom('calendars')
-            .select([
-              sql<string>`${calendar.id}::uuid`.as('calendar_id'),
-              sql<string>`${calendar.user_id}::uuid`.as('user_id'),
-              sql<string>`${ev.href}::text`.as('href'),
-              sql<string | null>`${ev.etag}::text`.as('etag'),
-              sql<string | null>`${ev.uid}::text`.as('uid'),
-              sql<string>`${ev.ical}::text`.as('ical'),
-              sql<Date>`${ev.rangeStart}::timestamptz`.as('range_start'),
-              sql<Date | null>`${ev.rangeEnd}::timestamptz`.as('range_end'),
-            ])
-            .where('id', '=', calendar.id)
-            .where('ignored', '=', false)
-            .forShare(),
-        )
-        .onConflict((oc) =>
-          oc
-            .columns(['calendar_id', 'href'])
-            .doUpdateSet((eb) => ({
-              etag: eb.ref('excluded.etag'),
-              uid: eb.ref('excluded.uid'),
-              ical: eb.ref('excluded.ical'),
-              range_start: eb.ref('excluded.range_start'),
-              range_end: eb.ref('excluded.range_end'),
-              updated_at: sql`now()`,
-            }))
-            .where('calendar_events.updated_at', '<', startedAt),
-        )
-        .execute();
+    async upsertEvents(calendar: CalendarRow, events: StoredEvent[], startedAt: Date) {
+      if (events.length === 0) return;
+      await sql`
+        INSERT INTO calendar_events (calendar_id, user_id, href, etag, uid, ical, range_start, range_end)
+        SELECT c.id, ${calendar.user_id}::uuid, v.href, v.etag, v.uid, v.ical, v.range_start, v.range_end
+        FROM calendars c
+        CROSS JOIN unnest(
+          ${events.map((e) => e.href)}::text[],
+          ${events.map((e) => e.etag)}::text[],
+          ${events.map((e) => e.uid)}::text[],
+          ${events.map((e) => e.ical)}::text[],
+          ${events.map((e) => e.rangeStart.toISOString())}::timestamptz[],
+          ${events.map((e) => e.rangeEnd?.toISOString() ?? null)}::timestamptz[]
+        ) AS v(href, etag, uid, ical, range_start, range_end)
+        WHERE c.id = ${calendar.id}::uuid AND c.ignored = false
+        FOR SHARE OF c
+        ON CONFLICT (calendar_id, href) DO UPDATE SET
+          etag = excluded.etag, uid = excluded.uid, ical = excluded.ical,
+          range_start = excluded.range_start, range_end = excluded.range_end, updated_at = now()
+        WHERE calendar_events.updated_at < ${startedAt}`.execute(db);
     },
 
     async setCtag(calendarId, ctag) {

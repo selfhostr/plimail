@@ -11,6 +11,7 @@ import {
   crc32,
   headersFromRow,
   headerText,
+  imagePrefs,
   imagesBlocked,
   messageIdFromHeaders,
   previewType,
@@ -195,6 +196,34 @@ describe('small rules', () => {
     expect(imagesBlocked(prefs, 'n@mail.example.com', false)).toBe(false);
     expect(imagesBlocked(prefs, 'b@x.org', true)).toBe(false);
     expect(imagesBlocked({ ...prefs, block: false }, 'b@x.org', false)).toBe(false);
+  });
+
+  it('reads the whitelist MailFlow saved: case, spaces, @domain and .domain all mean the domain', async () => {
+    const stored = (preferences: unknown) =>
+      imagePrefs(
+        {
+          selectFrom: () => ({
+            select: () => ({ where: () => ({ executeTakeFirst: async () => ({ preferences }) }) }),
+          }),
+        } as never,
+        'u',
+      );
+    const legacy = await stored({
+      blockRemoteImages: true,
+      imageWhitelist: { domains: [' @Example.COM ', '.shop.example'], addresses: [' Bob@X.org '] },
+    });
+    expect(imagesBlocked(legacy, 'bob@x.org', false)).toBe(false);
+    expect(imagesBlocked(legacy, 'n@mail.example.com', false)).toBe(false);
+    expect(imagesBlocked(legacy, 'n@shop.example', false)).toBe(false);
+    expect(imagesBlocked(legacy, 'n@other.org', false)).toBe(true);
+    // blockRemoteImages: false is the old « always show »
+    expect(imagesBlocked(await stored({ blockRemoteImages: false }), 'n@other.org', false)).toBe(false);
+    const never = await stored({
+      blockRemoteImages: true,
+      remoteImages: 'never',
+      imageWhitelist: { domains: ['other.org'] },
+    });
+    expect(imagesBlocked(never, 'n@other.org', true)).toBe(true);
   });
 
   it('decodes a header block line by line: UTF-8, else Windows-1252, never U+FFFD', () => {

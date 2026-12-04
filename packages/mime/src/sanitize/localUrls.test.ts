@@ -67,6 +67,22 @@ describe('sanitizeEmail drops local image and CSS URLs', () => {
     expect(out).toContain('<span>x</span>');
   });
 
+  it('drops CSS whose url() or string only the end of the text closes', () => {
+    for (const css of [
+      `.x{background:url(${PROXY}`,
+      `.x{background:url( "${PROXY}`,
+      `.x{background:url('attachments/2`,
+      `@import "${PROXY}`,
+      `.x{background-image:image-set("${PROXY}`,
+    ]) {
+      expect(clean(`<style>${css}</style><p>x</p>`), css).not.toMatch(/image\?u=|attachments/);
+      expect(clean(`<p style="${css.replace(/"/g, "'")}">x</p>`), css).not.toMatch(/image\?u=|attachments/);
+      expect(dropLocalImageRefs(`<style>${css}</style><p>x</p>`), css).not.toMatch(/image\?u=|attachments/);
+    }
+    // A closed one keeps the rest of the CSS.
+    expect(clean('<style>.a{color:red}.x{background:url(x.png)}</style>')).toContain('.a{color:red}');
+  });
+
   it('writes a protocol-relative image as https and keeps cid:, data: and absolute ones', () => {
     const out = clean(
       '<img src="//cdn.example/a.png"><img src="cid:logo"><img src="data:image/png;base64,AAAA"><span style="background:url(//cdn.example/b.png)">x</span>',

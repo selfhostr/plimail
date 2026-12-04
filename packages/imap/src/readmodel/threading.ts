@@ -217,6 +217,15 @@ export type ThreadLookups = {
   usedThreadIds(ids: readonly string[]): Promise<string[]>;
   /** Live rows of this normalized subject newer than `since`, oldest first, at most `limit`. */
   bySubject(normalized: string, since: Date, limit: number): Promise<StoredCandidate[]>;
+  /**
+   * `bySubject` for several subjects in one query, each answered as `bySubject` would be. The plan asks for
+   * every subject its batch may look up at once, so a batch of new mail costs one query here, not one per row.
+   */
+  bySubjects?(
+    normalized: readonly string[],
+    since: Date,
+    limit: number,
+  ): Promise<Map<string, StoredCandidate[]>>;
   ownAddresses(): Promise<Set<string>>;
 };
 
@@ -348,6 +357,33 @@ export async function planThreads(
   // One more than the cap: the row's own Message-ID may be among them and is left out.
   const cap = SUBJECT_CANDIDATE_LIMIT + 1;
 
+  // The subject fallback runs for a row with no header chain, no Gmail thread, no known copy, that is neither
+  // bulk nor no-reply: read all those subjects together. A row that turns out not to need it costs a few
+  // rows read, never a different answer (the candidates of a subject only enter the plan when it asks).
+  const prefetched = new Map<string, StoredCandidate[]>();
+  if (lookups.bySubjects) {
+    const subjects = new Set<string>();
+    rows.forEach((row, i) => {
+      if ((chains[i] ?? []).length > 0 || gmailThread(row)) return;
+      if (row.isBulk === true || isNoReplySender(row.fromEmail)) return;
+      const normalized = normalizeSubject(row.subject);
+      if (!normalized) return;
+      const mid = mids[i];
+      const from = norm(row.fromEmail);
+      const subject = storedNormalizedSubject(row.subject);
+      if (
+        mid &&
+        known.get(mid)?.some((e) => e.from === from && (!e.subject || !subject || e.subject === subject))
+      )
+        return;
+      subjects.add(normalized);
+    });
+    if (subjects.size > 0) {
+      const found = await lookups.bySubjects([...subjects], new Date(since), cap);
+      for (const normalized of subjects) prefetched.set(normalized, found.get(normalized) ?? []);
+    }
+  }
+
   const out: (Thread | null)[] = [];
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i] as ThreadInput;
@@ -444,7 +480,8 @@ export async function planThreads(
     const entry = subjectEntry(normalized);
     if (!entry.loaded) {
       entry.loaded = true;
-      for (const { threadId, ...c } of await lookups.bySubject(normalized, new Date(since), cap))
+      const found = prefetched.get(normalized) ?? (await lookups.bySubject(normalized, new Date(since), cap));
+      for (const { threadId, ...c } of found)
         insertByDate(
           entry.list,
           { ...c, messageId: canonicalMessageId(c.messageId), thread: storedThread(threadId) },
@@ -470,6 +507,26 @@ const addrList = (v: unknown): Addr[] => {
   }
   return [];
 };
+
+type SubjectRow = {
+  message_id: string | null;
+  thread_id: string | null;
+  from_email: string | null;
+  to_addresses: unknown;
+  cc_addresses: unknown;
+  is_bulk: boolean | null;
+  date: Date | string | null;
+};
+
+const storedCandidate = (f: SubjectRow): StoredCandidate => ({
+  messageId: f.message_id,
+  threadId: f.thread_id as string,
+  fromEmail: f.from_email,
+  to: addrList(f.to_addresses),
+  cc: addrList(f.cc_addresses),
+  isBulk: f.is_bulk,
+  date: f.date ? new Date(f.date).getTime() : 0,
+});
 
 /** The plan's reads, against one account's rows only. */
 export function accountLookups(db: Executor, accountId: string): ThreadLookups {
@@ -515,15 +572,31 @@ export function accountLookups(db: Executor, accountId: string): ThreadLookups {
         .orderBy('date', 'asc')
         .limit(limit)
         .execute();
-      return found.map((f) => ({
-        messageId: f.message_id,
-        threadId: f.thread_id as string,
-        fromEmail: f.from_email,
-        to: addrList(f.to_addresses),
-        cc: addrList(f.cc_addresses),
-        isBulk: f.is_bulk,
-        date: f.date ? new Date(f.date).getTime() : 0,
-      }));
+      return found.map(storedCandidate);
+    },
+    async bySubjects(subjects, since, limit) {
+      const out = new Map<string, StoredCandidate[]>();
+      if (subjects.length === 0) return out;
+      // The same query as bySubject, once per subject inside one statement: each runs on the partial index
+      // of (account_id, normalized_subject), with its own LIMIT.
+      const { rows } = await sql<SubjectRow & { subject: string }>`
+        SELECT s.subject, m.message_id, m.thread_id, m.from_email, m.to_addresses, m.cc_addresses, m.is_bulk, m.date
+        FROM unnest(${[...subjects]}::text[]) AS s(subject)
+        CROSS JOIN LATERAL (
+          SELECT message_id, thread_id, from_email, to_addresses, cc_addresses, is_bulk, date
+          FROM messages
+          WHERE account_id = ${accountId} AND is_deleted = false AND thread_id IS NOT NULL
+            AND normalized_subject = s.subject AND date > ${since}
+          ORDER BY date ASC
+          LIMIT ${limit}
+        ) m
+        ORDER BY s.subject, m.date ASC`.execute(db);
+      for (const r of rows) {
+        const list = out.get(r.subject);
+        if (list) list.push(storedCandidate(r));
+        else out.set(r.subject, [storedCandidate(r)]);
+      }
+      return out;
     },
     ownAddresses: () => ownAddresses(db, accountId),
   };

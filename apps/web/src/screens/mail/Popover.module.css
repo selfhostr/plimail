@@ -16,7 +16,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  max-height: 360px;
+  max-height: min(70vh, 560px);
   overflow-y: auto;
   outline: none;
   scrollbar-width: thin;
@@ -47,6 +47,13 @@
 .item[data-disabled] {
   color: var(--c-ink-3);
   cursor: default;
+}
+
+/* The global :focus-visible ring would box the whole menu; the focused item is marked by data-focused. */
+.popover:focus-visible,
+.menu:focus-visible,
+.item:focus-visible {
+  outline: none;
 }
 
 .itemText {

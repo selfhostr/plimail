@@ -65,7 +65,7 @@ describe('contacts screen', () => {
 
   it('shows the card of the selected contact from the URL, and a hint without one', async () => {
     await openContacts();
-    expect(screen.getByText('Choisis un contact pour voir sa fiche.')).toBeTruthy();
+    expect(screen.getByText('Choisissez un contact pour voir sa fiche.')).toBeTruthy();
   });
 
   it('opens the card named by the URL', async () => {

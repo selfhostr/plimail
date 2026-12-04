@@ -272,8 +272,8 @@ describe('allowlist', () => {
       '| GET /api/accounts | `response[].name` | missing-key | `"a"` | `(absent)` | 1 |',
     );
     const v11 = diffRecordings(
-      [get('/api/pgp/keys', { keys: [{ id: 1 }] })],
-      [get('/api/pgp/keys', { keys: [] })],
+      [get('/api/contact-groups', { groups: [{ id: 1 }] })],
+      [get('/api/contact-groups', { groups: [] })],
       {
         rules: explained,
       },

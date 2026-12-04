@@ -89,7 +89,7 @@ describe('search in the mail list', () => {
     );
     await renderApp('/mail?q=raiffeisen');
     expect((await within(list()).findByRole('alert')).textContent).toBe(
-      'La recherche a pris trop de temps. Précise la requête (un expéditeur, une date) et réessaie.',
+      'La recherche a pris trop de temps. Précisez la requête (un expéditeur, une date) et réessayez.',
     );
     fail = false;
     await userEvent.click(within(list()).getByRole('button', { name: 'Réessayer' }));

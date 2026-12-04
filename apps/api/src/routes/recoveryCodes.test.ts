@@ -301,12 +301,45 @@ describe('signing in with a recovery code', () => {
   });
 });
 
+describe('turning TOTP on and off in Settings', () => {
+  it('shows the first set of codes when TOTP is enabled, once', async () => {
+    const app = build();
+    const { b } = await setup(app);
+    await db.updateTable('users').set({ totp_enabled: false, totp_secret: null }).execute();
+    const pending = await b.get('/api/totp/setup');
+    const code = await generate({ secret: pending.body.secret, epoch: Math.floor(clock / 1000) });
+    const r = await b.post('/api/totp/enable', { code });
+    expect(r.status).toBe(200);
+    expect(r.body.recoveryCodes).toHaveLength(10);
+    for (const c of r.body.recoveryCodes) expect(c).toMatch(CODE_RE);
+    expect((await b.get('/api/totp/recovery-codes')).body).toMatchObject({ remaining: 10, used: 0 });
+    // One code of that set opens the sign-in later: they are real codes, not a decoration.
+    const c = await pendingSignIn(app);
+    expect((await c.post('/api/auth/2fa/challenge', { code: r.body.recoveryCodes[0] })).status).toBe(200);
+  });
+
+  it('needs the authenticator or a recovery code besides the password to turn it off', async () => {
+    const app = build();
+    const { b, secret } = await setup(app);
+    const codes = await generateCodes(b);
+    const none = await b.post('/api/totp/disable', { password: PASSWORD });
+    expect([none.status, none.body]).toEqual([400, { error: 'Code required' }]);
+    const wrong = await b.post('/api/totp/disable', { password: PASSWORD, code: '000000' });
+    expect([wrong.status, wrong.body]).toEqual([403, { error: 'Invalid code' }]);
+    expect((await b.get('/api/totp/recovery-codes')).body.remaining).toBe(10);
+    const used = await b.post('/api/totp/disable', { password: PASSWORD, code: codes[0] });
+    expect(used.status).toBe(200);
+    expect(secret).toBeTruthy();
+  });
+});
+
 describe('recovery codes and the TOTP secret', () => {
   it('are deleted when TOTP is turned off', async () => {
     const app = build();
-    const { id, b } = await setup(app);
+    const { id, b, secret } = await setup(app);
     await generateCodes(b);
-    expect((await b.post('/api/totp/disable', { password: PASSWORD })).status).toBe(200);
+    const code = await generate({ secret, epoch: Math.floor(clock / 1000) });
+    expect((await b.post('/api/totp/disable', { password: PASSWORD, code })).status).toBe(200);
     const n = await sql<{
       n: string;
     }>`SELECT count(*) AS n FROM totp_recovery_codes WHERE user_id = ${id}`.execute(db);

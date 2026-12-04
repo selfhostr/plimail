@@ -102,7 +102,7 @@ describe('the filter panel', () => {
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ q: 'facture subject:avril -from:spam' }),
     );
-    expect((within(p).getByRole('combobox', { name: 'Taille' }) as HTMLSelectElement).disabled).toBe(true);
+    expect(within(p).queryByRole('combobox', { name: 'Taille' })).toBeNull();
   });
 
   it('resets the filters but keeps the words', async () => {

@@ -140,3 +140,25 @@
 .headingRow .heading {
   margin-right: 0;
 }
+
+/* The name being renamed in place: the same face, size and line height as the name in the list. */
+.nameEdit {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: inset 0 -1px 0 var(--c-ink-3);
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  outline: none;
+}
+
+.nameEdit:focus {
+  box-shadow: inset 0 -1px 0 var(--c-ink);
+}

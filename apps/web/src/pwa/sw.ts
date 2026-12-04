@@ -1,4 +1,4 @@
-// The service worker: the application shell for a fast start, Web Push, and a clean update. It never caches
+// The service worker: the application shell for a start without a network, Web Push, and a clean update. It never caches
 // `/api`, `/ws` or a mail body (see `strategyFor`). Offline, a body document the page saved in IndexedDB
 // answers a failed render request (`offlineRenderKey`). Built to `/sw.js` by `vite.config.ts`.
 import {
@@ -12,6 +12,7 @@ import {
   parsePrefs,
   parsePush,
   SHELL_CACHE,
+  shellPage,
   strategyFor,
   unreadCountOf,
 } from './swCore.ts';
@@ -130,8 +131,9 @@ sw.addEventListener('fetch', ((event: FetchEv) => {
         if (response.ok && response.type === 'basic') void cache.put(key, response.clone());
         return response;
       });
+      if (strategy === 'shell-page') return shellPage(fresh, cached);
       if (cached) {
-        // Start from the cached shell now; the next start has the fresh one.
+        // A shell file starts from the cached copy now; the next start has the fresh one.
         event.waitUntil(fresh.catch(() => undefined));
         return cached;
       }

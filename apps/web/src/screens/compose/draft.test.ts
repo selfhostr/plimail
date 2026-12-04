@@ -32,6 +32,14 @@ const draft = (patch: Partial<ComposeDraft> = {}): ComposeDraft => ({
 });
 
 describe('compose draft', () => {
+  it('sends the priority and the read receipt request only when chosen', () => {
+    const plain = sendBody(draft(), 10);
+    expect(plain).not.toHaveProperty('priority');
+    expect(plain).not.toHaveProperty('readReceipt');
+    const chosen = sendBody(draft({ priority: 'high', readReceipt: true }), 10);
+    expect(chosen).toMatchObject({ priority: 'high', readReceipt: true });
+  });
+
   it('reads the sender of an account or an alias', () => {
     expect(senderOf('account:a1')).toEqual({ accountId: 'a1' });
     expect(senderOf('alias:al9:a1')).toEqual({ accountId: 'a1', aliasId: 'al9' });

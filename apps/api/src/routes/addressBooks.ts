@@ -14,7 +14,7 @@ import {
   suggestRecipients,
 } from '@plimail/carddav';
 import { addressBooksRoutes } from '@plimail/contract';
-import { encrypt } from '@plimail/core';
+import { decrypt, encrypt } from '@plimail/core';
 import { sql } from 'kysely';
 import { remoteDavClients } from '../addressBooks/clients.ts';
 import {
@@ -46,6 +46,8 @@ import {
 } from '../addressBooks/store.ts';
 import { AddressBookSync } from '../addressBooks/sync.ts';
 import { exportBook, importCards } from '../addressBooks/vcf.ts';
+import { findOwnedMailAccount, type OwnedMailAccount } from '../calendar/store.ts';
+import { mailPasswordGate } from '../davDiscovery/mailPassword.ts';
 import type { AppDeps } from '../env.ts';
 import { unreachableAnswer } from '../remoteDavErrors.ts';
 import type { Api, RouteModule } from '../route.ts';
@@ -205,7 +207,22 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
 
   davRouted(R['addressBooks.addAccount'], async (c, { body }) => {
     const userId = c.get('userId');
-    const { serverUrl, username, password } = body;
+    const { serverUrl, mailAccountId } = body;
+    let { username, password } = body;
+    let fromMail: OwnedMailAccount | null = null;
+    if (mailAccountId != null) {
+      // The mail account's stored password stands in for a typed one; it never leaves the server.
+      if (password != null) return bad(c, 'Send either a password or a mail account, not both');
+      fromMail = await findOwnedMailAccount(db, userId, mailAccountId);
+      if (!fromMail) return notFound(c);
+      const stored =
+        fromMail.oauth_provider || !fromMail.auth_pass
+          ? null
+          : decrypt(fromMail.auth_pass, services.encryptionKey, deps.log);
+      if (!stored) return bad(c, 'This mail account has no password to connect with');
+      password = stored;
+      if (username == null || username === '') username = fromMail.auth_user ?? undefined;
+    }
     if (!serverUrl || !username || !password)
       return bad(c, 'Server URL, username, and password are required');
     // Each new account is checked against the server and then synced: it counts as a sync.
@@ -217,6 +234,14 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
     const allowPrivate = await services.allowPrivateHosts();
     const urlErr = await serverUrlError(serverUrl, allowPrivate, services.transport.validateHost);
     if (urlErr) return bad(c, urlErr);
+    if (fromMail && mailAccountId != null) {
+      const { refusal } = await mailPasswordGate(deps, { userId, mailAccountId }, fromMail, serverUrl, {
+        allowPrivate,
+        storedPassword: password,
+        confirmPassword: body.confirmPassword,
+      });
+      if (refusal) return c.json(refusal.body, refusal.status);
+    }
     // The server must answer as CardDAV with these credentials before anything is stored.
     try {
       const creds = bindCredentials(serverUrl, { username, password, allowPrivate });

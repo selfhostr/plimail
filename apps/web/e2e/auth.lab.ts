@@ -119,7 +119,7 @@ test('password, TOTP, an expired session and a locked one, against apps/api', as
   // and after signing in again the app is back on the page that was asked for.
   await page.request.post('/api/auth/logout', { headers: H, data: {} });
   await page.getByRole('link', { name: 'Agenda' }).click();
-  await expect(page.getByRole('status')).toContainText('Ta session a expiré');
+  await expect(page.getByRole('status')).toContainText('Votre session a expiré');
   await expect(page).toHaveURL(/\/login\?.*redirect=%2Fcalendar/);
   await signIn(page);
   await expect(page).toHaveURL(/\/calendar$/);

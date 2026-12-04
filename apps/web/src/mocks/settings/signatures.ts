@@ -58,6 +58,8 @@ function initialAccounts(): Acc[] {
 let signatures = initialSignatures();
 let accounts = initialAccounts();
 let nextId = 7500;
+let nextImageId = 7800;
+const images = new Map<string, { type: string; data: ArrayBuffer }>();
 
 /** The mock accounts of this section: three accounts, the first with one identity. */
 export function signatureAccounts() {
@@ -142,6 +144,22 @@ export const signaturesHandlers: RequestHandler[] = [
     sig.updated_at = new Date().toISOString();
     return sig;
   }),
+  // Signature images: the bytes are kept as sent and served back as they are.
+  mockRoute(route('mailSend.uploadSignatureImage'), async ({ request }) => {
+    const type = request.headers.get('content-type') ?? '';
+    if (!/^image\/(png|jpeg|gif|webp)$/.test(type)) return fail(415, 'Use a PNG, JPEG, GIF or WebP image');
+    const id = fx.id(nextImageId++);
+    images.set(id, { type, data: await request.arrayBuffer() });
+    return HttpResponse.json(
+      { id, url: `/api/signature-images/${id}`, width: 640, height: 160 },
+      { status: 201 },
+    );
+  }),
+  mockRoute(route('mailSend.getSignatureImage'), ({ params }) => {
+    const img = images.get(String(params.id));
+    if (!img) return new HttpResponse(null, { status: 404 });
+    return new HttpResponse(img.data, { headers: { 'Content-Type': img.type } });
+  }),
   mockRoute(route('signatures.delete'), ({ params }) => {
     if (!signatures.some((x) => x.id === params.id)) return fail(404, 'Signature not found');
     signatures = signatures.filter((x) => x.id !== params.id);
@@ -160,6 +178,8 @@ export function resetSignaturesMocks() {
   signatures = initialSignatures();
   accounts = initialAccounts();
   nextId = 7500;
+  nextImageId = 7800;
+  images.clear();
 }
 
 export { ALIAS as signatureAliasId, PERSO as signaturePersoId, WORK as signatureWorkId };

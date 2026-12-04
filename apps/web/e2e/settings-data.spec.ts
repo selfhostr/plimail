@@ -12,7 +12,7 @@ async function open(page: Page, theme: string) {
   await page.addInitScript((t) => localStorage.setItem('plimail.theme', t), theme);
   await page.goto('/settings/data');
   await page.evaluate(() => document.fonts.ready);
-  await expect(page.getByRole('heading', { level: 1, name: 'Données' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Comptes et identités' })).toBeVisible();
   await page.waitForLoadState('networkidle');
   await expect(page.getByRole('status', { name: 'Chargement…' })).toHaveCount(0);
 }

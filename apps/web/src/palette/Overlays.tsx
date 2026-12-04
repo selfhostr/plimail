@@ -4,7 +4,7 @@ import { AccountJump } from '../accounts/AccountJump.tsx';
 import { CommandPalette, ShortcutsHelp } from '../app/lazy.ts';
 import { WhatsNew } from '../pages/WhatsNew.tsx';
 import { GlobalKeys } from '../shortcuts/GlobalKeys.tsx';
-import { toggleLayer, useLayer } from './openState.ts';
+import { frameGone, frameReady, isPaletteKey, showLayer, toggleLayer, useLayer } from './openState.ts';
 
 export function Overlays() {
   // The palette and the help are their own chunks, mounted while open only.
@@ -12,15 +12,18 @@ export function Overlays() {
   useEffect(() => {
     // The message frame forwards its keys to the document, so this holds over a mail body too.
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing) return;
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        toggleLayer('palette');
-        return;
-      }
+      if (!isPaletteKey(e)) return;
+      e.preventDefault();
+      toggleLayer('palette');
     };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    if (frameReady()) showLayer('palette');
+    // Fetch the palette's chunk now, not at the first press (the idle preload comes seconds after the start).
+    void CommandPalette.preload?.();
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      frameGone();
+    };
   }, []);
   return (
     <>

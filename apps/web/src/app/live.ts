@@ -8,18 +8,21 @@ import { closeForEvent } from '../pwa/closeRead.ts';
 import { createEventBatcher } from './eventBatch.ts';
 import { syncStoreFor } from './sync.ts';
 
-export function wsUrl(location: Pick<Location, 'protocol' | 'host'>): string {
-  return `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`;
+/** `uid`: the user the page shows; the server refuses the socket of another user's session. */
+export function wsUrl(location: Pick<Location, 'protocol' | 'host'>, uid?: string): string {
+  const base = `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`;
+  return uid ? `${base}?uid=${encodeURIComponent(uid)}` : base;
 }
 
-export function useLiveUpdates(enabled: boolean) {
+/** One socket per signed-in user: a switch to another user closes it and opens the new user's. */
+export function useLiveUpdates(enabled: boolean, userId?: string) {
   const queryClient = useQueryClient();
   useEffect(() => {
     if (!enabled) return;
     const sync = syncStoreFor(queryClient);
     const batcher = createEventBatcher(queryClient, (event) => sync.dispatch(event));
     const manager: WsManager = createWsManager({
-      url: wsUrl(window.location),
+      url: wsUrl(window.location, userId),
       onEvent: (event) => {
         closeForEvent(event);
         batcher.push(event);
@@ -43,5 +46,5 @@ export function useLiveUpdates(enabled: boolean) {
       manager.stop();
       batcher.stop();
     };
-  }, [enabled, queryClient]);
+  }, [enabled, userId, queryClient]);
 }

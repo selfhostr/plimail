@@ -215,4 +215,38 @@ describe('calendar contract', () => {
     const body = { error: 'This event changed on the server', code: 'conflict' };
     expect(update?.responses[409]?.safeParse(body).success).toBe(true);
   });
+
+  it('describes the import report and the export of a calendar', () => {
+    const imp = calendarRoutes.find((r) => r.id === 'calendar.importIcs');
+    const report = {
+      dryRun: true,
+      total: 3,
+      created: 1,
+      skipped: 1,
+      failed: [{ summary: 'Broken', reason: 'Unreadable start (DTSTART)' }],
+      items: [
+        {
+          uid: 'a@x',
+          summary: 'Standup',
+          start: '2026-03-04T08:00:00.000Z',
+          allDay: false,
+          recurring: true,
+          duplicate: false,
+        },
+        {
+          uid: 'b@x',
+          summary: 'Holiday',
+          start: '2026-03-05',
+          allDay: true,
+          recurring: false,
+          duplicate: true,
+        },
+      ],
+    };
+    expect(imp?.responses[200]?.safeParse(report).success).toBe(true);
+    expect(imp?.body?.safeParse({ ics: 'x'.repeat(5_000_001), dryRun: false }).success).toBe(false);
+    expect(imp?.responses[503]?.safeParse({ error: 'off', code: 'caldav_read_only' }).success).toBe(true);
+    const exp = calendarRoutes.find((r) => r.id === 'calendar.exportIcs');
+    expect(exp?.responses[200]?.safeParse('BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n').success).toBe(true);
+  });
 });

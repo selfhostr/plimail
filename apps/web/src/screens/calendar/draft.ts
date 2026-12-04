@@ -329,6 +329,29 @@ export function moveBody(o: Occurrence, start: Date, end: Date, zone: string): U
   return body;
 }
 
+/** A copy of an occurrence as a new, single event in the same calendar: no series, no guests (nobody is invited twice). */
+export function duplicateBody(o: Occurrence, zone: string): CreateBody | null {
+  const draft = draftFromOccurrence(o, zone);
+  return createBody(
+    {
+      ...draft,
+      eventId: null,
+      recurrenceId: null,
+      isRecurring: false,
+      recurrence: null,
+      attendees: [],
+      // The reminder travels in `reminderMinutes`, which the occurrence already carries.
+      remindersLoaded: true,
+    },
+    zone,
+  );
+}
+
+/** The write that moves an event (the whole series) to another calendar. */
+export function calendarBody(calendarId: string): UpdateBody {
+  return { ...MAIL, scope: 'all', calendarId };
+}
+
 function wallMs(day: string, time: string): number | null {
   const d = parseIsoDay(day);
   const m = parseTime(time);

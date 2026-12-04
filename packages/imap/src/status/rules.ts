@@ -1,11 +1,11 @@
 /** Pure rules of SPEC section 9. Nothing here touches IMAP or the database. */
 
 import {
-  folderStaleMs,
+  folderAllowanceMs,
   folderNeedsSync as planNeedsSync,
   STATUS_FOLDER_BATCH,
   STATUS_INTERVAL_MS,
-  STATUS_STALE_MS,
+  type StatusCadence,
 } from '../sync/counts.ts';
 
 // The interval, batch, staleness and membership constants and the needs-sync decision live in
@@ -117,9 +117,13 @@ export function accountBackoffMs(failures: number): number {
   return Math.min(MAX_ACCOUNT_BACKOFF_MS, 60_000 * 2 ** Math.min(failures - 1, 4));
 }
 
-/** Rule 76. */
-export const staleAfterMs = (path: string, selectableCount: number): number =>
-  isInbox(path) ? STATUS_STALE_MS : folderStaleMs(selectableCount);
+/** Rule 76, with the cadence the scheduler measured when there is one. */
+export const staleAfterMs = (
+  path: string,
+  selectableCount: number,
+  cadence: StatusCadence | null = null,
+  now = Date.now(),
+): number => folderAllowanceMs(isInbox(path) ? 'INBOX' : path, selectableCount, cadence, now);
 
 export type PublicFolderCounts = {
   total_count: number | null;
@@ -138,13 +142,14 @@ export function publicFolderCounts(
   folder: FolderState,
   selectableCount: number,
   now: Date,
+  cadence: StatusCadence | null = null,
 ): PublicFolderCounts {
   const s = folder.server;
   const known = s !== null;
   const stale =
     !known ||
     folder.statusError !== null ||
-    now.getTime() - s.at.getTime() > staleAfterMs(folder.path, selectableCount);
+    now.getTime() - s.at.getTime() > staleAfterMs(folder.path, selectableCount, cadence, now.getTime());
   return {
     total_count: s?.total ?? null,
     unread_count: s?.unread ?? null,

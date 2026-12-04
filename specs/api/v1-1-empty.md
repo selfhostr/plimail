@@ -22,7 +22,7 @@ Old paths below are in the old backend (`backend/src/...`); "front" paths are in
 3. **Writes answer `404`** with `{ "error": "Not available in this version", "code": "not_available" }`.
    The frontend's `request()` turns any non-OK answer into `Error(error)` carrying `status` and `code`, and
    every call site here is inside a `try` or `.catch` that shows the text or ignores it. The exceptions are
-   marked in each route (`409` for `pgp.addKey`, `403` for `apiTokens.create`, `302` for the browser
+   marked in each route (`403` for `apiTokens.create`, `302` for the browser
    navigations, `200` empty for the two real PGP routes).
 4. **Nothing is stored.** No table, no migration, no event, no background job.
 5. A `404` with a JSON body is deliberate for writes: it is not the framework's HTML 404, so the frontend
@@ -40,10 +40,7 @@ Two PGP routes look V1.1 but are used by a V1 screen, so V1 must implement them:
   check of the user's current password against the auth store, with the login rate limiter.
 
 This is a decision for Theroxat: either implement these two in the auth package (same checks as login), or
-keep them here. Everything else PGP is empty.
-
-`pgp.addKey` answers `409`, not `404`, to stop the browser from generating a key pair at every login: see
-its entry. This depends on the default preference `pgpAutoKeys: true` and on `kdf` being implemented.
+keep them here. Every other PGP route is implemented: see `specs/api/pgp.md`.
 
 ## Gating already done by the frontend
 
@@ -71,56 +68,6 @@ Front: Only offered when the AI status is enabled (`MessagePane.jsx` l. 1918), w
 
 Source: `backend/src/routes/categories.js` l. 235.
 
-## pgp.listKeys
-
-`GET /api/pgp/keys`. Session.
-
-**V1.1-empty.** `200` `{ "keys": [] }`.
-
-Front: Loaded once per page by `loadOwnKeys()` (`utils/pgpOwnKeys.js`, `r.keys || []`): composer, reader, unlock prompt, password change, Settings > PGP, and the background auto-key hook. Sent with `Cache-Control: no-store` in the old backend.
-
-Source: `backend/src/routes/pgp.js` l. 30-33.
-
-## pgp.addKey
-
-`POST /api/pgp/keys`. Session.
-
-**V1.1-empty.** `409` `{ "error": "Not available in this version", "code": "not_available" }` (see below).
-
-Front: Body `{ armoredPrivate, armoredPublic, accountId, protection, auto }`. **Answer 409, not 404.** Once a user has signed in, the browser derives a key secret (`GET /api/pgp/kdf`) and, with the default preference `pgpAutoKeys: true`, generates an OpenPGP key for each of their addresses and posts it (`hooks/usePgpAutoKeys.js`, `utils/pgpKeys.js` `ensureAutoKeys`). Any error other than 409 is logged and the address is retried at every effect run (each run generates a key pair, which is CPU work). A 409 is read as "a key for this address already exists elsewhere": the address is marked settled for the page and the key list is reloaded once (it stays empty). Settings > PGP "Add key" shows the error text.
-
-Source: `backend/src/routes/pgp.js` l. 35.
-
-## pgp.setProtection
-
-`PUT /api/pgp/keys/protection`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Body `{ keys }`. Only sent by a password change when the user has own keys, which is never the case with an empty key list.
-
-Source: `backend/src/routes/pgp.js` l. 45.
-
-## pgp.markStale
-
-`PATCH /api/pgp/keys/:id`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Body `{ stale }`. Only sent for an existing key: never called.
-
-Source: `backend/src/routes/pgp.js` l. 88.
-
-## pgp.removeKey
-
-`DELETE /api/pgp/keys/:id`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Only sent for an existing key: never called.
-
-Source: `backend/src/routes/pgp.js` l. 95.
-
 ## pgp.kdf
 
 `GET /api/pgp/kdf`. Session.
@@ -140,56 +87,6 @@ Source: `backend/src/routes/pgp.js` l. 55-63.
 Front: **Not empty, V1 must implement it.** Body `{ password: string }` (1 to 1024 chars, else `400 password is required`; the contract lists `400` and `429`). Answers `{ ok, hasPassword }`: `ok` is whether the password is the signed-in user's account password; `hasPassword` is false (and `ok` false) for an SSO-only user with no local password. A wrong password counts as a failed sign-in against the login limiter, same budget as the login form (keyed by lowercase username and IP), `429 { error, code: "rate_limited" }` with `Retry-After` when exhausted; a right one resets it. The password change screen (`PasswordChangeSection.jsx` l. 94) calls it first and aborts with "wrong password" if `ok` is false: a 404 here would make changing the password impossible.
 
 Source: `backend/src/routes/pgp.js` l. 71-86.
-
-## pgp.listKeyring
-
-`GET /api/pgp/keyring`. Session.
-
-**V1.1-empty.** `200` `{ "keys": [] }`.
-
-Front: Settings > PGP (`PgpSettingsSection.jsx` l. 525) loads keys and keyring together; `.keys` must be an array.
-
-Source: `backend/src/routes/pgp.js` l. 101-104.
-
-## pgp.addToKeyring
-
-`POST /api/pgp/keyring`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Import of a public key from the settings screen or from a received key attachment: error text shown.
-
-Source: `backend/src/routes/pgp.js` l. 106.
-
-## pgp.setVerified
-
-`PATCH /api/pgp/keyring/:fingerprint`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Only for an existing keyring entry: never called.
-
-Source: `backend/src/routes/pgp.js` l. 117.
-
-## pgp.removeFromKeyring
-
-`DELETE /api/pgp/keyring/:fingerprint`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Only for an existing keyring entry: never called.
-
-Source: `backend/src/routes/pgp.js` l. 125.
-
-## pgp.lookup
-
-`POST /api/pgp/lookup`. Session.
-
-**V1.1-empty.** `200` `{ "results": { "ann@example.org": { "source": null, "keys": [] } } }`.
-
-Front: Body `{ emails: string[] (at most 50, 320 chars each), local?: true }`, else `400 { "error": "emails must be an array of at most 50 addresses" }`; `local` is read as in the old route (only `true` means local, any other value is ignored). The composer (`ComposeModal.jsx` l. 1548, `PgpSendPanel.jsx` l. 29) and the reader (`utils/pgpReader.js` `senderKeysFor`) read `results[<address>]` with `keys` and `source`. Answer one entry per requested address with no key: `{ source: null, keys: [] }`, keyed by the address exactly as sent and, if different, its lowercase form (the reader looks up the lowercase one, the composer the one it sent). Never set `error: true` (the composer reads it as a failed lookup and blocks encryption with an error, instead of "no key found").
-
-Source: `backend/src/routes/pgp.js` l. 138-170.
 
 ## contactGroups.list
 

@@ -176,6 +176,10 @@ function collect(args: { selector: string; scope?: string; exclude: string[] }):
       ((el as HTMLInputElement).type === 'radio' && (el as HTMLInputElement).checked) ||
       el.hasAttribute('data-selected') ||
       el.hasAttribute('data-current') ||
+      // The (i) opens on hover, so the pointer has already shown what the click then pins.
+      el.hasAttribute('data-infotip') ||
+      // A link to another site opens a tab of its own: the popup is the effect, and a noopener one is not always reported.
+      el.matches('a[target="_blank"][href^="https://"]') ||
       el.getAttribute('data-active') === 'true';
     let sig = role;
     for (let x: Element | null = el, i = 0; x && i < 4; x = x.parentElement, i++)

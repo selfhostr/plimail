@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { type RouteContract, v11EmptyRoutes } from '@plimail/contract';
 import { createLogger, encrypt } from '@plimail/core';
 import { Hono } from 'hono';
+import { generateKey } from 'openpgp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PgAccountStore } from '../accounts/pgStore.ts';
 import { aiConfigFromEnv } from '../ai/config.ts';
@@ -22,6 +23,7 @@ import { createAiServices } from '../ai/services.ts';
 import { fakeCaldav } from '../calendar/fakeCaldav.ts';
 import { upsertEvent } from '../calendar/store.ts';
 import { ics } from '../calendar/testKit.ts';
+import { PgpKeyStore } from '../pgp/store.ts';
 import { createApi } from '../route.ts';
 import type { RulesRunner } from '../rules/runner.ts';
 import { engineMailbox } from '../send/engineMailbox.ts';
@@ -61,6 +63,36 @@ afterAll(async () => {
 });
 
 type Row = Record<string, unknown>;
+
+/** Key material per fixture name, made once: a key per user is what the keys routes are scoped by. */
+const pgpKeys = new Map<
+  string,
+  Promise<{ own: { privateKey: string }; ring: { publicKey: string; fingerprint: string } }>
+>();
+function pgpMaterial(name: string) {
+  let made = pgpKeys.get(name);
+  if (!made) {
+    const make = async (email: string) => {
+      const { privateKey, publicKey } = await generateKey({
+        type: 'ecc',
+        curve: 'curve25519Legacy',
+        userIDs: [{ email }],
+        passphrase: 'owner passphrase',
+        format: 'armored',
+      });
+      return { privateKey, publicKey };
+    };
+    made = (async () => {
+      const own = await make(`own-${name}@example.org`);
+      const ring = await make(`ring-${name}@example.org`);
+      const { readKey } = await import('openpgp');
+      const fingerprint = (await readKey({ armoredKey: ring.publicKey })).getFingerprint().toLowerCase();
+      return { own, ring: { publicKey: ring.publicKey, fingerprint } };
+    })();
+    pgpKeys.set(name, made);
+  }
+  return made;
+}
 const q = async (text: string, values: unknown[] = []) => (await t.pool.query(text, values)).rows as Row[];
 
 async function insert(table: string, row: Row): Promise<string> {
@@ -100,6 +132,10 @@ type Owned = {
   signatureId: string;
   signatureImageId: string;
   categorySourceId: string;
+  /** One of the user's own OpenPGP keys, its private half (passphrase-protected), and a keyring entry's fingerprint. */
+  pgpKeyId: string;
+  pgpPrivate: string;
+  pgpFingerprint: string;
   /** Public handle of the user's session (auth.sessions). */
   sessionHandle: string;
   /** A device token of the user (auth.listDevices). */
@@ -323,11 +359,22 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     if (!pick(v, 'id') && !pick((v as Row)?.signature, 'id'))
       throw new Error(`fixture ${k} for ${name}: ${JSON.stringify(v)}`);
   }
+  const keys = await pgpMaterial(name);
+  const pgpStore = new PgpKeyStore(t.db);
+  const ownKey = await pgpStore.addOwn(userId, {
+    armoredPrivate: keys.own.privateKey,
+    accountId,
+    protection: 'passphrase',
+  });
+  await pgpStore.addToKeyring(userId, { armored: keys.ring.publicKey, source: 'manual', email: null });
   const pairing = await json(await as('POST', '/api/auth/qr/pairings'));
   const qrLogin = await json(await as('POST', '/api/auth/qr/logins', { codeChallenge: QR_CHALLENGE }));
   await as('POST', `/api/auth/qr/logins/${pick(qrLogin, 'id')}/scan`);
   deps.engine.calls.length = 0;
   return {
+    pgpKeyId: ownKey.id,
+    pgpPrivate: keys.own.privateKey,
+    pgpFingerprint: keys.ring.fingerprint,
     userId,
     cookie,
     email,
@@ -669,6 +716,10 @@ const CASES: Record<string, Case> = {
     req: (v) => post(`/api/mail/messages/${v.messageId}/unsubscribe`),
   },
   'mail.syncNow': { error: ACCOUNT, req: (v) => post('/api/mail/sync', { accountId: v.accountId }) },
+  'sync.now': {
+    error: ACCOUNT,
+    req: (v) => post('/api/sync/now', { kind: 'mail', accountId: v.accountId }),
+  },
   'mail.syncFolders': {
     error: ACCOUNT,
     req: (v) => post('/api/mail/sync-folders', { accountId: v.accountId }),
@@ -783,6 +834,22 @@ const CASES: Record<string, Case> = {
   'mailSend.getSignatureImage': {
     status: 404,
     req: (v) => get(`/api/signature-images/${v.signatureImageId}`),
+  },
+
+  // DAV discovery and the address book created from a mail account
+  'dav.discover': {
+    error: 'Not found',
+    noControl: 'the owner would reach the DAV servers of their address',
+    req: (v) => post('/api/dav-discovery', { accountId: v.accountId }),
+  },
+  'addressBooks.addAccount': {
+    error: 'Not found',
+    noControl: 'the owner would reach a CardDAV server',
+    req: (v) =>
+      post('/api/address-books/accounts', {
+        serverUrl: 'https://imap.example.org/dav/',
+        mailAccountId: v.accountId,
+      }),
   },
 
   // Calendar
@@ -902,6 +969,15 @@ const CASES: Record<string, Case> = {
     error: EVENT,
     req: (v) => put(`/api/calendar/events/${v.eventId}/reminders`, { reminders: [] }),
   },
+  'calendar.importIcs': {
+    error: 'Calendar not found',
+    req: (v) =>
+      post(`/api/calendar/calendars/${v.calendarId}/import`, { ics: ics({ uid: 'imp-1' }), dryRun: true }),
+  },
+  'calendar.exportIcs': {
+    error: 'Calendar not found',
+    req: (v) => get(`/api/calendar/calendars/${v.calendarId}/export`),
+  },
   'calendar.setReminderDefaults': {
     error: 'Calendar not found',
     req: (v) => put(`/api/calendar/calendars/${v.calendarId}/reminder-defaults`, { reminders: [] }),
@@ -971,6 +1047,29 @@ const CASES: Record<string, Case> = {
   },
   'signatures.delete': { error: 'Signature not found', req: (v) => del(`/api/signatures/${v.signatureId}`) },
 
+  // OpenPGP keys and keyring: another user's key, account or fingerprint is simply not found
+  'pgp.addKey': {
+    error: ACCOUNT,
+    req: (v) => post('/api/pgp/keys', { armoredPrivate: v.pgpPrivate, accountId: v.accountId }),
+  },
+  'pgp.setProtection': {
+    error: 'Key not found',
+    req: (v) =>
+      put('/api/pgp/keys/protection', {
+        keys: [{ id: v.pgpKeyId, armoredPrivate: v.pgpPrivate, protection: 'passphrase' }],
+      }),
+  },
+  'pgp.patchKey': {
+    error: 'Not found',
+    req: (v) => patch(`/api/pgp/keys/${v.pgpKeyId}`, { accountId: v.accountId }),
+  },
+  'pgp.removeKey': { error: 'Not found', req: (v) => del(`/api/pgp/keys/${v.pgpKeyId}`) },
+  'pgp.setVerified': {
+    error: 'Not found',
+    req: (v) => patch(`/api/pgp/keyring/${v.pgpFingerprint}`, { verified: true }),
+  },
+  'pgp.removeFromKeyring': { error: 'Not found', req: (v) => del(`/api/pgp/keyring/${v.pgpFingerprint}`) },
+
   // Categories
   'categories.toggleSource': {
     error: 'Source not found',
@@ -1000,6 +1099,24 @@ const CASES: Record<string, Case> = {
       post('/api/ai/chat', {
         messages: [{ role: 'user', content: 'Shorter?' }],
         context: { draft: { subject: 's', text: 'b', to: [] }, replyTo: { messageId: v.messageId } },
+      }),
+  },
+
+  // Out-of-office reply: reading and saving a reply that is off never connect to the mail server
+  // (specs/api/autoreply.md).
+  'autoreply.get': { error: 'Not found', req: (v) => get(`/api/autoreply/${v.accountId}`) },
+  'autoreply.update': {
+    error: 'Not found',
+    req: (v) =>
+      put(`/api/autoreply/${v.accountId}`, {
+        enabled: false,
+        startDate: null,
+        endDate: null,
+        timeZone: 'UTC',
+        subjectMode: 'custom',
+        subject: '',
+        bodyText: '',
+        intervalDays: 7,
       }),
   },
 
@@ -1039,6 +1156,10 @@ const EXEMPT: Record<string, string> = {
   'calendar.dueReminders':
     'no id: reads only the session user’s events, read only, no CalDAV (calendar.test.ts, due reminders)',
   'auth.validateInvite': 'an invitation token, not a resource of a user',
+  'auth.switchBrowserSession':
+    'a handle from the browser’s own signed bundle cookie; a handle of another browser or user answers 404 (browserSessions.test.ts); no engine, SMTP or CalDAV',
+  'auth.logoutBrowserSession':
+    'a handle from the browser’s own signed bundle cookie; a handle of another browser or user answers 404 and ends nothing (browserSessions.test.ts); no engine, SMTP or CalDAV',
   'senderFavicons.get': 'a public domain name, not a resource of a user; no engine, SMTP or CalDAV',
   'notifications.markRead':
     'scoped by user_id in SQL; another user’s id is not marked (notifications.test.ts); no engine, SMTP or CalDAV',

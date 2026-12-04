@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createServer, type Server, type Socket } from 'node:net';
 import { createServer as createTlsServer } from 'node:tls';
+import { netMeter } from '@plimail/core';
 import { ImapFlow } from 'imapflow';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Connector, idleOptions, type Lookup } from './connect.ts';
@@ -335,5 +336,32 @@ describe('Connector.open against a server with a self-signed certificate', () =>
     } finally {
       server.close();
     }
+  });
+});
+
+describe('Connector.open net meter', () => {
+  it('counts the connection and every command imapflow sends through exec', async () => {
+    const sent: string[] = [];
+    const fake = {
+      on() {},
+      async exec(command: string) {
+        sent.push(command);
+        return {};
+      },
+      async connect() {
+        await fake.exec('CAPABILITY');
+        await fake.exec('LOGIN');
+      },
+      close() {},
+    };
+    const factory = () => fake as unknown as ImapFlow;
+    const c = new Connector({ factory, timings: defaultTimings, lookup: publicLookup });
+    netMeter.summary(true);
+    const client = await c.open(creds, 'pool', profiles.generic, { accountId: 'acc-12345678-rest' });
+    await (client as unknown as { exec(c: string): Promise<unknown> }).exec('STATUS');
+    expect(sent).toEqual(['CAPABILITY', 'LOGIN', 'STATUS']);
+    expect(netMeter.summary(true).scopes.imap).toEqual({
+      'imap.example.org/acc-1234': { 'connect:pool': 1, CAPABILITY: 1, LOGIN: 1, STATUS: 1 },
+    });
   });
 });

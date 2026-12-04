@@ -1,9 +1,8 @@
 import { createDb } from '@plimail/core';
-import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { WsEvent } from '../../events/index.ts';
-import { parseUidSet, rangesHas } from '../uidSet.ts';
 import type { NewMessagesEvent } from './calendarParts.ts';
+import { FakeImap, type Msg } from './fakeImap.testkit.ts';
 import { syncFolder } from './folderSync.ts';
 import { RecentlyGone } from './gone.ts';
 import { recordCheckpoint } from './store.ts';
@@ -19,121 +18,6 @@ const silent = {
   trace() {},
   child: () => silent,
 } as never;
-
-type Msg = {
-  flags: string[];
-  subject: string;
-  refuse?: boolean;
-  headerless?: boolean;
-  from?: string;
-  messageId?: string;
-  structure?: object;
-  text?: string;
-};
-
-/** Just enough of imapflow for the executor, over an in-memory mailbox without CONDSTORE. */
-class FakeImap {
-  path = 'INBOX';
-  uidValidity = 100;
-  uidNext = 1;
-  msgs = new Map<number, Msg>();
-  /** Replaces UID SEARCH ALL answers, to play a server that disagrees with itself. */
-  searchAllOverride: (() => number[]) | null = null;
-  fetches = 0;
-  downloads: number[] = [];
-
-  add(subject: string, flags: string[] = [], extra: Partial<Msg> = {}): number {
-    const uid = this.uidNext++;
-    this.msgs.set(uid, { flags, subject, ...extra });
-    return uid;
-  }
-
-  client(): ImapFlow {
-    let mailbox: unknown = false;
-    const self = this;
-    const uids = () => [...self.msgs.keys()].sort((a, b) => a - b);
-    const select = (path: string) => {
-      mailbox = {
-        path,
-        delimiter: '/',
-        uidValidity: BigInt(self.uidValidity),
-        uidNext: self.uidNext,
-        exists: self.msgs.size,
-        flags: new Set(),
-      };
-      return mailbox;
-    };
-    return {
-      enabled: new Set<string>(),
-      usable: true,
-      get mailbox() {
-        return mailbox;
-      },
-      // As imapflow: a lock on the selected mailbox does not SELECT it again, and NOOP updates EXISTS only.
-      async getMailboxLock(path: string) {
-        const current = mailbox as { path: string } | false;
-        if (current === false || current.path !== path) select(path);
-        return { path, release() {} };
-      },
-      async mailboxOpen(path: string) {
-        return select(path);
-      },
-      async noop() {
-        if (mailbox) (mailbox as { exists: number }).exists = self.msgs.size;
-      },
-      async search(q: { all?: boolean; uid?: string; seen?: boolean }) {
-        if (q.all) return self.searchAllOverride ? self.searchAllOverride() : uids();
-        if (q.uid) {
-          const r = parseUidSet(q.uid);
-          return uids().filter((u) => rangesHas(r, u));
-        }
-        if (q.seen === false) return uids().filter((u) => !self.msgs.get(u)?.flags.includes('\\Seen'));
-        throw new Error('unsupported search');
-      },
-      async download(uid: string) {
-        self.downloads.push(Number(uid));
-        const text = self.msgs.get(Number(uid))?.text ?? '';
-        return {
-          meta: {},
-          content: (async function* () {
-            yield Buffer.from(text);
-          })(),
-        };
-      },
-      async fetchAll(
-        range: string,
-        query: { headers?: boolean; envelope?: boolean; bodyStructure?: boolean },
-      ) {
-        self.fetches++;
-        const r = parseUidSet(range);
-        const out = [];
-        for (const uid of uids()) {
-          if (!rangesHas(r, uid)) continue;
-          const m = self.msgs.get(uid) as Msg;
-          if (m.refuse && query.envelope) throw new Error('Command failed');
-          if (m.headerless && query.headers) continue;
-          out.push({
-            seq: uid,
-            uid,
-            flags: new Set(m.flags),
-            headers: query.headers
-              ? Buffer.from(
-                  `${m.from ? `From: ${m.from}\r\n` : ''}Subject: ${m.subject}\r\nMessage-ID: ${m.messageId ?? `<${uid}.${m.subject}@t>`}\r\n\r\n`,
-                )
-              : undefined,
-            envelope: query.envelope ? { subject: m.subject, messageId: `<${uid}@t>` } : undefined,
-            bodyStructure:
-              m.structure ??
-              (query.bodyStructure && m.text !== undefined
-                ? { type: 'text/plain', parameters: { charset: 'utf-8' }, size: m.text.length }
-                : undefined),
-          });
-        }
-        return out;
-      },
-    } as unknown as ImapFlow;
-  }
-}
 
 describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
   const { db, pool } = createDb({ databaseUrl: url ?? 'postgres://x' }, silent);

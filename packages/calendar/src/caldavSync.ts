@@ -22,6 +22,8 @@ import {
 import { eventLoopYielder, resourceInfo } from './icalEvents.ts';
 
 const TICK_MS = 60 * 1000;
+/** Events written per statement: a first sync of thousands is a few statements, none of them huge. */
+const WRITE_BATCH = 200;
 /**
  * Due accounts sync a few at a time: a slow server holds up only its own slot, and this process,
  * which also runs the mail engine, never has more than this many calendar syncs under way.
@@ -76,10 +78,10 @@ export interface CalendarSyncStore {
   /** Deletes these rows, only those not updated since `startedAt`. */
   deleteEvents(calendarId: string, hrefs: string[], startedAt: Date): Promise<void>;
   /**
-   * Inserts or updates one event, only while the calendar is not ignored (under a share lock) and
-   * only over a row not updated since `startedAt`.
+   * Inserts or updates these events (one row per href) in one statement, only while the calendar is not
+   * ignored (under a share lock) and only over rows not updated since `startedAt`.
    */
-  upsertEvent(calendar: CalendarRow, event: StoredEvent, startedAt: Date): Promise<void>;
+  upsertEvents(calendar: CalendarRow, events: StoredEvent[], startedAt: Date): Promise<void>;
   /** Records the ctag the calendar was synced at, unless it was ignored meanwhile. */
   setCtag(calendarId: string, ctag: string | null): Promise<void>;
   deleteCalendars(accountId: string, ids: string[]): Promise<void>;
@@ -199,33 +201,42 @@ export class CaldavSync {
     );
   }
 
-  async #upsertEvent(
-    calendar: CalendarRow,
-    ev: RemoteResource,
-    href: string,
-    startedAt: Date,
-  ): Promise<boolean> {
-    if (!ev.ical) return false;
+  /** What a fetched event stores as, or null for one that holds nothing readable or that a route deleted meanwhile. */
+  #prepare(calendar: CalendarRow, ev: RemoteResource, href: string, startedAt: Date): StoredEvent | null {
+    if (!ev.ical) return null;
     const info = resourceInfo(ev.ical);
-    if (!info) return false;
-    if (this.#removedSince(calendar.id, href, startedAt)) return false;
-    try {
-      await this.#deps.store.upsertEvent(
-        calendar,
-        {
-          href,
-          etag: ev.etag,
-          uid: info.uid,
-          ical: ev.ical,
-          rangeStart: info.rangeStart,
-          rangeEnd: info.rangeEnd,
-        },
-        startedAt,
-      );
-    } catch (err) {
-      throw new StoreError(messageOf(err), { cause: err });
+    if (!info) return null;
+    if (this.#removedSince(calendar.id, href, startedAt)) return null;
+    return {
+      href,
+      etag: ev.etag,
+      uid: info.uid,
+      ical: ev.ical,
+      rangeStart: info.rangeStart,
+      rangeEnd: info.rangeEnd,
+    };
+  }
+
+  /**
+   * Writes events that were read, in statements of `WRITE_BATCH`. A route may delete an event while the batch waits:
+   * the deletions are looked at again just before each write. Two spellings of one href in a batch write the first,
+   * as two writes in a row did (the second finds the row newer than `startedAt`).
+   */
+  async #write(calendar: CalendarRow, events: StoredEvent[], startedAt: Date): Promise<void> {
+    for (let i = 0; i < events.length; i += WRITE_BATCH) {
+      const seen = new Set<string>();
+      const batch = events.slice(i, i + WRITE_BATCH).filter((e) => {
+        if (seen.has(e.href) || this.#removedSince(calendar.id, e.href, startedAt)) return false;
+        seen.add(e.href);
+        return true;
+      });
+      if (batch.length === 0) continue;
+      try {
+        await this.#deps.store.upsertEvents(calendar, batch, startedAt);
+      } catch (err) {
+        throw new StoreError(messageOf(err), { cause: err });
+      }
     }
-    return true;
   }
 
   async #syncCalendar(
@@ -246,6 +257,7 @@ export class CaldavSync {
     const changed = listing.filter((e) => !e.etag || known.get(hrefKey(e.url)) !== e.etag);
     const pause = eventLoopYielder();
     let unreadable = 0;
+    const ready: StoredEvent[] = [];
     for (const ev of await client.fetchEvents(calendar.url, changed, creds)) {
       await pause();
       if (ev.error) {
@@ -255,9 +267,9 @@ export class CaldavSync {
       }
       if (!ev.ical) continue;
       try {
-        await this.#upsertEvent(calendar, ev, spelled.get(hrefKey(ev.url)) ?? ev.url, startedAt);
+        const stored = this.#prepare(calendar, ev, spelled.get(hrefKey(ev.url)) ?? ev.url, startedAt);
+        if (stored) ready.push(stored);
       } catch (err) {
-        if (err instanceof StoreError) throw err; // database error, not a bad event
         unreadable++;
         log?.warn(
           { calendarId: calendar.id, err: scrubLogText(messageOf(err)) },
@@ -265,6 +277,7 @@ export class CaldavSync {
         );
       }
     }
+    await this.#write(calendar, ready, startedAt);
     if (unreadable) throw new Error(`${unreadable} event(s) in "${remote.name}" could not be read`);
     await store.setCtag(calendar.id, remote.ctag);
   }

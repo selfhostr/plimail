@@ -6,6 +6,7 @@
 import { type RawBuilder, sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestDb, type TestDb } from '../testing/db.ts';
+import { categoryCountsQuery } from './lists.ts';
 import { NOT_PLACEHOLDER } from './store.ts';
 
 const ACC = '00000000-0000-4000-8000-0000000000a1';
@@ -98,5 +99,14 @@ describe('idx_messages_account_message_id_lower', () => {
       SELECT m.id FROM messages m
       WHERE m.account_id = ${ACC} AND lower(m.message_id) = ANY(${['<1@example.test>']}::text[])`);
     expect(plan).toMatch(/idx_messages_account_message_id_lower/);
+  });
+});
+
+describe('idx_messages_inbox_category_counts', () => {
+  // The category badges (mail/lists.ts categoryCounts): INBOX rows only, so the count must not read the other
+  // folders. It was a scan of the whole table: `coalesce(is_deleted, false)` implies no partial index.
+  it('answers the category badges from the index alone', async () => {
+    const plan = await planOf(categoryCountsQuery([ACC]));
+    expect(plan).toMatch(/Index Only Scan using idx_messages_inbox_category_counts/);
   });
 });

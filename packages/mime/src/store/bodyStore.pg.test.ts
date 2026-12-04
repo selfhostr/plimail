@@ -65,7 +65,8 @@ describe.skipIf(!url)('body store (postgres)', () => {
     });
     expect(written).toBe(true);
     expect(await getStoredBody(db, id)).toEqual({
-      html: `<p>hi</p>${CIDS_SETTLED}`,
+      // Sanitized HTML holds no NUL; one that got there anyway is replaced, never deleted.
+      html: `<p>hi\uFFFD</p>${CIDS_SETTLED}`,
       text: 'hi',
       attachments: att,
       snippet: 'hi',

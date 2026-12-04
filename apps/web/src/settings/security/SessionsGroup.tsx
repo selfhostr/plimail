@@ -97,7 +97,6 @@ export function SessionsGroup() {
   return (
     <Group
       title={t.title}
-      hint={t.hint}
       wide
       action={
         list.data && (

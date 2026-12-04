@@ -118,7 +118,7 @@ describe('the detail of a task', () => {
     await openTasks();
     let panel = await openDetail(user, 'Envoyer les photos à Sophie');
     expect(within(panel).getByLabelText('Rappel').hasAttribute('disabled')).toBe(true);
-    expect(within(panel).getByText(/Choisis une heure/)).toBeTruthy();
+    expect(within(panel).getByText(/Choisissez une heure/)).toBeTruthy();
     await user.click(within(panel).getByRole('button', { name: 'Fermer le détail' }));
 
     panel = await openDetail(user, 'Valider le shadow run avec Mathieu');
@@ -211,7 +211,7 @@ describe('the detail of a task', () => {
     const panel = await openDetail(user, 'Envoyer les photos à Sophie');
     fireEvent.change(within(panel).getByLabelText('Date d’échéance'), { target: { value: '' } });
     await waitFor(() =>
-      expect(within(panel).getByText(/Choisis une date d’échéance pour répéter/)).toBeTruthy(),
+      expect(within(panel).getByText(/Choisissez une date d’échéance pour répéter/)).toBeTruthy(),
     );
     expect(within(panel).queryByLabelText('Répétition')).toBeNull();
   });
@@ -452,7 +452,7 @@ describe('order', () => {
   it('moves a task up or down with Alt and the arrows, and keeps it where it was dropped', async () => {
     const user = userEvent.setup();
     await openTasks();
-    const section = screen.getByRole('grid', { name: "Aujourd'hui" });
+    const section = screen.getByRole('grid', { name: 'À faire' });
     const order = () =>
       within(section)
         .getAllByRole('row')
@@ -475,7 +475,7 @@ describe('order', () => {
   it('keeps the first and last rows where they are', async () => {
     const user = userEvent.setup();
     await openTasks();
-    const section = screen.getByRole('grid', { name: "Aujourd'hui" });
+    const section = screen.getByRole('grid', { name: 'À faire' });
     (within(section).getAllByRole('row')[0] as HTMLElement).focus();
     await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
     expect(allTasks().every((x) => x.sortOrder === null)).toBe(true);
@@ -588,7 +588,7 @@ describe('lists', () => {
     await user.click(within(nav()).getByRole('button', { name: 'Nouvelle liste' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
-    expect((await within(dialog).findByRole('alert')).textContent).toContain('Donne un nom');
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('Donnez un nom');
     expect(lists).toHaveLength(3);
   });
 

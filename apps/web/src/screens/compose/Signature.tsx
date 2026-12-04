@@ -1,4 +1,6 @@
 // The signature that will go under the text, as text (signature.ts): the identity's own, removable here.
+import { uploadedImages } from '../../settings/signatures/images.ts';
+import { SignatureThumbs } from '../../settings/signatures/Thumbs.tsx';
 import s from './Compose.module.css';
 import { IconChipClose } from './icons.tsx';
 import { signatureHasImage, signatureText } from './signature.ts';
@@ -25,7 +27,14 @@ export function SignatureBlock(props: {
     <section aria-label={tc.signature} className={s.signature}>
       <p className={s.signatureText}>
         {text}
-        {signatureHasImage(html) ? <span className={s.signatureNote}> {tc.signatureImage}</span> : null}
+        {uploadedImages(html).length ? (
+          <>
+            {' '}
+            <SignatureThumbs html={html} />
+          </>
+        ) : signatureHasImage(html) ? (
+          <span className={s.signatureNote}> {tc.signatureImage}</span>
+        ) : null}
       </p>
       <button
         type="button"

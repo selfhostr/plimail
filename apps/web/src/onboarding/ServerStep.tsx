@@ -1,6 +1,7 @@
 import { Button } from '@plimail/ui';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import type { Draft, Test } from '../settings/accounts/useAccountForm.ts';
+import { InfoTip } from '../settings/kit/InfoTip.tsx';
 import { FailureNotice } from '../status/FailureNotice.tsx';
 import { useOnline } from '../status/useOnline.ts';
 import { t } from '../strings.ts';
@@ -22,11 +23,28 @@ export function failureOf(test: Test | null, email: string): FailureView | null 
   return describeFailure({ offline: true, email });
 }
 
-function Field({ label, hint, children }: { label: string; hint?: string | undefined; children: ReactNode }) {
+function Field({
+  label,
+  hint,
+  info,
+  children,
+}: {
+  label: string;
+  hint?: string | undefined;
+  info?: string | undefined;
+  children: ReactNode;
+}) {
   return (
     <div className={s.row}>
       <span className={s.lbl}>
-        {label}
+        {info ? (
+          <span className={s.labelLine}>
+            {label}
+            <InfoTip>{info}</InfoTip>
+          </span>
+        ) : (
+          label
+        )}
         {hint && <span className={s.hint}>{hint}</span>}
       </span>
       {children}
@@ -141,7 +159,8 @@ export function ServerStep({
       {oauth}
       <Field
         label={t.onboarding.password}
-        hint={provider ? t.appPasswordHint[provider] : t.onboarding.passwordHint}
+        hint={provider ? t.appPasswordHint[provider] : undefined}
+        info={provider ? undefined : t.onboarding.passwordHint}
       >
         <input
           className={s.input}

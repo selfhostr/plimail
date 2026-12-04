@@ -2,12 +2,25 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The picker is emoji-mart in a shadow root (tested with the composer's bar): a stand-in here.
+vi.mock('../emoji/EmojiPicker.tsx', () => ({
+  default: ({ onPick }: { onPick: (emoji: string) => void }) => (
+    <div>
+      {['👍', '🎉'].map((e) => (
+        <button key={e} type="button" onClick={() => onPick(e)}>
+          {e}
+        </button>
+      ))}
+    </div>
+  ),
+}));
+
 import { id } from '../mocks/fixtures.ts';
 import { server } from '../mocks/server.ts';
 import { resetFaviconCache } from '../screens/mail/Favicon.tsx';
 import { renderApp } from '../test/renderApp.tsx';
 import { stubLayout } from '../test/virtualList.ts';
-import { searchEmoji } from './emoji.ts';
 import { groupReactions, reactionError } from './queries.ts';
 
 stubLayout();
@@ -42,7 +55,7 @@ describe('reactions', () => {
     await waitFor(() => expect(within(reading()).queryByRole('list', { name: 'Réactions' })).toBeNull());
   });
 
-  it('opens a picker of ten frequent emoji and sends the chosen one', async () => {
+  it('opens the emoji picker and sends the chosen one', async () => {
     const user = userEvent.setup();
     let sent: unknown;
     server.events.on('request:start', async ({ request }) => {
@@ -52,11 +65,7 @@ describe('reactions', () => {
     });
     await renderApp(`/mail?m=${id(7001)}`);
     await user.click(await within(reading()).findByRole('button', { name: 'Réagir avec un emoji' }));
-    const grid = await screen
-      .findByRole('grid', { name: 'Fréquents' })
-      .catch(() => screen.findByRole('listbox', { name: 'Fréquents' }));
-    expect(within(grid).getAllByRole('option')).toHaveLength(10);
-    await user.click(within(grid).getByRole('option', { name: '🎉' }));
+    await user.click(await screen.findByRole('button', { name: '🎉' }));
     await waitFor(() => expect(sent).toEqual({ messageId: id(7001), emoji: '🎉' }));
     expect(await within(reading()).findByText('Réaction 🎉 envoyée.')).toBeTruthy();
     // Read out by the page's live region, which was there before the reaction.
@@ -65,19 +74,6 @@ describe('reactions', () => {
     const list = await within(reading()).findByRole('list', { name: 'Réactions' }, slow);
     expect(within(list).getByRole('listitem').getAttribute('data-own')).toBe('true');
     server.events.removeAllListeners();
-  });
-
-  it('searches an emoji by its name', async () => {
-    const user = userEvent.setup();
-    await renderApp(`/mail?m=${id(7001)}`);
-    await user.click(await within(reading()).findByRole('button', { name: 'Réagir avec un emoji' }));
-    await user.type(await screen.findByRole('searchbox', { name: 'Chercher un emoji' }), 'feu');
-    const grid = await screen.findByRole('listbox', { name: 'Résultats' });
-    expect(
-      within(grid)
-        .getAllByRole('option')
-        .map((o) => o.textContent),
-    ).toEqual(['🔥']);
   });
 
   it('says when SMTP is off and when the server cannot be reached', async () => {
@@ -89,7 +85,7 @@ describe('reactions', () => {
     );
     await renderApp(`/mail?m=${id(7001)}`);
     await user.click(await within(reading()).findByRole('button', { name: 'Réagir avec un emoji' }));
-    await user.click(await screen.findByRole('option', { name: '👍' }));
+    await user.click(await screen.findByRole('button', { name: '👍' }));
     expect((await within(reading()).findByRole('alert')).textContent).toMatch(/envoi est désactivé/);
   });
 });
@@ -108,13 +104,6 @@ describe('reaction helpers', () => {
       { emoji: '👍', names: ['A', 'Moi'], ownAddress: true },
       { emoji: '🎉', names: ['b@x.test'], ownAddress: false },
     ]);
-  });
-
-  it('finds emoji by French or English words, accents aside', () => {
-    expect(searchEmoji('')).toHaveLength(10);
-    expect(searchEmoji('felicitations').map((e) => e.char)).toContain('🎉');
-    expect(searchEmoji('rocket').map((e) => e.char)).toEqual(['🚀']);
-    expect(searchEmoji('zzzz')).toEqual([]);
   });
 
   it('has a text per failure', () => {

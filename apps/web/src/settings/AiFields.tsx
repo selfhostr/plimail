@@ -47,7 +47,7 @@ export function AiFields() {
       <div className={s.grid}>
         <section className={s.section}>
           <h2 className={s.group}>{st.sections.assistant}</h2>
-          <Row label={st.enable} hint={st.enableHint}>
+          <Row label={st.enable} info={st.enableHint}>
             {(aria) => (
               <Toggle {...aria} checked={data.enabled} onChange={(enabled) => update.mutate({ enabled })} />
             )}
@@ -85,14 +85,14 @@ export function AiFields() {
               {provider.needsBaseUrl ? (
                 <TextRow
                   label={st.baseUrl}
-                  hint={st.baseUrlHint}
+                  info={st.baseUrlHint}
                   value={data.baseUrl ?? ''}
                   onSave={(v) => moveAway({ baseUrl: v || null })}
                 />
               ) : null}
               <TextRow
                 label={st.model}
-                hint={st.modelHint(provider.defaultModel)}
+                info={st.modelHint(provider.defaultModel)}
                 value={data.model ?? ''}
                 prefill={provider.defaultModel ?? ''}
                 placeholder={provider.defaultModel ? undefined : st.modelRequired}
@@ -113,7 +113,7 @@ export function AiFields() {
 
         <section className={s.section}>
           <h2 className={s.group}>{st.sections.translation}</h2>
-          <Row label={st.translateTo} hint={st.translateToHint}>
+          <Row label={st.translateTo}>
             {(aria) => (
               <Select<string>
                 {...aria}
@@ -148,14 +148,14 @@ export function AiFields() {
 /** A text setting saved when the field is left, not on each key. */
 function TextRow({
   label,
-  hint,
+  info,
   value,
   prefill = '',
   placeholder,
   onSave,
 }: {
   label: string;
-  hint: string;
+  info: string;
   value: string;
   /** Shown when `value` is empty, and not saved while it is left as is. */
   prefill?: string;
@@ -165,7 +165,7 @@ function TextRow({
   const shown = value || prefill;
   const [draft, setDraft] = useState(shown);
   return (
-    <Row label={label} hint={hint}>
+    <Row label={label} info={info}>
       {(aria) => (
         <input
           {...aria}
@@ -187,7 +187,7 @@ function KeyRow({ data, onSave }: { data: AiSettingsData; onSave: (key: string |
   const [editing, setEditing] = useState(!data.hasKey);
   const [key, setKey] = useState('');
   return (
-    <Row label={st.key} hint={`${data.hasKey ? st.keyStored : st.keyNone} ${st.keyHint}`}>
+    <Row label={st.key} hint={data.hasKey ? st.keyStored : st.keyNone} info={st.keyHint}>
       {(aria) =>
         editing || !data.hasKey ? (
           <form

@@ -90,22 +90,33 @@ function wrapFont(html: string, font: ComposeFont | undefined): string {
 const DATA_IMAGE_RE =
   /(<img\b[^>]*?\bsrc\s*=\s*)(["'])data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)\2/gi;
 
-/** Every `data:` image of the HTML becomes an inline `cid:` part, in the order they appear. */
+/**
+ * Every `data:` image of the HTML becomes an inline `cid:` part, in the order they first appear. The
+ * same image named twice (in the body and in the signature, or repeated) is one part: every reference
+ * names the same Content-ID.
+ */
 export function inlineDataImages(
   html: string,
   domain: string,
 ): { html: string; parts: OutgoingAttachment[] } {
   const parts: OutgoingAttachment[] = [];
+  const cids = new Map<string, string>();
   const out = html.replace(DATA_IMAGE_RE, (_m, prefix: string, quote: string, type: string, b64: string) => {
-    const cid = `${randomBytes(8).toString('hex')}@${domain}`;
-    const ext = type.split('/')[1]?.replace(/\+.*/, '') ?? 'bin';
-    parts.push({
-      filename: `image-${parts.length + 1}.${ext}`,
-      content: Buffer.from(b64.replace(/\s+/g, ''), 'base64'),
-      contentType: type,
-      contentDisposition: 'inline',
-      cid,
-    });
+    const data = b64.replace(/\s+/g, '');
+    const key = `${type.toLowerCase()};${data}`;
+    let cid = cids.get(key);
+    if (!cid) {
+      cid = `${randomBytes(8).toString('hex')}@${domain}`;
+      cids.set(key, cid);
+      const ext = type.split('/')[1]?.replace(/\+.*/, '') ?? 'bin';
+      parts.push({
+        filename: `image-${parts.length + 1}.${ext}`,
+        content: Buffer.from(data, 'base64'),
+        contentType: type,
+        contentDisposition: 'inline',
+        cid,
+      });
+    }
     return `${prefix}${quote}cid:${cid}${quote}`;
   });
   return { html: out, parts };
@@ -186,7 +197,12 @@ export function buildMessage(
     const sigBlock =
       signature || options.draft ? `<div${sigAttr} style="${SIGNATURE_STYLE}">${signature ?? ''}</div>` : '';
     // An empty quotedBodyHtml falls back to the plain quote, as the old `||` did.
-    const quoted = input.quotedBodyHtml || (input.quotedBody ? textToHtml(input.quotedBody) : '');
+    // The quote is the client's HTML too: it goes through the same sanitizer as the body.
+    const quoted = input.quotedBodyHtml
+      ? html.sanitizeCompose(input.quotedBodyHtml)
+      : input.quotedBody
+        ? textToHtml(input.quotedBody)
+        : '';
     const embedded = inlineDataImages(wrapFont(body + sigBlock, input.composeFont) + quoted, domain);
     mail.html = embedded.html;
     inline = embedded.parts;

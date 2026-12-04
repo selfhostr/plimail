@@ -24,7 +24,7 @@ describe('creating and editing a contact', () => {
     const { router } = await open('/contacts', '/contacts?new=1');
     const form = await screen.findByRole('dialog', { name: 'Nouveau contact' });
     await user.click(within(form).getByRole('button', { name: 'Créer' }));
-    expect(within(form).getByText('Donne au moins un nom, une société ou un e-mail.')).toBeTruthy();
+    expect(within(form).getByText('Donnez au moins un nom, une société ou un e-mail.')).toBeTruthy();
 
     await user.type(within(form).getByRole('textbox', { name: 'Prénom' }), 'Paul');
     await user.type(within(form).getByRole('textbox', { name: 'Nom' }), 'Durand');

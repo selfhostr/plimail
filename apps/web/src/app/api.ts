@@ -10,8 +10,11 @@ import {
 } from '@plimail/client';
 import { QueryClient, useQuery } from '@tanstack/react-query';
 import { reportCallError } from '../screens/auth/session.ts';
+import { withActiveUser } from './activeUser.ts';
 
 const client = createClient({
+  // Says which user this page shows (multi-session, activeUser.ts).
+  fetch: withActiveUser((...a: Parameters<typeof fetch>) => fetch(...a)),
   onResponseMismatch: import.meta.env.PROD ? 'report' : 'throw',
   onMismatch: (err) => console.error(err.message, err.issues),
 });

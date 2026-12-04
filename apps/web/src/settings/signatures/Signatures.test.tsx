@@ -115,6 +115,70 @@ describe('Réglages > Signatures: bibliothèque', () => {
     expect(dialog.textContent).toContain('ne sait pas garder');
   });
 
+  it('inserts an uploaded image, saves it by its server path and shows it in the library', async () => {
+    const { user, library } = await open();
+    await rowMenu(user, 'Travail', 'Modifier');
+    const dialog = await screen.findByRole('dialog', { name: 'Modifier la signature' });
+    const input = dialog.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(input.accept).toBe('image/png,image/jpeg,image/gif,image/webp');
+    const logo = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'logo.png', { type: 'image/png' });
+    await user.upload(input, logo);
+    const editor = within(dialog).getByRole('textbox', { name: 'Contenu de la signature' });
+    await waitFor(() => expect(editor.querySelector('img[src]')).not.toBeNull());
+    const img = editor.querySelector('img[src]') as HTMLImageElement;
+    expect(img.getAttribute('src')).toMatch(/^\/api\/signature-images\/[0-9a-f-]{36}$/);
+    // 640 px wide: it goes in at 300.
+    expect(img.getAttribute('width')).toBe('300');
+    expect(dialog.textContent).not.toContain('ne sait pas garder');
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const row = (await within(library).findByText('Travail')).closest('li') as HTMLElement;
+    await waitFor(() => expect(row.querySelector('img')?.getAttribute('src')).toBe(img.getAttribute('src')));
+  });
+
+  it('says in French why an image was refused, and inserts nothing', async () => {
+    server.use(
+      http.post('*/api/signature-images', () =>
+        HttpResponse.json({ error: 'The image may be at most 5 MB' }, { status: 413 }),
+      ),
+    );
+    const { user } = await open();
+    await rowMenu(user, 'Perso', 'Modifier');
+    const dialog = await screen.findByRole('dialog', { name: 'Modifier la signature' });
+    const input = dialog.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, new File([new Uint8Array(8)], 'big.jpg', { type: 'image/jpeg' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toContain("L'image est trop lourde");
+    const editor = within(dialog).getByRole('textbox', { name: 'Contenu de la signature' });
+    expect(editor.querySelector('img[src]')).toBeNull();
+  });
+
+  it('keeps an uploaded image of a stored signature without the lossy warning', async () => {
+    const src = '/api/signature-images/0f8fad5b-d9cb-469f-a165-70867728950e';
+    server.use(
+      http.get('*/api/signatures', () =>
+        HttpResponse.json([
+          {
+            id: signatureWorkId,
+            name: 'Logo',
+            html: `<p>Noé <img src="${src}" alt="logo" width="120"></p>`,
+            created_at: '2026-11-01T09:00:00.000Z',
+            updated_at: '2026-11-01T09:00:00.000Z',
+          },
+        ]),
+      ),
+    );
+    const user = userEvent.setup();
+    await renderApp('/settings/signatures');
+    await screen.findAllByText('Logo');
+    const row = screen.getAllByText('Logo')[0]?.closest('li') as HTMLElement;
+    expect(row.querySelector('img')?.getAttribute('src')).toBe(src);
+    await rowMenu(user, 'Logo', 'Modifier');
+    const dialog = await screen.findByRole('dialog', { name: 'Modifier la signature' });
+    expect(dialog.textContent).not.toContain('ne sait pas garder');
+    const editor = within(dialog).getByRole('textbox', { name: 'Contenu de la signature' });
+    expect(editor.querySelector('img[src]')?.getAttribute('src')).toBe(src);
+  });
+
   it('renames a signature without touching its content', async () => {
     const { user, library } = await open();
     await rowMenu(user, 'Travail', 'Renommer');

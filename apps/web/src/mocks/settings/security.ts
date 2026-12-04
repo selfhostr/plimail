@@ -1,6 +1,5 @@
 import { route } from '@plimail/client';
 import type { RequestHandler } from 'msw';
-import { recoveryCodesRoute } from '../../settings/security/proposedRoutes.ts';
 import { me } from '../fixtures.ts';
 import { body, fail, mockRoute } from './route.ts';
 
@@ -9,6 +8,19 @@ export const PASSWORD = 'motdepasse';
 /** The code the mock accepts for the TOTP setup. */
 export const TOTP_CODE = '123456';
 const SECRET = 'JBSWY3DPEHPK3PXP';
+/** The codes `totp.enable` and `totp.recoveryCodes` hand out. */
+export const RECOVERY_CODES = [
+  'a1b2c-d3e4f',
+  'g5h6j-k7m8n',
+  'p9q2r-s3t4u',
+  'v5w6x-y7z8a',
+  'b2c3d-e4f5g',
+  'h6j7k-m8n9p',
+  'q2r3s-t4u5v',
+  'w6x7y-z8a9b',
+  'c2d3e-f4g5h',
+  'j6k7m-n8p9q',
+];
 // A 1x1 PNG, enough for an <img>.
 const QR =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -39,7 +51,11 @@ function initial() {
   return {
     hasPassword: true,
     totpEnabled: false,
+    /** Set once the user turned two-factor on or off, so the app-wide `auth.me` follows. */
+    totpTouched: false,
     totpPending: false,
+    /** Codes left of the current set, as `totp.recoveryCodesStatus` says. */
+    recoveryRemaining: 7,
     /** What `totp.setup` answers as `qrCode`. */
     qrCode: QR,
     /** `false` makes the recovery codes route answer 404. */
@@ -146,8 +162,10 @@ export const securityHandlers: RequestHandler[] = [
     const { code } = await body<{ code: string }>(request);
     if (code !== TOTP_CODE) return fail(400, 'Invalid code, check your device clock and try again.');
     security.totpEnabled = true;
+    security.totpTouched = true;
     security.totpPending = false;
-    return { ok: true };
+    security.recoveryRemaining = RECOVERY_CODES.length;
+    return { ok: true, recoveryCodes: RECOVERY_CODES };
   }),
   mockRoute(route('totp.cancel'), () => {
     security.totpPending = false;
@@ -155,16 +173,25 @@ export const securityHandlers: RequestHandler[] = [
     return { ok: true };
   }),
   mockRoute(route('totp.disable'), async ({ request }) => {
-    const { password } = await body<{ password: string }>(request);
+    const { password, code } = await body<{ password: string; code?: string }>(request);
     if (password !== PASSWORD) return fail(403, 'Incorrect password');
+    if (!code) return fail(400, 'Code required');
+    if (code !== TOTP_CODE && !RECOVERY_CODES.includes(code)) return fail(403, 'Invalid code');
     security.totpEnabled = false;
+    security.totpTouched = true;
     return { ok: true };
   }),
-  mockRoute(recoveryCodesRoute, async ({ request }) => {
+  mockRoute(route('totp.recoveryCodesStatus'), () => ({
+    remaining: security.recoveryRemaining,
+    used: RECOVERY_CODES.length - security.recoveryRemaining,
+    generatedAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+  })),
+  mockRoute(route('totp.recoveryCodes'), async ({ request }) => {
     if (!security.recoveryRoute) return fail(404, 'Not found');
     const { password } = await body<{ password: string }>(request);
     if (password !== PASSWORD) return fail(403, 'Incorrect password');
-    return { codes: ['a1b2-c3d4', 'e5f6-a7b8', 'c9d0-e1f2', 'a3b4-c5d6'] };
+    security.recoveryRemaining = RECOVERY_CODES.length;
+    return { codes: RECOVERY_CODES };
   }),
   mockRoute(route('passkeys.status'), () => security.passkeyStatus),
   mockRoute(route('passkeys.list'), () => ({ passkeys: security.passkeys })),

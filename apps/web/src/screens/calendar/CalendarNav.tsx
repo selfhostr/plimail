@@ -1,11 +1,14 @@
 import { useNavigate } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
-import { useCalendars } from '../../app/api.ts';
+import { type Calendar, useCalendars } from '../../app/api.ts';
 import { t } from '../../strings.ts';
 import { CalendarMenu, HiddenCalendars, NewCalendarMenu } from './CalendarManage.tsx';
 import s from './CalendarNav.module.css';
+import { usePointMenu } from './ContextMenu.tsx';
 import { Next, Prev } from './icons.tsx';
+import { useEditCalendar } from './manageQueries.ts';
+import { tc } from './moreStrings.ts';
 import { useNow } from './now.ts';
 import { useSetCalendarVisible } from './queries.ts';
 import { SharedWithMe } from './SharedWithMe.tsx';
@@ -107,23 +110,93 @@ export function CalendarNav({ zone = browserZone(), firstDay = 1 }: { zone?: str
         <fieldset className={s.calendars}>
           <legend className="sr-only">{t.agenda.calendars}</legend>
           {list.map((c) => (
-            <label key={c.id} className={s.item}>
-              <input
-                type="checkbox"
-                className={s.check}
-                style={{ accentColor: c.color }}
-                checked={c.visible}
-                onChange={(e) => setVisible.mutate({ id: c.id, visible: e.currentTarget.checked })}
-              />
-              <span className={s.name}>{c.displayName ?? c.name}</span>
-              <CalendarMenu calendar={c} />
-            </label>
+            <CalendarRow
+              key={c.id}
+              calendar={c}
+              onVisible={(visible) => setVisible.mutate({ id: c.id, visible })}
+            />
           ))}
         </fieldset>
       )}
       <HiddenCalendars />
       <SharedWithMe />
     </>
+  );
+}
+
+/** One calendar of the list: its checkbox, its name (renamed in place) and its menu, which a right-click opens too. */
+function CalendarRow({
+  calendar: c,
+  onVisible,
+}: {
+  calendar: Calendar;
+  onVisible: (visible: boolean) => void;
+}) {
+  const menu = usePointMenu();
+  const edit = useEditCalendar();
+  const [renaming, setRenaming] = useState(false);
+  const name = c.displayName ?? c.name;
+  const settled = useRef(false);
+  const armed = useRef(false);
+  // Two frames on, once the closing menu has put the focus back where it was.
+  const focusLater = useCallback((el: HTMLInputElement | null) => {
+    if (el) requestAnimationFrame(() => requestAnimationFrame(() => el.focus()));
+  }, []);
+  const finish = (save: string | null) => {
+    if (settled.current) return;
+    settled.current = true;
+    setRenaming(false);
+    const next = save?.trim();
+    // An empty name goes back to the server's.
+    if (next !== undefined && next !== name)
+      edit.mutate({ id: c.id, displayName: next === '' ? null : next });
+  };
+  return (
+    <label className={s.item} onContextMenu={menu.onContextMenu}>
+      <input
+        type="checkbox"
+        className={s.check}
+        style={{ accentColor: c.color }}
+        checked={c.visible}
+        onChange={(e) => onVisible(e.currentTarget.checked)}
+      />
+      {renaming ? (
+        <input
+          className={s.nameEdit}
+          aria-label={tc.manage.name}
+          defaultValue={name}
+          ref={focusLater}
+          onFocus={(e) => {
+            armed.current = true;
+            e.currentTarget.select();
+          }}
+          // The menu that started the rename gives the focus back to its button as it closes: that is not a blur.
+          onBlur={(e) => armed.current && finish(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              finish(e.currentTarget.value);
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              finish(null);
+            }
+          }}
+        />
+      ) : (
+        <span className={s.name}>{name}</span>
+      )}
+      <CalendarMenu
+        calendar={c}
+        point={menu.point}
+        onPointClose={menu.close}
+        onRename={() => {
+          settled.current = false;
+          armed.current = false;
+          setRenaming(true);
+        }}
+      />
+    </label>
   );
 }
 

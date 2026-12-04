@@ -8,7 +8,7 @@
 .scroller {
   flex: 1;
   min-width: 0;
-  padding: 28px 40px 0;
+  padding: 18px 40px 0;
   overflow-y: auto;
 }
 
@@ -16,6 +16,12 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  min-height: 34px;
+}
+
+/* 16 px from the page's edge, like the other screens (the page pads 40). */
+.sync {
+  margin-right: -24px;
 }
 
 .srOnly {
@@ -160,9 +166,13 @@
   list-style: none;
 }
 
+/* React Aria wraps the row's content in a `display: contents` cell, so the check, the title and the star are
+   the grid items of the row itself. */
 .task {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  gap: var(--space-6);
   align-items: center;
   min-height: 48px;
   padding: var(--space-3) var(--space-7);
@@ -171,16 +181,6 @@
   font-size: var(--fs-base);
   cursor: pointer;
   outline: none;
-}
-
-/* The row's one cell holds the check, the title and the star. */
-.task > [role="gridcell"] {
-  display: grid;
-  flex: 1;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-6);
-  min-width: 0;
 }
 
 .task:hover,

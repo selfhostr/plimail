@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { ancestorsOf, folderCount, folderLabel, folderRole, folderTree, sidebarFolders } from './folders.ts';
+import {
+  ancestorsOf,
+  folderCount,
+  folderCountUnconfirmed,
+  folderLabel,
+  folderRole,
+  folderTree,
+  sidebarFolders,
+} from './folders.ts';
 
 const f = (
   path: string,
@@ -56,6 +64,11 @@ describe('folders', () => {
     expect(folderCount(f('Projets', null, { unread: 2 }))).toBe(2);
     expect(folderCount(f('Drafts', '\\Drafts', { unread: 4 }))).toBeNull();
     expect(folderCount(f('INBOX', '\\Inbox', { unread: 0 }))).toBeNull();
+  });
+
+  it('marks a count the server has not confirmed lately as unconfirmed, never as the current number', () => {
+    expect(folderCountUnconfirmed({ counts_stale: true })).toMatch(/serveur/);
+    expect(folderCountUnconfirmed({ counts_stale: false })).toBeUndefined();
   });
 });
 

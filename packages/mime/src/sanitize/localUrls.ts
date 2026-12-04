@@ -126,15 +126,19 @@ function decodedCss(css: string): string {
     .replace(/\\([^\n\r\f])/g, '$1');
 }
 
+// The end of CSS text closes whatever is open, as a browser reads it: `url(x` and `@import "x` load x.
+const CLOSINGS = [')', '")', "')", '";', "';"];
+
 /**
  * CSS (a <style> text or an inline style) without a local URL. '' when, once decoded, it would still
- * load one: a spelling the written-text pass cannot see, so the whole of it goes.
+ * load one: a spelling the written-text pass cannot see, or a url() or string the end of the text
+ * closes, so the whole of it goes.
  */
 export function dropLocalCssUrls(css: string, pass: LocalUrlPass): string {
   if (!css) return css;
   const out = rewriteLocalCss(css, pass);
   const decoded = decodedCss(out);
-  return rewriteLocalCss(decoded, 'serve') === decoded ? out : '';
+  return CLOSINGS.every((close) => rewriteLocalCss(decoded + close, 'serve') === decoded + close) ? out : '';
 }
 
 // --- Serve time ----------------------------------------------------------------------------------

@@ -445,3 +445,20 @@
 .dialog:focus-visible {
   outline: none;
 }
+
+.item[data-disabled] {
+  color: var(--c-ink-3);
+  cursor: default;
+}
+
+.separator {
+  height: 1px;
+  margin: var(--space-2) 0;
+  background: var(--c-line);
+}
+
+.header {
+  padding: var(--space-3) var(--space-5) var(--space-1);
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}

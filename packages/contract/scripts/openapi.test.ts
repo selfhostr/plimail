@@ -68,6 +68,13 @@ describe('openapi.json for client generators', () => {
     expect(answer('/api/mail/send/{id}/cancel')).toBe('#/components/schemas/CancelSendResult');
   });
 
+  it('declares the idempotency key of a send as an optional header parameter', () => {
+    const params = doc.paths['/api/mail/send'].post.parameters as Json[];
+    const key = params.find((p) => p.name === 'X-Idempotency-Key');
+    expect(key).toMatchObject({ in: 'header', schema: { type: 'string' } });
+    expect(key?.required).toBeFalsy();
+  });
+
   it('documents the starred filter of the mail list', () => {
     expect(param('/api/mail/messages', 'starredOnly')).toEqual({ type: 'string' });
   });

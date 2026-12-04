@@ -220,6 +220,19 @@ const justified: readonly Exemption[] = [
     want: 409,
     reason: 'needs 50 active devices on one user; the route tests of apps/api cover the cap',
   },
+  ...(['auth.deviceEnrollmentSetup', 'auth.deviceEnrollmentEnable'] as const).map(
+    (route): Exemption => ({
+      route,
+      want: 'success',
+      reason:
+        'needs a second factor required for the whole server and a user without one; apps/api authDevices.test.ts covers the enrollment',
+    }),
+  ),
+  {
+    route: 'auth.deviceEnrollmentEnable',
+    want: 409,
+    reason: 'needs 50 active devices on one user; apps/api authDevices.test.ts covers the cap',
+  },
   {
     route: 'auth.lock',
     want: 400,

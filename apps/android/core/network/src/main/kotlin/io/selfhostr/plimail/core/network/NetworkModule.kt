@@ -5,6 +5,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import io.selfhostr.plimail.api.endpoints.AccountsApi
+import io.selfhostr.plimail.api.endpoints.AiApi
 import io.selfhostr.plimail.api.endpoints.AddressBooksApi
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.CalendarApi
@@ -37,6 +38,10 @@ object NetworkModule {
     @Provides
     @Singleton
     fun accountsApi(retrofit: Retrofit): AccountsApi = retrofit.create(AccountsApi::class.java)
+
+    @Provides
+    @Singleton
+    fun aiApi(retrofit: Retrofit): AiApi = retrofit.create(AiApi::class.java)
 
     @Provides
     @Singleton

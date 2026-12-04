@@ -3,6 +3,7 @@
 import {
   buildMessage,
   type Delivery,
+  HELD_LOST_AFTER_MS,
   type HtmlTools,
   Outbox,
   type OutgoingMailbox,
@@ -40,7 +41,7 @@ const identity = {
 const body = { accountId: 'acc', to: ['b@example.test'] };
 
 /** A process: its own Outbox (own memory, own held sends) on the shared table. */
-function processOn(send: Delivery['send']) {
+function processOn(send: Delivery['send'], now: () => number = Date.now) {
   const mailbox: OutgoingMailbox = {
     append: async () => 1,
     findUidByMessageId: async () => null,
@@ -55,7 +56,7 @@ function processOn(send: Delivery['send']) {
   };
   const outbox = new Outbox(
     { mailbox, bookkeeping, later: () => {} },
-    { idempotency: new PgIdempotencyKeys(t.db) },
+    { idempotency: new PgIdempotencyKeys(t.db), now },
   );
   const prepare = async (input: SendInput): Promise<Delivery> => {
     const built = buildMessage(input, identity, html);
@@ -158,6 +159,34 @@ describe('a send retried after a restart', () => {
       status: 200,
       body: { ok: true },
     });
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it('sends once a held send that a crashed process never started (no flush)', async () => {
+    const u = await user();
+    const send = vi.fn(async () => ({
+      accepted: ['b@example.test'],
+      rejected: [],
+    })) as unknown as Delivery['send'];
+    const crashed = processOn(send);
+    const held = await crashed.outbox.send(u, { ...body, undoSeconds: 30 }, 'crash-1', crashed.prepare);
+    expect(held.status).toBe(202);
+    // The process dies before its timer: nothing delivered, the pending answer stays in the table.
+    const later = Date.now() + 30_000 + HELD_LOST_AFTER_MS + 1_000;
+    const after = processOn(send, () => later);
+    expect(await after.outbox.send(u, { ...body, undoSeconds: 30 }, 'crash-1', after.prepare)).toMatchObject({
+      status: 202,
+    });
+    // A third retry while the new job waits: replayed, not held a second time.
+    const again = processOn(send, () => later);
+    expect(await again.outbox.send(u, body, 'crash-1', again.prepare)).toMatchObject({
+      status: 200,
+      body: { pending: true },
+    });
+    await after.outbox.held.flush(5000);
+    expect(send).toHaveBeenCalledOnce();
+    // Cleanup: the crashed process's timer must never fire in this test run.
+    await crashed.outbox.held.cancel(u, (held.body as { pendingId: string }).pendingId);
     expect(send).toHaveBeenCalledOnce();
   });
 

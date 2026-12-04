@@ -1,7 +1,15 @@
 import { type DeliverDeps, type Delivery, deliverAndRecord, type SendResult } from './deliver.ts';
 import { DeliveryError, SendError } from './errors.ts';
 import { SMTP_DISABLED_CODE } from './guard.ts';
-import { type HeldAnswer, HeldSends, holdMs, IdempotencyCache, type IdempotencyKeys } from './held.ts';
+import {
+  HELD_LOST_AFTER_MS,
+  type HeldAnswer,
+  HeldSends,
+  holdMs,
+  IdempotencyCache,
+  type IdempotencyKeys,
+  type StoredHeldAnswer,
+} from './held.ts';
 import { missingSendFields, type SendInput, validateSendInput } from './input.ts';
 import { type DraftPointer, type Log, silentLog } from './ports.ts';
 
@@ -18,6 +26,7 @@ export type SendAnswer =
 export type Prepare = (input: SendInput) => Promise<Delivery>;
 
 const ALREADY_SENDING = 'This message is already being sent.';
+const MAYBE_SENT = 'This message may already have been sent. Check the Sent folder before sending it again.';
 
 export class Outbox {
   readonly held: HeldSends;
@@ -57,10 +66,20 @@ export class Outbox {
       if (cached === 'inflight') return { status: 409, body: { error: ALREADY_SENDING } };
       if (cached && !('pending' in cached)) return { status: 200, body: cached };
       if (cached && 'pending' in cached) {
-        // A held send lost before it started was never delivered: the key is freed and this sends anew.
-        if (this.held.status(userId, cached.pendingId).status !== 'lost') {
-          return { status: 200, body: { ...cached, remainingMs: this.remaining(cached.sendAt) } };
-        }
+        const { started, ...answer } = cached as StoredHeldAnswer;
+        const replay = {
+          status: 200,
+          body: { ...answer, remainingMs: this.remaining(answer.sendAt) },
+        } as const;
+        // The job is here (pending, sending, or just finished): replay it.
+        if (this.held.status(userId, answer.pendingId).status !== 'unknown') return replay;
+        // Not here: another process holds it, or held it and stopped. Once it started delivering, it may
+        // have gone out: never send again, the client checks Sent.
+        if (started) return { status: 409, body: { error: MAYBE_SENT, code: 'check_sent' } };
+        // Never started and well past its time: its process stopped before delivering (a crash). The key is
+        // freed and this sends anew. Before that, a live replica may still start it: replay.
+        if (this.now() <= Date.parse(answer.sendAt) + HELD_LOST_AFTER_MS) return replay;
+        this.log.warn({ pendingId: answer.pendingId }, 'held send lost before delivery: sending it again');
         await this.idempotency.release(userId, key);
       }
     }
@@ -92,7 +111,7 @@ export class Outbox {
         this.log.warn({ err }, 'idempotency key release failed');
       }
     };
-    const remember = async (r: SendResult | HeldAnswer) => {
+    const remember = async (r: SendResult | StoredHeldAnswer) => {
       if (!key) return;
       try {
         await this.idempotency.store(userId, key, r);
@@ -100,9 +119,14 @@ export class Outbox {
         this.log.error({ err }, 'idempotency key store failed: a retry of this send may send it again');
       }
     };
-    // The held answer is stored before the result can be: a held send started at once (shutdown) must not
-    // have its result overwritten by the pending answer.
-    let answerStored: Promise<void> = Promise.resolve();
+    // The held answer is stored before the job writes anything under the key: a held send started at once
+    // (shutdown) must not have its `started` marker, its result or its release overwritten by it.
+    let answerIsStored: () => void = () => {};
+    const answerStored = new Promise<void>((r) => {
+      answerIsStored = r;
+    });
+
+    let stored: HeldAnswer | null = null;
 
     const ms = holdMs(b.undoSeconds);
     if (ms > 0) {
@@ -110,11 +134,13 @@ export class Outbox {
         userId,
         delayMs: ms,
         run: async (accepted) => {
+          await answerStored;
+          // Before SMTP: from here a retry that cannot find this job must not send again.
+          if (stored) await remember({ ...stored, started: true });
           try {
             const result = await deliverAndRecord(job, this.deps, {
               onAccepted: () => accepted({ ok: true }),
             });
-            await answerStored;
             await remember(result);
             return result;
           } catch (err) {
@@ -132,8 +158,12 @@ export class Outbox {
         sendAt,
         remainingMs: this.remaining(sendAt),
       };
-      answerStored = remember(answer);
-      await answerStored;
+      stored = answer;
+      try {
+        await remember(answer);
+      } finally {
+        answerIsStored();
+      }
       return { status: 202, body: answer };
     }
 

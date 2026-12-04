@@ -232,8 +232,12 @@ Source: `routes/send.js` l. 21-35, 112-124, 221-238; `backend/src/services/sendH
 
 The composer sends a stable `X-Idempotency-Key` header (cut to 128 chars) per logical send, scoped to
 the user. A retry with a key whose send finished gets the cached answer (24 h). A held send's cached
-answer is returned with a fresh `remainingMs`, unless its status is `lost`, in which case the key is
-freed and the request sends anew. A concurrent request with the same key while delivery runs (an
+answer is returned with a fresh `remainingMs` while its job is known to this process. When it is not
+(another replica, or a process that stopped): once the job had started delivering (a `started` mark is
+written under the key before SMTP) the answer is
+`409 { "error": "This message may already have been sent. Check the Sent folder before sending it again.", "code": "check_sent" }`
+and nothing is sent; if it never started, the pending answer is replayed until 60 s past `sendAt` (a live
+replica starts it at `sendAt`), then the send is taken as lost: the key is freed and the request sends anew. A concurrent request with the same key while delivery runs (an
 in-flight marker, 5 min TTL, taken just before delivery) gets `409`. A failure before delivery frees
 the key. The new backend keeps the keys in Postgres (table `send_idempotency`, migration 0062): a
 deploy or a restart between two retries of the native app replays the answer instead of sending again,
@@ -241,9 +245,8 @@ and two replicas share them (the reservation is one atomic statement). A held se
 stopping process (graceful stop) is replayed as its result. The held-send status stays in process memory
 (decided in #52); the old backend's `503` when its Redis store was down cannot happen any more: a database
 error before delivery is a `500`, and one after delivery is logged without changing the answer (that send
-is then not replayed). After a crash a held send that was still pending reads `unknown`, not `lost`, and
-its key keeps replaying the pending answer for 24 h (never a second send); a marker left in flight by a
-crash lapses after 5 min.
+is then not replayed). After a crash a held send that was still pending reads `unknown`, not `lost`; a retry
+sends it once it is 60 s past its time (above), and a marker left in flight by a crash lapses after 5 min.
 Source: `routes/send.js` l. 43-67, 85-110, 127-139.
 
 ### PGP fields (V1.1)

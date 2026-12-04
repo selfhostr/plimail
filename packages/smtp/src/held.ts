@@ -186,8 +186,20 @@ export class HeldSends {
 /** The answer of a held send, as sent and as replayed with a fresh `remainingMs`. */
 export type HeldAnswer = { ok: true; pending: true; pendingId: string; sendAt: string; remainingMs: number };
 
+/**
+ * A held answer as kept under its idempotency key. `started` is set when the job begins its delivery: a
+ * retry that no longer finds the job (another process, after a crash) then knows whether it may send anew.
+ */
+export type StoredHeldAnswer = HeldAnswer & { started?: true };
+
+/**
+ * A held send whose job is unknown here, never started and this long past its `sendAt` is taken as lost
+ * (its process stopped without delivering): a live process, this one or a replica, starts it at `sendAt`.
+ */
+export const HELD_LOST_AFTER_MS = 60_000;
+
 /** What a key holds: the in-flight marker, or the answer to replay. */
-export type IdempotencyValue = 'inflight' | SendResult | HeldAnswer;
+export type IdempotencyValue = 'inflight' | SendResult | StoredHeldAnswer;
 
 type IdemEntry = { value: IdempotencyValue; until: number };
 
@@ -209,7 +221,7 @@ export interface IdempotencyKeys {
   /** Takes the in-flight marker (5 min); false when the key is already taken (answer 409). */
   reserve(userId: string, key: string): boolean | Promise<boolean>;
   /** Replaces the marker by the answer (24 h). */
-  store(userId: string, key: string, value: SendResult | HeldAnswer): void | Promise<void>;
+  store(userId: string, key: string, value: SendResult | StoredHeldAnswer): void | Promise<void>;
   release(userId: string, key: string): void | Promise<void>;
 }
 
@@ -251,7 +263,7 @@ export class IdempotencyCache implements IdempotencyKeys {
     return true;
   }
 
-  store(userId: string, key: string, value: SendResult | HeldAnswer): void {
+  store(userId: string, key: string, value: SendResult | StoredHeldAnswer): void {
     this.set(userId, key, value, RESULT_TTL_MS);
   }
 

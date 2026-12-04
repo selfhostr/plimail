@@ -178,6 +178,11 @@ const justified: readonly Exemption[] = [
     reason: 'needs a live authenticator code (the HAR journey does it)',
   },
   {
+    route: 'totp.setup',
+    want: 400,
+    reason: 'device_session needs a device token; covered by apps/api routes/deviceSettings.test.ts',
+  },
+  {
     route: 'totp.enable',
     want: 'success',
     reason: 'needs a live authenticator code (the HAR journey does it)',

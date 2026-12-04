@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto';
 import { authRoutes } from '@plimail/contract';
 import { sql } from 'kysely';
+import { revokeOtherDevices } from '../auth/deviceTokens.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp } from '../auth/http.ts';
 import type { Api } from '../route.ts';
@@ -62,9 +63,12 @@ export function registerAuthSessionRoutes(api: Api): void {
     const userId = c.get('userId');
     const keep = c.get('session').id ?? undefined;
     const removed = await deps.sessions.destroyUser(userId, keep);
+    // The native apps' device tokens too, but the one of this request (specs/api/auth.md#device-tokens).
+    const devices = await revokeOtherDevices(deps.db, userId, c.get('session').deviceId ?? undefined);
     deps.hub.closeUser(userId, keep);
-    if (removed.length) void logEvent(c, 'sessions_revoked');
-    return c.json({ ok: true as const, revoked: removed.length }, 200);
+    const revoked = removed.length + devices.length;
+    if (revoked) void logEvent(c, 'sessions_revoked');
+    return c.json({ ok: true as const, revoked }, 200);
   });
 
   api.route(R['auth.revokeSession'], async (c, { params }) => {

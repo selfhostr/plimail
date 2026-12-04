@@ -1,9 +1,11 @@
 package io.selfhostr.plimail
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -24,6 +26,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import io.selfhostr.plimail.core.push.EXTRA_OPEN_MESSAGE_ID
 import io.selfhostr.plimail.feature.lock.LockRoute
 import io.selfhostr.plimail.feature.settings.AppearanceStore
 import kotlinx.coroutines.launch
@@ -39,9 +42,14 @@ class MainActivity : FragmentActivity() {
     @Inject
     lateinit var appLock: AppLock
 
+    /** The same instance as `hiltViewModel()` in [PlimailApp]: both are the activity's. */
+    private val app: AppViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // Not on a recreation: the notification's message was opened the first time.
+        if (savedInstanceState == null) openFromNotification(intent)
         // No mail in screenshots or the recents thumbnail once a PIN is set, nor while locked; set before the
         // first frame, then followed (a PIN set or removed, the lock showing).
         secureWindow(appLock.secureNow())
@@ -50,6 +58,15 @@ class MainActivity : FragmentActivity() {
             val mode by appearance.mode.collectAsStateWithLifecycle()
             PlimailTheme(dark = mode.isDark(isSystemInDarkTheme())) { PlimailApp() }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openFromNotification(intent)
+    }
+
+    private fun openFromNotification(intent: Intent?) {
+        intent?.getStringExtra(EXTRA_OPEN_MESSAGE_ID)?.takeIf { it.isNotBlank() }?.let(app::openMessage)
     }
 
     private fun secureWindow(on: Boolean) {

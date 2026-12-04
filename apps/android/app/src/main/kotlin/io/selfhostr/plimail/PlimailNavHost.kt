@@ -49,6 +49,14 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
         navController.navigate(target) { popUpTo(navController.graph.id) { inclusive = true } }
     }
 
+    // A tapped notification: its message, over the inbox.
+    val opening by app.openMessage.collectAsStateWithLifecycle()
+    LaunchedEffect(opening, signedIn) {
+        val id = opening ?: return@LaunchedEffect
+        if (signedIn) navController.navigateToRead(id)
+        app.messageOpened()
+    }
+
     // The inbox stays at the bottom of the stack: a tab replaces what is above it (its own screens kept for
     // a return to that tab), so back from any tab lands on the inbox and the stack never grows tab by tab.
     val onTab: (MainTab) -> Unit = { tab ->

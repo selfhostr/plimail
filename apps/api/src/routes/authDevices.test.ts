@@ -649,17 +649,21 @@ describe('/ws with a device token', () => {
     }
   }
 
-  it('connects with Authorization: Bearer, or with the subprotocol (which never echoes the token)', async () => {
-    await user('ann');
+  it('connects with Authorization: Bearer, and refuses a token carried in a subprotocol', async () => {
+    const id = await user('ann');
     const token = await signIn();
     const url = await start();
     const viaHeader = open(url, { headers: { Authorization: `Bearer ${token}` } });
     await until(() => viaHeader.frames.length > 0);
     expect(viaHeader.frames[0]).toEqual({ type: 'connected' });
+    // proxies log Sec-WebSocket-Protocol: the token is never read from it, not even next to a cookie
     const viaProtocol = open(url, { protocols: ['plimail.bearer', `plimail.token.${token}`] });
-    expect(await viaProtocol.opened).toBe('plimail.bearer');
-    await until(() => viaProtocol.frames.length > 0);
-    expect(viaProtocol.frames[0]).toEqual({ type: 'connected' });
+    expect(await viaProtocol.closed).toEqual({ code: 1008, reason: 'Unauthorized' });
+    const cookie = await loginCookie(deps, { userId: id });
+    // no subprotocol is echoed back, so the client may drop the handshake itself (1006); either way, no socket
+    const withCookie = open(url, { protocols: [`plimail.token.${token}`], headers: { Cookie: cookie } });
+    expect([1006, 1008]).toContain((await withCookie.closed).code);
+    expect(withCookie.frames).toEqual([]);
   });
 
   it('refuses a bad token, and a token sent with a session cookie', async () => {

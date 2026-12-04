@@ -734,7 +734,9 @@ attachment.
 - **415.** `{ "error": "Not thumbnailable" }` (type, magic bytes, or an image the decoder refuses).
 - **500.** `{ "error": "Failed to make the thumbnail" }` (IMAP failure).
 - **503.** `{ "error": "Thumbnails are busy, try again shortly" }` with `Retry-After: 5`, when 16 jobs
-  already wait.
+  already wait, or when this user already has 4 jobs running or waiting (the queue is shared by the
+  instance: one user cannot make everyone else get 503). A request for a thumbnail already being made
+  joins that job and does not count.
 
 Source: none (new route).
 

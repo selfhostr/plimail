@@ -302,9 +302,19 @@ createServer(async (req, res) => {
   }
   if (route === 'POST /api/mail/sync') return send(res, 200, { ok: true });
   if (route === 'POST /api/mail/send') {
-    const { to } = await readJson(req);
+    const { to, undoSeconds } = await readJson(req);
     if (!Array.isArray(to) || to.length === 0)
       return send(res, 400, { error: 'At least one recipient is required' });
+    // Held for undoSeconds, as the server does: "Annuler" can still stop it.
+    if (undoSeconds > 0) {
+      return send(res, 202, {
+        ok: true,
+        pending: true,
+        pendingId: 'held-1',
+        sendAt: later(undoSeconds),
+        remainingMs: undoSeconds * 1000,
+      });
+    }
     return send(res, 200, {
       ok: true,
       sentCopySaved: true,
@@ -313,6 +323,7 @@ createServer(async (req, res) => {
       messageId: '<sent@example.org>',
     });
   }
+  if (route === 'POST /api/mail/send/held-1/cancel') return send(res, 200, { cancelled: true });
   if (route === 'GET /api/calendar/accounts') return send(res, 200, calendar.accounts);
   if (/^POST \/api\/calendar\/accounts\/[^/]+\/sync$/.test(route)) {
     return send(res, 200, { ok: true, account: calendar.accounts[0] });

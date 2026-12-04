@@ -110,6 +110,8 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
                 return issueToken()
             }
             return try reply(200, ["token": token, "expiresAt": "2027-03-03T08:00:00.000Z", "device": Self.device])
+        case "POST /api/mail/send/held-1/cancel":
+            return try reply(200, ["cancelled": true])
         case "GET /api/push/config":
             return try reply(200, ["vapidPublicKey": "BPublicVapidKey", "relayUrl": "https://push.example.org"])
         case "POST /api/push/devices":
@@ -208,6 +210,12 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
         case "POST /api/mail/send":
             guard let to = json["to"] as? [String], !to.isEmpty else {
                 return try reply(400, ["error": "At least one recipient is required"])
+            }
+            if let hold = json["undoSeconds"] as? Double, hold > 0 {
+                return try reply(202, [
+                    "ok": true, "pending": true, "pendingId": "held-1", "sendAt": "2026-12-03T08:00:06.000Z",
+                    "remainingMs": hold * 1000,
+                ])
             }
             return try reply(200, ["ok": true, "sentCopySaved": true, "rejected": [], "sentFolder": "Sent"])
         case "GET /api/calendar/accounts":

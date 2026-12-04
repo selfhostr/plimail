@@ -200,6 +200,21 @@ private var utc: Calendar {
         #expect(attachments.first?["encoding"] as? String == "base64")
     }
 
+    @Test func aHeldSendCanBeCancelled() async throws {
+        let (client, transport) = try await signedIn()
+        let from = SenderIdentity(accountId: "acc", name: "Alex", email: "alex@example.org")
+        let outcome = try await client.send(
+            OutgoingMessage(from: from, to: ["camille@example.net"], subject: "A", body: "B", undoSeconds: 6))
+        #expect(transport.lastBody?["undoSeconds"] as? Int == 6)
+        guard case .held(let pendingId, let sendAt) = outcome else {
+            Issue.record("not held")
+            return
+        }
+        #expect(pendingId == "held-1")
+        #expect(sendAt != nil)
+        #expect(try await client.cancelSend(pendingId: pendingId))
+    }
+
     @Test func sendWithoutRecipientIsRefusedWithTheServerMessage() async throws {
         let (client, _) = try await signedIn()
         let from = SenderIdentity(accountId: "acc", name: "Alex", email: "alex@example.org")

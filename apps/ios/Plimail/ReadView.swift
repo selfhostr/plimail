@@ -10,10 +10,10 @@ struct ReadView: View {
     @Environment(\.dismiss) private var dismiss
     let neighbours: [MessageSummary]
     let scope: MailScope
-    let onRead: (String, Bool) -> Void
-    let onStar: (String, Bool) -> Void
-    let onRemove: (MessageSummary, Removal) -> Void
-    let onMoved: (String) -> Void
+    // Main-actor callbacks: the "Annuler" of a toast may call them after this screen is gone.
+    let onRead: @MainActor (String, Bool) -> Void
+    let onStar: @MainActor (String, Bool) -> Void
+    let onRemove: @MainActor (MessageSummary, Removal) -> Void
     @State private var current: MessageSummary
     @State private var detail: MessageDetail?
     @State private var content: MessageBody?
@@ -27,8 +27,8 @@ struct ReadView: View {
 
     init(
         summary: MessageSummary, neighbours: [MessageSummary], scope: MailScope,
-        onRead: @escaping (String, Bool) -> Void, onStar: @escaping (String, Bool) -> Void,
-        onRemove: @escaping (MessageSummary, Removal) -> Void, onMoved: @escaping (String) -> Void
+        onRead: @escaping @MainActor (String, Bool) -> Void, onStar: @escaping @MainActor (String, Bool) -> Void,
+        onRemove: @escaping @MainActor (MessageSummary, Removal) -> Void
     ) {
         _current = State(initialValue: summary)
         self.neighbours = neighbours
@@ -36,7 +36,6 @@ struct ReadView: View {
         self.onRead = onRead
         self.onStar = onStar
         self.onRemove = onRemove
-        self.onMoved = onMoved
     }
 
     var body: some View {
@@ -102,7 +101,7 @@ struct ReadView: View {
         .sheet(isPresented: $moving) {
             if let detail {
                 MoveSheet(accountId: detail.accountId, currentPath: detail.folder) { mailbox in
-                    Task { await move(to: mailbox) }
+                    remove(.move(mailbox))
                 }
             }
         }
@@ -221,11 +220,29 @@ struct ReadView: View {
             .accessibilityIdentifier("deleteButton")
             ActionButton(symbol: "folder", title: String(localized: "Déplacer")) { moving = true }
                 .accessibilityIdentifier("moveButton")
-            ActionButton(symbol: "arrowshape.turn.up.left", title: String(localized: "Répondre")) { answer(.reply) }
-                .accessibilityIdentifier("replyButton")
+            // One "Répondre" that offers the three answers, as Apple Mail does.
             Menu {
+                Button { answer(.reply) } label: { Label("Répondre", systemImage: "arrowshape.turn.up.left") }
+                    .accessibilityIdentifier("replyMenuReply")
                 Button { answer(.replyAll) } label: { Label("Répondre à tous", systemImage: "arrowshape.turn.up.left.2") }
+                    .accessibilityIdentifier("replyMenuAll")
                 Button { answer(.forward) } label: { Label("Transférer", systemImage: "arrowshape.turn.up.right") }
+                    .accessibilityIdentifier("replyMenuForward")
+            } label: {
+                ActionLabel(symbol: "arrowshape.turn.up.left", title: String(localized: "Répondre"))
+            }
+            .accessibilityIdentifier("replyButton")
+            Menu {
+                Button { Task { await setRead(detail?.isRead != true) } } label: {
+                    Label(
+                        detail?.isRead == true ? "Marquer comme non lu" : "Marquer comme lu",
+                        systemImage: detail?.isRead == true ? "envelope.badge" : "envelope.open")
+                }
+                Button { Task { await toggleStar() } } label: {
+                    Label(
+                        detail?.isStarred == true ? "Ne plus suivre" : "Suivre",
+                        systemImage: detail?.isStarred == true ? "star.slash" : "star")
+                }
             } label: {
                 ActionLabel(symbol: "ellipsis", title: String(localized: "Plus"))
             }
@@ -296,6 +313,7 @@ struct ReadView: View {
         }
     }
 
+    /// Read or unread at once, with "Annuler" in the toast to put it back.
     private func setRead(_ read: Bool) async {
         let store = self.store
         let model = self.model
@@ -304,7 +322,15 @@ struct ReadView: View {
             if store.sample == nil { try await store.client.setRead(messageId: id, read) }
             detail?.isRead = read
             onRead(id, read)
-            store.show(read ? String(localized: "Marqué comme lu") : String(localized: "Marqué comme non lu"))
+            let shown = $detail
+            let onRead = self.onRead
+            store.show(
+                read ? String(localized: "Marqué comme lu") : String(localized: "Marqué comme non lu"),
+                undo: {
+                    shown.wrappedValue?.isRead = !read
+                    onRead(id, !read)
+                    if store.sample == nil { Task { try? await store.client.setRead(messageId: id, !read) } }
+                })
         } catch {
             if let message = model.failure(error) { store.show(message, isError: true) }
         }
@@ -314,11 +340,21 @@ struct ReadView: View {
         let store = self.store
         let model = self.model
         guard let detail else { return }
+        let id = detail.id
         let starred = !detail.isStarred
         do {
-            if store.sample == nil { try await store.client.setStarred(messageId: detail.id, starred) }
+            if store.sample == nil { try await store.client.setStarred(messageId: id, starred) }
             self.detail?.isStarred = starred
-            onStar(detail.id, starred)
+            onStar(id, starred)
+            let shown = $detail
+            let onStar = self.onStar
+            store.show(
+                starred ? String(localized: "Message suivi") : String(localized: "Message plus suivi"),
+                undo: {
+                    shown.wrappedValue?.isStarred = !starred
+                    onStar(id, !starred)
+                    if store.sample == nil { Task { try? await store.client.setStarred(messageId: id, !starred) } }
+                })
         } catch {
             if let message = model.failure(error) { store.show(message, isError: true) }
         }
@@ -327,26 +363,6 @@ struct ReadView: View {
     private func remove(_ removal: Removal) {
         onRemove(current, removal)
         dismiss()
-    }
-
-    private func move(to mailbox: Mailbox) async {
-        let store = self.store
-        let model = self.model
-        let id = current.id
-        do {
-            if store.sample == nil {
-                let moved = try await store.client.move(messageIds: [id], to: mailbox.path)
-                guard moved.contains(id) else {
-                    store.show(String(localized: "Le message n'a pas été déplacé."), isError: true)
-                    return
-                }
-            }
-            onMoved(id)
-            store.show(String(localized: "Déplacé vers \(mailbox.title)"))
-            dismiss()
-        } catch {
-            if let message = model.failure(error) { store.show(message, isError: true) }
-        }
     }
 
     private func answer(_ kind: Draft.Kind) {
@@ -511,7 +527,7 @@ private struct MoveSheet: View {
     NavigationStack {
         ReadView(
             summary: SampleData.preview.messages[0], neighbours: SampleData.preview.messages, scope: .all,
-            onRead: { _, _ in }, onStar: { _, _ in }, onRemove: { _, _ in }, onMoved: { _ in })
+            onRead: { _, _ in }, onStar: { _, _ in }, onRemove: { _, _ in })
     }
     .previewEnvironment()
 }

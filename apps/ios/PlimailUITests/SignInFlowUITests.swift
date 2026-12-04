@@ -125,6 +125,12 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(reply.waitForExistence(timeout: 15))
         XCTAssertTrue(reply.waitForEnabled())
         tap(reply, in: app)
+        // One "Répondre" opens the three answers.
+        let replyToSender = app.buttons["replyMenuReply"]
+        XCTAssertTrue(replyToSender.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["replyMenuAll"].exists)
+        XCTAssertTrue(app.buttons["replyMenuForward"].exists)
+        tap(replyToSender, in: app)
         let subject = app.textFields["subjectField"]
         XCTAssertTrue(subject.waitForExistence(timeout: 15))
         XCTAssertEqual(subject.value as? String, "Re: Dîner samedi ?")

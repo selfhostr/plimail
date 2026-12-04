@@ -14,8 +14,16 @@
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
 
-export const CIDS_SETTLED = '<!--mf-cids-settled:3-->';
-const LEGACY_CIDS_SETTLED = ['<!--mf-cids-settled:2-->', '<!--mf-cids-settled-->'];
+// 4: an image sent as an attachment but referenced by its Content-ID is shown (feedback 83). Only a body that
+// still has a cid: reference is fetched again for it: under 3, one with an image attachment and no cid: left
+// has nothing more to gain, so it stays settled (IMAGES_SETTLED).
+export const CIDS_SETTLED = '<!--mf-cids-settled:4-->';
+const LEGACY_CIDS_SETTLED = [
+  '<!--mf-cids-settled:3-->',
+  '<!--mf-cids-settled:2-->',
+  '<!--mf-cids-settled-->',
+];
+const IMAGES_SETTLED = [CIDS_SETTLED, '<!--mf-cids-settled:3-->'];
 const CID_REFERENCE = /["'(]\s*cid:/i;
 const RASTER_IMAGE_NAME = /\.(png|gif|jpe?g|jpe|jfif|webp|bmp|avif|heic|heif|tiff?)$/i;
 
@@ -74,7 +82,7 @@ export const needsImageRefetch = (
   attachments: StoredAttachment[],
 ): boolean =>
   !!html &&
-  !html.includes(CIDS_SETTLED) &&
+  !IMAGES_SETTLED.some((m) => html.includes(m)) &&
   attachments.some(
     (a) =>
       /^image\//i.test(String(a?.type ?? '')) || RASTER_IMAGE_NAME.test(String(a?.filename ?? '').trim()),

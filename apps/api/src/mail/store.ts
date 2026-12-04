@@ -136,9 +136,9 @@ export const refOf = (
 // permanent). Spam by special-use or a localized name; Archive by special-use, then name, then `\All`.
 
 const TOP_LEVEL = sql`(f.path = f.name OR upper(f.path) = ('INBOX' || f.delimiter || upper(f.name)))`;
-const TRASH_RULE = sql`(f.special_use = '\\Trash' OR (lower(f.name) IN ('trash', 'deleted', 'deleted items', 'deleted messages') AND ${TOP_LEVEL}))`;
+export const TRASH_RULE = sql`(f.special_use = '\\Trash' OR (lower(f.name) IN ('trash', 'deleted', 'deleted items', 'deleted messages') AND ${TOP_LEVEL}))`;
 const DRAFTS_RULE = sql`(f.special_use = '\\Drafts' OR (lower(f.name) IN ('drafts', 'draft') AND ${TOP_LEVEL}))`;
-const SPAM_RULE = sql`(f.special_use = '\\Junk' OR lower(f.name) ~ '(spam|junk|bulk|indesiderata|spamverdacht|courrier ind|posta indesiderata)')`;
+export const SPAM_RULE = sql`(f.special_use = '\\Junk' OR lower(f.name) ~ '(spam|junk|bulk|indesiderata|spamverdacht|courrier ind|posta indesiderata)')`;
 const ARCHIVE_RULE = sql`(f.special_use = '\\Archive' OR lower(f.name) LIKE '%archive%' OR f.special_use = '\\All')`;
 
 export type FolderRole = 'trash' | 'drafts' | 'spam' | 'archive';

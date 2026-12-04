@@ -59,6 +59,52 @@ describe('downloadBody', () => {
     ]);
   });
 
+  it('shows an image sent as an attachment where the HTML names its Content-ID, and still lists it', async () => {
+    const html = '<p>hi</p><img src="cid:179483315995.66239@bfh.example">';
+    const logo: StructNode = {
+      ...img('2', '179483315995.66239@bfh.example'),
+      disposition: 'attachment',
+      dispositionParameters: { filename: 'logo.png' },
+    };
+    const tree: StructNode = {
+      type: 'multipart/mixed',
+      childNodes: [
+        { part: '1', type: 'text/html', parameters: { charset: 'utf-8' }, size: html.length },
+        logo,
+      ],
+    };
+    const { client } = fakeBodyClient(tree, { '1': Buffer.from(html), '2': PNG });
+    const body = await downloadBody(client, 1);
+    expect(body?.html).toContain(`src="data:image/png;base64,${PNG.toString('base64')}"`);
+    expect(body?.html).not.toContain('cid:');
+    expect(body?.cidsComplete).toBe(true);
+    expect(body?.attachments).toEqual([
+      {
+        part: '2',
+        filename: 'logo.png',
+        type: 'image/png',
+        encoding: 'base64',
+        size: PNG.length,
+        disposition: 'attachment',
+      },
+    ]);
+  });
+
+  it('never embeds an attached image by its file name, nor one the HTML does not name, and lists both', async () => {
+    const html = '<img src="photo.png">';
+    const attached = (part: string, id: string, filename: string): StructNode => ({
+      ...img(part, id),
+      disposition: 'attachment',
+      dispositionParameters: { filename },
+    });
+    const tree = related(html, [attached('1.2', 'unused@x', 'photo.png'), attached('1.3', '', 'other.png')]);
+    const { client, calls } = fakeBodyClient(tree, { '1.1': Buffer.from(html), '1.2': PNG, '1.3': PNG });
+    const body = await downloadBody(client, 1);
+    expect(body?.html).not.toContain('data:');
+    expect(body?.attachments.map((a) => a.part)).toEqual(['1.2', '1.3', '2']);
+    expect(calls).not.toContain('download 1.2');
+  });
+
   it('lists an image the HTML does not reference as an attachment, without downloading it', async () => {
     const { client, calls } = fakeBodyClient(related('<p>x</p>', [img('1.2', 'unused')]), {
       '1.1': Buffer.from('<p>x</p>'),

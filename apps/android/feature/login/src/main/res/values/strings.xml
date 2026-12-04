@@ -36,9 +36,71 @@
 
     <string name="qr_title">Scanner</string>
     <string name="qr_close">Fermer</string>
+    <string name="qr_torch_on">Allumer la lampe</string>
+    <string name="qr_torch_off">Éteindre la lampe</string>
     <string name="qr_aim">Visez le QR code affiché par Plimail</string>
     <string name="qr_where">Sur ordinateur : Réglages › Sécurité › Appareils › Connecter un téléphone, ou « Se connecter avec le téléphone » sur la page de connexion.</string>
-    <string name="qr_soon">La caméra arrive dans la prochaine version.</string>
+    <string name="qr_camera_denied">Autorisez la caméra pour scanner le QR code.</string>
+    <string name="qr_camera_allow">Autoriser la caméra</string>
+    <string name="qr_camera_unavailable">La caméra n\'est pas disponible sur cet appareil.</string>
+    <string name="qr_scan_not_plimail">Ce QR code n\'est pas un code de connexion Plimail.</string>
+    <string name="qr_scan_needs_sign_in">Ce code sert à connecter un ordinateur. Connectez d\'abord ce téléphone.</string>
+    <string name="qr_scan_already_signed_in">Ce téléphone est déjà connecté. Pour connecter un ordinateur, scannez le code de sa page de connexion.</string>
+
+    <string name="qr_pair_title">Connecter ce téléphone ?</string>
+    <string name="qr_pair_body">Vérifiez que c\'est bien l\'adresse de votre serveur Plimail. Ce téléphone sera connecté une fois que vous l\'aurez confirmé sur l\'ordinateur.</string>
+    <string name="qr_pair_continue">Continuer</string>
+    <string name="qr_cancel">Annuler</string>
+    <string name="qr_wait_title">Confirmez sur l\'ordinateur</string>
+    <string name="qr_wait_body">Dans Plimail sur l\'ordinateur, vérifiez que « %1$s » est bien ce téléphone, puis approuvez.</string>
+    <string name="qr_pair_done">Téléphone connecté</string>
+    <string name="qr_loading">Lecture de la demande…</string>
+
+    <string name="qr_approve_title">Se connecter sur cet ordinateur ?</string>
+    <string name="qr_approve_hint">Approuvez seulement si c\'est vous qui venez d\'afficher ce QR code.</string>
+    <string name="qr_approve_browser">Navigateur</string>
+    <string name="qr_approve_browser_on">%1$s sur %2$s</string>
+    <string name="qr_approve_browser_unknown">Inconnu</string>
+    <string name="qr_approve_ip">Adresse IP</string>
+    <string name="qr_approve_ip_unknown">Inconnue</string>
+    <string name="qr_approve_place">Lieu</string>
+    <string name="qr_approve_account">Compte</string>
+    <string name="qr_approve_requested">Demandé</string>
+    <string name="qr_approve_now">à l\'instant</string>
+    <plurals name="qr_approve_seconds">
+        <item quantity="one">il y a %d seconde</item>
+        <item quantity="other">il y a %d secondes</item>
+    </plurals>
+    <plurals name="qr_approve_minutes">
+        <item quantity="one">il y a %d minute</item>
+        <item quantity="other">il y a %d minutes</item>
+    </plurals>
+    <string name="qr_approve_sent">Quelqu\'un vous a envoyé ce code ? Refusez.</string>
+    <string name="qr_approve_other_network">Cette demande ne vient pas du même réseau que ce téléphone. Refusez si l\'ordinateur n\'est pas devant vous.</string>
+    <string name="qr_approve_details">Détails signalés par l\'appareil</string>
+    <string name="qr_approve_user_agent">User-Agent, signalé par l\'appareil, non vérifié</string>
+    <string name="qr_approve_pin">Code de verrouillage</string>
+    <string name="qr_approve">Approuver</string>
+    <string name="qr_deny">Refuser</string>
+    <string name="qr_approved_title">Ordinateur connecté</string>
+    <string name="qr_approved_body">La session apparaît dans Réglages › Sécurité sur ordinateur, où vous pouvez la révoquer à tout moment.</string>
+    <string name="qr_refused_title">Connexion refusée</string>
+    <string name="qr_refused_body">L\'ordinateur ne sera pas connecté.</string>
+    <string name="qr_failed_title">Impossible de continuer</string>
+    <string name="qr_retry">Réessayer</string>
+    <string name="qr_scan_again">Scanner à nouveau</string>
+
+    <string name="qr_error_expired">Ce QR code a expiré ou a déjà servi. Affichez-en un nouveau sur l\'ordinateur, puis scannez-le.</string>
+    <string name="qr_error_denied">La connexion de ce téléphone a été refusée sur l\'ordinateur.</string>
+    <string name="qr_error_already_decided">Cette demande a déjà été traitée.</string>
+    <string name="qr_error_other_server">Ce QR code vient d\'un autre serveur que celui de ce téléphone. Ne vous connectez pas si vous ne l\'avez pas affiché vous-même.</string>
+    <string name="qr_error_mfa">Ce serveur exige la vérification en deux étapes. Activez-la dans Plimail sur ordinateur (Réglages › Sécurité), puis réessayez.</string>
+    <string name="qr_error_pin_required">Saisissez votre code de verrouillage.</string>
+    <string name="qr_error_wrong_pin">Code de verrouillage incorrect.</string>
+    <string name="qr_error_too_many">Trop d\'essais. La demande est annulée : réessayez dans quelques minutes.</string>
+    <string name="qr_error_reauth">Cette action demande votre mot de passe. Reconnectez ce téléphone avec votre identifiant et votre mot de passe, puis réessayez.</string>
+    <string name="qr_error_locked">La session est verrouillée. Déverrouillez Plimail, puis réessayez.</string>
+    <string name="qr_error_signed_out">Ce téléphone n\'est plus connecté. Reconnectez-le, puis réessayez.</string>
 
     <string name="error_required">Remplissez ce champ.</string>
     <string name="error_server_url">Cette adresse n\'est pas valable. Exemple : mail.exemple.ch</string>

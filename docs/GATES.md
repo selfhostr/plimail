@@ -820,7 +820,6 @@ new    sync_changes                0056 (one row per entity written since)
 new    sync_change_horizons        0056 (pruning and TRUNCATE horizons)
 new    device_token_history        0060
 new    send_idempotency            0062
-new    send_idempotency            0062
 new    cutover_preferences_backup  data step (originals of the converted preferences)
 grow   system_settings             0002 inserts the missing defaults
 grow   recovery_email_displaced    0004 (one row per displaced address)

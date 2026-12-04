@@ -104,7 +104,7 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForDisappearance(timeout: 5))
         let undo = app.buttons["toastUndo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 5))
-        tap(undo, in: app)
+        undo.tap()  // at once: the toast goes after a few seconds
         XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForExistence(timeout: 5))
 
         // Writing: a reply from the reader, to the sender, in the thread, sent.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { attachPushToEngine } from './attach.ts';
 import { createNewMailNotifier, pushableOf } from './notify.ts';
+import { notifyRulesOf } from './rules.ts';
 import type { PushTarget } from './sender.ts';
 import { loadVapid } from './vapid.ts';
 
@@ -299,5 +300,98 @@ describe('pushableOf', () => {
   it('is null with nothing to push', () => {
     expect(pushableOf({ folder: 'INBOX', ...base, alertMessages: [], alertCount: 0 })).toBeNull();
     expect(pushableOf({ folder: 'Work', ...base, messages: [], count: 0 })).toBeNull();
+  });
+});
+
+describe('notification rules (notifyVips, mutedThreads, quietHours)', () => {
+  const UTC_NOON = Date.parse('2026-12-04T12:00:00Z');
+  function ruled(
+    prefs: Record<string, unknown>,
+    opts: { folders?: string[]; at?: number; rulesFail?: boolean } = {},
+  ) {
+    const sent: string[] = [];
+    const appBodies: Record<string, unknown>[] = [];
+    const logs: string[] = [];
+    const store = {
+      list: async () => [{ id: 1, endpoint: 'https://push.test/1', p256dh: 'k', auth: 'a' }],
+      removeIds: async () => {},
+      accountState: async () => ({
+        userId: 'u1',
+        muted: false,
+        enabled: true,
+        folders: opts.folders ?? ['INBOX'],
+      }),
+      unreadCount: async () => 2,
+      notifyRules: async () => {
+        if (opts.rulesFail) throw new Error('db down');
+        return notifyRulesOf(prefs);
+      },
+      threadIds: async (ids: string[]) =>
+        new Map(ids.map((id) => [id, { threadKey: `t-${id}`, threadId: `t-${id}`, messageId: `<${id}@x>` }])),
+    };
+    const notifier = createNewMailNotifier({
+      store,
+      devices: {
+        any: async () => true,
+        targets: async () => [
+          { id: 'd1', endpoint: 'https://relay.test/d1', p256dh: 'k', auth: 'a', previews: false },
+        ],
+        removeIds: async () => {},
+        touch: async () => {},
+      },
+      send: async (target, body) => {
+        if (target.endpoint.startsWith('https://relay.test')) appBodies.push(JSON.parse(body));
+        else sent.push(JSON.parse(body).messageId ?? `count:${JSON.parse(body).count}`);
+      },
+      log: { warn: (_o: unknown, m?: string) => void logs.push(m ?? ''), error: () => {} },
+      now: () => opts.at ?? UTC_NOON,
+    });
+    return { notifier, sent, appBodies, logs };
+  }
+  const from = (id: string, fromEmail: string) => ({ id, subject: 's', fromName: null, fromEmail });
+  const quietNoon = { enabled: true, start: '11:00', end: '13:00', days: [5], timezone: 'UTC' };
+
+  it('a muted thread pushes neither to browsers nor to the apps, even from an important sender', async () => {
+    const s = ruled({ mutedThreads: [{ id: 't-m1', subject: 's' }], notifyVips: ['boss@example.org'] });
+    await s.notifier.notifyNewMail('u1', 'acc', [from('m1', 'boss@example.org')]);
+    expect(s.sent).toEqual([]);
+    expect(s.appBodies).toEqual([]);
+    await s.notifier.notifyNewMail('u1', 'acc', [from('m2', 'boss@example.org')]);
+    expect(s.sent).toEqual(['m2']);
+    expect(s.appBodies.map((b) => b.messageId)).toEqual(['m2']);
+  });
+
+  it('quiet hours silence browsers and apps, except for an important sender (Friday 12:00 UTC)', async () => {
+    const s = ruled({ quietHours: quietNoon, notifyVips: ['Boss@Example.org'] });
+    await s.notifier.notifyNewMail('u1', 'acc', [from('q1', 'ann@example.org')]);
+    expect(s.sent).toEqual([]);
+    expect(s.appBodies).toEqual([]);
+    await s.notifier.notifyNewMail('u1', 'acc', [from('q2', 'BOSS@example.org')]);
+    expect(s.sent).toEqual(['q2']);
+    expect(s.appBodies).toHaveLength(1);
+  });
+
+  it('quiet hours on other days, or disabled, do not silence', async () => {
+    const saturday = ruled({ quietHours: quietNoon }, { at: Date.parse('2026-12-05T12:00:00Z') });
+    await saturday.notifier.notifyNewMail('u1', 'acc', [from('x1', 'ann@example.org')]);
+    const off = ruled({ quietHours: { ...quietNoon, enabled: false } });
+    await off.notifier.notifyNewMail('u1', 'acc', [from('x2', 'ann@example.org')]);
+    expect([...saturday.sent, ...off.sent]).toEqual(['x1', 'x2']);
+  });
+
+  it('an important sender pushes from a folder the account does not notify about, nobody else does', async () => {
+    const s = ruled({ notifyVips: ['boss@example.org'] }, { folders: ['INBOX'] });
+    await s.notifier.notifyNewMail('u1', 'acc', [from('f1', 'ann@example.org')], 1, 'Work');
+    await s.notifier.notifyNewMail('u1', 'acc', [from('f2', 'boss@example.org')], 1, 'Work');
+    expect(s.sent).toEqual(['f2']);
+    expect(s.appBodies.map((b) => b.folder)).toEqual(['Work']);
+    expect(await s.notifier.select('u1', 'acc', [from('f3', 'ann@example.org')], 1, 'Work')).toBeNull();
+  });
+
+  it('pushes without the rules when they cannot be read, and says so', async () => {
+    const s = ruled({ quietHours: quietNoon }, { rulesFail: true });
+    await s.notifier.notifyNewMail('u1', 'acc', [from('e1', 'ann@example.org')]);
+    expect(s.sent).toEqual(['e1']);
+    expect(s.logs).toContain('push: notification rules unavailable, pushing without them');
   });
 });

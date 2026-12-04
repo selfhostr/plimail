@@ -279,7 +279,7 @@ extension PlimailClient {
         -> (contacts: [Contact], total: Int)
     {
         let input = Operations.ContactsList.Input.Query(
-            q: query?.nilIfEmpty, limit: .init(value1: String(limit)), isAuto: collected.map { $0 ? "true" : "false" })
+            q: query?.nilIfEmpty, limit: limit, isAuto: collected.map { $0 ? "true" : "false" })
         return try await signedIn {
             switch try await client.contactsList(query: input) {
             case .ok(let ok):

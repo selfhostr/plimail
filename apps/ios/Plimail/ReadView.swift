@@ -21,6 +21,7 @@ struct ReadView: View {
     @State private var failure: String?
     @State private var showingImages = false
     @State private var moving = false
+    @State private var moveTarget: Mailbox?
     @State private var confirmingDelete = false
     @State private var preview: URL?
     @State private var downloading: String?
@@ -98,10 +99,19 @@ struct ReadView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
         .task(id: current.id) { await load() }
-        .sheet(isPresented: $moving) {
+        // The reader closes once the sheet is gone: popping it while the sheet still animates out can be ignored.
+        .sheet(
+            isPresented: $moving,
+            onDismiss: {
+                if let target = moveTarget {
+                    moveTarget = nil
+                    remove(.move(target))
+                }
+            }
+        ) {
             if let detail {
                 MoveSheet(accountId: detail.accountId, currentPath: detail.folder) { mailbox in
-                    remove(.move(mailbox))
+                    moveTarget = mailbox
                 }
             }
         }

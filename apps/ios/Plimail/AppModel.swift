@@ -77,7 +77,7 @@ final class AppModel {
             locked = lockSettings?.locks(after: away) ?? false
             screen = .mail(user)
             await refreshIfDue()
-            await PushCenter.shared.enable(client: client)
+            Task { await PushCenter.shared.enable(client: client) }
         } catch {
             screen = .server
         }
@@ -208,7 +208,8 @@ final class AppModel {
         locked = false
         screen = .mail(user)
         await loadLock()
-        if let client { await PushCenter.shared.enable(client: client) }
+        // In the background: the APNs answer must not hold up the mail.
+        if let client { Task { await PushCenter.shared.enable(client: client) } }
     }
 
     /// A new device token once a day (single flight in the client); a failed refresh keeps the old one.

@@ -86,6 +86,41 @@ private var utc: Calendar {
         let path = try #require(transport.requests.last?.path)
         #expect(URLComponents(string: path)?.queryItems?.first?.value == "https://example.net/a.png")
     }
+
+    /// The query of a proxy URL goes out as the server wrote it, signature included, with the app's credential.
+    @Test func proxiedImageKeepsTheSignatureAndTheCredential() async throws {
+        let (client, transport) = try await signedIn()
+        let query = [
+            URLQueryItem(name: "u", value: "https://example.net/a b.png?x=1&y=2+3"),
+            URLQueryItem(name: "w", value: "320"), URLQueryItem(name: "s", value: "ab_-12"),
+        ]
+        let data = try await client.proxiedImage(messageId: camille, query: query)
+        #expect(data == FixtureTransport.pixel)
+        let request = try #require(transport.requests.last)
+        let items = try #require(URLComponents(string: request.path ?? "")?.queryItems)
+        #expect(items.map(\.name) == ["u", "w", "s"])
+        #expect(items[0].value == "https://example.net/a b.png?x=1&y=2+3")
+        #expect(items[2].value == "ab_-12")
+        #expect(request.headerFields[.cookie]?.hasPrefix("connect.sid=") == true)
+    }
+}
+
+@Suite struct SignatureText {
+    @Test func plainTextOfHTML() {
+        let signature = MailSignature(id: "s", name: "Pro", html: "<div>Alex &amp; Co</div><div><br></div><div>+41 79</div>")
+        #expect(signature.plainText == "Alex & Co\n\n+41 79")
+        #expect(signature.isSimple)
+    }
+
+    @Test func richOrImageSignaturesAreNotEditedAsText() {
+        #expect(!MailSignature(id: "s", name: "", html: "<div><img src=\"x\"></div>").isSimple)
+        #expect(!MailSignature(id: "s", name: "", html: "<div style=\"color:red\">a</div>").isSimple)
+        #expect(!MailSignature(id: "s", name: "", html: "<a href=\"https://e.org\">a</a>").isSimple)
+    }
+
+    @Test func typedTextBecomesBlocks() {
+        #expect(MailSignature.html(fromPlain: "A <b>\n\nB") == "<div>A &lt;b&gt;</div><div><br></div><div>B</div>")
+    }
 }
 
 @Suite struct Writing {

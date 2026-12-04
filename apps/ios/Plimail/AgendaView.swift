@@ -1,9 +1,10 @@
 import PlimailKit
 import SwiftUI
 
-/// docs/design/mobile/Agenda.dc.html: the month, "Aujourd'hui" and sync, the week (swipe for the next or the
-/// previous one) with a dot under the days that have events, the chosen day's events in the colour of their
-/// calendar, and the answer to an invitation (Accepter, Peut-être, Refuser).
+/// docs/design/mobile/Agenda.dc.html: the month, "Aujourd'hui" and sync, a picker for the view (Mois, Semaine,
+/// Liste, as on the web), the week or the month grid (swipe for the next or the previous one) with a dot under
+/// the days that have events, the chosen day's events in the colour of their calendar (or every event of the
+/// next weeks, by day, in the list), and the answer to an invitation (Accepter, Peut-être, Refuser).
 struct AgendaView: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
@@ -15,28 +16,56 @@ struct AgendaView: View {
     @State private var syncing = false
     @State private var answering: String?
     @State private var creating = false
+    @AppStorage("agendaMode") private var mode = AgendaMode.week
 
     private var week: [Date] { Week.days(around: selected) }
+
+    /// The days the events are loaded for: the week, the 6 weeks of the month grid, or a month from the chosen day.
+    private var range: (start: Date, end: Date) {
+        let calendar = Calendar.current
+        switch mode {
+        case .week:
+            let start = week.first ?? selected
+            return (start, calendar.date(byAdding: .day, value: 7, to: start) ?? start)
+        case .month:
+            let start = monthGrid.first ?? selected
+            return (start, calendar.date(byAdding: .day, value: monthGrid.count, to: start) ?? start)
+        case .list:
+            return (selected, calendar.date(byAdding: .day, value: 31, to: selected) ?? selected)
+        }
+    }
+
+    /// Whole weeks (Monday first) covering the chosen day's month.
+    private var monthGrid: [Date] {
+        let calendar = Calendar.current
+        guard let month = calendar.dateInterval(of: .month, for: selected),
+            let first = Week.days(around: month.start).first,
+            let lastDay = calendar.date(byAdding: .day, value: -1, to: month.end),
+            let last = Week.days(around: lastDay).last
+        else { return week }
+        let count = (calendar.dateComponents([.day], from: first, to: last).day ?? 6) + 1
+        return (0..<count).compactMap { calendar.date(byAdding: .day, value: $0, to: first) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(selected.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalizedFirst)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Color.ink2)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("agendaDay")
-                    ForEach(dayEvents) { event in
-                        EventCard(
-                            event: event, color: color(of: event), answering: answering == event.id
-                        ) { answer in
-                            Task { await reply(event, answer) }
+                    if mode == .list {
+                        ForEach(listDays, id: \.self) { day in
+                            dayHeading(day)
+                            ForEach(events.filter { $0.occurs(on: day) }) { event in card(event) }
                         }
+                    } else {
+                        dayHeading(selected)
+                        ForEach(dayEvents) { event in card(event) }
                     }
-                    if loaded, dayEvents.isEmpty {
-                        Text(failed ? "Impossible de charger l'agenda." : "Aucun événement ce jour.")
+                    if loaded, mode == .list ? listDays.isEmpty : dayEvents.isEmpty {
+                        Text(
+                            failed
+                                ? "Impossible de charger l'agenda."
+                                : mode == .list ? "Aucun événement à venir." : "Aucun événement ce jour.")
                             .font(.system(size: 15))
                             .foregroundStyle(Color.ink2)
                             .padding(.top, 24)
@@ -56,7 +85,7 @@ struct AgendaView: View {
                 .disabled(calendars.allSatisfy(\.readOnly))
                 .accessibilityIdentifier("newEventButton")
         }
-        .task(id: week.first) { await load() }
+        .task(id: LoadKey(start: range.start, end: range.end)) { await load() }
         .sheet(isPresented: $creating) {
             NewEventSheet(calendars: calendars.filter { !$0.readOnly }, day: selected) {
                 Task { await load() }
@@ -83,7 +112,16 @@ struct AgendaView: View {
                 .disabled(syncing)
                 .padding(.trailing, -10)
             }
-            weekStrip
+            Picker("Vue", selection: $mode) {
+                ForEach(AgendaMode.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("agendaModePicker")
+            switch mode {
+            case .week: weekStrip
+            case .month: monthStrip
+            case .list: EmptyView()
+            }
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
@@ -129,6 +167,81 @@ struct AgendaView: View {
         .accessibilityAction(named: Text("Semaine précédente")) { moveWeek(-1) }
     }
 
+    /// The month grid: weekday letters, then the weeks; a dot under the days that have events. Swipe for another month.
+    private var monthStrip: some View {
+        let calendar = Calendar.current
+        let days = monthGrid
+        return VStack(spacing: 2) {
+            HStack(spacing: 0) {
+                ForEach(Week.days(around: selected), id: \.self) { day in
+                    Text(day.formatted(.dateTime.weekday(.narrow)))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.ink2)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            ForEach(0..<(days.count / 7), id: \.self) { row in
+                HStack(spacing: 0) {
+                    ForEach(days[(row * 7)..<(row * 7 + 7)], id: \.self) { day in
+                        let isSelected = calendar.isDate(day, inSameDayAs: selected)
+                        let inMonth = calendar.isDate(day, equalTo: selected, toGranularity: .month)
+                        let hasEvents = events.contains { $0.occurs(on: day) }
+                        Button { selected = day } label: {
+                            VStack(spacing: 2) {
+                                Text(day.formatted(.dateTime.day()))
+                                    .font(.system(size: 15, weight: .medium))
+                                    .foregroundStyle(isSelected ? Color.onPrimary : inMonth ? Color.ink : Color.ink3)
+                                    .frame(width: 32, height: 32)
+                                    .background(isSelected ? Color.primaryFill : Color.clear, in: Circle())
+                                Circle()
+                                    .fill(hasEvents ? (isSelected ? Color.info : Color.connector) : Color.clear)
+                                    .frame(width: 4, height: 4)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                        .accessibilityValue(hasEvents ? String(localized: "Des événements") : "")
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    }
+                }
+            }
+        }
+        .gesture(
+            DragGesture(minimumDistance: 30).onEnded { drag in
+                guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
+                moveMonth(drag.translation.width < 0 ? 1 : -1)
+            }
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: Text("Mois suivant")) { moveMonth(1) }
+        .accessibilityAction(named: Text("Mois précédent")) { moveMonth(-1) }
+    }
+
+    private func dayHeading(_ day: Date) -> some View {
+        Text(day.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalizedFirst)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(Color.ink2)
+            .padding(.top, mode == .list ? 6 : 0)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier(mode == .list ? "" : "agendaDay")
+    }
+
+    private func card(_ event: CalendarEvent) -> some View {
+        EventCard(event: event, color: color(of: event), answering: answering == event.id) { answer in
+            Task { await reply(event, answer) }
+        }
+    }
+
+    /// The days of the list: the ones that have an event, from the chosen day.
+    private var listDays: [Date] {
+        let calendar = Calendar.current
+        let first = calendar.startOfDay(for: selected)
+        return (0..<31).compactMap { calendar.date(byAdding: .day, value: $0, to: first) }
+            .filter { day in events.contains { $0.occurs(on: day) } }
+    }
+
     private var dayEvents: [CalendarEvent] {
         events.filter { $0.occurs(on: selected) }
     }
@@ -139,6 +252,10 @@ struct AgendaView: View {
 
     private func moveWeek(_ weeks: Int) {
         if let next = Calendar.current.date(byAdding: .day, value: 7 * weeks, to: selected) { selected = next }
+    }
+
+    private func moveMonth(_ months: Int) {
+        if let next = Calendar.current.date(byAdding: .month, value: months, to: selected) { selected = next }
     }
 
     // MARK: Actions
@@ -152,7 +269,7 @@ struct AgendaView: View {
             loaded = true
             return
         }
-        guard let start = week.first, let end = Calendar.current.date(byAdding: .day, value: 7, to: start) else { return }
+        let (start, end) = range
         do {
             async let list = store.client.calendars()
             async let occurrences = store.client.events(from: start, to: end)
@@ -203,6 +320,27 @@ struct AgendaView: View {
             if let message = model.failure(error) { store.show(message, isError: true) }
         }
     }
+}
+
+/// The views of the agenda, as on the web.
+enum AgendaMode: String, CaseIterable, Identifiable {
+    case month, week, list
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .month: String(localized: "Mois")
+        case .week: String(localized: "Semaine")
+        case .list: String(localized: "Liste")
+        }
+    }
+}
+
+/// What the events on screen were loaded for: reloading when the range changes, not when the day does within it.
+private struct LoadKey: Hashable {
+    let start: Date
+    let end: Date
 }
 
 private struct EventCard: View {

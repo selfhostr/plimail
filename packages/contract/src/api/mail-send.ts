@@ -27,6 +27,10 @@ export const UploadedAttachment = z.object({
   encoding: z.string().optional(),
 });
 
+/**
+ * A part of another message of the user, fetched by the server. `part: 'rfc822'` is the whole message, attached
+ * as message/rfc822 (`<subject>.eml`), as `forwardedMessages` does; at most 20 whole messages in all.
+ */
 export const ForwardedAttachment = z.object({ messageId: uuid, part: z.string() });
 
 export const ComposeFont = z.object({ family: z.string().optional(), size: z.string().optional() });

@@ -5,14 +5,21 @@ import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.contextual
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody
+import okhttp3.ResponseBody
+import retrofit2.Converter
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.converter.scalars.ScalarsConverterFactory
+import java.lang.reflect.Type
 import java.util.concurrent.TimeUnit
 
 /** The HTTP stack of the generated client: OkHttp, the current server, the bearer token, kotlinx.serialization. */
 object PlimailHttp {
-    /** Lenient on input (the contract objects are not strict: extra fields are fine), no nulls invented on output. */
+    /**
+     * For what the server answers. Lenient on input: the contract objects are not strict (extra fields are fine)
+     * and a missing nullable key reads as null (`explicitNulls = false`).
+     */
     val json: Json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
@@ -20,6 +27,15 @@ object PlimailHttp {
         isLenient = false
         serializersModule = SerializersModule { contextual(java.math.BigDecimal::class, BigDecimalSerializer) }
     }
+
+    /**
+     * For request bodies. With [json]'s `explicitNulls = false` a required nullable property set to null
+     * (`auth.updateProfile` `displayName`, `auth.updateRecoveryEmail` `email`, the `rule` of a recurrence PUT)
+     * would be left out, and the server refuses a body without it. Here it is sent as `null`. Optional
+     * properties are unchanged: their default (`null`, or [Patch.Absent]) is still left out, `encodeDefaults`
+     * being off.
+     */
+    val requestJson: Json = Json(json) { explicitNulls = true }
 
     fun client(current: CurrentServer, builder: OkHttpClient.Builder = OkHttpClient.Builder()): OkHttpClient =
         builder
@@ -35,6 +51,26 @@ object PlimailHttp {
             .client(client)
             .addConverterFactory(EnumValueConverterFactory)
             .addConverterFactory(ScalarsConverterFactory.create())
-            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .addConverterFactory(JsonConverterFactory)
             .build()
+}
+
+/** Request bodies with [PlimailHttp.requestJson], answers with [PlimailHttp.json]. */
+internal object JsonConverterFactory : Converter.Factory() {
+    private val mediaType = "application/json".toMediaType()
+    private val requests = PlimailHttp.requestJson.asConverterFactory(mediaType)
+    private val responses = PlimailHttp.json.asConverterFactory(mediaType)
+
+    override fun requestBodyConverter(
+        type: Type,
+        parameterAnnotations: Array<out Annotation>,
+        methodAnnotations: Array<out Annotation>,
+        retrofit: Retrofit,
+    ): Converter<*, RequestBody>? = requests.requestBodyConverter(type, parameterAnnotations, methodAnnotations, retrofit)
+
+    override fun responseBodyConverter(
+        type: Type,
+        annotations: Array<out Annotation>,
+        retrofit: Retrofit,
+    ): Converter<ResponseBody, *>? = responses.responseBodyConverter(type, annotations, retrofit)
 }

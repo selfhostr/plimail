@@ -27,7 +27,7 @@ export const BEARER_NOT_ALLOWED = 'bearer_not_allowed';
 
 /** The cookie sign-in steps (QR sign-in completion included): they start a browser session, which a device-token request never holds. */
 const COOKIE_SIGN_IN =
-  /^\/api\/(?:auth\/(?:register|login|device-login|2fa\/[a-z-]+(?:\/[a-z-]+)?|qr\/logins\/[^/]+\/poll)|passkeys\/login\/(?:options|verify))\/?$/;
+  /^\/api\/(?:auth\/(?:register|login|device-login(?:\/enrollment\/(?:setup|enable))?|2fa\/[a-z-]+(?:\/[a-z-]+)?|qr\/logins\/[^/]+\/poll)|passkeys\/login\/(?:options|verify))\/?$/;
 
 /**
  * The session step of the request chain: a bearer request is authenticated by its device token, anything else

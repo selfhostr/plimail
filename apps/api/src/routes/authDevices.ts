@@ -1,7 +1,9 @@
 // Native app sign-in with a device token, and the user's list of devices (specs/api/auth.md#device-tokens,
 // #authdevicelogin to #authrevokedevice). The sign-in runs the checks and budgets of auth.login and its second
 // factor, without a cookie: the pending second step is a `challenge` the app sends back, kept server side in
-// the session store under the hash of its value (never usable as a cookie session).
+// the session store under the hash of its value (never usable as a cookie session). A user the policy makes
+// enroll a second factor gets an enrollment token instead, stored the same way, which only the two
+// enrollment routes below read: it enrolls the authenticator and signs the device in, nothing else.
 import { createHash, randomBytes } from 'node:crypto';
 import { authRoutes } from '@plimail/contract';
 import { BcryptBusyError } from '../auth/bcryptPool.ts';
@@ -29,12 +31,26 @@ import {
   USER_COLUMNS,
   type UserRow,
 } from '../auth/http.ts';
-import { consumeLoginAttempt, EMAIL_CODE_SEND_LIMIT } from '../auth/limits.ts';
+import { consumeLoginAttempt, EMAIL_CODE_SEND_LIMIT, TOTP_SETUP_LIMIT } from '../auth/limits.ts';
 import { equalizeTiming, verifyPassword } from '../auth/password.ts';
-import { normalizeRecoveryCode, recoveryCodesStatus, useRecoveryCode } from '../auth/recoveryCodes.ts';
+import {
+  normalizeRecoveryCode,
+  recoveryCodesStatus,
+  recoveryKey,
+  replaceRecoveryCodes,
+  useRecoveryCode,
+} from '../auth/recoveryCodes.ts';
 import { sessionEpochSql } from '../auth/sessionEpoch.ts';
 import { passwordLoginDisabled, readSettings } from '../auth/settings.ts';
-import { decryptTotpSecret, normalizeCode, useTotpCode } from '../auth/totp.ts';
+import {
+  decryptTotpSecret,
+  encryptTotpSecret,
+  normalizeCode,
+  setTotpLastStep,
+  totpSetup,
+  totpStep,
+  useTotpCode,
+} from '../auth/totp.ts';
 import type { Api } from '../route.ts';
 import {
   EMAIL_CODE_MS,
@@ -58,8 +74,37 @@ type Challenge = {
   expiresAt: number;
 };
 
+/**
+ * A pending enrollment of a device sign-in (session store, id `devenrol:<sha256 of the token>`): the password
+ * was right, the policy requires a second factor and the user has none yet.
+ */
+type Enrollment = {
+  userId: string;
+  /** The epoch read with the password hash: a password changed meanwhile ends the enrollment. */
+  epoch: number;
+  name: string;
+  platform: DevicePlatform;
+  expiresAt: number;
+  /** The secret of the last setup, encrypted as `users.totp_secret`; absent before the first setup. */
+  secret?: string;
+};
+
 const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
 const challengeKey = (challenge: string) => `devchal:${createHash('sha256').update(challenge).digest('hex')}`;
+const enrollmentKey = (token: string) => `devenrol:${createHash('sha256').update(token).digest('hex')}`;
+/** How long the enrollment token of a device sign-in lasts, setups included (as the web's setup window). */
+export const DEVICE_ENROLLMENT_MS = 10 * 60 * 1000;
+
+/** Thrown inside the enrollment transaction to roll it back with this answer. */
+class EnrollmentRefused extends Error {
+  readonly status: 400 | 409;
+  readonly code: string | undefined;
+  constructor(status: 400 | 409, message: string, code?: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
 
 function deviceView(d: DeviceRow, currentId: string | null) {
   return {
@@ -93,26 +138,45 @@ export function registerAuthDeviceRoutes(api: Api): void {
     pending: { name: string; platform: DevicePlatform; epoch: number },
     extra: { recoveryCodesRemaining?: number } = {},
   ): Promise<Response> {
-    const ip = clientIp(c);
-    const created = await createDevice(deps.db, {
+    const created = await createDevice(deps.db, newDevice(c, user, pending));
+    if (!created) return tooManyDevices(c);
+    return deviceSignedIn(c, user, created, extra);
+  }
+
+  function newDevice(
+    c: Ctx,
+    user: UserRow,
+    pending: { name: string; platform: DevicePlatform; epoch: number },
+  ): Parameters<typeof createDevice>[1] {
+    return {
       userId: user.id,
       name: pending.name,
       platform: pending.platform,
       epoch: pending.epoch,
-      ip,
+      ip: clientIp(c),
       now: deps.auth.now(),
       isAdmin: user.is_admin,
       lifetimes: lifetimes(),
-    });
-    if (!created) {
-      return c.json(
-        {
-          error: 'Too many devices are signed in. Sign one out in Settings > Security.',
-          code: 'too_many_devices',
-        },
-        409,
-      );
-    }
+    };
+  }
+
+  const tooManyDevices = (c: Ctx) =>
+    c.json(
+      {
+        error: 'Too many devices are signed in. Sign one out in Settings > Security.',
+        code: 'too_many_devices',
+      },
+      409,
+    );
+
+  /** The device row is written: starts the mail connections, logs `device_login`, answers its token. */
+  function deviceSignedIn<E extends Record<string, unknown>>(
+    c: Ctx,
+    user: UserRow,
+    created: NonNullable<Awaited<ReturnType<typeof createDevice>>>,
+    extra: E,
+  ): Response {
+    const ip = clientIp(c);
     deps.auth.mail.connectUser(user.id);
     void logAuthEvent(deps.db, deps.log, 'device_login', {
       username: user.username,
@@ -292,11 +356,31 @@ export function registerAuthDeviceRoutes(api: Api): void {
               200,
             );
           } catch (err) {
-            deps.log.warn({ err }, 'device sign-in code not sent');
+            // As auth.login: enrollment here would let a password alone register its own authenticator.
+            deps.log.warn({ err }, 'device sign-in code not sent, sign-in refused');
+            return c.json(
+              {
+                error: 'The sign-in code could not be sent, try again in a few minutes',
+                code: 'code_not_sent',
+              },
+              503,
+            );
           }
         }
-        // Enrolling a second factor needs the QR code screen of the web app: the device signs in after it.
-        return c.json({ requiresMFAEnrollment: true as const }, 200);
+        // No second factor and no recovery address: the app enrolls an authenticator with this token, which
+        // only the two enrollment routes read (as the web's pending enrollment, which only its own routes accept).
+        const token = randomBytes(32).toString('base64url');
+        const expiresAt = deps.auth.now() + DEVICE_ENROLLMENT_MS;
+        const data: Enrollment = { userId: user.id, ...pending, expiresAt };
+        await deps.sessions.create(enrollmentKey(token), { deviceEnrollment: data }, new Date(expiresAt));
+        return c.json(
+          {
+            requiresMFAEnrollment: true as const,
+            enrollmentToken: token,
+            expiresIn: Math.round(DEVICE_ENROLLMENT_MS / 1000),
+          },
+          200,
+        );
       }
       budget.release();
       return await signInDevice(c, user, pending);
@@ -305,6 +389,126 @@ export function registerAuthDeviceRoutes(api: Api): void {
       deps.log.error({ err }, 'device login failed');
       return c.json({ error: 'Login failed' }, 500);
     }
+  });
+
+  /**
+   * The pending enrollment of `enrollmentToken`, or the 400 to answer. An expired one is dropped. The token is
+   * read from the body only: no bearer and no cookie ever carries it, so no other route can accept it.
+   */
+  async function pendingEnrollment(
+    c: Ctx,
+    raw: unknown,
+  ): Promise<{ refusal: Response } | { refusal?: undefined; key: string; pending: Enrollment }> {
+    const key = typeof raw === 'string' && CHALLENGE_RE.test(raw) ? enrollmentKey(raw) : null;
+    const stored = key ? await deps.sessions.get(key) : null;
+    const pending = stored?.data.deviceEnrollment as Enrollment | undefined;
+    if (!key || !stored || !pending) return { refusal: c.json({ error: 'No pending enrollment' }, 400) };
+    if (deps.auth.now() > pending.expiresAt) {
+      await deps.sessions.destroy(key);
+      return { refusal: c.json({ error: 'Session expired. Please log in again.' }, 400) };
+    }
+    return { key, pending };
+  }
+
+  api.route(loose(R['auth.deviceEnrollmentSetup']), async (c, { body }) => {
+    const found = await pendingEnrollment(c, body.enrollmentToken);
+    if (found.refusal) return found.refusal;
+    const { key, pending } = found;
+    // The same per-user budget as /api/totp/setup.
+    const { max, windowMs } = TOTP_SETUP_LIMIT;
+    const limit = deps.auth.limiter.consume(`totp-setup:${pending.userId}`, max, windowMs);
+    if (limit.limited) return tooMany(c, limit.resetMs, { error: 'Too many attempts. Try again later.' });
+    const user = await selectUser(c, pending.userId);
+    if (!user) return c.json({ error: 'No pending enrollment' }, 400);
+    const setup = await totpSetup(user.username);
+    const next: Enrollment = {
+      ...pending,
+      secret: encryptTotpSecret(setup.secret, deps.config.encryptionKey),
+    };
+    // Never recreates a token claimed or dropped meanwhile; the token's end does not move.
+    if (!(await deps.sessions.update(key, { deviceEnrollment: next }, new Date(pending.expiresAt)))) {
+      return c.json({ error: 'No pending enrollment' }, 400);
+    }
+    return c.json(setup, 200);
+  });
+
+  api.route(loose(R['auth.deviceEnrollmentEnable']), async (c, { body }) => {
+    const budget = await signInBudgetHit(c);
+    if (budget instanceof Response) return budget;
+    const found = await pendingEnrollment(c, body.enrollmentToken);
+    if (found.refusal) return found.refusal;
+    const { key, pending } = found;
+    if (typeof body.code !== 'string' || !body.code) return c.json({ error: 'Code required' }, 400);
+    const secret = pending.secret
+      ? decryptTotpSecret(pending.secret, deps.config.encryptionKey, deps.log)
+      : null;
+    if (!secret) return c.json({ error: 'Setup session expired. Start over.' }, 400);
+    // The second factor budget of the user, shared with every sign-in: past it the token goes too.
+    const limited = secondFactorHit(c, pending.userId);
+    if (limited) {
+      await deps.sessions.destroy(key);
+      return limited;
+    }
+    const ip = clientIp(c);
+    const step = await totpStep(secret, normalizeCode(body.code), deps.auth.now());
+    if (step === null) {
+      void logAuthEvent(deps.db, deps.log, 'totp_fail', { userId: pending.userId, ip, success: false });
+      return c.json({ error: 'Invalid code, check your device clock and try again.' }, 400);
+    }
+    // Single use, claimed before anything is written: of two requests with a valid code, one goes on.
+    if (!(await deps.sessions.destroy(key))) return c.json({ error: 'No pending enrollment' }, 400);
+    const hmacKey = await recoveryKey(deps.db, deps.config.encryptionKey, deps.log, { create: true });
+    if (!hmacKey) throw new Error('TOTP recovery code key missing after creation');
+    let done: {
+      user: UserRow;
+      recoveryCodes: string[];
+      created: NonNullable<Awaited<ReturnType<typeof createDevice>>>;
+    };
+    try {
+      done = await deps.db.transaction().execute(async (trx) => {
+        // Locked: a password change, or a second factor turned on elsewhere, waits for this or comes first.
+        const row = await trx
+          .selectFrom('users')
+          .select([...USER_COLUMNS, sessionEpochSql.as('session_epoch')])
+          .where('id', '=', pending.userId)
+          .forUpdate()
+          .executeTakeFirst();
+        // A password changed since the first step: whoever held the old one may not enroll an authenticator.
+        if (!row || row.session_epoch !== pending.epoch) {
+          throw new EnrollmentRefused(400, 'Session expired. Please log in again.');
+        }
+        // Never replaces an authenticator the user turned on meanwhile.
+        if (row.totp_enabled) {
+          throw new EnrollmentRefused(400, 'Two-factor authentication is already on. Please log in again.');
+        }
+        await trx
+          .updateTable('users')
+          .set({ totp_secret: encryptTotpSecret(secret, deps.config.encryptionKey), totp_enabled: true })
+          .where('id', '=', row.id)
+          .execute();
+        // The code just typed cannot sign in again.
+        await setTotpLastStep(trx, row.id, step);
+        const recoveryCodes = await replaceRecoveryCodes(trx, hmacKey, row.id, secret);
+        const user = { ...row, totp_enabled: true };
+        // In the transaction: without a device, the authenticator is not turned on and its codes not lost.
+        const created = await createDevice(trx, newDevice(c, user, pending));
+        if (!created) throw new EnrollmentRefused(409, 'too many devices', 'too_many_devices');
+        return { user, recoveryCodes, created };
+      });
+    } catch (err) {
+      if (!(err instanceof EnrollmentRefused)) throw err;
+      if (err.status === 409) return tooManyDevices(c);
+      return c.json({ error: err.message }, 400);
+    }
+    budget.release();
+    deps.auth.limiter.reset(`totp:${pending.userId}`);
+    void logAuthEvent(deps.db, deps.log, 'totp_success', {
+      username: done.user.username,
+      userId: done.user.id,
+      ip,
+      success: true,
+    });
+    return deviceSignedIn(c, done.user, done.created, { recoveryCodes: done.recoveryCodes });
   });
 
   api.route(R['auth.listDevices'], async (c) => {

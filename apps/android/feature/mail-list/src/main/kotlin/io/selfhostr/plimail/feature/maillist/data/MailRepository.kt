@@ -144,11 +144,11 @@ class MailRepository internal constructor(
         val res = mail.mailListMessages(
             accountId = folder?.accountId,
             folder = folder?.path,
-            limit = PAGE_SIZE.toString(),
+            limit = PAGE_SIZE,
             threaded = "true",
             cursor = cursor,
         ).bodyOrThrow()
-        return MailPage(res.rows(), res.nextCursor, res.total ?: 0)
+        return MailPage(res.rows(), res.nextCursor, res.total)
     }
 
     /** Asks the server to sync now (`mail.syncNow` or `mail.syncFolder`); 429 past 20 a minute, as the web. */

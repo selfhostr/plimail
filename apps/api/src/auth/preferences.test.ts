@@ -320,3 +320,106 @@ describe('saved searches', () => {
     expect(effectivePreferences({ savedSearches })).toMatchObject({ savedSearches });
   });
 });
+
+describe('notification rules (notifyVips, mutedThreads, quietHours)', () => {
+  const VIPS = { error: 'notifyVips must be a list of addresses' };
+  const THREADS = { error: 'mutedThreads must be a list of { id, subject }' };
+  const QUIET = { error: 'quietHours must be { enabled, start, end, days, timezone }' };
+  const quiet = { enabled: true, start: '22:00', end: '07:00', days: [5, 6], timezone: 'Europe/Zurich' };
+
+  it('notifyVips: trimmed, lower case, no brackets, repeats dropped', () => {
+    expect(
+      normalizePreferencesPatch({ notifyVips: [' Boss@Example.ORG ', '<boss@example.org>', 'a@b.c'] }),
+    ).toEqual({
+      set: { notifyVips: ['boss@example.org', 'a@b.c'] },
+    });
+    expect(normalizePreferencesPatch({ notifyVips: [] })).toEqual({ set: { notifyVips: [] } });
+    expect(normalizePreferencesPatch({ notifyVips: null })).toEqual({ set: {} });
+  });
+
+  it('notifyVips: refuses a non-address, a long one and more than 500', () => {
+    for (const notifyVips of ['a@b', ['nope'], ['a b@c.d'], [3], [`${'x'.repeat(320)}@b.c`]]) {
+      expect(normalizePreferencesPatch({ notifyVips }), JSON.stringify(notifyVips)).toEqual(VIPS);
+    }
+    const many = Array.from({ length: 501 }, (_, i) => `u${i}@example.org`);
+    expect(normalizePreferencesPatch({ notifyVips: many })).toEqual(VIPS);
+    expect(normalizePreferencesPatch({ notifyVips: many.slice(0, 500) })).toHaveProperty('set.notifyVips');
+  });
+
+  it('mutedThreads: keeps { id, subject }, cuts the subject to 200, the last entry of an id wins', () => {
+    const long = 'é'.repeat(250);
+    expect(
+      normalizePreferencesPatch({
+        mutedThreads: [
+          { id: '<a@x>', subject: 'old', extra: 1 },
+          { id: 'b', subject: long },
+          { id: '<a@x>', subject: 'new' },
+        ],
+      }),
+    ).toEqual({
+      set: {
+        mutedThreads: [
+          { id: 'b', subject: 'é'.repeat(200) },
+          { id: '<a@x>', subject: 'new' },
+        ],
+      },
+    });
+  });
+
+  it('mutedThreads: refuses a bad entry and more than 1000', () => {
+    for (const mutedThreads of [
+      {},
+      [null],
+      [{ id: '', subject: '' }],
+      [{ id: 3, subject: '' }],
+      [{ id: 'a' }],
+      [{ id: 'a\nb', subject: '' }],
+      [{ id: 'x'.repeat(999), subject: '' }],
+    ]) {
+      expect(normalizePreferencesPatch({ mutedThreads }), JSON.stringify(mutedThreads)).toEqual(THREADS);
+    }
+    const many = Array.from({ length: 1001 }, (_, i) => ({ id: `t${i}`, subject: '' }));
+    expect(normalizePreferencesPatch({ mutedThreads: many })).toEqual(THREADS);
+    expect(normalizePreferencesPatch({ mutedThreads: many.slice(0, 1000) })).toHaveProperty(
+      'set.mutedThreads',
+    );
+  });
+
+  it('quietHours: keeps the five keys', () => {
+    expect(normalizePreferencesPatch({ quietHours: { ...quiet, extra: true } })).toEqual({
+      set: { quietHours: quiet },
+    });
+    const empty = { ...quiet, enabled: false, days: [] };
+    expect(normalizePreferencesPatch({ quietHours: empty })).toEqual({ set: { quietHours: empty } });
+    expect(normalizePreferencesPatch({ quietHours: null })).toEqual({ set: {} });
+  });
+
+  it('quietHours: refuses bad times, days, zones and shapes', () => {
+    for (const over of [
+      { enabled: 'yes' },
+      { start: '7:00' },
+      { end: '24:00' },
+      { start: '12:60' },
+      { days: [7] },
+      { days: [1, 1] },
+      { days: [1.5] },
+      { days: 'weekdays' },
+      { timezone: '+01:00' },
+      { timezone: 'Mars/Olympus' },
+    ]) {
+      expect(normalizePreferencesPatch({ quietHours: { ...quiet, ...over } }), JSON.stringify(over)).toEqual(
+        QUIET,
+      );
+    }
+    expect(normalizePreferencesPatch({ quietHours: [] })).toEqual(QUIET);
+    expect(normalizePreferencesPatch({ quietHours: 'on' })).toEqual(QUIET);
+  });
+
+  it('checks savedSearches first, then the three keys in order', () => {
+    expect(normalizePreferencesPatch({ notifyVips: 'x', mutedThreads: 'x', quietHours: 'x' })).toEqual(VIPS);
+    expect(normalizePreferencesPatch({ mutedThreads: 'x', quietHours: 'x' })).toEqual(THREADS);
+    expect(normalizePreferencesPatch({ savedSearches: 'x', notifyVips: 'x' })).toEqual({
+      error: 'savedSearches must be an array of { id, name, q }',
+    });
+  });
+});

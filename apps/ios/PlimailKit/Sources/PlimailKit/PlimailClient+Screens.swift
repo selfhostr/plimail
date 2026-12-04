@@ -236,7 +236,7 @@ extension PlimailClient {
         async throws -> [MessageSummary]
     {
         let query = Operations.SearchMessages.Input.Query(
-            q: text, accountId: accountId, folder: mailboxPath, limit: String(limit))
+            q: text, accountId: accountId, folder: mailboxPath, limit: limit)
         return try await signedIn {
             switch try await client.searchMessages(query: query) {
             case .ok(let ok): return try ok.body.json.messages.map(MessageSummary.init)
@@ -348,7 +348,7 @@ extension PlimailClient {
         -> (contacts: [Contact], total: Int)
     {
         let input = Operations.ContactsList.Input.Query(
-            q: query?.nilIfEmpty, limit: .init(value1: String(limit)), isAuto: collected.map { $0 ? "true" : "false" })
+            q: query?.nilIfEmpty, limit: limit, isAuto: collected.map { $0 ? "true" : "false" })
         return try await signedIn {
             switch try await client.contactsList(query: input) {
             case .ok(let ok):

@@ -142,7 +142,7 @@ public final class PlimailClient: Sendable {
     {
         try await signedIn {
             let query = Operations.MailListMessages.Input.Query(
-                accountId: accountId, folder: mailboxPath, limit: String(limit), cursor: cursor)
+                accountId: accountId, folder: mailboxPath, limit: limit, cursor: cursor)
             switch try await client.mailListMessages(query: query) {
             case .ok(let ok):
                 let list = try ok.body.json

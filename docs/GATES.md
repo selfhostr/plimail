@@ -157,7 +157,8 @@ holds that port, so `1143=21143` is needed; check the recording's `imap_port` an
   base schema `packages/core/test/schema.sql` to an empty database, then its migrations, and seeds
   `system_settings` at start). The journey registers its own first user and the contract run registers `contract-admin`, so they
   need two separate databases.
-- `ALLOW_PRIVATE_IMAP_HOSTS=true` on the new backend (the lab is private, plain, on port 1143).
+- `ALLOW_PRIVATE_IMAP_HOSTS=true` and `ALLOW_NONSTANDARD_PORTS=true` on the new backend (the lab is private,
+  plain, on port 1143).
 - The real engine, wired in `main.ts` by #149 (merged, replaces #80); `apps/api` with the fake engine makes the
   HAR and render runs meaningless (nothing syncs).
 - Mailboxes: `u6` (recording the old backend), `u7` (replay and render on the new backend), `u4`/`u5`

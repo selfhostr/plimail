@@ -20,6 +20,7 @@ export const tc = {
   reading: (name: string, pct: number) => `${name}, ${pct} %`,
   cancelUpload: (name: string) => `Annuler l'ajout de ${name}`,
   forwarded: 'Pièce jointe du message transféré',
+  forwardEmlFailed: 'Le mail n’a pas pu être joint. Réessayez.',
   pastedAttached: (name: string) => `${name} est trop grande pour le texte : elle est jointe.`,
   loadingFiles: 'Chargement des pièces jointes du brouillon…',
   filesFailed:

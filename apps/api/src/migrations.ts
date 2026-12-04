@@ -474,6 +474,41 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // Contact search (contacts/store.ts listContacts) looked in `emails` and `phones` with an EXISTS over
+    // jsonb_array_elements, OR-ed with three columns that have trigram indexes: one unindexable branch made the
+    // whole OR a scan of the user's contacts (54 ms on 3 000 contacts, linear in the address book).
+    // `plimail_json_values` is the text of every `value` of such an array, one per line (separator U+0001, which no
+    // address or number holds), so `ILIKE '%q%'` on it is true exactly when one value contains q. IMMUTABLE so an
+    // index can use it; the two GIN trigram indexes make every branch indexable (BitmapOr). Plain CREATE INDEX for the
+    // reason given in 0012. The old backend ignores the function and the indexes after a rollback.
+    name: '0021_contacts_json_values_search',
+    statements: [
+      `CREATE OR REPLACE FUNCTION public.plimail_json_values(j jsonb) RETURNS text
+        LANGUAGE sql IMMUTABLE PARALLEL SAFE
+        AS $$ SELECT string_agg(e->>'value', E'\\x01') FROM jsonb_array_elements(
+                CASE WHEN jsonb_typeof(j) = 'array' THEN j ELSE '[]'::jsonb END) e $$`,
+      `CREATE INDEX IF NOT EXISTS contacts_emails_values_trgm ON contacts
+        USING gin (public.plimail_json_values(emails) public.gin_trgm_ops)`,
+      `CREATE INDEX IF NOT EXISTS contacts_phones_values_trgm ON contacts
+        USING gin (public.plimail_json_values(phones) public.gin_trgm_ops)`,
+    ],
+  },
+  {
+    // specs/api/oauth.md: who signed in to an OAuth account at the provider (Google `sub`, Microsoft `tid:oid`).
+    // A table of its own rather than a column: `email_accounts` keeps the old backend's shape. Accounts the old
+    // backend linked have no row until they are signed in again.
+    name: '0022_oauth_identities',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS oauth_account_identities (
+        account_id  UUID PRIMARY KEY REFERENCES email_accounts(id) ON DELETE CASCADE,
+        provider    TEXT NOT NULL CHECK (provider IN ('google', 'microsoft')),
+        subject     TEXT NOT NULL CHECK (length(subject) BETWEEN 1 AND 300),
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      'CREATE INDEX IF NOT EXISTS oauth_account_identities_subject_idx ON oauth_account_identities (provider, subject)',
+    ],
+  },
+  {
     // auth/totp.ts: the time step of the last TOTP code accepted for each user, so each code is used once now
     // that the steps either side of the current one are accepted too. No row until the first one. A table
     // beside `users`, like user_session_epochs: `users` keeps the old backend's shape, and the old backend

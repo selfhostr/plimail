@@ -5,6 +5,14 @@
 // waits on its code after the first seconds.
 import { lazyRouteComponent } from '@tanstack/react-router';
 
+// The sign-in pages: a signed-in user's first load does not need them.
+export const LoginPage = lazyRouteComponent(() => import('../screens/auth/LoginPage.tsx'), 'LoginPage');
+export const RegisterPage = lazyRouteComponent(
+  () => import('../screens/auth/RegisterPage.tsx'),
+  'RegisterPage',
+);
+export const ForgotPage = lazyRouteComponent(() => import('../screens/auth/RecoveryPages.tsx'), 'ForgotPage');
+export const ResetPage = lazyRouteComponent(() => import('../screens/auth/RecoveryPages.tsx'), 'ResetPage');
 export const CalendarScreen = lazyRouteComponent(
   () => import('../screens/calendar/Calendar.tsx'),
   'CalendarScreen',
@@ -40,6 +48,19 @@ export const AttachmentsScreen = lazyRouteComponent(
 export const InvitationCard = lazyRouteComponent(
   () => import('../screens/calendar/InvitationCard.tsx'),
   'InvitationCard',
+);
+export const OAuthResultNotice = lazyRouteComponent(
+  () => import('../settings/accounts/oauth.tsx'),
+  'OAuthResultNotice',
+);
+export const PgpHost = lazyRouteComponent(() => import('../pgp/PgpReader.tsx'), 'PgpHost');
+export const ReadAssistantHost = lazyRouteComponent(
+  () => import('../screens/ai/ReadAssistant.tsx'),
+  'ReadAssistantHost',
+);
+export const IcsAttachmentButton = lazyRouteComponent(
+  () => import('../screens/calendar/IcsAttachment.tsx'),
+  'IcsAttachmentButton',
 );
 export const AddAccountFlow = lazyRouteComponent(
   () => import('../onboarding/AddAccountFlow.tsx'),
@@ -92,6 +113,13 @@ const all = [
   ScheduledScreen,
   AttachmentsScreen,
   InvitationCard,
+  LoginPage,
+  RegisterPage,
+  ForgotPage,
+  ResetPage,
+  IcsAttachmentButton,
+  ReadAssistantHost,
+  PgpHost,
   AddAccountFlow,
 ];
 

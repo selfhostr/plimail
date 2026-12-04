@@ -53,28 +53,28 @@ export function BodyFrame({
 }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(0);
+  // Clicks reach the body only once its listeners are on (a slow image can hold `load` back for seconds).
+  const [armed, setArmed] = useState(false);
+  const armedDoc = useRef<Document | null>(null);
   const cleanup = useRef<(() => void) | null>(null);
+  const measureRef = useRef<(() => void) | null>(null);
   // The frame's listeners outlive a render: they call the latest callbacks.
   const callbacks = useRef({ onLinkHover, onLinkOpen });
   callbacks.current = { onLinkHover, onLinkOpen };
 
-  useEffect(() => () => cleanup.current?.(), []);
-
-  const onLoad = () => {
+  /** Puts the listeners on the frame's document, once per document, as soon as it exists. */
+  const arm = (doc: Document) => {
+    if (armedDoc.current === doc) return;
     cleanup.current?.();
     cleanup.current = null;
-    const doc = ref.current?.contentDocument;
-    if (!doc?.documentElement) return;
+    armedDoc.current = doc;
     const measure = () => {
-      const h = Math.max(doc.documentElement.getBoundingClientRect().height, doc.body?.scrollHeight ?? 0);
+      const root = doc.documentElement;
+      if (!root) return;
+      const h = Math.max(root.getBoundingClientRect().height, doc.body?.scrollHeight ?? 0);
       setHeight(Math.ceil(h));
     };
-    measure();
-    onReady?.();
-    const view = doc.defaultView;
-    const observer = view && 'ResizeObserver' in view ? new view.ResizeObserver(measure) : null;
-    observer?.observe(doc.documentElement);
-    if (doc.body) observer?.observe(doc.body);
+    measureRef.current = measure;
 
     const onClick = (e: MouseEvent) => {
       const link = linkAt(e.target);
@@ -120,12 +120,57 @@ export function BodyFrame({
       ['mouseout', onOut],
       ['focusout', onOut],
     ];
-    for (const [type, fn] of listeners) doc.addEventListener(type, fn);
+    // Through the prototype: a name in the body (`<img name="addEventListener">`) cannot stand in for them.
+    const add = EventTarget.prototype.addEventListener;
+    const remove = EventTarget.prototype.removeEventListener;
+    for (const [type, fn] of listeners) add.call(doc, type, fn);
     cleanup.current = () => {
-      observer?.disconnect();
-      for (const [type, fn] of listeners) doc.removeEventListener(type, fn);
+      for (const [type, fn] of listeners) remove.call(doc, type, fn);
       callbacks.current.onLinkHover?.(null);
     };
+    if (doc.URL !== 'about:blank') setArmed(true);
+  };
+
+  const armRef = useRef(arm);
+  armRef.current = arm;
+
+  // The body's document replaces the frame's first one when the answer starts, well before `load`: it gets
+  // its listeners from that moment.
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval> | null = setInterval(() => {
+      const doc = ref.current?.contentDocument;
+      if (doc) armRef.current(doc);
+      if (doc && doc.URL !== 'about:blank' && doc.readyState !== 'loading' && timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    }, 16);
+    return () => {
+      if (timer) clearInterval(timer);
+      cleanup.current?.();
+    };
+  }, []);
+
+  const onLoad = () => {
+    const doc = ref.current?.contentDocument;
+    if (!doc?.documentElement) return;
+    // Again on load: a document reopened since (document.open) has lost what was put on it.
+    armedDoc.current = null;
+    arm(doc);
+    setArmed(true);
+    measureRef.current?.();
+    onReady?.();
+    const view = doc.defaultView;
+    if (view && 'ResizeObserver' in view) {
+      const observer = new view.ResizeObserver(() => measureRef.current?.());
+      observer.observe(doc.documentElement);
+      if (doc.body) observer.observe(doc.body);
+      const previous = cleanup.current;
+      cleanup.current = () => {
+        observer.disconnect();
+        previous?.();
+      };
+    }
   };
 
   return (
@@ -136,7 +181,7 @@ export function BodyFrame({
       src={renderUrl(id, theme, remoteImages)}
       sandbox={SANDBOX}
       referrerPolicy="no-referrer"
-      style={{ height }}
+      style={armed ? { height } : { height, pointerEvents: 'none' }}
       onLoad={onLoad}
     />
   );

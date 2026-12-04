@@ -1,4 +1,11 @@
 export const n = {
+  soundTitle: 'Son',
+  soundLabel: 'Son d’un nouveau mail',
+  soundNone: 'Aucun son',
+  volumeLabel: 'Volume',
+  previewLabel: 'Aperçu',
+  preview: 'Écouter',
+  previewing: 'Lecture…',
   browserTitle: 'Ce navigateur',
   pushLabel: 'Notifications push',
   states: {

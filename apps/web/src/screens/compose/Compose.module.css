@@ -88,23 +88,55 @@
 }
 
 .label {
+  flex: 0 0 52px;
   width: 52px;
   color: var(--c-ink-2);
   font-size: var(--fs-md);
 }
 
-.select {
+/* The sender's picker: its text starts where the recipients' chips and the subject start. */
+.picker {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.pickerBtn {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
   height: 32px;
-  padding: 0 var(--space-4);
+  padding: 0;
   border: 0;
-  border-radius: var(--radius-item);
   background: transparent;
   color: var(--c-ink);
   font: var(--fs-base) var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  outline: none;
 }
 
-.select option {
-  background: var(--c-surface-raised);
+.pickerBtn[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.pickerBtn svg {
+  flex-shrink: 0;
+  color: var(--c-ink-2);
+}
+
+.pickerValue {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pickerPop {
+  min-width: var(--trigger-width);
 }
 
 .chips {
@@ -205,13 +237,21 @@
   flex-shrink: 0;
   align-items: center;
   gap: var(--space-1);
-  height: 44px;
+  height: 48px;
   border-top: 1px solid var(--c-line);
 }
 
 .toolBtn {
-  width: 32px;
-  height: 32px;
+  flex: 1 1 0;
+  min-width: 32px;
+  max-width: 64px;
+  width: auto;
+  height: 36px;
+}
+
+.toolbar svg {
+  width: 20px;
+  height: 20px;
 }
 
 .toolBtn[aria-pressed="true"] {
@@ -220,12 +260,12 @@
 }
 
 .bold {
-  font: var(--fw-bold) var(--fs-base) var(--font-ui);
+  font: var(--fw-bold) var(--fs-lg) var(--font-ui);
 }
 
 .italic {
   font:
-    italic var(--fw-medium) var(--fs-base) Georgia,
+    italic var(--fw-medium) var(--fs-lg) Georgia,
     serif;
 }
 
@@ -339,6 +379,11 @@
   color: var(--c-ink-3);
 }
 
+.footer .iconBtn svg {
+  width: 18px;
+  height: 18px;
+}
+
 .footer {
   display: flex;
   flex-shrink: 0;
@@ -386,29 +431,76 @@
   cursor: default;
 }
 
-.send {
+.sendSplit {
   display: flex;
-  align-items: center;
-  gap: var(--space-5);
+  align-items: stretch;
   height: 38px;
-  padding: 0 var(--space-8);
-  border: 0;
   border-radius: var(--radius-block);
   background: var(--c-primary);
   color: var(--c-on-primary);
+}
+
+.send {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 var(--space-8);
+  border: 0;
+  border-radius: var(--radius-block) 0 0 var(--radius-block);
+  background: transparent;
+  color: inherit;
   font: var(--fw-semibold) var(--fs-base) var(--font-ui);
   cursor: pointer;
 }
 
-.send:disabled {
+.send:disabled,
+.sendMore[data-disabled] {
   opacity: 0.6;
   cursor: default;
 }
 
-.sendKey {
-  color: var(--c-connector);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
+.sendMore {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  border: 0;
+  border-left: 1px solid color-mix(in srgb, var(--c-on-primary) 25%, transparent);
+  border-radius: 0 var(--radius-block) var(--radius-block) 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  outline: none;
+}
+
+.sendMore[data-hovered],
+.sendMore[data-pressed] {
+  background: color-mix(in srgb, var(--c-on-primary) 12%, transparent);
+}
+
+.sendMore[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.grow {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.menuHint {
+  max-width: 240px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+  white-space: normal;
+}
+
+.scheduleForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
 }
 
 .loading {
@@ -607,6 +699,26 @@
   color: var(--c-ink);
   font: var(--fs-md) var(--font-ui);
   white-space: nowrap;
+  animation: toast-in var(--motion-base) var(--motion-standard);
+}
+
+.toast[data-leaving] {
+  pointer-events: none;
+  animation: toast-out var(--motion-base) var(--motion-standard) forwards;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 
 .toastDot {
@@ -631,6 +743,7 @@
 
 .textBtn[data-focus-visible],
 .send:focus-visible,
+.menuItem[data-focused],
 .danger[data-focus-visible],
 .menuItem[data-focus-visible],
 .toastAction[data-focus-visible] {
@@ -835,11 +948,25 @@
   background: var(--c-surface-raised);
   box-shadow: var(--shadow-float);
   overflow: hidden;
+  transform-origin: bottom right;
+  /* Folding to the bar and unfolding: the height and the width move, the content follows the clip. */
+  transition:
+    height var(--motion-slow) var(--motion-standard),
+    width var(--motion-slow) var(--motion-standard);
+  animation: window-in var(--motion-slow) var(--motion-standard);
 }
 
+@keyframes window-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+}
+
+/* The bar is the header alone: its height, not `auto`, so that the fold can be animated. */
 .window[data-minimized="true"] {
   width: min(340px, calc(100vw - 32px));
-  height: auto;
+  height: 48px;
 }
 
 .window[data-maximized="true"] {
@@ -876,7 +1003,15 @@
 }
 
 .window[data-minimized="true"] .pane > :not(.header) {
-  display: none;
+  visibility: hidden;
+}
+
+.window .pane > :not(.header) {
+  transition: visibility 0s linear var(--motion-slow);
+}
+
+.window[data-minimized="false"] .pane > :not(.header) {
+  transition-delay: 0s;
 }
 
 .window[data-minimized="true"] .header {

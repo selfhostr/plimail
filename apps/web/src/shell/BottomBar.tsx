@@ -26,6 +26,7 @@ export function BottomBar({ app }: { app: AppId }) {
         label={t.profile}
         className={cx(s.profile, (app === 'settings' || app === 'admin') && s.active)}
         avatarClass={s.avatar}
+        nameClass={s.name}
       />
       <nav aria-label={t.apps} className={s.apps}>
         {apps

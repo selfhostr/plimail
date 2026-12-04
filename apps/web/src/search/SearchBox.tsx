@@ -5,19 +5,20 @@
 import { route } from '@plimail/client';
 import { cx, IconClose, IconSearch } from '@plimail/ui';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { Button } from 'react-aria-components';
 import { api } from '../app/api.ts';
 import s from '../screens/mail/MailScreen.module.css';
 import { shortcutLabel } from '../shortcuts/platform.ts';
 import { t } from '../strings.ts';
 import { CategoryChip } from './CategoryChip.tsx';
-import { FilterPanel } from './FilterPanel.tsx';
 import { IconFilters } from './icons.tsx';
 import { activeCount, buildQuery, emptyFilters, type Filters, parseQuery } from './query.ts';
 import f from './Search.module.css';
 import { forgetRecent, rememberSearch, useRecentSearches } from './store.ts';
 import { contactLookup, contactToken, operatorChoices, recentChoices, replaceLast } from './suggest.ts';
+
+const FilterPanel = lazy(() => import('./FilterPanel.tsx').then((m) => ({ default: m.FilterPanel })));
 
 const PAUSE = 350;
 
@@ -285,23 +286,25 @@ export function SearchBox({
       )}
       {panel && (
         <div id={panelId}>
-          <FilterPanel
-            filters={filters}
-            now={new Date()}
-            account={acc}
-            query={text}
-            onChange={change}
-            onAccount={(id) => search(text.trim(), id)}
-            onApply={() => {
-              setPanel(false);
-              commit(text);
-            }}
-            onClose={() => setPanel(false)}
-            onReset={() => {
-              setText(buildQuery({ ...emptyFilters, text: filters.text }));
-              search(buildQuery({ ...emptyFilters, text: filters.text }), '');
-            }}
-          />
+          <Suspense fallback={null}>
+            <FilterPanel
+              filters={filters}
+              now={new Date()}
+              account={acc}
+              query={text}
+              onChange={change}
+              onAccount={(id) => search(text.trim(), id)}
+              onApply={() => {
+                setPanel(false);
+                commit(text);
+              }}
+              onClose={() => setPanel(false)}
+              onReset={() => {
+                setText(buildQuery({ ...emptyFilters, text: filters.text }));
+                search(buildQuery({ ...emptyFilters, text: filters.text }), '');
+              }}
+            />
+          </Suspense>
         </div>
       )}
     </search>

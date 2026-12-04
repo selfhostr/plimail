@@ -61,10 +61,10 @@ export function ShareDialog({ calendar, close }: { calendar: Calendar; close: ()
   };
 
   const typed = who.trim();
+  // The server answers only for a whole address (B5), so the match is the typed address itself: it is listed, with
+  // the person's name, so that the one who shares can see who it is before adding.
   const suggestions = (targets.data?.users ?? []).filter(
-    (u) =>
-      u.email.toLowerCase() !== typed.toLowerCase() &&
-      !(shares.data?.shares ?? []).some((s) => s.email === u.email),
+    (u) => !(shares.data?.shares ?? []).some((s) => s.email === u.email),
   );
   const canAdd = ADDRESS.test(typed) && !add.isPending;
   const link = shares.data?.publicLink ?? null;

@@ -506,7 +506,10 @@ Body: `{ username: string, password: string }`. Either missing or not a string:
 Order:
 
 1. `internal_auth_disabled = 'true'`: `403 "Password login is disabled. Please sign in with your SSO provider."`.
-2. Login per account limit (counted for any username, existing or not): `429`.
+2. Login per account limit (counted for any username, existing or not): `429`. When only the account-wide
+   limit (30 per hour) is reached, a sign-in from a browser the account trusts (`mf_td`) or from an address with a
+   completed sign-in of that account in the last 30 days goes on (new backend): someone who knows only the
+   username cannot lock the owner out. The 10 per 15 min of that address still apply.
 3. Look up `username` lower-cased and trimmed. Unknown user: compare against a dummy bcrypt hash to
    equalize timing, log `login_fail`, `401 "Invalid credentials"`.
 4. User without password: dummy compare, `login_fail`, `401 "Invalid credentials"`. The old backend
@@ -1931,8 +1934,8 @@ shows the QR needs no polling (the long-poll of [auth.qrPairStatus](#authqrpairs
   [auth.revokeDevice](#authrevokedevice), ended by any epoch bump.
 - A browser signed in by B is a normal session: listed by [auth.sessions](#authsessions), ended by
   [auth.revokeSession](#authrevokesession) or `auth.revokeOtherSessions`.
-- Pending requests: the user denies them; only the session that created a pairing (A) or that scanned a
-  request (B) can decide it, so once that session is signed out the request can only expire; an epoch bump (password change, reset, admin) between approval and
+- Pending requests: the user denies them; logging out the session that created a pairing (A) or that
+  scanned a request (B) cancels it; an epoch bump (password change, reset, admin) between approval and
   completion makes the completion fail (`404`): the token or session is never issued under an old epoch.
 
 ### Rate limits
@@ -1994,7 +1997,7 @@ forgotten id: `404 "Pairing not found"`. `after`, when given, is one of the stat
 {
   "id": "…",
   "status": "waiting" | "claimed" | "approved" | "completed" | "denied" | "expired",
-  "reason": null | "denied" | "contested" | "too_many_attempts" | "replaced",
+  "reason": null | "denied" | "contested" | "too_many_attempts" | "replaced" | "signed_out",
   "createdAt": "ISO",
   "expiresAt": "ISO",
   "device": null | { "name": string, "platform": "android" | "ios" | "other", "claimedAt": "ISO", "requester": QrRequester }
@@ -2007,7 +2010,7 @@ forgotten id: `404 "Pairing not found"`. `after`, when given, is one of the stat
   the web shows "<device name> connected" and reloads `auth.listDevices`.
 - `denied` with `reason`: `denied` (by the user), `contested` (scanned by two phones, cancelled: the web
   says the code may have been seen by someone else), `too_many_attempts` (wrong verifiers), `replaced` (a
-  newer pairing of this session).
+  newer pairing of this session), `signed_out`.
 - `expired`: not claimed in 60 s, or not finished within 120 s of the claim.
 
 Source: new.

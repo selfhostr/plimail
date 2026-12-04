@@ -353,7 +353,7 @@ export async function mergeIcs(
   for (let i = 0; i < icals.length; i++) {
     if (i > 0 && i % MERGE_BATCH === 0) await new Promise<void>((r) => setImmediate(r));
     const ical = icals[i] as string;
-    const hidden = isPrivateEvent(ical);
+    const hidden = !opts.owner && isPrivateEvent(ical);
     for (const block of components(ical)) {
       const text = block.join('\r\n');
       if (block[0]?.toUpperCase() === 'BEGIN:VTIMEZONE') {

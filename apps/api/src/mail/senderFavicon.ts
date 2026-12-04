@@ -1,12 +1,12 @@
 // Sender favicons (specs/api/sender-favicons.md): the small icon of a sender's domain, shown in the
 // message list. The domain comes from a From address, so a sender chooses it: every fetch goes through
 // the outbound guard (mail/outbound.ts: https only, public addresses on every hop, socket pinned to the
-// checked address, deadlines, byte caps). The domain's own server is asked first; only the last fallback
-// names the domain to an icon service, and PLIMAIL_FAVICON_PROVIDER=off keeps every lookup on the instance.
+// checked address, deadlines, byte caps). Only the domain's own server is asked by default; an icon service
+// as last fallback (PLIMAIL_FAVICON_PROVIDER) is opt-in, since it learns every correspondent's domain.
 //
 // For a domain, then for `www.<domain>`: `/favicon.ico`, the `<link rel="icon">` and Apple touch icons of
-// its home page (first bytes of the HTML only), `/apple-touch-icon.png`; last, an icon service (default
-// twenty-icons.com, as the old backend).
+// its home page (first bytes of the HTML only), `/apple-touch-icon.png`; last, when the operator set one, an icon
+// service (the old backend always asked twenty-icons.com).
 // Only raster images recognized by their first bytes are kept (PNG, ICO, JPEG,
 // GIF, WebP; never SVG), at most FAVICON_MAX_BYTES. Results are cached in memory, the misses too, with a
 // TTL per kind, and one resolution per domain runs at a time.
@@ -410,13 +410,14 @@ export class FaviconCache {
   }
 }
 
-/** The icon service asked last, as the old backend did; PLIMAIL_FAVICON_PROVIDER=off turns it off. */
-export const DEFAULT_FAVICON_PROVIDER = 'https://twenty-icons.com';
-
+/**
+ * The icon service asked last, only when PLIMAIL_FAVICON_PROVIDER names one (`https://` URL). Off by default:
+ * the service would learn the domain of every sender shown in a message list.
+ */
 export function faviconProviderFrom(env: Record<string, string | undefined>): string | undefined {
   const v = env.PLIMAIL_FAVICON_PROVIDER?.trim();
-  if (v === undefined || v === '') return DEFAULT_FAVICON_PROVIDER;
-  return v.toLowerCase() === 'off' || !v.startsWith('https://') ? undefined : v;
+  if (!v || v.toLowerCase() === 'off' || !v.startsWith('https://')) return undefined;
+  return v;
 }
 
 export type FaviconDeps = {

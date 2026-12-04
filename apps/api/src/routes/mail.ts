@@ -60,6 +60,8 @@ import {
   imageHeaders,
   imageKey,
   imageRefsOf,
+  imageSignatureValid,
+  imageSigner,
   proxyWidth,
 } from '../mail/imageProxy.ts';
 import { categoryCounts, cursorPageable, decodeCursor, listMessages, pageOf } from '../mail/lists.ts';
@@ -481,6 +483,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
         serveBody(loaded.row, await imagePrefs(db, userId), {
           remoteImages: query.remoteImages === '1',
           original: query.original === '1',
+          sign: imageSigner(api.deps.config.encryptionKey, userId),
         }),
       );
     },
@@ -499,6 +502,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
       const served = serveBody(loaded.row, await imagePrefs(db, userId), {
         remoteImages: query.remoteImages === '1',
         original: false,
+        sign: imageSigner(api.deps.config.encryptionKey, userId),
       });
       return c.body(renderDocument(served, query.theme ?? 'dark'), 200, RENDER_HEADERS);
     },
@@ -592,6 +596,9 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
       const userId = c.get('userId');
       // remoteImages 'never': the proxy loads nothing, whatever the reference.
       if ((await imagePrefs(db, userId)).never) return noBody(c, 404);
+      // Only a reference the body route signed for this user: not one the message wrote itself.
+      const sign = imageSigner(api.deps.config.encryptionKey, userId);
+      if (!imageSignatureValid(sign, params.id, query.u, c.req.query('s'))) return noBody(c, 404);
       const width = proxyWidth(query.w);
       const images = ctx.runtime.images;
       const refsKey = `${userId}:${params.id}`;
@@ -863,7 +870,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
   });
 }
 
-const noOpts = { remoteImages: false, original: false };
+const noOpts = { remoteImages: false, original: false, sign: () => '' };
 
 function registerActions(api: Api, ctx: MailContext) {
   const { db } = ctx;

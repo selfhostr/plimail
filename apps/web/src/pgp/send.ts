@@ -137,5 +137,7 @@ export function pgpErrorText(err: unknown): string | null {
           : t.needKeys([]);
   }
   if (err instanceof PgpError) return pgp.compose.failed;
-  return err instanceof Error && err.message === pgp.compose.unlock ? err.message : null;
+  return err instanceof Error && (err.message === pgp.compose.unlock || err.message === pgp.autoKey.cancelled)
+    ? err.message
+    : null;
 }

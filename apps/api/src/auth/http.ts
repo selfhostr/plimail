@@ -134,6 +134,45 @@ export async function rememberDevice(c: Ctx, userId: string): Promise<void> {
   }
 }
 
+/** How long a completed sign-in keeps its address familiar to the account (familiarSignIn). */
+export const FAMILIAR_ADDRESS_MS = 30 * 24 * 3_600_000;
+
+/**
+ * Whether a sign-in comes from somewhere the account already knows: a browser it still trusts (`mf_td`), or an
+ * address with a completed sign-in in the last 30 days. Read only while the account-wide limit is reached, so
+ * that someone who knows nothing but the username cannot lock the owner out from their usual places.
+ */
+export async function familiarSignIn(c: Ctx, username: string, ip: string): Promise<boolean> {
+  const { db, auth } = c.get('deps');
+  const user = await db.selectFrom('users').select('id').where('username', '=', username).executeTakeFirst();
+  if (!user) return false;
+  const now = auth.now();
+  const token = deviceToken(c);
+  if (token) {
+    const device = await db
+      .selectFrom('trusted_devices')
+      .select('id')
+      .where('user_id', '=', user.id)
+      .where('token_hash', '=', sha256(token))
+      .where((eb) => eb.or([eb('expires_at', 'is', null), eb('expires_at', '>', new Date(now))]))
+      .executeTakeFirst();
+    if (device) return true;
+  }
+  const address = ip.slice(0, 45);
+  if (!address) return false;
+  const seen = await db
+    .selectFrom('auth_events')
+    .select('id')
+    .where('user_id', '=', user.id)
+    .where('ip', '=', address)
+    .where('success', '=', true)
+    .where('event_type', 'in', ['login_success', 'totp_success', 'oauth_success'])
+    .where('created_at', '>', new Date(now - FAMILIAR_ADDRESS_MS))
+    .limit(1)
+    .executeTakeFirst();
+  return Boolean(seen);
+}
+
 /**
  * True when the browser's `mf_td` cookie is a device of this user still trusted under the current
  * setting (lowering the duration shortens existing trust; `never` disables it). Marks it used.

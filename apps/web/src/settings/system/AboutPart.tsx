@@ -6,6 +6,7 @@ import { DOCS_URL, SOURCE_URL } from '../../pages/strings.ts';
 import { WEB_VERSION } from '../../pages/version.ts';
 import s from '../advanced/Advanced.module.css';
 import { Grid, Group, kit, Row } from '../kit/Kit.tsx';
+import { DiagnosticsGroup } from './DiagnosticsGroup.tsx';
 import { thirdParty, y } from './strings.ts';
 
 function External({ href, name, children }: { href: string; name: string; children: string }) {
@@ -49,6 +50,7 @@ export function AboutPart() {
           </Row>
         )}
       </Group>
+      <DiagnosticsGroup />
       <Group title={y.links}>
         <Row label={y.source}>
           <External href={SOURCE_URL} name={y.source}>

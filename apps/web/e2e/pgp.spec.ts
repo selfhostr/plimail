@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import { accounts } from '../src/mocks/fixtures.ts';
+import { chooseFrom, fromPicker } from './fromPicker.ts';
 
 const shots = process.env.PGP_SHOTS
   ? join(process.env.PGP_SHOTS)
@@ -113,26 +114,30 @@ for (const theme of ['dark', 'light'] as const) {
   });
 
   test.describe(`compose ${theme}`, () => {
-    test(`Signer and Chiffrer in the bottom bar ${theme}`, async ({ page }) => {
+    test(`Signer in Options and Envoyer chiffré in the send menu ${theme}`, async ({ page }) => {
       await openIn(page, '/mail', theme);
       await page.getByRole('button', { name: 'Écrire' }).click();
       const pane = page.getByRole('region', { name: 'Nouveau message' });
-      await expect(pane.getByRole('combobox', { name: 'De' })).toBeVisible();
+      await expect(fromPicker(pane)).toBeVisible();
       await shot(page, 'compose-no-key', theme);
-      await pane.getByRole('combobox', { name: 'De' }).selectOption({ label: 'Gmail · noe@gmail.test' });
+      await chooseFrom(page, pane, 'Gmail · noe@gmail.test');
       await pane.getByRole('combobox', { name: 'À' }).fill('ann@example.org');
       await page.keyboard.press('Enter');
       await pane.getByRole('textbox', { name: 'Objet' }).fill('Rendez-vous secret');
-      const encrypt = pane.getByRole('button', { name: 'Chiffrer le message avec OpenPGP' });
-      await expect(encrypt).toBeEnabled({ timeout: 15_000 });
-      await encrypt.click();
-      await pane.getByRole('button', { name: 'Signer le message avec votre clé PGP' }).click();
+      await pane.getByRole('button', { name: 'Options du message' }).click();
+      await page.getByRole('button', { name: 'Signer avec PGP' }).click();
+      await page.keyboard.press('Escape');
+      const more = pane.getByRole('button', { name: 'Autres façons d’envoyer' });
+      await more.click();
+      await expect(page.getByRole('menuitem', { name: /^Envoyer chiffré/ })).toBeEnabled({ timeout: 15_000 });
       await shot(page, 'compose-encrypted-signed', theme);
+      await page.keyboard.press('Escape');
       await pane.getByRole('combobox', { name: 'À' }).fill('sans.cle@example.net');
       await page.keyboard.press('Enter');
-      await expect(pane.getByRole('button', { name: 'Plus d’informations' })).toBeVisible();
-      await pane.getByRole('button', { name: 'Plus d’informations' }).hover();
-      await expect(page.getByRole('note')).toContainText('Pas de clé publique pour sans.cle@example.net');
+      await more.click();
+      await expect(page.getByRole('menuitem', { name: /^Envoyer chiffré/ })).toContainText(
+        'Pas de clé publique pour sans.cle@example.net',
+      );
       await shot(page, 'compose-missing-key', theme);
     });
   });

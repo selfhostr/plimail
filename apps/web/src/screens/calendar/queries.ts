@@ -35,6 +35,8 @@ const EVENTS = ['calendar.listEvents'];
 
 /** After any write the events are read again (and the upcoming list in the left column of the mail). */
 function refetchEvents(client: ReturnType<typeof useQueryClient>) {
+  // The reminders due soon come from the same events: an edit moves them too.
+  void client.invalidateQueries({ queryKey: ['calendar.dueReminders'] });
   return client.invalidateQueries({ queryKey: EVENTS });
 }
 

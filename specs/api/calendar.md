@@ -912,8 +912,9 @@ a share not bound to the user.
 
 ## calendar.shareTargets
 
-`GET /api/calendar/share-targets?q=` (2 characters or more, else 400): accounts of the instance whose mail
-address or name contains `q`, never the asker, at most 8. Rate limited to 30 lookups per minute and user, counted
+`GET /api/calendar/share-targets?q=` (2 characters or more, else 400): the accounts of the instance whose mail
+address is `q` (case-insensitive), never the asker, at most 8. Anything but a whole address answers
+`{ users: [] }`: a fragment or a name would list the instance's people to anyone signed in. Rate limited to 30 lookups per minute and user, counted
 before the length check: `429 { error }` with `Retry-After`.
 
 ## calendar.recurrenceSupport

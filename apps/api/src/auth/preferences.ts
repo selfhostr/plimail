@@ -26,6 +26,7 @@ const TEXT_KEYS = [
   'font',
   'layout',
   'notificationSound',
+  'notificationVolume',
   'pageSize',
   'scrollMode',
   'syncInterval',
@@ -197,6 +198,7 @@ export function sanitizeReplyTemplates(value: unknown): Json[] | undefined {
   }
   return clean;
 }
+
 export const NOTIFY_VIPS_MAX = 500;
 export const MUTED_THREADS_MAX = 1000;
 /** A thread key is a Message-ID or a row id; longer is not one. */
@@ -300,6 +302,9 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   }
   if (body.undoNotices != null && typeof body.undoNotices !== 'boolean') {
     return { error: 'undoNotices must be a boolean' };
+  }
+  if (body.readingTheme != null && !oneOf(body.readingTheme, ['light', 'dark'])) {
+    return { error: 'readingTheme must be light or dark' };
   }
   if (body.calendarTimezone != null && !isTimeZoneName(body.calendarTimezone)) {
     return { error: 'calendarTimezone must be an IANA time zone name' };
@@ -409,6 +414,7 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   }
   if (body.shortcutsEnabled != null) set.shortcutsEnabled = body.shortcutsEnabled as boolean;
   if (body.undoNotices != null) set.undoNotices = body.undoNotices as boolean;
+  if (body.readingTheme != null) set.readingTheme = body.readingTheme as string;
   return { set };
 }
 
@@ -434,6 +440,8 @@ export function effectivePreferences(stored: Record<string, unknown>): Record<st
 
   out.shortcutsEnabled = stored.shortcutsEnabled !== false;
   out.undoNotices = stored.undoNotices !== false;
+  const readingTheme = oneOf(stored.readingTheme, ['light', 'dark']);
+  if (readingTheme) out.readingTheme = readingTheme;
   out.replyDefault = oneOf(stored.replyDefault, ['reply', 'replyAll']) ?? 'reply';
   out.markReadBehavior = oneOf(stored.markReadBehavior, ['immediate', 'delay', 'manual']) ?? 'immediate';
   out.markReadDelay = intIn(stored.markReadDelay, 1, 10) ?? '1';

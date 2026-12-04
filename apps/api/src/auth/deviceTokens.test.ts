@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { createTestDb } from '../testing/db.ts';
 import {
   bearerToken,
+  createDevice,
   DEFAULT_DEVICE_LIFETIMES,
+  DEVICE_MAX_ACTIVE,
   DEVICE_TOKEN_PREFIX,
   deviceLifetimesFromEnv,
   deviceSessionId,
@@ -67,5 +70,35 @@ describe('device tokens', () => {
 
   it('give sockets and requests a session id that no cookie session can have', () => {
     expect(deviceSessionId('1')).toBe('device:1');
+  });
+});
+
+describe('createDevice', () => {
+  it('never goes past the cap, even for sign-ins that run in parallel', async () => {
+    const t = await createTestDb();
+    try {
+      const userId = (
+        await t.pool.query("INSERT INTO users (username, password_hash) VALUES ('cap', 'x') RETURNING id")
+      ).rows[0].id as string;
+      const now = Date.now();
+      const make = () =>
+        createDevice(t.db, {
+          userId,
+          name: 'Pixel',
+          platform: 'android',
+          epoch: 0,
+          ip: null,
+          now,
+          isAdmin: false,
+        });
+      const made = await Promise.all(Array.from({ length: DEVICE_MAX_ACTIVE + 5 }, make));
+      expect(made.filter((m) => m !== null)).toHaveLength(DEVICE_MAX_ACTIVE);
+      const rows = await t.pool.query('SELECT count(*)::int AS n FROM device_tokens WHERE user_id = $1', [
+        userId,
+      ]);
+      expect(rows.rows[0].n).toBe(DEVICE_MAX_ACTIVE);
+    } finally {
+      await t.close();
+    }
   });
 });

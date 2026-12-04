@@ -158,6 +158,32 @@ describe('address verification', () => {
     expect((await send(eleventh.id)).status).toBe(200);
   });
 
+  it('caps sends for the whole instance and per client address', async () => {
+    const { add, call, store, deps } = await setup();
+    const send = (id: string, as?: string) => call('POST', `/api/accounts/${id}/verification`, undefined, as);
+    // 200 codes an hour by anyone: the next one waits, whoever asks and to whatever address
+    for (let i = 0; i < 200; i++)
+      await store.reserveVerificationSend(`x${i}`, `x${i}@example.org`, new Date());
+    const acc = await add('fresh@example.org');
+    const over = await send(acc.id);
+    expect([over.status, over.json.code]).toEqual([429, 'verification_rate_limited']);
+    store.verificationSends.clear();
+    // 30 an hour from one client address, across users
+    const users = Array.from({ length: 4 }, (_, i) => `ip${i}`);
+    let sent = 0;
+    for (const u of users) {
+      deps.users.add(u);
+      const cookie = await loginCookie(deps, { userId: u });
+      for (let i = 0; i < 8; i++) {
+        const a = await add(`${u}-${i}@example.org`, cookie);
+        const r = await send(a.id, cookie);
+        if (r.status === 200) sent++;
+        else expect([r.status, r.json.code]).toEqual([429, 'verification_rate_limited']);
+      }
+    }
+    expect(sent).toBe(30);
+  });
+
   it('a refused send is not counted, a 503 neither', async () => {
     const { add, call, mailer } = await setup();
     const acc = await add();

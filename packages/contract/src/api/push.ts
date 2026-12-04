@@ -83,6 +83,7 @@ export const pushRoutes = defineRoutes([
       400: ErrorBody,
       401: ErrorBody,
       409: ErrorBody,
+      429: ErrorBody,
       503: ErrorBody,
     },
     spec: `${SPEC}#pushregisterdevice`,

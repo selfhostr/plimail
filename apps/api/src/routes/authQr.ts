@@ -28,6 +28,7 @@ import { rateLimitAddress } from '../auth/limits.ts';
 import { verifyPassword } from '../auth/password.ts';
 import {
   describeUserAgent,
+  ENDED_KEPT_MS,
   isActive,
   LOGIN_COMPLETE_MS,
   LOGIN_MS,
@@ -521,11 +522,14 @@ export function registerAuthQrRoutes(api: Api): void {
   // ── B. Sign a browser in from a signed-in device ─────────────────────────────
 
   api.route(loose(R['auth.qrLoginCreate']), async (c, { body }) => {
-    const key = `qrlogin:${creationKey(clientIp(c))}`;
+    const source = creationKey(clientIp(c));
+    const key = `qrlogin:${source}`;
     const r = deps.auth.limiter.consume(key, LOGIN_CREATE_LIMIT.max, LOGIN_CREATE_LIMIT.windowMs);
     if (r.limited) return tooMany(c, r.resetMs, { error: TOO_MANY });
     const problem = challengeProblem(body);
     if (problem) return c.json({ error: problem }, 400);
+    // One source holds a few open requests at most, so a few hundred addresses cannot fill the instance cap.
+    if (!store.sourceHasRoom(source)) return tooMany(c, LOGIN_MS + ENDED_KEPT_MS, { error: TOO_MANY });
     if (!store.hasRoom('login')) return c.json(BUSY, 503);
     const now = deps.auth.now();
     const id = qrRandom();
@@ -545,6 +549,7 @@ export function registerAuthQrRoutes(api: Api): void {
         failures: 0,
       },
       id,
+      source,
     );
     return c.json({
       id: req.id,

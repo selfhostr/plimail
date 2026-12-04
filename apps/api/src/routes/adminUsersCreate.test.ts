@@ -82,9 +82,14 @@ describe('admin.createUser', () => {
 
 describe('admin.revokeUserSessions', () => {
   it('signs the user out everywhere and says how many sessions it ended', async () => {
-    const { as, admin, bob, bobId, deps } = await build();
+    const { as, admin, bob, bobId, adminId, deps } = await build();
     const second = await loginCookie(deps, { userId: bobId, username: 'bob' }, 'bob-second');
     expect((await as(bob, 'GET', '/api/auth/me')).status).toBe(200);
+    // a browser of bob's that skips the second factor, and one of the admin's that must stay
+    await t.pool.query(`INSERT INTO trusted_devices (user_id, token_hash) VALUES ($1, 'b'), ($2, 'a')`, [
+      bobId,
+      adminId,
+    ]);
     const res = await as(admin, 'POST', `/api/admin/users/${bobId}/sessions/revoke`);
     expect(res.status).toBe(200);
     expect(await jsonOf(res)).toEqual({ ok: true, revoked: 2 });
@@ -102,6 +107,8 @@ describe('admin.revokeUserSessions', () => {
     const epoch = (await t.pool.query('SELECT epoch FROM user_session_epochs WHERE user_id = $1', [bobId]))
       .rows[0];
     expect(epoch.epoch).toBeGreaterThan(0);
+    const trusted = await t.pool.query('SELECT user_id FROM trusted_devices');
+    expect(trusted.rows).toEqual([{ user_id: adminId }]);
   });
 
   it('refuses your own id (400), a bad id (400), an unknown user (404) and a non-admin (403)', async () => {

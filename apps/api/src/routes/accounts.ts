@@ -15,6 +15,7 @@ import {
   newCode,
   normalizeAddress,
   provesAddress,
+  SEND_LIMITS,
   sameHash,
   sendLimitHit,
   verificationKey,
@@ -33,6 +34,8 @@ import {
   passwordMissingForNewHost,
   ValidationError,
 } from '../accounts/validation.ts';
+import { clientIp } from '../auth/http.ts';
+import { rateLimitAddress } from '../auth/limits.ts';
 import { SystemEmailNotConfigured } from '../auth/mailer.ts';
 import { syncShareBindings } from '../calendar/shares.ts';
 import type { AppEnv } from '../env.ts';
@@ -960,10 +963,19 @@ export const registerAccountRoutes: RouteModule = (api) => {
       // per user and per address, so removing and adding the account again starts no new budget.
       const now = new Date();
       const reserved = await store.reserveVerificationSend(userId, address, now);
-      const hit = sendLimitHit(await store.verificationSendCounts(userId, address, now));
+      const counted = sendLimitHit(await store.verificationSendCounts(userId, address, now));
+      // Per client address last, in memory, so a send refused above does not use that budget.
+      const byIp = counted
+        ? null
+        : acc.rateLimiter.consume(
+            `verification-send-ip:${rateLimitAddress(clientIp(c))}`,
+            SEND_LIMITS.ipHour,
+            3_600_000,
+          );
+      const hit = counted ?? (byIp?.limited ? { windowMs: byIp.resetMs } : null);
       if (hit) {
         await store.releaseVerificationSend(reserved);
-        c.header('Retry-After', String(Math.ceil(hit.windowMs / 1000)));
+        c.header('Retry-After', String(Math.max(1, Math.ceil(hit.windowMs / 1000))));
         return c.json(
           { error: 'Too many codes sent; wait before asking for another', code: 'verification_rate_limited' },
           429,

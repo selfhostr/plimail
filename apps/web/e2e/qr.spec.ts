@@ -20,6 +20,13 @@ async function violations(page: Page): Promise<string[]> {
   return found.flatMap((v) => v.nodes.map((n) => `${v.id} (${v.impact}) ${n.target.join(' ')}`));
 }
 
+/** The box that asks for the current password before a pairing code is made (the mock's is `motdepasse`). */
+async function confirmPassword(page: Page) {
+  const ask = page.getByRole('dialog', { name: 'Confirmez votre mot de passe' });
+  await ask.getByLabel('Mot de passe').fill('motdepasse');
+  await ask.getByRole('button', { name: 'Afficher le code' }).click();
+}
+
 async function theme(page: Page, name: 'dark' | 'light') {
   await page.emulateMedia({ colorScheme: name });
   await page.evaluate((n) => {
@@ -36,6 +43,7 @@ for (const name of ['dark', 'light'] as const) {
       await theme(page, name);
       await page.screenshot({ path: `${shots}/pair-0-group-${name}.png` });
       await page.getByRole('button', { name: 'Connecter un téléphone' }).click();
+      await confirmPassword(page);
       const dialog = page.getByRole('dialog');
       await dialog.getByRole('img', { name: /Code QR/ }).waitFor();
       await theme(page, name);
@@ -80,6 +88,7 @@ test('un serveur sans les routes : Bientôt disponible', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('plimail.mock.qr', 'off'));
   await page.goto('/settings/security');
   await page.getByRole('button', { name: 'Connecter un téléphone' }).click();
+  await confirmPassword(page);
   await page.getByRole('button', { name: 'Bientôt disponible' }).waitFor();
   await page.screenshot({ path: `${shots}/soon-settings.png` });
 });

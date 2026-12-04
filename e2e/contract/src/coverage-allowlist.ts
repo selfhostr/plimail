@@ -59,6 +59,65 @@ const justified: readonly Exemption[] = [
     reason: 'media type refusals need a crafted upstream or upload; covered by the unit tests of apps/api',
   },
 
+  // Backup: a real backup or restore of the lab instance would wipe the run's own data.
+  {
+    route: 'admin.backupConfirm',
+    want: 'success',
+    reason:
+      'needs the admin password confirmed, then backs up or replaces the whole lab instance: the round trip is in apps/api/src/routes/adminBackup.test.ts',
+  },
+  {
+    route: 'admin.backupCheck',
+    want: 'success',
+    reason:
+      'needs the admin password confirmed, then backs up or replaces the whole lab instance: the round trip is in apps/api/src/routes/adminBackup.test.ts',
+  },
+  {
+    route: 'admin.backupPrepare',
+    want: 'success',
+    reason:
+      'needs the admin password confirmed, then backs up or replaces the whole lab instance: the round trip is in apps/api/src/routes/adminBackup.test.ts',
+  },
+  {
+    route: 'admin.backupDownload',
+    want: 'success',
+    reason:
+      'needs the admin password confirmed, then backs up or replaces the whole lab instance: the round trip is in apps/api/src/routes/adminBackup.test.ts',
+  },
+  {
+    route: 'admin.backupRestore',
+    want: 'success',
+    reason:
+      'needs the admin password confirmed, then backs up or replaces the whole lab instance: the round trip is in apps/api/src/routes/adminBackup.test.ts',
+  },
+  {
+    route: 'admin.backupCheck',
+    want: 409,
+    reason: 'another backup job running at the same time: covered by apps/api/src/routes/adminBackup.test.ts',
+  },
+  {
+    route: 'admin.backupPrepare',
+    want: 409,
+    reason: 'another backup job running at the same time: covered by apps/api/src/routes/adminBackup.test.ts',
+  },
+  {
+    route: 'admin.backupRestore',
+    want: 409,
+    reason: 'another backup job running at the same time: covered by apps/api/src/routes/adminBackup.test.ts',
+  },
+  {
+    route: 'admin.backupPrepare',
+    want: 400,
+    reason:
+      'only reached after the admin confirmed their identity: covered by apps/api/src/routes/adminBackup.test.ts',
+  },
+  {
+    route: 'admin.backupRestore',
+    want: 400,
+    reason:
+      'only reached after the admin confirmed their identity: covered by apps/api/src/routes/adminBackup.test.ts',
+  },
+
   // Success cases that need the outside world or a state the run cannot reach.
   {
     route: 'accounts.autodiscover',

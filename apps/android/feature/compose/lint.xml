@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- The copy is French: "exemple" is not a typo. -->
+    <issue id="Typos" severity="ignore" />
+</lint>

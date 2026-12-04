@@ -27,8 +27,7 @@ final class SignInFlowUITests: XCTestCase {
             tap(app.staticTexts["Plimail"], in: app)  // closes the keyboard, as in the mockup
             screenshot(shot)
         }
-        tap(app.buttons["credentialsButton"], in: app)
-        XCTAssertTrue(app.textFields["usernameField"].waitForExistence(timeout: 15))
+        XCTAssertTrue(tap(app.buttons["credentialsButton"], in: app, until: app.textFields["usernameField"]))
         return app
     }
 
@@ -43,14 +42,12 @@ final class SignInFlowUITests: XCTestCase {
         tap(password, in: app)
         password.typeText("demo-password")
         screenshot("2-identifiant")
-        tap(app.buttons["signInButton"], in: app)
-
         let code = app.textFields["totpField"]
-        XCTAssertTrue(code.waitForExistence(timeout: 15))
+        XCTAssertTrue(tap(app.buttons["signInButton"], in: app, until: code))
         tap(code, in: app)
         code.typeText("123456")
         screenshot("3-double-authentification")
-        tap(app.buttons["verifyButton"], in: app)
+        _ = tap(app.buttons["verifyButton"], in: app, until: app.staticTexts["Dîner samedi ?"])
 
         // Every account's inbox, newest first, split into today and older.
         XCTAssertTrue(waitPastSavePasswordPrompt(app, until: app.staticTexts["Dîner samedi ?"]))
@@ -223,6 +220,18 @@ final class SignInFlowUITests: XCTestCase {
             }
         }
         element.tap()
+    }
+
+    /// Taps `element` until `target` shows: once more when the first tap was lost (it can land while the keyboard
+    /// still moves), never when the screen already changed.
+    @MainActor
+    private func tap(_ element: XCUIElement, in app: XCUIApplication, until target: XCUIElement) -> Bool {
+        for _ in 0..<2 {
+            tap(element, in: app)
+            if target.waitForExistence(timeout: 15) { return true }
+            guard element.exists, element.isHittable else { return target.exists }
+        }
+        return target.exists
     }
 
     /// Waits for `element` while closing the offer to save the password that iOS may show after a sign-in,

@@ -128,7 +128,7 @@ final class SignInFlowUITests: XCTestCase {
         let search = app.textFields["searchField"]
         XCTAssertTrue(search.waitForExistence(timeout: 15))
         tap(search, in: app)
-        search.typeText("vélo")
+        search.typeText("vélo\n")  // Return closes the keyboard, which would cover the tab bar later
         XCTAssertTrue(app.staticTexts["Sortie vélo dimanche"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Résultats"].exists)
         screenshot("15-recherche")

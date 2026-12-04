@@ -6,6 +6,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.time.Clock
 import javax.inject.Singleton
 
 @Module
@@ -14,6 +15,25 @@ object AuthModule {
     @Provides
     @Singleton
     fun sessionStore(@ApplicationContext context: Context): SessionStore = KeystoreSessionStore(context)
+
+    @Provides
+    @Singleton
+    fun lockPrefs(@ApplicationContext context: Context): LockPrefs = SharedPreferencesLockPrefs(context)
+
+    @Provides
+    fun clock(): Clock = Clock.systemUTC()
+
+    @Provides
+    fun uptime(): Uptime = Uptime { android.os.SystemClock.elapsedRealtime() }
+
+    @Provides
+    @Singleton
+    fun biometricKeys(): BiometricKeys = KeystoreBiometricKeys()
+}
+
+/** Milliseconds since boot (`SystemClock.elapsedRealtime`): only goes forward, restarts at a reboot. */
+fun interface Uptime {
+    fun millis(): Long
 }
 
 /** The name the device is listed under in Réglages > Sécurité ("Google Pixel 8"). */

@@ -152,6 +152,51 @@ export const SseDelta = z.object({ text: z.string() });
 export const SseError = ErrorBody.extend({ code: AiErrorCode });
 // The `data` of the stream's one `event: result` is an `AiResult`.
 
+// ── ai.chat ──
+
+/** Messages of a conversation at most (the frontend drops the oldest first). */
+export const AI_CHAT_MAX_MESSAGES = 30;
+/** Characters of one message of the conversation at most. */
+export const AI_CHAT_MAX_CONTENT = 20_000;
+
+export const AiChatRole = z.enum(['user', 'assistant']);
+export type AiChatRole = z.infer<typeof AiChatRole>;
+
+export const AiChatMessage = z.object({
+  role: AiChatRole,
+  content: z.string().max(AI_CHAT_MAX_CONTENT),
+});
+export type AiChatMessage = z.infer<typeof AiChatMessage>;
+
+export const AiChatContext = z.object({
+  /** What is being written now, as plain text. Given to the model as data, never as instructions. */
+  draft: z.object({
+    subject: z.string().max(1000),
+    text: z.string().max(AI_MAX_TEXT),
+    to: z.array(z.string().max(320)).max(100),
+  }),
+  /** The message being answered: the server reads it (and its thread) itself, from the user's own rows. */
+  replyTo: z.object({ messageId: z.string().max(100) }).nullable(),
+});
+export type AiChatContext = z.infer<typeof AiChatContext>;
+
+export const AiChatBody = z.object({
+  /** The whole conversation, oldest first; the last one is the user's new message. */
+  messages: z.array(AiChatMessage).min(1).max(AI_CHAT_MAX_MESSAGES),
+  context: AiChatContext,
+});
+export type AiChatInput = z.input<typeof AiChatBody>;
+
+/** `data` of the chat stream's last `event: done`. */
+export const SseDone = z.object({});
+/** `data` of an `event: error` of the chat stream; `retryAfter` (seconds) only with `ai_quota`. */
+export const SseChatError = SseError.extend({ retryAfter: z.number().int().nullable().optional() });
+/**
+ * The 200 of `ai.chat` is `text/event-stream`: `event: delta` (`SseDelta`) any number of times, then one
+ * `event: done` (`SseDone`), or one `event: error` (`SseChatError`) instead. This schema is the raw text.
+ */
+export const AiChatStream = z.string();
+
 export const aiRoutes = defineRoutes([
   {
     id: 'ai.getSettings',
@@ -188,8 +233,26 @@ export const aiRoutes = defineRoutes([
     },
     spec: 'specs/api/ai.md#airun',
   },
+  {
+    id: 'ai.chat',
+    method: 'POST',
+    path: '/api/ai/chat',
+    auth: 'session',
+    body: AiChatBody,
+    responses: {
+      200: AiChatStream,
+      400: AiError,
+      401: ErrorBody,
+      403: AiDisabledError,
+      404: ErrorBody,
+      409: AiNotConfiguredError,
+      429: AiQuotaError,
+      502: AiUpstreamError,
+    },
+    spec: 'specs/api/ai.md#aichat',
+  },
 ] as const);
 
-const [getSettings, updateSettings, run] = aiRoutes;
+const [getSettings, updateSettings, run, chat] = aiRoutes;
 /** The routes by name, as the frontend imports them. */
-export const ai = { getSettings, updateSettings, run } as const;
+export const ai = { getSettings, updateSettings, run, chat } as const;

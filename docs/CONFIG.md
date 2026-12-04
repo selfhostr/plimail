@@ -84,7 +84,11 @@ own connection with `default_transaction_read_only=on` and reads inside a `READ 
 itself refuses any write; a database that does not answer fails after 10 s (`the database could not be read:
 ... connection timeout`, exit 1). After the checks of plain `--check-config`, it checks what a start would refuse: tables without `users`, or a database of
 the old backend whose `schema_migrations` lacks one of `apps/api/src/oldMigrations.ts` (named on stderr, exit 1:
-upgrade the old backend and start it once first). Migrations it does not know are `warning:` lines. It prints
+upgrade the old backend and start it once first). Migrations it does not know are `warning:` lines. It also
+refuses a sequence behind the rows it numbers (`N sequence(s) behind the rows they number: ...`, exit 1), which a
+data copy without the sequence values leaves (owned ids, and the free-standing `folder_status_revision` against
+`folders.server_count_revision`/`status_attempt_revision`): run `apps/api/scripts/resync-sequences.sql` with psql, then
+check again. It prints
 `schema ok` as the last line on stdout and exits 0.
 
 It also prints `warning: <NAME> is not read by plimail` on stderr for an unknown `PLIMAIL_*` variable, and adds
@@ -368,6 +372,14 @@ Read by `systemInfoFromEnv` (`apps/api/src/systemInfo.ts`) for the admin "about"
 | `UPDATE_CHECK_REPO`     | GitHub repository (`owner/name`) queried for the latest release, cached 6 hours.                                                                      | the project's own repository | `owner/name`                                                                                                                                                                                      | no        |
 | `UPDATE_CHECK_DISABLED` | Turns the release check off (no outbound request).                                                                                                    | off                          | `1`, `true`, `yes`, `on` (any case) is on; anything else is off                                                                                                                                   | no        |
 | `HEALTH_TOKEN`          | Bearer token that unlocks the per-account detail of `GET /api/health` for a monitor. Failed attempts are limited to 10 per minute per client address. | off                          | at least 32 characters (`openssl rand -hex 32`); a shorter one stops the process at start, before the database, with an explicit error (also reported by `--check-config`); unset or blank is off | yes       |
+
+## Backup
+
+Read by `apiConfigFromEnv` (`apps/api/src/config.ts`); behaviour in `specs/api/admin.md#adminbackuprestore`.
+
+| Variable           | Role                                                                         | Default    | Accepted values and handling of invalid values                       | Sensitive |
+| ------------------ | ---------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------- | --------- |
+| `BACKUP_MAX_BYTES` | Largest backup upload `POST /api/admin/backup/restore` reads; larger is 413. | `52428800` | whole bytes, 1 MiB to 2 GiB; unset, blank or anything else is 50 MiB | no        |
 
 ## Tests, lab and tooling
 

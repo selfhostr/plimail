@@ -98,7 +98,11 @@ const examples: Record<WsServerEventType, unknown[]> = {
     { type: 'rules_run_complete', ok: false },
   ],
   secure_message_reply: [{ type: 'secure_message_reply', id: MESSAGE }],
-  notification: [{ type: 'notification', id: '5b0d3c3e-2f43-4f6b-9a8e-0c1d2e3f4a5b', kind: 'rule_failed' }],
+  notification: [
+    { type: 'notification', id: '5b0d3c3e-2f43-4f6b-9a8e-0c1d2e3f4a5b', kind: 'rule_failed' },
+    { type: 'notification', id: '5b0d3c3e-2f43-4f6b-9a8e-0c1d2e3f4a5b', kind: 'new_sign_in' },
+  ],
+  qr_pairing: [{ type: 'qr_pairing', id: 'q8Jt0b0qJ3d2rWl3m3Hc2yQx0n0Pp1Kk9sVb7cXy5zA', status: 'claimed' }],
 };
 
 describe('WsServerEvent', () => {

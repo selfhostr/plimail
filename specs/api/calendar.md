@@ -822,12 +822,27 @@ owner's rows, read as they were last synced. A share with `permission: 'write'` 
 whole stored resource: when the series or any of its exceptions (`RECURRENCE-ID` overrides) carries such a class,
 every event of the resource is left out, exceptions without a class of their own included.
 
-A share names an address (lower case). Its recipient is whoever has a mail account with that address; an
-address that a CalDAV server merely lists for someone grants nothing. `kind` is `user` when an account of the
-instance has the address, `email` otherwise. A share starts `pending`; the recipient accepts it
-(`calendar.answerShare`) and it becomes `active`, which adds the calendar to `calendar.listCalendars`
-(`readOnly: true`, `accountId` = the share id, `accountName` = the owner) and its events to
-`calendar.listEvents`. Removing the share, or the calendar, takes it away at once.
+A share names an address (normalized: `normalizeAddress` of `accounts/addressVerification.ts`). Its recipient
+(`calendar_share_recipients`, migration `0019_calendar_share_recipients`) is the one other user of the instance
+who **verified** that address (specs/api/accounts.md#address-verification): a typed `email_address`, an alias,
+or an address a CalDAV server lists grants nothing.
+
+- When the share is made, it is bound if exactly one other user proves the address; otherwise it waits.
+- A waiting share is bound when one other user, and only one, proves the address (checked when an address is
+  verified and when the user lists the shares made to them, best effort: a failure there never fails the list,
+  and the calendar reads never run it); it is `pending` for that user. A share stored before addresses were
+  normalized, with a non-ASCII domain as typed, is rewritten in the normalized form at that check.
+- A bound user sees the share (list, answer, leave, its events) only while they prove its address: a proof
+  that expired or an account address changed since hides it. A binding to a user who does not prove the
+  address (the `0019` backfill bound shares to holders of typed addresses) gives way to the one other user who
+  proves it, and the share is `pending` again; an address several users prove binds nobody new.
+- `calendar.shareTargets` offers verified addresses only; `own_address` means an address the owner proved; the
+  owner is shown to the recipient by an address the owner proved, else by user name.
+  `kind` is `user`
+  when the share is bound to a user, `email` otherwise. A share starts `pending`; the recipient accepts it
+  (`calendar.answerShare`) and it becomes `active`, which adds the calendar to `calendar.listCalendars`
+  (`readOnly: true`, `accountId` = the share id, `accountName` = the owner) and its events to
+  `calendar.listEvents`. Removing the share, or the calendar, takes it away at once.
 
 ## calendar.listShares
 
@@ -874,12 +889,12 @@ one VCALENDAR with the calendar's events and their time zones. 404 for an unknow
 
 ## calendar.listSharedWithMe
 
-`GET /api/calendar/shared-with-me`: the shares addressed to the user's mail addresses, pending and active.
+`GET /api/calendar/shared-with-me`: the shares bound to the user, pending and active.
 
 ## calendar.answerShare
 
 `POST /api/calendar/shared-with-me/:id` `{ accept }`. Accepting activates the share; refusing deletes it. 404 for
-a share not addressed to the user.
+a share not bound to the user.
 
 ## calendar.leaveShare
 

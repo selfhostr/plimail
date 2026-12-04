@@ -413,6 +413,18 @@ export async function rebaseForeignPositions(
         await sql<{ xmax: string }>`SELECT pg_snapshot_xmax(pg_current_snapshot())::text AS xmax`.execute(trx)
       ).rows[0]?.xmax as string;
       await afterSnapshot?.();
+      // sync_changes has no index on tx alone: probe each user's range of (user_id, tx, seq) first, so the
+      // usual start (nothing foreign) reads one index entry per user instead of the whole feed. The LIMIT in
+      // the lateral keeps the planner from flattening it into a scan.
+      const foreign = await sql<{ one: number }>`
+        SELECT 1 AS one FROM users u
+        CROSS JOIN LATERAL (
+          SELECT 1 FROM sync_changes c WHERE c.user_id = u.id AND c.tx >= ${xmax}::xid8 LIMIT 1
+        ) f
+        UNION ALL
+        SELECT 1 FROM sync_change_horizons WHERE tx >= ${xmax}::xid8
+        LIMIT 1`.execute(trx);
+      if (foreign.rows.length === 0) return 0;
       const rows = await sql`DELETE FROM sync_changes WHERE tx >= ${xmax}::xid8`.execute(trx);
       const horizons = await sql`DELETE FROM sync_change_horizons WHERE tx >= ${xmax}::xid8`.execute(trx);
       const n = Number(rows.numAffectedRows ?? 0n) + Number(horizons.numAffectedRows ?? 0n);
@@ -433,7 +445,8 @@ export const HELD_WARN_MS = 5 * 60_000;
  * Watches the server's xmin: while one write transaction stays open (anywhere on the Postgres server, since
  * transaction ids are server wide), every change after it is held back for every user. One warning per stall
  * once it lasts HELD_WARN_MS, with the oldest open write transaction this role may see, and one line when it
- * clears. `heldSinceMs` is for health checks: null while the feed flows.
+ * clears. `heldSinceMs`: when the current stall began, null while the feed flows (read by the tests; the log
+ * lines are the operator's signal).
  */
 type Snapshot = { xmin: string; xmax: string };
 const readSnapshot = async (db: Database): Promise<Snapshot | undefined> =>

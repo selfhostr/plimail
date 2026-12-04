@@ -26,6 +26,25 @@ export type BaselineSchema = {
 
 export class SchemaRefusedError extends Error {}
 
+/** PostgreSQL 14 or newer: the change feed (0056) needs `xid8` and `CREATE OR REPLACE TRIGGER`. */
+export const MIN_SERVER_VERSION_NUM = 140_000;
+
+/** Why the server is too old, or null. `num` is `server_version_num` (e.g. 160004 for 16.4). */
+export function serverVersionError(num: number, version = String(num)): string | null {
+  if (Number.isInteger(num) && num >= MIN_SERVER_VERSION_NUM) return null;
+  return `PostgreSQL ${version} is too old: Plimail needs PostgreSQL 14 or newer (16 is the tested version)`;
+}
+
+/** Reads the server's version and refuses one older than 14 (SchemaRefusedError). */
+export async function checkServerVersion(db: Database): Promise<void> {
+  const { rows } = await sql<{ num: string; version: string }>`
+    SELECT current_setting('server_version_num') AS num, current_setting('server_version') AS version`.execute(
+    db,
+  );
+  const error = serverVersionError(Number(rows[0]?.num), rows[0]?.version);
+  if (error) throw new SchemaRefusedError(error);
+}
+
 /** Any fixed key: two API processes starting at once on an empty database apply the schema once. */
 const LOCK_KEY = 7_361_204_918;
 
@@ -172,6 +191,7 @@ export async function ensureBaseSchema(
   log?: Pick<Logger, 'info' | 'warn'>,
   load: () => BaselineSchema = () => loadBaselineSchema(),
 ): Promise<'present' | 'applied'> {
+  await checkServerVersion(db);
   const tables = await publicTables(db);
   if (tables.includes('users')) {
     await checkLegacySchema(db, log);
@@ -295,6 +315,12 @@ export async function runSchemaCheck(
 ): Promise<0 | 1> {
   // Read only by construction, and enforced by Postgres: a write here fails with "read-only transaction".
   const code = await readOnly(db, async (trx): Promise<0 | 1> => {
+    try {
+      await checkServerVersion(trx);
+    } catch (err) {
+      out.stderr((err as Error).message);
+      return 1;
+    }
     const tables = await publicTables(trx);
     if (tables.length === 0) {
       out.stdout('the database is empty: the base schema will be applied at the first start');

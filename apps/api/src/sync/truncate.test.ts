@@ -141,4 +141,19 @@ describe('sync.changes after a logical restore (positions of another cluster)', 
     expect(await rebaseForeignPositions(t.db, { warn: (o) => warned.push(o) })).toBe(0);
     expect(warned).toHaveLength(1);
   });
+
+  it('the start check finds a foreign feed row alone (no horizon), through the per-user index probe', async () => {
+    const { userId } = await seed();
+    const [{ far }] = await q(
+      'SELECT (pg_snapshot_xmax(pg_current_snapshot())::text::numeric + 1000000)::text AS far',
+    );
+    await q(
+      "INSERT INTO sync_changes (user_id, kind, entity_id, op, tx) VALUES ($1, 'message', 'ghost2', 'upsert', $2::xid8)",
+      [userId, far],
+    );
+    const warned: object[] = [];
+    expect(await rebaseForeignPositions(t.db, { warn: (o) => warned.push(o) })).toBe(1);
+    expect(await q("SELECT 1 FROM sync_changes WHERE entity_id = 'ghost2'")).toHaveLength(0);
+    expect(warned).toHaveLength(1);
+  });
 });

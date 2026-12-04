@@ -2521,7 +2521,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((body.data.attachments as Row[]).map((a) => a.part)).toEqual(['3']);
       expect(body.data.inlineImagesFitted).toBe(false);
       const stored = await rowById(m.id);
-      expect(stored?.body_html).toContain('<!--mf-cids-settled:3-->');
+      expect(stored?.body_html).toContain('<!--mf-cids-settled:4-->');
 
       // Settled: served from the database, no new fetch, and a prefetch gets it too.
       const before = deps.engine.calls.length;

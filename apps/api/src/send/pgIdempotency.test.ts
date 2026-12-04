@@ -41,7 +41,11 @@ const identity = {
 const body = { accountId: 'acc', to: ['b@example.test'] };
 
 /** A process: its own Outbox (own memory, own held sends) on the shared table. */
-function processOn(send: Delivery['send'], now: () => number = Date.now) {
+function processOn(
+  send: Delivery['send'],
+  now: () => number = Date.now,
+  keys: PgIdempotencyKeys = new PgIdempotencyKeys(t.db),
+) {
   const mailbox: OutgoingMailbox = {
     append: async () => 1,
     findUidByMessageId: async () => null,
@@ -54,10 +58,7 @@ function processOn(send: Delivery['send'], now: () => number = Date.now) {
     deleteSentDraft: async () => {},
     learnRecipients: async () => {},
   };
-  const outbox = new Outbox(
-    { mailbox, bookkeeping, later: () => {} },
-    { idempotency: new PgIdempotencyKeys(t.db), now },
-  );
+  const outbox = new Outbox({ mailbox, bookkeeping, later: () => {} }, { idempotency: keys, now });
   const prepare = async (input: SendInput): Promise<Delivery> => {
     const built = buildMessage(input, identity, html);
     return {
@@ -115,6 +116,31 @@ describe('PgIdempotencyKeys', () => {
     ]);
     await t.pool.query('DELETE FROM users WHERE id = $1', [a]);
     expect((await t.pool.query('SELECT 1 FROM send_idempotency WHERE user_id = $1', [a])).rows).toEqual([]);
+  });
+
+  it('frees a lost held answer only while it is that exact, never-started answer, and only once', async () => {
+    const keys = new PgIdempotencyKeys(t.db);
+    const a = await user();
+    const answer = {
+      ok: true,
+      pending: true,
+      pendingId: 'p-1',
+      sendAt: new Date().toISOString(),
+      remainingMs: 0,
+    } as const;
+    await keys.store(a, 'h', { ...answer, started: true });
+    expect(await keys.releaseLost(a, 'h', 'p-1')).toBe(false);
+    await keys.store(a, 'h', answer);
+    expect(await keys.releaseLost(a, 'h', 'p-2')).toBe(false);
+    const tries = await Promise.all(Array.from({ length: 5 }, () => keys.releaseLost(a, 'h', 'p-1')));
+    expect(tries.filter(Boolean)).toHaveLength(1);
+    expect(await keys.get(a, 'h')).toBeNull();
+    // Neither a marker nor a result is ever freed this way.
+    await keys.reserve(a, 'h');
+    expect(await keys.releaseLost(a, 'h', 'p-1')).toBe(false);
+    await keys.store(a, 'h', { ok: true });
+    expect(await keys.releaseLost(a, 'h', 'p-1')).toBe(false);
+    expect(await keys.get(a, 'h')).toEqual({ ok: true });
   });
 });
 
@@ -187,6 +213,59 @@ describe('a send retried after a restart', () => {
     expect(send).toHaveBeenCalledOnce();
     // Cleanup: the crashed process's timer must never fire in this test run.
     await crashed.outbox.held.cancel(u, (held.body as { pendingId: string }).pendingId);
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it('sends a lost held send once when two retries come at the same time', async () => {
+    const u = await user();
+    const send = vi.fn(async () => ({
+      accepted: ['b@example.test'],
+      rejected: [],
+    })) as unknown as Delivery['send'];
+    const crashed = processOn(send);
+    const held = await crashed.outbox.send(u, { ...body, undoSeconds: 30 }, 'twin-1', crashed.prepare);
+    expect(held.status).toBe(202);
+    const later = Date.now() + 30_000 + HELD_LOST_AFTER_MS + 1_000;
+    const [a, b] = [processOn(send, () => later), processOn(send, () => later)];
+    const answers = await Promise.all([
+      a.outbox.send(u, body, 'twin-1', a.prepare),
+      b.outbox.send(u, body, 'twin-1', b.prepare),
+    ]);
+    expect(answers.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(send).toHaveBeenCalledOnce();
+    await crashed.outbox.held.cancel(u, (held.body as { pendingId: string }).pendingId);
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it('does not send a held message whose started mark cannot be written, and frees the key', async () => {
+    const u = await user();
+    const send = vi.fn(async () => ({
+      accepted: ['b@example.test'],
+      rejected: [],
+    })) as unknown as Delivery['send'];
+    // The database refuses the `started` mark (three attempts): no SMTP, the send fails, the key is freed.
+    const keys = new PgIdempotencyKeys(t.db);
+    const store = keys.store.bind(keys);
+    keys.store = async (userId, key, value) => {
+      if ('started' in value) throw new Error('connection terminated');
+      await store(userId, key, value);
+    };
+    const p = processOn(send, Date.now, keys);
+    const held = await p.outbox.send(u, { ...body, undoSeconds: 1 }, 'mark-1', p.prepare);
+    expect(held.status).toBe(202);
+    const { pendingId } = held.body as { pendingId: string };
+    expect(p.outbox.held.sendNow(u, pendingId)).toEqual({ started: true, status: 'sending' });
+    await vi.waitFor(() => expect(p.outbox.held.status(u, pendingId).status).toBe('failed'), {
+      timeout: 3000,
+    });
+    expect(send).not.toHaveBeenCalled();
+    expect(await keys.get(u, 'mark-1')).toBeNull();
+    // The reopened message, sent again with the same key, goes out once.
+    const retry = processOn(send);
+    expect(await retry.outbox.send(u, body, 'mark-1', retry.prepare)).toEqual({
+      status: 200,
+      body: { ok: true },
+    });
     expect(send).toHaveBeenCalledOnce();
   });
 

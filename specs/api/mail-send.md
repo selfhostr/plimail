@@ -234,10 +234,14 @@ The composer sends a stable `X-Idempotency-Key` header (cut to 128 chars) per lo
 the user. A retry with a key whose send finished gets the cached answer (24 h). A held send's cached
 answer is returned with a fresh `remainingMs` while its job is known to this process. When it is not
 (another replica, or a process that stopped): once the job had started delivering (a `started` mark is
-written under the key before SMTP) the answer is
+written under the key before SMTP; if that write still fails after three attempts, the job does not
+start SMTP, frees the key and ends `failed` with the generic retry wording, so the client reopens the
+message) the answer is
 `409 { "error": "This message may already have been sent. Check the Sent folder before sending it again.", "code": "check_sent" }`
 and nothing is sent; if it never started, the pending answer is replayed until 60 s past `sendAt` (a live
-replica starts it at `sendAt`), then the send is taken as lost: the key is freed and the request sends anew. A concurrent request with the same key while delivery runs (an
+replica starts it at `sendAt`), then the send is taken as lost: the key is freed and the request sends anew. That release is a compare
+and delete on the exact never-started answer: of two retries at the same time only one frees it and
+sends, the other gets `409 This message is already being sent.` A concurrent request with the same key while delivery runs (an
 in-flight marker, 5 min TTL, taken just before delivery) gets `409`. A failure before delivery frees
 the key. The new backend keeps the keys in Postgres (table `send_idempotency`, migration 0062): a
 deploy or a restart between two retries of the native app replays the answer instead of sending again,

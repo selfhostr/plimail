@@ -1,26 +1,73 @@
 // The lock screen (`locked` in `auth.me`, or a 423 from any call). The app stays mounted behind it, hidden,
-// so what was open comes back after the PIN.
+// so what was open comes back after the PIN. What shows behind the card is a drawn silhouette, not the app.
+// PINs are 4 to 6 digits (`auth.setLockPin`), so there are six boxes: the sixth digit unlocks by itself, a
+// shorter PIN is sent with Enter.
 import { ApiError, route, SessionExpiredError } from '@plimail/client';
-import { Button } from '@plimail/ui';
+import { cx } from '@plimail/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { api, type Me } from '../../app/api.ts';
-import s from './Auth.module.css';
-import { AuthPage, Field, Form, FormAlert } from './AuthLayout.tsx';
+import { IconLock } from './icons.tsx';
+import s from './LockScreen.module.css';
 import { useSignOut } from './queries.ts';
 import { a } from './strings.ts';
 
+const PIN_LENGTH = 6;
+const BOXES = Array.from({ length: PIN_LENGTH }, (_, i) => i);
+const GHOST_ROWS = [
+  ['55%', '85%'],
+  ['40%', '70%'],
+  ['62%', '90%'],
+  ['35%', '75%'],
+  ['50%', '80%'],
+  ['45%', '65%'],
+  ['58%', '88%'],
+  ['38%', '72%'],
+];
+
+type Wrong = { left: number | null; round: number };
+
+/** A decorative stand-in for the app, blurred; it holds no real content. */
+function Silhouette() {
+  return (
+    <>
+      <div className={s.back} aria-hidden="true">
+        <div className={s.ghostSide}>
+          <div className={s.ghostButton} style={{ width: '70%' }} />
+          {['80%', '60%', '72%', '50%'].map((w) => (
+            <div key={w} className={s.bar} style={{ width: w }} />
+          ))}
+        </div>
+        <div className={s.ghostList}>
+          {GHOST_ROWS.map(([top, bottom]) => (
+            <div key={top} className={s.ghostRow}>
+              <div className={s.barStrong} style={{ width: top }} />
+              <div className={s.bar} style={{ width: bottom, height: 10 }} />
+            </div>
+          ))}
+        </div>
+        <div className={s.ghostPane}>
+          <div className={s.ghostTitle} style={{ width: '50%' }} />
+          <div className={s.ghostBlock} />
+        </div>
+      </div>
+      <div className={s.veil} aria-hidden="true" />
+    </>
+  );
+}
+
 export function LockScreen({ user }: { user: Me | undefined }) {
   const [pin, setPin] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [wrong, setWrong] = useState<Wrong | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const router = useRouter();
   const signOut = useSignOut();
   const hasPin = user?.hasLockPin !== false;
 
   const unlock = useMutation({
-    mutationFn: () => api.call(route('auth.unlock'), { body: { pin } }),
+    mutationFn: (code: string) => api.call(route('auth.unlock'), { body: { pin: code } }),
     onSuccess: () => {
       queryClient.setQueryData<{ user: Me }>(['auth.me'], (old) =>
         old ? { user: { ...old.user, locked: false } } : old,
@@ -30,7 +77,10 @@ export function LockScreen({ user }: { user: Me | undefined }) {
     },
     onError: async (err) => {
       setPin('');
-      const body = err instanceof ApiError ? (err.body as { signedOut?: unknown } | undefined) : undefined;
+      const body =
+        err instanceof ApiError
+          ? (err.body as { signedOut?: unknown; attemptsLeft?: unknown } | undefined)
+          : undefined;
       // The fifth wrong PIN ends the session; a 401 that is not about the PIN means it was already gone.
       if (err instanceof SessionExpiredError && (body?.signedOut === true || !/pin/i.test(err.message))) {
         const redirect = router.state.location.href;
@@ -42,55 +92,116 @@ export function LockScreen({ user }: { user: Me | undefined }) {
         });
         return;
       }
-      setError(
-        err instanceof ApiError && err.status === 401
-          ? a.errors.pin
-          : err instanceof ApiError && err.status === 400
-            ? a.errors.required
-            : a.errors.server,
-      );
+      if (err instanceof ApiError && err.status === 401) {
+        setFailure(null);
+        const left = typeof body?.attemptsLeft === 'number' ? body.attemptsLeft : null;
+        setWrong((w) => ({ left, round: (w?.round ?? 0) + 1 }));
+        return;
+      }
+      setWrong(null);
+      setFailure(err instanceof ApiError && err.status === 400 ? a.errors.required : a.errors.server);
     },
   });
 
-  const submit = () => {
-    if (pin === '') {
-      setError(a.errors.required);
-      return;
-    }
-    setError(null);
-    unlock.mutate();
+  const send = (code: string) => {
+    if (unlock.isPending) return;
+    setWrong(null);
+    setFailure(null);
+    unlock.mutate(code);
+  };
+
+  const onChange = (value: string) => {
+    if (unlock.isPending) return;
+    const digits = value.replace(/\D/g, '').slice(0, PIN_LENGTH);
+    setPin(digits);
+    if (wrong) setWrong(null);
+    if (digits.length === PIN_LENGTH) send(digits);
   };
 
   const name = user ? (user.displayName ?? user.username) : null;
+  const error = wrong ? (wrong.left === null ? a.lock.wrong : a.lock.triesLeft(wrong.left)) : failure;
+  const done = unlock.isPending && pin.length === PIN_LENGTH;
+  const errorId = 'lock-error';
+
   return (
-    <AuthPage title={a.lock.title} hint={hasPin ? a.lock.hint : a.lock.noPin}>
-      {name ? <p className={s.secret}>{a.lock.who(name)}</p> : null}
-      {hasPin ? (
-        <Form onSubmit={submit}>
-          <Field
-            label={a.lock.pin}
-            name="pin"
-            type="password"
-            inputMode="numeric"
-            autoComplete="off"
-            maxLength={6}
-            value={pin}
-            onChange={(e) => setPin(e.target.value)}
-            autoFocus
-            invalid={!!error}
-            className={s.code}
-          />
-          <FormAlert message={error} />
-          <Button type="submit" variant="primary" className={s.submit} isDisabled={unlock.isPending}>
-            {a.lock.submit}
-          </Button>
-        </Form>
-      ) : null}
-      <div className={s.actions}>
-        <Button className={s.wide} onPress={() => void signOut()}>
-          {a.lock.signOut}
-        </Button>
-      </div>
-    </AuthPage>
+    <main id="main" className={s.lock}>
+      <Silhouette />
+      <section className={s.card}>
+        <div className={s.avatarWrap}>
+          <div className={s.avatar} aria-hidden="true">
+            {(name ?? '?').trim().charAt(0).toUpperCase()}
+          </div>
+          <div className={s.badge} aria-hidden="true">
+            <IconLock />
+          </div>
+        </div>
+        <div className={s.who}>
+          <h1 className={s.name}>{name ?? a.lock.title}</h1>
+          {name ? <p className={s.state}>{a.lock.title}</p> : null}
+        </div>
+        {hasPin ? (
+          <form
+            className={s.form}
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (pin !== '') send(pin);
+            }}
+          >
+            <label className={s.pinField}>
+              <span className={s.pinLabel}>{a.lock.pin}</span>
+              <input
+                className={s.pinInput}
+                name="pin"
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={PIN_LENGTH}
+                value={pin}
+                onChange={(e) => onChange(e.target.value)}
+                // biome-ignore lint/a11y/noAutofocus: the PIN is the only thing this screen asks for
+                autoFocus
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? errorId : undefined}
+              />
+              <span key={wrong?.round ?? 0} className={cx(s.pinRow, !!wrong && s.shake)} aria-hidden="true">
+                {BOXES.map((i) => (
+                  <span
+                    key={i}
+                    className={cx(s.box, i === pin.length && s.next, done && s.done, !!wrong && s.wrong)}
+                  >
+                    {i < pin.length ? <span className={s.dot} /> : null}
+                  </span>
+                ))}
+              </span>
+            </label>
+            {error ? (
+              <p id={errorId} role="alert" className={s.message} data-tone="error">
+                {error}
+              </p>
+            ) : (
+              <p role="status" className={s.message} data-tone={done ? 'ok' : undefined}>
+                {done ? a.lock.unlocking : a.lock.help}
+              </p>
+            )}
+          </form>
+        ) : (
+          <p role="status" className={s.message}>
+            {a.lock.noPin}
+          </p>
+        )}
+        <div className={s.rule} aria-hidden="true" />
+        <div className={cx(s.links, !hasPin && s.linksSolo)}>
+          {hasPin ? (
+            <button type="button" className={s.link} onClick={() => void signOut('pinForgotten')}>
+              {a.lock.forgot}
+            </button>
+          ) : null}
+          <button type="button" className={s.link} onClick={() => void signOut()}>
+            {a.lock.signOut}
+          </button>
+        </div>
+      </section>
+    </main>
   );
 }

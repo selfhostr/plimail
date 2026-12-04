@@ -702,6 +702,11 @@ const CASES: Record<string, Case> = {
     req: (v) =>
       post('/api/mail/folders/rename', { accountId: v.accountId, oldPath: 'Projects', newName: 'P2' }),
   },
+  'mail.moveFolder': {
+    error: ACCOUNT,
+    req: (v) =>
+      post('/api/mail/folders/move', { accountId: v.accountId, path: 'Projects/2026', parentPath: null }),
+  },
   'mail.emptyFolder': {
     error: ACCOUNT,
     req: (v) => post('/api/mail/folders/empty', { accountId: v.accountId, path: 'Trash' }),

@@ -75,6 +75,7 @@ describe('markup the sanitizer never saw cannot reach a stored or served body', 
   it('a storage marker splitting a closing tag stays text', () => {
     for (const marker of [
       CIDS_SETTLED,
+      '<!--mf-cids-settled:3-->',
       '<!--mf-cids-settled:2-->',
       '<!--mf-cids-settled-->',
       LIGHT_ONLY_MARKER,
@@ -120,6 +121,7 @@ describe('markup the sanitizer never saw cannot reach a stored or served body', 
     'style>',
     'p{}',
     CIDS_SETTLED,
+    '<!--mf-cids-settled:3-->',
     '<!--mf-cids-settled:2-->',
     '<!--mf-cids-settled-->',
     LIGHT_ONLY_MARKER,
@@ -146,6 +148,7 @@ describe('markup the sanitizer never saw cannot reach a stored or served body', 
   // A closing or opening style tag cut anywhere, with something that a later step might delete in the cut.
   const cut = fc.constantFrom(
     CIDS_SETTLED,
+    '<!--mf-cids-settled:3-->',
     '<!--mf-cids-settled:2-->',
     '<!--mf-cids-settled-->',
     LIGHT_ONLY_MARKER,

@@ -802,6 +802,11 @@
   white-space: pre-line;
 }
 
+.signatureImages {
+  display: block;
+  margin-top: var(--space-3);
+}
+
 .signatureNote {
   color: var(--c-ink-3);
   font-size: var(--fs-xs);
@@ -945,7 +950,7 @@
   border: 1px solid var(--c-line-strong);
   border-bottom: 0;
   border-radius: var(--radius-card) var(--radius-card) 0 0;
-  background: var(--c-surface-raised);
+  background: var(--c-canvas);
   box-shadow: var(--shadow-float);
   overflow: hidden;
   transform-origin: bottom right;
@@ -1022,7 +1027,7 @@
 .popup {
   display: flex;
   height: 100dvh;
-  background: var(--c-surface-raised);
+  background: var(--c-canvas);
   color: var(--c-ink);
 }
 

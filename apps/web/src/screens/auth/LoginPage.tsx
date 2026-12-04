@@ -14,6 +14,7 @@ import s from './Auth.module.css';
 import { AuthPage, Field, Form, FormAlert, Links, Notice } from './AuthLayout.tsx';
 import { loginError, passkeyError } from './errors.ts';
 import { IconKey } from './icons.tsx';
+import { NewPinStep } from './NewPin.tsx';
 import { createLoginRequest, type LoginRequest, PhoneSignIn } from './PhoneSignIn.tsx';
 import { getAssertion, passkeysSupported } from './passkey.ts';
 import { useFinishSignIn, usePasskeyStatus, useRegistrationStatus } from './queries.ts';
@@ -25,10 +26,15 @@ export function LoginPage({ search }: { search: LoginSearch }) {
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [phone, setPhone] = useState<LoginRequest | null>(null);
+  const [newPin, setNewPin] = useState(false);
   const finish = useFinishSignIn();
-  const signedIn = () => void finish(search.redirect);
+  const done = () => void finish(search.redirect);
+  // After "Code oublié ?": a sign-in with a credential lets the user choose a new PIN without the old one.
+  const signedIn = search.notice === 'pinForgotten' ? () => setNewPin(true) : done;
 
-  if (phone) return <PhoneSignIn initial={phone} onSignedIn={signedIn} onBack={() => setPhone(null)} />;
+  if (newPin) return <NewPinStep onDone={done} />;
+  // A QR sign-in typed no credential here: the server would ask for the old PIN, so it goes straight in.
+  if (phone) return <PhoneSignIn initial={phone} onSignedIn={done} onBack={() => setPhone(null)} />;
 
   if (challenge) {
     return (

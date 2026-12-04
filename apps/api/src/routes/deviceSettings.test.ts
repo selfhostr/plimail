@@ -119,7 +119,7 @@ describe('settings with a device token', () => {
     });
     expect(await call('POST', '/api/auth/unlock', { pin: '0000' })).toEqual({
       status: 401,
-      body: { error: 'Incorrect PIN' },
+      body: { error: 'Incorrect PIN', attemptsLeft: 4 },
     });
     expect((await call('GET', '/api/auth/me')).status).toBe(200);
     // The server lock is for browser sessions: the app locks itself.

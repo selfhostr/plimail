@@ -184,6 +184,50 @@ export const mailExtraHandlers = [
     folder.name = newName;
     return HttpResponse.json({ ok: true, newPath });
   }),
+  // As the server: one RENAME that takes the subfolders along, refused for special folders, into itself,
+  // or onto a name already there (packages/imap, apps/api mail/folders.ts).
+  http.post(path('mail.moveFolder'), async ({ request }) => {
+    const {
+      accountId,
+      path: from,
+      parentPath,
+    } = await json<{
+      accountId: string;
+      path: string;
+      parentPath: string | null;
+    }>(request);
+    const list = foldersOf(accountId);
+    const refuse = (status: number, code: string, error: string) =>
+      HttpResponse.json({ error, code }, { status });
+    const source = list.find((f) => f.path === from);
+    if (!source) return refuse(404, 'not_found', 'Folder not found');
+    if (parentPath !== null && !list.some((f) => f.path === parentPath))
+      return refuse(404, 'not_found', 'Destination folder not found');
+    const under = (p: string, of: string) => p === of || p.startsWith(`${of}/`);
+    if (list.some((f) => under(f.path, from) && (f.special_use || f.path.toUpperCase() === 'INBOX')))
+      return refuse(400, 'protected', 'This folder cannot be moved');
+    if (parentPath !== null && under(parentPath, from))
+      return refuse(400, 'into_itself', 'A folder cannot be moved into itself or one of its subfolders');
+    const leaf = from.split('/').at(-1) ?? from;
+    const to = parentPath === null ? leaf : `${parentPath}/${leaf}`;
+    if (to === from) return HttpResponse.json({ ok: true, newPath: from });
+    if (list.some((f) => f.path === to) || to.toUpperCase() === 'INBOX')
+      return refuse(409, 'exists', 'A folder with this name already exists there');
+    for (const f of list) if (under(f.path, from)) f.path = to + f.path.slice(from.length);
+    mail.repathFolderMail(accountId, from, to);
+    return HttpResponse.json({ ok: true, newPath: to });
+  }),
+  http.post(path('mail.markAllRead'), async ({ request }) => {
+    const { accountId, folder } = await json<{ accountId: string; folder: string }>(request);
+    const changed = mail.markFolderRead(accountId, folder);
+    const row = foldersOf(accountId).find((f) => f.path === folder);
+    if (row) {
+      row.unread_count = 0;
+      row.cached_unread_count = 0;
+    }
+    echoFlags(changed, { is_read: true }, false, () => accountId);
+    return HttpResponse.json({ ok: true });
+  }),
   http.post(path('mail.deleteFolder'), async ({ request }) => {
     const { accountId, path: p } = await json<{ accountId: string; path: string }>(request);
     const list = foldersOf(accountId);

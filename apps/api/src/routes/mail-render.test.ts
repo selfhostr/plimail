@@ -97,7 +97,7 @@ describe('mail.renderBody', () => {
     expect(html).not.toMatch(/https?:\/\//);
   });
 
-  it('defaults to the dark theme with the email dark CSS; light drops it for a white canvas', async () => {
+  it('defaults to the dark theme with the email dark CSS; light drops it, leaving the canvas to the pane', async () => {
     const w = await world();
     // Fetched, so the store pipeline splits the dark-scheme CSS out as it does for mail.getBody.
     const id = await w.message(
@@ -115,7 +115,7 @@ describe('mail.renderBody', () => {
     expect(await (await w.get(`/api/mail/messages/${id}/render?theme=dark`)).text()).toBe(dark);
 
     const light = await (await w.get(`/api/mail/messages/${id}/render?theme=light`)).text();
-    expect(light).toContain('html{color-scheme:light;background:#ffffff}');
+    expect(light).toContain('html{color-scheme:light;background:transparent}');
     expect(light).toContain('<meta name="color-scheme" content="light">');
     expect(light).not.toContain('#d4d7dc');
     expect(light).not.toContain('color:#eee');

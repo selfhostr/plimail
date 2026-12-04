@@ -2,6 +2,10 @@
 import type { ReactNode } from 'react';
 
 export type MenuIconName =
+  | 'reply'
+  | 'replyAll'
+  | 'forward'
+  | 'forwardEml'
   | 'read'
   | 'unread'
   | 'snooze'
@@ -24,6 +28,15 @@ export type MenuIconName =
   | 'vip';
 
 const paths: Record<MenuIconName, ReactNode> = {
+  reply: <path d="M10 6 4 12l6 6M4 12h9a7 7 0 0 1 7 7v1" />,
+  replyAll: <path d="M8 7 3 12l5 5M13 7l-5 5 5 5M8 12h6a6 6 0 0 1 6 6v1" />,
+  forward: <path d="m14 6 6 6-6 6M20 12h-9a7 7 0 0 0-7 7v1" />,
+  forwardEml: (
+    <>
+      <path d="m14 6 6 6-6 6M20 12h-9a7 7 0 0 0-7 7v1" />
+      <path d="M4 4.5h5" />
+    </>
+  ),
   read: <path d="M4 9.5 12 4l8 5.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 9.5l8 5.5 8-5.5" />,
   unread: (
     <>

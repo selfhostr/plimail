@@ -260,6 +260,22 @@
   opacity: 0.5;
 }
 
+/* A folder being dragged (screens/mail/folderMove.ts): the places that would refuse it are greyed, the one
+   under the pointer is lit like a message drop, and the dragged row itself fades. */
+.dropNo {
+  opacity: 0.4;
+}
+
+.dropOver {
+  border-radius: var(--radius-item);
+  background: var(--c-selected);
+  box-shadow: inset 0 0 0 1px var(--c-selected-line);
+}
+
+.dragSource {
+  opacity: 0.5;
+}
+
 .folderLink {
   flex: 1;
   min-width: 0;

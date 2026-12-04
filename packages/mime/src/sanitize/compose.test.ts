@@ -39,3 +39,21 @@ it('a signature allows fewer tags than a body', () => {
   );
   expect(sanitizeSignature('<blockquote>q</blockquote><h4>h</h4>')).toBe('qh');
 });
+
+it('a signature keeps the styles that dress text and boxes, never one that places or layers them, nor a class', () => {
+  expect(
+    sanitizeSignature(
+      '<p class="toast" style="position:fixed;top:0;left:0;z-index:99;color:#c00;font-size:12px;transform:scale(9)">a</p>',
+    ),
+  ).toBe('<p style="color:#c00;font-size:12px">a</p>');
+  expect(sanitizeSignature('<td style="margin:-400px;padding:4px;border:1px solid #ccc">x</td>')).toContain(
+    'style="padding:4px;border:1px solid #ccc"',
+  );
+  expect(
+    sanitizeSignature(
+      '<span style="background-color:url(https://t.example/p.gif);width:calc(100vw)">x</span>',
+    ),
+  ).toBe('<span>x</span>');
+  // A composed body keeps what the editor writes (classes of code blocks included).
+  expect(sanitizeComposeBody('<p style="position:fixed">a</p>')).toContain('position:fixed');
+});

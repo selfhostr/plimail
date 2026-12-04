@@ -1,11 +1,5 @@
 /* The picker uses the mail menus' surface (docs/design/Main.dc.html, the AI menu); the chips, the attachment chips'. */
 
-.trigger {
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
-}
-
 .popover {
   width: max-content;
   border: 1px solid var(--c-line-strong);

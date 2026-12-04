@@ -38,7 +38,7 @@ export function createApp(deps: AppDeps, opts: CreateAppOptions = {}): Hono<AppE
   });
   app.use('*', warnOnExposedProxyTrust(deps.log, config.trustProxyHops));
   app.use('*', corsMiddleware(config.corsOrigin));
-  app.use('*', securityHeaders(config.trustProxy));
+  app.use('*', securityHeaders(config.trustProxy, config.appUrl));
   // `/oauth/*` is outside `/api` but is a session route like the rest (oauth.result, the provider sign-ins).
   const sessionMw = sessionMiddleware({
     store: deps.sessions,

@@ -40,6 +40,29 @@ export function setBroadcaster(fn: (message: string) => void) {
   broadcast = fn;
 }
 
+/** An event of the hub to every connected page; nothing when no socket is served (a test without `handlers.ts`). */
+export function pushEvent(event: object) {
+  broadcast?.(JSON.stringify(event));
+}
+
+/**
+ * What the hub does after a read or a star: `message_flags` to every client, the one that asked too (the single
+ * routes name the account, the bulk ones do not). The large mailbox of the perf scenarios sends its own events.
+ */
+export function echoFlags(
+  ids: string[],
+  flags: { is_read?: boolean; is_starred?: boolean },
+  withAccount: boolean,
+  accountOf: (id: string) => string | undefined,
+) {
+  const accountId = withAccount ? accountOf(ids[0] ?? '') : undefined;
+  pushEvent({
+    type: 'message_flags',
+    ...(accountId ? { accountId } : {}),
+    changes: ids.filter((id) => accountOf(id) !== undefined).map((id) => ({ id, ...flags })),
+  });
+}
+
 /** In `vite --mode mock` only: a backfill that counts up on `/ws`, then the sync complete. */
 function simulateSync(accountId: string) {
   if (import.meta.env.MODE !== 'mock' || !broadcast || syncing.has(accountId)) return;

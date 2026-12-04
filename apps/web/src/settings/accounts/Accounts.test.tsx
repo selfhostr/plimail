@@ -1,12 +1,15 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { setExpectedUser } from '../../app/activeUser.ts';
 import { preferencePatches } from '../../mocks/handlers.ts';
 import { server } from '../../mocks/server.ts';
 import { accountCalls, accountsHandlers, resetAccountsMocks } from '../../mocks/settings/accounts.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { OauthChoice } from './AccountDialog.tsx';
+import { OAuthResultNotice, oauthStartHref } from './oauth.tsx';
 
 // This section's mock server answers before the app-wide one (which other screens share).
 beforeEach(() => server.use(...accountsHandlers));
@@ -280,29 +283,122 @@ describe('add an account', () => {
     expect(await within(dialog).findByText(/La recherche a échoué/)).toBeTruthy();
   });
 
-  it('offers Google sign-in, disabled with the reason when the server has none configured', async () => {
+  it('hides Google sign-in and says why when the server has none configured', async () => {
     const { user } = await open();
     const dialog = await fillAndDetect(user, 'noe@gmail.com');
-    const button = await within(dialog).findByRole('button', { name: 'Se connecter avec Google' });
-    await waitFor(() => expect(button).toHaveProperty('disabled', true));
-    expect(within(dialog).getByText(/n'a pas configuré la connexion avec Google/)).toBeTruthy();
+    expect(await within(dialog).findByText(/n'a pas configuré la connexion avec Google/)).toBeTruthy();
     expect(within(dialog).queryByRole('link', { name: 'Se connecter avec Google' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Se connecter avec Google' })).toBeNull();
+  });
+
+  it('offers the provider buttons at once when the server has them configured', async () => {
+    server.use(http.get('*/api/integrations/status', () => HttpResponse.json(configuredStatus)));
+    const { user } = await open();
+    await user.click(screen.getByRole('button', { name: 'Ajouter un compte' }));
+    const dialog = await screen.findByRole('dialog');
+    const google = await within(dialog).findByRole('link', { name: 'Se connecter avec Google' });
+    expect(google.getAttribute('href')).toMatch(/^\/oauth\/google\?(.+&)?from=settings$/);
+    expect(within(dialog).getByRole('link', { name: 'Se connecter avec Microsoft' })).toBeTruthy();
   });
 });
 
+const configuredStatus = {
+  microsoft: {
+    configured: true,
+    builtinApp: false,
+    builtinAppShipped: false,
+    personalAccounts: false,
+    personalVia: null,
+    workAccounts: false,
+    workRedirect: true,
+    personalRedirect: false,
+  },
+  google: { configured: true, signIn: true, envRedirectUri: false },
+};
+
 describe('OAuth choice', () => {
+  beforeEach(() => setExpectedUser(null));
+
   it('is a full page link to the provider when it is configured', () => {
-    render(<OauthChoice kind="google" name="Google" loading={false} configured />);
+    render(<OauthChoice kind="google" name="Google" loading={false} configured from="settings" />);
     expect(screen.getByRole('link', { name: 'Se connecter avec Google' }).getAttribute('href')).toBe(
-      '/oauth/google',
+      '/oauth/google?from=settings',
     );
   });
 
   it('points Microsoft to its own start route', () => {
-    render(<OauthChoice kind="microsoft" name="Microsoft" loading={false} configured />);
+    render(<OauthChoice kind="microsoft" name="Microsoft" loading={false} configured from="app" />);
     expect(screen.getByRole('link', { name: 'Se connecter avec Microsoft' }).getAttribute('href')).toBe(
-      '/oauth/microsoft',
+      '/oauth/microsoft?from=app',
     );
+  });
+
+  it('names the account to sign in again and the user the page shows', () => {
+    setExpectedUser('u-1');
+    try {
+      expect(oauthStartHref('google', { accountId: 'a-1' })).toBe('/oauth/google?accountId=a-1&user=u-1');
+    } finally {
+      setExpectedUser(null);
+    }
+  });
+});
+
+describe('OAuth result', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  it('reads the outcome once, says it, and cleans the address', async () => {
+    let reads = 0;
+    server.use(
+      http.get('*/oauth/result', () => {
+        reads++;
+        return HttpResponse.json({
+          result: { ok: true, provider: 'google', accountId: 'a1', email: 'noe@gmail.com', created: true },
+        });
+      }),
+    );
+    window.history.replaceState(null, '', '/settings/accounts?oauth_success=google&oauth_result=1');
+    const queryClient = new QueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <OAuthResultNotice />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('noe@gmail.com est connecté.')).toBeTruthy();
+    expect(window.location.search).toBe('');
+    expect(reads).toBe(1);
+  });
+
+  it('explains a sign-in made with another address', async () => {
+    server.use(
+      http.get('*/oauth/result', () =>
+        HttpResponse.json({
+          result: {
+            ok: false,
+            provider: 'microsoft',
+            error: 'wrong_account',
+            signedInAs: 'x@contoso.example',
+            expected: 'y@contoso.example',
+          },
+        }),
+      ),
+    );
+    window.history.replaceState(null, '', '/?oauth_error=wrong_account&oauth_result=1');
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <OAuthResultNotice />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(/en tant que x@contoso.example, pas y@contoso.example/)).toBeTruthy();
+    expect(screen.getByText("La connexion avec Microsoft n'a pas abouti")).toBeTruthy();
+  });
+
+  it('shows nothing without oauth parameters', () => {
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <OAuthResultNotice />
+      </QueryClientProvider>,
+    );
+    expect(container.textContent).toBe('');
   });
 });
 

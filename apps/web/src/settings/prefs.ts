@@ -7,8 +7,10 @@ import { useEffect } from 'react';
 import type { z } from 'zod';
 import { api } from '../app/api.ts';
 import { setUndoNotices } from '../screens/mail/undo.ts';
+import { setCustomKeys } from '../shortcuts/custom.ts';
 import { setShortcutsEnabled, setTasksEnabled } from '../shortcuts/enabled.ts';
 import { type Theme, toTheme } from '../theme.ts';
+import { type Density, densityOf, layoutValue, type TextSize, textSizeOf } from './appearance.ts';
 
 export type { Theme };
 export type Language = 'fr' | 'en' | 'de';
@@ -18,6 +20,7 @@ export type MarkRead = 'immediate' | 'delay' | 'manual';
 export type ReceiptMode = 'ask' | 'always' | 'never';
 export type UndoDelay = 0 | 5 | 10 | 30;
 export type ReplyDefault = 'reply' | 'replyAll';
+export type AfterRemove = 'next' | 'previous' | 'list';
 
 export type Prefs = z.infer<typeof Preferences>;
 
@@ -30,12 +33,16 @@ export function usePreferencesQuery() {
   const query = useQuery({
     queryKey: PREFS_KEY,
     queryFn: ({ signal }) => api.call(route('auth.getPreferences'), {}, { signal }),
+    // Every write of a preference refetches it: the same key is read from three places, with one stale time.
+    staleTime: 5 * 60_000,
   });
   // Key presses read the setting synchronously (shortcuts/enabled.ts), so the query feeds it.
   const shortcuts = query.data?.shortcutsEnabled;
   useEffect(() => {
     if (shortcuts !== undefined) setShortcutsEnabled(shortcuts);
   }, [shortcuts]);
+  const custom = query.data?.shortcuts;
+  useEffect(() => setCustomKeys(custom), [custom]);
   const tasks = query.data?.tasksEnabled === true;
   useEffect(() => setTasksEnabled(tasks), [tasks]);
   const undoNotices = query.data?.undoNotices;
@@ -84,7 +91,10 @@ export type General = {
   replyDefault: ReplyDefault;
   shortcuts: boolean;
   undoNotices: boolean;
+  afterRemove: AfterRemove;
   receipts: ReceiptMode;
+  textSize: TextSize;
+  density: Density;
 };
 
 /** The effective value of `remoteImages`: the new key, or the old `blockRemoteImages` when only that is stored. */
@@ -114,12 +124,17 @@ export function useGeneral() {
     replyDefault: p?.replyDefault ?? 'reply',
     shortcuts: p?.shortcutsEnabled ?? true,
     undoNotices: p?.undoNotices ?? true,
+    afterRemove: p?.afterRemove ?? 'list',
     receipts: p?.readReceiptReply ?? 'ask',
+    textSize: textSizeOf(p?.fontSize),
+    density: densityOf(p?.layout),
   };
   return {
     query,
     patch,
     general,
+    setTextSize: (size: TextSize) => patch.mutate({ fontSize: size }),
+    setDensity: (d: Density) => patch.mutate({ layout: layoutValue[d] }),
     setTheme: (theme: Theme) => patch.mutate({ theme: storedTheme[theme] }),
     setMarkRead: (mode: MarkRead) =>
       patch.mutate(

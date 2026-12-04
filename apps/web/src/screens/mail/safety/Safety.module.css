@@ -233,10 +233,8 @@
   color: var(--icon);
 }
 
-/* The real extension in full (DOCM, XLSM): it is what the warning is about. */
 .riskyChip [data-ext] {
-  width: auto;
-  min-width: 22px;
+  background: color-mix(in srgb, var(--icon) 16%, transparent);
 }
 
 .riskyChip:focus-visible {

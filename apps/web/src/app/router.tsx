@@ -16,9 +16,6 @@ import { FirstRun } from '../onboarding/FirstRun.tsx';
 import { ErrorView } from '../pages/ErrorView.tsx';
 import { NotFound } from '../pages/NotFound.tsx';
 import { AuthWatcher } from '../screens/auth/AuthWatcher.tsx';
-import { LoginPage } from '../screens/auth/LoginPage.tsx';
-import { ForgotPage, ResetPage } from '../screens/auth/RecoveryPages.tsx';
-import { RegisterPage } from '../screens/auth/RegisterPage.tsx';
 import { validateLoginSearch } from '../screens/auth/session.ts';
 import { parseAgendaSearch } from '../screens/calendar/week.ts';
 import { CATEGORY_IDS } from '../screens/mail/actions/categories.ts';
@@ -38,9 +35,13 @@ import {
   ComposePopup,
   ContactsNav,
   ContactsPage,
+  ForgotPage,
   HelpPage,
+  LoginPage,
   load,
   preloadLazy,
+  RegisterPage,
+  ResetPage,
   ScheduledScreen,
   SettingsNav,
   SettingsPage,
@@ -120,6 +121,8 @@ const login = createRoute({
   getParentRoute: () => top,
   path: '/login',
   validateSearch: validateLoginSearch,
+  loader: () => load(LoginPage),
+  wrapInSuspense: true,
   component: function Login() {
     return <LoginPage search={login.useSearch()} />;
   },
@@ -136,12 +139,26 @@ const register = createRoute({
       throw redirect({ to: '/register', state: { invite: search.invite } as never, replace: true });
     }
   },
+  loader: () => load(RegisterPage),
+  wrapInSuspense: true,
   component: () => <RegisterPage />,
 });
 
-const forgot = createRoute({ getParentRoute: () => top, path: '/forgot', component: () => <ForgotPage /> });
+const forgot = createRoute({
+  getParentRoute: () => top,
+  path: '/forgot',
+  loader: () => load(ForgotPage),
+  wrapInSuspense: true,
+  component: () => <ForgotPage />,
+});
 
-const reset = createRoute({ getParentRoute: () => top, path: '/reset', component: () => <ResetPage /> });
+const reset = createRoute({
+  getParentRoute: () => top,
+  path: '/reset',
+  loader: () => load(ResetPage),
+  wrapInSuspense: true,
+  component: () => <ResetPage />,
+});
 
 /** `?m=<id>`: the open message. `?q=<text>`: the search shown in the list. Anything else is dropped. */
 function mailSearch(search: Record<string, unknown>): { m?: string; q?: string; acc?: string; cat?: string } {
@@ -266,7 +283,7 @@ function TasksGate({ children }: { children: ReactNode }) {
   const prefs = usePreferencesQuery();
   // The screen stays mounted while the preferences load (they are nearly always cached already): its own
   // keys must be bound before the app's, as they were.
-  return prefs.data && prefs.data.tasksEnabled !== true ? <Navigate to="/mail" replace /> : <>{children}</>;
+  return prefs.data && prefs.data.tasksEnabled !== true ? <Navigate to="/mail" replace /> : children;
 }
 
 const tasks = createRoute({

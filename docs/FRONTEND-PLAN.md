@@ -234,7 +234,7 @@ UI (fake buttons, hidden text); an iframe isolates by construction.
   returns the wrapped body (sanitized `html` + `darkCss`) as `text/html` with its own CSP:
   `sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; default-src 'none';
   script-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src 'self' data:;
-  form-action 'none'; frame-ancestors 'self'`. The `sandbox` directive keeps the body inert when the URL
+  form-action 'none'; base-uri 'none'; frame-ancestors 'self'`. The `sandbox` directive keeps the body inert when the URL
   is opened directly in a tab, where the iframe attribute does not apply. A `srcdoc` body would inherit
   the app CSP below and lose all its inline styles, so there is no `srcdoc` fallback.
 - The iframe: `<iframe src=… title="Message body" sandbox="allow-same-origin allow-popups
@@ -254,6 +254,9 @@ UI (fake buttons, hidden text); an iframe isolates by construction.
   img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'self';
   object-src 'none'; base-uri 'self'; form-action 'self'`, tighter than today's (no `https:` images:
   remote images always go through the proxy; no inline styles, thanks to the render route).
+  As served today: `style-src 'self' 'unsafe-inline'`, `img-src` still with `https:` (the images people write
+  or keep in Écrire and in signatures are shown as written), `connect-src 'self'` plus the WebSocket origin of
+  `APP_URL` (any `wss:` only without `APP_URL`), `font-src 'self' data:`.
 - No `dangerouslySetInnerHTML` anywhere (Biome rule + grep test). Only HTML that came sanitized from the
   backend is ever rendered, and only inside the iframe.
 - No tokens in `localStorage`; session cookie only on web. Logout clears IndexedDB and caches.

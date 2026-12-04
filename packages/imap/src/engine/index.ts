@@ -7,7 +7,9 @@ import {
   parseSyncIntervalFloorSeconds,
 } from '../conn/manager.ts';
 import type { TokenProvider } from '../conn/oauth.ts';
-import type { HostPolicySource } from '../conn/types.ts';
+import { parseSharedConnections, SharedConnections } from '../conn/shared.ts';
+import { STALENESS_CHECK_MS } from '../conn/staleness.ts';
+import type { ClientFactory, HostPolicySource } from '../conn/types.ts';
 import type { RuleForwarder, RuleProblem } from '../rules/index.ts';
 import type { NewMessagesHook } from '../sync/exec/calendarParts.ts';
 import type { BackfillTuning } from '../sync/exec/types.ts';
@@ -57,8 +59,8 @@ export type CreateMailEngineOptions = {
    */
   policy: HostPolicySource;
   /**
-   * Read for `IMAP_MAX_PERSISTENT_PER_HOST`, `IMAP_SYNC_INTERVAL_FLOOR_SECONDS`, `IMAP_IDLE_PROBE_SECONDS`
-   * and `IMAP_READ_ONLY`. Defaults to `process.env`.
+   * Read for `IMAP_MAX_PERSISTENT_PER_HOST`, `IMAP_SYNC_INTERVAL_FLOOR_SECONDS`, `IMAP_IDLE_PROBE_SECONDS`,
+   * `IMAP_SHARED_CONNECTIONS` and `IMAP_READ_ONLY`. Defaults to `process.env`.
    */
   env?: Record<string, string | undefined>;
   /** Connection timings; tests shrink them. `idleProbeMs` given here wins over `IMAP_IDLE_PROBE_SECONDS`. */
@@ -79,6 +81,8 @@ export type CreateMailEngineOptions = {
    * refresh token. Without it OAuth accounts log in with the stored access token and never refresh.
    */
   tokens?: TokenProvider;
+  /** Builds every imapflow client (tests count the logins); imapflow itself by default. */
+  createClient?: ClientFactory;
 };
 
 /** Logged at boot when IMAP_READ_ONLY is on; deploy/shadow/start.sh refuses to run without it. */
@@ -98,6 +102,7 @@ export function imapReadOnly(env: Record<string, string | undefined>): boolean {
 export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine {
   const env = opts.env ?? process.env;
   const readOnly = imapReadOnly(env);
+  const syncIntervalFloorMs = parseSyncIntervalFloorSeconds(env.IMAP_SYNC_INTERVAL_FLOOR_SECONDS);
   if (readOnly) opts.log.warn(IMAP_READ_ONLY_BOOT_LINE);
   return new ImapMailEngine({
     db: opts.db,
@@ -105,25 +110,39 @@ export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine 
     store: createEngineStore(opts.db, opts.config.encryptionKey, opts.log),
     pending: createPendingPushStore(opts.db, { log: opts.log }),
     readOnly,
+    bodyBackfill: env.PLIMAIL_BODY_BACKFILL === '1' || env.PLIMAIL_BODY_BACKFILL === 'true',
+    // The staleness probe logs in afresh each time: below the floor it would log in more often than the
+    // floor allows the sync itself, on the servers the floor is there to spare.
+    stalenessCheckMs: Math.max(STALENESS_CHECK_MS, syncIntervalFloorMs),
     ...(opts.bus ? { bus: opts.bus } : {}),
     ...(opts.backfill ? { backfill: opts.backfill } : {}),
     ...(opts.ruleForwarder ? { ruleForwarder: opts.ruleForwarder } : {}),
     ...(opts.onRuleProblem ? { onRuleProblem: opts.onRuleProblem } : {}),
     ...(opts.onNewMessages ? { onNewMessages: opts.onNewMessages } : {}),
+    // One connection set per real mailbox: accounts of several users on the same mailbox, with the same
+    // credentials, share it (conn/shared.ts). IMAP_SHARED_CONNECTIONS=0 gives every account its own again.
     connect: ({ credentials, tick }) =>
-      new ConnectionManager({
+      new SharedConnections({
         credentials,
         tick,
-        policy: opts.policy,
-        maxPersistentPerHost: parseMaxPersistentPerHost(env.IMAP_MAX_PERSISTENT_PER_HOST),
-        syncIntervalFloorMs: parseSyncIntervalFloorSeconds(env.IMAP_SYNC_INTERVAL_FLOOR_SECONDS),
-        timings: {
-          idleProbeMs: parseIdleProbeSeconds(env.IMAP_IDLE_PROBE_SECONDS, defaultTimings.idleProbeMs),
-          ...opts.timings,
-        },
-        ...(opts.tokens ? { tokens: opts.tokens } : {}),
-        readOnly,
+        share: parseSharedConnections(env.IMAP_SHARED_CONNECTIONS),
+        ...(opts.timings ? { timings: opts.timings } : {}),
         logger: opts.log,
+        connect: (mailbox) =>
+          new ConnectionManager({
+            ...mailbox,
+            policy: opts.policy,
+            maxPersistentPerHost: parseMaxPersistentPerHost(env.IMAP_MAX_PERSISTENT_PER_HOST),
+            syncIntervalFloorMs,
+            timings: {
+              idleProbeMs: parseIdleProbeSeconds(env.IMAP_IDLE_PROBE_SECONDS, defaultTimings.idleProbeMs),
+              ...opts.timings,
+            },
+            ...(opts.tokens ? { tokens: opts.tokens } : {}),
+            ...(opts.createClient ? { createClient: opts.createClient } : {}),
+            readOnly,
+            logger: opts.log,
+          }),
       }),
   });
 }

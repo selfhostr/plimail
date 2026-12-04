@@ -383,10 +383,13 @@ describe('/api/address-books', () => {
     deps.remoteDav = {
       ...dav.clients,
       carddav: new CarddavClient(
-        carddavTransport(async () => {
-          process.env.CARDDAV_READ_ONLY = '1';
-          return ['93.184.216.34'];
-        }),
+        carddavTransport(
+          async () => {
+            process.env.CARDDAV_READ_ONLY = '1';
+            return ['93.184.216.34'];
+          },
+          async () => false,
+        ),
       ),
     };
     const { app } = createTestApp(deps);

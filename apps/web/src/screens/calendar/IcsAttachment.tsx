@@ -5,11 +5,6 @@ import { ImportDialog } from './ImportDialog.tsx';
 import { useMessageInvitation } from './invitationQueries.ts';
 import { ti } from './moreStrings.ts';
 
-/** A calendar file: its type says so, or its name when the sender gave it no type. */
-export function isIcsAttachment(a: { filename: string; type: string }): boolean {
-  return /^text\/calendar\b/i.test(a.type) || /\.(ics|ical|icalendar)$/i.test(a.filename);
-}
-
 /**
  * "Ajouter à l'agenda" beside a .ics attachment. When the mail is an invitation, its card above the body already
  * answers and adds it, so the button is not offered twice.

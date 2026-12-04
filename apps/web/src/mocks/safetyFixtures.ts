@@ -46,6 +46,7 @@ export const SIGNED = id(7903);
 export const ENCRYPTED = id(7904);
 export const UNKNOWN_SIGNER = id(7905);
 export const TAMPERED = id(7906);
+export const CALENDAR_FILE = id(7907);
 
 export const safetyMails: Mail[] = [
   mail(7901, 0, {
@@ -132,6 +133,17 @@ export const safetyMails: Mail[] = [
     snippet: 'Le virement est de 100 francs.',
     paragraphs: ['Le virement est de 100 francs.'],
     pgp: 'signed',
+    safety: { authentication: auth('pass'), firstContact: false, smime: null },
+  }),
+  // A calendar file that is not an invitation: "Ajouter à l'agenda" beside it.
+  mail(7907, 3, {
+    fromName: 'Ann Lee',
+    fromEmail: 'ann@example.org',
+    subject: 'Programme de la journée',
+    when: [-4, 9, 30],
+    snippet: 'Le programme est en pièce jointe.',
+    paragraphs: ['Le programme est en pièce jointe.'],
+    attachments: [{ part: '2', filename: 'programme.ics', type: 'text/calendar', size: 1024 }],
     safety: { authentication: auth('pass'), firstContact: false, smime: null },
   }),
 ];

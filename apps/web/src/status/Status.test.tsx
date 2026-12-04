@@ -68,9 +68,12 @@ describe('account in error', () => {
       ),
     );
     await renderApp('/mail');
-    expect((await screen.findByRole('link', { name: 'Reconnecter' })).getAttribute('href')).toBe(
-      '/oauth/google',
-    );
+    // a repair of this very account, for the user the page shows
+    const href = (await screen.findByRole('link', { name: 'Reconnecter' })).getAttribute('href') ?? '';
+    const url = new URL(href, 'http://x');
+    expect(url.pathname).toBe('/oauth/google');
+    expect(url.searchParams.get('accountId')).toBe(broken.id);
+    expect(url.searchParams.get('user')).toBeTruthy();
   });
 
   it('shows nothing for healthy accounts', async () => {

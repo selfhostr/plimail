@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { resetComposeMock } from '../../mocks/compose.ts';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
+import { findFromPicker } from '../../test/fromPicker.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { useCompose } from './store.ts';
 
@@ -45,7 +46,7 @@ async function openWindow() {
   await renderApp('/mail');
   await userEvent.click(screen.getByRole('button', { name: 'Écrire' }));
   const win = await screen.findByRole('dialog', { name: "Fenêtre d'écriture" }, { timeout: 5000 });
-  await within(win).findByRole('combobox', { name: 'De' }, { timeout: 5000 });
+  await findFromPicker(win, 5000);
   return win;
 }
 
@@ -99,8 +100,9 @@ describe('the floating window', () => {
     const open = vi.spyOn(window, 'open').mockReturnValue({} as Window);
     const win = await openWindow();
     await userEvent.type(within(win).getByRole('textbox', { name: 'Objet' }), 'Devis');
-    await userEvent.click(within(win).getByRole('button', { name: 'Plus d’options' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Ouvrir dans une nouvelle fenêtre' }));
+    // Just the icon: no menu in between.
+    expect(within(win).queryByRole('button', { name: 'Plus d’options' })).toBeNull();
+    await userEvent.click(within(win).getByRole('button', { name: 'Ouvrir dans une nouvelle fenêtre' }));
     expect(open).toHaveBeenCalledTimes(1);
     const url = String(open.mock.calls[0]?.[0]);
     expect(url).toMatch(/^\/compose\?k=/);

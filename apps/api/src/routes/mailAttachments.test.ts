@@ -160,6 +160,26 @@ describe('mailSend.uploadAttachment', () => {
     expect((await upload('after.txt', 'x')).status).toBe(201);
     expect((await t.pool.query('SELECT count(*)::int AS n FROM mail_attachment_uploads')).rows[0].n).toBe(1);
   });
+
+  it('holds the 100 MB when uploads arrive together', async () => {
+    // 3000 bytes left; six uploads of 1000 bytes at once: three fit, three are refused.
+    for (const size of [26214400, 26214400, 26214400, 26214400 - 3000]) {
+      await t.pool.query(
+        `INSERT INTO mail_attachment_uploads (user_id, filename, content_type, size, data, expires_at)
+         VALUES ($1, 'b.bin', 'application/octet-stream', $2, 'x', now() + interval '1 hour')`,
+        [userId, size],
+      );
+    }
+    const answers = await Promise.all(
+      Array.from({ length: 6 }, (_, i) => upload(`p${i}.bin`, Buffer.alloc(1000))),
+    );
+    expect(answers.map((r) => r.status).sort()).toEqual([201, 201, 201, 413, 413, 413]);
+    const { rows } = await t.pool.query(
+      'SELECT COALESCE(SUM(size), 0)::bigint AS bytes FROM mail_attachment_uploads WHERE user_id = $1',
+      [userId],
+    );
+    expect(Number(rows[0].bytes)).toBe(4 * 26214400);
+  });
 });
 
 describe('mailSend.deleteAttachment', () => {

@@ -1,8 +1,34 @@
-/* Printing the week or the month: the page of the agenda alone, on as many sheets as it needs. */
+/* Printing the agenda: the week, the month or the list on white paper, in black, without the app around it.
+   The browser's own Print (Ctrl+P) lands here as well as the button, through `beforeprint` (see Calendar.tsx). */
 @media print {
   @page {
-    size: landscape;
-    margin: 12mm;
+    size: A4 landscape;
+    margin: 10mm;
+  }
+
+  /* The palette of the sheet: every screen colour of the agenda is a variable, so redefining them is enough
+     to turn the page to ink on paper, whatever the theme on screen. */
+  body[data-agenda-print] {
+    --c-canvas: var(--paper-sheet);
+    --c-canvas-deep: var(--paper-sheet);
+    --c-surface: color-mix(in srgb, var(--paper-rule) 14%, var(--paper-sheet));
+    --c-surface-raised: var(--paper-sheet);
+    --c-surface-2: var(--paper-sheet);
+    --c-line: var(--paper-rule);
+    --c-line-strong: var(--paper-rule);
+    --c-ink: var(--paper-ink);
+    --c-ink-bright: var(--paper-ink);
+    --c-ink-body: var(--paper-ink);
+    --c-ink-soft: var(--paper-ink);
+    --c-ink-2: var(--paper-ink-2);
+    --c-ink-3: var(--paper-ink-2);
+    --c-primary: var(--paper-ink);
+    --c-on-primary: var(--paper-sheet);
+    --shadow-float: none;
+    background: var(--paper-sheet) !important;
+    color: var(--paper-ink) !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   body[data-agenda-print],
@@ -14,25 +40,70 @@
     width: auto !important;
     height: auto !important;
     overflow: visible !important;
-    background: #fff !important;
-    color: #000 !important;
+    background: var(--paper-sheet) !important;
+    color: var(--paper-ink) !important;
   }
 
+  /* The sheet is never mid-fade: a colour transition on the body would start from the screen's dark theme. */
+  body[data-agenda-print],
+  body[data-agenda-print] * {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  /* No interface: the left column, the toolbar's buttons and view switch, errors, the "now" line. */
   body[data-agenda-print] aside,
   body[data-agenda-print] .skip,
   body[data-agenda-print] [data-noprint],
-  body[data-agenda-print] [role="alert"] {
+  body[data-agenda-print] [role="alert"],
+  body[data-agenda-print] [data-print-header] > :not(h1) {
     display: none !important;
   }
 
-  body[data-agenda-print] [aria-label="Semaine"],
-  body[data-agenda-print] [aria-label="Mois"] {
+  body[data-agenda-print] [data-print-header] {
+    height: auto;
+    padding: 0 0 4mm;
+    border-bottom: 0;
+  }
+
+  body[data-agenda-print] [data-print-header] h1 {
+    margin: 0;
+    font-size: 18pt;
+  }
+
+  /* The week and the day: the 24 hours at 3/4 of their screen size, so that a day is read on two sheets at most,
+     and an event is never cut across two pages. */
+  body[data-agenda-print] [aria-label="Semaine"] {
     height: auto !important;
     overflow: visible !important;
   }
 
-  body[data-agenda-print] button {
+  body[data-agenda-print] [data-print-body] {
+    zoom: 0.75;
+  }
+
+  /* The month: a fixed height, because its rows share what the page gives them and a free height would be 0. */
+  body[data-agenda-print] [data-print-month] {
+    height: 150mm !important;
+    overflow: visible !important;
+    border-bottom: 1px solid var(--paper-rule);
+  }
+
+  body[data-agenda-print] [data-print-month] > * {
+    overflow: hidden;
+  }
+
+  body[data-agenda-print] * {
+    box-shadow: none !important;
+    text-shadow: none !important;
+    animation: none !important;
+    transition: none !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+
+  /* The events keep their calendar's colour as a tint and a left bar; their text is black. */
+  body[data-agenda-print] button {
+    break-inside: avoid;
   }
 }

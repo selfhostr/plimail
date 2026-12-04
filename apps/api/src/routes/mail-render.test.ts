@@ -7,7 +7,7 @@ import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } fro
 
 const XRW = { 'X-Requested-With': 'Plimail' };
 const CSP =
-  "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src 'self' data:; form-action 'none'; frame-ancestors 'self'";
+  "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
 
 type Row = Record<string, unknown>;
 let t: TestDb;

@@ -3,7 +3,7 @@ import { CIDS_SETTLED, PGP_ENCRYPTED_SNIPPET } from '@plimail/mime';
 import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fakeBodyClient } from './fakeBodyClient.testkit.ts';
-import { prefetchRecentBodies } from './prefetch.ts';
+import { missingBodies, prefetchRecentBodies } from './prefetch.ts';
 import { type BodyRef, BodyUidValidityError, createBodyService } from './service.ts';
 import type { StructNode } from './structure.ts';
 
@@ -82,6 +82,47 @@ describe.skipIf(!url)('body service (postgres)', () => {
   });
   afterAll(async () => {
     await db.destroy();
+  });
+
+  it('backfill targets empty bodies, newest first, never drafts, Trash or Junk, nor what was already tried', async () => {
+    const acc = (
+      await pool.query(
+        `INSERT INTO email_accounts (user_id, name, email_address) SELECT user_id, 'bf', 'bf@example.org' FROM email_accounts WHERE id = $1 RETURNING id`,
+        [accountId],
+      )
+    ).rows[0].id as string;
+    for (const [path, special] of [
+      ['Papierkorb', '\\Trash'],
+      ['Weg', '\\Junk'],
+      ['Entwürfe', '\\Drafts'],
+      ['Corbeille', null],
+      ['Pourriels', null],
+      ['Archive', null],
+    ] as const) {
+      await pool.query(`INSERT INTO folders (account_id, name, path, special_use) VALUES ($1, $2, $2, $3)`, [
+        acc,
+        path,
+        special,
+      ]);
+    }
+    let uid = 0;
+    const put = async (folder: string, date: string, extra = '') =>
+      (
+        await pool.query(
+          `INSERT INTO messages (account_id, uid, folder, subject, snippet, date, flags${extra ? ', body_text' : ''}) VALUES ($1, $2, $3, 's', '', $4, '[]'${extra ? `, '${extra}'` : ''}) RETURNING id`,
+          [acc, ++uid, folder, date],
+        )
+      ).rows[0].id as string;
+    const old = await put('Archive', '2020-01-01');
+    const recent = await put('INBOX', '2024-01-01');
+    await put('Archive', '2023-01-01', 'already stored');
+    for (const f of ['Papierkorb', 'Weg', 'Entwürfe', 'Corbeille', 'Pourriels']) await put(f, '2025-01-01');
+    const flagged = await put('INBOX', '2025-06-01');
+    await pool.query(`UPDATE messages SET flags = '["\\\\Draft"]' WHERE id = $1`, [flagged]);
+
+    const got = await missingBodies(db, acc, 10, new Set());
+    expect(got.map((r) => r.id)).toEqual([recent, old]);
+    expect((await missingBodies(db, acc, 10, new Set([recent]))).map((r) => r.id)).toEqual([old]);
   });
 
   it('downloads, sanitizes before storing, derives a snippet, and the second open never touches IMAP', async () => {

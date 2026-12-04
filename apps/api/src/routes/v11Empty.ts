@@ -10,19 +10,7 @@ import { PGP_IMPLEMENTED_IDS } from './pgp.ts';
 
 export const NOT_AVAILABLE = { error: 'Not available in this version', code: 'not_available' } as const;
 
-const OAUTH_REDIRECT = '/?oauth_error=not_available';
 const OIDC_REDIRECT = '/login?oidc_error=Single%20sign-on%20is%20not%20available';
-
-const MICROSOFT_OFF = {
-  configured: false,
-  builtinApp: false,
-  builtinAppShipped: false,
-  personalAccounts: false,
-  personalVia: null,
-  workAccounts: false,
-  workRedirect: false,
-  personalRedirect: false,
-};
 
 type Answer = (c: Context<AppEnv>, body: unknown) => Response;
 
@@ -50,15 +38,6 @@ const SPECIAL: Record<string, Answer> = {
   }),
   'apiTokens.create': (c) => c.json({ error: 'API tokens are turned off on this server' }, 403),
   'integrations.list': json({}),
-  'integrations.status': json({
-    microsoft: MICROSOFT_OFF,
-    google: { configured: false, signIn: false, envRedirectUri: false },
-  }),
-  'oauth.result': json({ result: null }),
-  'oauth.microsoftStart': redirect(OAUTH_REDIRECT),
-  'oauth.googleStart': redirect(OAUTH_REDIRECT),
-  'oauth.microsoftCallback': redirect(OAUTH_REDIRECT),
-  'oauth.googleCallback': redirect(OAUTH_REDIRECT),
   'oidc.start': redirect(OIDC_REDIRECT),
   'oidc.callback': redirect(OIDC_REDIRECT),
   // The only AI route that answers 200: every AI control reads `enabled`.

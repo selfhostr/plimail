@@ -5,7 +5,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { ResponseTooLargeError as CaldavTooLarge } from '@plimail/calendar';
 import { type CarddavTransport, ResponseTooLargeError } from '@plimail/carddav';
 import { type HostResolver, validateHost } from '../accounts/hosts.ts';
-import { guardedPinnedFetch, type Policy } from '../calendar/transport.ts';
+import { guardedPinnedFetch, type Policy, type PrivatePorts } from '../calendar/transport.ts';
 import { assertCarddavMethodAllowed } from './readOnly.ts';
 
 type Fetch = (url: string, init: RequestInit, policy: Policy) => Promise<Response>;
@@ -70,9 +70,10 @@ export async function carddavFetch(url: string, init: RequestInit, policy: Polic
   }
 }
 
-export function carddavTransport(resolveHost: HostResolver): CarddavTransport {
+export function carddavTransport(resolveHost: HostResolver, privateAnyPort: PrivatePorts): CarddavTransport {
   return {
-    fetch: carddavFetch,
+    fetch: async (url, init, policy) =>
+      carddavFetch(url, init, { ...policy, privateAnyPort: await privateAnyPort() }),
     validateHost: (hostname, opts) => validateHost(hostname, resolveHost, opts),
   };
 }

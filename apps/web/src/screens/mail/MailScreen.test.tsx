@@ -3,6 +3,7 @@ import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { accounts, id, preferences } from '../../mocks/fixtures.ts';
+import { preferencePatches, resetPreferences } from '../../mocks/handlers.ts';
 import * as mail from '../../mocks/mailFixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
@@ -40,6 +41,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  resetPreferences();
   server.events.removeAllListeners();
   resetFaviconCache();
   vi.useRealTimers();
@@ -137,12 +139,18 @@ describe('message list', () => {
     expect(calls).not.toContain('GET /api/mail/thread');
   });
 
-  it('shows the sender address next to the display name, always', async () => {
+  it('shows the display name alone, and the address on hover and on keyboard focus', async () => {
     await renderApp(`/mail?m=${thread}`);
-    const header = await within(reading()).findByText(/^Mathieu/, { selector: '[class*="name"]' });
-    const address = header.querySelector('[data-sender-address]');
-    expect(address?.textContent).toMatch(/<\S+@\S+>/);
-    expect(header.textContent).toMatch(/^Mathieu\s+<\S+@\S+>/);
+    const name = await within(reading()).findByText('Mathieu', { selector: '[data-sender-name]' });
+    expect(name.closest('[class*="name"]')?.textContent).not.toMatch(/@/);
+    expect(document.querySelector('[data-sender-address]')).toBeNull();
+    await userEvent.hover(name);
+    expect((await screen.findByRole('tooltip')).textContent).toMatch(/^\S+@\S+$/);
+    await userEvent.unhover(name);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    await userEvent.tab();
+    name.focus();
+    expect((await screen.findByRole('tooltip')).textContent).toMatch(/^\S+@\S+$/);
   });
 
   it('says when the list cannot be loaded, and loads it again on demand', async () => {
@@ -243,6 +251,23 @@ describe('reading', () => {
     );
   });
 
+  it('keeps the light or dark choice for the next messages', async () => {
+    await renderApp(`/mail?m=${thread}`);
+    await within(reading()).findByTitle('Contenu du mail');
+    await userEvent.click(
+      within(reading()).getByRole('button', { name: 'Afficher ce mail en clair ou en sombre' }),
+    );
+    await userEvent.click(await link(bankRow));
+    await waitFor(() =>
+      expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toBe(
+        `/api/mail/messages/${bank}/render?theme=light`,
+      ),
+    );
+    expect(localStorage.getItem('plimail.mail.readingTheme')).toBe('light');
+    // On the server too, so that the other devices follow.
+    expect(preferencePatches).toContainEqual({ readingTheme: 'light' });
+  });
+
   it('puts the message back to unread and says so when marking it read fails', async () => {
     server.use(
       http.patch('*/api/mail/messages/:id/read', () => HttpResponse.json({ error: 'boom' }, { status: 500 })),
@@ -341,6 +366,19 @@ describe('actions', () => {
     send();
     await waitFor(() => expect(calls).toContain('POST /api/mail/messages/bulk-archive'));
     expect(mail.findMail(bank)).toBeUndefined();
+  });
+
+  it('opens the next message after archiving when the setting says so', async () => {
+    server.use(
+      http.get('*/api/auth/preferences', () => HttpResponse.json({ ...preferences, afterRemove: 'next' })),
+    );
+    const { router } = await renderApp(`/mail?m=${bank}`);
+    await userEvent.click(await within(reading()).findByRole('button', { name: 'Archiver' }));
+    await waitFor(() => expect(within(list()).queryByRole('link', { name: bankRow })).toBeNull());
+    const open = (router.state.location.search as { m?: string }).m;
+    expect(open).toBeTruthy();
+    expect(open).not.toBe(bank);
+    expect(within(reading()).queryByText('Aucun mail ouvert')).toBeNull();
   });
 
   it('brings the message back and says why when the account has no archive folder', async () => {

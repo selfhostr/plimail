@@ -7,6 +7,7 @@ import { ErrorText, Grid, Group, Note, PrimaryButton, Row, Status, TextButton } 
 import { k } from '../kit/strings.ts';
 import { pushEnv } from './pushEnv.ts';
 import { AccountRules, MutedThreads, QuietHoursGroup, Vips } from './Rules.tsx';
+import { SoundGroup } from './Sound.tsx';
 import { n } from './strings.ts';
 
 type Browser =
@@ -108,6 +109,7 @@ export function NotificationsSection() {
   return (
     <Grid>
       <BrowserPush />
+      <SoundGroup />
       <HideContent />
       <PerAccount />
       <Vips />

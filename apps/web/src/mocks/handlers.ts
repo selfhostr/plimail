@@ -6,6 +6,7 @@ import { HttpResponse, http, ws } from 'msw';
 import { bookRoutes } from '../screens/contacts/routes.ts';
 import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
 import { adminHandlers } from './admin.ts';
+import { aiChatHandlers } from './aiChat.ts';
 import { aiHandlers } from './aiFixtures.ts';
 import { authHandlers } from './authHandlers.ts';
 import { calendarMoreHandlers } from './calendarMore.ts';
@@ -16,9 +17,10 @@ import { mailActionHandlers } from './mailActions2.ts';
 import { mailExtraHandlers } from './mailExtras.ts';
 import * as mail from './mailFixtures.ts';
 import { notifyRulesHandlers, withNotificationFolders } from './notifyRules.ts';
-import { listAccounts, onboardingHandlers, setBroadcaster } from './onboardingMock.ts';
+import { echoFlags, listAccounts, onboardingHandlers, setBroadcaster } from './onboardingMock.ts';
 import * as perf from './perfFixtures.ts';
 import { applyPreferencesPatch } from './preferences.ts';
+import { qrHandlers } from './qrHandlers.ts';
 import * as reactions from './reactions.ts';
 import { searchContacts } from './safetyFixtures.ts';
 import { settingsHandlers } from './settings/index.ts';
@@ -131,6 +133,7 @@ export const mailHandlers = [
     if (perf.has(id)) perf.setRead(id, read);
     else if (mail.findMail(id)) mail.setRead(id, read);
     else return notFound();
+    echoFlags([id], { is_read: read }, true, (m) => mail.findMail(m)?.account.id);
     return HttpResponse.json({ ok: true, is_read: read });
   }),
   http.patch(path('mail.setStar'), async ({ params, request }) => {
@@ -139,6 +142,7 @@ export const mailHandlers = [
     if (perf.has(id)) perf.setStarred(id, starred);
     else if (mail.findMail(id)) mail.setStarred(id, starred);
     else return notFound();
+    echoFlags([id], { is_starred: starred }, true, (m) => mail.findMail(m)?.account.id);
     return HttpResponse.json({ ok: true, is_starred: starred });
   }),
   http.post(path('mail.bulkArchive'), async ({ request }) => {
@@ -314,11 +318,18 @@ export const handlers = [
   ...tasksHandlers(),
   live.addEventListener('connection', ({ client }) => {
     if ((globalThis as { __mockWsDown?: boolean }).__mockWsDown) client.close(3000, 'down');
-    else client.send(JSON.stringify({ type: 'connected' }));
+    else {
+      client.send(JSON.stringify({ type: 'connected' }));
+      // The hub answers a ping with a pong: without it the page takes the socket for dead and reconnects.
+      client.addEventListener('message', (e) => {
+        if (String(e.data).includes('"ping"')) client.send(JSON.stringify({ type: 'pong' }));
+      });
+    }
   }),
   syncSocket(live),
   mock('system.version', () => ({ version: '0.1.0', sha: '9a3f1c7d2e4b5a60' })),
   ...authHandlers(),
+  ...qrHandlers(),
   mock('auth.getPreferences', () => preferences),
   http.patch(`*${contractRoute('auth.patchPreferences').path}`, async ({ request }) => {
     const patch = (await request.json()) as Record<string, unknown>;
@@ -381,6 +392,7 @@ export const handlers = [
   ),
   ...contactWrites(),
   ...mailHandlers,
+  ...aiChatHandlers,
   ...aiHandlers,
   ...adminHandlers,
   mock('system.health', () => ({ status: 'degraded', accounts: [] })),

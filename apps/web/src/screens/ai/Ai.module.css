@@ -93,16 +93,6 @@
   font-size: var(--fs-sm);
 }
 
-/* Who gets the text, under the actions: the user sees it before choosing one. */
-.notice {
-  margin: var(--space-2) 0 0;
-  padding: var(--space-4) var(--space-6) var(--space-2);
-  border-top: 1px solid var(--c-line-strong);
-  color: var(--c-ink-2);
-  font-size: var(--fs-sm);
-  line-height: 1.45;
-}
-
 .off {
   display: flex;
   flex-direction: column;
@@ -326,4 +316,123 @@
 
 .countdown {
   font-variant-numeric: tabular-nums;
+}
+
+/* "Discuter": the conversation, then the field. */
+.chat {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-block);
+  background: var(--c-surface);
+}
+
+.chatLog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  max-height: 260px;
+  padding: 0 var(--space-6) var(--space-5);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.chatHint {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.suggestion {
+  height: 28px;
+  padding: 0 var(--space-5);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fs-sm) var(--font-ui);
+  cursor: pointer;
+  outline: none;
+}
+
+.suggestion[data-hovered] {
+  background: var(--c-line);
+}
+
+.suggestion[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.turn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.turnUser {
+  align-items: flex-end;
+}
+
+.turnWho {
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+}
+
+.bubble {
+  max-width: 92%;
+  margin: 0;
+  padding: var(--space-4) var(--space-6);
+  border-radius: var(--radius-block);
+  background: var(--c-line);
+  color: var(--c-ink-body);
+  font-size: var(--fs-base);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.turnUser .bubble {
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-line-strong);
+}
+
+.turnActions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.chatForm {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-6);
+  border-top: 1px solid var(--c-line);
+}
+
+.chatInput {
+  flex: 1;
+  min-width: 0;
+  max-height: 96px;
+  padding: var(--space-3) 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fs-base) var(--font-ui);
+  line-height: 1.45;
+  resize: none;
+  outline: none;
+  field-sizing: content;
+}
+
+.chatInput::placeholder {
+  color: var(--c-ink-3);
 }

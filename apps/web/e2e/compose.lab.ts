@@ -2,6 +2,7 @@
 // Mailpit that exactly one message went out, with its file. Mailpit only: the account's SMTP is the lab's,
 // and every address is on `example.test`. Run by `playwright.lab.config.ts`.
 import { type APIRequestContext, expect, test } from '@playwright/test';
+import { chooseFrom, fromPicker } from './fromPicker.ts';
 
 const env = (name: string, fallback?: string) => {
   const v = process.env[name] ?? fallback;
@@ -64,8 +65,8 @@ test('write, attach, send, undo, send again: one message reaches Mailpit', async
   await page.goto('/mail');
   await page.getByRole('button', { name: 'Écrire' }).click();
   const pane = page.getByRole('region', { name: 'Nouveau message' });
-  await expect(pane.getByRole('combobox', { name: 'De' })).toBeVisible();
-  await pane.getByRole('combobox', { name: 'De' }).selectOption({ label: `Labo · ${FROM}` });
+  await expect(fromPicker(pane)).toBeVisible();
+  await chooseFrom(page, pane, `Labo · ${FROM}`);
   await pane.getByRole('combobox', { name: 'À' }).fill(TO);
   await page.keyboard.press('Enter');
   await expect(pane.getByRole('button', { name: `Retirer ${TO}` })).toBeVisible();

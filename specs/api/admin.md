@@ -81,6 +81,8 @@ Source: `backend/src/routes/admin.js:100-189`
 - Stop the user's mail connections first (they look up the user's accounts), then delete the user:
   the cascade removes accounts, messages, sessions, passkeys, trusted devices and the rest.
 - Event `admin_user_delete` with `user_id` NULL and the deleted username (the row is gone).
+- The user's Google accounts: their refresh tokens are read before the delete and revoked at Google after it,
+  in the background, with the rules of `specs/api/oauth.md` ("Removal").
 
 `200 { "ok": true }`.
 

@@ -50,6 +50,7 @@ jobs:
       # allow_insecure_tls and allow_private_hosts in the admin settings (the lab's TLS policy); the env switch
       # is the engine's own private-host allowance.
       ALLOW_PRIVATE_IMAP_HOSTS: "true"
+      ALLOW_NONSTANDARD_PORTS: "true"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0

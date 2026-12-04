@@ -1,5 +1,37 @@
 // Texts of Réglages > Comptes.
 export const a = {
+  oauth: {
+    title: 'Connexion par le fournisseur',
+    hint: 'Sans mot de passe : tu confirmes chez le fournisseur, Plimail ne voit jamais ton mot de passe.',
+    close: 'Fermer',
+    linked: (email: string) => `${email} est connecté.`,
+    syncing: 'Le premier relevé du courrier commence.',
+    relinked: 'La connexion est renouvelée.',
+    failedTitle: (p: string) => `La connexion avec ${p} n'a pas abouti`,
+    reauth: 'Se reconnecter',
+    errors: {
+      not_configured: "Ce serveur n'offre pas cette connexion. Demande à son administrateur.",
+      user_switched: 'Un autre utilisateur est actif dans ce navigateur. Recharge la page et réessaie.',
+      locked: "L'écran est verrouillé. Déverrouille-le, puis réessaie.",
+      account_not_found: "Ce compte n'existe plus ou n'utilise pas ce fournisseur.",
+      session: 'Ta session a expiré. Reconnecte-toi à Plimail, puis réessaie.',
+      state: 'Cette connexion a expiré ou a déjà servi. Recommence depuis Plimail.',
+      denied: "Tu as refusé l'accès chez le fournisseur. Rien n'a été ajouté.",
+      provider: "Le fournisseur n'a pas accordé l'accès. Réessaie dans un instant.",
+      exchange: 'Le fournisseur a refusé de finaliser la connexion. Recommence depuis Plimail.',
+      identity: "L'identité renvoyée par le fournisseur n'a pas pu être vérifiée.",
+      no_refresh_token:
+        "Le fournisseur n'a pas donné d'accès durable. Retire Plimail des applications autorisées de ton compte, puis recommence.",
+      scope:
+        "L'accès au courrier n'a pas été coché chez le fournisseur. Recommence et accepte l'accès au courrier.",
+      exists:
+        'Tu as déjà ce compte avec un mot de passe. Supprime-le avant de le reconnecter par le fournisseur.',
+      limit: 'Trop de comptes ou trop de tentatives. Réessaie plus tard.',
+      failed: "La connexion n'a pas abouti. Réessaie dans un instant.",
+      wrongAccount: (signedInAs: string, expected: string) =>
+        `Tu t'es connecté en tant que ${signedInAs}, pas ${expected}. Recommence avec le bon compte.`,
+    },
+  },
   mail: {
     title: 'Comptes mail',
     list: 'Comptes mail',

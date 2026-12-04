@@ -1,5 +1,6 @@
 // The caller's address, for rate limits and the security log. One function for every route, so a
 // limit cannot be dodged on one route by a header another route ignores.
+import { BlockList, isIPv4 } from 'node:net';
 import { isBlockedAddress } from '@plimail/core';
 import type { Context } from 'hono';
 import type { AppEnv } from './env.ts';
@@ -22,11 +23,43 @@ export function resolveClientAddress(socket: string, forwardedFor: string | unde
   return chain[Math.min(hops, chain.length - 1)] ?? socket;
 }
 
+/** A socket address as written in TRUST_PROXY_FROM: an IPv4-mapped IPv6 address is its IPv4 address. */
+const plainAddress = (socket: string) => {
+  const v4 = socket.replace(/^::ffff:/i, '');
+  return isIPv4(v4) ? v4 : socket;
+};
+
+const proxyLists = new WeakMap<readonly string[], BlockList>();
+
+/**
+ * Whether the socket is one of our proxies (TRUST_PROXY_FROM). With no list every socket is: the hop count alone
+ * decides, as before. With one, a client that reaches the port directly is read by its own socket address,
+ * whatever `X-Forwarded-For` it writes.
+ */
+export function fromTrustedProxy(socket: string, ranges: readonly string[] | undefined): boolean {
+  if (!ranges?.length) return true;
+  let list = proxyLists.get(ranges);
+  if (!list) {
+    list = new BlockList();
+    for (const entry of ranges) {
+      const [address = '', prefix] = entry.split('/');
+      const type = isIPv4(address) ? 'ipv4' : 'ipv6';
+      if (prefix === undefined) list.addAddress(address, type);
+      else list.addSubnet(address, Number(prefix), type);
+    }
+    proxyLists.set(ranges, list);
+  }
+  const address = plainAddress(socket);
+  return list.check(address, isIPv4(address) ? 'ipv4' : 'ipv6');
+}
+
 /** The address of the request: the socket's, or the client's behind `TRUST_PROXY_HOPS` proxies. */
 export function clientAddress(c: Context<AppEnv>): string {
   const env = c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined;
   const socket = env?.incoming?.socket?.remoteAddress ?? '';
-  return resolveClientAddress(socket, c.req.header('x-forwarded-for'), c.get('deps').config.trustProxyHops);
+  const { trustProxyHops, trustProxyFrom } = c.get('deps').config;
+  const hops = fromTrustedProxy(socket, trustProxyFrom) ? trustProxyHops : 0;
+  return resolveClientAddress(socket, c.req.header('x-forwarded-for'), hops);
 }
 
 type WarnLog = { warn: (obj: object, msg: string) => void };

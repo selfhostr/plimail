@@ -1,5 +1,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flatList } from '../mocks/mailFixtures.ts';
+import { server } from '../mocks/server.ts';
 import { OFFLINE_DB } from '../pwa/swCore.ts';
 import {
   hydrate,
@@ -7,11 +9,13 @@ import {
   MAX_LISTS,
   RECENT,
   recentIds,
+  renderKey,
   type StoredQuery,
   startPersistence,
   storeKey,
   toPrune,
   trimmed,
+  WARM_DELAY_MS,
 } from './persist.ts';
 import { DB_NAME, DB_VERSION, memoryStore } from './store.ts';
 
@@ -120,5 +124,51 @@ describe('persistence', () => {
 describe('the service worker reads the same database', () => {
   it('names it and its render store as the page does', () => {
     expect(OFFLINE_DB).toEqual({ name: DB_NAME, version: DB_VERSION, renders: 'renders' });
+  });
+});
+
+describe('saving the newest messages for offline reading', () => {
+  const list = flatList(new Date(), { folder: 'INBOX', limit: 3 }).messages;
+  const key = ['mail.listMessages', { folder: 'INBOX', threaded: 'true' }];
+  const data = { pages: [{ messages: list, total: list.length }], pageParams: [0] };
+
+  /** The calls for a message's body, header and render that start while the list sits in the cache. */
+  async function callsAfterList(kv: ReturnType<typeof memoryStore>, waitMs: number) {
+    Object.defineProperty(navigator, 'serviceWorker', { value: { controller: {} }, configurable: true });
+    const calls: string[] = [];
+    const listener = ({ request }: { request: Request }) => {
+      const path = new URL(request.url).pathname;
+      if (/\/api\/mail\/messages\/[^/]+(\/|$)/.test(path)) calls.push(path);
+    };
+    server.events.on('request:start', listener);
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    const qc = new QueryClient();
+    const stop = startPersistence(qc, kv, 'u1');
+    qc.setQueryData(key, data);
+    await vi.advanceTimersByTimeAsync(waitMs);
+    vi.useRealTimers();
+    await new Promise((r) => setTimeout(r, 300));
+    stop();
+    server.events.removeListener('request:start', listener);
+    return calls;
+  }
+
+  it('waits until the screen is done loading, then saves them', async () => {
+    expect(list.length).toBeGreaterThan(0);
+    expect(await callsAfterList(memoryStore(), WARM_DELAY_MS - 1_000)).toEqual([]);
+    expect((await callsAfterList(memoryStore(), WARM_DELAY_MS + 1_000)).length).toBeGreaterThan(0);
+  });
+
+  it('asks nothing for a message it saved on an earlier visit', async () => {
+    const kv = memoryStore();
+    for (const m of list) {
+      await kv.put('renders', renderKey(m.id, 'dark'), {
+        html: '<p>x</p>',
+        csp: '',
+        userId: 'u1',
+        savedAt: 1,
+      });
+    }
+    expect(await callsAfterList(kv, WARM_DELAY_MS + 1_000)).toEqual([]);
   });
 });

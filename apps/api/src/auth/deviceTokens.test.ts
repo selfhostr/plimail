@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   bearerToken,
+  DEFAULT_DEVICE_LIFETIMES,
   DEVICE_TOKEN_PREFIX,
+  deviceLifetimesFromEnv,
   deviceSessionId,
   isBearerHeader,
   newDeviceToken,
@@ -28,6 +30,39 @@ describe('device tokens', () => {
     expect(isBearerHeader('Bearer some-health-token')).toBe(false);
     expect(isBearerHeader('Bearer')).toBe(false);
     expect(isBearerHeader('Basic x')).toBe(false);
+  });
+
+  it('read their lifetimes from the environment: whole days, admin values capped by the user ones', () => {
+    const day = 24 * 60 * 60 * 1000;
+    expect(deviceLifetimesFromEnv({})).toEqual(DEFAULT_DEVICE_LIFETIMES);
+    expect(DEFAULT_DEVICE_LIFETIMES).toEqual({
+      tokenTtlMs: 90 * day,
+      adminTokenTtlMs: 30 * day,
+      maxAgeMs: 365 * day,
+      adminMaxAgeMs: 90 * day,
+    });
+    expect(
+      deviceLifetimesFromEnv({
+        DEVICE_TOKEN_TTL_DAYS: ' 14 ',
+        DEVICE_TOKEN_TTL_ADMIN_DAYS: '',
+        DEVICE_MAX_AGE_DAYS: '60',
+        DEVICE_MAX_AGE_ADMIN_DAYS: '120',
+      }),
+    ).toEqual({
+      tokenTtlMs: 14 * day,
+      adminTokenTtlMs: 14 * day,
+      maxAgeMs: 60 * day,
+      adminMaxAgeMs: 60 * day,
+    });
+    for (const bad of ['0', '-1', '1.5', '3651', 'ninety', '1e3']) {
+      expect(() => deviceLifetimesFromEnv({ DEVICE_TOKEN_TTL_DAYS: bad })).toThrow(
+        'DEVICE_TOKEN_TTL_DAYS must be a whole number of days from 1 to 3650',
+      );
+    }
+    // The message names the variable, never the value.
+    expect(() => deviceLifetimesFromEnv({ DEVICE_MAX_AGE_ADMIN_DAYS: 'secret-ish' })).toThrow(
+      /^DEVICE_MAX_AGE_ADMIN_DAYS must/,
+    );
   });
 
   it('give sockets and requests a session id that no cookie session can have', () => {

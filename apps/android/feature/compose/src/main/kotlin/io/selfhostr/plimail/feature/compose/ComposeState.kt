@@ -1,0 +1,133 @@
+package io.selfhostr.plimail.feature.compose
+
+import androidx.compose.ui.text.input.TextFieldValue
+
+/** A file in the message: one being uploaded or uploaded, or a file of the forwarded original. */
+sealed interface ComposeAttachment {
+    val key: String
+    val name: String
+    val size: Long?
+
+    data class Upload(
+        override val key: String,
+        override val name: String,
+        override val size: Long?,
+        /** 0 to 1 while sending; null when the size is unknown. */
+        val progress: Float? = 0f,
+        /** The server id once uploaded (`uploadedAttachments`). */
+        val serverId: String? = null,
+    ) : ComposeAttachment {
+        val uploading: Boolean get() = serverId == null
+    }
+
+    data class Forwarded(override val key: String, val file: ForwardedFile) : ComposeAttachment {
+        override val name: String get() = file.name
+        override val size: Long get() = file.size
+    }
+}
+
+/** What the composer tells the user; each maps to one French string. */
+sealed interface ComposeError {
+    data object LoadFailed : ComposeError
+    data object Network : ComposeError
+    data object NoAccount : ComposeError
+    data object NoRecipient : ComposeError
+    data class BadRecipient(val text: String) : ComposeError
+    data object WaitFiles : ComposeError
+    data class TooLarge(val name: String) : ComposeError
+    data object StorageFull : ComposeError
+    data class UploadFailed(val name: String) : ComposeError
+    data object RateLimited : ComposeError
+    data object SmtpDisabled : ComposeError
+    data class SendFailed(val detail: String? = null) : ComposeError
+    data object SendUnknown : ComposeError
+    data object UndoTooLate : ComposeError
+    data object UndoFailed : ComposeError
+    data object SaveFailed : ComposeError
+    data object DeleteFailed : ComposeError
+}
+
+/** Where the message stands once "Envoyer" was pressed. */
+sealed interface SendPhase {
+    data object Editing : SendPhase
+
+    /** The request is on its way. */
+    data object Sending : SendPhase
+
+    /** Held by the server for the undo window: "Annuler" is offered for [secondsLeft] more seconds. */
+    data class Held(val pendingId: String, val secondsLeft: Int) : SendPhase
+
+    /** The window is over (or there was none): waiting for the outcome. */
+    data object Delivering : SendPhase
+
+    /** Delivered: the screen closes. */
+    data object Sent : SendPhase
+
+    /** The outcome is unknown (`unknown`, or no answer within 5 minutes): the user should check Sent. */
+    data object Unknown : SendPhase
+}
+
+/** A question in a dialog before going on. */
+enum class ComposeDialog { NoSubject, Discard }
+
+/** The autosave line next to the toolbar. */
+sealed interface DraftStatus {
+    data object Idle : DraftStatus
+    data object Saving : DraftStatus
+    data class Saved(val at: String) : DraftStatus
+    data object Failed : DraftStatus
+}
+
+data class ComposeUiState(
+    val mode: ComposeMode = ComposeMode.New,
+    val loading: Boolean = true,
+    val loadError: ComposeError? = null,
+    val identities: List<Identity> = emptyList(),
+    val from: Identity? = null,
+    val to: List<Recipient> = emptyList(),
+    val cc: List<Recipient> = emptyList(),
+    val bcc: List<Recipient> = emptyList(),
+    val showCcBcc: Boolean = false,
+    /** What is being typed in each recipient field, before it becomes a chip. */
+    val inputs: Map<RecipientField, String> = emptyMap(),
+    val activeField: RecipientField? = null,
+    val suggestions: List<Recipient> = emptyList(),
+    val subject: String = "",
+    val body: TextFieldValue = TextFieldValue(""),
+    val rich: Boolean = false,
+    val quote: Quote? = null,
+    val showQuote: Boolean = false,
+    val signatureRemoved: Boolean = false,
+    val attachments: List<ComposeAttachment> = emptyList(),
+    val highPriority: Boolean = false,
+    val readReceipt: Boolean = false,
+    val draft: DraftRef? = null,
+    val draftStatus: DraftStatus = DraftStatus.Idle,
+    val phase: SendPhase = SendPhase.Editing,
+    val dialog: ComposeDialog? = null,
+    val error: ComposeError? = null,
+    /** Set once the screen should close (sent, discarded, or saved and left). */
+    val closed: Boolean = false,
+    /** The user changed something since the screen opened. */
+    val edited: Boolean = false,
+) {
+    fun recipients(field: RecipientField): List<Recipient> = when (field) {
+        RecipientField.To -> to
+        RecipientField.Cc -> cc
+        RecipientField.Bcc -> bcc
+    }
+
+    fun input(field: RecipientField): String = inputs[field].orEmpty()
+
+    /** The signature that will go, as text; null when there is none or it was removed. */
+    val signature: String? get() = if (signatureRemoved) null else from?.signatureHtml?.let(::signatureText)?.ifBlank { null }
+
+    val uploading: Boolean get() = attachments.any { it is ComposeAttachment.Upload && it.uploading }
+
+    val attachedBytes: Long get() = attachments.sumOf { it.size ?: 0L }
+
+    /** Nothing changed by the user and no draft saved: leaving needs no question. */
+    val pristine: Boolean get() = !edited && draft == null
+
+    val editable: Boolean get() = phase == SendPhase.Editing && !loading && loadError == null
+}

@@ -112,7 +112,8 @@ public final class PlimailClient: Sendable {
                     .map {
                         MailAccount(
                             id: $0.id, name: $0.name, email: $0.emailAddress, color: $0.color,
-                            hasError: $0.syncError != nil)
+                            hasError: $0.syncError != nil, senderName: $0.senderName?.nilIfEmpty,
+                            aliases: $0.aliases.map { alias in SenderAlias(id: alias.id, name: alias.name, email: alias.email) })
                     }
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)
@@ -155,7 +156,7 @@ public final class PlimailClient: Sendable {
     }
 
     /// A refused credential is forgotten, so that the app goes back to the sign-in screen.
-    private func signedIn<T>(_ call: () async throws -> T) async throws -> T {
+    func signedIn<T>(_ call: () async throws -> T) async throws -> T {
         do {
             return try await call()
         } catch PlimailError.unauthorized(let message) {
@@ -199,7 +200,8 @@ extension Mailbox {
             name: folder.name,
             role: Role(specialUse: folder.specialUse, path: folder.path),
             unreadCount: folder.unreadCount,
-            totalCount: folder.totalCount
+            totalCount: folder.totalCount,
+            isHidden: folder.synced == false
         )
     }
 }

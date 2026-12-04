@@ -1,0 +1,182 @@
+[
+  {
+    "id": "c0000000-0000-4000-8000-000000000001",
+    "uid": "uid-1",
+    "display_name": "Camille Durand",
+    "first_name": null,
+    "last_name": null,
+    "primary_email": "camille@example.net",
+    "emails": [
+      {
+        "value": "camille@example.net",
+        "type": "home",
+        "primary": true
+      }
+    ],
+    "phones": [
+      {
+        "value": "+41 79 123 45 67",
+        "type": "cell"
+      }
+    ],
+    "organization": null,
+    "notes": null,
+    "is_auto": false,
+    "send_count": 0,
+    "last_sent": null,
+    "etag": null,
+    "created_at": "2026-10-01T10:00:00.000Z",
+    "updated_at": "2026-11-01T10:00:00.000Z",
+    "has_contact_photo": false
+  },
+  {
+    "id": "c0000000-0000-4000-8000-000000000002",
+    "uid": "uid-2",
+    "display_name": null,
+    "first_name": "Claire",
+    "last_name": "Dubois",
+    "primary_email": "claire@example.net",
+    "emails": [
+      {
+        "value": "claire@example.net",
+        "type": "home",
+        "primary": true
+      }
+    ],
+    "phones": [],
+    "organization": null,
+    "notes": null,
+    "is_auto": false,
+    "send_count": 0,
+    "last_sent": null,
+    "etag": null,
+    "created_at": "2026-10-01T10:00:00.000Z",
+    "updated_at": "2026-11-01T10:00:00.000Z",
+    "has_contact_photo": false
+  },
+  {
+    "id": "c0000000-0000-4000-8000-000000000003",
+    "uid": "uid-3",
+    "display_name": "Léa Rossi",
+    "first_name": null,
+    "last_name": null,
+    "primary_email": "lea.rossi@example.net",
+    "emails": [
+      {
+        "value": "lea.rossi@example.net",
+        "type": "home",
+        "primary": true
+      }
+    ],
+    "phones": [],
+    "organization": "Atelier Rossi",
+    "notes": null,
+    "is_auto": false,
+    "send_count": 0,
+    "last_sent": null,
+    "etag": null,
+    "created_at": "2026-10-01T10:00:00.000Z",
+    "updated_at": "2026-11-01T10:00:00.000Z",
+    "has_contact_photo": false
+  },
+  {
+    "id": "c0000000-0000-4000-8000-000000000004",
+    "uid": "uid-4",
+    "display_name": "Louis Favre",
+    "first_name": null,
+    "last_name": null,
+    "primary_email": "louis@example.net",
+    "emails": [
+      {
+        "value": "louis@example.net",
+        "type": "home",
+        "primary": true
+      }
+    ],
+    "phones": [],
+    "organization": null,
+    "notes": null,
+    "is_auto": false,
+    "send_count": 0,
+    "last_sent": null,
+    "etag": null,
+    "created_at": "2026-10-01T10:00:00.000Z",
+    "updated_at": "2026-11-01T10:00:00.000Z",
+    "has_contact_photo": false
+  },
+  {
+    "id": "c0000000-0000-4000-8000-000000000005",
+    "uid": "uid-5",
+    "display_name": "Jonas Weber",
+    "first_name": null,
+    "last_name": null,
+    "primary_email": "jonas@example.com",
+    "emails": [
+      {
+        "value": "jonas@example.com",
+        "type": "home",
+        "primary": true
+      }
+    ],
+    "phones": [],
+    "organization": null,
+    "notes": null,
+    "is_auto": true,
+    "send_count": 3,
+    "last_sent": "2026-12-01T10:00:00.000Z",
+    "etag": null,
+    "created_at": "2026-10-01T10:00:00.000Z",
+    "updated_at": "2026-11-01T10:00:00.000Z",
+    "has_contact_photo": false
+  },
+  {
+    "id": "c0000000-0000-4000-8000-000000000006",
+    "uid": "uid-6",
+    "display_name": "Équipe support",
+    "first_name": null,
+    "last_name": null,
+    "primary_email": "support@example.com",
+    "emails": [
+      {
+        "value": "support@example.com",
+        "type": "home",
+        "primary": true
+      }
+    ],
+    "phones": [],
+    "organization": null,
+    "notes": null,
+    "is_auto": true,
+    "send_count": 3,
+    "last_sent": "2026-12-01T10:00:00.000Z",
+    "etag": null,
+    "created_at": "2026-10-01T10:00:00.000Z",
+    "updated_at": "2026-11-01T10:00:00.000Z",
+    "has_contact_photo": false
+  },
+  {
+    "id": "c0000000-0000-4000-8000-000000000007",
+    "uid": "uid-7",
+    "display_name": "Sophie Bernard",
+    "first_name": null,
+    "last_name": null,
+    "primary_email": "sophie@example.com",
+    "emails": [
+      {
+        "value": "sophie@example.com",
+        "type": "home",
+        "primary": true
+      }
+    ],
+    "phones": [],
+    "organization": null,
+    "notes": null,
+    "is_auto": false,
+    "send_count": 0,
+    "last_sent": null,
+    "etag": null,
+    "created_at": "2026-10-01T10:00:00.000Z",
+    "updated_at": "2026-11-01T10:00:00.000Z",
+    "has_contact_photo": false
+  }
+]

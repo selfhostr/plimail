@@ -84,6 +84,7 @@ private func signedInClient() async throws -> (PlimailClient, FixtureTransport, 
         #expect(mailboxes.first?.unreadCount == 3)
         #expect(mailboxes.map(\.role).contains(.trash))
         #expect(mailboxes.last?.role == .other)
+        #expect(mailboxes.filter(\.isHidden).map(\.path) == ["Voyages"])
 
         let messages = try await client.messages(accountId: accounts[0].id, mailboxPath: "INBOX")
         #expect(messages.count == 6)

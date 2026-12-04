@@ -104,6 +104,24 @@ final class AppModel {
         screen = .server
     }
 
+    /// What a mail screen shows for a failed call, or nil: a refused session goes back to sign-in, and a
+    /// cancelled call (the screen went away) says nothing.
+    func failure(_ error: any Error) -> String? {
+        switch error {
+        case PlimailError.unauthorized:
+            sessionEnded()
+            return nil
+        case is CancellationError:
+            return nil
+        case let error as URLError where error.code == .cancelled:
+            return nil
+        case is URLError:
+            return String(localized: "Le serveur ne répond pas. Vérifiez la connexion.")
+        default:
+            return String(localized: "Le serveur a refusé la demande.")
+        }
+    }
+
     private func run(_ action: () async throws -> Void) async {
         busy = true
         errorMessage = nil

@@ -79,6 +79,12 @@
     <string name="settings_devices">Sessions et appareils</string>
     <string name="settings_devices_note">Déconnecter une session ou un appareil lui retire l’accès à votre compte.</string>
     <string name="settings_sessions_apps">Applications</string>
+    <string name="settings_sessions_push">Notifications push</string>
+    <string name="settings_push_remove">Retirer</string>
+    <string name="settings_push_remove_title">Retirer cet appareil des notifications ?</string>
+    <string name="settings_push_remove_body">%1$s ne recevra plus de notifications.</string>
+    <string name="settings_push_last">Dernière notification le %1$s</string>
+    <string name="settings_push_added">Ajouté le %1$s</string>
     <string name="settings_sessions_browsers">Navigateurs</string>
     <string name="settings_session_current">Cette session</string>
     <string name="settings_session_browser_on">%1$s sur %2$s</string>

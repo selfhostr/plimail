@@ -4,6 +4,10 @@ import androidx.lifecycle.SavedStateHandle
 import io.selfhostr.plimail.api.endpoints.AccountsApi
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.MailSendApi
+import io.selfhostr.plimail.api.endpoints.PushApi
+import io.selfhostr.plimail.core.push.InMemoryPushStore
+import io.selfhostr.plimail.core.push.PushRegistration
+import io.selfhostr.plimail.core.push.PushState
 import io.selfhostr.plimail.api.endpoints.SignaturesApi
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
@@ -150,7 +154,8 @@ class SettingsViewModelTest {
         routes.on("GET /api/auth/sessions", 200, """{"sessions":[$browser]}""")
         routes.on("DELETE /api/auth/devices/d2", 200, """{"ok":true}""")
         routes.on("DELETE /api/auth/sessions/0123456789abcdef0123456789abcdef", 200, """{"ok":true}""")
-        val vm = DevicesViewModel(mock.api<AuthApi>(), SavedStateHandle())
+        routes.on("GET /api/push/devices", 200, """{"devices":[]}""")
+        val vm = DevicesViewModel(mock.api<AuthApi>(), mock.api<PushApi>(), InMemoryPushStore(), SavedStateHandle())
         val s = vm.state.until { it.devices.isNotEmpty() && it.sessions.isNotEmpty() }
         assertEquals("d1", s.devices.first().id)
         assertFalse(s.afterRefusal)
@@ -168,12 +173,36 @@ class SettingsViewModelTest {
         assertNull(vm.state.value.confirm)
     }
 
+    private fun push(id: String, platform: String, last: String?) =
+        """{"id":"$id","platform":"$platform","deviceTokenId":null,"appVersion":"1.4.0","locale":"fr","previews":false,
+        "createdAt":"2026-12-01T10:00:00Z","updatedAt":"2026-12-01T10:00:00Z","lastPushAt":${last?.let { '"' + it + '"' }}}"""
+
+    @Test
+    fun `push installs are listed, this phone's is kept and another one can be removed`() = runTest {
+        routes.on("GET /api/auth/devices", 200, devices)
+        routes.on("GET /api/auth/sessions", 200, """{"sessions":[]}""")
+        routes.on("GET /api/push/devices", 200, """{"devices":[${push("p1", "android", null)},${push("p2", "ios", "2026-12-02T10:00:00Z")}]}""")
+        routes.on("DELETE /api/push/devices/p2", 200, """{"ok":true}""")
+        val own = PushState.fresh().copy(registration = PushRegistration("s", "f", "r", "t", installId = "p1", previews = false))
+        val vm = DevicesViewModel(mock.api<AuthApi>(), mock.api<PushApi>(), InMemoryPushStore(own), SavedStateHandle())
+        val s = vm.state.until { it.pushDevices.size == 2 }
+        assertEquals("p1", s.ownPushId)
+        vm.askRevoke(RevokeTarget.Push(s.pushDevices.first { it.id == "p1" }))
+        assertNull(vm.state.value.confirm)
+        vm.askRevoke(RevokeTarget.Push(s.pushDevices.first { it.id == "p2" }))
+        vm.revoke()
+        assertEquals(listOf("p1"), vm.state.until { it.revoking == null && it.pushDevices.size == 1 }.pushDevices.map { it.id })
+        assertEquals(1, routes.calls("DELETE /api/push/devices/p2").size)
+        assertEquals(0, routes.calls("DELETE /api/push/devices/p1").size)
+    }
+
     @Test
     fun `sign out the others keeps this phone, after a refused QR sign-in`() = runTest {
         routes.on("GET /api/auth/devices", 200, devices)
         routes.on("GET /api/auth/sessions", 200, """{"sessions":[$browser]}""")
         routes.on("POST /api/auth/sessions/revoke-others", 200, """{"ok":true,"revoked":2}""")
-        val vm = DevicesViewModel(mock.api<AuthApi>(), SavedStateHandle(mapOf("afterRefusal" to true)))
+        routes.on("GET /api/push/devices", 200, """{"devices":[]}""")
+        val vm = DevicesViewModel(mock.api<AuthApi>(), mock.api<PushApi>(), InMemoryPushStore(), SavedStateHandle(mapOf("afterRefusal" to true)))
         assertTrue(vm.state.until { it.loaded }.afterRefusal)
         vm.askRevoke(RevokeTarget.Others)
         assertEquals(RevokeTarget.Others, vm.state.value.confirm)
@@ -192,7 +221,8 @@ class SettingsViewModelTest {
         routes.on("GET /api/auth/sessions", 200, """{"sessions":[$browser]}""")
         routes.on("GET /api/auth/sessions", 200, """{"sessions":[]}""")
         routes.on("DELETE /api/auth/sessions/0123456789abcdef0123456789abcdef", 404, """{"error":"Session not found"}""")
-        val vm = DevicesViewModel(mock.api<AuthApi>(), SavedStateHandle())
+        routes.on("GET /api/push/devices", 200, """{"devices":[]}""")
+        val vm = DevicesViewModel(mock.api<AuthApi>(), mock.api<PushApi>(), InMemoryPushStore(), SavedStateHandle())
         val s = vm.state.until { it.sessions.isNotEmpty() }
         vm.askRevoke(RevokeTarget.Session(s.sessions.single()))
         vm.revoke()

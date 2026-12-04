@@ -6,15 +6,24 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** On the emulator: a fresh install opens on the sign-in, and the QR entry leads to its stub and back. */
+/** On the emulator: a fresh install opens on the sign-in, and the QR entry leads to the scan and back. */
 @RunWith(AndroidJUnit4::class)
 class LaunchTest {
     @get:Rule
     val compose = createAndroidComposeRule<MainActivity>()
+
+    /** The scan asks for the camera when it opens: granted here, or the system dialog hides the app. */
+    @Before
+    fun grantCamera() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, android.Manifest.permission.CAMERA)
+    }
 
     @Test
     fun opensOnSignIn() {

@@ -21,8 +21,9 @@ import org.gradle.api.tasks.TaskAction
  * 2. Drops an operation whose path has a `{param}` it does not declare (the generator refuses the spec).
  * 3. `const` on a boolean, number or string becomes the plain type (the generator writes a boolean `const`
  *    as an enum of strings, which does not compile).
- * 4. An `anyOf` or `oneOf` without `discriminator` whose branches are all objects becomes one object with the
- *    union of their properties, all optional. The generator otherwise merges them with every field required,
+ * 4. An `anyOf` or `oneOf` whose branches are all objects becomes one object with the union of their
+ *    properties, all optional, with or without a `discriminator` (the generator writes a discriminated union as a
+ *    non-sealed `@Serializable` interface, which does not compile). The generator otherwise merges them with every field required,
  *    and no real answer decodes (`auth.login`, `auth.deviceLogin`). A screen tells the cases apart by the
  *    field that is set (`requiresTOTP`, `token`...). Any other union becomes a free-form value (JsonElement).
  * 5. `{ "not": {} }` (a `z.never()` property) is removed.
@@ -114,7 +115,7 @@ internal class OpenApiPrep(private val spec: MutableMap<String, Any?>, private v
 
     private fun fixMap(map: Map<String, Any?>): Map<String, Any?> {
         val union = (map["anyOf"] ?: map["oneOf"]) as? List<Any?>
-        if (union != null && map["discriminator"] == null) {
+        if (union != null) {
             val nonNull = union.filterNot { (it as? Map<*, *>)?.get("type") == "null" }
             val nullable = nonNull.size != union.size
             val merged = if (nonNull.size == 1) fix(nonNull[0]) as Map<String, Any?> else mergeObjects(nonNull)

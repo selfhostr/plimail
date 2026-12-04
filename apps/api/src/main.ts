@@ -9,6 +9,7 @@ import { createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
 import { createAiServices } from './ai/services.ts';
 import { createApp } from './app.ts';
+import { deviceVerifier, pruneDeviceTokens } from './auth/deviceTokens.ts';
 import { pruneAuthEvents } from './auth/events.ts';
 import { SettingsMailer } from './auth/mailer.ts';
 import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
@@ -170,6 +171,7 @@ const users = new PgUserDirectory(db, log);
 const hub = createWsHub({
   sessions,
   users,
+  devices: deviceVerifier(() => db),
   sessionSecret: api.sessionSecret,
   appUrl: api.appUrl,
   production: api.production,
@@ -273,6 +275,10 @@ const housekeeping = [
   ),
   setInterval(
     () => pruneAuthEvents(db).catch((err) => log.error({ err }, 'auth events not pruned')),
+    60 * 60 * 1000,
+  ),
+  setInterval(
+    () => pruneDeviceTokens(db).catch((err) => log.error({ err }, 'device tokens not pruned')),
     60 * 60 * 1000,
   ),
 ];

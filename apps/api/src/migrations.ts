@@ -435,6 +435,26 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // specs/api/auth.md#device-tokens: the long-lived bearer tokens of the native apps, one row per device,
+    // only the SHA-256 of the token stored. A new table; the old backend ignores it after a rollback.
+    name: '0053_device_tokens',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS device_tokens (
+        id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        token_hash    TEXT NOT NULL UNIQUE,
+        name          TEXT NOT NULL,
+        platform      TEXT NOT NULL,
+        epoch         INTEGER NOT NULL DEFAULT 0,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_used_at  TIMESTAMPTZ,
+        last_ip       TEXT,
+        revoked_at    TIMESTAMPTZ
+      )`,
+      'CREATE INDEX IF NOT EXISTS device_tokens_user_idx ON device_tokens (user_id)',
+    ],
+  },
+  {
     // specs/api/push.md: native app installs that get new-mail pushes through the push relay (endpoint and
     // Web Push keys only; the FCM or APNs token stays on the relay). A new table; the old backend ignores it
     // after a rollback. The endpoint is unique across users (the last user to register it owns it). An install

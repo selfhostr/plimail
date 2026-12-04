@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.selfhostr.plimail.core.auth.SignInError
+import io.selfhostr.plimail.core.auth.TotpSetup
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import org.junit.Rule
 import org.junit.Test
@@ -62,5 +63,14 @@ class LoginScreenshotTest {
     fun emailCode() = shot("email_code", filled.copy(step = LoginStep.EmailCode("ch", "a***@exemple.ch")))
 
     @Test
-    fun enrollment() = shot("enrollment", filled.copy(step = LoginStep.Enrollment))
+    fun enrollmentOnWeb() = shot("enrollment_web", filled.copy(step = LoginStep.Enrollment(null)))
+
+    @Test
+    fun enrollment() = shot(
+        "enrollment",
+        filled.copy(step = LoginStep.Enrollment("tok", TotpSetup("JBSWY3DPEHPK3PXP", "data:image/png;base64,"))),
+    )
+
+    @Test
+    fun recoveryCodes() = shot("recovery_codes", filled.copy(step = LoginStep.RecoveryCodes(listOf("aaaa-bbbb", "cccc-dddd"))))
 }

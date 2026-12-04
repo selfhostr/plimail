@@ -71,8 +71,48 @@ class DeviceSignInTest {
         assertEquals(SignInStep.NeedsEmailCode("ch2", "a***@example.org", 600), signIn.start(server, "alice", "pw", "Pixel"))
         mock.enqueueJson(200, """{"ok":true,"emailHint":"a***@example.org"}""")
         assertEquals(SignInStep.CodeResent("a***@example.org"), signIn.resend("ch2"))
+        // A server before the enrollment routes sends no token: the app sends the user to the web.
         mock.enqueueJson(200, """{"requiresMFAEnrollment":true}""")
-        assertEquals(SignInStep.NeedsEnrollment, signIn.start(server, "alice", "pw", "Pixel"))
+        assertEquals(SignInStep.NeedsEnrollment(null, null), signIn.start(server, "alice", "pw", "Pixel"))
+    }
+
+    @Test
+    fun `enrollment setup, then the first code signs in only once the codes are noted`() = runTest {
+        mock.enqueueJson(200, """{"requiresMFAEnrollment":true,"enrollmentToken":"tok","expiresIn":600}""")
+        assertEquals(SignInStep.NeedsEnrollment("tok", 600), signIn.start(server, "alice", "pw", "Pixel"))
+        mock.server.takeRequest()
+
+        mock.enqueueJson(200, """{"secret":"JBSWY3DPEHPK3PXP","qrCode":"data:image/png;base64,AAAA"}""")
+        assertEquals(TotpSetup("JBSWY3DPEHPK3PXP", "data:image/png;base64,AAAA"), signIn.enrollmentSetup("tok"))
+        val setup = mock.server.takeRequest()
+        assertEquals("/api/auth/device-login/enrollment/setup", setup.path)
+        assertEquals("tok", Json.parseToJsonElement(setup.body.readUtf8()).jsonObject["enrollmentToken"]?.jsonPrimitive?.content)
+
+        mock.enqueueJson(200, signedIn.dropLast(1) + ""","recoveryCodes":["aaaa-bbbb","cccc-dddd"]}""")
+        assertEquals(listOf("aaaa-bbbb", "cccc-dddd"), signIn.enrollmentEnable("tok", " 123 456 ").recoveryCodes)
+        val enable = mock.server.takeRequest()
+        assertEquals("/api/auth/device-login/enrollment/enable", enable.path)
+        assertEquals("123456", Json.parseToJsonElement(enable.body.readUtf8()).jsonObject["code"]?.jsonPrimitive?.content)
+        // The token is not kept yet: leaving the screen now must not sign the app in.
+        assertNull(store.read())
+        assertTrue(sessions.state.value !is AuthState.SignedIn)
+
+        signIn.finishEnrollment()
+        assertEquals("plmd_abc", store.read()?.token)
+        assertTrue(sessions.state.value is AuthState.SignedIn)
+    }
+
+    @Test
+    fun `enrollment errors are sorted for the screen`() = runTest {
+        suspend fun enable(status: Int, body: String): SignInError {
+            mock.enqueueJson(status, body)
+            return assertThrows<SignInException> { signIn.enrollmentEnable("tok", "000000") }.error
+        }
+        assertEquals(SignInError.InvalidCode, enable(400, """{"error":"Invalid code, check your device clock and try again."}"""))
+        assertEquals(SignInError.TimedOut, enable(400, """{"error":"Session expired. Please log in again."}"""))
+        assertEquals(SignInError.TooManyAttempts, enable(429, """{"error":"Too many attempts. Please log in again."}"""))
+        mock.enqueueJson(503, """{"error":"The sign-in code could not be sent","code":"code_not_sent"}""")
+        assertEquals(SignInError.CodeNotSent, assertThrows<SignInException> { signIn.start(server, "alice", "pw", "Pixel") }.error)
     }
 
     @Test

@@ -8,6 +8,7 @@ import io.selfhostr.plimail.core.auth.DeviceSignIn
 import io.selfhostr.plimail.core.auth.SignInError
 import io.selfhostr.plimail.core.auth.SignInException
 import io.selfhostr.plimail.core.auth.SignInStep
+import io.selfhostr.plimail.core.auth.TotpSetup
 import io.selfhostr.plimail.core.network.ServerUrl
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,7 +24,15 @@ sealed interface LoginStep {
     data object Credentials : LoginStep
     data class Totp(val challenge: String, val recovery: Boolean = false) : LoginStep
     data class EmailCode(val challenge: String, val emailHint: String, val resent: Boolean = false) : LoginStep
-    data object Enrollment : LoginStep
+
+    /**
+     * The server asks for a second factor the user has not set up. [enrollmentToken] null: an older server, enrollment
+     * is done on the web. Otherwise the app shows the [setup] (null while it loads) and asks for the first code.
+     */
+    data class Enrollment(val enrollmentToken: String?, val setup: TotpSetup? = null) : LoginStep
+
+    /** The recovery codes of the new authenticator, shown once; the device signs in when they are noted. */
+    data class RecoveryCodes(val codes: List<String>) : LoginStep
     data object Done : LoginStep
 }
 
@@ -37,6 +46,8 @@ data class LoginUiState(
     val password: String = "",
     val code: String = "",
     val loading: Boolean = false,
+    /** "Je les ai notés", ticked on the recovery codes step. */
+    val codesNoted: Boolean = false,
     val error: SignInError? = null,
     val serverError: FieldError? = null,
     val usernameError: FieldError? = null,
@@ -123,6 +134,56 @@ class LoginViewModel @Inject constructor(
         s.copy(step = step.copy(recovery = !step.recovery), code = "", codeError = null, error = null)
     }
 
+    fun onCodesNoted(value: Boolean) = _state.update { it.copy(codesNoted = value) }
+
+    /** The first code of the new authenticator. */
+    fun submitEnrollment() {
+        val s = _state.value
+        val step = s.step as? LoginStep.Enrollment ?: return
+        val token = step.enrollmentToken ?: return
+        if (s.loading || step.setup == null) return
+        if (s.code.isBlank()) {
+            _state.update { it.copy(codeError = FieldError.Required) }
+            return
+        }
+        _state.update { it.copy(loading = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val enrolled = signIn.enrollmentEnable(token, s.code)
+                _state.update { it.copy(loading = false, code = "", codesNoted = false, step = LoginStep.RecoveryCodes(enrolled.recoveryCodes)) }
+            } catch (e: SignInException) {
+                _state.update { it.withEnrollmentError(e.error) }
+            }
+        }
+    }
+
+    /** The codes are noted (the box is ticked): the device signs in. */
+    fun finishEnrollment() {
+        val s = _state.value
+        if (s.step !is LoginStep.RecoveryCodes || !s.codesNoted) return
+        signIn.finishEnrollment()
+        _state.update { it.copy(step = LoginStep.Done, codesNoted = false) }
+    }
+
+    /** A wrong code is retyped; a dead or exhausted token cannot be retried: back to the password. */
+    private fun LoginUiState.withEnrollmentError(error: SignInError): LoginUiState =
+        if (error == SignInError.InvalidCode || error == SignInError.Unreachable || error == SignInError.Server) {
+            copy(loading = false, error = error)
+        } else {
+            copy(loading = false, error = error, step = LoginStep.Credentials, code = "", password = "")
+        }
+
+    private fun loadSetup(token: String) {
+        viewModelScope.launch {
+            try {
+                val setup = signIn.enrollmentSetup(token)
+                _state.update { s -> (s.step as? LoginStep.Enrollment)?.let { s.copy(step = it.copy(setup = setup)) } ?: s }
+            } catch (e: SignInException) {
+                _state.update { it.withEnrollmentError(e.error) }
+            }
+        }
+    }
+
     /** Back to the password step, keeping the server and the username ("Utiliser un autre compte"). */
     fun restart() = _state.update {
         it.copy(step = LoginStep.Credentials, password = "", code = "", error = null, codeError = null, loading = false)
@@ -142,6 +203,7 @@ class LoginViewModel @Inject constructor(
                 return@launch
             }
             _state.update { s -> apply(s, next) }
+            (next as? SignInStep.NeedsEnrollment)?.enrollmentToken?.let { loadSetup(it) }
         }
     }
 
@@ -151,7 +213,8 @@ class LoginViewModel @Inject constructor(
             is SignInStep.SignedIn -> base.copy(step = LoginStep.Done, password = "")
             is SignInStep.NeedsTotp -> base.copy(step = LoginStep.Totp(next.challenge), password = "")
             is SignInStep.NeedsEmailCode -> base.copy(step = LoginStep.EmailCode(next.challenge, next.emailHint), password = "")
-            SignInStep.NeedsEnrollment -> base.copy(step = LoginStep.Enrollment, password = "")
+            is SignInStep.NeedsEnrollment -> base.copy(step = LoginStep.Enrollment(next.enrollmentToken), password = "")
+            is SignInStep.Enrolled -> base.copy(step = LoginStep.RecoveryCodes(next.recoveryCodes))
             is SignInStep.CodeResent -> {
                 val step = s.step as? LoginStep.EmailCode
                 base.copy(step = step?.copy(emailHint = next.emailHint.ifEmpty { step.emailHint }, resent = true) ?: s.step)

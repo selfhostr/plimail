@@ -3,5 +3,9 @@
 // without it nothing changes.
 PRODUCT_BUNDLE_IDENTIFIER = com.example.plimail
 DEVELOPMENT_TEAM =
+// Push needs the aps-environment entitlement, which a free Personal Team cannot sign: off unless Local.xcconfig
+// sets PLIMAIL_ENTITLEMENTS = Plimail.entitlements.
+PLIMAIL_ENTITLEMENTS =
+CODE_SIGN_ENTITLEMENTS = $(PLIMAIL_ENTITLEMENTS)
 
 #include? "Local.xcconfig"

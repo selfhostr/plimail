@@ -38,6 +38,9 @@ filter:
     - mailSend_saveDraft
     - mailSend_deleteDraft
     - search_messages
+    - push_config
+    - push_registerDevice
+    - push_unregisterDevice
     - calendar_listAccounts
     - calendar_syncAccount
     - calendar_listCalendars

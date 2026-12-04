@@ -110,6 +110,21 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
                 return issueToken()
             }
             return try reply(200, ["token": token, "expiresAt": "2027-03-03T08:00:00.000Z", "device": Self.device])
+        case "GET /api/push/config":
+            return try reply(200, ["vapidPublicKey": "BPublicVapidKey", "relayUrl": "https://push.example.org"])
+        case "POST /api/push/devices":
+            guard let endpoint = json["endpoint"] as? String, endpoint.hasPrefix("https://push.example.org/push/") else {
+                return try reply(400, ["error": "Push endpoint is not on this instance's relay."])
+            }
+            return try reply(200, [
+                "device": [
+                    "id": "e0000000-0000-4000-8000-000000000001", "platform": "ios", "deviceTokenId": NSNull(),
+                    "appVersion": json["appVersion"] ?? "", "locale": json["locale"] ?? "", "previews": json["previews"] ?? false,
+                    "createdAt": "2026-12-04T08:00:00.000Z", "updatedAt": "2026-12-04T08:00:00.000Z", "lastPushAt": NSNull(),
+                ]
+            ])
+        case "DELETE /api/push/devices/e0000000-0000-4000-8000-000000000001":
+            return try reply(200, ["ok": true])
         case "GET /api/auth/preferences":
             return try reply(200, ["autoLockMinutes": "1", "theme": "dark"])
         case "POST /api/auth/unlock":

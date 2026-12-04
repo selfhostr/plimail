@@ -2,3 +2,5 @@
 // Settings > Accounts, or a free Personal Team) and a bundle identifier of your own.
 DEVELOPMENT_TEAM =
 PRODUCT_BUNDLE_IDENTIFIER = ch.kxn.plimail.noe
+// With a paid Apple Developer account and the APNs key on the push relay: notifications.
+// PLIMAIL_ENTITLEMENTS = Plimail.entitlements

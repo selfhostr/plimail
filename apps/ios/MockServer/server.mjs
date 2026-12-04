@@ -205,6 +205,8 @@ createServer(async (req, res) => {
       device: { ...device, current: true },
     });
   }
+  // No relay on the mock, as on an instance without one: the app registers nothing.
+  if (route === 'GET /api/push/config') return send(res, 200, { vapidPublicKey: null, relayUrl: null });
   if (route === 'GET /api/auth/preferences') return send(res, 200, { autoLockMinutes: '1', theme: 'dark' });
   if (route === 'POST /api/auth/unlock') {
     const { pin } = await readJson(req);

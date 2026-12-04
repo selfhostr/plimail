@@ -181,16 +181,23 @@ BEGIN
   RETURN NULL;
 END $f$`;
 
-/** `synced` of a folder follows folder_sync_exclusions. */
+/**
+ * `synced` of a folder follows folder_sync_exclusions. An UPDATE (a folder rename moves the row's path) touches
+ * the folders at the old and the new path: a page read between the rename of the folder and the move of its
+ * exclusion would otherwise keep `synced: true` for good.
+ */
 const folderExclusionsFunction = `CREATE OR REPLACE FUNCTION public.plimail_sync_folder_exclusions() RETURNS trigger
   LANGUAGE plpgsql AS $f$
-DECLARE acc uuid := CASE WHEN TG_OP = 'DELETE' THEN OLD.account_id ELSE NEW.account_id END;
-  p text := CASE WHEN TG_OP = 'DELETE' THEN OLD.path ELSE NEW.path END;
+DECLARE accs uuid[] := CASE TG_OP WHEN 'DELETE' THEN ARRAY[OLD.account_id] WHEN 'INSERT' THEN ARRAY[NEW.account_id]
+    ELSE ARRAY[OLD.account_id, NEW.account_id] END;
+  paths text[] := CASE TG_OP WHEN 'DELETE' THEN ARRAY[OLD.path::text] WHEN 'INSERT' THEN ARRAY[NEW.path::text]
+    ELSE ARRAY[OLD.path::text, NEW.path::text] END;
 BEGIN
   INSERT INTO sync_changes (user_id, kind, entity_id, op)
-  SELECT a.user_id, 'folder', f.id::text, 'upsert'
-  FROM folders f JOIN email_accounts a ON a.id = f.account_id
-  WHERE f.account_id = acc AND f.path = p
+  SELECT DISTINCT a.user_id, 'folder', f.id::text, 'upsert'
+  FROM unnest(accs, paths) AS t(acc, p)
+  JOIN folders f ON f.account_id = t.acc AND f.path = t.p
+  JOIN email_accounts a ON a.id = f.account_id
   ${UPSERT};
   RETURN NULL;
 END $f$`;
@@ -249,7 +256,8 @@ export const SYNC_CHANGES_STATEMENTS: string[] = [
   `CREATE OR REPLACE TRIGGER plimail_sync_account_notification_folders
     AFTER INSERT OR UPDATE OR DELETE ON account_notification_folders
     FOR EACH ROW EXECUTE FUNCTION public.plimail_sync_account_parts()`,
-  `CREATE OR REPLACE TRIGGER plimail_sync_folder_sync_exclusions AFTER INSERT OR DELETE ON folder_sync_exclusions
+  `CREATE OR REPLACE TRIGGER plimail_sync_folder_sync_exclusions
+    AFTER INSERT OR UPDATE OR DELETE ON folder_sync_exclusions
     FOR EACH ROW EXECUTE FUNCTION public.plimail_sync_folder_exclusions()`,
   `CREATE OR REPLACE TRIGGER plimail_sync_forget_user AFTER DELETE ON users
     FOR EACH ROW EXECUTE FUNCTION public.plimail_sync_forget_user()`,

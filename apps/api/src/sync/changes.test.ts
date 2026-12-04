@@ -246,6 +246,21 @@ describe('sync.changes', { timeout: 180_000 }, () => {
     expect(await q('SELECT 1 FROM sync_changes WHERE user_id = $1', [u.userId])).toHaveLength(0);
   });
 
+  it('a rename that moves an excluded folder sends synced: false again once the exclusion follows', async () => {
+    const u = await user();
+    await q("INSERT INTO folders (account_id, name, path) VALUES ($1, 'Old', 'Old')", [u.accountId]);
+    await q("INSERT INTO folder_sync_exclusions (account_id, path) VALUES ($1, 'Old')", [u.accountId]);
+    let cursor = (await drain(u.cookie, await start(u.cookie))).cursor;
+    // mail/folders.ts renameFolder: the folder first, the exclusion after, in separate statements.
+    await q("UPDATE folders SET path = 'New', name = 'New' WHERE account_id = $1 AND path = 'Old'", [u.accountId]);
+    let r = await drain(u.cookie, cursor);
+    expect(r.changes).toMatchObject([{ kind: 'folder', payload: { path: 'New', synced: true } }]);
+    cursor = r.cursor;
+    await q("UPDATE folder_sync_exclusions SET path = 'New' WHERE account_id = $1 AND path = 'Old'", [u.accountId]);
+    r = await drain(u.cookie, cursor);
+    expect(r.changes).toMatchObject([{ kind: 'folder', payload: { path: 'New', synced: false } }]);
+  });
+
   it('an alias, the push folders or the synced folders change their account or folder', async () => {
     const u = await user();
     const cursor = (await drain(u.cookie, await start(u.cookie))).cursor;

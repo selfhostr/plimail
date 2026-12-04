@@ -200,7 +200,12 @@ thread.
   - `starredOnly`: new backend only (the apps' "flagged" list). `"true"` keeps starred messages only
     (`is_starred = true`); combines with every other filter, flat or threaded (a thread row is then its
     newest starred message), offset or cursor pages. `total` is then the number of matching rows
-    (threaded: threads), since the folder counters have no starred count.
+    (threaded: threads), since the folder counters have no starred count. Without `folder` (the apps'
+    Suivis list), the starred mail of **every folder** of the account, or of every account in the
+    unified scope, except Trash and Junk (found as the folder roles find them). Gmail's copies are
+    listed once: a copy in All Mail (`\All`) or Starred (`\Flagged`) is left out when a starred copy
+    of the same Message-ID is in another folder, and the Starred one when one is in All Mail. With
+    `folder` (Snoozed included) the list stays that folder, as without `starredOnly`.
   - `threaded`: `"true"` groups by thread (ignored in the Snoozed view).
   - `sort`: `date` (default), `from` or `subject`; anything else is 400.
   - `dir`: `desc` (default) or `asc`; anything else is 400.

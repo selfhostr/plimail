@@ -17,19 +17,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,7 +55,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -60,6 +66,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.api.models.Calendar
 import io.selfhostr.plimail.api.models.Occurrence
@@ -81,6 +89,7 @@ interface AgendaActions {
     fun shift(forward: Boolean) {}
     fun setView(view: AgendaView) {}
     fun sync() {}
+    fun undo() {}
     fun retry() {}
     fun dismissError() {}
     fun showCalendars(show: Boolean) {}
@@ -114,6 +123,7 @@ fun AgendaRoute(onTab: (MainTab) -> Unit = {}, viewModel: AgendaViewModel = hilt
             override fun shift(forward: Boolean) = viewModel.shift(forward)
             override fun setView(view: AgendaView) = viewModel.setView(view)
             override fun sync() = viewModel.sync()
+            override fun undo() = viewModel.undo()
             override fun retry() = viewModel.refresh()
             override fun dismissError() = viewModel.dismissError()
             override fun showCalendars(show: Boolean) = viewModel.showCalendars(show)
@@ -139,6 +149,8 @@ fun AgendaRoute(onTab: (MainTab) -> Unit = {}, viewModel: AgendaViewModel = hilt
             override fun save() = viewModel.save()
         }
     }
+    // Leaving the screen sends what the snackbar was still holding back.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.commitPending() }
     AgendaScreen(state, actions, onTab)
 }
 
@@ -154,7 +166,10 @@ fun AgendaScreen(state: AgendaUiState, actions: AgendaActions, onTab: (MainTab) 
         }
         detail != null -> {
             BackHandler { actions.closeDetail() }
-            EventDetailScreen(state, detail, actions)
+            Box(Modifier.fillMaxSize()) {
+                EventDetailScreen(state, detail, actions)
+                UndoBar(state, actions, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(Space.s8))
+            }
         }
         else -> AgendaHome(state, actions, onTab)
     }
@@ -167,6 +182,8 @@ fun AgendaHome(state: AgendaUiState, actions: AgendaActions, onTab: (MainTab) ->
     val colors = PlimailTheme.colors
     Surface(modifier = Modifier.fillMaxSize(), color = colors.canvas) {
         Column(Modifier.fillMaxSize()) {
+            // One swipe zone for the days and the list: left and right change the period in the three views.
+            Column(Modifier.weight(1f).fillMaxWidth().swipeToShift(actions)) {
             Column(Modifier.statusBarsPadding()) {
                 Header(state, actions)
                 state.error?.let { ErrorBanner(it, actions) }
@@ -180,6 +197,8 @@ fun AgendaHome(state: AgendaUiState, actions: AgendaActions, onTab: (MainTab) ->
                     }
                 }
                 Fab(actions, Modifier.align(Alignment.BottomEnd).padding(Space.s8))
+                UndoBar(state, actions, Modifier.align(Alignment.BottomCenter).padding(start = Space.s8, end = Space.s8, bottom = 96.dp))
+            }
             }
             MainTabBar(selected = MainTab.Agenda, onSelect = onTab)
         }
@@ -197,11 +216,18 @@ fun AgendaHome(state: AgendaUiState, actions: AgendaActions, onTab: (MainTab) ->
 private fun Header(state: AgendaUiState, actions: AgendaActions) {
     val colors = PlimailTheme.colors
     Column(
-        modifier = Modifier.padding(start = Space.s8, end = Space.s8, top = Space.s8, bottom = Space.s4),
-        verticalArrangement = Arrangement.spacedBy(Space.s7),
+        modifier = Modifier.padding(start = Space.s8, end = Space.s8, top = Space.s4, bottom = Space.s4),
+        verticalArrangement = Arrangement.spacedBy(Space.s5),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ViewMenu(state, actions, Modifier.weight(1f))
+            Text(
+                monthTitle(state.selected, state.today),
+                modifier = Modifier.weight(1f).heightIn(min = 44.dp).wrapContentHeight(Alignment.CenterVertically).semantics { heading() },
+                style = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.SemiBold),
+                color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalAlignment = Alignment.CenterVertically) {
                 // 36 high as in the mockup, inside a 44 high touch target.
                 Box(
@@ -217,9 +243,9 @@ private fun Header(state: AgendaUiState, actions: AgendaActions) {
                     ) { Text(stringResource(R.string.agenda_today), color = colors.ink, fontSize = FontSize.base, fontWeight = FontWeight.Medium) }
                 }
                 HeaderIcon(AgendaIcons.Calendars, stringResource(R.string.agenda_calendars)) { actions.showCalendars(true) }
-                HeaderIcon(AgendaIcons.Sync, stringResource(R.string.agenda_sync), actions::sync)
             }
         }
+        ViewSwitch(state.view, actions::setView)
         when (state.view) {
             AgendaView.Week -> WeekStrip(state, actions)
             AgendaView.Month -> MonthGrid(state, actions)
@@ -228,46 +254,34 @@ private fun Header(state: AgendaUiState, actions: AgendaActions) {
     }
 }
 
-/** The month title; a tap picks the view (week, month, list). */
+/** "Mois | Semaine | Liste", always visible under the title. */
 @Composable
-private fun ViewMenu(state: AgendaUiState, actions: AgendaActions, modifier: Modifier) {
-    var open by remember { mutableStateOf(false) }
-    val label = stringResource(R.string.agenda_view)
-    Box(modifier) {
-        Row(
-            modifier = Modifier
-                .heightIn(min = 44.dp)
-                .clickable(role = Role.DropdownList, onClickLabel = label) { open = true }
-                .semantics { heading() },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.s2),
-        ) {
-            Text(
-                monthTitle(state.selected, state.today),
-                style = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.SemiBold),
-                color = PlimailTheme.colors.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Icon(AgendaIcons.Down, contentDescription = null, tint = PlimailTheme.colors.ink2, modifier = Modifier.size(20.dp).padding(top = 2.dp))
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            listOf(
-                AgendaView.Week to R.string.agenda_view_week,
-                AgendaView.Month to R.string.agenda_view_month,
-                AgendaView.List to R.string.agenda_view_list,
-            ).forEach { (view, text) ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(text)) },
-                    onClick = {
-                        open = false
-                        actions.setView(view)
-                    },
-                    trailingIcon = if (view == state.view) {
-                        { Icon(AgendaIcons.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                    } else {
-                        null
-                    },
+private fun ViewSwitch(view: AgendaView, onSelect: (AgendaView) -> Unit) {
+    val colors = PlimailTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth().background(colors.surface2, RoundedCornerShape(12.dp)).padding(3.dp).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        listOf(
+            AgendaView.Month to R.string.agenda_view_month,
+            AgendaView.Week to R.string.agenda_view_week,
+            AgendaView.List to R.string.agenda_view_list,
+        ).forEach { (v, text) ->
+            val on = v == view
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+                    .background(if (on) colors.surfaceRaised else Color.Transparent, RoundedCornerShape(9.dp))
+                    .then(if (on) Modifier.border(1.dp, colors.line, RoundedCornerShape(9.dp)) else Modifier)
+                    .selectable(selected = on, role = Role.Tab, onClick = { onSelect(v) }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    stringResource(text),
+                    fontSize = FontSize.base,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (on) colors.ink else colors.ink2,
                 )
             }
         }
@@ -292,13 +306,15 @@ private fun Modifier.swipeToShift(actions: AgendaActions): Modifier = pointerInp
     ) { _, amount -> total += amount }
 }
 
-/** The dot under a day: the colour of its first event, grey on other days, nothing when it is empty. */
+/** Up to three dots under a day, one per calendar that has an event, in the calendar's colour. */
 @Composable
-private fun dayDot(state: AgendaUiState, day: LocalDate): Color {
+private fun DayDots(state: AgendaUiState, day: LocalDate) {
     val colors = PlimailTheme.colors
-    val events = state.events.on(day, state.zone)
-    val first = events.firstOrNull() ?: return Color.Transparent
-    return if (day == state.selected) parseColor(state.calendar(first.calendarId)?.color, colors.info) else colors.connector
+    val dots = state.events.on(day, state.zone).map { it.calendarId }.distinct().take(3)
+        .map { parseColor(state.calendar(it)?.color, colors.info) }
+    Row(Modifier.height(5.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        dots.forEach { Box(Modifier.size(5.dp).background(it, CircleShape)) }
+    }
 }
 
 @Composable
@@ -339,13 +355,13 @@ private fun DayCell(state: AgendaUiState, day: LocalDate, actions: AgendaActions
                 },
             )
         }
-        Box(Modifier.size(4.dp).background(dayDot(state, day), CircleShape))
+        DayDots(state, day)
     }
 }
 
 @Composable
 private fun WeekStrip(state: AgendaUiState, actions: AgendaActions) {
-    Row(Modifier.fillMaxWidth().swipeToShift(actions)) {
+    Row(Modifier.fillMaxWidth()) {
         state.selected.weekDays().forEach { day ->
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { DayCell(state, day, actions, letter = dayLetter(day)) }
         }
@@ -355,7 +371,7 @@ private fun WeekStrip(state: AgendaUiState, actions: AgendaActions) {
 @Composable
 private fun MonthGrid(state: AgendaUiState, actions: AgendaActions) {
     val days = state.selected.monthGrid()
-    Column(Modifier.fillMaxWidth().swipeToShift(actions), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
         Row(Modifier.fillMaxWidth()) {
             days.take(7).forEach { day ->
                 Text(
@@ -401,7 +417,7 @@ private fun UpcomingList(state: AgendaUiState, actions: AgendaActions) {
         .map { it to state.events.on(it, state.zone) }
         .filter { it.second.isNotEmpty() }
     LazyColumn(
-        modifier = Modifier.fillMaxSize().swipeToShift(actions),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = Space.s8, end = Space.s8, top = Space.s4, bottom = 88.dp),
         verticalArrangement = Arrangement.spacedBy(Space.s5),
     ) {
@@ -513,7 +529,7 @@ private fun Fab(actions: AgendaActions, modifier: Modifier) {
 
 @Composable
 private fun Empty(text: String) {
-    Box(Modifier.fillMaxSize().padding(Space.s12), contentAlignment = Alignment.TopCenter) { FootNote(text, center = true) }
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.s12), contentAlignment = Alignment.TopCenter) { FootNote(text, center = true) }
 }
 
 @Composable
@@ -638,4 +654,34 @@ private fun PromptDialog(state: AgendaUiState, actions: AgendaActions) {
             )
         }
     }
+}
+
+/** "Événement supprimé · Annuler": the change is shown, and only sent when this goes away. */
+@Composable
+private fun UndoBar(state: AgendaUiState, actions: AgendaActions, modifier: Modifier) {
+    val change = state.pending ?: return
+    val colors = PlimailTheme.colors
+    val text = when (change) {
+        is PendingChange.Delete -> stringResource(if (change.scope == EditScope.This) R.string.undo_deleted_one else R.string.undo_deleted)
+        is PendingChange.Reply -> stringResource(R.string.undo_answered, stringResource(answerLabel(change.answer)))
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(colors.ink, RoundedCornerShape(12.dp))
+            .padding(start = Space.s8, end = Space.s2)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, modifier = Modifier.weight(1f).padding(vertical = Space.s5), fontSize = FontSize.md, color = colors.canvas)
+        TextButton(onClick = actions::undo, modifier = Modifier.heightIn(min = 44.dp)) {
+            Text(stringResource(R.string.undo_action), color = colors.canvas, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+private fun answerLabel(answer: Answer): Int = when (answer) {
+    Answer.Accepted -> R.string.event_status_accepted
+    Answer.Tentative -> R.string.event_status_tentative
+    Answer.Declined -> R.string.event_status_declined
 }

@@ -597,16 +597,6 @@ Front: Never reached.
 
 Source: `backend/src/routes/ai.js` l. 175.
 
-## ai.chat
-
-`POST /api/ai/chat`. Session.
-
-**Removed.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Streaming (server-sent events) in the old backend; read by `streamAiSse` (`utils/api.js` l. 108). On a non-OK answer it throws `Error(error.error)` with `status`, `code`, `feature`. Never reached because `ai.status` says disabled.
-
-Source: `backend/src/routes/ai.js` l. 273.
-
 ## ai.translateMessage
 
 `POST /api/ai/messages/:id/translate`. Session.

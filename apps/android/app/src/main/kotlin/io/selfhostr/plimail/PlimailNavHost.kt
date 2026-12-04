@@ -15,6 +15,8 @@ import io.selfhostr.plimail.feature.compose.ComposeMode
 import io.selfhostr.plimail.feature.compose.composeGraph
 import io.selfhostr.plimail.feature.compose.navigateToCompose
 import io.selfhostr.plimail.core.designsystem.MainTab
+import io.selfhostr.plimail.feature.agenda.AgendaDestination
+import io.selfhostr.plimail.feature.agenda.agendaGraph
 import io.selfhostr.plimail.feature.contacts.ContactsGraph
 import io.selfhostr.plimail.feature.contacts.contactsGraph
 import io.selfhostr.plimail.feature.login.LoginGraph
@@ -44,23 +46,27 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
         navController.navigate(target) { popUpTo(navController.graph.id) { inclusive = true } }
     }
 
+    val onTab: (MainTab) -> Unit = { tab ->
+        when (tab) {
+            MainTab.Mail -> if (!navController.popBackStack(MailGraph, inclusive = false)) navController.navigate(MailGraph)
+            MainTab.Agenda -> navController.navigate(AgendaDestination) { launchSingleTop = true }
+            MainTab.Contacts -> navController.navigate(ContactsGraph) { launchSingleTop = true }
+            MainTab.Settings -> navController.navigate(SettingsGraph) { launchSingleTop = true }
+        }
+    }
+
     NavHost(navController = navController, startDestination = start) {
         loginGraph(navController)
         composeGraph(navController)
         mailListGraph(
             navController,
             onOpenMessage = { navController.navigateToRead(it.id, it.threadId) },
-            // Search and Agenda land with their own modules.
+            // Search lands with its own module.
             onCompose = { navController.navigateToCompose() },
             onSearch = {},
-            onTab = { tab ->
-                when (tab) {
-                    MainTab.Contacts -> navController.navigate(ContactsGraph) { launchSingleTop = true }
-                    MainTab.Settings -> navController.navigate(SettingsGraph) { launchSingleTop = true }
-                    MainTab.Mail, MainTab.Agenda -> Unit
-                }
-            },
+            onTab = onTab,
         )
+        agendaGraph(onTab = onTab)
         contactsGraph(navController)
         settingsGraph(navController, appVersion = BuildConfig.VERSION_NAME)
         mailReadGraph(

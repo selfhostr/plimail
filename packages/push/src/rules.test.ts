@@ -7,6 +7,7 @@ import {
   type NotifyRules,
   notifyRulesOf,
   type QuietHours,
+  vipOverrideApplies,
 } from './rules.ts';
 
 const night = (over: Partial<QuietHours> = {}): QuietHours => ({
@@ -173,5 +174,43 @@ describe('applyNotifyRules', () => {
     expect(
       applyNotifyRules({ rules: NO_RULES, messages, count: 2, folderNotified: false, now: day }),
     ).toBeNull();
+  });
+
+  it('an important sender in Junk or Trash never overrides, in INBOX or Archive it does', () => {
+    const r = rules({ quietHours: quietNow, vips: new Set(['boss@example.org']) });
+    const messages = [msg('1', 'boss@example.org')];
+    const run = (folderNotified: boolean, folderSpecialUse: string | null) =>
+      applyNotifyRules({ rules: r, messages, count: 1, folderNotified, folderSpecialUse, now: day });
+    // A spoofed VIP address in spam or deleted mail: no push, notified folder or not.
+    for (const use of ['\\Junk', '\\Trash', '\\junk', ' \\TRASH ']) {
+      expect(run(false, use)).toBeNull();
+      expect(run(true, use)).toBeNull();
+    }
+    // INBOX during quiet hours, and an archive, still push the VIP.
+    expect(run(true, null)).toEqual({ messages, count: 1 });
+    expect(run(false, '\\Archive')).toEqual({ messages, count: 1 });
+    // Outside the quiet hours, a Junk folder the user chose to be notified about pushes as usual.
+    const later = at('2026-12-04T13:00:00Z');
+    expect(
+      applyNotifyRules({
+        rules: r,
+        messages,
+        count: 1,
+        folderNotified: true,
+        folderSpecialUse: '\\Junk',
+        now: later,
+      }),
+    ).toEqual({ messages, count: 1 });
+  });
+});
+
+describe('vipOverrideApplies', () => {
+  it('is off for the Junk and Trash special uses only, case ignored', () => {
+    expect(vipOverrideApplies(null)).toBe(true);
+    expect(vipOverrideApplies(undefined)).toBe(true);
+    expect(vipOverrideApplies('\\Archive')).toBe(true);
+    expect(vipOverrideApplies('\\All')).toBe(true);
+    expect(vipOverrideApplies('\\Junk')).toBe(false);
+    expect(vipOverrideApplies('\\TRASH')).toBe(false);
   });
 });

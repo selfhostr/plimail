@@ -108,6 +108,19 @@ describe.skipIf(!url)('push store (postgres)', () => {
       .execute();
   });
 
+  it('reads the special use of a folder, null when it has none or is unknown', async () => {
+    await db
+      .insertInto('folders')
+      .values([
+        { account_id: accountId, name: 'Junk', path: 'Junk', special_use: '\\Junk' },
+        { account_id: accountId, name: 'Work', path: 'Work' },
+      ])
+      .execute();
+    expect(await store.folderSpecialUse(accountId, 'Junk')).toBe('\\Junk');
+    expect(await store.folderSpecialUse(accountId, 'Work')).toBeNull();
+    expect(await store.folderSpecialUse(accountId, 'Nowhere')).toBeNull();
+  });
+
   it('prunes an expired subscription after a 410 and sends nothing while muted', async () => {
     await store.upsert(userId, 'https://push.test/gone', 'k', 'a');
     const sent: string[] = [];

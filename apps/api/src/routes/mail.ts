@@ -596,7 +596,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
       if ((await imagePrefs(db, userId)).never) return noBody(c, 404);
       // Only a reference the body route signed for this user: not one the message wrote itself.
       const sign = imageSigner(api.deps.config.encryptionKey, userId);
-      if (!imageSignatureValid(sign, params.id, query.u, c.req.query('s'))) return noBody(c, 404);
+      if (!imageSignatureValid(sign, params.id, query.u, query.s)) return noBody(c, 404);
       const width = proxyWidth(query.w);
       const images = ctx.runtime.images;
       const refsKey = `${userId}:${params.id}`;

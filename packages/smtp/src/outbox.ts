@@ -28,6 +28,18 @@ export type Prepare = (input: SendInput) => Promise<Delivery>;
 const ALREADY_SENDING = 'This message is already being sent.';
 const MAYBE_SENT = 'This message may already have been sent. Check the Sent folder before sending it again.';
 
+/** Waits between the attempts at the `started` mark of a held send (three attempts in all). */
+const MARK_RETRY_DELAYS_MS = [100, 400];
+
+/** A held send that did not start because its `started` mark could not be stored: nothing was sent. */
+export class HeldStartError extends Error {
+  readonly publicMessage = 'Failed to send message. Please try again.';
+  constructor() {
+    super('held send not started: its idempotency mark could not be stored');
+    this.name = 'HeldStartError';
+  }
+}
+
 export class Outbox {
   readonly held: HeldSends;
   readonly idempotency: IdempotencyKeys;
@@ -44,6 +56,24 @@ export class Outbox {
     this.log = deps.log ?? silentLog;
     this.held = options.held ?? new HeldSends({ now: this.now, ...(deps.log ? { log: deps.log } : {}) });
     this.idempotency = options.idempotency ?? new IdempotencyCache(this.now);
+  }
+
+  /** Writes the `started` mark of a held send, retried briefly; false when it could not be written. */
+  private async markStarted(userId: string, key: string | null, value: StoredHeldAnswer): Promise<boolean> {
+    if (!key) return true;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await this.idempotency.store(userId, key, value);
+        return true;
+      } catch (err) {
+        if (attempt >= MARK_RETRY_DELAYS_MS.length) {
+          this.log.error({ err }, 'held send started mark failed: not sending it');
+          return false;
+        }
+        this.log.warn({ err, attempt }, 'held send started mark failed: retrying');
+        await new Promise((r) => setTimeout(r, MARK_RETRY_DELAYS_MS[attempt]));
+      }
+    }
   }
 
   private remaining(sendAt: string): number {
@@ -79,8 +109,11 @@ export class Outbox {
         // Never started and well past its time: its process stopped before delivering (a crash). The key is
         // freed and this sends anew. Before that, a live replica may still start it: replay.
         if (this.now() <= Date.parse(answer.sendAt) + HELD_LOST_AFTER_MS) return replay;
+        // Compare and delete: of two retries past the window, only the one that frees this exact answer
+        // sends; the other finds the key taken (or already freed and taken again) and gets 409.
+        if (!(await this.idempotency.releaseLost(userId, key, answer.pendingId)))
+          return { status: 409, body: { error: ALREADY_SENDING } };
         this.log.warn({ pendingId: answer.pendingId }, 'held send lost before delivery: sending it again');
-        await this.idempotency.release(userId, key);
       }
     }
 
@@ -135,8 +168,13 @@ export class Outbox {
         delayMs: ms,
         run: async (accepted) => {
           await answerStored;
-          // Before SMTP: from here a retry that cannot find this job must not send again.
-          if (stored) await remember({ ...stored, started: true });
+          // Before SMTP: from here a retry that cannot find this job must not send again. Without the mark
+          // a retry after a crash could send it a second time, so no mark, no SMTP: the send fails (the
+          // client reopens the message) and the key is freed for the retry.
+          if (stored && !(await this.markStarted(userId, key, { ...stored, started: true }))) {
+            await free();
+            throw new HeldStartError();
+          }
           try {
             const result = await deliverAndRecord(job, this.deps, {
               onAccepted: () => accepted({ ok: true }),

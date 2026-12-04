@@ -205,4 +205,84 @@ describe('a held send after its process stopped (keys shared, held jobs not)', (
     await stopping.outbox.held.flush(1000);
     expect(keys.get('u', 'k')).toBeNull();
   });
+
+  it('does not start SMTP when the started mark cannot be stored: fails the send and frees the key', async () => {
+    const keys = new IdempotencyCache(Date.now);
+    const store = keys.store.bind(keys);
+    const failing = vi.spyOn(keys, 'store').mockImplementation((u, k, v) => {
+      if ('started' in v) throw new Error('db down');
+      store(u, k, v);
+    });
+    const { outbox, prepare, send } = setup(undefined, { idempotency: keys });
+    const first = await outbox.send('u', held, 'k', prepare);
+    const { pendingId } = first.body as { pendingId: string };
+    await vi.advanceTimersByTimeAsync(10_000 + 1_000);
+    expect(send).not.toHaveBeenCalled();
+    // Three attempts in all, then the send fails as a retryable failure (the client reopens it).
+    expect(failing.mock.calls.filter(([, , v]) => 'started' in v)).toHaveLength(3);
+    expect(outbox.held.status('u', pendingId)).toEqual({
+      status: 'failed',
+      error: 'Failed to send message. Please try again.',
+    });
+    expect(keys.get('u', 'k')).toBeNull();
+    // The retry of the reopened message sends it.
+    failing.mockRestore();
+    expect(await outbox.send('u', body, 'k', prepare)).toEqual({ status: 200, body: { ok: true } });
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it('retries the started mark briefly and sends once it is stored', async () => {
+    const keys = new IdempotencyCache(Date.now);
+    const store = keys.store.bind(keys);
+    let fails = 1;
+    vi.spyOn(keys, 'store').mockImplementation((u, k, v) => {
+      if ('started' in v && fails-- > 0) throw new Error('blip');
+      store(u, k, v);
+    });
+    const { outbox, prepare, send } = setup(undefined, { idempotency: keys });
+    expect((await outbox.send('u', held, 'k', prepare)).status).toBe(202);
+    await vi.advanceTimersByTimeAsync(10_000 + 1_000);
+    expect(send).toHaveBeenCalledOnce();
+    expect(keys.get('u', 'k')).toEqual({ ok: true });
+  });
+
+  it('frees a lost held send for one retry only: the other gets 409', async () => {
+    const keys = new IdempotencyCache(Date.now);
+    const crashed = setup(undefined, { idempotency: keys });
+    const first = await crashed.outbox.send('u', held, 'k', crashed.prepare);
+    const { pendingId } = first.body as { pendingId: string };
+    const late = () => Date.now() + 10_000 + HELD_LOST_AFTER_MS + 1;
+    const a = setup(undefined, { idempotency: keys, now: late });
+    const b = setup(undefined, { idempotency: keys, now: late });
+    const answers = await Promise.all([
+      a.outbox.send('u', body, 'k', a.prepare),
+      b.outbox.send('u', body, 'k', b.prepare),
+    ]);
+    expect(answers).toEqual([
+      { status: 200, body: { ok: true } },
+      { status: 409, body: { error: 'This message is already being sent.' } },
+    ]);
+    expect(a.send).toHaveBeenCalledOnce();
+    expect(b.send).not.toHaveBeenCalled();
+    // Compare and delete: only that exact, never-started answer is freed.
+    keys.store('u', 'x', {
+      ok: true,
+      pending: true,
+      pendingId,
+      sendAt: new Date().toISOString(),
+      remainingMs: 0,
+    });
+    expect(keys.releaseLost('u', 'x', 'other')).toBe(false);
+    keys.store('u', 'x', {
+      ok: true,
+      pending: true,
+      pendingId,
+      sendAt: new Date().toISOString(),
+      remainingMs: 0,
+      started: true,
+    });
+    expect(keys.releaseLost('u', 'x', pendingId)).toBe(false);
+    expect(keys.get('u', 'x')).not.toBeNull();
+    await crashed.outbox.held.cancel('u', pendingId);
+  });
 });

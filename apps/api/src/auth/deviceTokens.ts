@@ -342,12 +342,15 @@ export async function createDevice(
   const token = newDeviceToken();
   const at = new Date(input.now);
   // Count and insert under a per-user lock: parallel sign-ins cannot go past the cap together.
-  const row = await db.transaction().execute(async (trx) => {
+  const create = async (trx: Database) => {
     await sql`SELECT pg_advisory_xact_lock(${DEVICE_CREATE_LOCK}, hashtext(${input.userId}))`.execute(trx);
     const active = await listActiveDevices(trx, input.userId, input.now, lifetimes);
     if (active.length >= DEVICE_MAX_ACTIVE) return null;
     return insertDevice(trx, input, token, at);
-  });
+  };
+  // Inside the caller's transaction (a device enrollment writes the authenticator with it), the lock is held
+  // until that one ends.
+  const row = await (db.isTransaction ? create(db) : db.transaction().execute(create));
   if (!row) return null;
   return {
     token,

@@ -103,6 +103,11 @@ export const SyncChangesBody = z.object({
   cursor: SyncCursor,
   /** True when more changes are ready now: call again at once with `cursor`. */
   hasMore: z.boolean(),
+  /**
+   * True when changes are written but held back by an older transaction still open (specs/api/sync.md,
+   * Ordering): call again in a second or two, without waiting for an event. False with `reset`.
+   */
+  pending: z.boolean(),
   changes: z.array(SyncChange),
 });
 

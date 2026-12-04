@@ -4,7 +4,7 @@
 // resets every user of it.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestDb, type TestDb } from '../testing/db.ts';
-import { readChanges } from './changes.ts';
+import { readChanges, rebaseForeignPositions } from './changes.ts';
 
 let t: TestDb;
 beforeAll(async () => {
@@ -103,5 +103,42 @@ describe('sync.changes after a TRUNCATE', { timeout: 180_000 }, () => {
       );
       expect(n, table).toBe(1);
     }
+  });
+});
+
+describe('sync.changes after a logical restore (positions of another cluster)', { timeout: 180_000 }, () => {
+  it('a foreign horizon is ignored, so a reset does not repeat; the start check removes it and resets once', async () => {
+    const { userId } = await seed();
+    const cursor = await caughtUp(userId);
+    // What a pg_dump of an older, busier cluster brings: positions far above this cluster's counter.
+    const [{ far }] = await q(
+      'SELECT (pg_snapshot_xmax(pg_current_snapshot())::text::numeric + 1000000)::text AS far',
+    );
+    await q(
+      `INSERT INTO sync_change_horizons (user_id, tx, seq) VALUES ($1, $2::xid8, 1), ($3, $2::xid8, 1)
+       ON CONFLICT (user_id) DO UPDATE SET tx = EXCLUDED.tx, seq = EXCLUDED.seq`,
+      [userId, far, '00000000-0000-0000-0000-000000000000'],
+    );
+    await q(
+      "INSERT INTO sync_changes (user_id, kind, entity_id, op, tx) VALUES ($1, 'message', 'ghost', 'upsert', $2::xid8)",
+      [userId, far],
+    );
+    await settle();
+    const first = await readChanges(t.db, userId, cursor, 500);
+    expect(first.reset).toBe(false);
+    const fresh = decode((await readChanges(t.db, userId, undefined, 500)).cursor);
+    expect((await readChanges(t.db, userId, fresh, 500)).reset).toBe(false);
+    expect((await readChanges(t.db, userId, fresh, 500)).pending).toBe(false);
+
+    const warned: object[] = [];
+    expect(await rebaseForeignPositions(t.db, { warn: (o) => warned.push(o) })).toBe(3);
+    expect(warned).toHaveLength(1);
+    expect(await q("SELECT 1 FROM sync_changes WHERE entity_id = 'ghost'")).toHaveLength(0);
+    await settle();
+    expect((await readChanges(t.db, userId, fresh, 500)).reset).toBe(true);
+    const again = decode((await readChanges(t.db, userId, undefined, 500)).cursor);
+    expect((await readChanges(t.db, userId, again, 500)).reset).toBe(false);
+    expect(await rebaseForeignPositions(t.db, { warn: (o) => warned.push(o) })).toBe(0);
+    expect(warned).toHaveLength(1);
   });
 });

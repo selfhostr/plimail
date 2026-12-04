@@ -549,7 +549,9 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
         `reset: true` instead of keeping entities the restore removed. A restore that drops and recreates the
         tables (`pg_restore --clean`, a `psql` dump with `DROP TABLE`) fires no trigger: after one, run
         `SELECT public.plimail_sync_reset_all();` before the backend serves again (the next start recreates the
-        triggers on the recreated tables). Removal by hand: `DROP TRIGGER plimail_sync_<table>_truncate ON <table>`
+        triggers on the recreated tables). A logical restore into a new cluster (pg_dump, major upgrade) brings feed positions above the
+        new counter: the next start deletes them and resets every client once (log: `sync feed positions from
+        another database cluster removed`). After a point-in-time recovery, run `plimail_sync_reset_all()` by hand. Removal by hand: `DROP TRIGGER plimail_sync_<table>_truncate ON <table>`
         for the seven tables, then `DROP FUNCTION public.plimail_sync_truncated, public.plimail_sync_reset_all;`.
   - [ ] **0012 builds two indexes at boot.** `idx_messages_thread_page` and `idx_messages_account_message_id_lower`
         are plain `CREATE INDEX` (CONCURRENTLY is not allowed in the transaction): a SHARE lock on `messages`

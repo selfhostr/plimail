@@ -33891,6 +33891,9 @@
           "hasMore": {
             "type": "boolean"
           },
+          "pending": {
+            "type": "boolean"
+          },
           "changes": {
             "type": "array",
             "items": {
@@ -33902,6 +33905,7 @@
           "reset",
           "cursor",
           "hasMore",
+          "pending",
           "changes"
         ]
       },

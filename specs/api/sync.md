@@ -74,8 +74,11 @@ Query:
   reached (a database restored or replaced). The cursor of a reset is taken before the client's list calls, so a
   change made while it lists comes again in the feed: applying a change twice is harmless.
 - `reset: false`: `changes` holds the next page, oldest first. `hasMore: true` means more are ready now: call again
-  at once with the new `cursor`. `hasMore: false`: the client is up to date; it calls again on a WebSocket event
-  (`new_message`, `folders_synced`, `sync_complete`, ...), on resume, or on a timer.
+  at once with the new `cursor`. `hasMore: false` and `pending: false`: the client is up to date; it calls again on a
+  WebSocket event (`new_message`, `folders_synced`, `sync_complete`, ...), on resume, or on a timer.
+  `pending: true` (only with `hasMore: false`): changes of the user are committed but held back by an older write
+  transaction still open (see Ordering); the client calls again in a second or two without waiting for an event,
+  since the event of that change may already have been sent. `pending` is false on a reset.
 
 A change is `{ kind, op, id, seq }`, plus `payload` when `op` is `upsert`:
 
@@ -124,7 +127,10 @@ snapshot. When nothing more is ready, the cursor moves up to (xmin, 0).
 The cost: a change shows only once every write transaction that started before it has ended. Writes are short
 (milliseconds); a long one (an index build at startup, a bulk import, a session left open in another database of
 the same Postgres server, since transaction ids are server wide) holds the feed back until it ends. Nothing is
-lost meanwhile, the client sees `hasMore: false` and catches up on its next call.
+lost meanwhile: the client sees `pending: true` and calls again soon. The server samples xmin every minute and logs
+one warning (`sync feed held back`, with the oldest open write transaction its role may see) when it stays on one
+transaction for 5 minutes (`HELD_WARN_MS`), then `sync feed flows again`; `FeedHorizonWatch.heldSinceMs` is
+there for a health check.
 
 ### Resets
 
@@ -135,6 +141,15 @@ no row trigger and would leave entities the client keeps forever): a trigger mov
 user, present or restored later with the same id, to the truncating transaction (migration
 `0059_sync_truncate`). `public.plimail_sync_reset_all()` does the same by hand, after a restore that drops and
 recreates the tables (docs/GATES.md).
+
+A logical restore (`pg_dump` then restore, the usual way to move to a new major Postgres) keeps the old cluster's
+transaction ids in `sync_changes` and `sync_change_horizons` while the new cluster counts from lower. Positions at
+or above the current xmax are foreign: the reader ignores such a horizon (else every fresh cursor would sit below
+it and reset again, call after call), and at start (`rebaseForeignPositions`, after the migrations) the server
+deletes those rows and horizons and resets every client once, with a warning in the log. Old cursors name
+transactions this cluster has not reached and get a reset. A point-in-time recovery to before cursors that were
+already handed out cannot be told from the inside once the counter has passed them: after one, run
+`SELECT public.plimail_sync_reset_all();` before the backend serves again.
 
 A message payload carries the account's `account_name`, `account_email` and `account_color` as they were when the
 message last changed: an account rename comes as an `account` change only, so the client shows those fields from

@@ -4,7 +4,14 @@ import type { SyncChange } from '@plimail/contract';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../testing.ts';
-import { comparePositions, decodeCursor, encodeCursor, pruneSyncChanges } from './changes.ts';
+import {
+  comparePositions,
+  decodeCursor,
+  encodeCursor,
+  FeedHorizonWatch,
+  HELD_WARN_MS,
+  pruneSyncChanges,
+} from './changes.ts';
 
 type Body = { reset: boolean; cursor: string; hasMore: boolean; changes: SyncChange[] };
 
@@ -252,11 +259,15 @@ describe('sync.changes', { timeout: 180_000 }, () => {
     await q("INSERT INTO folder_sync_exclusions (account_id, path) VALUES ($1, 'Old')", [u.accountId]);
     let cursor = (await drain(u.cookie, await start(u.cookie))).cursor;
     // mail/folders.ts renameFolder: the folder first, the exclusion after, in separate statements.
-    await q("UPDATE folders SET path = 'New', name = 'New' WHERE account_id = $1 AND path = 'Old'", [u.accountId]);
+    await q("UPDATE folders SET path = 'New', name = 'New' WHERE account_id = $1 AND path = 'Old'", [
+      u.accountId,
+    ]);
     let r = await drain(u.cookie, cursor);
     expect(r.changes).toMatchObject([{ kind: 'folder', payload: { path: 'New', synced: true } }]);
     cursor = r.cursor;
-    await q("UPDATE folder_sync_exclusions SET path = 'New' WHERE account_id = $1 AND path = 'Old'", [u.accountId]);
+    await q("UPDATE folder_sync_exclusions SET path = 'New' WHERE account_id = $1 AND path = 'Old'", [
+      u.accountId,
+    ]);
     r = await drain(u.cookie, cursor);
     expect(r.changes).toMatchObject([{ kind: 'folder', payload: { path: 'New', synced: false } }]);
   });
@@ -301,5 +312,44 @@ describe('sync.changes', { timeout: 180_000 }, () => {
     const u = await user();
     const r = await changes(u.cookie, encodeCursor({ tx: 2n ** 62n, seq: 1n }));
     expect(r.body.reset).toBe(true);
+  });
+});
+
+describe('FeedHorizonWatch', () => {
+  it('warns once when xmin stays on one open transaction, and says when the feed flows again', async () => {
+    let snap = { xmin: '100', xmax: '140' };
+    const watch = new FeedHorizonWatch(async () => snap);
+    const warns: string[] = [];
+    const infos: string[] = [];
+    const log = {
+      warn: (_o: object, m: string) => warns.push(m),
+      info: (_o: object, m: string) => infos.push(m),
+    };
+    const t0 = 1_000_000;
+    await watch.sample(t.db, log, t0);
+    expect(watch.heldSinceMs).toBeNull(); // one sample proves nothing
+    await watch.sample(t.db, log, t0 + 60_000);
+    expect(watch.heldSinceMs).toBe(t0);
+    await watch.sample(t.db, log, t0 + HELD_WARN_MS - 1);
+    expect(warns).toEqual([]);
+    snap = { xmin: '100', xmax: '180' };
+    await watch.sample(t.db, log, t0 + HELD_WARN_MS);
+    await watch.sample(t.db, log, t0 + HELD_WARN_MS + 60_000);
+    expect(warns).toHaveLength(1);
+    expect(warns[0]).toMatch(/held back/);
+    snap = { xmin: '181', xmax: '181' }; // nothing open
+    await watch.sample(t.db, log, t0 + HELD_WARN_MS + 120_000);
+    expect(watch.heldSinceMs).toBeNull();
+    expect(infos).toEqual(['sync feed flows again']);
+  });
+
+  it('a moving xmin is a flowing feed, however busy', async () => {
+    let n = 100;
+    const watch = new FeedHorizonWatch(async () => ({ xmin: String(n++), xmax: String(n + 50) }));
+    const warns: string[] = [];
+    const log = { warn: (_o: object, m: string) => warns.push(m), info() {} };
+    for (let i = 0; i < 20; i++) await watch.sample(t.db, log, i * HELD_WARN_MS);
+    expect(warns).toEqual([]);
+    expect(watch.heldSinceMs).toBeNull();
   });
 });

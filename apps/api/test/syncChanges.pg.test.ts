@@ -162,4 +162,26 @@ describe.skipIf(!url)('sync.changes with concurrent writers (postgres)', { timeo
     }
     expect(got).toMatchObject([{ id, op: 'upsert', payload: { is_read: true } }]);
   });
+
+  it('says pending while a committed change waits behind an older open transaction, then delivers it', async () => {
+    const other = await account();
+    const { userId, accountId } = await account();
+    let cursor = await start(userId);
+    const older = await pool.connect();
+    try {
+      await older.query('BEGIN');
+      await insertMessage(older, other.accountId, 'another account, still open'); // the lower xid
+      const id = await insertMessage(pool, accountId, 'committed after it');
+      const held = await readChanges(db, userId, cursor, 100);
+      expect(held).toMatchObject({ reset: false, hasMore: false, pending: true, changes: [] });
+      cursor = pos(held.cursor);
+      await older.query('COMMIT');
+      await settle();
+      const r = await readChanges(db, userId, cursor, 100);
+      expect(r.pending).toBe(false);
+      expect(r.changes.map((c) => c.id)).toContain(id);
+    } finally {
+      older.release();
+    }
+  });
 });

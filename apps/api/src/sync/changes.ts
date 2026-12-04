@@ -40,7 +40,13 @@ export function decodeCursor(raw: string): Position | undefined {
 export const comparePositions = (a: Position, b: Position): number =>
   a.tx === b.tx ? (a.seq === b.seq ? 0 : a.seq < b.seq ? -1 : 1) : a.tx < b.tx ? -1 : 1;
 
-export type ChangesResult = { reset: boolean; cursor: string; hasMore: boolean; changes: SyncChange[] };
+export type ChangesResult = {
+  reset: boolean;
+  cursor: string;
+  hasMore: boolean;
+  pending: boolean;
+  changes: SyncChange[];
+};
 
 type Row = { kind: SyncChange['kind']; entity_id: string; op: 'upsert' | 'delete'; tx: string; seq: string };
 
@@ -71,16 +77,20 @@ export async function readChanges(
         reset: true,
         cursor: encodeCursor(fresh),
         hasMore: false,
+        pending: false,
         changes: [],
       });
       if (!cursor) return reset();
       // A transaction id this server has not reached yet: a cursor of another database (restored, replaced).
       if (cursor.tx > xmax) return reset();
       // The user's own (pruning) and the one of every user (a TRUNCATE, plimail_sync_reset_all): the newest.
+      // A horizon at or above xmax is foreign (a logical restore keeps the old cluster's xids while this one
+      // counts from lower): ignored, or every fresh cursor would sit below it and reset again, call after call.
+      // rebaseForeignPositions removes them at start.
       const [horizon] = (
         await sql<{ tx: string; seq: string }>`
           SELECT h.tx::text AS tx, h.seq::text AS seq FROM sync_change_horizons h
-          WHERE h.user_id IN (${userId}, ${ALL_USERS_HORIZON})
+          WHERE h.user_id IN (${userId}, ${ALL_USERS_HORIZON}) AND h.tx < ${xmax.toString()}::xid8
           ORDER BY h.tx DESC, h.seq DESC LIMIT 1`.execute(trx)
       ).rows;
       if (horizon && comparePositions(cursor, { tx: BigInt(horizon.tx), seq: BigInt(horizon.seq) }) < 0)
@@ -101,10 +111,20 @@ export async function readChanges(
       // At the end of what is ready, the cursor moves up to xmin, so an idle feed keeps a recent cursor.
       let next: Position = last ? { tx: BigInt(last.tx), seq: BigInt(last.seq) } : cursor;
       if (!hasMore && comparePositions(next, fresh) < 0) next = fresh;
+      // Committed changes held back by an older transaction still open: the client calls again soon instead of
+      // waiting for an event that may not come (the event of this change was already sent).
+      const pending =
+        !hasMore &&
+        (
+          await sql<{ held: boolean }>`
+            SELECT EXISTS (SELECT 1 FROM sync_changes c WHERE c.user_id = ${userId}
+              AND c.tx >= ${xmin.toString()}::xid8 AND c.tx < ${xmax.toString()}::xid8) AS held`.execute(trx)
+        ).rows[0]?.held === true;
       return {
         reset: false,
         cursor: encodeCursor(next),
         hasMore,
+        pending,
         changes: await withPayloads(trx, userId, page),
       };
     });
@@ -206,5 +226,93 @@ export async function pruneSyncChanges(db: Database, keepDays = KEEP_DAYS, batch
     const n = rows[0]?.n ?? 0;
     total += n;
     if (n < batch) return total;
+  }
+}
+
+/**
+ * After a logical restore (pg_dump then restore, the usual way to move to a new major Postgres), the feed keeps
+ * the old cluster's transaction ids while this cluster counts from lower. Positions at or above the current
+ * xmax are foreign: they are deleted and every client is reset once (`plimail_sync_reset_all`). Called at start,
+ * after the migrations; a no-op otherwise. Returns the number of rows and horizons removed.
+ */
+export async function rebaseForeignPositions(
+  db: Database,
+  log: { warn(obj: object, msg: string): void },
+): Promise<number> {
+  return db.transaction().execute(async (trx) => {
+    const xmax = (
+      await sql<{ xmax: string }>`SELECT pg_snapshot_xmax(pg_current_snapshot())::text AS xmax`.execute(trx)
+    ).rows[0]?.xmax as string;
+    const rows = await sql`DELETE FROM sync_changes WHERE tx >= ${xmax}::xid8`.execute(trx);
+    const horizons = await sql`DELETE FROM sync_change_horizons WHERE tx >= ${xmax}::xid8`.execute(trx);
+    const n = Number(rows.numAffectedRows ?? 0n) + Number(horizons.numAffectedRows ?? 0n);
+    if (n === 0) return 0;
+    await sql`SELECT public.plimail_sync_reset_all()`.execute(trx);
+    log.warn(
+      { rows: Number(rows.numAffectedRows ?? 0n), horizons: Number(horizons.numAffectedRows ?? 0n) },
+      'sync feed positions from another database cluster removed (logical restore?): every mobile client resyncs',
+    );
+    return n;
+  });
+}
+
+/** How long the feed may stay held back by one open transaction before a warning. */
+export const HELD_WARN_MS = 5 * 60_000;
+
+/**
+ * Watches the server's xmin: while one write transaction stays open (anywhere on the Postgres server, since
+ * transaction ids are server wide), every change after it is held back for every user. One warning per stall
+ * once it lasts HELD_WARN_MS, with the oldest open write transaction this role may see, and one line when it
+ * clears. `heldSinceMs` is for health checks: null while the feed flows.
+ */
+type Snapshot = { xmin: string; xmax: string };
+const readSnapshot = async (db: Database): Promise<Snapshot | undefined> =>
+  (
+    await sql<Snapshot>`
+      SELECT pg_snapshot_xmin(s)::text AS xmin, pg_snapshot_xmax(s)::text AS xmax
+      FROM pg_current_snapshot() s`.execute(db)
+  ).rows[0];
+
+export class FeedHorizonWatch {
+  private readonly snapshot: (db: Database) => Promise<Snapshot | undefined>;
+  constructor(snapshot = readSnapshot) {
+    this.snapshot = snapshot;
+  }
+  private xmin: bigint | null = null;
+  private since = 0;
+  private warned = false;
+  heldSinceMs: number | null = null;
+
+  async sample(
+    db: Database,
+    log: { warn(obj: object, msg: string): void; info(obj: object, msg: string): void },
+    now = Date.now(),
+  ): Promise<void> {
+    const r = await this.snapshot(db);
+    if (!r) return;
+    const xmin = BigInt(r.xmin);
+    const held = BigInt(r.xmax) > xmin; // a transaction with an id is open
+    if (!held || xmin !== this.xmin) {
+      if (this.warned) log.info({ heldMs: now - this.since }, 'sync feed flows again');
+      this.xmin = held ? xmin : null;
+      this.since = now;
+      this.warned = false;
+      this.heldSinceMs = null;
+      return;
+    }
+    this.heldSinceMs = this.since;
+    if (this.warned || now - this.since < HELD_WARN_MS) return;
+    this.warned = true;
+    const oldest = (
+      await sql<{ pid: number; datname: string | null; xact_start: Date | null; state: string | null }>`
+        SELECT pid, datname, xact_start, state FROM pg_stat_activity
+        WHERE backend_xid IS NOT NULL ORDER BY xact_start NULLS LAST LIMIT 1`
+        .execute(db)
+        .catch(() => ({ rows: [] }))
+    ).rows[0];
+    log.warn(
+      { xmin: r.xmin, heldMs: now - this.since, oldest: oldest ?? null },
+      'sync feed held back: a write transaction has stayed open on the Postgres server; mobile clients get no changes after it until it ends',
+    );
   }
 }

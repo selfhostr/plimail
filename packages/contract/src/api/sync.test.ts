@@ -87,6 +87,7 @@ describe('sync contract', () => {
       reset: false,
       cursor: 'v1.461051.18',
       hasMore: true,
+      pending: false,
       changes: [
         { kind: 'message', op: 'upsert', id: message.id, seq: '17', payload: message },
         { kind: 'message', op: 'delete', id: '0b2d6a8e-7e43-4f0b-a1f4-9a3b8d6c1e22', seq: '18' },
@@ -94,7 +95,13 @@ describe('sync contract', () => {
     };
     expect(SyncChangesBody.safeParse(page).success).toBe(true);
     expect(
-      SyncChangesBody.safeParse({ reset: true, cursor: 'v1.5.0', hasMore: false, changes: [] }).success,
+      SyncChangesBody.safeParse({
+        reset: true,
+        cursor: 'v1.5.0',
+        hasMore: false,
+        pending: false,
+        changes: [],
+      }).success,
     ).toBe(true);
     // an upsert carries the payload of its kind
     const wrong = {

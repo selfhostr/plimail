@@ -33,6 +33,8 @@ final class MailStore {
     let user: User
     private(set) var accounts: [MailAccount] = []
     var compose: ComposeRequest?
+    /// Moves when the composer saved, deleted or sent a message: the lists read their mailbox again.
+    private(set) var revision = 0
     private(set) var toast: Toast?
     /// Sample data instead of the server, for the previews.
     let sample: SampleData?
@@ -54,6 +56,10 @@ final class MailStore {
     func loadAccounts() async throws {
         guard sample == nil else { return }
         accounts = try await client.accounts()
+    }
+
+    func mailChanged() {
+        revision += 1
     }
 
     func write(_ draft: Draft = Draft()) {

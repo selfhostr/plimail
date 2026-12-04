@@ -14,7 +14,8 @@ final class SignInFlowUITests: XCTestCase {
     @MainActor
     private func launchAtCredentials(_ shot: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-reset", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
+        // Three messages a page: the fixtures then take several pages, as a real mailbox does.
+        app.launchArguments += ["-reset", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-pageSize", "3"]
         app.launch()
 
         let server = app.textFields["serverField"]
@@ -78,6 +79,12 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].waitForDisappearance())
         XCTAssertTrue(app.staticTexts["Photos de la randonnée"].waitForExistence(timeout: 15))
         screenshot("6-boite-de-reception")
+        // The sixth message is on the second page: scrolling down reads it.
+        let lastOfPageTwo = app.staticTexts["Votre vélo est prêt"]
+        for _ in 0..<4 where !lastOfPageTwo.exists { app.swipeUp() }
+        XCTAssertTrue(lastOfPageTwo.waitForExistence(timeout: 15), "the next page, read while scrolling")
+        app.swipeDown()
+        app.swipeDown()
 
         // Reading: the sender's address under the name, the hidden images, then archive and "Annuler".
         app.staticTexts["Dîner samedi ?"].tap()
@@ -118,6 +125,41 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Message envoyé"))
         XCTAssertTrue(subject.waitForDisappearance())
         app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        // The server's search: it finds a draft, which no loaded list holds.
+        app.buttons["chip-all"].tap()
+        let search = app.textFields["searchField"]
+        XCTAssertTrue(search.waitForExistence(timeout: 15))
+        search.tap()
+        search.typeText("vélo")
+        XCTAssertTrue(app.staticTexts["Sortie vélo dimanche"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Résultats"].exists)
+        screenshot("15-recherche")
+        app.buttons["Effacer"].tap()
+
+        // A draft opens in the composer, saves itself as it changes, and is kept on closing.
+        app.buttons["mailboxesButton"].tap()
+        let drafts = app.buttons["mailbox-Personnel-Drafts"]
+        XCTAssertTrue(drafts.waitForExistence(timeout: 15))
+        drafts.tap()
+        XCTAssertTrue(app.staticTexts["listTitle"].waitForLabel("Brouillons"))
+        let draft = app.staticTexts["Sortie vélo dimanche"]
+        XCTAssertTrue(draft.waitForExistence(timeout: 15))
+        draft.tap()
+        let draftSubject = app.textFields["subjectField"]
+        XCTAssertTrue(draftSubject.waitForExistence(timeout: 15))
+        XCTAssertEqual(draftSubject.value as? String, "Sortie vélo dimanche")
+        XCTAssertTrue(app.buttons["jonas@example.com"].exists, "its recipient")
+        XCTAssertTrue(app.buttons["lea.rossi@example.net"].exists, "its Bcc")
+        draftSubject.tap()
+        draftSubject.typeText(" matin")
+        XCTAssertTrue(app.staticTexts["draftStatus"].waitForLabel("Brouillon enregistré", timeout: 20))
+        screenshot("16-brouillon")
+        app.buttons["cancelComposeButton"].tap()
+        let keep = app.buttons["Enregistrer le brouillon"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 5))
+        keep.tap()
+        XCTAssertTrue(draftSubject.waitForDisappearance())
 
         // The agenda: today's events, and the answer to an invitation.
         app.tabBars.buttons["Agenda"].tap()

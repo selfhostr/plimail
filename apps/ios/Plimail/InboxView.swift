@@ -22,17 +22,43 @@ enum Removal {
 
 /// docs/design/mobile/Inbox.dc.html: the account chips, the search over the loaded list, the messages split
 /// into "Aujourd'hui" and "Plus anciens", "Écrire". Swipe right: read or unread; left: archive, and all the way:
-/// trash, both with "Annuler" in the toast. Pull down: sync.
+/// trash, both with "Annuler" in the toast. Pull down: sync. The list reads page after page as it scrolls; the
+/// search asks the server (the loaded list filters at once while it answers). A draft opens in the composer.
 struct InboxView: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
     @State private var scope = MailScope.all
-    @State private var messages: [MessageSummary] = []
+    @State private var feed = MessageFeed(sources: [])
     @State private var query = ""
+    /// The server's answer to `query`; nil while not searching.
+    @State private var results: [MessageSummary]?
     @State private var loaded = false
     @State private var failed = false
     @State private var showingMailboxes = false
+    @State private var opening: String?
     @State private var path: [MessageSummary] = []
+
+    /// Messages per page; the UI test passes `-pageSize 3` to read several pages from its fixtures.
+    private static var pageSize: Int {
+        let size = UserDefaults.standard.integer(forKey: "pageSize")
+        return size > 0 ? size : 50
+    }
+
+    private struct LoadKey: Equatable {
+        let scope: MailScope
+        let revision: Int
+    }
+
+    private struct SearchKey: Equatable {
+        let query: String
+        let scope: MailScope
+    }
+
+    /// Every message loaded (search results aside).
+    private var messages: [MessageSummary] {
+        get { feed.messages }
+        nonmutating set { feed.messages = newValue }
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -51,15 +77,16 @@ struct InboxView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: MessageSummary.self) { message in
                 ReadView(
-                    summary: message, neighbours: filtered, scope: scope,
+                    summary: message, neighbours: displayed, scope: scope,
                     onRead: { id, read in setRead(id, read) },
                     onStar: { id, starred in update(id) { $0.isStarred = starred } },
                     onRemove: { message, removal in remove(message, removal) },
-                    onMoved: { id in messages.removeAll { $0.id == id } })
+                    onMoved: { id in drop(id) })
             }
         }
         .tint(Color.info)
-        .task(id: scope) { await load() }
+        .task(id: LoadKey(scope: scope, revision: store.revision)) { await load() }
+        .task(id: SearchKey(query: query, scope: scope)) { await search() }
         .sheet(isPresented: $showingMailboxes) {
             MailboxesSheet(scope: $scope)
         }
@@ -119,10 +146,16 @@ struct InboxView: View {
     }
 
     private var list: some View {
-        let shown = filtered
-        let today = shown.filter { $0.date.map(Calendar.current.isDateInToday) ?? false }
-        let older = shown.filter { !($0.date.map(Calendar.current.isDateInToday) ?? false) }
+        let shown = displayed
+        let today = results == nil ? shown.filter { $0.date.map(Calendar.current.isDateInToday) ?? false } : []
+        let older = results == nil ? shown.filter { !($0.date.map(Calendar.current.isDateInToday) ?? false) } : []
         return List {
+            if results != nil, !shown.isEmpty {
+                SectionLabel(text: String(localized: "Résultats"), top: 10).listRowStyle()
+                ForEach(Array(shown.enumerated()), id: \.element.id) { index, message in
+                    row(message, index: index, showsPreview: true)
+                }
+            }
             if !today.isEmpty {
                 SectionLabel(text: String(localized: "Aujourd'hui"), top: 10).listRowStyle()
                 ForEach(Array(today.enumerated()), id: \.element.id) { index, message in
@@ -134,6 +167,15 @@ struct InboxView: View {
                 ForEach(Array(older.enumerated()), id: \.element.id) { index, message in
                     row(message, index: index, showsPreview: false)
                 }
+            }
+            if results == nil, feed.hasMore {
+                // Reads the next pages while it is on screen: each page added runs the task again.
+                ProgressView()
+                    .tint(Color.ink2)
+                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .listRowStyle()
+                    .accessibilityIdentifier("loadingMore")
+                    .task(id: feed.pages) { await loadMore() }
             }
             // Room for "Écrire" over the last row.
             Color.clear.frame(height: 72).listRowStyle()
@@ -148,8 +190,11 @@ struct InboxView: View {
     private func row(_ message: MessageSummary, index: Int, showsPreview: Bool) -> some View {
         MessageRow(message: message, index: index, showsPreview: showsPreview)
             .contentShape(Rectangle())
-            .onTapGesture { path.append(message) }
-            .accessibilityAction(named: Text("Ouvrir")) { path.append(message) }
+            .overlay(alignment: .trailing) {
+                if opening == message.id { ProgressView().padding(.trailing, 16) }
+            }
+            .onTapGesture { open(message) }
+            .accessibilityAction(named: Text("Ouvrir")) { open(message) }
             .listRowStyle()
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 Button {
@@ -175,7 +220,7 @@ struct InboxView: View {
     @ViewBuilder private var placeholder: some View {
         if !loaded {
             ProgressView().tint(Color.ink2)
-        } else if filtered.isEmpty {
+        } else if displayed.isEmpty, results != nil || !feed.hasMore {
             EmptyState(
                 text: failed
                     ? String(localized: "Impossible de charger les messages.")
@@ -191,6 +236,12 @@ struct InboxView: View {
         }
     }
 
+    /// The rows: the search results, else the loaded pages down to where every mailbox has been read.
+    private var displayed: [MessageSummary] {
+        results ?? feed.visible
+    }
+
+    /// The loaded messages that hold every word of the query: shown while the server searches.
     private var filtered: [MessageSummary] {
         let words = query.split(separator: " ").map(String.init)
         guard !words.isEmpty else { return messages }
@@ -207,28 +258,33 @@ struct InboxView: View {
         let store = self.store
         let model = self.model
         if let sample = store.sample {
-            messages = sample.messages
+            var next = MessageFeed(sources: [])
+            next.messages = sample.messages
+            feed = next
             loaded = true
             return
         }
         do {
             try await store.loadAccounts()
-            let sources: [(String, String)] =
+            let sources: [MessageFeed.Source] =
                 switch scope {
-                case .all: store.accounts.map { ($0.id, "INBOX") }
-                case .account(let id): [(id, "INBOX")]
-                case .mailbox(let mailbox): [(mailbox.accountId, mailbox.path)]
+                case .all: store.accounts.map { MessageFeed.Source(accountId: $0.id, path: "INBOX") }
+                case .account(let id): [MessageFeed.Source(accountId: id, path: "INBOX")]
+                case .mailbox(let mailbox): [MessageFeed.Source(accountId: mailbox.accountId, path: mailbox.path)]
                 }
             let client = store.client
-            let lists = try await withThrowingTaskGroup(of: [MessageSummary].self) { group in
-                for (account, path) in sources {
-                    group.addTask { try await client.messages(accountId: account, mailboxPath: path) }
+            let size = Self.pageSize
+            var next = MessageFeed(sources: sources)
+            try await withThrowingTaskGroup(of: (MessageFeed.Source, MessagePage).self) { group in
+                for source in sources {
+                    group.addTask {
+                        (source, try await client.messagePage(
+                            accountId: source.accountId, mailboxPath: source.path, limit: size))
+                    }
                 }
-                var all: [MessageSummary] = []
-                for try await list in group { all += list }
-                return all
+                for try await (source, page) in group { next.add(page, from: source) }
             }
-            messages = lists.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
+            feed = next
             failed = false
         } catch is CancellationError {
             return
@@ -237,6 +293,93 @@ struct InboxView: View {
             failed = true
         }
         loaded = true
+    }
+
+    /// The next page of each mailbox the list waits for.
+    private func loadMore() async {
+        let store = self.store
+        let model = self.model
+        let wanted = feed.sourcesToLoad.compactMap { source in feed.cursor(for: source).map { (source, $0) } }
+        guard !wanted.isEmpty, store.sample == nil else { return }
+        let client = store.client
+        let size = Self.pageSize
+        do {
+            try await withThrowingTaskGroup(of: (MessageFeed.Source, String, MessagePage).self) { group in
+                for (source, cursor) in wanted {
+                    group.addTask {
+                        (source, cursor, try await client.messagePage(
+                            accountId: source.accountId, mailboxPath: source.path, limit: size, cursor: cursor))
+                    }
+                }
+                for try await (source, cursor, page) in group {
+                    // A list read again meanwhile (another scope, a sync) has its own cursors: this page is not its.
+                    guard feed.cursor(for: source) == cursor else { continue }
+                    feed.add(page, from: source)
+                }
+            }
+        } catch {
+            if let message = model.failure(error) { store.show(message, isError: true) }
+        }
+    }
+
+    /// Asks the server once typing pauses; the loaded list answers meanwhile, and alone when the server cannot.
+    private func search() async {
+        let store = self.store
+        let model = self.model
+        let text = query.trimmingCharacters(in: .whitespaces)
+        guard text.count >= 2 else {
+            results = nil
+            return
+        }
+        results = filtered
+        guard store.sample == nil else { return }
+        do {
+            try await Task.sleep(for: .milliseconds(350))
+            let found: [MessageSummary] =
+                switch scope {
+                case .all: try await store.client.search(text)
+                case .account(let id): try await store.client.search(text, accountId: id)
+                case .mailbox(let mailbox):
+                    try await store.client.search(text, accountId: mailbox.accountId, mailboxPath: mailbox.path)
+                }
+            results = found
+        } catch is CancellationError {
+            return
+        } catch PlimailError.rejected(let reason, _) where reason == "tooManyRequests" {
+            store.show(String(localized: "Trop de recherches. Réessayez dans un instant."), isError: true)
+        } catch let error as URLError where error.code == .cancelled {
+            return
+        } catch {
+            if model.failure(error) != nil {
+                store.show(String(localized: "Recherche impossible sur le serveur : résultats du courrier chargé."), isError: true)
+            }
+        }
+    }
+
+    /// A draft opens in the composer, where it is saved again in place; any other message in the reader.
+    private func open(_ message: MessageSummary) {
+        guard case .mailbox(let mailbox) = scope, mailbox.role == .drafts, store.sample == nil else {
+            path.append(message)
+            return
+        }
+        let store = self.store
+        let model = self.model
+        opening = message.id
+        Task {
+            defer { opening = nil }
+            do {
+                async let detail = store.client.message(id: message.id)
+                async let body = store.client.body(messageId: message.id)
+                let (loadedDetail, loadedBody) = try await (detail, body)
+                if let draft = Draft.resuming(loadedDetail, body: loadedBody) {
+                    store.write(draft)
+                } else {
+                    path.append(message)
+                }
+            } catch {
+                if let text = model.failure(error) { store.show(text, isError: true) }
+            }
+        }
     }
 
     /// Asks the server to sync, then reads the list again.
@@ -259,8 +402,13 @@ struct InboxView: View {
     }
 
     private func update(_ id: String, _ change: (inout MessageSummary) -> Void) {
-        guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
-        change(&messages[index])
+        if let index = messages.firstIndex(where: { $0.id == id }) { change(&messages[index]) }
+        if let index = results?.firstIndex(where: { $0.id == id }) { change(&results![index]) }
+    }
+
+    private func drop(_ id: String) {
+        messages.removeAll { $0.id == id }
+        results?.removeAll { $0.id == id }
     }
 
     private func setRead(_ id: String, _ read: Bool, sendToServer: Bool = false) {
@@ -280,8 +428,10 @@ struct InboxView: View {
 
     /// Takes the message out of the list at once; the server gets the archive or delete when the toast goes.
     private func remove(_ message: MessageSummary, _ removal: Removal) {
-        guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
-        messages.remove(at: index)
+        let index = messages.firstIndex { $0.id == message.id }
+        let resultIndex = results?.firstIndex { $0.id == message.id }
+        guard index != nil || resultIndex != nil else { return }
+        drop(message.id)
         let permanent = removal == .trash && scope.deletesPermanently
         let text: String =
             switch removal {
@@ -293,8 +443,14 @@ struct InboxView: View {
         // the environment. A failure puts the message back in the list.
         let store = self.store
         let model = self.model
-        let list = $messages
-        let putBack: @MainActor () -> Void = { list.wrappedValue.insert(message, at: min(index, list.wrappedValue.count)) }
+        let list = $feed
+        let found = $results
+        let putBack: @MainActor () -> Void = {
+            if let index { list.wrappedValue.messages.insert(message, at: min(index, list.wrappedValue.messages.count)) }
+            if let resultIndex, found.wrappedValue != nil {
+                found.wrappedValue!.insert(message, at: min(resultIndex, found.wrappedValue!.count))
+            }
+        }
         store.show(
             text,
             undo: putBack,

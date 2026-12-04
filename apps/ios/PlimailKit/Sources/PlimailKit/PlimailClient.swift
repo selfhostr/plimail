@@ -133,16 +133,28 @@ public final class PlimailClient: Sendable {
     }
 
     public func messages(accountId: String, mailboxPath: String, limit: Int = 50) async throws -> [MessageSummary] {
+        try await messagePage(accountId: accountId, mailboxPath: mailboxPath, limit: limit).messages
+    }
+
+    /// One page of a mailbox, newest first: the first one, or the one after `cursor`.
+    public func messagePage(accountId: String, mailboxPath: String, limit: Int = 50, cursor: String? = nil)
+        async throws -> MessagePage
+    {
         try await signedIn {
             let query = Operations.MailListMessages.Input.Query(
-                accountId: accountId, folder: mailboxPath, limit: String(limit))
+                accountId: accountId, folder: mailboxPath, limit: String(limit), cursor: cursor)
             switch try await client.mailListMessages(query: query) {
             case .ok(let ok):
                 let list = try ok.body.json
                 // Without `threaded` the server answers the flat list; a threaded one is read the same way.
-                if let flat = list.value2 { return flat.messages.map(MessageSummary.init) }
-                if let threaded = list.value1 { return threaded.messages.map(MessageSummary.init) }
-                return []
+                if let flat = list.value2 {
+                    return MessagePage(messages: flat.messages.map(MessageSummary.init), nextCursor: flat.nextCursor)
+                }
+                if let threaded = list.value1 {
+                    return MessagePage(
+                        messages: threaded.messages.map(MessageSummary.init), nextCursor: threaded.nextCursor)
+                }
+                return MessagePage(messages: [], nextCursor: nil)
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)
             }

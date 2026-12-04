@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.designsystem.FontSize
+import io.selfhostr.plimail.core.designsystem.PlimailIcons
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Radius
 import io.selfhostr.plimail.core.designsystem.SecondaryButton
@@ -240,8 +241,10 @@ private fun TopBar(state: ComposeUiState, actions: ComposeActions) {
         ComposeMode.Forward -> R.string.compose_title_forward
     }
     Box(modifier = Modifier.fillMaxWidth().padding(start = Space.s4, end = Space.s4, top = Space.s4, bottom = Space.s3)) {
-        TextButton(onClick = actions::cancel, modifier = Modifier.align(Alignment.CenterStart).heightIn(min = 44.dp)) {
-            Text(stringResource(R.string.compose_cancel), color = colors.info, style = TextStyle(fontSize = FontSize.input))
+        // Always there, top left (retour 90): closes at once when nothing was written, else offers to keep the
+        // draft.
+        IconButton(onClick = actions::cancel, modifier = Modifier.align(Alignment.CenterStart).size(44.dp)) {
+            Icon(PlimailIcons.Close, contentDescription = stringResource(R.string.compose_close), tint = colors.ink, modifier = Modifier.size(24.dp))
         }
         Text(
             stringResource(title),

@@ -68,6 +68,7 @@ internal fun SettingsRow(
     icon: ImageVector? = null,
     value: String? = null,
     supporting: String? = null,
+    supportingMaxLines: Int = 2,
     supportingColor: androidx.compose.ui.graphics.Color? = null,
     labelColor: androidx.compose.ui.graphics.Color? = null,
     chevron: Boolean = false,
@@ -87,7 +88,7 @@ internal fun SettingsRow(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
             Text(label, style = TextStyle(fontSize = FontSize.input), color = labelColor ?: colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (supporting != null) {
-                Text(supporting, style = TextStyle(fontSize = FontSize.md), color = supportingColor ?: colors.ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(supporting, style = TextStyle(fontSize = FontSize.md), color = supportingColor ?: colors.ink2, maxLines = supportingMaxLines, overflow = TextOverflow.Ellipsis)
             }
         }
         if (value != null) Text(value, style = TextStyle(fontSize = FontSize.base), color = colors.ink2, maxLines = 1)

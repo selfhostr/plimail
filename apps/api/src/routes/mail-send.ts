@@ -564,17 +564,15 @@ export function registerMailSendRoutes(api: Api): void {
         // With uploads the draft follows the send's limits (100 files, 25 MB in all), not the 5 files and 15 MB.
         const input = validateDraftInput(body, widened ? { files: 100, bytes: MAX_ATTACHMENT_BYTES } : null);
         const { identity } = await resolveIdentity(svc, userId, input, { log });
-        // A forward kept as a draft keeps the parts of the original (read from the mail server, 25 MB with the files).
+        // A forward kept as a draft keeps the parts of the original, or the whole original for `part: 'rfc822'`
+        // (read from the mail server, 25 MB with the files).
         const forwarded = input.forwardedAttachments.length
           ? await resolveForwarded(svc, userId, { ...input, forwardedMessages: [] })
-          : { parts: [] };
-        const saved = await saveDraft(
-          userId,
-          input,
-          identity,
-          draftDeps(svc, pushOf(c), log),
-          forwarded.parts,
-        );
+          : { parts: [], messages: [] };
+        const saved = await saveDraft(userId, input, identity, draftDeps(svc, pushOf(c), log), [
+          ...forwarded.parts,
+          ...forwarded.messages,
+        ]);
         const from = body.fromScheduled as { id?: unknown; editToken?: unknown } | undefined;
         let scheduledRemoved: boolean | undefined;
         if (

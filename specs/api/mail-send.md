@@ -47,7 +47,7 @@ order.
 | `readReceipt`                  | boolean                                            | only `true` counts: adds `Disposition-Notification-To: <from address>`                                                                                                                                                                                              |
 | `composeFont`                  | `{ family?, size? }`                               | the writing font. Anything malformed: `composeFont must be { family, size } with a CSS font stack and a size such as "11px"`                                                                                                                                        |
 | `attachments`                  | `{ filename, content, contentType?, encoding? }[]` | `content` is base64. At most 100 (`Too many attachments (max 100)`), filename required (`attachments[i].filename is required`), content a string (`attachments[i].content must be a base64 string`). `encoding: 'base64'` is sent by the frontend and ignored       |
-| `forwardedAttachments`         | `{ messageId: uuid, part: string }[]`              | parts of messages the user owns, fetched from IMAP at send time. At most 100                                                                                                                                                                                        |
+| `forwardedAttachments`         | `{ messageId: uuid, part: string }[]`              | parts of messages the user owns, fetched from IMAP at send time. At most 100. `part: "rfc822"`: the whole message, as in `forwardedMessages` (see below)                                                                                                            |
 | `forwardedMessages`            | uuid[]                                             | whole messages attached as `message/rfc822` (`.eml`, raw source, every header kept). At most 20                                                                                                                                                                     |
 | `pgp`                          | `{ encrypted: string }`                            | **V1.1**: see "PGP fields" below                                                                                                                                                                                                                                    |
 
@@ -58,6 +58,18 @@ messages are checked as each raw source arrives. A forwarded message or part the
 that no longer exists, is `404 Forwarded message not found` / `404 Attachment not found in message`;
 an IMAP fetch that returns nothing is `502 Could not fetch attachment: <filename>` /
 `502 Could not fetch the forwarded message`. Forwarded parts are fetched four at a time.
+
+**Forward as attachment** (`forwardedAttachments` entry with `part: "rfc822"`): the server reads the raw source of
+that message from the mail server and attaches it as `message/rfc822`, named `<subject>.eml` (CR, LF, NUL, `/`,
+`\` and control characters removed, 80 characters at most, `message.eml` without a subject), every header kept,
+exactly as `forwardedMessages` does; the browser never downloads and re-uploads it. Ownership: the message must
+be a row of an account of the session user (any of the user's accounts, not only the sending one), else
+`404 Forwarded message not found`, with nothing fetched. The same message named twice (in either field) is
+attached once; more than 20 distinct whole messages in all is `400 Too many forwarded messages (max 20)`. The raw
+source has no declared size: it counts in the 25 MB as it arrives (`400 Total attachment size exceeds 25 MB`).
+Works the same for `mailSend.send`, the scheduled routes (the source is fetched when the message is scheduled and
+stored with it, like the other forwarded parts) and `mailSend.saveDraft`. Not stored as an upload: the upload quota
+(100 MB kept per user) does not apply.
 
 Source: `backend/src/services/outgoingMail.js` l. 34-37, 162-186, 208-282, 336-448.
 
@@ -976,7 +988,8 @@ unknown is `404 { error: "Attachment not found" }` with nothing sent or saved. U
 `mailSend.saveDraft` also accepts `forwardedAttachments: { messageId, part }[]` (at most 100), as `SendInput`
 does: the parts are fetched from the mail server and kept in the saved draft, so a forward saved as a draft
 does not lose the files of the original (`404 Forwarded message not found`, `502 Could not fetch attachment: <name>`,
-within the same 25 MB).
+within the same 25 MB). `part: "rfc822"` keeps the whole original as a `message/rfc822` attachment of the draft
+(see "Forward as attachment" under `mailSend.send`).
 
 ## mailSend.getSignatureImage
 

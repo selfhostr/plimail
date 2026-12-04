@@ -1,5 +1,5 @@
-// Admin settings, invites and system email (specs/api/admin.md), plus the admin OIDC and backup
-// routes, V1.1-empty. Every route is behind the admin guard, which re-reads `users.is_admin`.
+// Admin settings, invites and system email (specs/api/admin.md), plus the admin OIDC routes, V1.1-empty
+// (backups: routes/adminBackup.ts). Every route is behind the admin guard, which re-reads `users.is_admin`.
 import { randomBytes } from 'node:crypto';
 import { adminRoutes } from '@plimail/contract';
 import { encrypt } from '@plimail/core';
@@ -18,7 +18,6 @@ const INVITE_DAYS = 7;
 const CSS_MAX = 50_000;
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const SSO_UNAVAILABLE = 'Single sign-on is not available on this server.';
-const BACKUP_UNAVAILABLE = { error: 'Backups are not available in this version.', code: 'unavailable' };
 
 /** `parseInt(v) || fallback`, as the old backend read paging numbers. */
 function pageNumber(v: unknown, fallback: number): number {
@@ -345,7 +344,7 @@ export function registerAdminSettingsRoutes(api: Api): void {
     ADMIN,
   );
 
-  // ── V1.1-empty: single sign-on providers and backups ────────────────────
+  // ── V1.1-empty: single sign-on providers ────────────────────
 
   api.route(R['admin.listOidcProviders'], (c) => c.json({ providers: [] }), ADMIN);
   api.route(R['admin.createOidcProvider'], (c) => c.json({ error: SSO_UNAVAILABLE }, 400), ADMIN);
@@ -355,13 +354,5 @@ export function registerAdminSettingsRoutes(api: Api): void {
       (c, { params }) => badId(c, params.id) ?? c.json({ error: 'Provider not found' }, 404),
       ADMIN,
     );
-  }
-  for (const id of [
-    'admin.backupReauth',
-    'admin.backupConfirm',
-    'admin.backupCheck',
-    'admin.backupRestore',
-  ] as const) {
-    api.route(R[id], (c) => c.json(BACKUP_UNAVAILABLE, 404), ADMIN);
   }
 }

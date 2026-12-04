@@ -502,8 +502,9 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       `0009_folder_sync_exclusions` (#260, core), `0010_account_notification_folders` (#275),
       `0011_totp_recovery_codes` (#283), `0012_messages_read_indexes` (#289), `0013_user_notifications` (#310),
       `0014_user_ai_settings` (#244), `0015_search_functions` (#358, core), `0016_calendar_shares` (#409),
-      `0017_mail_attachment_uploads` (#410), `0053_device_tokens` (native app tokens) and `0054_push_installs` (native app push,
-      specs/api/push.md). There is no 0007 on `main` (the number was held for the search
+      `0017_mail_attachment_uploads` (#410), `0053_device_tokens` (native app tokens), `0054_push_installs` (native
+      app push, specs/api/push.md), `0056_sync_changes` and `0059_sync_truncate` (the change feed of the mobile
+      clients, see below). There is no 0007 on `main` (the number was held for the search
       functions, which landed as 0015). The old backend ignores the new tables after a rollback. All are idempotent
       (no migrations table) and run in one transaction at start, before the server listens, so their time
       counts against `HEALTH_TIMEOUT`.
@@ -525,6 +526,34 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       search indexes (`idx_messages_search_vector`, the three `*_trgm`) stay as long as a return to the old
       backend is possible. 0003 and 0004 (#208, which superseded #110; decision on #49) are the ones that change
       data, and 0012 the one that indexes `messages`:
+  - [ ] **0056 adds triggers to existing tables.** `0056_sync_changes` (specs/api/sync.md#syncchanges) creates
+        `sync_changes`, `sync_change_horizons`, the sequence `plimail_sync_seq`, the functions
+        `public.plimail_sync_*` and AFTER triggers `plimail_sync_*` on `messages`, `folders`, `email_accounts`
+        (statement level, with transition tables), `account_aliases`, `account_notification_folders`,
+        `folder_sync_exclusions` and `users` (row level). No column changes, no data is rewritten, nothing is
+        backfilled (a client starts with a reset), so it is quick. It needs PostgreSQL 14+ (`CREATE OR REPLACE
+        TRIGGER`, `xid8`) and a role that owns those tables (like 0012). From then on every write to them, the
+        old backend's too after a rollback, also writes `sync_changes`: one `INSERT ... ON CONFLICT` per
+        statement. After a rollback nobody prunes the table; to remove the feature by hand:
+        `DROP TRIGGER plimail_sync_messages_ins ON messages;` (and `_upd`, `_del`, the same for `folders` and
+        `email_accounts`, then `plimail_sync_account_aliases`, `plimail_sync_account_notification_folders`,
+        `plimail_sync_folder_sync_exclusions`, `plimail_sync_forget_user`), then
+        `DROP FUNCTION public.plimail_sync_messages, public.plimail_sync_folders, public.plimail_sync_accounts,
+        public.plimail_sync_account_parts, public.plimail_sync_folder_exclusions, public.plimail_sync_forget_user;
+        DROP TABLE sync_changes, sync_change_horizons; DROP SEQUENCE plimail_sync_seq;`. The next start of the
+        new backend creates them again. Time a bulk write (the first sync of a large account) on the shadow
+        copy with and without the triggers.
+  - [ ] **0059 resets every client on a TRUNCATE.** `0059_sync_truncate` adds `public.plimail_sync_reset_all()`,
+        `public.plimail_sync_truncated()` and AFTER TRUNCATE statement triggers `plimail_sync_<table>_truncate` on
+        the seven tracked tables: a TRUNCATE (the old backend's backup restore, `TRUNCATE ... CASCADE` then
+        `INSERT`) moves the horizon of every user to that transaction, so every cursor issued before gets
+        `reset: true` instead of keeping entities the restore removed. A restore that drops and recreates the
+        tables (`pg_restore --clean`, a `psql` dump with `DROP TABLE`) fires no trigger: after one, run
+        `SELECT public.plimail_sync_reset_all();` before the backend serves again (the next start recreates the
+        triggers on the recreated tables). A logical restore into a new cluster (pg_dump, major upgrade) brings feed positions above the
+        new counter: the next start deletes them and resets every client once (log: `sync feed positions from
+        another database cluster removed`). After a point-in-time recovery, run `plimail_sync_reset_all()` by hand. Removal by hand: `DROP TRIGGER plimail_sync_<table>_truncate ON <table>`
+        for the seven tables, then `DROP FUNCTION public.plimail_sync_truncated, public.plimail_sync_reset_all;`.
   - [ ] **0012 builds two indexes at boot.** `idx_messages_thread_page` and `idx_messages_account_message_id_lower`
         are plain `CREATE INDEX` (CONCURRENTLY is not allowed in the transaction): a SHARE lock on `messages`
         while they build (writes wait, reads go on). Measured on the lab: 0.35 s and 0.53 s for 251 594 rows
@@ -670,6 +699,12 @@ the dump loses everything written since the cutover and is a decision, not a scr
   `PATCH /profile/recovery-email`, 409 "Username already taken" on the admin user edit, and the same 409 on a
   registration through an invite whose address is taken. The restore query for the displaced addresses is in
   `apps/api/src/migrations.ts` (0004).
+- **The sync feed keeps filling.** The triggers of 0056 and 0059 stay: every write of the old backend also writes
+  `sync_changes` (one row per entity), and nothing prunes it until the new backend runs again. They run as the
+  writing role with its `search_path` (not `SECURITY DEFINER`, unqualified table names), so the old backend must
+  use the same role and schema as the new one (true in the cutover: one database, one role); otherwise its
+  writes to the tracked tables fail. The old backend's backup restore (TRUNCATE then INSERT) resets every
+  mobile client (0059). To stop it after a rollback meant to last, run the removal SQL of 0056 and 0059 above.
 - **Lost:** flag changes queued in `pending_flag_pushes` that were not yet sent are never replayed by the old
   backend. Mail sent between the cutover and the rollback is not undone; scheduled sends the new backend created
   are sent by the old one. Users are signed out again.

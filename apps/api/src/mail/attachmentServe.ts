@@ -187,7 +187,7 @@ export type ThumbnailRequest = {
   key: string;
   kind: ThumbnailKind;
   size: ThumbnailSize;
-  /** The user asking: caps their jobs in the shared queue (Thumbnails.make). */
+  /** The user asking: caps their requests in the shared queue (Thumbnails.ownerSlot). */
   owner: string;
   header(name: string): string | undefined;
 };
@@ -213,16 +213,32 @@ export async function serveThumbnail(req: ThumbnailRequest): Promise<Response | 
   const cacheKey = `${req.key}:${req.size}`;
   let out = await req.thumbnails.cached(cacheKey);
   if (!out) {
-    const stream = await openPartStream(req.read);
-    if (!stream) return { status: 404, error: 'Could not fetch attachment' };
-    const bytes = await collect(stream, THUMBNAIL_MAX_INPUT_BYTES);
-    if (bytes === 'too_large') return { status: 413, error: 'Image too large for a thumbnail' };
+    let release: () => void;
     try {
-      out = await req.thumbnails.make(cacheKey, bytes, req.kind, req.size, req.owner);
+      // before the image is read: the user's requests past their slots wait without holding its bytes
+      release = await req.thumbnails.ownerSlot(req.owner);
     } catch (err) {
       if (!(err instanceof ThumbnailError)) throw err;
-      if (err.reason === 'busy') return { status: 503, error: err.message, headers: { 'Retry-After': '5' } };
-      return { status: err.reason === 'too_large' ? 413 : 415, error: err.message };
+      return { status: 503, error: err.message, headers: { 'Retry-After': '5' } };
+    }
+    try {
+      out = await req.thumbnails.cached(cacheKey);
+      if (!out) {
+        const stream = await openPartStream(req.read);
+        if (!stream) return { status: 404, error: 'Could not fetch attachment' };
+        const bytes = await collect(stream, THUMBNAIL_MAX_INPUT_BYTES);
+        if (bytes === 'too_large') return { status: 413, error: 'Image too large for a thumbnail' };
+        try {
+          out = await req.thumbnails.make(cacheKey, bytes, req.kind, req.size);
+        } catch (err) {
+          if (!(err instanceof ThumbnailError)) throw err;
+          if (err.reason === 'busy')
+            return { status: 503, error: err.message, headers: { 'Retry-After': '5' } };
+          return { status: err.reason === 'too_large' ? 413 : 415, error: err.message };
+        }
+      }
+    } finally {
+      release();
     }
   }
   headers['Content-Length'] = String(out.byteLength);

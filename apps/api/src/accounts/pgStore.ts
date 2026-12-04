@@ -4,11 +4,13 @@ import type {
   AccountPatch,
   AccountRow,
   AccountStore,
+  AddressVerificationRow,
   AliasInput,
   AliasRow,
   ConnectionSettings,
   NewAccount,
   SignatureEntry,
+  VerificationSendCounts,
 } from './store.ts';
 
 /** Same limit as the signature library (specs/api/signatures.md). */
@@ -303,6 +305,90 @@ export class PgAccountStore implements AccountStore {
       allowPrivateHosts: on('allow_private_hosts'),
       allowInsecureTls: on('allow_insecure_tls'),
       allowNonstandardPorts: on('allow_nonstandard_ports'),
+    };
+  }
+
+  async addressVerifications(accountIds: string[]): Promise<AddressVerificationRow[]> {
+    if (!accountIds.length) return [];
+    const { rows } = await sql<AddressVerificationRow>`
+      SELECT account_id, user_id, address, account_email, verified_at, code_hash, code_expires_at, attempts
+      FROM email_account_verifications
+      WHERE account_id = ANY(${accountIds}::uuid[])`.execute(this.db);
+    return rows.map((r) => ({ ...r, attempts: Number(r.attempts) }));
+  }
+
+  async saveSentCode(r: AddressVerificationRow): Promise<void> {
+    await sql`
+      INSERT INTO email_account_verifications
+        (account_id, user_id, address, account_email, verified_at, code_hash, code_expires_at, attempts)
+      VALUES (${r.account_id}, ${r.user_id}, ${r.address}, ${r.account_email}, NULL, ${r.code_hash},
+              ${r.code_expires_at}, 0)
+      ON CONFLICT (account_id) DO UPDATE SET
+        verified_at = CASE
+          WHEN email_account_verifications.address = EXCLUDED.address
+           AND email_account_verifications.account_email = EXCLUDED.account_email
+          THEN email_account_verifications.verified_at END,
+        user_id = EXCLUDED.user_id, address = EXCLUDED.address, account_email = EXCLUDED.account_email,
+        code_hash = EXCLUDED.code_hash, code_expires_at = EXCLUDED.code_expires_at, attempts = 0`.execute(
+      this.db,
+    );
+  }
+
+  async consumeVerificationAttempt(accountId: string, codeHash: string, max: number, now: Date) {
+    const { rows } = await sql<{ attempts: number }>`
+      UPDATE email_account_verifications SET attempts = attempts + 1
+      WHERE account_id = ${accountId} AND code_hash = ${codeHash} AND attempts < ${max}
+        AND code_expires_at > ${now}
+      RETURNING attempts`.execute(this.db);
+    return rows[0] ? Number(rows[0].attempts) : null;
+  }
+
+  async markAddressVerified(accountId: string, codeHash: string, at: Date): Promise<boolean> {
+    const r = await sql`
+      UPDATE email_account_verifications
+      SET verified_at = ${at}, code_hash = NULL, code_expires_at = NULL, attempts = 0
+      WHERE account_id = ${accountId} AND code_hash = ${codeHash}`.execute(this.db);
+    return Number(r.numAffectedRows ?? 0) > 0;
+  }
+
+  async dropVerificationCode(accountId: string, codeHash: string): Promise<void> {
+    await sql`
+      UPDATE email_account_verifications SET code_hash = NULL, code_expires_at = NULL
+      WHERE account_id = ${accountId} AND code_hash = ${codeHash}`.execute(this.db);
+  }
+
+  async reserveVerificationSend(userId: string, address: string, at: Date): Promise<string> {
+    // What is past the longest window is not needed any more.
+    await sql`DELETE FROM address_verification_sends WHERE sent_at < ${new Date(at.getTime() - 86_400_000)}`.execute(
+      this.db,
+    );
+    const { rows } = await sql<{ id: string }>`
+      INSERT INTO address_verification_sends (user_id, address, sent_at) VALUES (${userId}, ${address}, ${at})
+      RETURNING id`.execute(this.db);
+    return (rows[0] as { id: string }).id;
+  }
+
+  async releaseVerificationSend(id: string): Promise<void> {
+    await sql`DELETE FROM address_verification_sends WHERE id = ${id}`.execute(this.db);
+  }
+
+  async verificationSendCounts(userId: string, address: string, now: Date): Promise<VerificationSendCounts> {
+    const ago = (ms: number) => new Date(now.getTime() - ms);
+    const { rows } = await sql<Record<keyof VerificationSendCounts, string>>`
+      SELECT
+        count(*) FILTER (WHERE user_id = ${userId} AND address = ${address} AND sent_at > ${ago(60_000)}) AS "pairMinute",
+        count(*) FILTER (WHERE user_id = ${userId} AND sent_at > ${ago(3_600_000)}) AS "userHour",
+        count(*) FILTER (WHERE user_id = ${userId} AND sent_at > ${ago(86_400_000)}) AS "userDay",
+        count(*) FILTER (WHERE address = ${address} AND sent_at > ${ago(3_600_000)}) AS "addressHour"
+      FROM address_verification_sends
+      WHERE (user_id = ${userId} OR address = ${address}) AND sent_at > ${ago(86_400_000)}
+        AND sent_at <= ${now}`.execute(this.db);
+    const r = rows[0];
+    return {
+      pairMinute: Number(r?.pairMinute ?? 0),
+      userHour: Number(r?.userHour ?? 0),
+      userDay: Number(r?.userDay ?? 0),
+      addressHour: Number(r?.addressHour ?? 0),
     };
   }
 }

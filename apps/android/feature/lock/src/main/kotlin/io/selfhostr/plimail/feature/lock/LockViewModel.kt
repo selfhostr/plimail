@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import javax.crypto.Cipher
 import javax.inject.Inject
 
 enum class LockError { WrongPin, Network, Failed }
@@ -100,7 +101,13 @@ class LockViewModel @Inject constructor(
         }
     }
 
-    fun biometricSucceeded() = appLock.unlockWithBiometric()
+    /** The cipher the prompt is bound to (CryptoObject); null: no biometric, the PIN only. */
+    fun biometricCipher(): Cipher? = appLock.biometricCipher()
+
+    /** The prompt succeeded: unlocks only when its cipher, now authenticated, works. */
+    fun biometricSucceeded(cipher: Cipher?) {
+        appLock.unlockWithBiometric(cipher)
+    }
 
     /** "Se déconnecter": revokes the device token when the server answers, then forgets it either way. */
     fun signOut() {

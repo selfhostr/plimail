@@ -245,8 +245,11 @@ describe('reading', () => {
     await within(reading()).findByTitle('Contenu du mail');
     const toggle = within(reading()).getByRole('button', { name: 'Afficher ce mail en clair ou en sombre' });
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    // The whole pane takes the mail's theme, not only the body: header and margins follow (retours 76, 77).
+    await waitFor(() => expect(reading().getAttribute('data-scheme')).toBe('dark'));
     await userEvent.click(toggle);
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    await waitFor(() => expect(reading().getAttribute('data-scheme')).toBe('light'));
     expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toBe(
       `/api/mail/messages/${thread}/render?theme=light`,
     );

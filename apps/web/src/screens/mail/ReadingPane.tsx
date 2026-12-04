@@ -6,13 +6,23 @@ import {
   EmptyState,
   IconArchive,
   IconButton,
+  IconChevronDown,
   IconDownload,
   IconMail,
   IconTrash,
   Skeleton,
 } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { type MouseEvent, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  type MouseEvent,
+  type ReactNode,
+  Suspense,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   Focusable,
   Menu,
@@ -56,16 +66,7 @@ import {
   senderLabel,
   threadTime,
 } from './format.ts';
-import {
-  IconAt,
-  IconContrast,
-  IconForward,
-  IconGlobe,
-  IconImage,
-  IconMore,
-  IconReply,
-  IconReplyAll,
-} from './icons.tsx';
+import { IconAt, IconContrast, IconGlobe, IconImage, IconMore, IconReply } from './icons.tsx';
 import type { Entry } from './items.ts';
 import { useShortcuts } from './keyboard.ts';
 import { MovePopover } from './MoveMenu.tsx';
@@ -142,9 +143,16 @@ export function entryOfDetail(d: Shown): Entry {
   return { id: d.id, accountId: d.account_id, folder: d.folder, isRead: d.is_read, isStarred: d.is_starred };
 }
 
+/**
+ * The open mail tells the pane which theme it is read in: the whole pane (header, margins, body) then takes that
+ * theme's tokens, so a light mail is light all over and a dark one is exactly the app's own dark.
+ */
+const SchemeSetter = createContext<(theme: BodyTheme | null) => void>(() => {});
+
 export function ReadingPane(props: Props) {
   const { id } = props;
   const pane = useRef<HTMLElement>(null);
+  const [scheme, setScheme] = useState<BodyTheme | null>(null);
   const [find, setFind] = useState<{ key: number } | null>(null);
   // Ctrl/⌘ F searches the open message instead of the page (frames forward their keys to the document).
   useEffect(() => {
@@ -175,61 +183,65 @@ export function ReadingPane(props: Props) {
   });
 
   return (
-    <section ref={pane} className={s.pane} aria-label={t.messages.reading}>
-      {find && id ? <FindBar pane={pane.current} focusKey={find.key} onClose={() => setFind(null)} /> : null}
-      {!id ? (
-        <div className={s.empty}>
-          <EmptyState
-            level={2}
-            icon={<IconMail />}
-            title={t.messages.noSelection}
-            description={t.messages.noSelectionHint}
-          />
-        </div>
-      ) : message.isError && !detail ? (
-        <div className={s.empty}>
-          <p role="alert" className={s.error}>
-            {message.error instanceof ApiError && message.error.status === 404
-              ? t.messages.messageNotFound
-              : t.messages.messageError}
-          </p>
-          <Button onPress={() => void message.refetch()}>{t.retry}</Button>
-        </div>
-      ) : !detail ? (
-        <div role="status" aria-label={t.loading} className={s.article}>
-          <Skeleton width="60%" height={24} />
-          <Skeleton width="40%" />
-          <Skeleton width="90%" />
-        </div>
-      ) : (
-        // "Rédiger une réponse" opens Écrire on a reply that starts with the assistant's text. The assistant is
-        // loaded with the first message opened; until then the pane is shown without it.
-        <Suspense
-          fallback={<Conversation key={detail.id} detail={detail} ai={null} aiMenu={null} {...props} />}
-        >
-          <ReadAssistantHost
-            key={detail.id}
-            message={{ id: detail.id, messageId: detail.message_id }}
-            onReplyDraft={(text) =>
-              openCompose({
-                mode: 'reply',
-                messageId: detail.id,
-                prefill: { html: textToParagraphs(text), text },
-              })
-            }
+    <section ref={pane} className={s.pane} data-scheme={scheme ?? undefined} aria-label={t.messages.reading}>
+      <SchemeSetter value={setScheme}>
+        {find && id ? (
+          <FindBar pane={pane.current} focusKey={find.key} onClose={() => setFind(null)} />
+        ) : null}
+        {!id ? (
+          <div className={s.empty}>
+            <EmptyState
+              level={2}
+              icon={<IconMail />}
+              title={t.messages.noSelection}
+              description={t.messages.noSelectionHint}
+            />
+          </div>
+        ) : message.isError && !detail ? (
+          <div className={s.empty}>
+            <p role="alert" className={s.error}>
+              {message.error instanceof ApiError && message.error.status === 404
+                ? t.messages.messageNotFound
+                : t.messages.messageError}
+            </p>
+            <Button onPress={() => void message.refetch()}>{t.retry}</Button>
+          </div>
+        ) : !detail ? (
+          <div role="status" aria-label={t.loading} className={s.article}>
+            <Skeleton width="60%" height={24} />
+            <Skeleton width="40%" />
+            <Skeleton width="90%" />
+          </div>
+        ) : (
+          // "Rédiger une réponse" opens Écrire on a reply that starts with the assistant's text. The assistant is
+          // loaded with the first message opened; until then the pane is shown without it.
+          <Suspense
+            fallback={<Conversation key={detail.id} detail={detail} ai={null} aiMenu={null} {...props} />}
           >
-            {(assistant) => (
-              <Conversation
-                key={detail.id}
-                detail={detail}
-                ai={assistant.panel}
-                aiMenu={assistant.menu}
-                {...props}
-              />
-            )}
-          </ReadAssistantHost>
-        </Suspense>
-      )}
+            <ReadAssistantHost
+              key={detail.id}
+              message={{ id: detail.id, messageId: detail.message_id }}
+              onReplyDraft={(text) =>
+                openCompose({
+                  mode: 'reply',
+                  messageId: detail.id,
+                  prefill: { html: textToParagraphs(text), text },
+                })
+              }
+            >
+              {(assistant) => (
+                <Conversation
+                  key={detail.id}
+                  detail={detail}
+                  ai={assistant.panel}
+                  aiMenu={assistant.menu}
+                  {...props}
+                />
+              )}
+            </ReadAssistantHost>
+          </Suspense>
+        )}
+      </SchemeSetter>
     </section>
   );
 }
@@ -308,21 +320,37 @@ function Toolbar({
 
   return (
     <>
-      <IconButton
-        aria-label={m.reply}
-        icon={<IconReply />}
-        onPress={() => openCompose({ mode: 'reply', messageId: detail.id })}
-      />
-      <IconButton
-        aria-label={m.replyAll}
-        icon={<IconReplyAll />}
-        onPress={() => openCompose({ mode: 'replyAll', messageId: detail.id })}
-      />
-      <IconButton
-        aria-label={m.forward}
-        icon={<IconForward />}
-        onPress={() => openCompose({ mode: 'forward', messageId: detail.id })}
-      />
+      <MenuTrigger>
+        <Button className={s.replyButton} icon={<IconReply />} aria-label={m.reply}>
+          {m.reply}
+          <IconChevronDown size="sm" />
+        </Button>
+        <Popover placement="bottom end" className={p.popover}>
+          <Menu
+            className={p.menu}
+            aria-label={m.reply}
+            onAction={(key) =>
+              openCompose({
+                mode: key === 'replyAll' ? 'replyAll' : key === 'forward' ? 'forward' : 'reply',
+                messageId: detail.id,
+              })
+            }
+          >
+            <MenuItem id="reply" className={p.item}>
+              <MenuIcon name="reply" />
+              {m.reply}
+            </MenuItem>
+            <MenuItem id="replyAll" className={p.item}>
+              <MenuIcon name="replyAll" />
+              {m.replyAll}
+            </MenuItem>
+            <MenuItem id="forward" className={p.item}>
+              <MenuIcon name="forward" />
+              {m.forward}
+            </MenuItem>
+          </Menu>
+        </Popover>
+      </MenuTrigger>
       {ai}
       <IconButton aria-label={m.archive} icon={<IconArchive />} onPress={() => onArchive(entry)} />
       <IconButton aria-label={m.delete} icon={<IconTrash />} onPress={() => onDelete(entry)} />
@@ -589,6 +617,12 @@ function MessageContent({
   // The server keeps the choice for every device; this browser's copy only fills in until the preferences load.
   const kept = prefs.data?.readingTheme ?? readReadingTheme();
   const theme: BodyTheme = chosenTheme ?? kept ?? (loaded?.lightOnly ? 'light' : appBodyTheme());
+  const setScheme = useContext(SchemeSetter);
+  useEffect(() => {
+    if (!primary) return;
+    setScheme(theme);
+    return () => setScheme(null);
+  }, [primary, theme, setScheme]);
   const from = senderLabel({ name: m.from_name, email: m.from_email }, ownAddresses);
   const to = recipientList([m.to_addresses, m.cc_addresses], ownAddresses);
   const meta = to.length > 0 || count > 1 ? <Recipients to={to} count={count} /> : null;

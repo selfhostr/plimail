@@ -802,6 +802,11 @@
   white-space: pre-line;
 }
 
+.signatureImages {
+  display: block;
+  margin-top: var(--space-3);
+}
+
 .signatureNote {
   color: var(--c-ink-3);
   font-size: var(--fs-xs);

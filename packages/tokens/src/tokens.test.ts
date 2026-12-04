@@ -92,6 +92,16 @@ describe('tokens.css', () => {
     const css = renderCss();
     expect(css).toContain(':root[data-theme="light"] {');
     expect(css).toMatch(/@media \(prefers-color-scheme: light\) \{\n {2}:root\[data-theme="system"\] \{/);
-    expect(css.match(/--c-on-primary: #fcfcfc;/g)).toHaveLength(2);
+    expect(css.match(/--c-on-primary: #fcfcfc;/g)).toHaveLength(3);
+  });
+
+  it('has a scoped block per scheme, with the same variables as the themes', () => {
+    const css = renderCss();
+    const block = (scheme: string) => css.split(`[data-scheme="${scheme}"] {`)[1]?.split('}')[0] ?? '';
+    expect(block('dark')).toContain('--c-canvas: #07080a;');
+    expect(block('dark')).toContain('color-scheme: dark;');
+    expect(block('light')).toContain('--c-canvas: #fcfcfc;');
+    expect(block('light')).toContain('color-scheme: light;');
+    expect(block('dark').match(/--/g)?.length).toBe(block('light').match(/--/g)?.length);
   });
 });

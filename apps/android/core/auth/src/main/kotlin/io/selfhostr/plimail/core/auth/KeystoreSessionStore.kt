@@ -2,11 +2,11 @@ package io.selfhostr.plimail.core.auth
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
-import android.util.Base64
 import androidx.core.content.edit
-import kotlinx.serialization.json.Json
 import java.security.KeyStore
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -15,42 +15,58 @@ import javax.crypto.spec.GCMParameterSpec
 /**
  * The session in private SharedPreferences, encrypted with AES-256-GCM under a key that never leaves the
  * Android Keystore (hardware backed where the device has it). Not `EncryptedSharedPreferences`: that library
- * is deprecated, and one value needs no more than this. A value that no longer decrypts (key lost after a
- * restore on another device) reads as signed out.
+ * is deprecated, and one value needs no more than this. The rules of reading (what wipes, what only waits)
+ * are in [SealedSessionStore].
  */
-class KeystoreSessionStore(context: Context) : SessionStore {
-    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private val json = Json { ignoreUnknownKeys = true }
+fun KeystoreSessionStore(context: Context): SessionStore =
+    SealedSessionStore(SharedPreferencesSessionBlob(context), KeystoreSessionCipher())
 
-    override fun read(): StoredSession? {
-        val blob = prefs.getString(KEY_SESSION, null) ?: return null
-        return runCatching {
-            val bytes = Base64.decode(blob, Base64.NO_WRAP)
+private class SharedPreferencesSessionBlob(context: Context) : SessionBlob {
+    private val prefs = context.getSharedPreferences("plimail.session", Context.MODE_PRIVATE)
+
+    override fun get(): String? = prefs.getString(KEY, null)
+
+    // Committed, not applied: a refreshed token must be on disk before the old one stops being sent.
+    override fun put(value: String) = prefs.edit(commit = true) { putString(KEY, value) }
+
+    override fun remove() = prefs.edit(commit = true) { remove(KEY) }
+
+    private companion object {
+        const val KEY = "session"
+    }
+}
+
+/**
+ * AES-256-GCM under the Keystore key `plimail.session.key`. Sorts what goes wrong: a key gone or invalidated,
+ * or a value that does not authenticate, is [SessionCorruptException] (the blob will never open again); any
+ * other error (the Keystore not ready at boot, StrongBox busy) is left as it is, a passing failure.
+ */
+private class KeystoreSessionCipher : SessionCipher {
+    override fun seal(plain: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key(create = true))
+        return cipher.iv + cipher.doFinal(plain)
+    }
+
+    override fun open(sealed: ByteArray): ByteArray {
+        if (sealed.size <= IV_SIZE) throw SessionCorruptException("too short")
+        try {
+            val key = key(create = false) ?: throw SessionCorruptException("no key")
             val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, IV_SIZE))
-            val plain = cipher.doFinal(bytes, IV_SIZE, bytes.size - IV_SIZE)
-            json.decodeFromString(StoredSession.serializer(), plain.decodeToString())
-        }.getOrElse {
-            clear()
-            null
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, sealed, 0, IV_SIZE))
+            return cipher.doFinal(sealed, IV_SIZE, sealed.size - IV_SIZE)
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            throw SessionCorruptException("key invalidated", e)
+        } catch (e: AEADBadTagException) {
+            throw SessionCorruptException("bad tag", e)
         }
     }
 
-    override fun write(session: StoredSession) {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key())
-        val sealed = cipher.iv + cipher.doFinal(json.encodeToString(StoredSession.serializer(), session).encodeToByteArray())
-        // Committed, not applied: a refreshed token must be on disk before the old one stops being sent.
-        prefs.edit(commit = true) { putString(KEY_SESSION, Base64.encodeToString(sealed, Base64.NO_WRAP)) }
-    }
-
-    override fun clear() {
-        prefs.edit(commit = true) { remove(KEY_SESSION) }
-    }
-
-    private fun key(): SecretKey {
+    /** The key; on reading, a missing key is not made (a new one could not open the old blob anyway). */
+    private fun key(create: Boolean): SecretKey? {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         (keyStore.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        if (!create) return null
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         generator.init(
             KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -63,8 +79,6 @@ class KeystoreSessionStore(context: Context) : SessionStore {
     }
 
     private companion object {
-        const val PREFS = "plimail.session"
-        const val KEY_SESSION = "session"
         const val ALIAS = "plimail.session.key"
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val TRANSFORMATION = "AES/GCM/NoPadding"

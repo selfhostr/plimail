@@ -66,6 +66,10 @@ class MainActivity : FragmentActivity() {
 private fun PlimailApp(app: AppViewModel = hiltViewModel()) {
     val locked by app.locked.collectAsStateWithLifecycle()
     val auth by app.auth.collectAsStateWithLifecycle()
+    if (auth is AuthState.Unavailable) {
+        SessionUnavailableScreen(onRetry = app::retrySession, onSignOut = app::signOut)
+        return
+    }
     val showLock = locked && auth is AuthState.SignedIn
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current

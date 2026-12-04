@@ -92,6 +92,8 @@ class AppLock @Inject constructor(
 
     /** The app came back (or started): locks when it stayed away at least `autoLockMinutes`. */
     fun onForeground() {
+        // The session is stored but unreadable for now: the lock and the time away wait for it, untouched.
+        if (sessions.state.value is AuthState.Unavailable) return
         val away = prefs.backgroundAt
         val awayUptime = prefs.backgroundUptime
         prefs.backgroundAt = null

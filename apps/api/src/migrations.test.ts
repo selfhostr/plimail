@@ -375,6 +375,7 @@ describe('applying to a database in each state', () => {
       'instance_keys',
       'mail_attachment_uploads',
       'pending_flag_pushes',
+      'push_devices',
       'recovery_email_changes',
       'sessions',
       'sync_change_horizons',

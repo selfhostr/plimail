@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct PlimailApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel()
 
     var body: some Scene {
@@ -15,6 +16,7 @@ struct PlimailApp: App {
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     var body: some View {
@@ -30,14 +32,31 @@ struct RootView: View {
                 SignInView()
             case .totp:
                 TOTPView()
+            case .pairing:
+                PairingView()
             case .mail(let user):
                 if let client = model.client {
                     MainView(client: client, user: user)
                         .id(user.id)
+                        .overlay {
+                            if model.locked {
+                                LockView(user: user).transition(.opacity)
+                            } else if scenePhase != .active, model.lockSettings?.hasPin == true {
+                                // The app switcher's picture shows no mail of a locked account.
+                                PrivacyCover()
+                            }
+                        }
                 }
             }
         }
         .preferredColorScheme(appearance.colorScheme)
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .background: model.didLeave()
+            case .active: Task { await model.didReturn() }
+            default: break
+            }
+        }
     }
 }
 

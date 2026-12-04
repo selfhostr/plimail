@@ -22,10 +22,13 @@ targets:
     dependencies:
       - package: PlimailKit
         product: PlimailKit
+    # The bundle identifier and the team: a placeholder until the app is signed for TestFlight, overridden by
+    # an optional, uncommitted Local.xcconfig to run on one's own iPhone.
+    configFiles:
+      Debug: Plimail.xcconfig
+      Release: Plimail.xcconfig
     settings:
       base:
-        # A placeholder until the app is signed for TestFlight.
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.plimail
         INFOPLIST_FILE: Plimail/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"
   PlimailUITests:

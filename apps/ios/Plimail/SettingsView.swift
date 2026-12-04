@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @State private var sessions: [DeviceSession]?
     @State private var confirmingSignOut = false
+    @State private var connectingComputer = false
 
     var body: some View {
         NavigationStack {
@@ -49,6 +50,14 @@ struct SettingsView: View {
                             SettingsRow(symbol: "lock", title: String(localized: "Verrouillage"), value: nil)
                         }
                         .accessibilityIdentifier("lockRow")
+                        Button {
+                            connectingComputer = true
+                        } label: {
+                            SettingsRow(
+                                symbol: "qrcode.viewfinder", title: String(localized: "Connecter un ordinateur"), value: nil)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("connectComputerRow")
                         NavigationLink {
                             DevicesView(sessions: sessions)
                         } label: {
@@ -86,6 +95,9 @@ struct SettingsView: View {
         }
         .tint(Color.info)
         .task { await load() }
+        .fullScreenCover(isPresented: $connectingComputer) {
+            ConnectComputerFlow(server: store.client.serverURL)
+        }
         .confirmationDialog("Se déconnecter de Plimail ?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
             Button("Se déconnecter", role: .destructive) { Task { await model.signOut() } }
         }
@@ -125,6 +137,22 @@ struct SettingsView: View {
             sessions = try await store.client.sessions()
         } catch {
             _ = model.failure(error)
+        }
+    }
+}
+
+/// "Connecter un ordinateur": scan the QR of a browser's sign-in page, then approve or refuse it.
+private struct ConnectComputerFlow: View {
+    let server: URL
+    @State private var requestId: String?
+
+    var body: some View {
+        if let requestId {
+            ApproveView(requestId: requestId)
+        } else {
+            ScanView(purpose: .login(server: server)) { payload in
+                if case .login(_, let id) = payload { requestId = id }
+            }
         }
     }
 }

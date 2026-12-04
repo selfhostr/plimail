@@ -214,12 +214,16 @@ public struct OutgoingMessage: Sendable, Hashable {
     public var draft: DraftPointer?
     /// The body already ends with the signature (a resumed draft): the server must not add it again.
     public var bodyHasSignature: Bool
+    /// Seconds the server holds the message before it leaves, so that "Annuler" can stop it (nil: none).
+    public var undoSeconds: Int?
 
     public init(
         from: SenderIdentity, to: [String], cc: [String] = [], bcc: [String] = [], subject: String, body: String,
         quotedBody: String? = nil, inReplyTo: String? = nil, references: String? = nil, priority: Priority = .normal,
-        readReceipt: Bool = false, files: [File] = [], draft: DraftPointer? = nil, bodyHasSignature: Bool = false
+        readReceipt: Bool = false, files: [File] = [], draft: DraftPointer? = nil, bodyHasSignature: Bool = false,
+        undoSeconds: Int? = nil
     ) {
+        self.undoSeconds = undoSeconds
         self.draft = draft
         self.bodyHasSignature = bodyHasSignature
         self.from = from

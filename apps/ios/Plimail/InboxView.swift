@@ -15,9 +15,10 @@ enum MailScope: Hashable {
 }
 
 /// How a message leaves the list.
-enum Removal {
+enum Removal: Equatable {
     case archive
     case trash
+    case move(Mailbox)
 }
 
 /// docs/design/mobile/Inbox.dc.html: the account chips, the search over the loaded list, the messages split
@@ -80,8 +81,7 @@ struct InboxView: View {
                     summary: message, neighbours: displayed, scope: scope,
                     onRead: { id, read in setRead(id, read) },
                     onStar: { id, starred in update(id) { $0.isStarred = starred } },
-                    onRemove: { message, removal in remove(message, removal) },
-                    onMoved: { id in drop(id) })
+                    onRemove: { message, removal in remove(message, removal) })
             }
         }
         .tint(Color.info)
@@ -94,23 +94,21 @@ struct InboxView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            // The title on the top line, next to the menu; no sync button: pulling the list down syncs.
+            HStack(spacing: 4) {
                 IconButton(symbol: "line.3.horizontal", label: String(localized: "Boîtes et dossiers")) {
                     showingMailboxes = true
                 }
                 .padding(.leading, -10)
                 .accessibilityIdentifier("mailboxesButton")
-                Spacer()
-                IconButton(
-                    symbol: "arrow.triangle.2.circlepath", label: String(localized: "Synchroniser"), size: 18,
-                    color: .ink2
-                ) {
-                    Task { await sync() }
-                }
-                .padding(.trailing, -10)
-                .accessibilityIdentifier("syncButton")
+                Text(title)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("listTitle")
+                Spacer(minLength: 0)
             }
-            ScreenTitle(text: title, identifier: "listTitle")
             chips
             SearchField(text: $query, prompt: String(localized: "Rechercher"))
         }
@@ -199,7 +197,7 @@ struct InboxView: View {
             .listRowStyle()
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 Button {
-                    setRead(message.id, !message.isRead, sendToServer: true)
+                    setRead(message.id, !message.isRead, sendToServer: true, offerUndo: true)
                 } label: {
                     Label(message.isRead ? "Non lu" : "Lu", systemImage: message.isRead ? "envelope.badge" : "envelope.open")
                 }
@@ -412,10 +410,15 @@ struct InboxView: View {
         results?.removeAll { $0.id == id }
     }
 
-    private func setRead(_ id: String, _ read: Bool, sendToServer: Bool = false) {
+    private func setRead(_ id: String, _ read: Bool, sendToServer: Bool = false, offerUndo: Bool = false) {
         let store = self.store
         let model = self.model
         update(id) { $0.isRead = read }
+        if offerUndo {
+            store.show(
+                read ? String(localized: "Marqué comme lu") : String(localized: "Marqué comme non lu"),
+                undo: { setRead(id, !read, sendToServer: sendToServer) })
+        }
         guard sendToServer, store.sample == nil else { return }
         Task {
             do {
@@ -439,6 +442,7 @@ struct InboxView: View {
             case .archive: String(localized: "Message archivé")
             case .trash:
                 permanent ? String(localized: "Message supprimé définitivement") : String(localized: "Message placé dans la corbeille")
+            case .move(let mailbox): String(localized: "Déplacé vers \(mailbox.title)")
             }
         // The commit runs after the toast, maybe once this view is gone: it holds the store and the model, not
         // the environment. A failure puts the message back in the list.
@@ -466,6 +470,12 @@ struct InboxView: View {
                         }
                     case .trash:
                         try await store.client.delete(messageId: message.id)
+                    case .move(let mailbox):
+                        let moved = try await store.client.move(messageIds: [message.id], to: mailbox.path)
+                        if !moved.contains(message.id) {
+                            putBack()
+                            store.show(String(localized: "Le message n'a pas été déplacé."), isError: true)
+                        }
                     }
                 } catch {
                     putBack()

@@ -4,6 +4,7 @@ import SwiftUI
 struct ServerView: View {
     @Environment(AppModel.self) private var model
     @State private var address = ""
+    @State private var scanning = false
     @FocusState private var editing: Bool
 
     var body: some View {
@@ -40,12 +41,12 @@ struct ServerView: View {
             Spacer(minLength: 24)
 
             VStack(spacing: 12) {
-                // Pairing with a signed-in computer (#49): enabled once the API issues device tokens.
-                Button {} label: {
+                // Pairing with a signed-in computer: the QR holds the server, no address to type.
+                Button { scanning = true } label: {
                     Label("Scanner un QR code", systemImage: "qrcode.viewfinder")
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                .disabled(true)
+                .disabled(model.busy)
                 .accessibilityIdentifier("scanQRButton")
 
                 Button(action: connect) {
@@ -71,6 +72,12 @@ struct ServerView: View {
         .background(Color.canvas.ignoresSafeArea())
         .foregroundStyle(Color.ink)
         .onAppear { address = model.savedAddress }
+        .fullScreenCover(isPresented: $scanning) {
+            ScanView(purpose: .pair) { payload in
+                scanning = false
+                Task { await model.pair(with: payload) }
+            }
+        }
     }
 
     private func connect() {
@@ -125,7 +132,8 @@ struct TOTPView: View {
     var body: some View {
         StepScreen(
             back: "Annuler", backAction: model.cancelTOTP, title: "Double authentification",
-            subtitle: "Entrez le code à 6 chiffres de votre application d'authentification."
+            subtitle: model.codeHint.map { String(localized: "Entrez le code envoyé à \($0).") }
+                ?? String(localized: "Entrez le code à 6 chiffres de votre application d'authentification.")
         ) {
             FieldBox(label: "Code") {
                 TextField("", text: $code)

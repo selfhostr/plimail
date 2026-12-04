@@ -12,6 +12,7 @@ public final class PlimailClient: Sendable {
     public let serverURL: URL
     let store: any CredentialStore
     let client: Client
+    let refreshGate = RefreshGate()
     let transport: any ClientTransport
 
     /// Over the network (URLSession).

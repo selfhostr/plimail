@@ -172,6 +172,7 @@ extension PlimailClient {
             priority: message.priority == .normal ? nil : .init(rawValue: message.priority.rawValue),
             readReceipt: message.readReceipt ? true : nil,
             attachments: files.isEmpty ? nil : files,
+            undoSeconds: message.undoSeconds.map(Double.init),
             draft: message.draft.map { .init(uid: Double($0.uid), folder: $0.folder, accountId: $0.accountId) }
         )
         return try await signedIn {

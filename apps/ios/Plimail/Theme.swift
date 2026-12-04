@@ -11,6 +11,7 @@ extension Color {
     }
 
     static let canvas = token(.canvas)
+    static let canvasDeep = token(.canvasDeep)
     static let surface = token(.surface)
     static let surfaceRaised = token(.surfaceRaised)
     static let surface2 = token(.surface2)
@@ -27,6 +28,7 @@ extension Color {
     static let warning = token(.warning)
     static let warningInk = token(.warningInk)
     static let info = token(.info)
+    static let advisory = token(.advisory)
     static let connector = token(.connector)
 
     /// The ink on an account's colour chip: dark in both themes, the chips being light colours.

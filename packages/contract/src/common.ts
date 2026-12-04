@@ -27,6 +27,36 @@ export const SmtpDisabledBody = ErrorBody.extend({ code: z.literal('smtp_disable
  */
 export const CaldavReadOnlyBody = ErrorBody.extend({ code: z.literal('caldav_read_only') });
 
+// Headers (RouteContract `headers` and `responseHeaders`). Not exported under a type-like name on purpose:
+// they are expanded into per-header parameters, never models.
+
+const etag = z
+  .string()
+  .meta({ description: 'Opaque validator of the bytes, to send back in `If-None-Match`.' });
+
+/** A cacheable download: its `ETag` (also on the 304). */
+export const etagHeader = z.object({ ETag: etag });
+
+/** A conditional GET: `If-None-Match` naming the ETag answers 304 with no body. */
+export const conditionalHeaders = z.object({
+  'If-None-Match': z
+    .string()
+    .optional()
+    .meta({ description: 'An `ETag` received before: 304 when unchanged.' }),
+});
+
+/** A conditional GET that also takes one byte range (attachments). */
+export const rangeHeaders = conditionalHeaders.extend({
+  Range: z
+    .string()
+    .optional()
+    .meta({ description: 'One `bytes=first-last` range (resuming a download): the answer is a 206.' }),
+  'If-Range': z
+    .string()
+    .optional()
+    .meta({ description: 'The `ETag` the range belongs to: a different one gets the whole file (200).' }),
+});
+
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
 const NO_CONTROL = /^[^\x00-\x1f\x7f]*$/;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses

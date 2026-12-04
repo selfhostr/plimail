@@ -335,6 +335,29 @@ describe('drafts', () => {
     expect(uids).not.toContain(first.uid);
   });
 
+  it('limits a user to 60 draft saves a minute, with Retry-After, and not the others', async () => {
+    // Counted first, whatever the body: an invalid one is as cheap to refuse as to count.
+    for (let i = 0; i < 59; i++) expect((await call('POST', '/api/mail/draft', {})).status).toBe(400);
+    expect((await call('POST', '/api/mail/draft', { accountId, subject: 'D' })).status).toBe(200);
+    const stored = deps.engine.messages(accountId, 'Drafts').length;
+    const over = await call('POST', '/api/mail/draft', { accountId, subject: 'D' });
+    expect(over.status).toBe(429);
+    expect(Number(over.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect(await over.json()).toEqual({
+      error: 'Too many draft saves in a short time. Try again in a minute.',
+      code: 'rate_limited',
+    });
+    expect(deps.engine.messages(accountId, 'Drafts')).toHaveLength(stored);
+    deps.users.add('user-2');
+    const other = await loginCookie(deps, { userId: 'user-2' });
+    const res = await app.request('/api/mail/draft', {
+      method: 'POST',
+      headers: { cookie: other, ...XRW, 'content-type': 'application/json' },
+      body: JSON.stringify({ accountId, subject: 'D' }),
+    });
+    expect(res.status).toBe(404); // counted apart: user-2 reaches the account lookup
+  });
+
   it('deletes a draft, refuses a range, and keeps a copy that changed on the server', async () => {
     expect((await call('DELETE', `/api/mail/draft/1:*?accountId=${accountId}&folder=Drafts`)).status).toBe(
       400,

@@ -546,6 +546,21 @@ const APP_MIGRATIONS: Migration[] = [
     name: '0061_sync_more_kinds',
     statements: SYNC_MORE_STATEMENTS,
   },
+  {
+    // specs/api/mail-send.md ("Idempotency of a send"): the `X-Idempotency-Key`s of sends, kept across a
+    // restart (an in-flight marker for 5 min, the answer for 24 h; `value` NULL while in flight). A new table
+    // only, dropped with its user; the old backend ignores it after a rollback.
+    name: '0062_send_idempotency',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS send_idempotency (
+        user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        key         TEXT NOT NULL,
+        value       JSONB,
+        expires_at  TIMESTAMPTZ NOT NULL,
+        PRIMARY KEY (user_id, key)
+      )`,
+    ],
+  },
 ];
 
 /**

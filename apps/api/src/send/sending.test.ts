@@ -263,4 +263,72 @@ describe('resolveForwarded', () => {
       ),
     ).rejects.toMatchObject({ status: 400 });
   });
+  it('refuses a whole message by the sizes of its stored attachments, before fetching its source', async () => {
+    const fetchRaw = vi.fn();
+    const big = row([
+      { partId: '2', size: 20 * 1024 * 1024 },
+      { partId: '3', size: 6 * 1024 * 1024 },
+    ]);
+    const s = svc({ message: async () => big }, { fetchRaw });
+    for (const input of [
+      { ...none, forwardedMessages: ['x'] },
+      { ...none, forwardedAttachments: [{ messageId: 'x', part: 'rfc822' }] },
+    ]) {
+      await expect(resolveForwarded(s, 'u1', input)).rejects.toMatchObject({
+        status: 400,
+        message: 'Total attachment size exceeds 25 MB',
+      });
+    }
+    // Two messages that each fit but not together: neither is fetched.
+    const half = row([{ partId: '2', size: 13 * 1024 * 1024 }]);
+    const ids = ['a', 'b'];
+    await expect(
+      resolveForwarded(svc({ message: async () => half }, { fetchRaw }), 'u1', {
+        ...none,
+        forwardedMessages: ids,
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(fetchRaw).not.toHaveBeenCalled();
+    // A source larger than its floor still hits the cap as it arrives.
+    const s2 = svc(
+      { message: async () => row([{ partId: '2', size: 10 }]) },
+      { fetchRaw: async () => new Uint8Array(26 * 1024 * 1024) },
+    );
+    await expect(resolveForwarded(s2, 'u1', { ...none, forwardedMessages: ['x'] })).rejects.toMatchObject({
+      status: 400,
+    });
+  });
+
+  it('fetches the whole messages of one user one at a time, other users in parallel', async () => {
+    let running = 0;
+    let peak = 0;
+    const fetchRaw = vi.fn(async () => {
+      running += 1;
+      peak = Math.max(peak, running);
+      await new Promise((r) => setTimeout(r, 10));
+      running -= 1;
+      return new Uint8Array([65, 13, 10]);
+    });
+    const s = svc({ message: async () => row() }, { fetchRaw });
+    const one = { ...none, forwardedMessages: ['x'] };
+    await Promise.all([
+      resolveForwarded(s, 'u1', one),
+      resolveForwarded(s, 'u1', one),
+      resolveForwarded(s, 'u1', one),
+    ]);
+    expect([fetchRaw.mock.calls.length, peak]).toEqual([3, 1]);
+    // A failed fetch does not block the next one of the same user.
+    const failing = svc(
+      { message: async () => row() },
+      {
+        fetchRaw: async () => {
+          throw new Error('gone');
+        },
+      },
+    );
+    await expect(resolveForwarded(failing, 'u1', one)).rejects.toMatchObject({ status: 502 });
+    peak = 0;
+    await Promise.all([resolveForwarded(s, 'u1', one), resolveForwarded(s, 'u2', one)]);
+    expect(peak).toBe(2);
+  });
 });

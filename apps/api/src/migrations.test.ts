@@ -263,6 +263,27 @@ describe('0060_device_token_rotation', () => {
   });
 });
 
+describe('0062_send_idempotency', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('adds the key table, runs again without error, and goes with its user', async () => {
+    t = await createTestDb();
+    const m = MIGRATIONS.find((x) => x.name === '0062_send_idempotency');
+    expect(m).toBeDefined();
+    for (const statement of m?.statements ?? []) await t.pool.query(statement);
+    const { rows: users } = await t.pool.query(
+      "INSERT INTO users (username, password_hash) VALUES ('erin', 'x') RETURNING id",
+    );
+    await t.pool.query(
+      "INSERT INTO send_idempotency (user_id, key, value, expires_at) VALUES ($1, 'k', NULL, NOW())",
+      [users[0].id],
+    );
+    await t.pool.query('DELETE FROM users WHERE id = $1', [users[0].id]);
+    expect((await t.pool.query('SELECT count(*)::int AS n FROM send_idempotency')).rows[0].n).toBe(0);
+  });
+});
+
 describe('pending_flag_pushes', () => {
   let t: TestDb;
   afterEach(() => t.close());
@@ -452,6 +473,7 @@ describe('applying to a database in each state', () => {
       'pending_flag_pushes',
       'push_devices',
       'recovery_email_changes',
+      'send_idempotency',
       'sessions',
       'sync_change_horizons',
       'sync_changes',

@@ -10,6 +10,11 @@ export const qr = {
   cancel: 'Annuler',
   done: 'Terminé',
   errors: {
+    wrongPassword: 'Le mot de passe est faux.',
+    reauth: 'Saisissez votre mot de passe pour afficher un nouveau code.',
+    noPassword:
+      'Ce compte n’a pas de mot de passe : déconnectez-vous puis reconnectez-vous pour connecter un téléphone.',
+    locked: 'L’écran est verrouillé. Déverrouillez-le puis réessayez.',
     rate: 'Trop de codes demandés. Réessayez dans quelques minutes.',
     busy: 'Le serveur est occupé. Réessayez dans une minute.',
     mfa: "Activez d'abord la double authentification pour connecter un appareil.",
@@ -21,6 +26,11 @@ export const qr = {
     row: 'Application mobile',
     info: 'Connectez l’application Plimail de votre téléphone en scannant un code, sans saisir votre mot de passe. Le code est à usage unique et expire après une minute.',
     button: 'Connecter un téléphone',
+    passwordTitle: 'Confirmez votre mot de passe',
+    passwordIntro:
+      'Un téléphone connecté reste connecté après la fin de cette session : saisissez votre mot de passe pour continuer.',
+    password: 'Mot de passe',
+    passwordSubmit: 'Afficher le code',
     title: 'Connecter un téléphone',
     scan: 'Scannez ce code avec l’application Plimail de votre téléphone.',
     qrLabel: 'Code QR pour connecter un téléphone',

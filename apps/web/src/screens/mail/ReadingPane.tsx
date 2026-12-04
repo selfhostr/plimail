@@ -47,8 +47,25 @@ import { BodyFrame, type BodyTheme, openLink } from './BodyFrame.tsx';
 import type { Detail, ThreadMsg } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
 import { FindBar } from './FindBar.tsx';
-import { fileSize, fullDate, initial, readingDate, recipientList, senderLabel, threadTime } from './format.ts';
-import { IconAt, IconContrast, IconForward, IconGlobe, IconImage, IconMore, IconReply, IconReplyAll } from './icons.tsx';
+import {
+  fileSize,
+  fullDate,
+  initial,
+  readingDate,
+  recipientList,
+  senderLabel,
+  threadTime,
+} from './format.ts';
+import {
+  IconAt,
+  IconContrast,
+  IconForward,
+  IconGlobe,
+  IconImage,
+  IconMore,
+  IconReply,
+  IconReplyAll,
+} from './icons.tsx';
 import type { Entry } from './items.ts';
 import { useShortcuts } from './keyboard.ts';
 import { MovePopover } from './MoveMenu.tsx';

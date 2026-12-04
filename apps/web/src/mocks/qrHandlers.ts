@@ -6,6 +6,7 @@
 import { type RouteId, route } from '@plimail/client';
 import { HttpResponse, http } from 'msw';
 import { resetMockSession } from './authHandlers.ts';
+import { PASSWORD } from './settings/security.ts';
 
 type PairStatus = 'waiting' | 'claimed' | 'approved' | 'completed' | 'denied' | 'expired';
 type PairReason = 'denied' | 'contested' | 'too_many_attempts' | 'replaced' | 'signed_out' | null;
@@ -53,7 +54,10 @@ export const qrMock = {
   pairTtl: 60,
   loginTtl: 120,
   created: 0,
+  /** A right password was given lately: the server stops asking for it. */
+  fresh: false,
   reset() {
+    this.fresh = false;
     this.pairing = null;
     this.login = null;
     this.sent = [];
@@ -176,7 +180,25 @@ const user = {
 
 export function qrHandlers() {
   return [
-    on('auth.qrPairCreate', () => {
+    on('auth.qrPairCreate', async (request) => {
+      const body = (await request.json().catch(() => ({}))) as { currentPassword?: string };
+      qrMock.sent.push({ id: 'auth.qrPairCreate', body });
+      // As the server: the password, unless a credential was typed in the last 10 minutes (`fresh`).
+      if (!qrMock.fresh) {
+        if (body.currentPassword === undefined) {
+          return reply('auth.qrPairCreate', 403, {
+            error: 'Enter your current password to pair a device.',
+            code: 'reauth_required',
+          });
+        }
+        if (body.currentPassword !== PASSWORD) {
+          return reply('auth.qrPairCreate', 403, {
+            error: 'The current password is wrong',
+            code: 'wrong_password',
+          });
+        }
+        qrMock.fresh = true;
+      }
       const old = qrMock.pairing;
       if (old && (old.status === 'waiting' || old.status === 'claimed' || old.status === 'approved')) {
         Object.assign(old, { status: 'denied', reason: 'replaced' });

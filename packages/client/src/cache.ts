@@ -153,6 +153,13 @@ const effects: { [T in WsServerEventType]: (event: Event<T>) => Effect } = {
   rules_run_complete: (e) => (e.ok ? { invalidate: mailOf(null) } : {}),
   secure_message_reply: () => ({ invalidate: [{ queryKey: ['secureMessages.list'] }] }),
   notification: () => ({ invalidate: [{ queryKey: ['notifications.list'] }] }),
+  // A QR pairing changed: its status, and the device list once a phone is connected.
+  qr_pairing: (e) => ({
+    invalidate: [
+      { queryKey: ['auth.qrPairStatus', { id: e.id }] },
+      ...(e.status === 'completed' ? [{ queryKey: ['auth.listDevices'] }] : []),
+    ],
+  }),
 };
 
 function patchRow(row: unknown, byId: Map<string, FlagChange>): unknown {

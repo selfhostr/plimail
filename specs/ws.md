@@ -575,12 +575,22 @@ Source: `backend/src/routes/secureMessagesPublic.js:134`, `frontend/src/hooks/us
 
 ### notification
 
-`{ "type": "notification", "id": "<uuid>", "kind": "rule_failed" | "ai_quota" }`
+`{ "type": "notification", "id": "<uuid>", "kind": "rule_failed" | "ai_quota" | "new_sign_in" }`
 
 Who: `apps/api`, when it adds a server notification for the user (`specs/api/notifications.md`). New in the
 rewrite, the old frontend ignores it; the new web client reads `notifications.list` again.
 
 Source: none in the old backend (asked on #49, 2026-12-02 18:22).
+
+### qr_pairing
+
+`{ "type": "qr_pairing", "id": "<pairing id>", "status": "waiting" | "claimed" | "approved" | "completed" | "denied" | "expired" }`
+
+Who: `apps/api`, to the sockets of the user whose QR pairing changed (flow A of
+[QR sign-in](api/auth.md#qr-sign-in)). The browser showing the QR reads `auth.qrPairStatus` for the details
+(device name, address); the event carries no more than the status. New in the rewrite.
+
+Source: new (#49, 2026-12-03).
 
 ## Scope in V1
 
@@ -594,6 +604,7 @@ Source: none in the old backend (asked on #49, 2026-12-02 18:22).
 | `rules_run_complete`                                                                                                                                     | yes, at the end of `rules.run`           | `apps/api` rules route              |
 | `secure_message_reply`                                                                                                                                   | no (removed)                             |                                     |
 | `notification`                                                                                                                                           | yes, when a notification is added        | `apps/api` notifications            |
+| `qr_pairing`                                                                                                                                             | yes, when a QR pairing changes           | `apps/api` QR sign-in routes        |
 
 The contract keeps every event the frontend handles, so a schema exists even for events V1 never
 sends (`WsEventsNotSentInV1` in `ws.ts`).

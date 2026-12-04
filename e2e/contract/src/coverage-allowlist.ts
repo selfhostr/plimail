@@ -313,6 +313,11 @@ export const exemptions: readonly Exemption[] = [...justified, ...baseline];
 /** V1 events the contract run cannot provoke in the lab. */
 export const wsExemptions: readonly WsExemption[] = [
   {
+    event: 'qr_pairing',
+    reason:
+      'sent when a phone claims a QR pairing (specs/api/auth.md#qr-sign-in): the run has no second client to scan the code',
+  },
+  {
     event: 'notification',
     reason:
       'only a rule problem adds one (ruleProblemNotifier, the engine onRuleProblem hook), and the contract run makes no inbox rule fail',

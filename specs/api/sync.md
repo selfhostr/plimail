@@ -94,6 +94,10 @@ A change is `{ kind, op, id, seq }`, plus `payload` when `op` is `upsert`:
 | `addressBook` | the book id            | an `addressBooks.list` item (`AddressBook`, with `contactCount`)                                                                                                                                                        |
 | `contact`     | the contact or card id | a `contacts.list` row (`ContactListItem`, the server's contacts, collected ones included), or for a card of a CardDAV book an `addressBooks.listContacts` item (`RemoteContact`, which has `bookId`)                    |
 
+The `account_name`, `account_email` and `account_color` of a message payload are the account's values when the
+page was served: renaming or recoloring an account changes the `account` entity only, not its messages, so a
+client keeps them from the `account` entity (by `account_id`) and never from a stored message payload.
+
 `op: "delete"`: the entity is gone for the client, no payload. A message is deleted when its row is deleted,
 marked deleted (`is_deleted`), or not listed (a placeholder row without Message-ID, subject or snippet). A
 deleted account is one `account` delete: its folders and messages are not sent one by one, the client drops
@@ -156,8 +160,8 @@ The cost: a change shows only once every write transaction that started before i
 the same Postgres server, since transaction ids are server wide) holds the feed back until it ends. Nothing is
 lost meanwhile: the client sees `pending: true` and calls again soon. The server samples xmin every minute and logs
 one warning (`sync feed held back`, with the oldest open write transaction its role may see) when it stays on one
-transaction for 5 minutes (`HELD_WARN_MS`), then `sync feed flows again`; `FeedHorizonWatch.heldSinceMs` is
-there for a health check.
+transaction for 5 minutes (`HELD_WARN_MS`), then `sync feed flows again`. These two log lines are the only
+signal: `/api/health` does not report a held feed (an operator alerts on the warning).
 
 ### Resets
 

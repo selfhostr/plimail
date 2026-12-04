@@ -28,6 +28,7 @@ export const defs: readonly Def[] = [
   // Everywhere
   { id: 'palette', scope: 'global', keys: [['mod', 'K']], label: k.palette, by: 'app' },
   // shell/sidebar.ts
+  { id: 'settings', scope: 'global', keys: [['mod', ',']], label: k.settings, by: 'app' },
   { id: 'sidebar', scope: 'global', keys: [['mod', 'B']], label: k.sidebar, by: 'screen' },
   { id: 'help', scope: 'global', keys: [['?']], label: k.help, by: 'app' },
   { id: 'search', scope: 'global', keys: [['/']], label: k.search, by: 'app' },
@@ -55,6 +56,9 @@ export const defs: readonly Def[] = [
   { id: 'mail.markUnread', scope: 'mail', keys: [['Maj', 'U']], label: k.markUnread, by: 'screen' },
   { id: 'mail.junk', scope: 'mail', keys: [['!']], label: k.junk, by: 'screen' },
   { id: 'mail.move', scope: 'mail', keys: [['v']], label: k.move, by: 'screen' },
+  // A folder of the left column, while it has the focus (screens/mail/FolderNav.tsx)
+  { id: 'folder.rename', scope: 'mail', keys: [['F2']], label: k.folderRename, by: 'screen' },
+  { id: 'folder.menu', scope: 'mail', keys: [['Maj', 'F10']], label: k.folderMenu, by: 'screen' },
   // screens/compose/ComposePane.tsx
   { id: 'send', scope: 'global', keys: [['mod', 'Entrée']], label: k.send, by: 'screen' },
   // Agenda (screens/calendar/keys.ts)

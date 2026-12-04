@@ -93,7 +93,8 @@ describe('the registry and the screens that bind their own keys agree', () => {
       'mail.junk': 'junk',
       'mail.move': 'move',
     };
-    const mail = defs.filter((d) => d.scope === 'mail');
+    // The folder keys belong to a focused folder of the column, not to the list.
+    const mail = defs.filter((d) => d.scope === 'mail' && d.id.startsWith('mail.'));
     expect(mail.map((d) => d.id).sort()).toEqual(Object.keys(answers).sort());
     for (const d of mail) {
       for (const seq of d.keys) {

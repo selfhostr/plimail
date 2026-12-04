@@ -1,0 +1,318 @@
+/* The lock screen: a frosted card over a blurred, decorative silhouette of the app. The silhouette is
+   drawn here, never the real app, so nothing readable stays behind the lock. */
+
+.lock {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  overflow: hidden;
+  background: var(--c-canvas);
+  color: var(--c-ink);
+}
+
+.back {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  filter: blur(14px);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.veil {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--c-canvas) 55%, transparent);
+  pointer-events: none;
+}
+
+.ghostSide {
+  display: flex;
+  flex: 0 0 260px;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px 16px;
+  border-right: 1px solid var(--c-line);
+  background: var(--c-surface);
+}
+
+.ghostList {
+  display: flex;
+  flex: 0 0 420px;
+  flex-direction: column;
+  gap: 22px;
+  padding: 24px 20px;
+  border-right: 1px solid var(--c-line);
+}
+
+.ghostRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.ghostPane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: 40px;
+}
+
+.bar {
+  height: 14px;
+  border-radius: 4px;
+  background: var(--c-line-strong);
+}
+
+.barStrong {
+  height: 12px;
+  border-radius: 4px;
+  background: var(--c-ink-soft);
+}
+
+.ghostButton {
+  height: 36px;
+  border-radius: 9px;
+  background: var(--c-ink);
+}
+
+.ghostTitle {
+  height: 22px;
+  border-radius: var(--radius-item);
+  background: var(--c-ink-soft);
+}
+
+.ghostBlock {
+  height: 240px;
+  border-radius: var(--radius-card);
+  background: var(--c-surface-2);
+}
+
+.card {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-10);
+  width: 360px;
+  max-width: calc(100% - 2 * var(--space-12));
+  padding: 40px 32px 28px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--c-surface-raised) 82%, transparent);
+  box-shadow: var(--shadow-float);
+  backdrop-filter: blur(6px);
+}
+
+.avatarWrap {
+  position: relative;
+  width: 72px;
+  height: 72px;
+}
+
+.avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 72px;
+  border-radius: var(--radius-round);
+  background: var(--c-surface-2);
+  font-size: 28px;
+  font-weight: var(--fw-semibold);
+}
+
+.badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-round);
+  background: var(--c-canvas);
+}
+
+.badge svg {
+  width: 14px;
+  height: 14px;
+}
+
+.who {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+
+.name {
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.state {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  text-align: center;
+  line-height: 1.5;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-10);
+  width: 100%;
+}
+
+.pinField {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-5);
+  cursor: text;
+}
+
+.pinLabel {
+  color: var(--c-ink-soft);
+  font-size: var(--fs-md);
+}
+
+/* The one real input lies over the boxes, invisible: typing, pasting and screen readers all use it. */
+.pinInput {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  font-size: 16px;
+  cursor: text;
+}
+
+.pinRow {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 40px;
+  height: 48px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-block);
+  background: var(--c-surface-2);
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-round);
+  background: var(--c-ink);
+}
+
+.pinInput:focus-visible + .pinRow .next {
+  border-color: var(--c-ink-3);
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.done {
+  border-color: var(--c-signal);
+}
+
+.wrong {
+  border-color: var(--c-warning);
+}
+
+.message {
+  margin: 0;
+  min-height: 18px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  text-align: center;
+  line-height: 1.45;
+}
+
+.message[data-tone="ok"] {
+  color: var(--c-signal);
+}
+
+.message[data-tone="error"] {
+  color: var(--c-warning-ink);
+}
+
+.rule {
+  width: 100%;
+  height: 1px;
+  background: var(--c-line);
+}
+
+.links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  font-size: var(--fs-md);
+}
+
+.linksSolo {
+  justify-content: center;
+}
+
+.link {
+  padding: var(--space-1) 0;
+  border: 0;
+  background: none;
+  color: var(--c-ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.link:hover {
+  color: var(--c-ink);
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 3px;
+  border-radius: var(--radius-chip);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .shake {
+    animation: lock-shake 320ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+  }
+}
+
+@keyframes lock-shake {
+  20%,
+  60% {
+    transform: translateX(-6px);
+  }
+  40%,
+  80% {
+    transform: translateX(6px);
+  }
+}

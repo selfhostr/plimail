@@ -54,6 +54,7 @@ const ok: Record<string, { status: number; body: unknown }> = {
   'mail.createFolder': { status: 200, body: { ok: true, path: 'INBOX.Projects.2026' } },
   'mail.deleteFolder': { status: 200, body: { ok: true } },
   'mail.renameFolder': { status: 200, body: { ok: true, newPath: 'INBOX.Clients' } },
+  'mail.moveFolder': { status: 200, body: { ok: true, newPath: 'INBOX.Archive.Clients' } },
   'mail.emptyFolder': { status: 202, body: { ok: true, started: true } },
   'mail.setCategory': { status: 200, body: { ok: true, category: 'newsletter' } },
   'mail.unsubscribe': {

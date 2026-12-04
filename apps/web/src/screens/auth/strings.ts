@@ -25,6 +25,7 @@ export const a = {
   notice: {
     expired: 'Votre session a expiré. Reconnectez-vous pour reprendre où vous en étiez.',
     lockedOut: 'Trop de codes PIN faux : la session a été fermée. Reconnectez-vous.',
+    pinForgotten: 'Reconnectez-vous, puis choisissez un nouveau code PIN.',
     reset: 'Mot de passe changé. Connectez-vous avec le nouveau.',
     signedOut: 'Vous êtes déconnecté.',
     sso: "La connexion unique n'est pas disponible sur ce serveur.",
@@ -85,12 +86,28 @@ export const a = {
 
   lock: {
     title: 'Session verrouillée',
-    hint: 'Saisissez votre code PIN pour reprendre.',
-    who: (name: string) => `Connecté en tant que ${name}.`,
     pin: 'Code PIN',
-    submit: 'Déverrouiller',
+    help: 'Le 6e chiffre déverrouille. Entrée valide un code plus court.',
+    unlocking: 'Déverrouillage…',
+    wrong: 'Code incorrect.',
+    triesLeft: (n: number) =>
+      `Code incorrect. Encore ${n} ${n === 1 ? 'essai' : 'essais'}, puis la session se ferme.`,
+    forgot: 'Code oublié ?',
     signOut: 'Se déconnecter',
     noPin: "Aucun code PIN n'est défini pour ce compte : déconnectez-vous, puis reconnectez-vous.",
+  },
+
+  newPin: {
+    title: 'Nouveau code PIN',
+    hint: 'Choisissez le code qui déverrouillera votre session : 4 à 6 chiffres.',
+    pin: 'Nouveau code PIN',
+    confirm: 'Confirmez le code',
+    submit: 'Enregistrer le code',
+    later: 'Plus tard',
+    format: 'Le code doit faire 4 à 6 chiffres.',
+    mismatch: 'Les deux codes ne sont pas identiques.',
+    expired:
+      'Le délai est dépassé. Choisissez le code dans Réglages > Sécurité, ou reconnectez-vous pour le faire ici.',
   },
 
   errors: {
@@ -114,7 +131,6 @@ export const a = {
     registerClosed: 'Les inscriptions se font sur invitation.',
     email: "Cette adresse n'est pas valable.",
     resetLink: 'Ce lien a expiré ou a déjà servi.',
-    pin: 'Code PIN incorrect.',
     passkeyCancelled: "Connexion par clé d'accès annulée.",
     passkeyRefused: "Cette clé d'accès ne permet pas de vous connecter.",
     passkeyExpired: 'La demande a expiré. Réessayez.',

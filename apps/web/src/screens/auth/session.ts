@@ -63,7 +63,7 @@ export function safeRedirect(target: unknown): string {
   return url.pathname + url.search + url.hash;
 }
 
-export const NOTICES = ['expired', 'lockedOut', 'reset', 'signedOut', 'sso'] as const;
+export const NOTICES = ['expired', 'lockedOut', 'pinForgotten', 'reset', 'signedOut', 'sso'] as const;
 export type Notice = (typeof NOTICES)[number];
 export type LoginSearch = { redirect?: string; notice?: Notice };
 

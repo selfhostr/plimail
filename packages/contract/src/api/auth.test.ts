@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { authRoutes } from './auth.ts';
+import { authRoutes, NotifyRulesPatch, Preferences } from './auth.ts';
 
 const ROOT = new URL('../../../../', import.meta.url);
 
@@ -154,6 +154,15 @@ const examples: Record<string, [number, unknown]> = {
       markReadDelay: '3',
       calendarTimezone: 'Europe/Zurich',
       weekStart: 'monday',
+      notifyVips: ['boss@example.org'],
+      mutedThreads: [{ id: '<a1b2c3@mail.example.test>', subject: 'Weekly sync' }],
+      quietHours: {
+        enabled: true,
+        start: '22:00',
+        end: '07:00',
+        days: [1, 2, 3, 4, 5],
+        timezone: 'Europe/Zurich',
+      },
     },
   ],
   'auth.patchPreferences': [400, { error: 'undoSend must be a boolean' }],
@@ -262,5 +271,16 @@ describe('authRoutes', () => {
     expect(ok?.safeParse({ user: USER }).success).toBe(true);
     expect(ok?.safeParse({ requiresTOTP: true, deviceTrustAvailable: false }).success).toBe(true);
     expect(ok?.safeParse({ requiresTOTP: true }).success).toBe(false);
+  });
+
+  it('types the notification rules of the preferences and of a patch', () => {
+    const quiet = { enabled: false, start: '22:00', end: '07:00', days: [0, 6], timezone: 'UTC' };
+    expect(Preferences.safeParse({ quietHours: quiet }).success).toBe(true);
+    expect(Preferences.safeParse({ quietHours: { ...quiet, start: '7:00' } }).success).toBe(false);
+    expect(Preferences.safeParse({ quietHours: { ...quiet, days: [7] } }).success).toBe(false);
+    expect(Preferences.safeParse({ mutedThreads: [{ id: '', subject: '' }] }).success).toBe(false);
+    expect(
+      NotifyRulesPatch.safeParse({ notifyVips: null, mutedThreads: [], quietHours: quiet }).success,
+    ).toBe(true);
   });
 });

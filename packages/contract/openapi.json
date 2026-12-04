@@ -36980,8 +36980,7 @@
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
               },
               "seq": {
-                "type": "string",
-                "pattern": "^\\d+$"
+                "$ref": "#/components/schemas/SyncCursor"
               },
               "payload": {
                 "$ref": "#/components/schemas/SyncAccount"
@@ -37012,8 +37011,7 @@
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
               },
               "seq": {
-                "type": "string",
-                "pattern": "^\\d+$"
+                "$ref": "#/components/schemas/SyncCursor"
               },
               "payload": {
                 "$ref": "#/components/schemas/MailFolder"
@@ -37044,11 +37042,134 @@
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
               },
               "seq": {
-                "type": "string",
-                "pattern": "^\\d+$"
+                "$ref": "#/components/schemas/SyncCursor"
               },
               "payload": {
                 "$ref": "#/components/schemas/SyncMessage"
+              }
+            },
+            "required": [
+              "kind",
+              "op",
+              "id",
+              "seq",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "calendar"
+              },
+              "op": {
+                "type": "string",
+                "const": "upsert"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "seq": {
+                "$ref": "#/components/schemas/SyncCursor"
+              },
+              "payload": {
+                "$ref": "#/components/schemas/Calendar"
+              }
+            },
+            "required": [
+              "kind",
+              "op",
+              "id",
+              "seq",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "event"
+              },
+              "op": {
+                "type": "string",
+                "const": "upsert"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "seq": {
+                "$ref": "#/components/schemas/SyncCursor"
+              },
+              "payload": {
+                "$ref": "#/components/schemas/SyncEvent"
+              }
+            },
+            "required": [
+              "kind",
+              "op",
+              "id",
+              "seq",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "addressBook"
+              },
+              "op": {
+                "type": "string",
+                "const": "upsert"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "seq": {
+                "$ref": "#/components/schemas/SyncCursor"
+              },
+              "payload": {
+                "$ref": "#/components/schemas/AddressBook"
+              }
+            },
+            "required": [
+              "kind",
+              "op",
+              "id",
+              "seq",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "contact"
+              },
+              "op": {
+                "type": "string",
+                "const": "upsert"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "seq": {
+                "$ref": "#/components/schemas/SyncCursor"
+              },
+              "payload": {
+                "$ref": "#/components/schemas/SyncContact"
               }
             },
             "required": [
@@ -37073,8 +37194,7 @@
                 "type": "string"
               },
               "seq": {
-                "type": "string",
-                "pattern": "^\\d+$"
+                "$ref": "#/components/schemas/SyncCursor"
               }
             },
             "required": [
@@ -37091,7 +37211,11 @@
         "enum": [
           "account",
           "folder",
-          "message"
+          "message",
+          "calendar",
+          "event",
+          "addressBook",
+          "contact"
         ]
       },
       "SyncChangesBody": {
@@ -37124,9 +37248,19 @@
           "changes"
         ]
       },
+      "SyncContact": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ContactListItem"
+          },
+          {
+            "$ref": "#/components/schemas/RemoteContact"
+          }
+        ]
+      },
       "SyncCursor": {
         "type": "string",
-        "pattern": "^v1\\.\\d{1,20}\\.\\d{1,20}$"
+        "pattern": "^v2\\.[A-Za-z0-9_-]{32}$"
       },
       "SyncedFoldersBody": {
         "type": "object",
@@ -37144,6 +37278,50 @@
         },
         "required": [
           "paths"
+        ]
+      },
+      "SyncEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "calendarId": {
+            "type": "string"
+          },
+          "uid": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "etag": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ical": {
+            "type": "string"
+          },
+          "rangeStart": {
+            "type": "string"
+          },
+          "rangeEnd": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "calendarId",
+          "uid",
+          "etag",
+          "ical",
+          "rangeStart",
+          "rangeEnd"
         ]
       },
       "SyncFolderStatus": {

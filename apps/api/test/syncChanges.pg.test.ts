@@ -3,7 +3,17 @@
 // in between. Runs only when PLIMAIL_TEST_DATABASE_URL is set (pnpm --filter @plimail/api test:db).
 import type pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
-import { type Position, readChanges, rebaseForeignPositions } from '../src/sync/changes.ts';
+import {
+  cursorKeys,
+  decodeCursor,
+  type Position,
+  readChanges,
+  rebaseForeignPositions,
+} from '../src/sync/changes.ts';
+import { TEST_ENCRYPTION_KEY } from '../src/testing.ts';
+
+const KEYS = cursorKeys(TEST_ENCRYPTION_KEY);
+
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 
 const url = testDatabaseUrl();
@@ -52,14 +62,10 @@ describe.skipIf(!url)('sync.changes with concurrent writers (postgres)', { timeo
 
   const start = async (userId: string): Promise<Position> => {
     await settle();
-    const r = await readChanges(db, userId, undefined, 10);
-    const [, tx, seq] = r.cursor.split('.');
-    return { tx: BigInt(tx as string), seq: BigInt(seq as string) };
+    const r = await readChanges(db, userId, undefined, 10, KEYS);
+    return pos(r.cursor);
   };
-  const pos = (cursor: string): Position => {
-    const [, tx, seq] = cursor.split('.');
-    return { tx: BigInt(tx as string), seq: BigInt(seq as string) };
-  };
+  const pos = (cursor: string): Position => decodeCursor(cursor, KEYS) as Position;
 
   it('holds back a change committed after one that is still open, then gives both', async () => {
     const { userId, accountId } = await account();
@@ -78,14 +84,14 @@ describe.skipIf(!url)('sync.changes with concurrent writers (postgres)', { timeo
       expect(seqs.map((r) => r.entity_id)).toEqual([b]); // only the committed one is visible
 
       // `early` is open: the page must stop before `late`, whose number is higher but whose xid is too.
-      const held = await readChanges(db, userId, cursor, 100);
+      const held = await readChanges(db, userId, cursor, 100, KEYS);
       expect(held.changes.map((c) => c.id)).not.toContain(b);
       cursor = pos(held.cursor);
 
       await early.query('COMMIT');
       const got: string[] = [];
       for (let i = 0; i < 100 && got.length < 2; i++) {
-        const r = await readChanges(db, userId, cursor, 100);
+        const r = await readChanges(db, userId, cursor, 100, KEYS);
         got.push(...r.changes.filter((c) => c.kind === 'message').map((c) => c.id));
         cursor = pos(r.cursor);
         if (got.length < 2) await new Promise((r) => setTimeout(r, 50));
@@ -105,7 +111,7 @@ describe.skipIf(!url)('sync.changes with concurrent writers (postgres)', { timeo
     const reader = (async () => {
       for (;;) {
         const finished = done;
-        const r = await readChanges(db, userId, cursor, 7);
+        const r = await readChanges(db, userId, cursor, 7, KEYS);
         for (const c of r.changes.filter((x) => x.kind === 'message'))
           seen.set(c.id, (seen.get(c.id) ?? 0) + 1);
         cursor = pos(r.cursor);
@@ -148,7 +154,7 @@ describe.skipIf(!url)('sync.changes with concurrent writers (postgres)', { timeo
     try {
       await c.query('BEGIN');
       await c.query('UPDATE messages SET is_read = true WHERE id = $1', [id]);
-      const held = await readChanges(db, userId, cursor, 100);
+      const held = await readChanges(db, userId, cursor, 100, KEYS);
       expect(held.changes).toEqual([]);
       cursor = pos(held.cursor);
       await c.query('COMMIT');
@@ -157,7 +163,7 @@ describe.skipIf(!url)('sync.changes with concurrent writers (postgres)', { timeo
     }
     let got: unknown[] = [];
     for (let i = 0; i < 100 && got.length === 0; i++) {
-      got = (await readChanges(db, userId, cursor, 100)).changes;
+      got = (await readChanges(db, userId, cursor, 100, KEYS)).changes;
       if (got.length === 0) await new Promise((r) => setTimeout(r, 50));
     }
     expect(got).toMatchObject([{ id, op: 'upsert', payload: { is_read: true } }]);
@@ -172,12 +178,12 @@ describe.skipIf(!url)('sync.changes with concurrent writers (postgres)', { timeo
       await older.query('BEGIN');
       await insertMessage(older, other.accountId, 'another account, still open'); // the lower xid
       const id = await insertMessage(pool, accountId, 'committed after it');
-      const held = await readChanges(db, userId, cursor, 100);
+      const held = await readChanges(db, userId, cursor, 100, KEYS);
       expect(held).toMatchObject({ reset: false, hasMore: false, pending: true, changes: [] });
       cursor = pos(held.cursor);
       await older.query('COMMIT');
       await settle();
-      const r = await readChanges(db, userId, cursor, 100);
+      const r = await readChanges(db, userId, cursor, 100, KEYS);
       expect(r.pending).toBe(false);
       expect(r.changes.map((c) => c.id)).toContain(id);
     } finally {
@@ -210,10 +216,10 @@ describe.skipIf(!url)('sync.changes with concurrent writers (postgres)', { timeo
       await older.query('BEGIN');
       await insertMessage(older, accountId, 'older, still open');
       await q('SELECT public.plimail_sync_reset_all()');
-      const first = await readChanges(db, userId, undefined, 100);
+      const first = await readChanges(db, userId, undefined, 100, KEYS);
       expect(first.reset).toBe(true);
       for (let i = 0; i < 3; i++) {
-        const again = await readChanges(db, userId, pos(first.cursor), 100);
+        const again = await readChanges(db, userId, pos(first.cursor), 100, KEYS);
         expect(again.reset).toBe(false);
       }
       await older.query('COMMIT');
@@ -222,8 +228,8 @@ describe.skipIf(!url)('sync.changes with concurrent writers (postgres)', { timeo
     }
     await settle();
     // Once the horizon is below xmin, a cursor from before the reset gets it.
-    expect((await readChanges(db, userId, old, 100)).reset).toBe(true);
-    const fresh = await readChanges(db, userId, undefined, 100);
-    expect((await readChanges(db, userId, pos(fresh.cursor), 100)).reset).toBe(false);
+    expect((await readChanges(db, userId, old, 100, KEYS)).reset).toBe(true);
+    const fresh = await readChanges(db, userId, undefined, 100, KEYS);
+    expect((await readChanges(db, userId, pos(fresh.cursor), 100, KEYS)).reset).toBe(false);
   });
 });

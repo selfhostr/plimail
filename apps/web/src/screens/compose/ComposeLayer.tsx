@@ -2,8 +2,10 @@
 // "Écrire", and `c` in the mail through shortcuts/GlobalKeys.tsx), `mailto:` links (in the app, or `/mail?mailto=…` as a registered handler opens it), and the bar
 // that follows a send ("Envoyé · Annuler" for the undo window).
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { useEffect, useEffectEvent, useRef } from 'react';
+import { Suspense, useEffect, useEffectEvent, useRef } from 'react';
 import { Button } from 'react-aria-components';
+import { ComposeWindow } from '../../app/lazy.ts';
+import { useLingering } from '../../motion/useLingering.ts';
 import { useCommand } from '../../palette/bus.ts';
 import { t } from '../../strings.ts';
 import s from './Compose.module.css';
@@ -11,6 +13,7 @@ import { undoHeldSend } from './held.ts';
 import { openMailto } from './mailto.ts';
 import { useCompose } from './store.ts';
 
+// The window and the editor behind it (Tiptap) load when the first message is opened, not with the page.
 /** How long a bar without undo stays. */
 const TOAST_MS = 5_000;
 
@@ -50,19 +53,21 @@ function useComposeEntries() {
   }, [mailtoParam, navigate]);
 }
 
-function SendToast() {
-  const toast = useCompose((st) => st.toast);
+export function SendToast() {
+  const live = useCompose((st) => st.toast);
   const dismiss = useCompose((st) => st.dismissToast);
+  // The bar plays its exit for a moment after the store let go of it; the timer follows the live one only.
+  const { value: toast, leaving } = useLingering(live);
   useEffect(() => {
-    if (!toast) return;
-    const ms = toast.undo ? Math.max(0, toast.undo.until - Date.now()) : TOAST_MS;
-    const timer = setTimeout(() => dismiss(toast.key), ms);
+    if (!live) return;
+    const ms = live.undo ? Math.max(0, live.undo.until - Date.now()) : TOAST_MS;
+    const timer = setTimeout(() => dismiss(live.key), ms);
     return () => clearTimeout(timer);
-  }, [toast, dismiss]);
+  }, [live, dismiss]);
   return (
     <div className={s.toastRegion} role="status">
       {toast && (
-        <div className={s.toast}>
+        <div className={s.toast} data-leaving={leaving || undefined}>
           <span>{toast.text}</span>
           {toast.undo && (
             <>
@@ -88,5 +93,15 @@ function SendToast() {
 
 export function ComposeLayer() {
   useComposeEntries();
-  return <SendToast />;
+  const open = useCompose((st) => st.session !== null);
+  return (
+    <>
+      {open ? (
+        <Suspense fallback={null}>
+          <ComposeWindow />
+        </Suspense>
+      ) : null}
+      <SendToast />
+    </>
+  );
 }

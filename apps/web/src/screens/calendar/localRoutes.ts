@@ -5,6 +5,8 @@ import {
   calendarRoutes,
   defineRoutes,
   ErrorBody,
+  ImportItem,
+  ImportReport,
   Invitation,
   InvitationConflict,
   PublicLink,
@@ -188,60 +190,16 @@ export const recRoutes = {
 export type SeriesExceptionT = z.output<typeof SeriesException>;
 export type SupportT = z.output<typeof RecurrenceSupport>;
 
-/** Importing and exporting an agenda as .ics, asked of Theroxat on issue #49 ([noe] DEMANDE, import et export ICS). */
-export const ImportItem = z.object({
-  uid: z.string(),
-  summary: z.string(),
-  /** An instant, or `YYYY-MM-DD` for an all-day event. */
-  start: z.string(),
-  allDay: z.boolean(),
-  recurring: z.boolean(),
-  /** An event with this UID is already in the calendar. */
-  duplicate: z.boolean(),
-});
-export const ImportReport = z.object({
-  /** True for the preview: nothing was written, `created` is what the import would create. */
-  dryRun: z.boolean(),
-  /** The events of the file (a series counts once). */
-  total: z.number().int(),
-  created: z.number().int(),
-  /** Skipped because an event with the same UID is already there. */
-  skipped: z.number().int(),
-  failed: z.array(z.object({ summary: z.string(), reason: z.string() })),
-  /** At most the first 50 events of the file. */
-  items: z.array(ImportItem),
-});
-
-export const icsRoutes = defineRoutes([
-  {
-    id: 'calendar.importIcs',
-    method: 'POST',
-    path: '/api/calendar/calendars/:id/import',
-    auth: 'session',
-    params: IdParams,
-    body: z.object({ ics: z.string().max(5_000_000), dryRun: z.boolean() }),
-    responses: {
-      200: ImportReport,
-      400: Coded,
-      401: ErrorBody,
-      403: Coded,
-      404: ErrorBody,
-      413: ErrorBody,
-      502: ErrorBody,
-      503: Coded,
-    },
-    spec: `${SPEC}#calendarimportics`,
-  },
-  {
-    id: 'calendar.exportIcs',
-    method: 'GET',
-    path: '/api/calendar/calendars/:id/export',
-    auth: 'session',
-    params: IdParams,
-    responses: { 200: z.string(), 401: ErrorBody, 404: ErrorBody },
-    spec: `${SPEC}#calendarexportics`,
-  },
-]);
-
-export const icsRoute = { import: icsRoutes[0], export: icsRoutes[1] };
+/** Importing and exporting an agenda as .ics: in the contract since the API implemented it (`calendar.importIcs`). */
+export { ImportItem, ImportReport };
+export const icsRoute = {
+  import: recurrence('calendar.importIcs') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.importIcs' }
+  >,
+  export: recurrence('calendar.exportIcs') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.exportIcs' }
+  >,
+};
 export type ImportReportT = z.output<typeof ImportReport>;

@@ -10,6 +10,7 @@ import { composeState, resetComposeMock } from '../../mocks/compose.ts';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { emitCommand } from '../../palette/bus.ts';
+import { findFromPicker, pickFrom, sendLater } from '../../test/fromPicker.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { CHIP_TYPE } from './Recipients.tsx';
 import { forgetRecents, rememberRecipients } from './recents.ts';
@@ -71,7 +72,7 @@ async function openNew() {
   const view = await renderApp('/mail');
   await userEvent.click(screen.getByRole('button', { name: 'Écrire' }));
   const pane = await screen.findByRole('region', { name: 'Nouveau message' }, { timeout: 5000 });
-  await within(pane).findByRole('combobox', { name: 'De' }, { timeout: 5000 });
+  await findFromPicker(pane, 5000);
   return { ...view, pane };
 }
 
@@ -81,7 +82,7 @@ async function addTo(text: string) {
 
 /** The pane once its form is there (the loading one is another element). */
 async function formPane(name = 'Nouveau message') {
-  await screen.findByRole('combobox', { name: 'De' }, { timeout: 3000 });
+  await findFromPicker(document.body, 3000);
   return screen.getByRole('region', { name });
 }
 
@@ -155,7 +156,7 @@ describe('recipients', () => {
     await subject('Point');
     await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
     // No recipient left in À: sending says so.
-    expect(within(pane).getByRole('alert').textContent).toBe('Ajoute au moins un destinataire.');
+    expect(within(pane).getByRole('alert').textContent).toBe('Ajoutez au moins un destinataire.');
     expect(ccRow.textContent).toContain('Mathieu');
   });
 });
@@ -180,10 +181,7 @@ describe('signature', () => {
     const sig = await within(pane).findByRole('region', { name: 'Signature' });
     expect(sig.textContent).toContain('Noé Lauper\nselfhostr');
     // Perso has its signature turned off: none is shown, and none will be added.
-    await userEvent.selectOptions(
-      within(pane).getByRole('combobox', { name: 'De' }),
-      `account:${fx.accounts[0]?.id}`,
-    );
+    await pickFrom(`${fx.accounts[0]?.name} · ${fx.accounts[0]?.email_address}`);
     expect(within(pane).queryByRole('region', { name: 'Signature' })).toBeNull();
     await addTo('mathieu@selfhostr.test');
     await subject('Point');
@@ -243,7 +241,9 @@ describe('files', () => {
     await addTo('mathieu@selfhostr.test');
     await subject('Archive');
     await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
-    expect(within(pane).getByRole('alert').textContent).toBe('Attends la fin de l’ajout des pièces jointes.');
+    expect(within(pane).getByRole('alert').textContent).toBe(
+      'Attendez la fin de l’ajout des pièces jointes.',
+    );
     await userEvent.click(within(pane).getByRole('button', { name: "Annuler l'ajout de gros.zip" }));
     expect(within(pane).queryByRole('progressbar')).toBeNull();
     expect(within(pane).queryByRole('list', { name: 'Pièces jointes' })).toBeNull();
@@ -280,10 +280,10 @@ describe('files', () => {
     const file = new File(['ok'], 'notes.txt', { type: 'text/plain' });
     const dt = transfer([file]);
     fireEvent.dragEnter(pane, { dataTransfer: dt });
-    expect(screen.getByText('Dépose les fichiers pour les joindre')).toBeTruthy();
+    expect(screen.getByText('Déposez les fichiers pour les joindre')).toBeTruthy();
     const drop = createEvent.drop(pane, { dataTransfer: dt });
     fireEvent(pane, drop);
-    expect(screen.queryByText('Dépose les fichiers pour les joindre')).toBeNull();
+    expect(screen.queryByText('Déposez les fichiers pour les joindre')).toBeNull();
     const list = await within(pane).findByRole('list', { name: 'Pièces jointes' });
     expect(list.textContent).toContain('notes.txt');
   });
@@ -311,8 +311,7 @@ describe('before sending', () => {
     await subject('Devis');
     await userEvent.click(screen.getByRole('textbox', { name: 'Corps du message' }));
     await userEvent.keyboard('Voici le devis ci-joint.');
-    await userEvent.click(within(pane).getByRole('button', { name: "Plus tard, programmer l'envoi" }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Demain, 08:00' }));
+    await sendLater(pane, 'Demain matin');
     const dialog = await screen.findByRole('alertdialog', { name: 'Envoyer quand même ?' });
     expect(dialog.textContent).toContain('aucun fichier n’est joint');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Programmer' }));

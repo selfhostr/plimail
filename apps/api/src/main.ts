@@ -1,11 +1,11 @@
 import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
-import { createDb, EventBus } from '@plimail/core';
+import { createDb, EventBus, netMeter } from '@plimail/core';
 import { createMailEngine } from '@plimail/imap';
 import { createNewMailNotifier, loadVapid, PushDeviceStore, PushStore, webPushSender } from '@plimail/push';
 import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
-import { createAccountsDeps } from './accounts/deps.ts';
+import { anyPortFromEnv, createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
 import { createAiServices } from './ai/services.ts';
 import { createApp } from './app.ts';
@@ -14,6 +14,8 @@ import { pruneAuthEvents } from './auth/events.ts';
 import { SettingsMailer } from './auth/mailer.ts';
 import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
 import { createAuthServices, EngineMailConnections } from './auth/services.ts';
+import { SIEVE_RETRY_MS, startAutoreplyResponder } from './autoreply/responder.ts';
+import { maintainSieve } from './autoreply/service.ts';
 import { ensureBaseSchema, openSchemaCheckDb, runSchemaCheck, SchemaRefusedError } from './baseline.ts';
 import {
   type BootConfig,
@@ -25,7 +27,6 @@ import {
 import { calendarRuntime } from './calendar/runtime.ts';
 import { createCalendarServices } from './calendar/wire.ts';
 import { systemCategoryListDeps } from './categories/sources.ts';
-import { envFlag } from './config.ts';
 import { installCrashHandlers, installSignalHandlers } from './crash.ts';
 import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
 import { createEngineWithHooks, createWsHub, engineHostPolicy } from './engineWiring.ts';
@@ -33,6 +34,7 @@ import type { AppDeps } from './env.ts';
 import { createApiLogger } from './logging.ts';
 import { BACKGROUND_CLOSE_MS } from './mail/context.ts';
 import { startSnoozeWaker } from './mail/snoozeWaker.ts';
+import { mappingsOf, roleFolder } from './mail/store.ts';
 import {
   applyMigrations,
   logDisplacedRecoveryEmails,
@@ -40,7 +42,9 @@ import {
   startIndexBuild,
 } from './migrations.ts';
 import { ruleProblemNotifier } from './notifications/store.ts';
-import { createOAuthTokens } from './oauth/tokens.ts';
+import { createOAuthSignIn, PgOAuthLinkStore } from './oauth/service.ts';
+import { signInConfig } from './oauth/signin.ts';
+import { createOAuthTokens, loadOAuthClients, type OAuthClients } from './oauth/tokens.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
 import { startBusPush } from './push/notifier.ts';
@@ -57,6 +61,7 @@ import { startSignatureImageCleanup } from './send/signatureImageCleanup.ts';
 import { accountsOf, sendStore as composeSendStore } from './send/store.ts';
 import { startUploadPurge } from './send/uploads.ts';
 import { createShutdown } from './shutdown.ts';
+import { appSieve } from './sieve/accountSieve.ts';
 import { sanitizeSignatureHtml } from './signatureHtml.ts';
 import { PgSignatureStore } from './signatureStore.ts';
 import {
@@ -101,6 +106,7 @@ try {
 }
 const { config, api, system } = boot;
 const log = createApiLogger(config);
+const NET_METER_LOG_MS = 10 * 60_000;
 // Before any await: a crash logs, then runs the graceful stop (held and scheduled sends go out) once it
 // is installed below, and exits 1. Earlier, nothing is held yet: exit 1 at once.
 let shutdown: ((code?: number) => void) | undefined;
@@ -156,8 +162,16 @@ if (vapid) {
 // Access tokens of the existing OAuth accounts (Gmail, Microsoft 365), for IMAP and SMTP alike.
 // OAUTH_REFRESH_DISABLED keeps the stored tokens and never calls the providers (read at each call).
 let tokens: Awaited<ReturnType<typeof createOAuthTokens>>;
+let oauthClients: OAuthClients;
 try {
-  tokens = await createOAuthTokens({ db, env: process.env, encryptionKey: config.encryptionKey, log });
+  oauthClients = await loadOAuthClients(db, process.env, config.encryptionKey, log);
+  tokens = await createOAuthTokens({
+    db,
+    env: process.env,
+    encryptionKey: config.encryptionKey,
+    log,
+    clients: oauthClients,
+  });
 } catch (err) {
   log.fatal({ err }, `OAuth clients not loaded: ${(err as Error).message}`);
   process.exit(1);
@@ -165,7 +179,7 @@ try {
 const mailAccounts = createAccountsDeps({
   store: new PgAccountStore(db),
   encryptionKey: config.encryptionKey,
-  allowAnyPort: envFlag(process.env.ALLOW_PRIVATE_IMAP_HOSTS),
+  allowAnyPort: anyPortFromEnv(process.env),
 });
 // The engine publishes its events on the bus for each account's owner: bridgeEngineToBus on top
 // would deliver every event twice. IMAP_READ_ONLY and the other IMAP_* settings come from process.env.
@@ -265,9 +279,24 @@ const deps: AppDeps = {
   system,
   db,
   ai: createAiServices(boot.ai),
+  // Linking new Google and Microsoft accounts: offered for each provider whose client is configured, on APP_URL.
+  oauth: createOAuthSignIn({
+    config: signInConfig(oauthClients, api.appUrl),
+    store: new PgOAuthLinkStore(db, config.encryptionKey),
+    encryptionKey: config.encryptionKey,
+    log,
+  }),
   // The rules routes run through the engine (block list, rules, move guards); the dry runs use its planner.
   rules: createEngineRulesRunner(engine),
 };
+{
+  const offered = Object.keys(deps.oauth?.config ?? {});
+  if (offered.length > 0) log.info({ providers: offered }, 'OAuth account sign-in offered');
+  else if (oauthClients.google.clientId || oauthClients.microsoft.clientId)
+    log.warn(
+      'OAuth clients are set but no sign-in is offered: APP_URL must be https (or http on localhost), and Google also needs GOOGLE_CLIENT_SECRET',
+    );
+}
 if (boot.ai.providers.length > 0) {
   log.info({ providers: boot.ai.providers.map((p) => p.id) }, 'AI assistant offered (each user turns it on)');
 }
@@ -286,9 +315,37 @@ bindHooks({
   onRuleProblem: ruleProblemNotifier(db, notificationsOf(deps), log),
 });
 calendar.sync.start();
+// Plimail's own out-of-office replies, for accounts whose server cannot run the Sieve one (autoreply/responder.ts).
+/** How long the shutdown waits for a reply in flight (within closeEngine's budget). */
+const AUTOREPLY_STOP_MS = 2_000;
+const autoreplySieve = appSieve(deps);
+const autoreply = startAutoreplyResponder({
+  db,
+  mailbox: engineMailbox(engine),
+  // the Sieve side: pending turn-offs written again, auto mode tries Sieve again after a failure
+  sieveMaintenance: () =>
+    maintainSieve(
+      {
+        db,
+        sieve: autoreplySieve,
+        log,
+        trashFolder: (a) => roleFolder(db, a.id, mappingsOf(a.folder_mappings), 'trash'),
+        account: (userId, accountId) => mailAccounts.store.find(userId, accountId),
+      },
+      SIEVE_RETRY_MS,
+    ),
+  store: sendStore,
+  smtp,
+  log,
+  bus,
+});
 const snoozeWaker = startSnoozeWaker({ db, engine, log, notify: (userId, event) => hub.send(userId, event) });
 const signatureImageCleanup = startSignatureImageCleanup(db, log);
 const uploadPurge = startUploadPurge(db, log);
+
+// What the process asked of mail, DAV and web servers in the last window (a server that blocks an address for
+// too many connections is only understood with numbers).
+netMeter.start(log, NET_METER_LOG_MS);
 
 const housekeeping = [
   setInterval(
@@ -352,6 +409,8 @@ let cancelInviteCatchUp: (() => void) | undefined;
 shutdown = createShutdown({
   forceExitMs: FORCE_EXIT_MS,
   stopTimers: () => {
+    // first: no new autoreply look starts while the sends flush and the server closes
+    autoreply.halt();
     for (const t of housekeeping) clearInterval(t);
     signatureImageCleanup.stop();
     uploadPurge.stop();
@@ -384,6 +443,9 @@ shutdown = createShutdown({
   },
   closeEngine: async () => {
     await snoozeWaker.stop().catch((err) => log.error({ err }, 'snooze waker did not stop cleanly'));
+    // bounded: a reply stuck in an SMTP retry must not eat the engine's shutdown budget
+    if (!(await autoreply.stop(AUTOREPLY_STOP_MS).catch(() => false)))
+      log.warn('autoreply responder still sending at shutdown, left behind');
     await engine.shutdown().catch((err) => log.error({ err }, 'mail engine did not shut down cleanly'));
     // the engine is down: what still runs fails now, and must settle before the pool closes under it
     if (!(await mailRuntime.close(BACKGROUND_CLOSE_MS)))

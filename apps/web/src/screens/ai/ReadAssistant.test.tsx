@@ -8,6 +8,7 @@ import { id } from '../../mocks/fixtures.ts';
 import * as mail from '../../mocks/mailFixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { allTasks, resetTasks } from '../../mocks/tasksFixtures.ts';
+import { findFromPicker } from '../../test/fromPicker.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 const thread = id(7001);
@@ -71,11 +72,12 @@ describe('the assistant in the reading pane', () => {
     expect(items.map((i) => i.textContent)).toEqual([
       '≡RésumerLes points clés du fil en 3 lignes',
       '↩Rédiger une réponseUn brouillon à relire avant envoi',
-      'ATraduireDans la langue de ton choix',
+      'ATraduireDans la langue de votre choix',
       '✓Extraire les tâchesDates, demandes, rendez-vous',
       '◷Ajouter à l’agendaSi le mail parle d’un rendez-vous',
     ]);
-    expect(within(dialog).getByText('Le texte part chez Mistral AI.')).toBeTruthy();
+    // No line about the provider under the menu.
+    expect(within(dialog).queryByText(/Le texte part chez/)).toBeNull();
     expect(runs).toEqual([]);
   });
 
@@ -86,7 +88,7 @@ describe('the assistant in the reading pane', () => {
     await within(panel).findByText(/Il propose de lancer le shadow run ce soir/);
     expect(panel.getAttribute('aria-busy')).toBe('false');
     expect(runs).toEqual([{ action: 'summarize', messageId: thread }]);
-    expect(within(panel).getByText("Écrit par l'IA : relis avant de t'en servir.")).toBeTruthy();
+    expect(within(panel).getByText("Écrit par l'IA : relisez avant de vous en servir.")).toBeTruthy();
     await user.click(within(panel).getByRole('button', { name: 'Fermer' }));
     expect(screen.queryByRole('region', { name: 'Résumé' })).toBeNull();
   });
@@ -94,7 +96,7 @@ describe('the assistant in the reading pane', () => {
   it('drafts a reply and opens it in Écrire', async () => {
     const { user, dialog } = await openMenu();
     await user.click(within(dialog).getByRole('menuitem', { name: /Rédiger une réponse/ }));
-    await screen.findByRole('combobox', { name: 'De' }, { timeout: 3000 });
+    await findFromPicker(document.body, 3000);
     const reply = screen.getByRole('region', { name: 'Réponse' });
     expect(within(reply).getByRole('textbox', { name: 'Corps du message' }).textContent).toMatch(
       /Merci pour la relecture/,
@@ -154,7 +156,7 @@ describe('the assistant in the reading pane', () => {
     await user.type(within(dialog).getByRole('textbox', { name: "Demander à l'IA" }), 'quota{Enter}');
     const panel = await screen.findByRole('region', { name: 'Réponse' });
     const alert = await within(panel).findByRole('alert');
-    expect(alert.textContent).toBe('Quota atteint. Réessaie dans 1:30.');
+    expect(alert.textContent).toBe('Quota atteint. Réessayez dans 1:30.');
     const retry = within(panel).getByRole('button', { name: 'Réessayer' }) as HTMLButtonElement;
     expect(retry.disabled).toBe(true);
     // Then the end of the wait enables it again.
@@ -169,7 +171,8 @@ describe('the assistant in the reading pane', () => {
     await user.type(within(again).getByRole('textbox', { name: "Demander à l'IA" }), 'encore{Enter}');
     const second = await screen.findByRole('region', { name: 'Réponse' });
     await waitFor(
-      () => expect(within(second).getByRole('timer').textContent).toBe('Quota rétabli : tu peux réessayer.'),
+      () =>
+        expect(within(second).getByRole('timer').textContent).toBe('Quota rétabli : vous pouvez réessayer.'),
       { timeout: 4000 },
     );
     expect((within(second).getByRole('button', { name: 'Réessayer' }) as HTMLButtonElement).disabled).toBe(
@@ -183,7 +186,7 @@ describe('the assistant in the reading pane', () => {
     await user.type(ask, 'panne{Enter}');
     const panel = await screen.findByRole('region', { name: 'Réponse' });
     expect((await within(panel).findByRole('alert')).textContent).toBe(
-      'Le fournisseur est injoignable. Réessaie dans un moment.',
+      'Le fournisseur est injoignable. Réessayez dans un moment.',
     );
     server.use(
       http.post(`*${ai.run.path}`, () =>
@@ -193,7 +196,7 @@ describe('the assistant in the reading pane', () => {
     await user.click(within(panel).getByRole('button', { name: 'Réessayer' }));
     await waitFor(() =>
       expect(within(panel).getByRole('alert').textContent).toBe(
-        'Le fournisseur a refusé la demande. Vérifie la clé et le modèle dans les réglages.',
+        'Le fournisseur a refusé la demande. Vérifiez la clé et le modèle dans les réglages.',
       ),
     );
     expect(runs).toHaveLength(2);
@@ -219,7 +222,7 @@ describe('the assistant in the reading pane', () => {
     const { dialog } = await openMenu();
     expect(
       await within(dialog).findByText(
-        "L'assistant IA n'est pas configuré : choisis un fournisseur et sa clé dans les réglages.",
+        "L'assistant IA n'est pas configuré : choisissez un fournisseur et sa clé dans les réglages.",
       ),
     ).toBeTruthy();
     expect(within(dialog).queryByRole('menuitem')).toBeNull();

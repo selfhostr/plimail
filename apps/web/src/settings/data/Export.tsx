@@ -30,14 +30,12 @@ function useExport(what: string) {
 
 function ExportRow({
   label,
-  hint,
   what,
   controls,
   disabled,
   job,
 }: {
   label: string;
-  hint: string;
   what: string;
   controls?: React.ReactNode;
   disabled?: boolean;
@@ -46,7 +44,7 @@ function ExportRow({
   const { state, run } = useExport(what);
   return (
     <>
-      <Row label={label} hint={hint}>
+      <Row label={label}>
         <Controls>
           {controls}
           {state.kind === 'done' && (
@@ -76,7 +74,6 @@ function MailExport() {
   return (
     <ExportRow
       label={d.mailExport}
-      hint={d.mailExportHint}
       what={d.mailExport}
       disabled={f.account === '' || path === ''}
       controls={
@@ -98,7 +95,6 @@ function CalendarExport() {
   return (
     <ExportRow
       label={d.calendarExport}
-      hint={d.calendarExportHint}
       what={d.calendarExport}
       disabled={id === ''}
       controls={<Select label={d.calendar} value={id} onChange={setCal} options={options} />}
@@ -115,7 +111,6 @@ function ContactsExport() {
   return (
     <ExportRow
       label={d.contactsExport}
-      hint={d.contactsExportHint}
       what={d.contactsExport}
       disabled={id === ''}
       controls={<Select label={d.book} value={id} onChange={setBook} options={options} />}
@@ -132,7 +127,6 @@ function TasksExport() {
   return (
     <ExportRow
       label={d.tasksExport}
-      hint={d.tasksExportHint}
       what={d.tasksExport}
       disabled={id === ''}
       controls={<Select label={d.list} value={id} onChange={setList} options={options} />}
@@ -150,7 +144,6 @@ function SettingsExport() {
   return (
     <ExportRow
       label={d.settingsExport}
-      hint={d.settingsExportHint}
       what={d.settingsExport}
       disabled={prefs.isPending}
       job={async () => {
@@ -172,7 +165,7 @@ function SettingsExport() {
 
 export function ExportGroup() {
   return (
-    <Group title={d.exportTitle} hint={d.exportHint} wide>
+    <Group title={d.exportTitle} wide>
       <MailExport />
       <CalendarExport />
       <ContactsExport />

@@ -130,6 +130,13 @@ export async function hydrate(qc: QueryClient, kv: KV, userId: string): Promise<
   return n;
 }
 
+async function savedRender(kv: KV, id: string): Promise<boolean> {
+  for (const theme of ['dark', 'light'] as const) {
+    if (await kv.get('renders', renderKey(id, theme)).catch(() => undefined)) return true;
+  }
+  return false;
+}
+
 /**
  * Saves the rendered documents of a list's newest messages, so the reading pane can show them offline (the
  * service worker answers the render route from them when the network is gone). One at a time, only online,
@@ -139,6 +146,8 @@ async function saveRenders(qc: QueryClient, kv: KV, userId: string, ids: string[
   for (const id of ids) {
     if (offline()) return;
     try {
+      // Saved by an earlier visit: a message does not change, so there is nothing to fetch for it again.
+      if (await savedRender(kv, id)) continue;
       const body = await qc.fetchQuery({
         queryKey: ['mail.getBody', { id }],
         queryFn: ({ signal }) =>
@@ -161,6 +170,9 @@ async function saveRenders(qc: QueryClient, kv: KV, userId: string, ids: string[
     }
   }
 }
+
+/** How long after a list arrives its newest messages are saved for offline reading. */
+export const WARM_DELAY_MS = 10_000;
 
 /** Starts saving the kept queries as they arrive, and restoring them when a query starts offline. */
 export function startPersistence(qc: QueryClient, kv: KV, userId: string): () => void {
@@ -196,6 +208,8 @@ export function startPersistence(qc: QueryClient, kv: KV, userId: string): () =>
             if (++writes % 20 === 0) await prune();
             if (query.queryKey[0] === 'mail.listMessages' && !warmed.has(key) && canServeOffline()) {
               warmed.add(key);
+              // Not while the screen is still loading: this is for a later offline moment, not for now.
+              await new Promise((resolve) => setTimeout(resolve, WARM_DELAY_MS));
               await saveRenders(qc, kv, userId, recentIds(stored.data));
             }
           })

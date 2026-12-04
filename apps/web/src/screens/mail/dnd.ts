@@ -63,3 +63,49 @@ export function useFolderDrop(accountId: string, path: string, label: string) {
     },
   };
 }
+
+/**
+ * The drag image is the message's whole row, at its size in the list, half transparent and shown as selected;
+ * several messages add a count badge. The browser's own image is that of the link inside the row, a small white box.
+ */
+export function setRowDragImage(e: DragEvent, count: number) {
+  const row = (e.currentTarget as HTMLElement | null)?.closest<HTMLElement>('[data-row]');
+  if (!row) return;
+  const box = row.getBoundingClientRect();
+  const ghost = row.cloneNode(true) as HTMLElement;
+  ghost.removeAttribute('data-row');
+  ghost.setAttribute('data-checked', '');
+  Object.assign(ghost.style, {
+    position: 'fixed',
+    top: '-1000px',
+    left: '-1000px',
+    // The app has no global border-box: without it the row's padding is added to the size set here.
+    boxSizing: 'border-box',
+    margin: '0',
+    width: `${box.width}px`,
+    height: `${box.height}px`,
+    opacity: '0.5',
+    pointerEvents: 'none',
+  });
+  if (count > 1) {
+    const badge = document.createElement('span');
+    badge.textContent = String(count);
+    Object.assign(badge.style, {
+      position: 'absolute',
+      top: '4px',
+      right: '8px',
+      minWidth: '22px',
+      padding: '2px 6px',
+      borderRadius: '11px',
+      background: 'var(--c-primary)',
+      color: 'var(--c-on-primary)',
+      font: '600 12px var(--font-ui)',
+      textAlign: 'center',
+    });
+    ghost.append(badge);
+  }
+  document.body.append(ghost);
+  e.dataTransfer.setDragImage?.(ghost, e.clientX - box.left, e.clientY - box.top);
+  // The browser has taken its snapshot by the next task.
+  setTimeout(() => ghost.remove(), 0);
+}

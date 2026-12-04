@@ -12,38 +12,43 @@ import {
   Skeleton,
 } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { type MouseEvent, type ReactNode, Suspense, useRef, useState } from 'react';
-import { Menu, MenuItem, MenuTrigger, Popover, Separator } from 'react-aria-components';
+import { type MouseEvent, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
+import {
+  Focusable,
+  Menu,
+  MenuItem,
+  MenuTrigger,
+  Popover,
+  Separator,
+  Tooltip,
+  TooltipTrigger,
+} from 'react-aria-components';
 import { AccountTag, accountMarks } from '../../accounts/AccountDot.tsx';
 import { api, useAccounts } from '../../app/api.ts';
-import { InvitationCard } from '../../app/lazy.ts';
+import { IcsAttachmentButton, InvitationCard, load, PgpHost, ReadAssistantHost } from '../../app/lazy.ts';
+import type { PgpPart } from '../../pgp/PgpReader.tsx';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { Marked } from '../../search/Highlight.tsx';
 import { type NotifyMenuKey, useNotifyMenu } from '../../settings/notifications/useNotifyMenu.ts';
+import { usePatchPreferences } from '../../settings/prefs.ts';
 import { t } from '../../strings.ts';
-import { useReadAssistant } from '../ai/ReadAssistant.tsx';
-import { IcsAttachmentButton, isIcsAttachment } from '../calendar/IcsAttachment.tsx';
+import { isIcsAttachment } from '../calendar/isIcs.ts';
 import { textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
-import { type Attachment, AttachmentPreview, attachmentUrl, previewKind } from './AttachmentPreview.tsx';
-import { type ExtraKey, extraItems, useExtra, useIsJunk } from './actions/ExtraHost.tsx';
+import { AttachmentPreview } from './AttachmentPreviewLazy.tsx';
+import { AttachmentTile } from './AttachmentTile.tsx';
+import { type ExtraKey, extraItems, printItems, useExtra, useIsJunk } from './actions/ExtraHost.tsx';
+import { MenuIcon } from './actions/MenuIcon.tsx';
 import { targetOf } from './actions/target.ts';
+import { type Attachment, attachmentUrl, inlineUrl, previewKind } from './attachmentFiles.ts';
 import { useAutoRead } from './autoRead.ts';
 import { BodyFrame, type BodyTheme, openLink } from './BodyFrame.tsx';
 import type { Detail, ThreadMsg } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
-import {
-  extLabel,
-  fileSize,
-  fullDate,
-  initial,
-  readingDate,
-  recipients,
-  senderLabel,
-  threadTime,
-} from './format.ts';
-import { IconContrast, IconImage, IconMore, IconReply } from './icons.tsx';
+import { FindBar } from './FindBar.tsx';
+import { fileSize, fullDate, initial, readingDate, recipients, senderLabel, threadTime } from './format.ts';
+import { IconContrast, IconForward, IconImage, IconMore, IconReply, IconReplyAll } from './icons.tsx';
 import type { Entry } from './items.ts';
 import { useShortcuts } from './keyboard.ts';
 import { MovePopover } from './MoveMenu.tsx';
@@ -61,6 +66,8 @@ import {
   useThread,
 } from './queries.ts';
 import s from './ReadingPane.module.css';
+import { ReadReceipt } from './Receipt.tsx';
+import { appBodyTheme, readReadingTheme, saveReadingTheme } from './readingTheme.ts';
 import { attachmentRisk, plainName, saveFile } from './safety/attachments.ts';
 import { IconAlert } from './safety/icons.tsx';
 import type { LinkInfo } from './safety/links.ts';
@@ -120,8 +127,29 @@ export function entryOfDetail(d: Shown): Entry {
 
 export function ReadingPane(props: Props) {
   const { id } = props;
+  const pane = useRef<HTMLElement>(null);
+  const [find, setFind] = useState<{ key: number } | null>(null);
+  // Ctrl/⌘ F searches the open message instead of the page (frames forward their keys to the document).
+  useEffect(() => {
+    if (!id) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'f' || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if ((e.target as Element | null)?.closest?.('[role=dialog],form')) return;
+      e.preventDefault();
+      setFind((f) => ({ key: (f?.key ?? 0) + 1 }));
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [id]);
+  // Another message, another search.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the message is the trigger
+  useEffect(() => setFind(null), [id]);
   const message = useMessage(id);
   const detail = message.data?.id === id ? message.data : undefined;
+  // The assistant is a chunk of its own: asked for as soon as a message is, so that it is there before the message.
+  useEffect(() => {
+    if (id) void load(ReadAssistantHost);
+  }, [id]);
 
   // Opening a message marks it read as the user's setting says (Réglages > Général).
   const { actions } = props;
@@ -129,20 +157,9 @@ export function ReadingPane(props: Props) {
     if (detail) actions.setRead([entryOfDetail(detail)], read);
   });
 
-  // "Rédiger une réponse" opens Écrire on a reply that starts with the assistant's text.
-  const assistant = useReadAssistant(detail ? { id: detail.id, messageId: detail.message_id } : undefined, {
-    onReplyDraft: (text) => {
-      if (detail)
-        openCompose({ mode: 'reply', messageId: detail.id, prefill: { html: textToParagraphs(text), text } });
-    },
-  });
-
   return (
-    <section className={s.pane} aria-label={t.messages.reading}>
-      <header className={s.toolbar}>
-        <div className={s.spacer} />
-        {detail ? <Toolbar key={detail.id} detail={detail} ai={assistant.menu} {...props} /> : null}
-      </header>
+    <section ref={pane} className={s.pane} aria-label={t.messages.reading}>
+      {find && id ? <FindBar pane={pane.current} focusKey={find.key} onClose={() => setFind(null)} /> : null}
       {!id ? (
         <div className={s.empty}>
           <EmptyState
@@ -168,7 +185,33 @@ export function ReadingPane(props: Props) {
           <Skeleton width="90%" />
         </div>
       ) : (
-        <Conversation key={detail.id} detail={detail} ai={assistant.panel} {...props} />
+        // "Rédiger une réponse" opens Écrire on a reply that starts with the assistant's text. The assistant is
+        // loaded with the first message opened; until then the pane is shown without it.
+        <Suspense
+          fallback={<Conversation key={detail.id} detail={detail} ai={null} aiMenu={null} {...props} />}
+        >
+          <ReadAssistantHost
+            key={detail.id}
+            message={{ id: detail.id, messageId: detail.message_id }}
+            onReplyDraft={(text) =>
+              openCompose({
+                mode: 'reply',
+                messageId: detail.id,
+                prefill: { html: textToParagraphs(text), text },
+              })
+            }
+          >
+            {(assistant) => (
+              <Conversation
+                key={detail.id}
+                detail={detail}
+                ai={assistant.panel}
+                aiMenu={assistant.menu}
+                {...props}
+              />
+            )}
+          </ReadAssistantHost>
+        </Suspense>
       )}
     </section>
   );
@@ -248,28 +291,21 @@ function Toolbar({
 
   return (
     <>
-      <MenuTrigger>
-        <IconButton aria-label={m.replyMenu} icon={<IconReply />} />
-        <Popover placement="bottom end" className={p.popover}>
-          <Menu
-            className={p.menu}
-            onAction={(key) => {
-              if (key === 'reply' || key === 'replyAll' || key === 'forward')
-                openCompose({ mode: key, messageId: detail.id });
-            }}
-          >
-            <MenuItem id="reply" className={p.item} textValue={m.reply}>
-              {m.reply}
-            </MenuItem>
-            <MenuItem id="replyAll" className={p.item} textValue={m.replyAll}>
-              {m.replyAll}
-            </MenuItem>
-            <MenuItem id="forward" className={p.item} textValue={m.forward}>
-              {m.forward}
-            </MenuItem>
-          </Menu>
-        </Popover>
-      </MenuTrigger>
+      <IconButton
+        aria-label={m.reply}
+        icon={<IconReply />}
+        onPress={() => openCompose({ mode: 'reply', messageId: detail.id })}
+      />
+      <IconButton
+        aria-label={m.replyAll}
+        icon={<IconReplyAll />}
+        onPress={() => openCompose({ mode: 'replyAll', messageId: detail.id })}
+      />
+      <IconButton
+        aria-label={m.forward}
+        icon={<IconForward />}
+        onPress={() => openCompose({ mode: 'forward', messageId: detail.id })}
+      />
       {ai}
       <IconButton aria-label={m.archive} icon={<IconArchive />} onPress={() => onArchive(entry)} />
       <IconButton aria-label={m.delete} icon={<IconTrash />} onPress={() => onDelete(entry)} />
@@ -285,26 +321,33 @@ function Toolbar({
               }}
             >
               <MenuItem id="toggleRead" className={p.item}>
+                <MenuIcon name={detail.is_read ? 'unread' : 'read'} />
                 {detail.is_read ? m.markUnread : m.markRead}
               </MenuItem>
               {isSnoozed ? (
                 <MenuItem id="unsnooze" className={p.item}>
+                  <MenuIcon name="snooze" />
                   {t.snooze.wake}
                 </MenuItem>
               ) : (
                 <MenuItem id="snooze" className={p.item}>
+                  <MenuIcon name="snooze" />
                   {t.snooze.action}
                 </MenuItem>
               )}
               <MenuItem id="move" className={p.item}>
+                <MenuIcon name="move" />
                 {t.move.action}
               </MenuItem>
+              {printItems(target)}
               <Separator className={p.separator} />
               <MenuItem id="original" className={p.item}>
+                <MenuIcon name="original" />
                 {t.original.action}
               </MenuItem>
               {detail.list_unsubscribe ? (
                 <MenuItem id="unsubscribe" className={p.item} isDisabled={!!detail.unsubscribed_at}>
+                  <MenuIcon name="unsubscribe" />
                   {detail.unsubscribed_at ? t.unsubscribe.done : t.unsubscribe.action}
                 </MenuItem>
               ) : null}
@@ -312,6 +355,7 @@ function Toolbar({
               {notifyMenu.items.length > 0 ? <Separator className={p.separator} /> : null}
               {notifyMenu.items.map((item) => (
                 <MenuItem key={item.id} id={item.id} className={p.item}>
+                  <MenuIcon name={item.id === 'notifyVip' ? 'vip' : 'bell'} />
                   {item.text}
                 </MenuItem>
               ))}
@@ -371,19 +415,26 @@ async function unsubscribe(id: string) {
 }
 
 /** The open message, then the other messages of its thread, newest first, folded until opened. */
-function Conversation(props: Props & { detail: Detail; ai: ReactNode }) {
-  const { detail, ai, threadId, unified } = props;
+function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: ReactNode }) {
+  const { detail, ai, aiMenu, threadId, unified } = props;
   const thread = useThread(threadId, unified);
   const hidden = useHiddenIds();
   const others = (thread.data?.messages ?? [])
     .filter((m) => m.id !== detail.id && !hidden.has(m.id) && (unified || m.account_id === detail.account_id))
     .reverse();
   return (
-    <article className={s.article}>
+    <article className={`${s.article} ${s.swapIn}`}>
       <h2 className={s.subject}>
         <Marked text={detail.subject?.trim() || t.messages.noSubject} />
       </h2>
-      <MessageView {...props} m={detail} primary count={props.threadCount} ai={ai} />
+      <MessageView
+        {...props}
+        m={detail}
+        primary
+        count={props.threadCount}
+        ai={ai}
+        toolbar={<Toolbar key={detail.id} {...props} detail={detail} ai={aiMenu} />}
+      />
       {others.length > 0 ? (
         <section aria-label={t.thread.others} className={s.others}>
           {others.map((m) => (
@@ -429,15 +480,52 @@ function FoldedMessage(props: Props & { m: ThreadMsg }) {
   );
 }
 
-function MessageView({
+const NO_PGP: PgpPart = { signs: [], body: null };
+
+function BodySkeleton() {
+  return (
+    <div role="status" aria-label={t.loading} className={s.bodyState}>
+      <Skeleton width="85%" />
+      <Skeleton width="70%" />
+      <Skeleton width="40%" />
+    </div>
+  );
+}
+
+type MessageProps = Props & {
+  m: Shown;
+  primary: boolean;
+  count: number;
+  onFold?: () => void;
+  ai?: ReactNode;
+  /** The open message's actions, in its own header. */
+  toolbar?: ReactNode;
+};
+
+/** A message of the pane. One OpenPGP message loads the reader first (it shows a skeleton meanwhile). */
+function MessageView(props: MessageProps) {
+  const kind = useBody(props.m.id).data?.pgp ?? null;
+  if (!kind) return <MessageContent {...props} pgp={NO_PGP} />;
+  return (
+    <Suspense fallback={<MessageContent {...props} pgp={{ signs: [], body: <BodySkeleton /> }} />}>
+      <PgpHost id={props.m.id} kind={kind} from={props.m.from_email ?? null}>
+        {(pgp) => <MessageContent {...props} pgp={pgp} />}
+      </PgpHost>
+    </Suspense>
+  );
+}
+
+function MessageContent({
   m,
   primary,
   count,
   onFold,
   ai,
+  toolbar,
   ownAddresses,
   now,
-}: Props & { m: Shown; primary: boolean; count: number; onFold?: () => void; ai?: ReactNode }) {
+  pgp,
+}: MessageProps & { pgp: PgpPart }) {
   const body = useBody(m.id);
   const reactions = useReactions(m.id);
   const prefs = usePreferences();
@@ -450,13 +538,21 @@ function MessageView({
   const [askLink, setAskLink] = useState<LinkInfo | null>(null);
   const [askDownload, setAskDownload] = useState<DownloadAsk | null>(null);
   const loaded = body.data ?? null;
-  const theme: BodyTheme = chosenTheme ?? (loaded?.lightOnly ? 'light' : 'dark');
+  const patchPrefs = usePatchPreferences();
+  // The server keeps the choice for every device; this browser's copy only fills in until the preferences load.
+  const kept = prefs.data?.readingTheme ?? readReadingTheme();
+  const theme: BodyTheme = chosenTheme ?? kept ?? (loaded?.lightOnly ? 'light' : appBodyTheme());
   const from = senderLabel({ name: m.from_name, email: m.from_email }, ownAddresses);
-  const to = recipients([m.to_addresses, m.cc_addresses]);
+  const to = recipients([m.to_addresses, m.cc_addresses], ownAddresses);
   const meta = [to ? `${t.messages.to} ${to}` : '', count > 1 ? t.messages.count(count) : '']
     .filter(Boolean)
     .join(', ');
-  const attachments = loaded?.attachments ?? [];
+  // An encrypted message lists its ciphertext as an attachment, a signed one its signature file: neither is a file.
+  const attachments = (loaded?.attachments ?? []).filter(
+    (a) =>
+      !(loaded?.pgp === 'encrypted') &&
+      !(loaded?.pgp === 'signed' && a.type.toLowerCase() === 'application/pgp-signature'),
+  );
   const mode = remoteImagesMode(prefs.data as Record<string, unknown> | undefined);
   // Only `ask` offers to show them: with `never` the bar would offer what the setting refuses.
   const askImages = !!loaded?.hasBlockedRemoteImages && mode === 'ask' && !images;
@@ -468,6 +564,10 @@ function MessageView({
     body: loaded,
     ownAddresses,
   });
+  const signs = [
+    ...(loaded?.pgp ? safe.signs.filter((x) => x.key !== 'encrypted' && x.key !== 'signed') : safe.signs),
+    ...pgp.signs,
+  ];
   const risky = attachments
     .map((a) => ({ a, risk: attachmentRisk(a) }))
     .filter((x) => x.risk !== null)
@@ -479,12 +579,12 @@ function MessageView({
     setImages(true);
   });
 
-  const alwaysForSender = async () => {
-    if (!sender) return;
+  const domain = sender?.includes('@') ? (sender.split('@')[1] ?? '').toLowerCase() : '';
+  const always = async (type: 'address' | 'domain', value: string) => {
     try {
-      await api.call(route('auth.whitelistAdd'), { body: { type: 'address', value: sender } });
+      await api.call(route('auth.whitelistAdd'), { body: { type, value } });
       setImages(true);
-      notify(t.images.allowed(sender), 'info');
+      notify(t.images.allowed(value), 'info');
       void qc.invalidateQueries({ queryKey: ['auth.getPreferences'] });
       void qc.invalidateQueries({ queryKey: ['mail.getBody'] });
     } catch {
@@ -503,13 +603,9 @@ function MessageView({
       </div>
     );
   } else if (!loaded) {
-    content = (
-      <div role="status" aria-label={t.loading} className={s.bodyState}>
-        <Skeleton width="85%" />
-        <Skeleton width="70%" />
-        <Skeleton width="40%" />
-      </div>
-    );
+    content = <BodySkeleton />;
+  } else if (pgp.body) {
+    content = pgp.body;
   } else {
     content = (
       <BodyFrame
@@ -523,6 +619,54 @@ function MessageView({
     );
   }
 
+  const replyTo = (() => {
+    const list = (m as { reply_to?: { email: string }[] | null }).reply_to;
+    const address = list?.find((a) => a.email)?.email;
+    return address && address.toLowerCase() !== (m.from_email ?? '').toLowerCase() ? address : null;
+  })();
+
+  const address = m.from_email && from !== m.from_email ? m.from_email : null;
+  // The display name alone; its address is one hover (or focus) away. Inside the fold button it is a title,
+  // since a focusable child of a button would nest two controls.
+  const nameLabel = !address ? (
+    from
+  ) : onFold ? (
+    <span title={address}>{from}</span>
+  ) : (
+    <TooltipTrigger delay={300} closeDelay={0}>
+      <Focusable>
+        <span className={s.nameTip} data-sender-name>
+          {from}
+        </span>
+      </Focusable>
+      <Tooltip
+        placement="bottom start"
+        offset={6}
+        className={s.tooltip}
+        UNSTABLE_portalContainer={document.getElementById('main') ?? undefined}
+      >
+        <span data-sender-address>{address}</span>
+      </Tooltip>
+    </TooltipTrigger>
+  );
+  const tools = (
+    <>
+      <IconButton
+        aria-label={t.messages.theme}
+        aria-pressed={theme === 'light'}
+        isDisabled={!loaded}
+        icon={<IconContrast />}
+        onPress={() => {
+          const next = theme === 'light' ? 'dark' : 'light';
+          saveReadingTheme(next);
+          patchPrefs.mutate({ readingTheme: next });
+          setTheme(next);
+        }}
+      />
+      <ReactionPicker send={reactions.send} />
+    </>
+  );
+
   const senderRow = (
     <>
       <div aria-hidden="true" className={s.avatar}>
@@ -530,21 +674,24 @@ function MessageView({
       </div>
       <div className={s.who}>
         <span className={s.name}>
-          {from}
-          {onFold ? null : <SenderSigns signs={safe.signs} authentication={safe.authentication} />}
+          {nameLabel}
+          {replyTo ? (
+            <span className={s.address} data-reply-to>
+              {' '}
+              {t.messages.replyTo(replyTo)}
+            </span>
+          ) : null}
+          {onFold ? null : <SenderSigns signs={signs} authentication={safe.authentication} />}
         </span>
-        {mark ? (
-          <span className={s.metaLine}>
-            {meta ? <span className={s.meta}>{meta}</span> : null}
-            <AccountTag account={mark} />
-          </span>
-        ) : meta ? (
-          <span className={s.meta}>{meta}</span>
-        ) : null}
+        <span className={s.metaLine}>
+          {meta ? <span className={s.meta}>{meta}</span> : null}
+          {mark ? <AccountTag account={mark} /> : null}
+          <time className={s.date} dateTime={m.date ?? undefined} title={fullDate(m.date)}>
+            {readingDate(m.date, now)}
+          </time>
+          {onFold ? null : <span className={s.tools}>{tools}</span>}
+        </span>
       </div>
-      <time className={s.date} dateTime={m.date ?? undefined} title={fullDate(m.date)}>
-        {readingDate(m.date, now)}
-      </time>
     </>
   );
 
@@ -556,22 +703,37 @@ function MessageView({
             <button type="button" className={s.foldButton} aria-expanded onClick={onFold}>
               {senderRow}
             </button>
-            <SenderSigns signs={safe.signs} authentication={safe.authentication} />
+            <SenderSigns signs={signs} authentication={safe.authentication} />
           </>
         ) : (
           senderRow
         )}
-        <IconButton
-          className={s.small}
-          aria-label={t.messages.theme}
-          aria-pressed={theme === 'light'}
-          isDisabled={!loaded}
-          icon={<IconContrast />}
-          onPress={() => setTheme(theme === 'light' ? 'dark' : 'light')}
-        />
-        <ReactionPicker send={reactions.send} />
+        {onFold ? tools : null}
+        {toolbar ? <div className={s.actions}>{toolbar}</div> : null}
       </div>
       <SenderNotice notice={safe.notice} />
+      <ReadReceipt messageId={m.id} />
+      {askImages ? (
+        <section className={s.images} aria-label={t.images.blocked}>
+          <IconImage size="sm" />
+          <span className={s.imagesText}>{t.images.blocked}</span>
+          <span className={s.imagesActions}>
+            <button type="button" className={s.imagesAction} onClick={() => setImages(true)}>
+              {t.images.show}
+            </button>
+            {sender ? (
+              <button type="button" className={s.imagesAction} onClick={() => void always('address', sender)}>
+                {t.images.always(sender)}
+              </button>
+            ) : null}
+            {domain.includes('.') ? (
+              <button type="button" className={s.imagesAction} onClick={() => void always('domain', domain)}>
+                {t.images.alwaysDomain(domain)}
+              </button>
+            ) : null}
+          </span>
+        </section>
+      ) : null}
       {attachments.length > 0 ? (
         <ul className={s.attachments} aria-label={t.messages.attachments}>
           {attachments.map((a) => {
@@ -589,11 +751,11 @@ function MessageView({
                     aria-haspopup="dialog"
                     onClick={() => setAskDownload({ kind: 'file', filename: a.filename, name, risk, href })}
                   >
-                    <span aria-hidden="true" className={s.ext} data-ext>
-                      {extLabel(name, a.type)}
+                    <AttachmentTile filename={name} type={a.type} />
+                    <span className={s.chipText}>
+                      <span className={s.chipName}>{name}</span>
+                      {a.size > 0 ? <span className={s.size}>{fileSize(a.size)}</span> : null}
                     </span>
-                    {name}
-                    {a.size > 0 ? <span className={s.size}>{fileSize(a.size)}</span> : null}
                     <IconAlert />
                     <span className={safety.srOnly}>{t.safety.risky}</span>
                   </button>
@@ -615,18 +777,24 @@ function MessageView({
                     setPreview(a);
                   }}
                 >
-                  <span aria-hidden="true" className={s.ext}>
-                    {extLabel(a.filename, a.type)}
+                  <AttachmentTile
+                    filename={a.filename}
+                    type={a.type}
+                    thumb={kind === 'image' ? inlineUrl(m.id, a.part) : null}
+                  />
+                  <span className={s.chipText}>
+                    <span className={s.chipName}>{a.filename}</span>
+                    {a.size > 0 ? <span className={s.size}>{fileSize(a.size)}</span> : null}
                   </span>
-                  {a.filename}
-                  {a.size > 0 ? <span className={s.size}>{fileSize(a.size)}</span> : null}
                 </a>
                 {isIcsAttachment(a) && (
-                  <IcsAttachmentButton
-                    messageId={m.id}
-                    filename={a.filename}
-                    href={attachmentUrl(m.id, a.part)}
-                  />
+                  <Suspense fallback={null}>
+                    <IcsAttachmentButton
+                      messageId={m.id}
+                      filename={a.filename}
+                      href={attachmentUrl(m.id, a.part)}
+                    />
+                  </Suspense>
                 )}
               </li>
             );
@@ -650,28 +818,6 @@ function MessageView({
             )}
           </li>
         </ul>
-      ) : null}
-      {askImages ? (
-        <div className={s.images}>
-          <IconImage size="sm" />
-          <span className={s.imagesText}>{t.images.blocked}</span>
-          <span aria-hidden="true" className={s.imagesDot}>
-            ·
-          </span>
-          <button type="button" className={s.imagesAction} onClick={() => setImages(true)}>
-            {t.images.show}
-          </button>
-          {sender ? (
-            <>
-              <span aria-hidden="true" className={s.imagesDot}>
-                ·
-              </span>
-              <button type="button" className={s.imagesAction} onClick={() => void alwaysForSender()}>
-                {t.images.always}
-              </button>
-            </>
-          ) : null}
-        </div>
       ) : null}
       {ai}
       <Suspense fallback={null}>

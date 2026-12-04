@@ -1,7 +1,8 @@
-import { Button, EmptyState, IconStar, Skeleton } from '@plimail/ui';
+import { Button, EmptyState, IconArchive, IconStar, IconTrash, Skeleton } from '@plimail/ui';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { type DragEvent, type MouseEvent, useEffect, useMemo, useRef } from 'react';
 import { AccountDot, type AccountMark } from '../../accounts/AccountDot.tsx';
+import { useLeaving } from '../../motion/leaving.ts';
 import { Marked } from '../../search/Highlight.tsx';
 import { t } from '../../strings.ts';
 import { categoryColor, categoryOf } from './actions/categories.ts';
@@ -40,6 +41,10 @@ export type ListProps = {
   hrefFor: (id: string) => string;
   onCursor: (id: string) => void;
   onStar: (entry: Entry) => void;
+  /** The quiet buttons of a hovered row. */
+  onArchive: (entry: Entry) => void;
+  onDelete: (entry: Entry) => void;
+  onToggleRead: (entry: Entry) => void;
   /** Messages picked for a bulk action. */
   checked: ReadonlySet<string>;
   /** Ctrl/Cmd click or the square: `toggle`; Shift click: `range`. */
@@ -58,7 +63,9 @@ const estimate = (item: Item | undefined) => (item?.kind === 'day' ? 29 : 61);
 export function MessageList(props: ListProps) {
   // The virtualizer is one mutable object: the compiler would memoize what it returns and freeze the list.
   'use no memo';
-  const { items, status } = props;
+  const { status } = props;
+  // A mail that leaves (archived, moved, deleted) folds away over a moment instead of vanishing.
+  const { items, folding } = useLeaving(props.items);
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
     count: items.length,
@@ -146,7 +153,15 @@ export function MessageList(props: ListProps) {
               className={s.item}
               style={{ transform: `translateY(${v.start}px)` }}
             >
-              <ItemView item={item} {...props} tabStopId={tabStopId} />
+              {folding.has(item.key) ? (
+                <div className={s.folding} inert aria-hidden="true">
+                  <div>
+                    <ItemView item={item} {...props} tabStopId={tabStopId} />
+                  </div>
+                </div>
+              ) : (
+                <ItemView item={item} {...props} tabStopId={tabStopId} />
+              )}
             </div>
           );
         })}
@@ -347,9 +362,49 @@ function MessageRow(
           <Favicon email={props.email} />
         )}
       </button>
+      <span className={s.hoverActions}>
+        <button
+          type="button"
+          className={s.hoverBtn}
+          aria-label={entry.isStarred ? t.messages.unfavorite : t.messages.favorite}
+          aria-pressed={entry.isStarred}
+          title={entry.isStarred ? t.messages.unfavorite : t.messages.favorite}
+          onClick={() => props.onStar(entry)}
+        >
+          <IconStar size="sm" />
+        </button>
+        <button
+          type="button"
+          className={s.hoverBtn}
+          aria-label={unread ? t.messages.markRead : t.messages.markUnread}
+          title={unread ? t.messages.markRead : t.messages.markUnread}
+          onClick={() => props.onToggleRead(entry)}
+        >
+          <span className={s.readDot} data-unread={unread || undefined} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className={s.hoverBtn}
+          aria-label={t.messages.archive}
+          title={t.messages.archive}
+          onClick={() => props.onArchive(entry)}
+        >
+          <IconArchive size="sm" />
+        </button>
+        <button
+          type="button"
+          className={s.hoverBtn}
+          aria-label={t.messages.delete}
+          title={t.messages.delete}
+          onClick={() => props.onDelete(entry)}
+        >
+          <IconTrash size="sm" />
+        </button>
+      </span>
       <span className={s.text}>
         <span className={s.fromLine}>
           <a
+            draggable={false}
             className={s.link}
             href={props.hrefFor(entry.id)}
             data-msg-link={entry.id}

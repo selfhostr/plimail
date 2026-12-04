@@ -4,16 +4,30 @@ import { ApiError, route } from '@plimail/client';
 import { IconClose, IconTrash, Skeleton } from '@plimail/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type DragEvent, type ReactNode, useEffect, useRef, useState } from 'react';
-import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import {
+  Button,
+  Dialog,
+  Heading,
+  Menu,
+  MenuItem,
+  MenuTrigger,
+  Modal,
+  ModalOverlay,
+  Popover,
+} from 'react-aria-components';
 import { defaultIdentity, type Identity, identitiesOf, identityOption } from '../../accounts/identities.ts';
 import { replyIdentity } from '../../accounts/reply.ts';
 import { type Account, api, useAccounts } from '../../app/api.ts';
+import { usePgpCompose } from '../../pgp/ComposePgp.tsx';
+import { pgpErrorText } from '../../pgp/send.ts';
+import { pgp } from '../../pgp/strings.ts';
 import { t } from '../../strings.ts';
 import { textToDoc, useComposeAssistant } from '../ai/ComposeAssistant.tsx';
 import { Attachments, type Upload } from './Attachments.tsx';
 import s from './Compose.module.css';
 import { ConfirmSend } from './ConfirmSend.tsx';
 import { preSendWarnings, type Warning } from './checks.ts';
+import { useChrome } from './chrome.ts';
 import {
   type Attachment,
   addRecipients,
@@ -43,17 +57,30 @@ import {
   TOTAL_MAX_BYTES,
 } from './files.ts';
 import { watchHeldSend } from './held.ts';
-import { IconPaperclip, IconPopOut, IconSparkle } from './icons.tsx';
+import {
+  IconChevronDown,
+  IconChevronUp,
+  IconMaximize,
+  IconMinimize,
+  IconPaperclip,
+  IconPopOut,
+  IconRestore,
+  IconSparkle,
+} from './icons.tsx';
+import { OptionsButton } from './Options.tsx';
+import { Picker } from './Picker.tsx';
+import { offerDraft } from './popout.ts';
 import { QuoteFold } from './Quote.tsx';
 import { type Field, RecipientRow } from './Recipients.tsx';
 import { rememberRecipients } from './recents.ts';
 import { type Body, type ComposeMode, replyDraft } from './reply.ts';
-import { ScheduleButton } from './Schedule.tsx';
+import { SendButton } from './SendButton.tsx';
 import { SignatureBlock } from './Signature.tsx';
 import { savedDraftOf } from './savedDraft.ts';
 import { signatureOf } from './signature.ts';
 import { type ComposeSession, useCompose } from './store.ts';
 import { tc } from './strings.ts';
+import { TemplatesButton } from './Templates.tsx';
 
 /** How long typing pauses before the draft is saved. */
 export const AUTOSAVE_MS = 2_000;
@@ -69,6 +96,7 @@ function usePreferences() {
   return useQuery({
     queryKey: ['auth.getPreferences'],
     queryFn: ({ signal }) => api.call(route('auth.getPreferences'), {}, { signal }),
+    staleTime: 5 * 60_000,
   });
 }
 
@@ -194,19 +222,22 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
       notice={session.notice}
       focusBody={session.mode === 'reply' || session.mode === 'replyAll'}
       undoSeconds={undoDelayOf(prefs.data)}
+      replyToId={needsMessage && !isDraft ? session.messageId : undefined}
     />
   );
 }
 
 function HeaderButtons({
   ai,
-  onAttach,
+  onPopOut,
   onClose,
 }: {
   ai?: ReactNode;
-  onAttach?: () => void;
+  /** Absent while the form loads, or in the window of its own. */
+  onPopOut?: () => void;
   onClose: () => void;
 }) {
+  const chrome = useChrome();
   return (
     <>
       {/* The assistant needs the editor: while the form loads, its button is shown inert. */}
@@ -215,13 +246,31 @@ function HeaderButtons({
           <IconSparkle />
         </button>
       )}
-      <Button className={s.iconBtn} aria-label={t.composer.attach} onPress={onAttach}>
-        <IconPaperclip />
-      </Button>
-      {/* Inert for now: compose in its own window comes with the desktop PWA. */}
-      <button type="button" className={s.iconBtn} aria-label={t.composer.popOut} aria-disabled="true">
-        <IconPopOut />
-      </button>
+      {onPopOut && chrome ? (
+        <Button className={s.iconBtn} aria-label={t.composer.popOut} onPress={onPopOut}>
+          <IconPopOut />
+        </Button>
+      ) : null}
+      {chrome ? (
+        <>
+          <Button
+            className={s.iconBtn}
+            aria-label={chrome.minimized ? t.composer.restore : t.composer.minimize}
+            onPress={chrome.toggleMinimized}
+          >
+            {chrome.minimized ? <IconChevronUp /> : <IconMinimize />}
+          </Button>
+          {chrome.minimized ? null : (
+            <Button
+              className={s.iconBtn}
+              aria-label={chrome.maximized ? t.composer.unmaximize : t.composer.maximize}
+              onPress={chrome.toggleMaximized}
+            >
+              {chrome.maximized ? <IconRestore /> : <IconMaximize />}
+            </Button>
+          )}
+        </>
+      ) : null}
       <Button className={s.iconBtn} aria-label={t.composer.close} onPress={onClose}>
         <IconClose />
       </Button>
@@ -232,9 +281,10 @@ function HeaderButtons({
 /** The pane without a form yet (loading, error). */
 function Frame({ title, children }: { title: string; children: ReactNode }) {
   const close = useCompose((st) => st.closeCompose);
+  const chrome = useChrome();
   return (
     <section aria-label={title} className={s.pane}>
-      <header className={s.header}>
+      <header className={s.header} onPointerDown={chrome?.onGripDown}>
         <h2 className={s.title}>{title}</h2>
         <HeaderButtons onClose={close} />
       </header>
@@ -255,8 +305,6 @@ function errorText(err: unknown, fallback: string): string {
     : fallback;
 }
 
-const isMac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);
-
 export function ComposeForm(props: {
   title: string;
   initial: ComposeDraft;
@@ -266,10 +314,13 @@ export function ComposeForm(props: {
   focusBody: boolean;
   /** How long a send is held for its undo. */
   undoSeconds: number;
+  /** The message being answered or forwarded: what "Discuter" reads besides the draft. */
+  replyToId?: string | undefined;
 }) {
-  const { title, initial, identities, accounts, notice, focusBody, undoSeconds } = props;
+  const { title, initial, identities, accounts, notice, focusBody, undoSeconds, replyToId } = props;
   const closeCompose = useCompose((st) => st.closeCompose);
   const showToast = useCompose((st) => st.showToast);
+  const chrome = useChrome();
 
   const [draft, setDraft] = useState(initial);
   const [showCc, setShowCc] = useState(initial.cc.length + initial.bcc.length > 0);
@@ -280,7 +331,9 @@ export function ComposeForm(props: {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [dragging, setDragging] = useState(false);
-  const [confirm, setConfirm] = useState<{ warnings: Warning[]; at: Date | null } | null>(null);
+  const [confirm, setConfirm] = useState<{ warnings: Warning[]; at: Date | null; encrypt: boolean } | null>(
+    null,
+  );
 
   // The latest content, read by saves and sends that start from timers and key handlers.
   const draftRef = useRef(initial);
@@ -294,6 +347,7 @@ export function ComposeForm(props: {
   const dragDepth = useRef(0);
 
   const signatureHtml = signatureOf(accounts, draft.from);
+  const pgpc = usePgpCompose({ draft, accounts, signatureHtml });
   /** What leaves: no identity signature means none from the server either (turned off for the account). */
   const outgoing = (d: ComposeDraft): ComposeDraft =>
     d.signature === 'auto' && !signatureOf(accounts, d.from) ? { ...d, signature: 'off' } : d;
@@ -358,14 +412,14 @@ export function ComposeForm(props: {
   );
 
   /** Checks before anything leaves; null when it may go. */
-  const blocked = (): string | null => {
+  const blocked = (encrypt: boolean): string | null => {
     const d = draftRef.current;
     const pending = Object.values(invalid).find(Boolean);
     if (pending) return t.composer.badRecipient(pending);
     if (d.to.length === 0) return t.composer.noRecipient;
     if (!senderOf(d.from).accountId) return t.composer.noAccount;
     if (readers.current.size > 0) return tc.waitFiles;
-    return null;
+    return pgpc.problemFor(encrypt);
   };
 
   const warningsOf = (d: ComposeDraft) =>
@@ -378,7 +432,7 @@ export function ComposeForm(props: {
 
   const recipientsOf = (d: ComposeDraft) => [...d.to, ...d.cc, ...d.bcc];
 
-  const doSend = async () => {
+  const doSend = async (encrypt = false) => {
     setError(null);
     setBusy(true);
     clearTimeout(timer.current);
@@ -386,7 +440,8 @@ export function ComposeForm(props: {
     const ready = outgoing(draftRef.current);
     const undo = undoSeconds;
     try {
-      const res = await api.call(route('mailSend.send'), { body: sendBody(ready, undo) });
+      const body = pgpc.sign || encrypt ? await pgpc.build(ready, undo, encrypt) : sendBody(ready, undo);
+      const res = await api.call(route('mailSend.send'), { body });
       finished.current = true;
       rememberRecipients(recipientsOf(ready));
       closeCompose();
@@ -399,7 +454,7 @@ export function ComposeForm(props: {
       }
     } catch (err) {
       setBusy(false);
-      setError(errorText(err, t.composer.sendFailed));
+      setError(pgpErrorText(err) ?? errorText(err, t.composer.sendFailed));
     }
   };
 
@@ -434,19 +489,21 @@ export function ComposeForm(props: {
   };
 
   /** Send now (`at` null) or later, once the checks pass and the warnings, if any, are confirmed. */
-  const request = (at: Date | null) => {
+  const request = (at: Date | null, encrypt = false) => {
     if (busy || confirm) return;
-    const stop = blocked();
+    const stop = blocked(encrypt);
     if (stop) return setError(stop);
+    if (at && pgpc.sign) return setError(pgp.compose.notScheduled);
     const warnings = warningsOf(draftRef.current);
-    if (warnings.length) return setConfirm({ warnings, at });
-    void (at ? doSchedule(at) : doSend());
+    if (warnings.length) return setConfirm({ warnings, at, encrypt });
+    void (at ? doSchedule(at) : doSend(encrypt));
   };
 
   const confirmed = () => {
     const at = confirm?.at ?? null;
+    const encrypt = confirm?.encrypt ?? false;
     setConfirm(null);
-    void (at ? doSchedule(at) : doSend());
+    void (at ? doSchedule(at) : doSend(encrypt));
   };
 
   const close = async () => {
@@ -475,6 +532,19 @@ export function ComposeForm(props: {
       finished.current = false;
       setError(errorText(err, t.composer.deleteFailed));
     }
+  };
+
+  /** The draft goes on in a window of its own: saved first, then given to that window, which asks for it once loaded. */
+  const popOut = () => {
+    if (readers.current.size > 0) return setError(tc.waitFiles);
+    const url = offerDraft(async () => {
+      if (!(await saveNow())) return null;
+      finished.current = true;
+      closeCompose();
+      return draftRef.current;
+    });
+    const win = window.open(url, '_blank', 'popup=yes,width=820,height=860');
+    if (!win) setError(t.composer.popOutBlocked);
   };
 
   const askDelete = () => {
@@ -594,6 +664,14 @@ export function ComposeForm(props: {
       insert: (text) => {
         editor?.chain().focus().insertContent(textToDoc(text).content).run();
       },
+      chatContext: () => ({
+        draft: {
+          subject: draftRef.current.subject,
+          text: editor?.getText({ blockSeparator: '\n' }) ?? draftRef.current.text,
+          to: draftRef.current.to.map((r) => r.email),
+        },
+        replyTo: replyToId ? { messageId: replyToId } : null,
+      }),
     },
     { triggerClassName: s.iconBtn },
   );
@@ -614,6 +692,13 @@ export function ComposeForm(props: {
     <section
       aria-label={title}
       className={s.pane}
+      onKeyDown={(e) => {
+        // Échap closes the window (the draft is kept), unless it was closing a menu or the suggestions.
+        if (e.key !== 'Escape' || e.defaultPrevented || !chrome) return;
+        if ((e.target as Element).closest('[aria-expanded="true"]')) return;
+        e.preventDefault();
+        void close();
+      }}
       onDragEnter={(e) => {
         if (!hasFiles(e)) return;
         dragDepth.current += 1;
@@ -637,13 +722,9 @@ export function ComposeForm(props: {
         addFiles([...e.dataTransfer.files]);
       }}
     >
-      <header className={s.header}>
+      <header className={s.header} onPointerDown={chrome?.onGripDown}>
         <h2 className={s.title}>{title}</h2>
-        <HeaderButtons
-          ai={assistant.menu}
-          onAttach={() => fileInput.current?.click()}
-          onClose={() => void close()}
-        />
+        <HeaderButtons ai={assistant.menu} onPopOut={popOut} onClose={() => void close()} />
       </header>
       <input
         ref={fileInput}
@@ -670,21 +751,16 @@ export function ComposeForm(props: {
         }}
       >
         <div className={s.row}>
-          <label htmlFor="compose-from" className={s.label}>
+          <span aria-hidden="true" className={s.label}>
             {t.composer.from}
-          </label>
-          <select
+          </span>
+          <Picker
             id="compose-from"
-            className={s.select}
+            label={t.composer.from}
             value={draft.from}
-            onChange={(e) => update({ from: e.target.value })}
-          >
-            {identities.map((i) => (
-              <option key={i.value} value={i.value}>
-                {identityOption(i)}
-              </option>
-            ))}
-          </select>
+            options={identities.map((i) => ({ value: i.value, label: identityOption(i) }))}
+            onChange={(from) => update({ from })}
+          />
         </div>
         <RecipientRow
           field="to"
@@ -736,8 +812,6 @@ export function ComposeForm(props: {
         </div>
 
         {assistant.panel}
-        {editor ? <Toolbar editor={editor} /> : <div className={s.toolbar} />}
-
         {/* A click below the text puts the caret at its end, as in a page. */}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: the editor inside is the keyboard target. */}
         <div
@@ -780,6 +854,12 @@ export function ComposeForm(props: {
           />
         </div>
 
+        {editor ? (
+          <Toolbar editor={editor} onAttach={() => fileInput.current?.click()} />
+        ) : (
+          <div className={s.toolbar} />
+        )}
+
         <footer className={s.footer}>
           <span className={error ? s.statusError : s.status} role={error ? 'alert' : 'status'}>
             {status}
@@ -787,11 +867,20 @@ export function ComposeForm(props: {
           <Button className={s.iconBtn} aria-label={t.composer.deleteDraft} onPress={askDelete}>
             <IconTrash />
           </Button>
-          <ScheduleButton onSchedule={(at) => request(at)} isDisabled={busy} />
-          <button type="submit" className={s.send} disabled={busy}>
-            {t.composer.send}
-            <span className={s.sendKey}>{isMac() ? t.composer.sendKeyMac : t.composer.sendKeyOther}</span>
-          </button>
+          <TemplatesButton onInsert={(html) => editor?.chain().focus().insertContent(html).run()} />
+          <OptionsButton
+            priority={draft.priority}
+            readReceipt={draft.readReceipt}
+            sign={pgpc.sign}
+            onChange={update}
+            onSign={pgpc.setSign}
+          />
+          <SendButton
+            busy={busy}
+            encrypted={{ reason: pgpc.cannotEncrypt }}
+            onSchedule={(at) => request(at)}
+            onEncrypted={() => request(null, true)}
+          />
         </footer>
       </form>
 
@@ -803,6 +892,7 @@ export function ComposeForm(props: {
         </div>
       ) : null}
 
+      {pgpc.dialog}
       <ConfirmSend
         warnings={confirm?.warnings ?? null}
         schedule={!!confirm?.at}

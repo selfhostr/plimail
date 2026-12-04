@@ -12,9 +12,76 @@
 .sidebar {
   display: flex;
   flex-direction: column;
+  position: relative;
   flex-shrink: 0;
   width: var(--size-sidebar);
   border-right: 1px solid var(--c-line);
+}
+
+.sidebar[data-gliding] {
+  transition: width var(--motion-slow) var(--motion-standard);
+}
+
+/* While it glides, the labels stay on one line (the column clips them) instead of wrapping as it narrows. */
+.sidebar[data-gliding] .top {
+  overflow-x: hidden;
+  white-space: nowrap;
+}
+
+.handle {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  z-index: 10;
+  width: 6px;
+  cursor: col-resize;
+  outline: none;
+  touch-action: none;
+}
+
+.handle:hover,
+.handle:focus-visible,
+.handle:active {
+  background: var(--c-line-strong);
+}
+
+/* Compact: the column keeps only icons. Labels, badges, the account trees and the agenda panel go; the
+   links stay as icon buttons and every one still has its name for assistive technology. */
+.sidebar[data-compact] .top {
+  align-items: center;
+  padding-inline: var(--space-3);
+}
+
+.sidebar[data-compact] .top > div,
+.sidebar[data-compact] .top nav > div:not([data-chips]),
+.sidebar[data-compact] .top nav > p,
+.sidebar[data-compact] .top nav > button {
+  display: none;
+}
+
+.sidebar[data-compact] .top a:not([data-chip]) {
+  justify-content: center;
+  width: 40px;
+  padding: 0;
+}
+
+.sidebar[data-compact] .top a:not([data-chip]) > span,
+.sidebar[data-compact] .top a > [role="status"] {
+  display: none;
+}
+
+.sidebar[data-compact] .top > button {
+  width: 40px;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  font-size: 0;
+  gap: 0;
+}
+
+.sidebar[data-compact] .hideCompact {
+  display: none;
 }
 
 .top {
@@ -55,10 +122,10 @@
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-3);
   width: 100%;
   height: var(--size-account-row);
-  padding: 0 var(--space-5);
+  padding: 0 var(--space-2) 0 var(--space-4);
   border: 0;
   border-radius: var(--radius-item);
   background: transparent;
@@ -79,9 +146,43 @@
 }
 
 .chevron {
-  display: flex;
+  flex-shrink: 0;
   width: 14px;
+  height: 14px;
+  margin-left: calc(var(--space-2) * -1);
   color: var(--c-ink-3);
+  transition: transform var(--motion-fast, 120ms) var(--motion-standard, ease);
+}
+
+.chevronClosed {
+  transform: rotate(-90deg);
+}
+
+/* The dot shows only while the account is folded, in one column just left of the "…" (24 px at the row's edge). */
+.accountDot {
+  margin-right: 24px;
+}
+
+.favorites {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: var(--space-4);
+}
+
+.favoritesTitle {
+  margin: 0;
+  padding: var(--space-2) var(--space-5);
+  color: var(--c-ink-3);
+  font: var(--fw-medium) var(--fs-sm) var(--font-ui);
+}
+
+.favBefore {
+  box-shadow: 0 -1px 0 0 var(--c-ink);
+}
+
+.favAfter {
+  box-shadow: 0 1px 0 0 var(--c-ink);
 }
 
 .accountName {
@@ -197,4 +298,91 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* "Dossiers masqués (n)": folded under an account's folders, to find a hidden folder again. */
+.hiddenGroup {
+  margin-top: var(--space-2);
+}
+
+.hiddenToggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: var(--size-nav-item);
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink-3);
+  font: var(--fw-regular) var(--fs-sm) var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+
+.hiddenToggle[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+/* The folded column's mailboxes: a round chip each, under the app icons. */
+.chips {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--c-line);
+}
+
+.chip {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-round);
+  font: var(--fw-semibold) var(--fs-sm) var(--font-ui);
+  text-decoration: none;
+  outline: none;
+}
+
+.chip[data-hovered] {
+  filter: brightness(1.08);
+}
+
+.chip[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.chipActive {
+  box-shadow:
+    0 0 0 2px var(--c-canvas),
+    0 0 0 4px var(--c-ink);
+}
+
+.chipMark {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--c-canvas);
+  border-radius: 50%;
+  box-sizing: content-box;
+  background: var(--c-ink);
+}
+
+.chipError {
+  background: var(--c-warning);
+}
+
+.chipAll {
+  background: var(--c-surface);
+  color: var(--c-ink);
 }

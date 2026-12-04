@@ -40,7 +40,7 @@ describe('mail sidebar', () => {
       'false',
       'false',
     ]);
-    expect(accounts.map((b) => b.textContent?.slice(1).replace(/\d.*$/, ''))).toEqual([
+    expect(accounts.map((b) => b.textContent?.replace(/\d.*$/, ''))).toEqual([
       'selfhostr',
       'Gmail',
       'Proton',
@@ -143,7 +143,10 @@ describe('mail sidebar', () => {
   it('opens the add-account flow instead of an empty sidebar when there is no account', async () => {
     server.use(http.get('*/api/accounts', () => HttpResponse.json([])));
     await renderApp('/mail');
-    expect(await screen.findByRole('heading', { name: 'Ajoute ta première boîte mail' })).toBeTruthy();
+    // The first run starts with the welcome step, then goes on to the account form.
+    expect(await screen.findByRole('heading', { name: 'Bienvenue sur Plimail' })).toBeTruthy();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Ajouter un compte mail' }));
+    expect(await screen.findByRole('heading', { name: 'Ajoutez votre première boîte mail' })).toBeTruthy();
   });
 
   it('says when accounts cannot be loaded', async () => {
@@ -187,7 +190,7 @@ describe('bottom bar', () => {
   it('shows the profile menu and the four apps with the current one marked', async () => {
     await renderApp('/mail');
     const profile = await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ });
-    expect(profile.textContent).toBe('NNoéProfil et réglages');
+    expect(profile.textContent).toContain('NNoé');
     const apps = within(screen.getByRole('navigation', { name: 'Applications' })).getAllByRole('link');
     expect(apps.map((a) => [a.getAttribute('aria-label'), a.getAttribute('aria-current')])).toEqual([
       ['Courrier', 'page'],

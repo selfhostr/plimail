@@ -62,6 +62,7 @@ export function MonthGrid({ days, month, now, events, calendars, onOpenDay }: Pr
       <section
         className={s.grid}
         aria-label={t.agenda.gridMonth}
+        data-print-month
         style={{ gridTemplateRows: `repeat(${days.length / 7}, minmax(0, 1fr))` }}
       >
         {days.map((d) => {

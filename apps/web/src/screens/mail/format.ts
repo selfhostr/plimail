@@ -4,19 +4,12 @@ import { t } from '../../strings.ts';
 
 const LOCALE = 'fr';
 
-function capitalize(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
 /**
  * The formatters, made once: `toLocaleDateString` builds a new one on each call, which costs tens of
  * microseconds, and the list formats several dates per row over thousands of rows.
  */
 const formats = {
   time: { hour: '2-digit', minute: '2-digit' },
-  weekday: { weekday: 'long' },
-  month: { month: 'long' },
-  monthYear: { month: 'long', year: 'numeric' },
   dayMonth: { day: 'numeric', month: 'short' },
   dayMonthYear: { day: 'numeric', month: 'short', year: 'numeric' },
   full: { dateStyle: 'full', timeStyle: 'short' },
@@ -37,16 +30,13 @@ function hhmm(date: Date): string {
   return format(date, 'time');
 }
 
-/** The heading of the day group a message falls in. */
+/** The heading of the group a message falls in: today, then everything older (the row carries its own date). */
 export function groupLabel(iso: string | null, now: Date): string {
   if (!iso) return t.messages.noDate;
   const date = new Date(iso);
   const diff = dayDiff(date, now);
   if (diff >= 0) return t.today;
-  if (diff === -1) return t.messages.yesterday;
-  if (diff > -7) return capitalize(format(date, 'weekday'));
-  const sameYear = date.getFullYear() === now.getFullYear();
-  return capitalize(format(date, sameYear ? 'month' : 'monthYear'));
+  return t.messages.older;
 }
 
 /** The time column of a row under its day heading: the hour today and yesterday, the day before that. */
@@ -54,7 +44,8 @@ export function rowTime(iso: string | null, now: Date): string {
   if (!iso) return '';
   const date = new Date(iso);
   const diff = dayDiff(date, now);
-  if (diff >= -1) return hhmm(date);
+  if (diff >= 0) return hhmm(date);
+  if (diff === -1) return t.messages.yesterday;
   return format(date, 'dayMonth');
 }
 
@@ -79,18 +70,41 @@ export function readingDate(iso: string | null, now: Date): string {
 }
 
 /** The full date and time, for the tooltip of a shortened one. */
+const fullDates = new Map<string, string>();
+
+/** The `title` of every row: the long date format is the dearest one, and a scroll draws each row again. */
 export function fullDate(iso: string | null): string | undefined {
   if (!iso) return undefined;
-  return format(new Date(iso), 'full');
+  let text = fullDates.get(iso);
+  if (text === undefined) {
+    if (fullDates.size >= 5000) fullDates.clear();
+    text = format(new Date(iso), 'full');
+    fullDates.set(iso, text);
+  }
+  return text;
 }
 
 export type Sender = { name: string | null; email: string | null };
+
+/**
+ * A display name as the person would write it. Mail imported from the old backend carries names such as
+ * "no-reply@x.com (Infomaniak)" or "Dorsaz Rébecca (rebecca@x.ch)": the address is shown on its own already, so
+ * it is dropped from the name (the part in parentheses is the name when the address comes first).
+ */
+export function cleanName(name: string | null | undefined): string {
+  const raw = (name ?? '').trim();
+  const lead = /^<?[^\s<>()@]+@[^\s<>()@]+>?\s*\((.+)\)$/.exec(raw);
+  if (lead?.[1]) return lead[1].trim();
+  const trail = /^(.+?)\s*[(<][^\s<>()@]+@[^\s<>()@]+[)>]$/.exec(raw);
+  if (trail?.[1]) return trail[1].trim();
+  return raw;
+}
 
 /** "Moi" for the user's own addresses, else the display name, else the address. */
 export function senderLabel(sender: Sender, ownAddresses: ReadonlySet<string>): string {
   const email = sender.email?.trim().toLowerCase() ?? '';
   if (email && ownAddresses.has(email)) return t.messages.me;
-  return sender.name?.trim() || sender.email?.trim() || t.messages.noSender;
+  return cleanName(sender.name) || sender.email?.trim() || t.messages.noSender;
 }
 
 /** The letter of the reading pane's avatar. */
@@ -99,11 +113,17 @@ export function initial(label: string): string {
   return letter ? letter.toLocaleUpperCase(LOCALE) : '?';
 }
 
-/** "noe@selfhostr.ch, Sophie Martin": names when known, else addresses. */
-export function recipients(lists: ({ name: string; email: string }[] | null)[]): string {
+/**
+ * "noe@selfhostr.ch, Sophie Martin": names when known, else addresses. One of the user's own addresses is always
+ * the address: that is the mailbox that received the mail, not the name the account carries.
+ */
+export function recipients(
+  lists: ({ name: string; email: string }[] | null)[],
+  own: ReadonlySet<string> = new Set(),
+): string {
   return lists
     .flatMap((l) => l ?? [])
-    .map((a) => a.name.trim() || a.email)
+    .map((a) => (own.has(a.email.trim().toLowerCase()) ? a.email : cleanName(a.name) || a.email))
     .filter(Boolean)
     .join(', ');
 }

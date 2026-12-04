@@ -1,0 +1,42 @@
+/* One primary button in two parts: the action and, after a hairline, the chevron for its menu. */
+.split {
+  display: flex;
+  flex-shrink: 0;
+  height: var(--size-primary-button);
+  margin-bottom: var(--space-5);
+  border-radius: var(--radius-block);
+  background: var(--c-primary);
+  color: var(--c-on-primary);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border-radius: var(--radius-block) 0 0 var(--radius-block);
+}
+
+.more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 100%;
+  border: 0;
+  border-left: 1px solid color-mix(in srgb, var(--c-on-primary) 25%, transparent);
+  border-radius: 0 var(--radius-block) var(--radius-block) 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  outline: none;
+}
+
+.more[data-hovered],
+.more[data-pressed] {
+  background: color-mix(in srgb, var(--c-on-primary) 12%, transparent);
+}
+
+.more[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}

@@ -22,7 +22,8 @@ import {
 } from '@plimail/smtp';
 import type { Context } from 'hono';
 import type { AppEnv } from '../env.ts';
-import { attachmentSafetyHeaders, servedAttachmentType } from '../mail/body.ts';
+import { attachmentSafetyHeaders, imageProxyPath, servedAttachmentType } from '../mail/body.ts';
+import { imageSigner } from '../mail/imageProxy.ts';
 import type { Api } from '../route.ts';
 import { imageSize, MAX_STORED_BYTES, MAX_UPLOAD_BYTES, sniffImage, stripMetadata } from '../send/images.ts';
 import * as scheduled from '../send/scheduled.ts';
@@ -30,6 +31,7 @@ import {
   draftDeps,
   freeLock,
   googleImap,
+  inlineComposeImages,
   type Push,
   prepareDelivery,
   refOf,
@@ -553,8 +555,8 @@ export function registerMailSendRoutes(api: Api): void {
       ) {
         return answer(c, 409, { error: 'This reply draft changed on the mail server. Try again.' });
       }
-      const proxied = (raw: string, width: number | null) =>
-        `/api/mail/messages/${draft.id}/image?u=${encodeURIComponent(raw)}${width ? `&w=${width}` : ''}`;
+      const sign = imageSigner(c.get('deps').config.encryptionKey, userId);
+      const proxied = (raw: string, width: number | null) => imageProxyPath(draft.id, raw, width, sign);
       const html = body.html
         ? proxyRemoteImages(
             sanitizeEmail(body.html, { preserveDraftSignature: true, onWarning: () => {} }),
@@ -607,10 +609,13 @@ export function registerMailSendRoutes(api: Api): void {
         const forwarded = input.forwardedAttachments.length
           ? await resolveForwarded(svc, userId, { ...input, forwardedMessages: [] })
           : { parts: [], messages: [] };
-        const saved = await saveDraft(userId, input, identity, draftDeps(svc, pushOf(c), log), [
-          ...forwarded.parts,
-          ...forwarded.messages,
-        ]);
+        const saved = await saveDraft(
+          userId,
+          await inlineComposeImages(svc.store, userId, input, log),
+          identity,
+          draftDeps(svc, pushOf(c), log),
+          [...forwarded.parts, ...forwarded.messages],
+        );
         const from = body.fromScheduled as { id?: unknown; editToken?: unknown } | undefined;
         let scheduledRemoved: boolean | undefined;
         if (

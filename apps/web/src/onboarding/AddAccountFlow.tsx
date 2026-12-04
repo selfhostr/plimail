@@ -7,22 +7,27 @@ import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { api } from '../app/api.ts';
 import { OauthChoice } from '../settings/accounts/AccountDialog.tsx';
+import { DavOfferFields, useDavOffer } from '../settings/accounts/DavOffer.tsx';
+import { OAuthButtons, OAuthResultNotice } from '../settings/accounts/oauth.tsx';
 import { a } from '../settings/accounts/strings.ts';
 import { useAccountForm } from '../settings/accounts/useAccountForm.ts';
+import { InfoTip } from '../settings/kit/InfoTip.tsx';
 import { useOnline } from '../status/useOnline.ts';
 import { t } from '../strings.ts';
 import { FoldersStep } from './FoldersStep.tsx';
 import s from './Onboarding.module.css';
 import { ServerStep } from './ServerStep.tsx';
 import { SyncStep } from './SyncStep.tsx';
+import { ThemeStep } from './ThemeStep.tsx';
+import { WelcomeStep } from './WelcomeStep.tsx';
 
-type Step = 'address' | 'server' | 'folders' | 'sync';
-const order: readonly Step[] = ['address', 'server', 'folders', 'sync'];
+type Step = 'welcome' | 'address' | 'server' | 'folders' | 'sync' | 'theme';
+const order: readonly Step[] = ['welcome', 'address', 'server', 'folders', 'sync', 'theme'];
 
 export function AddAccountFlow({ onDone }: { onDone: () => void }) {
   const queryClient = useQueryClient();
   const online = useOnline();
-  const [step, setStep] = useState<Step>('address');
+  const [step, setStep] = useState<Step>('welcome');
   const [accountId, setAccountId] = useState<string | null>(null);
   const [manual, setManual] = useState(false);
   const form = useAccountForm(
@@ -86,16 +91,29 @@ export function AddAccountFlow({ onDone }: { onDone: () => void }) {
         </ol>
       </aside>
       <main id="main" className={s.scroll} tabIndex={-1}>
-        <h1 className={s.title}>{step === 'sync' ? t.onboarding.syncTitle : t.onboarding.title}</h1>
-        <p className={s.sub}>
-          {step === 'address' ? t.onboarding.sub : step === 'folders' ? t.onboarding.folders : draft.email}
-        </p>
+        <OAuthResultNotice />
+        {step === 'welcome' && <WelcomeStep onStart={() => setStep('address')} onSkip={onDone} />}
+        {step === 'theme' && <ThemeStep onDone={onDone} />}
+        {step !== 'welcome' && step !== 'theme' && (
+          <>
+            <h1 className={s.title}>{step === 'sync' ? t.onboarding.syncTitle : t.onboarding.title}</h1>
+            <p className={s.sub}>
+              {step === 'address'
+                ? t.onboarding.sub
+                : step === 'folders'
+                  ? t.onboarding.folders
+                  : draft.email}
+            </p>
+          </>
+        )}
         {step === 'address' && (
           <form className={s.form} onSubmit={submitAddress} aria-label={t.onboarding.steps[0]}>
             <div className={s.row}>
               <span className={s.lbl}>
-                {t.onboarding.address}
-                <span className={s.hint}>{t.onboarding.addressHint}</span>
+                <span className={s.labelLine}>
+                  {t.onboarding.address}
+                  <InfoTip>{t.onboarding.addressHint}</InfoTip>
+                </span>
               </span>
               <input
                 className={s.input}
@@ -115,10 +133,12 @@ export function AddAccountFlow({ onDone }: { onDone: () => void }) {
               </p>
             )}
             {!online && <p className={s.error}>{t.offline.banner}</p>}
+            <OAuthButtons from="app" />
             <div className={s.actions}>
               <Button variant="primary" type="submit" isDisabled={detect.isPending || !online}>
                 {detect.isPending ? t.onboarding.searching : t.onboarding.next}
               </Button>
+              <Button onPress={() => setStep('theme')}>{t.onboarding.skip}</Button>
             </div>
           </form>
         )}
@@ -138,6 +158,7 @@ export function AddAccountFlow({ onDone }: { onDone: () => void }) {
                   name={a.mail.oauth(oauthKind)}
                   loading={form.integrations.isPending}
                   configured={form.integrations.data ? form.integrations.data[oauthKind].configured : false}
+                  from="app"
                 />
               )
             }
@@ -150,12 +171,33 @@ export function AddAccountFlow({ onDone }: { onDone: () => void }) {
           />
         )}
         {step === 'folders' && accountId && (
-          <FoldersStep accountId={accountId} onDone={() => setStep('sync')} />
+          <>
+            <DavOfferSection accountId={accountId} />
+            <FoldersStep accountId={accountId} onDone={() => setStep('sync')} />
+          </>
         )}
         {step === 'sync' && accountId && (
-          <SyncStep accountId={accountId} onOpen={onDone} onRestart={restart} />
+          <SyncStep accountId={accountId} onOpen={() => setStep('theme')} onRestart={restart} />
         )}
       </main>
     </div>
+  );
+}
+
+/** The calendar and contacts of the new account, offered unticked above the folders. */
+function DavOfferSection({ accountId }: { accountId: string }) {
+  const offer = useDavOffer(accountId);
+  if (offer.nothing && !offer.found?.authFailed) return null;
+  return (
+    <section className={s.form} aria-label={a.davOffer.title}>
+      <DavOfferFields offer={offer} />
+      {offer.ticked && (
+        <div className={s.actions}>
+          <Button onPress={() => offer.enable.mutate()} isDisabled={offer.enable.isPending || !offer.ready}>
+            {a.davOffer.enable}
+          </Button>
+        </div>
+      )}
+    </section>
   );
 }

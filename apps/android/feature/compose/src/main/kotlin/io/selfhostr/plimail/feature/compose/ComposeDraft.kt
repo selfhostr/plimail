@@ -1,9 +1,15 @@
 package io.selfhostr.plimail.feature.compose
 
 import io.selfhostr.plimail.api.models.AccountWithAliases
+import io.selfhostr.plimail.api.models.DraftBodyContent
+import io.selfhostr.plimail.api.models.MailSendGetReplyDraft200Response
 import io.selfhostr.plimail.api.models.MailAddress
 import io.selfhostr.plimail.api.models.MessageBody
 import io.selfhostr.plimail.api.models.MessageDetail
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -234,4 +240,64 @@ fun signatureText(html: String): String {
     return decoded.split('\n').map { it.replace(Regex("[ \\t\\u00a0]+"), " ").trim() }
         .fold(mutableListOf<String>()) { acc, line -> if (line.isNotEmpty() || acc.lastOrNull()?.isNotEmpty() == true) acc += line; acc }
         .joinToString("\n").trim()
+}
+
+/** A file of a saved draft, uploaded again when the draft is reopened (see [ComposeRepository.draftFile]). */
+data class DraftFile(val messageId: String, val part: String, val name: String, val type: String, val size: Long?)
+
+/**
+ * A reply draft saved earlier, reopened as it was (`mailSend.getReplyDraft?open=true`): its recipients, subject and
+ * text (which already holds the signature and the quote it was saved with), its reply headers, priority, read receipt
+ * and files, and the pointer the next save replaces.
+ */
+data class ResumedDraft(
+    val ref: DraftRef,
+    val to: List<Recipient>,
+    val cc: List<Recipient>,
+    val bcc: List<Recipient>,
+    val subject: String,
+    val body: String,
+    val inReplyTo: String?,
+    val references: String?,
+    val highPriority: Boolean,
+    val readReceipt: Boolean,
+    val files: List<DraftFile>,
+    val fromKey: String?,
+)
+
+/** The [ResumedDraft] of an answer, or null when there is no saved draft (or it is not usable). */
+fun resumedDraft(answer: MailSendGetReplyDraft200Response, identities: List<Identity>): ResumedDraft? {
+    val d = answer.draft ?: return null
+    val uid = d.uid.toLong().takeIf { it > 0 } ?: return null
+    val body = answer.body
+    val ofAccount = identities.filter { it.accountId == d.accountId }
+    val from = ofAccount.firstOrNull { it.email.equals(d.fromEmail?.trim(), ignoreCase = true) } ?: ofAccount.firstOrNull { it.aliasId == null }
+    return ResumedDraft(
+        ref = DraftRef(uid, d.folder, d.accountId),
+        to = addressesOf(d.toAddresses),
+        cc = addressesOf(d.ccAddresses),
+        bcc = addressesOf(d.bccAddresses),
+        subject = d.subject.orEmpty(),
+        body = (body?.text ?: body?.html?.let(::signatureText)).orEmpty().replace("\r\n", "\n").trimEnd(),
+        inReplyTo = d.inReplyTo?.ifBlank { null },
+        references = d.threadReferences?.ifBlank { null },
+        highPriority = body?.priority == DraftBodyContent.Priority.HIGH,
+        readReceipt = body?.readReceipt == true,
+        files = body?.attachments.orEmpty().map { DraftFile(d.id, it.part, it.filename, it.type, it.propertySize.toLong()) },
+        fromKey = from?.key,
+    )
+}
+
+/** The `to_addresses` of a stored row: `[{ "name", "email" }]` (`address` also read), anything else as none. */
+internal fun addressesOf(value: JsonElement?): List<Recipient> {
+    val list = value as? JsonArray ?: return emptyList()
+    return addRecipients(
+        emptyList(),
+        list.mapNotNull { item ->
+            val o = item as? JsonObject ?: return@mapNotNull null
+            fun field(name: String) = (o[name] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
+            val email = field("email")?.ifEmpty { null } ?: field("address")?.ifEmpty { null } ?: return@mapNotNull null
+            Recipient(email, field("name")?.ifEmpty { null })
+        },
+    )
 }

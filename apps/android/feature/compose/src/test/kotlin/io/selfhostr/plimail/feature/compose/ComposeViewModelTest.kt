@@ -73,11 +73,18 @@ class ComposeViewModelTest {
 
     private fun reset(route: String) = routes.remove(route)
 
+    private val client = PlimailHttp.client(mock.current)
     private val vm = ComposeViewModel(
-        ComposeRepository(mock.api(), mock.api(), mock.api(), mock.api(), mock.api()),
-        HttpAttachmentUploader(PlimailHttp.client(mock.current)),
+        ComposeRepository(mock.api(), mock.api(), mock.api(), mock.api(), mock.api(), mock.api(), client),
+        HttpAttachmentUploader(client),
         ComposeTimings(autosaveMs = 3_000, suggestMs = 200, pollMs = 2_000, pollForMs = 10_000, now = { LocalTime.of(10, 42) }),
+        HttpAiChatClient(client),
     )
+
+    private fun onStream(route: String, events: String) {
+        routes.getOrPut(route) { ConcurrentLinkedQueue() }
+            .add(MockResponse().setResponseCode(200).setHeader("Content-Type", "text/event-stream").setBody(events))
+    }
 
     @AfterEach
     fun close() = mock.close()
@@ -331,5 +338,157 @@ class ComposeViewModelTest {
         until("loaded") { !it.loading && it.loadError == null }
         // The body failed (404): the snippet is quoted instead.
         assertTrue(vm.state.value.quote!!.text.endsWith("> Bonjour"))
+    }
+
+    @Test
+    fun `one idempotency key per message, the same on a retry`() {
+        baseRoutes(prefs = """{"undoSend":false}""")
+        on("POST /api/mail/send", 500, """{"error":"Could not connect to the mail server."}""")
+        vm.start(ComposeMode.New, null)
+        until("accounts") { !it.loading }
+        vm.onRecipientInput(RecipientField.To, "luc@exemple.ch,")
+        vm.onSubject("Jeudi")
+        vm.send()
+        until("failed") { it.error != null && it.phase == SendPhase.Editing }
+        reset("POST /api/mail/send")
+        on("POST /api/mail/send", 200, """{"ok":true,"sentFolder":"Sent"}""")
+        vm.send()
+        until("sent") { it.closed }
+        val keys = sent("POST /api/mail/send").map { it.getHeader("X-Idempotency-Key") }
+        assertEquals(2, keys.size)
+        assertTrue(Regex("^[0-9a-f-]{36}$").matches(keys[0]!!), keys[0])
+        assertEquals(keys[0], keys[1])
+    }
+
+    @Test
+    fun `a reply reopens its saved draft as it was, files and options included`() {
+        baseRoutes(prefs = """{"undoSend":false}""")
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111", 200, MESSAGE)
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/body", 200, BODY)
+        on(
+            "GET /api/mail/messages/11111111-1111-4111-8111-111111111111/reply-draft",
+            200,
+            """{"draft":{"id":"44444444-4444-4444-8444-444444444444","account_id":"a1","folder":"Drafts","uid":17,
+            "uid_validity":3,"message_id":"<d@exemple.ch>","subject":"Re: Réunion de jeudi","from_email":"support@exemple.ch",
+            "to_addresses":[{"name":"Camille Rochat","email":"camille@exemple.ch"}],"cc_addresses":[],
+            "bcc_addresses":[{"name":"","email":"archives@exemple.ch"}],"in_reply_to":"<m2@exemple.ch>",
+            "thread_references":"<m1@exemple.ch> <m2@exemple.ch>","thread_id":null,"has_attachments":true,"attachments_complete":true},
+            "body":{"html":null,"text":"Oui, à jeudi.\n\n-- \nNoé\n\nLe 1 décembre, Camille a écrit :\n> On se voit jeudi ?",
+            "attachments":[{"part":"2","filename":"plan.pdf","type":"application/pdf","size":5}],"priority":"high","readReceipt":true}}""",
+        )
+        on("GET /api/mail/messages/44444444-4444-4444-8444-444444444444/attachments/2", 200, "%PDF-")
+        on(
+            "POST /api/mail/attachments",
+            201,
+            """{"id":"55555555-5555-4555-8555-555555555555","filename":"plan.pdf","contentType":"application/pdf","size":5,"expiresAt":"2026-12-05T10:00:00Z"}""",
+        )
+        on("POST /api/mail/draft", 200, """{"uid":18,"folder":"Drafts"}""")
+        on("POST /api/mail/send", 200, """{"ok":true,"sentFolder":"Sent"}""")
+        vm.start(ComposeMode.Reply, "11111111-1111-4111-8111-111111111111")
+        until("draft") { !it.loading }
+        val s = vm.state.value
+        assertEquals("open=true", sent("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/reply-draft").single().requestUrl!!.query)
+        assertEquals(listOf(Recipient("camille@exemple.ch", "Camille Rochat")), s.to)
+        assertEquals(listOf("archives@exemple.ch"), s.bcc.map { it.email })
+        assertTrue(s.body.text.startsWith("Oui, à jeudi."))
+        assertEquals(DraftRef(17, "Drafts", "a1"), s.draft)
+        assertEquals("support@exemple.ch", s.from?.email)
+        assertTrue(s.highPriority)
+        assertTrue(s.readReceipt)
+        // The text holds the signature: none is shown or added.
+        assertNull(s.signature)
+
+        // The draft's file is read from the server and uploaded again as the composer's own.
+        until("file") { st -> st.attachments.any { (it as ComposeAttachment.Upload).serverId != null } }
+        assertEquals("%PDF-", sent("POST /api/mail/attachments").single().body.readUtf8())
+        // The autosave starts once the upload is done, on the test thread's virtual clock.
+        val end = System.currentTimeMillis() + 5_000
+        while (vm.state.value.draft?.uid != 18L) {
+            check(System.currentTimeMillis() < end) { "timed out waiting for the save: ${vm.state.value}" }
+            advance(3_000)
+            Thread.sleep(10)
+        }
+        val save = json(sent("POST /api/mail/draft").single())
+        assertEquals("17", save["existingUid"]!!.jsonPrimitive.content)
+        assertEquals("high", save["priority"]!!.jsonPrimitive.content)
+        assertEquals(true, save["readReceipt"]!!.jsonPrimitive.content.toBoolean())
+        assertEquals("", save["editedSignature"]!!.jsonPrimitive.content)
+        assertNull(save["quotedBody"])
+
+        vm.send()
+        until("sent") { it.closed }
+        val body = json(sent("POST /api/mail/send").single())
+        assertEquals("<m2@exemple.ch>", body["inReplyTo"]!!.jsonPrimitive.content)
+        assertEquals("<m1@exemple.ch> <m2@exemple.ch>", body["references"]!!.jsonPrimitive.content)
+        assertEquals("", body["editedSignature"]!!.jsonPrimitive.content)
+        assertEquals("high", body["priority"]!!.jsonPrimitive.content)
+        assertEquals("18", body["draft"]!!.jsonObject["uid"]!!.jsonPrimitive.content)
+    }
+
+    private val aiSettings = """{"enabled":true,"provider":"mistral","model":null,"baseUrl":null,"hasKey":true,"translateTo":"fr",
+        "providers":[{"id":"mistral","label":"Mistral","local":false,"needsKey":true,"needsBaseUrl":false,"defaultModel":"mistral-small"}]}"""
+
+    @Test
+    fun `the assistant streams an answer that is inserted into the message`() {
+        baseRoutes()
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111", 200, MESSAGE)
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/body", 200, BODY)
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/reply-draft", 200, """{"draft":null}""")
+        on("GET /api/ai/settings", 200, aiSettings)
+        onStream(
+            "POST /api/ai/chat",
+            "event: delta\ndata: {\"text\":\"Bonjour Camille,\"}\n\nevent: delta\ndata: {\"text\":\" c'est noté.\"}\n\nevent: done\ndata: {}\n\n",
+        )
+        vm.start(ComposeMode.Reply, "11111111-1111-4111-8111-111111111111")
+        until("ai ready") { !it.loading && it.aiReady }
+        vm.onBody(TextFieldValue("Brouillon", TextRange(9)))
+        vm.openAi()
+        vm.onAiInput("Propose une réponse polie")
+        vm.askAi()
+        until("answer") { it.ai?.lastAnswer != null }
+        assertEquals("Bonjour Camille, c'est noté.", vm.state.value.ai!!.lastAnswer)
+        val request = sent("POST /api/ai/chat").single()
+        assertEquals("text/event-stream", request.getHeader("Accept"))
+        val chat = json(request)
+        val message = chat["messages"]!!.jsonArray.single().jsonObject
+        assertEquals("user", message["role"]!!.jsonPrimitive.content)
+        assertEquals("Propose une réponse polie", message["content"]!!.jsonPrimitive.content)
+        val context = chat["context"]!!.jsonObject
+        assertEquals("Brouillon", context["draft"]!!.jsonObject["text"]!!.jsonPrimitive.content)
+        assertEquals("11111111-1111-4111-8111-111111111111", context["replyTo"]!!.jsonObject["messageId"]!!.jsonPrimitive.content)
+
+        vm.insertAi()
+        assertNull(vm.state.value.ai)
+        assertTrue(vm.state.value.body.text.contains("Bonjour Camille, c'est noté."), vm.state.value.body.text)
+    }
+
+    @Test
+    fun `an assistant error is shown, and no assistant set up hides the button`() {
+        baseRoutes()
+        on("GET /api/ai/settings", 200, aiSettings)
+        onStream("POST /api/ai/chat", "event: delta\ndata: {\"text\":\"Bon\"}\n\nevent: error\ndata: {\"error\":\"quota\",\"code\":\"ai_quota\"}\n\n")
+        vm.start(ComposeMode.New, null)
+        until("ai ready") { !it.loading && it.aiReady }
+        vm.openAi()
+        vm.onAiInput("Résume")
+        vm.askAi()
+        until("failure") { it.ai?.failure != null }
+        assertEquals(AiFailure.Quota, vm.state.value.ai!!.failure)
+        // What came before the error stays in view, but a cut answer is not offered for insertion.
+        assertEquals("Bon", vm.state.value.ai!!.turns.last().text)
+        assertNull(vm.state.value.ai!!.lastAnswer)
+    }
+
+    @Test
+    fun `no assistant without a usable provider`() {
+        baseRoutes()
+        on("GET /api/ai/settings", 200, aiSettings.replace("\"hasKey\":true", "\"hasKey\":false"))
+        vm.start(ComposeMode.New, null)
+        until("accounts") { !it.loading }
+        until("settings read") { sent("GET /api/ai/settings").isNotEmpty() }
+        Thread.sleep(50)
+        assertFalse(vm.state.value.aiReady)
+        vm.openAi()
+        assertNull(vm.state.value.ai)
     }
 }

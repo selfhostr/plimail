@@ -56,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -115,6 +116,11 @@ interface ComposeActions {
     fun dismissError() {}
     fun saveAndClose() {}
     fun discard() {}
+    fun openAi() {}
+    fun closeAi() {}
+    fun onAiInput(text: String) {}
+    fun askAi() {}
+    fun insertAi() {}
 }
 
 @Composable
@@ -162,9 +168,14 @@ fun ComposeRoute(mode: ComposeMode, sourceId: String?, onClose: () -> Unit, view
             override fun dismissError() = viewModel.dismissError()
             override fun saveAndClose() = viewModel.saveAndClose()
             override fun discard() = viewModel.discard()
+            override fun openAi() = viewModel.openAi()
+            override fun closeAi() = viewModel.closeAi()
+            override fun onAiInput(text: String) = viewModel.onAiInput(text)
+            override fun askAi() = viewModel.askAi()
+            override fun insertAi() = viewModel.insertAi()
         }
     }
-    BackHandler { actions.cancel() }
+    BackHandler { if (state.ai != null) actions.closeAi() else actions.cancel() }
     ComposeScreen(state, actions)
 }
 
@@ -192,6 +203,7 @@ fun ComposeScreen(state: ComposeUiState, actions: ComposeActions) {
                 }
             }
         }
+        state.ai?.let { AiSheet(it, actions) }
     }
     when (state.dialog) {
         ComposeDialog.NoSubject -> AlertDialog(
@@ -546,13 +558,14 @@ private fun Body(state: ComposeUiState, actions: ComposeActions) {
             modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp).semantics { contentDescription = description },
         )
         val signature = state.signature
-        if (signature != null || (state.signatureRemoved && state.from?.signatureHtml != null)) {
+        if (!state.signatureInText && (signature != null || (state.signatureRemoved && state.from?.signatureHtml != null))) {
             Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 if (signature != null) Text("--\n$signature", color = colors.ink2, style = bodyStyle.copy(color = colors.ink2))
                 SmallAction(stringResource(if (state.signatureRemoved) R.string.compose_add_signature else R.string.compose_remove_signature), actions::toggleSignature)
             }
         }
-        val quote = state.quote
+        // A reopened draft keeps only the reply headers here: its quote is in the text.
+        val quote = state.quote?.takeIf { it.text.isNotBlank() }
         if (quote != null) {
             Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 SmallAction(stringResource(if (state.showQuote) R.string.compose_hide_quote else R.string.compose_show_quote), actions::toggleQuote)
@@ -661,6 +674,7 @@ private fun BottomBar(state: ComposeUiState, actions: ComposeActions) {
                 ToolButton(ComposeIcons.Photo, stringResource(R.string.compose_photo), actions::attachPhotos, enabled)
                 ToolButton(ComposeIcons.Format, stringResource(R.string.compose_formatting), actions::toggleRich, enabled, selected = state.rich)
                 EmojiButton(enabled, actions)
+                if (state.aiReady) ToolButton(ComposeIcons.Assistant, stringResource(R.string.compose_ai), actions::openAi, enabled)
                 OptionsButton(state, actions)
                 Spacer(Modifier.weight(1f))
                 DraftLine(state.draftStatus)
@@ -767,5 +781,118 @@ private fun OptionsButton(state: ComposeUiState, actions: ComposeActions) {
                 },
             )
         }
+    }
+}
+
+// ---- Assistant -----------------------------------------------------------------------------------------------
+
+/**
+ * "Assistant IA": a sheet over the composer with the conversation, the answer as it streams in, a field to ask, and
+ * "Insérer", which puts the last answer into the message.
+ */
+@Composable
+private fun AiSheet(chat: AiChatState, actions: ComposeActions) {
+    val colors = PlimailTheme.colors
+    val title = stringResource(R.string.compose_ai)
+    val close = stringResource(R.string.compose_ai_close)
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))
+                .clickable(onClickLabel = close, onClick = actions::closeAi),
+        )
+        Surface(
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 560.dp),
+            color = colors.surfaceRaised,
+            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+        ) {
+            Column(modifier = Modifier.navigationBarsPadding().imePadding().padding(horizontal = Space.s8, vertical = Space.s4)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        title,
+                        modifier = Modifier.weight(1f).semantics { heading() },
+                        color = colors.ink,
+                        style = TextStyle(fontSize = FontSize.navTitle, fontWeight = FontWeight.SemiBold),
+                    )
+                    IconButton(onClick = actions::closeAi, modifier = Modifier.size(44.dp)) {
+                        Icon(ComposeIcons.Close, contentDescription = close, tint = colors.ink2, modifier = Modifier.size(16.dp))
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(vertical = Space.s4),
+                    verticalArrangement = Arrangement.spacedBy(Space.s4),
+                ) {
+                    if (chat.turns.isEmpty()) {
+                        Text(stringResource(R.string.compose_ai_hint), color = colors.ink3, style = TextStyle(fontSize = FontSize.base))
+                    }
+                    chat.turns.forEach { turn -> AiBubble(turn, streaming = chat.streaming && turn === chat.turns.last()) }
+                    chat.failure?.let { failure ->
+                        val text = stringResource(
+                            when (failure) {
+                                AiFailure.NotConfigured -> R.string.compose_ai_not_configured
+                                AiFailure.Quota -> R.string.compose_ai_quota
+                                AiFailure.Unreachable -> R.string.compose_ai_unreachable
+                                AiFailure.Failed -> R.string.compose_ai_failed
+                            },
+                        )
+                        Text(text, color = colors.warningInk, style = TextStyle(fontSize = FontSize.base), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    }
+                }
+                val answer = chat.lastAnswer
+                if (answer != null) {
+                    SecondaryButton(stringResource(R.string.compose_ai_insert), onClick = actions::insertAi, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(Space.s4))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
+                    val field = stringResource(R.string.compose_ai_field)
+                    Box(
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp).border(1.dp, colors.lineStrong, RoundedCornerShape(Radius.field))
+                            .padding(horizontal = Space.s6, vertical = Space.s4),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (chat.input.isEmpty()) Text(field, color = colors.ink3, style = TextStyle(fontSize = FontSize.lg))
+                        BasicTextField(
+                            value = chat.input,
+                            onValueChange = actions::onAiInput,
+                            enabled = !chat.streaming,
+                            textStyle = TextStyle(fontSize = FontSize.lg, color = colors.ink),
+                            cursorBrush = SolidColor(colors.ink),
+                            maxLines = 4,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = { actions.askAi() }),
+                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = field },
+                        )
+                    }
+                    val ask = stringResource(R.string.compose_ai_ask)
+                    val canAsk = !chat.streaming && chat.input.isNotBlank()
+                    Box(
+                        modifier = Modifier.size(44.dp).background(if (canAsk) colors.primary else colors.selected, CircleShape)
+                            .clickable(enabled = canAsk, onClick = actions::askAi).semantics { contentDescription = ask },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (chat.streaming) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.ink2)
+                        } else {
+                            Icon(ComposeIcons.Send, contentDescription = null, tint = if (canAsk) colors.onPrimary else colors.ink3, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiBubble(turn: AiTurn, streaming: Boolean) {
+    val colors = PlimailTheme.colors
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = if (turn.fromUser) Arrangement.End else Arrangement.Start) {
+        Text(
+            turn.text.ifEmpty { if (streaming) "…" else "" },
+            modifier = Modifier.widthIn(max = 300.dp)
+                .background(if (turn.fromUser) colors.selected else colors.surface, RoundedCornerShape(Radius.block))
+                .padding(horizontal = Space.s6, vertical = Space.s4)
+                .then(if (streaming) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
+            color = colors.ink,
+            style = TextStyle(fontSize = FontSize.base, lineHeight = 20.sp),
+        )
     }
 }

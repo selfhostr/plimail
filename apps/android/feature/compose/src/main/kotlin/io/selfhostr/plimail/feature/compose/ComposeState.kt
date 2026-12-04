@@ -98,6 +98,8 @@ data class ComposeUiState(
     val quote: Quote? = null,
     val showQuote: Boolean = false,
     val signatureRemoved: Boolean = false,
+    /** A reopened draft: its text already holds the signature it was saved with, so none is added. */
+    val signatureInText: Boolean = false,
     val attachments: List<ComposeAttachment> = emptyList(),
     val highPriority: Boolean = false,
     val readReceipt: Boolean = false,
@@ -110,6 +112,10 @@ data class ComposeUiState(
     val closed: Boolean = false,
     /** The user changed something since the screen opened. */
     val edited: Boolean = false,
+    /** The assistant is set up for this user (`ai.getSettings`): "Assistant IA" is shown. */
+    val aiReady: Boolean = false,
+    /** The assistant's sheet, while it is open. */
+    val ai: AiChatState? = null,
 ) {
     fun recipients(field: RecipientField): List<Recipient> = when (field) {
         RecipientField.To -> to
@@ -120,7 +126,7 @@ data class ComposeUiState(
     fun input(field: RecipientField): String = inputs[field].orEmpty()
 
     /** The signature that will go, as text; null when there is none or it was removed. */
-    val signature: String? get() = if (signatureRemoved) null else from?.signatureHtml?.let(::signatureText)?.ifBlank { null }
+    val signature: String? get() = if (signatureRemoved || signatureInText) null else from?.signatureHtml?.let(::signatureText)?.ifBlank { null }
 
     val uploading: Boolean get() = attachments.any { it is ComposeAttachment.Upload && it.uploading }
 
@@ -130,4 +136,21 @@ data class ComposeUiState(
     val pristine: Boolean get() = !edited && draft == null
 
     val editable: Boolean get() = phase == SendPhase.Editing && !loading && loadError == null
+}
+
+/** One message of the conversation with the assistant. */
+data class AiTurn(val fromUser: Boolean, val text: String)
+
+/** Why the assistant did not answer, by the codes of `ai.chat`. */
+enum class AiFailure { NotConfigured, Quota, Unreachable, Failed }
+
+/** The assistant's sheet: the conversation (oldest first), what is being typed, the answer coming in. */
+data class AiChatState(
+    val turns: List<AiTurn> = emptyList(),
+    val input: String = "",
+    val streaming: Boolean = false,
+    val failure: AiFailure? = null,
+) {
+    /** The last answer, the text "Insérer" puts into the message; null while none is complete (or it was cut). */
+    val lastAnswer: String? get() = if (streaming || failure != null) null else turns.lastOrNull()?.takeIf { !it.fromUser }?.text?.trim()?.ifEmpty { null }
 }

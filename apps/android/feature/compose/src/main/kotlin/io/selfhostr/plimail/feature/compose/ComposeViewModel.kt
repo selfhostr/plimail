@@ -4,6 +4,12 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.selfhostr.plimail.api.models.AiChatBody
+import io.selfhostr.plimail.api.models.AiChatContext
+import io.selfhostr.plimail.api.models.AiChatContextDraft
+import io.selfhostr.plimail.api.models.AiChatContextReplyTo
+import io.selfhostr.plimail.api.models.AiChatMessage
+import io.selfhostr.plimail.api.models.AiChatRole
 import io.selfhostr.plimail.api.models.CancelSendResult
 import io.selfhostr.plimail.api.models.DraftPointer
 import io.selfhostr.plimail.api.models.ForwardedAttachment
@@ -29,6 +35,7 @@ import java.io.IOException
 import java.math.BigDecimal
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 
@@ -49,6 +56,7 @@ class ComposeViewModel @Inject constructor(
     private val repo: ComposeRepository,
     private val uploader: AttachmentUploader,
     private val timings: ComposeTimings,
+    private val aiChat: AiChatClient,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ComposeUiState())
     val state: StateFlow<ComposeUiState> = _state.asStateFlow()
@@ -66,6 +74,13 @@ class ComposeViewModel @Inject constructor(
     private val uploads = mutableMapOf<String, Job>()
     private val saveLock = Mutex()
     private val keys = AtomicInteger()
+    private var aiJob: Job? = null
+
+    /**
+     * The `X-Idempotency-Key` of this message: drawn once, sent with every attempt. The server frees it when a send
+     * fails or is undone, so a retry sends again; after a lost answer, the retry gets the first answer back.
+     */
+    private val sendKey: String = UUID.randomUUID().toString()
 
     /** Opens the composer once for its destination; later calls (recomposition, rotation) do nothing. */
     fun start(mode: ComposeMode, sourceId: String?) {
@@ -75,6 +90,7 @@ class ComposeViewModel @Inject constructor(
         this.sourceId = sourceId?.takeIf { mode != ComposeMode.New }
         _state.update { it.copy(mode = mode) }
         load()
+        checkAi()
     }
 
     fun retry() = load()
@@ -106,6 +122,8 @@ class ComposeViewModel @Inject constructor(
                 } else {
                     StartingDraft()
                 }
+                val resumed = if (id != null && (mode == ComposeMode.Reply || mode == ComposeMode.ReplyAll)) resumeOf(id, identities) else null
+                if (resumed != null) return@launch resume(resumed, identities)
                 val from = identities.firstOrNull { it.key == start.fromKey } ?: identities.firstOrNull()
                 _state.update {
                     it.copy(
@@ -126,6 +144,54 @@ class ComposeViewModel @Inject constructor(
             } catch (e: Exception) {
                 _state.update { it.copy(loading = false, loadError = if (e is IOException) ComposeError.Network else ComposeError.LoadFailed) }
             }
+        }
+    }
+
+    /** The reply draft saved earlier for message [id], or null (none, or the lookup failed: a fresh reply then). */
+    private suspend fun resumeOf(id: String, identities: List<Identity>): ResumedDraft? = try {
+        resumedDraft(repo.replyDraft(id), identities)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    /** Opens the saved reply draft as it was; its files are uploaded again (the next save replaces the old copy). */
+    private fun resume(d: ResumedDraft, identities: List<Identity>) {
+        val from = identities.firstOrNull { it.key == d.fromKey } ?: identities.firstOrNull()
+        _state.update {
+            it.copy(
+                loading = false,
+                identities = identities,
+                from = from,
+                to = d.to,
+                cc = d.cc,
+                bcc = d.bcc,
+                showCcBcc = d.cc.isNotEmpty() || d.bcc.isNotEmpty(),
+                subject = d.subject,
+                body = TextFieldValue(d.body),
+                // Only the reply headers: the quote is already in the text.
+                quote = Quote(text = "", html = "", inReplyTo = d.inReplyTo, references = d.references),
+                signatureInText = true,
+                highPriority = d.highPriority,
+                readReceipt = d.readReceipt,
+                draft = d.ref,
+                error = if (identities.isEmpty()) ComposeError.NoAccount else null,
+            )
+        }
+        if (d.files.isNotEmpty()) addFiles(d.files.map(repo::draftFile))
+    }
+
+    private fun checkAi() {
+        viewModelScope.launch {
+            val ready = try {
+                repo.aiReady()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false // No assistant, or the route is not there: the button stays hidden.
+            }
+            _state.update { it.copy(aiReady = ready) }
         }
     }
 
@@ -334,11 +400,13 @@ class ComposeViewModel @Inject constructor(
                     subject = s.subject,
                     body = s.bodyContent(),
                     bodyIsHtml = s.rich,
-                    quotedBody = s.quote?.text,
-                    quotedBodyHtml = s.quote?.html,
-                    editedSignature = if (s.signatureRemoved) "" else null,
+                    quotedBody = s.quote?.text?.ifEmpty { null },
+                    quotedBodyHtml = s.quote?.html?.ifEmpty { null },
+                    editedSignature = if (s.signatureRemoved || s.signatureInText) "" else null,
                     inReplyTo = s.quote?.inReplyTo,
                     references = s.quote?.references,
+                    priority = if (s.highPriority) SaveDraftBody.Priority.HIGH else null,
+                    readReceipt = if (s.readReceipt) true else null,
                     existingUid = ref?.let { MailSendRescheduleScheduledRequestSendAt.BigDecimalValue(BigDecimal(it.uid)) },
                     existingFolder = ref?.folder,
                     existingAccountId = ref?.accountId,
@@ -444,7 +512,7 @@ class ComposeViewModel @Inject constructor(
             try {
                 // A save in flight would replace the draft under the send: wait for it.
                 val s = saveLock.withLock { _state.value }
-                when (val result = repo.send(s.sendBody(undoSeconds))) {
+                when (val result = repo.send(s.sendBody(undoSeconds), sendKey)) {
                     is SendOutcome.HeldSendResultValue ->
                         hold(result.value.pendingId, minOf(result.value.remainingMs.toLong(), undoSeconds * 1000L))
                     is SendOutcome.SendResultValue -> _state.update { it.copy(phase = SendPhase.Sent, closed = true) }
@@ -524,6 +592,80 @@ class ComposeViewModel @Inject constructor(
         }
     }
 
+    // ---- Assistant ----------------------------------------------------------------------------------------
+
+    fun openAi() {
+        if (_state.value.aiReady && _state.value.editable) _state.update { it.copy(ai = it.ai ?: AiChatState()) }
+    }
+
+    fun closeAi() {
+        aiJob?.cancel()
+        _state.update { it.copy(ai = null) }
+    }
+
+    fun onAiInput(text: String) = _state.update { s -> s.copy(ai = s.ai?.copy(input = text)) }
+
+    /** Sends what is typed, with the whole conversation and the message being written (`ai.chat` is stateless). */
+    fun askAi() {
+        val s = _state.value
+        val chat = s.ai ?: return
+        val question = chat.input.trim()
+        if (question.isEmpty() || chat.streaming) return
+        val turns = chat.turns + AiTurn(fromUser = true, text = question)
+        _state.update { it.copy(ai = AiChatState(turns = turns + AiTurn(fromUser = false, text = ""), streaming = true)) }
+        val body = AiChatBody(
+            messages = turns.filter { it.text.isNotBlank() }.takeLast(AI_MAX_MESSAGES).map {
+                AiChatMessage(if (it.fromUser) AiChatRole.USER else AiChatRole.ASSISTANT, it.text.take(AI_MAX_CONTENT))
+            },
+            context = AiChatContext(
+                draft = AiChatContextDraft(
+                    subject = s.subject.take(1_000),
+                    text = s.body.text.take(AI_MAX_TEXT),
+                    to = (s.to + s.cc).map { it.email }.take(100),
+                ),
+                replyTo = sourceId?.takeIf { mode == ComposeMode.Reply || mode == ComposeMode.ReplyAll }?.let(::AiChatContextReplyTo),
+            ),
+        )
+        aiJob?.cancel()
+        aiJob = viewModelScope.launch {
+            try {
+                aiChat.chat(body).collect { piece -> updateAnswer { it + piece } }
+                _state.update { st -> st.copy(ai = st.ai?.copy(streaming = false)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { st ->
+                    // An answer cut short is kept: what came is shown, with the failure under it.
+                    val kept = st.ai?.turns.orEmpty().let { t -> if (t.lastOrNull()?.let { !it.fromUser && it.text.isEmpty() } == true) t.dropLast(1) else t }
+                    st.copy(ai = st.ai?.copy(turns = kept, streaming = false, failure = e.toAiFailure()))
+                }
+            }
+        }
+    }
+
+    private fun updateAnswer(change: (String) -> String) = _state.update { st ->
+        val chat = st.ai ?: return@update st
+        val last = chat.turns.lastOrNull()?.takeIf { !it.fromUser } ?: return@update st
+        st.copy(ai = chat.copy(turns = chat.turns.dropLast(1) + last.copy(text = change(last.text))))
+    }
+
+    /** "Insérer": the last answer goes into the message at the cursor, and the sheet closes. */
+    fun insertAi() {
+        val text = _state.value.ai?.lastAnswer ?: return
+        closeAi()
+        insert(text)
+    }
+
+    private fun Throwable.toAiFailure(): AiFailure {
+        val code = (this as? AiStreamException)?.code ?: (this as? ApiException)?.payload?.code
+        return when {
+            code == "ai_disabled" || code == "ai_not_configured" -> AiFailure.NotConfigured
+            code == "ai_quota" || (this is ApiException && status == 429) -> AiFailure.Quota
+            code == "ai_unreachable" || this is IOException && this !is AiStreamException -> AiFailure.Unreachable
+            else -> AiFailure.Failed
+        }
+    }
+
     // ---- Request bodies -----------------------------------------------------------------------------------
 
     /** The chips of a field plus what is still typed in it. */
@@ -547,9 +689,9 @@ class ComposeViewModel @Inject constructor(
             subject = subject.trim(),
             body = bodyContent(),
             bodyIsHtml = rich,
-            quotedBody = quote?.text,
-            quotedBodyHtml = quote?.html,
-            editedSignature = if (signatureRemoved) "" else null,
+            quotedBody = quote?.text?.ifEmpty { null },
+            quotedBodyHtml = quote?.html?.ifEmpty { null },
+            editedSignature = if (signatureRemoved || signatureInText) "" else null,
             inReplyTo = quote?.inReplyTo,
             references = quote?.references,
             priority = if (highPriority) SendBody.Priority.HIGH else null,
@@ -583,5 +725,10 @@ class ComposeViewModel @Inject constructor(
 
     private companion object {
         val HHMM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+        // The limits of `AiChatBody` (AI_CHAT_MAX_MESSAGES, AI_CHAT_MAX_CONTENT, AI_MAX_TEXT).
+        const val AI_MAX_MESSAGES = 30
+        const val AI_MAX_CONTENT = 20_000
+        const val AI_MAX_TEXT = 50_000
     }
 }

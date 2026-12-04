@@ -26,6 +26,16 @@
     <string name="compose_list">Liste</string>
     <string name="compose_emoji">Emoji</string>
     <string name="compose_options">Options</string>
+    <string name="compose_ai">Assistant IA</string>
+    <string name="compose_ai_close">Fermer l\'assistant</string>
+    <string name="compose_ai_hint">Demandez une réponse, une reformulation ou un résumé. L\'assistant lit votre brouillon et le message auquel vous répondez.</string>
+    <string name="compose_ai_field">Votre demande</string>
+    <string name="compose_ai_ask">Demander</string>
+    <string name="compose_ai_insert">Insérer</string>
+    <string name="compose_ai_not_configured">L\'assistant n\'est pas configuré. Réglez-le sur ordinateur.</string>
+    <string name="compose_ai_quota">Le quota de l\'assistant est atteint. Réessayez plus tard.</string>
+    <string name="compose_ai_unreachable">L\'assistant n\'a pas répondu. Vérifiez la connexion et réessayez.</string>
+    <string name="compose_ai_failed">L\'assistant n\'a pas pu répondre.</string>
     <string name="compose_high_priority">Priorité haute</string>
     <string name="compose_read_receipt">Demander un accusé de lecture</string>
     <string name="compose_delete_draft">Supprimer le brouillon</string>

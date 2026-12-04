@@ -459,6 +459,7 @@ describe('applying to a database in each state', () => {
       'user_ai_settings',
       'user_notifications',
       'user_session_epochs',
+      'user_totp_steps',
     ]);
     expect(await Promise.all(old.map((t) => columnsOf(client, t)))).toEqual(shapes);
     expect((await client.query('SELECT username FROM users')).rows).toEqual([{ username: 'alice' }]);

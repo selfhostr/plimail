@@ -10,7 +10,14 @@ import {
   recoveryKey,
   replaceRecoveryCodes,
 } from '../auth/recoveryCodes.ts';
-import { decryptTotpSecret, encryptTotpSecret, normalizeCode, totpSetup, verifyTotp } from '../auth/totp.ts';
+import {
+  decryptTotpSecret,
+  encryptTotpSecret,
+  normalizeCode,
+  setTotpLastStep,
+  totpSetup,
+  totpStep,
+} from '../auth/totp.ts';
 import type { Api } from '../route.ts';
 import { requireReauth } from './auth.ts';
 import { byId, type Ctx, loose } from './helpers.ts';
@@ -61,7 +68,8 @@ export function registerTotpRoutes(api: Api): void {
       clearPending(c);
       return c.json({ error: 'Setup session expired. Start over.' }, 400);
     }
-    if (!(await verifyTotp(secret, normalizeCode(body.code), deps.auth.now()))) {
+    const step = await totpStep(secret, normalizeCode(body.code), deps.auth.now());
+    if (step === null) {
       return c.json({ error: 'Invalid code, check your device clock and try again.' }, 400);
     }
     await deps.db.transaction().execute(async (trx) => {
@@ -70,6 +78,8 @@ export function registerTotpRoutes(api: Api): void {
         .set({ totp_secret: encryptTotpSecret(secret, deps.config.encryptionKey), totp_enabled: true })
         .where('id', '=', c.get('userId'))
         .execute();
+      // The code just typed cannot sign in again.
+      await setTotpLastStep(trx, c.get('userId'), step);
       // Codes of an earlier secret would no longer match anyway; they go.
       await deleteRecoveryCodes(trx, c.get('userId'));
     });

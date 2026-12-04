@@ -46,6 +46,28 @@ describe('openapi.json for client generators', () => {
     expect(nullableAnyOfs(doc)).toEqual([]);
   });
 
+  it('names the union answers and their variants, instead of AnyOf models', () => {
+    const refs = (name: string) =>
+      (doc.components.schemas[name].anyOf as Json[]).map((v) => String(v.$ref).split('/').pop()).sort();
+    expect(refs('DeviceLoginResponse')).toEqual([
+      'DeviceLoginChallenge',
+      'DeviceLoginCodeResent',
+      'DeviceSignedInBody',
+    ]);
+    expect(refs('DeviceLoginChallenge')).toEqual([
+      'DeviceLoginEmailCode',
+      'DeviceLoginEnrol',
+      'DeviceLoginTotp',
+    ]);
+    expect(refs('SendOutcome')).toEqual(['HeldSendResult', 'SendResult']);
+    expect(refs('CancelSendResult')).toEqual(['SendCancelled', 'SendNotCancelled']);
+    const answer = (path: string) =>
+      doc.paths[path].post.responses['200'].content['application/json'].schema.$ref;
+    expect(answer('/api/auth/device-login')).toBe('#/components/schemas/DeviceLoginResponse');
+    expect(answer('/api/mail/send')).toBe('#/components/schemas/SendOutcome');
+    expect(answer('/api/mail/send/{id}/cancel')).toBe('#/components/schemas/CancelSendResult');
+  });
+
   it('documents the starred filter of the mail list', () => {
     expect(param('/api/mail/messages', 'starredOnly')).toEqual({ type: 'string' });
   });

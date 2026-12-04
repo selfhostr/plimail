@@ -1,7 +1,7 @@
 package io.selfhostr.plimail.core.auth
 
 import io.selfhostr.plimail.api.endpoints.AuthApi
-import io.selfhostr.plimail.api.models.AuthDeviceLogin200Response
+import io.selfhostr.plimail.api.models.DeviceLoginResponse
 import io.selfhostr.plimail.api.models.DeviceLoginBody
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.CurrentServer
@@ -80,7 +80,7 @@ class DeviceSignIn @Inject constructor(
         first: Boolean,
         email: Boolean = false,
         resend: Boolean = false,
-        request: suspend () -> retrofit2.Response<AuthDeviceLogin200Response>,
+        request: suspend () -> retrofit2.Response<DeviceLoginResponse>,
     ): SignInStep {
         val body = try {
             request().bodyOrThrow()
@@ -96,7 +96,7 @@ class DeviceSignIn @Inject constructor(
         return toStep(body)
     }
 
-    internal fun toStep(body: AuthDeviceLogin200Response): SignInStep {
+    internal fun toStep(body: DeviceLoginResponse): SignInStep {
         val token = body.token
         val device = body.device
         return when {

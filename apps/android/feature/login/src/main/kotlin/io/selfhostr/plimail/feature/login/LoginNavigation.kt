@@ -20,14 +20,18 @@ data object LoginDestination
 @Serializable
 data object QrScanDestination
 
-fun NavGraphBuilder.loginGraph(navController: NavController) {
+/**
+ * [onOpenSessions] opens Sessions et appareils of the settings after "Ce n'était pas moi" on the approval
+ * screen (the app wires it, a feature does not depend on another); the QR scan leaves the back stack first.
+ */
+fun NavGraphBuilder.loginGraph(navController: NavController, onOpenSessions: () -> Unit = {}) {
     navigation<LoginGraph>(startDestination = LoginDestination) {
         composable<LoginDestination> { LoginRoute(onScanQr = { navController.navigate(QrScanDestination) }) }
     }
-    qrGraph(navController)
+    qrGraph(navController, onOpenSessions)
 }
 
 /** Added by [loginGraph]; other screens open it with `navController.navigate(QrScanDestination)`. */
-private fun NavGraphBuilder.qrGraph(navController: NavController) {
-    composable<QrScanDestination> { QrRoute(onClose = { navController.popBackStack() }) }
+private fun NavGraphBuilder.qrGraph(navController: NavController, onOpenSessions: () -> Unit) {
+    composable<QrScanDestination> { QrRoute(onClose = { navController.popBackStack() }, onOpenSessions = onOpenSessions) }
 }

@@ -58,10 +58,14 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             val accounts = async { attempt(SettingsError.Load) { accountsApi.accountsList().bodyOrThrow() } }
             val devices = async { attempt(SettingsError.Load) { authApi.authListDevices().bodyOrThrow().devices } }
+            val browsers = async { attempt(SettingsError.Load) { authApi.authSessions().bodyOrThrow().sessions } }
             accounts.await().onSuccess { list ->
                 _state.update { it.copy(accountCount = list.size, notifiedCount = list.count { a -> !a.notificationsMuted }) }
             }
-            devices.await().onSuccess { list -> _state.update { it.copy(deviceCount = list.size) } }
+            // Sessions et appareils: the apps and the browsers together.
+            val d = devices.await().getOrNull()
+            val b = browsers.await().getOrNull()
+            if (d != null && b != null) _state.update { it.copy(deviceCount = d.size + b.size) }
         }
     }
 

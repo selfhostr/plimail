@@ -3,15 +3,30 @@
 import type { SyncChange } from '@plimail/contract';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestDb, type TestDb } from '../testing/db.ts';
-import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../testing.ts';
+import {
+  createTestApp,
+  createTestDeps,
+  loginCookie,
+  TEST_ENCRYPTION_KEY,
+  type TestDeps,
+} from '../testing.ts';
 import {
   comparePositions,
+  cursorKeys,
   decodeCursor,
   encodeCursor,
   FeedHorizonWatch,
   HELD_WARN_MS,
+  type Position,
   pruneSyncChanges,
 } from './changes.ts';
+
+const KEYS = cursorKeys(TEST_ENCRYPTION_KEY);
+const position = (cursor: string) => decodeCursor(cursor, KEYS) as Position;
+const ordered = (cs: SyncChange[]) =>
+  cs.every(
+    (c, i) => i === 0 || comparePositions(position((cs[i - 1] as SyncChange).seq), position(c.seq)) < 0,
+  );
 
 type Body = { reset: boolean; cursor: string; hasMore: boolean; changes: SyncChange[] };
 
@@ -102,11 +117,29 @@ const start = async (cookie: string) => {
 };
 
 describe('cursor', () => {
-  it('round-trips and refuses anything else', () => {
+  it('round-trips sealed, shows no counter, and refuses anything else', () => {
     const p = { tx: 123n, seq: 45n };
-    expect(decodeCursor(encodeCursor(p))).toEqual(p);
-    for (const bad of ['', 'v1.1', 'v2.1.2', 'v1.-1.2', 'v1.1.2.3', 'v1.99999999999999999999.1', 'abc'])
-      expect(decodeCursor(bad), bad).toBeUndefined();
+    const c = encodeCursor(p, KEYS);
+    expect(c).toMatch(/^v2\.[A-Za-z0-9_-]{32}$/);
+    expect(c).not.toContain('123');
+    expect(decodeCursor(c, KEYS)).toEqual(p);
+    expect(decodeCursor(encodeCursor({ tx: 2n ** 64n - 1n, seq: 0n }, KEYS), KEYS)).toEqual({
+      tx: 2n ** 64n - 1n,
+      seq: 0n,
+    });
+    for (const bad of ['', 'v1.1', 'v2.1.2', 'v1.-1.2', 'v1.1.2.3', 'abc', 'v2.abc', `${c}A`])
+      expect(decodeCursor(bad, KEYS), bad).toBeUndefined();
+  });
+  it('answers every v1 cursor with a reset, never reading its position (no xmax to bisect)', () => {
+    for (const v1 of ['v1.123.45', 'v1.0.0', 'v1.99999999999999999999.1'])
+      expect(decodeCursor(v1, KEYS), v1).toBeNull();
+  });
+  it('a v2 cursor of another key or altered is not ours (null: a reset), not a bad request', () => {
+    const c = encodeCursor({ tx: 7n, seq: 8n }, KEYS);
+    const other = cursorKeys('ff'.repeat(32));
+    expect(decodeCursor(c, other)).toBeNull();
+    const flipped = `v2.${c.slice(3, 10)}${c[10] === 'A' ? 'B' : 'A'}${c.slice(11)}`;
+    expect(decodeCursor(flipped, KEYS)).toBeNull();
   });
   it('orders by transaction, then sequence', () => {
     expect(comparePositions({ tx: 1n, seq: 9n }, { tx: 2n, seq: 1n })).toBe(-1);
@@ -206,8 +239,10 @@ describe('sync.changes', { timeout: 180_000 }, () => {
     expect(first.body.changes).toHaveLength(3);
     const { changes: got } = await drain(u.cookie, cursor, 3);
     expect(got.map((c) => c.id)).toEqual(ids);
-    const seqs = got.map((c) => BigInt(c.seq));
-    expect([...seqs].sort((a, b) => (a < b ? -1 : 1))).toEqual(seqs);
+    expect(ordered(got)).toBe(true);
+    // The seq of a change is a cursor: resuming from it gives what follows.
+    const resumed = await drain(u.cookie, (got[3] as SyncChange).seq, 2);
+    expect(resumed.changes.map((c) => c.id)).toEqual(ids.slice(4));
   });
 
   it('pages the rows of one transaction in number order, across a change of digit count', async () => {
@@ -224,8 +259,7 @@ describe('sync.changes', { timeout: 180_000 }, () => {
     ).map((r) => r.id as string);
     const { changes: got } = await drain(u.cookie, cursor, 5);
     expect(got.map((c) => c.id).sort()).toEqual([...ids].sort());
-    const seqs = got.map((c) => BigInt(c.seq));
-    expect([...seqs].sort((a, b) => (a < b ? -1 : 1))).toEqual(seqs);
+    expect(ordered(got)).toBe(true);
   });
 
   it('never shows another user their rows', async () => {
@@ -310,8 +344,25 @@ describe('sync.changes', { timeout: 180_000 }, () => {
 
   it('a cursor from a transaction this server has not reached is a reset', async () => {
     const u = await user();
-    const r = await changes(u.cookie, encodeCursor({ tx: 2n ** 62n, seq: 1n }));
+    const r = await changes(u.cookie, encodeCursor({ tx: 2n ** 62n, seq: 1n }, KEYS));
     expect(r.body.reset).toBe(true);
+  });
+
+  it('a v1 cursor is a reset whatever position it names; a v2 cursor of another key is a reset', async () => {
+    const u = await user();
+    const v2 = await start(u.cookie);
+    const { tx, seq } = position(v2);
+    await message(u.accountId, 'After the cursor');
+    await settle();
+    // The same position as a valid v2 cursor, one far past xmax, one at 0: always the same reset.
+    for (const v1 of [`v1.${tx}.${seq}`, `v1.${2n ** 62n}.0`, 'v1.0.0']) {
+      const body = (await changes(u.cookie, v1)).body;
+      expect(body, v1).toMatchObject({ reset: true, hasMore: false, changes: [] });
+      expect(body.cursor).toMatch(/^v2\./);
+    }
+    expect((await changes(u.cookie, v2)).body.reset).toBe(false);
+    const foreign = encodeCursor({ tx, seq }, cursorKeys('ee'.repeat(32)));
+    expect((await changes(u.cookie, foreign)).body).toMatchObject({ reset: true, changes: [] });
   });
 });
 

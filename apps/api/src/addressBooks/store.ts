@@ -204,6 +204,20 @@ export async function listBooks(db: Database, userId: string) {
     .execute();
 }
 
+/** A book as `addressBooks.list` shows it. */
+export function publicBook(b: BookRow & { contact_count?: number | null }) {
+  return {
+    id: b.id,
+    accountId: b.account_id,
+    accountName: b.account_name,
+    name: b.name,
+    description: b.description,
+    readOnly: b.read_only,
+    contactCount: Number(b.contact_count ?? 0),
+    lastError: b.last_error,
+  };
+}
+
 export async function loadBook(db: Database, userId: string, id: string): Promise<BookRow | null> {
   return (
     (await booksQuery(db).where('b.id', '=', id).where('b.user_id', '=', userId).executeTakeFirst()) ?? null

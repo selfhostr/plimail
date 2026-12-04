@@ -12,6 +12,8 @@ filter:
     - auth_me
     - auth_logout
     - auth_deviceLogin
+    - auth_deviceEnrollmentSetup
+    - auth_deviceEnrollmentEnable
     - auth_deviceRefresh
     - auth_unlock
     - auth_getPreferences

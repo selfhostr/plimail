@@ -32,6 +32,10 @@ struct RootView: View {
                 SignInView()
             case .totp:
                 TOTPView()
+            case .enrollment:
+                EnrollmentView()
+            case .recoveryCodes:
+                RecoveryCodesView()
             case .pairing:
                 PairingView()
             case .mail(let user):

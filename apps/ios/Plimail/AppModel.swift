@@ -13,6 +13,10 @@ final class AppModel {
         case server
         case signIn
         case totp
+        /// The server requires 2FA and the account has none: the authenticator is set up here.
+        case enrollment
+        /// The recovery codes of the new authenticator, shown once before the mail opens.
+        case recoveryCodes
         /// A browser's QR was scanned: the user confirms on the computer.
         case pairing
         case mail(User)
@@ -32,6 +36,12 @@ final class AppModel {
     private(set) var codeHint: String?
     private var challenge: String?
     private(set) var pairing: PairingClaim?
+    private var enrollmentToken: String?
+    private var enrollmentUsername = ""
+    /// The authenticator being set up (nil until the server answered).
+    private(set) var enrollment: TotpEnrollment?
+    private(set) var recoveryCodes: [String] = []
+    private var enrolledUser: User?
     /// The PIN screen covers the app.
     private(set) var locked = false
     private(set) var lockSettings: LockSettings?
@@ -110,9 +120,13 @@ final class AppModel {
                 self.challenge = challenge
                 codeHint = hint
                 screen = .totp
-            case .enrollmentRequired:
-                errorMessage = String(
-                    localized: "Activez la double authentification dans Plimail sur ordinateur, puis réessayez.")
+            case .enrollmentRequired(let token):
+                enrollmentToken = token
+                enrollmentUsername = username
+                enrollment = nil
+                screen = .enrollment
+            case .enrollmentRequiredOnWeb:
+                errorMessage = String(localized: "Activez la double authentification depuis le site web.")
             }
         }
     }
@@ -125,6 +139,54 @@ final class AppModel {
     func cancelTOTP() {
         challenge = nil
         codeHint = nil
+        errorMessage = nil
+        screen = .signIn
+    }
+
+    // MARK: Enrolling the required second factor
+
+    /// Asks for a secret (the enrolment screen shows it); a second call replaces the first one.
+    func beginEnrollment() async {
+        guard let client, let enrollmentToken, enrollment == nil else { return }
+        await run { enrollment = try await client.enrollmentSetup(token: enrollmentToken, username: enrollmentUsername) }
+    }
+
+    /// The first code of the new authenticator: it turns 2FA on and signs this device in, then the recovery codes
+    /// are shown, once, before the mail opens.
+    func enable(code: String) async {
+        guard let client, let enrollmentToken else { return }
+        await run {
+            do {
+                let enrolled = try await client.enrollmentEnable(token: enrollmentToken, code: code)
+                recoveryCodes = enrolled.recoveryCodes
+                enrolledUser = enrolled.user
+                self.enrollmentToken = nil
+                enrollment = nil
+                screen = .recoveryCodes
+            } catch PlimailError.rejected(let reason, _) where reason == "invalidCode" {
+                errorMessage = String(localized: "Code incorrect. Vérifiez l'heure de votre téléphone et réessayez.")
+            } catch PlimailError.rejected(let reason, _) where reason == "expired" || reason == "tooManyRequests" {
+                // The token is over: only the password gets a new one.
+                let tooMany = reason == "tooManyRequests"
+                cancelEnrollment()
+                errorMessage = tooMany
+                    ? String(localized: "Trop de tentatives. Reconnectez-vous dans quelques minutes.")
+                    : String(localized: "La session a expiré. Reconnectez-vous.")
+            }
+        }
+    }
+
+    /// "Je les ai notés": the mail opens.
+    func acknowledgeRecoveryCodes() async {
+        guard let user = enrolledUser else { return }
+        recoveryCodes = []
+        enrolledUser = nil
+        await signedIn(user)
+    }
+
+    func cancelEnrollment() {
+        enrollmentToken = nil
+        enrollment = nil
         errorMessage = nil
         screen = .signIn
     }
@@ -333,7 +395,9 @@ final class AppModel {
                 : String(localized: "Identifiant ou mot de passe incorrect.")
         case PlimailError.rejected(let reason, _) where reason == "tooManyRequests":
             return String(localized: "Trop de tentatives. Réessayez dans quelques minutes.")
-        case PlimailError.rejected(let reason, _) where reason == "conflict":
+        case PlimailError.rejected(let reason, _) where reason == "code_not_sent":
+            return String(localized: "Le code de connexion n'a pas pu être envoyé. Réessayez dans quelques minutes.")
+        case PlimailError.rejected(let reason, _) where reason == "conflict" || reason == "too_many_devices":
             return String(localized: "Trop d'appareils sont connectés. Déconnectez-en un dans Plimail sur ordinateur.")
         case is URLError:
             return String(localized: "Le serveur ne répond pas. Vérifiez l'adresse et la connexion.")

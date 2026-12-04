@@ -11,8 +11,52 @@ public enum DeviceLoginResult: Sendable, Equatable {
     case totpRequired(challenge: String)
     /// The password was right; the code mailed to `hint` is next.
     case emailCodeRequired(challenge: String, hint: String)
-    /// The server requires a second factor the account does not have: set it up in the web app first.
-    case enrollmentRequired
+    /// The server requires a second factor the account does not have: the app sets one up
+    /// (`enrollmentSetup`, `enrollmentEnable`) with this single-use token.
+    case enrollmentRequired(token: String)
+    /// Same, from a server that predates the enrolment routes: the web app does it.
+    case enrollmentRequiredOnWeb
+}
+
+/// A device signed in by enrolling its authenticator: the recovery codes are shown once.
+public struct EnrolledDevice: Sendable, Equatable {
+    public var user: User
+    public var recoveryCodes: [String]
+
+    public init(user: User, recoveryCodes: [String]) {
+        self.user = user
+        self.recoveryCodes = recoveryCodes
+    }
+}
+
+/// A new authenticator, as the enrolment screen shows it.
+public struct TotpEnrollment: Sendable, Equatable {
+    /// The base32 secret, to type into an authenticator.
+    public var secret: String
+    /// The QR code as a `data:image/png;base64,` URL.
+    public var qrCode: String
+    /// The `otpauth://` link that opens an authenticator on this phone.
+    public var otpauthURL: URL?
+
+    public init(secret: String, qrCode: String, otpauthURL: URL?) {
+        self.secret = secret
+        self.qrCode = qrCode
+        self.otpauthURL = otpauthURL
+    }
+
+    /// The PNG behind `qrCode`.
+    public var qrImageData: Data? {
+        guard let comma = qrCode.firstIndex(of: ",") else { return nil }
+        return Data(base64Encoded: String(qrCode[qrCode.index(after: comma)...]))
+    }
+
+    /// The secret in groups of four, as it is easier to read and copy.
+    public var groupedSecret: String {
+        stride(from: 0, to: secret.count, by: 4).map { start in
+            let from = secret.index(secret.startIndex, offsetBy: start)
+            return String(secret[from..<(secret.index(from, offsetBy: 4, limitedBy: secret.endIndex) ?? secret.endIndex)])
+        }.joined(separator: " ")
+    }
 }
 
 /// A pairing this phone claimed by scanning a browser's QR: the browser now asks the user to confirm.
@@ -142,7 +186,10 @@ extension PlimailClient {
                 if let email = challenge.value1 {
                     return .emailCodeRequired(challenge: email.challenge, hint: email.emailHint)
                 }
-                if challenge.value3 != nil { return .enrollmentRequired }
+                if let enrol = challenge.value3 {
+                    guard let token = enrol.enrollmentToken, !token.isEmpty else { return .enrollmentRequiredOnWeb }
+                    return .enrollmentRequired(token: token)
+                }
             }
             throw PlimailError.rejected("ok", message: nil)
         case .unauthorized(let r): throw PlimailError.unauthorized(try? r.body.json.error)
@@ -150,8 +197,56 @@ extension PlimailClient {
         case .forbidden(let r): throw PlimailError.rejected("forbidden", message: try? r.body.json.error)
         case .conflict(let r): throw PlimailError.rejected("conflict", message: try? r.body.json.error)
         case .tooManyRequests(let r): throw PlimailError.rejected("tooManyRequests", message: try? r.body.json.error)
+        case .serviceUnavailable(let r):
+            let error = try? r.body.json
+            throw PlimailError.rejected(error?.code ?? "unavailable", message: error?.error)
         case let other: throw Self.rejection(other)
         }
+    }
+
+    // MARK: Enrolling the required second factor
+
+    /// A new secret for the account of `token`; the same token may ask again for another one. `username` only
+    /// labels the entry in the authenticator.
+    public func enrollmentSetup(token: String, username: String) async throws -> TotpEnrollment {
+        switch try await client.authDeviceEnrollmentSetup(body: .json(.init(enrollmentToken: token))) {
+        case .ok(let ok):
+            let setup = try ok.body.json
+            return TotpEnrollment(
+                secret: setup.secret, qrCode: setup.qrCode,
+                otpauthURL: Self.otpauthURL(username: username, secret: setup.secret))
+        case .badRequest: throw PlimailError.rejected("expired", message: nil)
+        case .tooManyRequests(let r): throw PlimailError.rejected("tooManyRequests", message: try? r.body.json.error)
+        case let other: throw Self.rejection(other)
+        }
+    }
+
+    /// Turns the second factor on with its first code and signs the device in: the device token is stored and
+    /// the recovery codes, shown only here, come back.
+    public func enrollmentEnable(token: String, code: String) async throws -> EnrolledDevice {
+        let code = code.filter { !$0.isWhitespace }
+        switch try await client.authDeviceEnrollmentEnable(body: .json(.init(enrollmentToken: token, code: code))) {
+        case .ok(let ok):
+            let enrolled = try ok.body.json
+            store.save(.deviceToken(enrolled.token, origin: .signIn))
+            return EnrolledDevice(user: User(enrolled.user), recoveryCodes: enrolled.recoveryCodes)
+        case .badRequest(let r):
+            // A wrong code leaves the enrolment open; every other 400 means this token is over.
+            let message = try? r.body.json.error
+            throw PlimailError.rejected(message?.hasPrefix("Invalid code") == true ? "invalidCode" : "expired", message: message)
+        case .conflict(let r):
+            let error = try? r.body.json
+            throw PlimailError.rejected(error?.code ?? "conflict", message: error?.error)
+        case .tooManyRequests(let r): throw PlimailError.rejected("tooManyRequests", message: try? r.body.json.error)
+        case let other: throw Self.rejection(other)
+        }
+    }
+
+    static func otpauthURL(username: String, secret: String) -> URL? {
+        var label = CharacterSet.urlPathAllowed
+        label.remove(charactersIn: ":/")
+        guard let name = username.addingPercentEncoding(withAllowedCharacters: label) else { return nil }
+        return URL(string: "otpauth://totp/Plimail:\(name)?secret=\(secret)&period=30&digits=6&algorithm=SHA1&issuer=Plimail")
     }
 
     /// Swaps the device token for a new one and stores it before the old one is dropped. One refresh at a time:

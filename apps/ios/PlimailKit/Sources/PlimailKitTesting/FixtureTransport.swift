@@ -9,6 +9,15 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
     public static let username = "alex"
     public static let password = "demo-password"
     public static let totpCode = "123456"
+    /// A user the server requires a second factor of, who has none: the sign-in answers with an enrolment token.
+    public static let enrollingUsername = "sam"
+    /// Same, on a server from before the enrolment routes (no token in the answer).
+    public static let oldServerUsername = "olga"
+    /// A user whose mailed code could not be sent (503 `code_not_sent`).
+    public static let unsendableUsername = "mute"
+    public static let enrollmentToken = "enrol" + String(repeating: "E", count: 38)
+    public static let enrollmentSecret = "HEIUOGRTDRKEAFYMK5STIUKGNUWUETT7"
+    public static let recoveryCodes = ["aaaa-1111", "bbbb-2222", "cccc-3333", "dddd-4444"]
     /// The pairing code of a browser's QR (flow A) and the id of a browser's sign-in request (flow B).
     public static let pairingCode = "pair" + String(repeating: "A", count: 39)
     public static let loginRequestId = "login" + String(repeating: "B", count: 38)
@@ -81,6 +90,24 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
             return try reply(200, ["user": try Self.fixture("user")], cookie: "signed-in")
         case "POST /api/auth/device-login":
             return try deviceLogin(json)
+        case "POST /api/auth/device-login/enrollment/setup":
+            guard json["enrollmentToken"] as? String == Self.enrollmentToken else {
+                return try reply(400, ["error": "No pending enrollment"])
+            }
+            let qr = "data:image/png;base64," + Self.pixel.base64EncodedString()
+            return try reply(200, ["secret": Self.enrollmentSecret, "qrCode": qr])
+        case "POST /api/auth/device-login/enrollment/enable":
+            guard json["enrollmentToken"] as? String == Self.enrollmentToken else {
+                return try reply(400, ["error": "Session expired. Please log in again."])
+            }
+            guard json["code"] as? String == Self.totpCode else {
+                return try reply(400, ["error": "Invalid code, check your device clock and try again."])
+            }
+            let token = lock.withLock { issueToken() }
+            return try reply(200, [
+                "token": token, "expiresAt": "2027-03-03T08:00:00.000Z", "device": Self.device,
+                "user": try Self.fixture("user"), "recoveryCodes": Self.recoveryCodes,
+            ])
         case "POST /api/auth/qr/pairings/claim":
             guard json["code"] as? String == Self.pairingCode, let challenge = json["codeChallenge"] as? String else {
                 return try reply(404, ["error": "Pairing code not found or expired", "code": "expired"])
@@ -331,13 +358,25 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
                 "user": try Self.fixture("user"),
             ])
         }
-        guard json["username"] as? String == Self.username, json["password"] as? String == Self.password else {
-            return try reply(401, ["error": "Invalid credentials"])
-        }
+        let name = json["username"] as? String
+        guard [Self.username, Self.enrollingUsername, Self.oldServerUsername, Self.unsendableUsername].contains(name),
+            json["password"] as? String == Self.password
+        else { return try reply(401, ["error": "Invalid credentials"]) }
         guard json["deviceName"] is String, json["platform"] as? String == "ios" else {
             return try reply(400, ["error": "deviceName is required (1 to 100 characters)"])
         }
-        return try reply(200, ["requiresTOTP": true, "challenge": "challenge-1", "expiresIn": 300])
+        switch name {
+        case Self.enrollingUsername:
+            return try reply(200, [
+                "requiresMFAEnrollment": true, "enrollmentToken": Self.enrollmentToken, "expiresIn": 600,
+            ])
+        case Self.oldServerUsername: return try reply(200, ["requiresMFAEnrollment": true])
+        case Self.unsendableUsername:
+            return try reply(503, [
+                "error": "The sign-in code could not be sent, try again in a few minutes", "code": "code_not_sent",
+            ])
+        default: return try reply(200, ["requiresTOTP": true, "challenge": "challenge-1", "expiresIn": 300])
+        }
     }
 
     /// `auth.qrPairExchange`: the verifier must hash to the claimed challenge; the first exchange finds the pairing

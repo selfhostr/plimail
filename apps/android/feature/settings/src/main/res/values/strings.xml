@@ -45,6 +45,8 @@
 
     <string name="settings_devices">Appareils connectés</string>
     <string name="settings_devices_note">Déconnecter un appareil lui retire l’accès à votre compte.</string>
+    <string name="settings_scan_qr">Connecter un ordinateur</string>
+    <string name="settings_scan_qr_note">Scannez le QR code de la page de connexion.</string>
     <string name="settings_device_current">Cet appareil</string>
     <string name="settings_device_seen">Vu le %1$s</string>
     <string name="settings_device_revoke">Déconnecter</string>

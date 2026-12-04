@@ -37,24 +37,25 @@ data object AboutDestination
 
 /**
  * Sign-out goes through `SessionRepository`: the app's NavHost sees the state turn `SignedOut` and shows the
- * sign-in. [appVersion] is the app's `versionName`, shown under À propos.
+ * sign-in. [appVersion] is the app's `versionName`, shown under À propos. [onScanQr] opens the QR scan of the
+ * sign-in module (the app wires it, a feature does not depend on another).
  */
-fun NavGraphBuilder.settingsGraph(navController: NavController, appVersion: String) {
+fun NavGraphBuilder.settingsGraph(navController: NavController, appVersion: String, onScanQr: () -> Unit = {}) {
     val back: () -> Unit = { navController.popBackStack() }
     navigation<SettingsGraph>(startDestination = SettingsDestination) {
         composable<SettingsDestination> {
             SettingsRoute(
                 onOpen = { entry ->
-                    navController.navigate(
-                        when (entry) {
-                            SettingsEntry.Accounts -> AccountsDestination
-                            SettingsEntry.Signatures -> SignaturesDestination
-                            SettingsEntry.Notifications -> NotificationsDestination
-                            SettingsEntry.Appearance -> AppearanceDestination
-                            SettingsEntry.Devices -> DevicesDestination
-                            SettingsEntry.About -> AboutDestination
-                        },
-                    )
+                    val destination: Any? = when (entry) {
+                        SettingsEntry.Accounts -> AccountsDestination
+                        SettingsEntry.Signatures -> SignaturesDestination
+                        SettingsEntry.Notifications -> NotificationsDestination
+                        SettingsEntry.Appearance -> AppearanceDestination
+                        SettingsEntry.Devices -> DevicesDestination
+                        SettingsEntry.ScanQr -> null
+                        SettingsEntry.About -> AboutDestination
+                    }
+                    if (destination != null) navController.navigate(destination) else onScanQr()
                 },
             )
         }

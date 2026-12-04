@@ -44,12 +44,14 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.designsystem.FontSize
+import io.selfhostr.plimail.core.designsystem.PlimailIcons
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Space
 import java.util.Locale
 
 /** The rows of Réglages that open a screen. */
-enum class SettingsEntry { Accounts, Signatures, Notifications, Appearance, Devices, About }
+/** [ScanQr]: the QR scan of the sign-in module, to approve a browser that shows a sign-in code (flow B). */
+enum class SettingsEntry { Accounts, Signatures, Notifications, Appearance, Devices, ScanQr, About }
 
 interface SettingsActions {
     fun open(entry: SettingsEntry) {}
@@ -124,6 +126,14 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions) {
                     value = state.deviceCount?.toString(),
                     chevron = true,
                     onClick = { actions.open(SettingsEntry.Devices) },
+                )
+                GroupDivider()
+                SettingsRow(
+                    stringResource(R.string.settings_scan_qr),
+                    icon = PlimailIcons.ScanQr,
+                    supporting = stringResource(R.string.settings_scan_qr_note),
+                    chevron = true,
+                    onClick = { actions.open(SettingsEntry.ScanQr) },
                 )
                 GroupDivider()
                 SettingsRow(stringResource(R.string.settings_about), icon = SettingsIcons.About, chevron = true, onClick = { actions.open(SettingsEntry.About) })

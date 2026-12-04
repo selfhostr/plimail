@@ -15,6 +15,7 @@ import io.selfhostr.plimail.core.designsystem.MainTab
 import io.selfhostr.plimail.feature.contacts.ContactsGraph
 import io.selfhostr.plimail.feature.contacts.contactsGraph
 import io.selfhostr.plimail.feature.login.LoginGraph
+import io.selfhostr.plimail.feature.login.QrScanDestination
 import io.selfhostr.plimail.feature.login.loginGraph
 import io.selfhostr.plimail.feature.maillist.MailGraph
 import io.selfhostr.plimail.feature.maillist.mailListGraph
@@ -58,7 +59,7 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
             },
         )
         contactsGraph(navController)
-        settingsGraph(navController, appVersion = BuildConfig.VERSION_NAME)
+        settingsGraph(navController, appVersion = BuildConfig.VERSION_NAME, onScanQr = { navController.navigate(QrScanDestination) })
         mailReadGraph(
             onBack = { navController.popBackStack() },
             onCompose = { mode, messageId -> navController.navigate(ComposePlaceholderDestination(mode.name, messageId)) },

@@ -49,7 +49,7 @@ class ContactsRepository @Inject constructor(
                     else -> null
                 }
                 // 500 is the route's maximum; past it the list says how many more there are (`total`).
-                val page = contacts.contactsList(q = q, limit = listOf(PAGE.toString()), isAuto = isAuto).bodyOrThrow()
+                val page = contacts.contactsList(q = q, limit = PAGE, isAuto = isAuto).bodyOrThrow()
                 ContactPage(page.contacts.map { it.toSummary() }, page.total, page.total > page.contacts.size)
             }
         }

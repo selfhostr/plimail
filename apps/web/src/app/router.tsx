@@ -43,7 +43,6 @@ import {
   RegisterPage,
   ResetPage,
   ScheduledScreen,
-  SettingsNav,
   SettingsPage,
   StatusPage,
   TasksNav,
@@ -325,7 +324,7 @@ const settingsSection = createRoute({
       throw redirect({ to: '/settings/$section', params: { section: legacy.tab }, hash: legacy.part });
     }
   },
-  loader: () => load(SettingsPage, SettingsNav),
+  loader: () => load(SettingsPage),
   wrapInSuspense: true,
   component: function SettingsSection() {
     const { section } = settingsSection.useParams();

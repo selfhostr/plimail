@@ -28,6 +28,7 @@ export const defs: readonly Def[] = [
   // Everywhere
   { id: 'palette', scope: 'global', keys: [['mod', 'K']], label: k.palette, by: 'app' },
   // shell/sidebar.ts
+  { id: 'settings', scope: 'global', keys: [['mod', ',']], label: k.settings, by: 'app' },
   { id: 'sidebar', scope: 'global', keys: [['mod', 'B']], label: k.sidebar, by: 'screen' },
   { id: 'help', scope: 'global', keys: [['?']], label: k.help, by: 'app' },
   { id: 'search', scope: 'global', keys: [['/']], label: k.search, by: 'app' },

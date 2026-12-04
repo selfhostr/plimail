@@ -868,6 +868,7 @@ export const t = {
       move: 'Déplacer vers un dossier',
       send: 'Envoyer le message',
       palette: 'Palette de commandes',
+      settings: 'Ouvrir les réglages',
       sidebar: 'Replier ou déplier la colonne de gauche',
       help: 'Afficher cette aide',
       escape: 'Fermer une fenêtre ou un menu, quitter un champ',
@@ -911,6 +912,10 @@ export const t = {
   soon: 'Bientôt',
   settingsPage: {
     nav: 'Sections des réglages',
+    search: 'Rechercher un réglage',
+    noMatch: 'Aucun réglage ne correspond.',
+    close: 'Fermer les réglages',
+    accountsCount: (n: number) => (n === 1 ? '1 compte' : `${n} comptes`),
     saveError: "Impossible d'enregistrer ce réglage.",
     prefsError: 'Impossible de charger les réglages.',
   },

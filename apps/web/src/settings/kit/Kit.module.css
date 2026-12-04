@@ -5,8 +5,8 @@
 /* Groups one under the other: side by side they left gaps whenever one was taller than its neighbour. */
 .grid {
   display: grid;
-  grid-template-columns: minmax(0, 760px);
-  gap: 12px 48px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-12);
   align-items: start;
 }
 
@@ -27,7 +27,7 @@
   justify-content: space-between;
   gap: var(--space-6);
   min-height: 22px;
-  margin: var(--space-4) 0 0;
+  margin: 0 0 var(--space-4) var(--space-2);
 }
 
 .groupTitle {
@@ -51,18 +51,27 @@
   min-width: 0;
 }
 
+/* The rounded card a group's rows sit in (Réglages en fenêtre): rows separated by a line, content padded. */
+.card {
+  min-width: 0;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-raised);
+  overflow: hidden;
+}
+
 /* A row of Reglages.dc.html: label and hint on the left, the control on the right. */
 .row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 24px;
+  gap: 16px;
   min-height: 56px;
-  padding: 10px 0;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--c-line);
 }
 
-.group > .row:last-child,
+.card > .row:last-child,
 .list > li:last-child > .row {
   border-bottom: 0;
 }
@@ -78,7 +87,7 @@
 .wide > .list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(520px, 1fr));
-  column-gap: 48px;
+  column-gap: 0;
 }
 
 .lead {

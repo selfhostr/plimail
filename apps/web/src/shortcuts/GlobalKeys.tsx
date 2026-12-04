@@ -81,6 +81,12 @@ export function GlobalKeys() {
         el.blur();
       return;
     }
+    // Ctrl or ⌘ and a comma opens the settings window, even from a field, as in most desktop apps.
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === ',') {
+      e.preventDefault();
+      if (!pathname.startsWith('/settings')) void navigate({ to: '/settings' });
+      return;
+    }
     if (e.metaKey || e.ctrlKey || e.altKey || !shortcutsEnabled() || typingIn(e.target)) return;
     if (e.key.length !== 1) return;
     const scope = scopeOf(pathname);

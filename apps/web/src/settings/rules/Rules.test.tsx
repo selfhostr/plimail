@@ -13,6 +13,7 @@ import {
   sieveState,
 } from '../../mocks/settings/rules.ts';
 import { setRuleSeed } from '../../screens/mail/actions/ruleSeed.ts';
+import { nestedDialog } from '../../test/dialogs.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 // This section's mock server answers before the app-wide one (which other screens share).
@@ -121,7 +122,7 @@ describe('Règles de Plimail', () => {
     );
     await user.click(within(dialog).getByRole('checkbox', { name: /Arrêter les règles suivantes/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(nestedDialog()).toBeNull());
     const created = rulesState().at(-1);
     expect(created).toMatchObject({
       name: 'Promos',
@@ -179,7 +180,7 @@ describe('Règles de Plimail', () => {
     await waitFor(() => expect(within(folder).getByRole('option', { name: 'Archive' })).toBeTruthy());
     await user.selectOptions(folder, 'Archive');
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(nestedDialog()).toBeNull());
     expect(rulesState().at(-1)).toMatchObject({
       account_id: fx.accounts[0]?.id,
       actions: [{ type: 'move', value: 'Archive' }],
@@ -217,7 +218,7 @@ describe('Règles de Plimail', () => {
     await user.clear(value);
     await user.type(value, 'reçu');
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(nestedDialog()).toBeNull());
     expect(rulesState()[1]?.conditions).toEqual([{ field: 'subject', operator: 'contains', value: 'reçu' }]);
     expect(await within(rules).findByText(/Objet contient « reçu »/)).toBeTruthy();
   });
@@ -358,7 +359,7 @@ describe('Adresses bloquées', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Bloquer une adresse' });
     await user.type(within(dialog).getByRole('textbox', { name: 'Adresse' }), 'Nouveau@Pub.example');
     await user.click(within(dialog).getByRole('button', { name: 'Bloquer' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(nestedDialog()).toBeNull());
     expect(await within(group).findByText('nouveau@pub.example')).toBeTruthy();
     expect(blockedState().map((b) => b.email_address)).toEqual(['nouveau@pub.example', 'spam@pub.example']);
   });
@@ -439,7 +440,7 @@ describe('Filtres du serveur (Sieve)', () => {
     await user.type(within(dialog).getByRole('textbox', { name: 'Contient' }), 'facture');
     await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Action' }), 'Marquer comme lu');
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(nestedDialog()).toBeNull());
     expect(within(list).getByText('Objet contient « facture »')).toBeTruthy();
     expect(sieveSaves).toHaveLength(0);
 

@@ -10,6 +10,7 @@ import {
   securityHandlers,
   TOTP_CODE,
 } from '../../mocks/settings/security.ts';
+import { nestedDialog } from '../../test/dialogs.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { setWebAuthn } from './webauthn.ts';
 
@@ -94,7 +95,7 @@ describe('security: password', () => {
     await user.type(within(d).getByLabelText('Confirmer le nouveau mot de passe'), 'un-nouveau-mdp');
     await user.click(within(d).getByRole('button', { name: 'Changer le mot de passe' }));
     expect(await screen.findByText('Mot de passe changé.')).toBeTruthy();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(nestedDialog()).toBeNull();
   });
 
   it('shows the server refusal for a wrong current password and keeps the dialog open', async () => {
@@ -170,7 +171,7 @@ describe('security: two-factor', () => {
     expect(codes).toEqual(RECOVERY_CODES);
     await user.click(within(shown).getByRole('button', { name: "J'ai noté mes codes" }));
     expect(await screen.findByText('Activée')).toBeTruthy();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(nestedDialog()).toBeNull();
     expect(security.calls.cancelled).toBe(0);
   });
 
@@ -256,7 +257,7 @@ describe('security: recovery codes', () => {
     await user.click(within(shown).getByRole('button', { name: 'Copier' }));
     expect(await navigator.clipboard.readText()).toContain(RECOVERY_CODES[0] as string);
     await user.click(within(shown).getByRole('button', { name: "J'ai noté mes codes" }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(nestedDialog()).toBeNull());
     click.mockRestore();
   });
 

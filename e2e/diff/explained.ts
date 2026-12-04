@@ -142,6 +142,17 @@ const newRoutesRun14 = [
 const newRoutesRun14Reason =
   'new routes (#412 series recurrence rule and recurrence support, specs/api/calendar.md#calendarrecurrencesupport to #calendarseteventrecurrence; #427 image thumbnails, specs/api/mail-read.md#mailgetattachmentthumbnail; #413 admin user creation and session revocation, specs/api/admin.md#admincreateuser, #adminrevokeusersessions): the old backend has none and answers its HTML 404 page; a case that needs an id the old side never made does not run there (status 0)';
 
+/** New routes the contract run reaches on both backends since G2 run 15: the old one answers its 404. */
+const newRoutesRun15 = [
+  'sync.changes*',
+  'auth.deviceRefresh*',
+  'auth.revokeDevice*',
+  'accounts.sendVerification*',
+  'accounts.confirmVerification*',
+];
+const newRoutesRun15Reason =
+  'new routes (the mobile change feed, specs/api/sync.md#syncchanges; device token rotation and revocation, specs/api/auth.md#device-tokens; address verification of #443, specs/api/accounts.md#accountssendverification, #accountsconfirmverification): the old backend has none and answers its HTML 404 page, also without a session where the new one answers 401; a case that needs a device token the old side never issued does not run there (status 0)';
+
 /**
  * The old frontend asks for the reply draft hints of the INBOX rows again whenever its list refreshes
  * (a WebSocket count or sync event), with the same ids. When the refresh lands before the first ask,
@@ -1022,6 +1033,32 @@ export const explained: readonly Rule[] = [
     kind: ['content-type', 'type'],
     legacy: oldHtml404,
     reason: `${newRoutesRun14Reason}. The new one answers \`{ error }\``,
+  },
+  // ---- G2 run 15 ------------------------------------------------------------------------------
+  {
+    route: newRoutesRun15,
+    source: 'contract',
+    kind: 'status',
+    legacy: (v) => v === 404 || v === 0,
+    reason: newRoutesRun15Reason,
+  },
+  {
+    route: newRoutesRun15,
+    source: 'contract',
+    path: ['content-type', 'response'],
+    kind: ['content-type', 'type'],
+    legacy: oldHtml404,
+    reason: `${newRoutesRun15Reason}. The new one answers \`{ error }\``,
+  },
+  {
+    route: ['accounts.*', 'GET /api/accounts', 'POST /api/accounts', 'PUT /api/accounts/*'],
+    source: ['har', 'contract'],
+    path: ['response.verified', 'response[].verified'],
+    kind: 'extra-key',
+    legacy: '(absent)',
+    new: (v) => typeof v === 'boolean',
+    reason:
+      'a new field (#443, specs/api/accounts.md, Address verification): `verified` of an account, false until its user proves they receive mail at the address; the old backend has no such field and its frontend does not read it',
   },
   {
     route: 'mail.getAttachment [range]',

@@ -35,7 +35,11 @@ class LockViewModelTest {
         locked = true
     }
     private val appLock = AppLock(prefs, sessions, mock.api<AuthApi>(), Clock.systemUTC()).apply { onForeground() }
-    private val vm = LockViewModel(appLock, sessions, mock.api<AuthApi>())
+
+    // Built on first use, so after MainDispatcherExtension.beforeEach. Made as a field (before the extension runs),
+    // viewModelScope is on the real Main and its settings collector lands on another thread, at any moment: the PIN
+    // length can then reach the state after the digits, which wait for a 6th digit and never send.
+    private val vm by lazy { LockViewModel(appLock, sessions, mock.api<AuthApi>()) }
 
     @AfterEach
     fun close() = mock.close()

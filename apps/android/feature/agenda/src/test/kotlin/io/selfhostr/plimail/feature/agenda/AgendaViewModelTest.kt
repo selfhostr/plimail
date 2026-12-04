@@ -55,7 +55,8 @@ class AgendaViewModelTest {
         }
     }
 
-    private val vm by lazy { AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock) }
+    private val store = InMemoryAgendaViewStore()
+    private val vm by lazy { AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store).also { it.undoWindowMs = Long.MAX_VALUE } }
 
     @AfterEach
     fun close() = mock.close()
@@ -257,39 +258,94 @@ class AgendaViewModelTest {
         assertFalse(s.editor!!.saving)
     }
 
+    private fun deleteRequests() = requests.filter { it.first.method == "DELETE" }
+
     @Test
-    fun `deleting one occurrence of a series`() = runTest {
+    fun `deleting one occurrence of a series is held back, then sent`() = runTest {
         loaded()
         vm.open(Fixtures.event("e-hebdo:2026-12-03T09:00:00"))
         vm.askDelete()
         assertEquals(Prompt.DeleteScope, vm.state.value.prompt)
         vm.delete(EditScope.This)
-        val s = until { it.detail == null && !it.busy }
+        assertNull(vm.state.value.detail)
+        assertTrue(vm.state.value.events.none { it.id == "e-hebdo:2026-12-03T09:00:00" })
+        assertTrue(vm.state.value.events.any { it.id == "e-hebdo:2026-12-10T09:00:00" })
+        assertTrue(deleteRequests().isEmpty())
+        vm.commitPending()
+        awaitRequests(requests.size.coerceAtLeast(1))
+        withContext(Dispatchers.IO) { while (deleteRequests().isEmpty()) Thread.sleep(10) }
         val (request, body) = sent("DELETE", "/api/calendar/events/e-hebdo")
         assertEquals("this", request.requestUrl!!.queryParameter("scope"))
         assertEquals("2026-12-03T09:00:00", request.requestUrl!!.queryParameter("recurrenceId"))
         assertEquals("Europe/Zurich", json(body)["timezone"]!!.jsonPrimitive.content)
-        assertNull(s.prompt)
+        assertNull(vm.state.value.pending)
     }
 
     @Test
-    fun `deleting a single event asks for a confirmation`() = runTest {
+    fun `undoing a delete brings the event back and sends nothing`() = runTest {
         loaded()
         vm.open(Fixtures.event("e-sport"))
         vm.askDelete()
         assertEquals(Prompt.ConfirmDelete, vm.state.value.prompt)
         vm.delete(EditScope.All)
-        until { it.detail == null && !it.busy }
-        assertEquals("all", sent("DELETE", "/api/calendar/events/e-sport").first.requestUrl!!.queryParameter("scope"))
+        assertNull(vm.state.value.prompt)
+        assertTrue(vm.state.value.events.none { it.id == "e-sport" })
+        vm.undo()
+        assertTrue(vm.state.value.events.any { it.id == "e-sport" })
+        assertNull(vm.state.value.pending)
+        vm.commitPending()
+        assertTrue(deleteRequests().isEmpty())
     }
 
     @Test
-    fun `answering an invitation`() = runTest {
+    fun `a reload while a delete waits keeps the event hidden`() = runTest {
+        loaded()
+        vm.open(Fixtures.event("e-sport"))
+        vm.delete(EditScope.All)
+        vm.refresh()
+        val s = until { !it.loading }
+        assertTrue(s.events.none { it.id == "e-sport" })
+    }
+
+    @Test
+    fun `a failed delete puts the event back from the server`() = runTest {
+        loaded()
+        routes["DELETE /api/calendar/events/e-sport"] = 403 to """{"error":"x","code":"read_only"}"""
+        vm.open(Fixtures.event("e-sport"))
+        vm.delete(EditScope.All)
+        vm.commitPending()
+        val s = until { it.error != null && !it.loading && it.events.any { e -> e.id == "e-sport" } }
+        assertEquals(AgendaError.ReadOnly, s.error)
+    }
+
+    @Test
+    fun `answering an invitation shows it at once and sends it on commit`() = runTest {
         loaded()
         vm.answer(Fixtures.event("e-jeudi"), Answer.Tentative)
-        until { !it.busy && requests.any { r -> r.first.method == "POST" } }
-        val body = json(sent("POST", "/api/calendar/events/e-jeudi/reply").second)
-        assertEquals("TENTATIVE", body["status"]!!.jsonPrimitive.content)
+        assertEquals("TENTATIVE", vm.state.value.events.first { it.id == "e-jeudi" }.myStatus)
+        assertTrue(requests.none { it.first.method == "POST" && it.first.requestUrl!!.encodedPath.endsWith("/reply") })
+        vm.commitPending()
+        withContext(Dispatchers.IO) { while (requests.none { it.first.requestUrl!!.encodedPath.endsWith("/reply") }) Thread.sleep(10) }
+        assertEquals("TENTATIVE", json(sent("POST", "/api/calendar/events/e-jeudi/reply").second)["status"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `undoing an answer restores the previous one`() = runTest {
+        loaded()
+        vm.answer(Fixtures.event("e-jeudi"), Answer.Declined)
+        vm.undo()
+        assertEquals("NEEDS-ACTION", vm.state.value.events.first { it.id == "e-jeudi" }.myStatus)
+        vm.commitPending()
+        assertTrue(requests.none { it.first.requestUrl!!.encodedPath.endsWith("/reply") })
+    }
+
+    @Test
+    fun `the chosen view is remembered and read at start`() = runTest {
+        loaded()
+        vm.setView(AgendaView.List)
+        assertEquals(AgendaView.List, store.view)
+        val again = AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store)
+        assertEquals(AgendaView.List, again.state.value.view)
     }
 
     @Test

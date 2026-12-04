@@ -27,6 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -164,10 +166,7 @@ fun ReadScreen(state: ReadUiState, actions: ReadActions, renderBody: BodyRendere
 }
 
 private fun ReadNotice.text() = when (this) {
-    ReadNotice.NoArchiveFolder -> R.string.read_notice_no_archive
-    ReadNotice.NoTrash -> R.string.read_notice_no_trash
     ReadNotice.ActionFailed -> R.string.read_notice_failed
-    ReadNotice.MoveFailed -> R.string.read_notice_move_failed
     ReadNotice.DownloadFailed -> R.string.read_notice_download_failed
     ReadNotice.NoApp -> R.string.read_notice_no_app
 }
@@ -482,10 +481,35 @@ private fun ActionBar(enabled: Boolean, actions: ReadActions, onMore: () -> Unit
             BarAction(ReadIcons.Archive, stringResource(R.string.read_action_archive), enabled, actions::archive)
             BarAction(ReadIcons.Delete, stringResource(R.string.read_action_delete), enabled, actions::delete)
             BarAction(ReadIcons.Move, stringResource(R.string.read_action_move), enabled, actions::openMove)
-            BarAction(ReadIcons.Reply, stringResource(R.string.read_action_reply), true) { actions.compose(ComposeMode.Reply) }
+            ReplyAction(actions)
             BarAction(ReadIcons.MoreBar, stringResource(R.string.read_action_more), true, onMore)
         }
     }
+}
+
+/** One « Répondre » (retour 92): a touch opens Répondre, Répondre à tous, Transférer, as Apple Mail. */
+@Composable
+private fun RowScope.ReplyAction(actions: ReadActions) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Box(Modifier.weight(1f)) {
+        Row { BarAction(ReadIcons.Reply, stringResource(R.string.read_action_reply), true) { open = true } }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = PlimailTheme.colors.surfaceRaised) {
+            ReplyItem(ReadIcons.Reply, stringResource(R.string.read_action_reply)) { open = false; actions.compose(ComposeMode.Reply) }
+            ReplyItem(ReadIcons.ReplyAll, stringResource(R.string.read_action_reply_all)) { open = false; actions.compose(ComposeMode.ReplyAll) }
+            ReplyItem(ReadIcons.Forward, stringResource(R.string.read_action_forward)) { open = false; actions.compose(ComposeMode.Forward) }
+        }
+    }
+}
+
+@Composable
+private fun ReplyItem(icon: ImageVector, label: String, onClick: () -> Unit) {
+    val colors = PlimailTheme.colors
+    DropdownMenuItem(
+        text = { Text(label, style = TextStyle(fontSize = FontSize.input), color = colors.ink) },
+        leadingIcon = { Icon(icon, contentDescription = null, tint = colors.ink, modifier = Modifier.size(22.dp)) },
+        onClick = onClick,
+        modifier = Modifier.heightIn(min = 48.dp),
+    )
 }
 
 @Composable
@@ -507,8 +531,6 @@ private fun RowScope.BarAction(icon: ImageVector, label: String, enabled: Boolea
 private fun MoreSheet(message: ReaderMessage, onDismiss: () -> Unit, actions: ReadActions) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = PlimailTheme.colors.surfaceRaised) {
         Column(modifier = Modifier.navigationBarsPadding().padding(bottom = Space.s8)) {
-            SheetItem(ReadIcons.ReplyAll, stringResource(R.string.read_action_reply_all)) { onDismiss(); actions.compose(ComposeMode.ReplyAll) }
-            SheetItem(ReadIcons.Forward, stringResource(R.string.read_action_forward)) { onDismiss(); actions.compose(ComposeMode.Forward) }
             SheetItem(ReadIcons.Flag, stringResource(if (message.isStarred) R.string.read_action_unflag else R.string.read_action_flag)) { onDismiss(); actions.toggleFlag() }
             SheetItem(ReadIcons.Unread, stringResource(R.string.read_action_unread)) { onDismiss(); actions.markUnread() }
         }

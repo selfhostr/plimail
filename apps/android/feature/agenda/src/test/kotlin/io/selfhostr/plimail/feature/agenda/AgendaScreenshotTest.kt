@@ -56,6 +56,19 @@ class AgendaScreenshotTest {
     fun list() = screen("list", base.copy(view = AgendaView.List, selected = LocalDate.of(2026, 12, 1)))
 
     @Test
+    fun undoBar() = screen("undo", base.copy(pending = PendingChange.Delete(Fixtures.event("e-sport"), EditScope.All)))
+
+    @Test
+    fun noCalendarsIsScrollable() = screen("no_calendars", base.copy(calendars = emptyList(), events = emptyList()))
+
+    @Test
+    fun viewSwitchIsVisible() {
+        compose.setContent { PlimailTheme { AgendaScreen(base, actions) } }
+        listOf("Mois", "Semaine", "Liste").forEach { compose.onNodeWithText(it).assertHeightIsAtLeast(44.dp).assertHasClickAction() }
+        compose.onNodeWithText("Décembre").assertExists()
+    }
+
+    @Test
     fun emptyDay() = screen("empty_day", base.copy(selected = LocalDate.of(2026, 12, 5)))
 
     @Test
@@ -63,6 +76,22 @@ class AgendaScreenshotTest {
 
     @Test
     fun detailInvitation() = screen("detail_invitation", base.copy(detail = Fixtures.event("e-jeudi")))
+
+    @Test
+    fun detailOwnEvent() = screen("detail_own", base.copy(detail = Fixtures.event("e-sport")))
+
+    @Test
+    fun detailButtonsAreReachable() {
+        compose.setContent { PlimailTheme { AgendaScreen(base.copy(detail = Fixtures.event("e-sport")), actions) } }
+        listOf("Modifier", "Supprimer").forEach { compose.onNodeWithContentDescription(it).assertHeightIsAtLeast(44.dp).assertHasClickAction() }
+    }
+
+    @Test
+    fun readOnlyCalendarHidesEditAndDelete() {
+        compose.setContent { PlimailTheme { AgendaScreen(base.copy(detail = Fixtures.event("e-jeudi")), actions) } }
+        compose.onNodeWithContentDescription("Modifier").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Supprimer").assertDoesNotExist()
+    }
 
     @Test
     fun detailSeries() = screen("detail_series", base.copy(detail = Fixtures.event("e-hebdo:2026-12-03T09:00:00")))

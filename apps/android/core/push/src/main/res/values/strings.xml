@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- French copy of the push notifications (vouvoiement). -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <string name="push_channel_new_mail">Nouveaux messages</string>
+    <string name="push_channel_new_mail_description">Un nouveau message arrive dans un compte qui vous notifie.</string>
+    <string name="push_new_message">Nouveau message</string>
+    <!-- Two or more: one message is push_new_message. -->
+    <plurals name="push_new_messages">
+        <item quantity="one">%d nouveau message</item>
+        <item quantity="many">%d nouveaux messages</item>
+        <item quantity="other">%d nouveaux messages</item>
+    </plurals>
+</resources>

@@ -165,7 +165,7 @@ fun DevicesScreen(state: DevicesUiState, actions: DevicesActions) {
 
 /** A label over a group, as the section titles of the mockup. */
 @Composable
-private fun Section(title: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+internal fun Section(title: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         Text(
             title.uppercase(Locale.FRENCH),

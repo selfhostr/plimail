@@ -6,13 +6,14 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.api.models.AccountWithAliases
 import io.selfhostr.plimail.api.models.MailFolder
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.ui.ToastText
+import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.maillist.data.FolderKind
 import io.selfhostr.plimail.feature.maillist.data.MailAction
 import io.selfhostr.plimail.feature.maillist.data.MailFailure
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import io.selfhostr.plimail.feature.maillist.data.MailRow
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
-import io.selfhostr.plimail.feature.maillist.data.PendingTrash
 import io.selfhostr.plimail.feature.maillist.data.kind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -63,10 +64,8 @@ data class MessageItem(
 }
 
 /** A toast at the bottom of the list. */
+/** What the list says on its own (« Annuler » after an action is the app's `UndoCenter`). */
 sealed interface Notice {
-    /** Sent to the trash, with « Annuler » while the undo window lasts. */
-    data class Trashed(val count: Int) : Notice
-    data class Archived(val count: Int) : Notice
     data class Failed(val failure: MailFailure) : Notice
 
     /** `mail.syncNow` answered 429: 20 syncs a minute at most, as on the web. */
@@ -134,15 +133,15 @@ private data class Local(
 class InboxViewModel @Inject constructor(
     private val repo: MailRepository,
     private val clock: MailClock,
+    private val undoCenter: UndoCenter,
 ) : ViewModel() {
     private val local = MutableStateFlow(Local())
-    private var pending: PendingTrash? = null
     private var noticeJob: Job? = null
 
     val state: StateFlow<InboxUiState> = combine(
         repo.current,
         repo.pages,
-        repo.hidden,
+        combine(repo.hidden, undoCenter.hidden) { a, b -> a + b },
         combine(repo.accounts, repo.folders, ::Pair),
         local,
     ) { mailbox, pages, hidden, (accounts, folders), l ->
@@ -230,7 +229,15 @@ class InboxViewModel @Inject constructor(
 
     fun toggleRead(id: String) {
         val row = state.value.rows.find { it.id == id } ?: return
-        viewModelScope.launch { repo.setRead(listOf(id), read = row.unread) }
+        setRead(listOf(id), read = row.unread)
+    }
+
+    /** Sent at once; « Annuler » sends the opposite. */
+    private fun setRead(ids: List<String>, read: Boolean) {
+        viewModelScope.launch { repo.setRead(ids, read) }
+        val text = if (read) ToastText(R.string.mail_done_read_one, R.string.mail_done_read_many, ids.size)
+        else ToastText(R.string.mail_done_unread_one, R.string.mail_done_unread_many, ids.size)
+        undoCenter.offer(text) { viewModelScope.launch { repo.setRead(ids, !read) } }
     }
 
     fun archive(id: String) = archive(listOf(id))
@@ -246,13 +253,19 @@ class InboxViewModel @Inject constructor(
     fun readSelection() {
         val ids = takeSelection() ?: return
         val read = state.value.let { s -> s.rows.any { it.id in ids && it.unread } }
-        viewModelScope.launch { repo.setRead(ids, read) }
+        setRead(ids, read)
     }
 
     fun starSelection() {
         val ids = takeSelection() ?: return
         val starred = !state.value.rows.filter { it.id in ids }.all { it.starred }
+        val before = state.value.rows.filter { it.id in ids }.associate { it.id to it.starred }
         viewModelScope.launch { repo.setStarred(ids, starred) }
+        val text = if (starred) ToastText(R.string.mail_done_starred_one, R.string.mail_done_starred_many, ids.size)
+        else ToastText(R.string.mail_done_unstarred_one, R.string.mail_done_unstarred_many, ids.size)
+        undoCenter.offer(text) {
+            viewModelScope.launch { before.entries.groupBy({ it.value }, { it.key }).forEach { (was, of) -> repo.setStarred(of, was) } }
+        }
     }
 
     fun archiveSelection() {
@@ -263,11 +276,9 @@ class InboxViewModel @Inject constructor(
         trash(takeSelection() ?: return)
     }
 
-    /** « Annuler »: the trashed rows come back if the trash was not sent yet. */
+    /** « Annuler »: the held archive or trash does not happen, a flag change is sent back. */
     fun undo() {
-        pending?.undo()
-        pending = null
-        dismissNotice()
+        undoCenter.undo()
     }
 
     fun dismissNotice() {
@@ -275,15 +286,13 @@ class InboxViewModel @Inject constructor(
         local.update { it.copy(notice = null) }
     }
 
-    private fun archive(ids: List<String>) {
-        show(Notice.Archived(ids.size))
-        viewModelScope.launch { repo.archive(ids) }
-    }
+    // Held for the undo window, then sent by the UndoCenter on the app's scope (leaving the list or the app
+    // does not cancel them); a failure comes back on repo.failures.
+    private fun archive(ids: List<String>) =
+        undoCenter.hold(ToastText(R.string.mail_done_archived_one, R.string.mail_done_archived_many, ids.size), ids) { repo.archive(ids) }
 
-    private fun trash(ids: List<String>) {
-        pending = repo.trash(ids)
-        show(Notice.Trashed(ids.size), repo.undoWindowMs)
-    }
+    private fun trash(ids: List<String>) =
+        undoCenter.hold(ToastText(R.string.mail_done_trashed_one, R.string.mail_done_trashed_many, ids.size), ids) { repo.trash(ids) }
 
     /** The selected ids in list order, and the selection cleared; null when nothing was selected. */
     private fun takeSelection(): List<String>? {

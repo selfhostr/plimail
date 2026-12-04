@@ -35,7 +35,9 @@ object BodyDocument {
             append("<!doctype html><html><head><meta charset=\"utf-8\">")
             append("<meta http-equiv=\"Content-Security-Policy\" content=\"").append(csp).append("\">")
             append("<meta name=\"referrer\" content=\"no-referrer\">")
-            append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+            // HTML: no initial scale, so the WebView's overview mode zooms a mail wider than the screen (a 600 px
+            // newsletter) out to fit it whole, and pinching zooms back in (retour 91). Text always fits.
+            append("<meta name=\"viewport\" content=\"").append(if (body.html != null) HTML_VIEWPORT else TEXT_VIEWPORT).append("\">")
             append("<meta name=\"color-scheme\" content=\"").append(if (useDark) "dark" else "light").append("\">")
             append("<style>")
             append("html{color-scheme:").append(if (useDark) "dark" else "light").append(";background:").append(background)
@@ -50,6 +52,9 @@ object BodyDocument {
             append("</head><body>").append(content).append("</body></html>")
         }
     }
+
+    const val HTML_VIEWPORT = "width=device-width, minimum-scale=0.1, maximum-scale=5, user-scalable=yes"
+    const val TEXT_VIEWPORT = "width=device-width, initial-scale=1"
 
     fun escape(text: String): String = buildString(text.length) {
         text.forEach { c ->

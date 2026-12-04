@@ -35,11 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -63,6 +59,7 @@ import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Radius
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
+import io.selfhostr.plimail.core.designsystem.Symbols
 import java.time.Duration
 import java.time.Instant
 
@@ -327,20 +324,8 @@ internal fun QrError.message(): Int = when (this) {
 
 /** The icons of Scan.dc.html and Approve.dc.html that the design system does not have. */
 internal object QrIcons {
-    val Torch: ImageVector by lazy { icon("Torch", "M8 3h8l-1 6H9zM9 9h6v12H9zM12 13v3", 2f) }
-    val Monitor: ImageVector by lazy { icon("Monitor", "M3 5h18v11H3zM8 20h8M12 16v4", 1.8f) }
-    val Phone: ImageVector by lazy { icon("Phone", "M7 3h10v18H7zM11 18h2", 1.8f) }
-    val Warning: ImageVector by lazy { icon("Warning", "M12 3 2 20h20zM12 10v4M12 17v.5", 2f) }
-
-    private fun icon(name: String, d: String, stroke: Float) =
-        ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
-            addPath(
-                pathData = addPathNodes(d),
-                fill = null,
-                stroke = SolidColor(androidx.compose.ui.graphics.Color.Black),
-                strokeLineWidth = stroke,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            )
-        }.build()
+    val Torch: ImageVector get() = Symbols.FlashlightOn
+    val Monitor: ImageVector get() = Symbols.Computer
+    val Phone: ImageVector get() = Symbols.Smartphone
+    val Warning: ImageVector get() = Symbols.Warning
 }

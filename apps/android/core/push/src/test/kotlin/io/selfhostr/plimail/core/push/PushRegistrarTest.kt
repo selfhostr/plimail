@@ -1,0 +1,241 @@
+package io.selfhostr.plimail.core.push
+
+import io.selfhostr.plimail.api.endpoints.PushApi
+import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.testing.MockServer
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import java.util.concurrent.CopyOnWriteArrayList
+
+class FakeFcm(override val available: Boolean = true, var current: String = "fcm-1") : FcmTokens {
+    var deleted = 0
+
+    override suspend fun token() = current
+
+    override suspend fun delete() {
+        deleted++
+    }
+}
+
+/** Both the instance and the relay on one MockWebServer, answered by method and path, every request kept. */
+class PushRoutes(mock: MockServer) {
+    private val answers = mutableMapOf<String, Pair<Int, String>>()
+    val requests = CopyOnWriteArrayList<RecordedRequest>()
+    val bodies = CopyOnWriteArrayList<String>()
+
+    init {
+        mock.server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requests += request
+                bodies += request.body.readUtf8()
+                val key = "${request.method} ${request.requestUrl!!.encodedPath}"
+                val (status, body) = synchronized(answers) { answers[key] } ?: (500 to """{"error":"no route $key"}""")
+                return MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody(body)
+            }
+        }
+    }
+
+    fun on(route: String, status: Int, body: String) = synchronized(answers) { answers[route] = status to body }
+
+    val asked: List<String> get() = requests.map { "${it.method} ${it.requestUrl!!.encodedPath}" }
+
+    fun body(route: String): JsonObject =
+        Json.parseToJsonElement(bodies[asked.lastIndexOf(route)]).jsonObject
+}
+
+private const val VAPID = "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8"
+
+fun device(id: String, previews: Boolean = false) = """
+    {"device":{"id":"$id","platform":"android","deviceTokenId":"d1","appVersion":"0.1.0","locale":"fr-CH",
+     "previews":$previews,"createdAt":"2026-12-04T10:00:00.000Z","updatedAt":"2026-12-04T10:00:00.000Z","lastPushAt":null}}
+""".trimIndent()
+
+class PushRegistrarTest {
+    private val mock = MockServer(token = "plmd_t")
+    private val routes = PushRoutes(mock)
+    private val relayUrl = mock.server.url("/").toString().trimEnd('/')
+    private val store = InMemoryPushStore()
+    private val fcm = FakeFcm()
+    private val registrar = PushRegistrar(mock.api<PushApi>(), PushRelayClient(), store, fcm, mock.current, PushAppInfo("0.1.0", "fr-CH"))
+
+    @AfterEach
+    fun close() = mock.close()
+
+    private fun serverReady() {
+        routes.on("GET /api/push/config", 200, """{"vapidPublicKey":"$VAPID","relayUrl":"$relayUrl"}""")
+        routes.on("POST /register", 201, """{"endpoint":"$relayUrl/push/rt-1","token":"rt-1"}""")
+        routes.on("POST /api/push/devices", 200, device("i-1"))
+        routes.on("DELETE /api/push/devices/i-1", 200, """{"ok":true}""")
+        routes.on("DELETE /register/rt-1", 204, "")
+    }
+
+    @Test
+    fun `turning push on registers with the relay, then with the instance, and keeps the result`() = runTest {
+        serverReady()
+        registrar.enable(previews = true)
+
+        assertEquals(listOf("GET /api/push/config", "POST /register", "POST /api/push/devices"), routes.asked)
+        val relay = routes.body("POST /register")
+        assertEquals("fcm", relay["platform"]!!.jsonPrimitive.content)
+        assertEquals("fcm-1", relay["deviceToken"]!!.jsonPrimitive.content)
+        assertEquals(VAPID, relay["applicationServerKey"]!!.jsonPrimitive.content)
+        // The FCM token never goes to the instance, nor the bearer token to the relay.
+        assertNull(routes.requests[1].getHeader("Authorization"))
+        assertEquals("Bearer plmd_t", routes.requests[2].getHeader("Authorization"))
+        val body = routes.body("POST /api/push/devices")
+        assertFalse("fcm-1" in body.toString())
+        assertEquals("android", body["platform"]!!.jsonPrimitive.content)
+        assertEquals("$relayUrl/push/rt-1", body["endpoint"]!!.jsonPrimitive.content)
+        val state = store.state!!
+        assertEquals(state.publicKey, body["keys"]!!.jsonObject["p256dh"]!!.jsonPrimitive.content)
+        assertEquals(state.auth, body["keys"]!!.jsonObject["auth"]!!.jsonPrimitive.content)
+        assertEquals("0.1.0", body["appVersion"]!!.jsonPrimitive.content)
+        assertEquals("fr-CH", body["locale"]!!.jsonPrimitive.content)
+        assertTrue(body["previews"]!!.jsonPrimitive.boolean)
+
+        assertTrue(state.enabled)
+        assertEquals(PushRegistration(mock.current.url.toString(), "fcm-1", relayUrl, "rt-1", "i-1", true), state.registration)
+        assertNotNull(registrar.decryptionKeys())
+    }
+
+    @Test
+    fun `a server without relay leaves push off and the relay untouched`() = runTest {
+        routes.on("GET /api/push/config", 200, """{"vapidPublicKey":"$VAPID","relayUrl":null}""")
+        assertThrows<PushNotConfiguredException> { registrar.enable(previews = false) }
+        assertEquals(listOf("GET /api/push/config"), routes.asked)
+        assertTrue(store.state?.enabled != true)
+        assertNull(registrar.decryptionKeys())
+    }
+
+    @Test
+    fun `an instance that refuses the install drops the new relay entry`() = runTest {
+        serverReady()
+        routes.on("POST /api/push/devices", 409, """{"error":"Too many devices registered: remove one first."}""")
+        val e = assertThrows<ApiException> { registrar.enable(previews = false) }
+        assertEquals(409, e.status)
+        assertEquals("DELETE /register/rt-1", routes.asked.last())
+        assertEquals("fcm-1", routes.body("DELETE /register/rt-1")["deviceToken"]!!.jsonPrimitive.content)
+        assertTrue(store.state?.enabled != true)
+    }
+
+    @Test
+    fun `a new FCM token registers again and drops the old install and relay entry`() = runTest {
+        serverReady()
+        registrar.enable(previews = false)
+        routes.on("POST /register", 201, """{"endpoint":"$relayUrl/push/rt-2","token":"rt-2"}""")
+        routes.on("POST /api/push/devices", 200, device("i-2"))
+
+        registrar.onNewToken("fcm-2")
+
+        assertEquals(
+            listOf("GET /api/push/config", "POST /register", "POST /api/push/devices", "DELETE /api/push/devices/i-1", "DELETE /register/rt-1"),
+            routes.asked.drop(3),
+        )
+        assertEquals("fcm-2", routes.body("POST /register")["deviceToken"]!!.jsonPrimitive.content)
+        assertEquals("fcm-1", routes.body("DELETE /register/rt-1")["deviceToken"]!!.jsonPrimitive.content)
+        assertEquals("i-2", store.state!!.registration!!.installId)
+        assertEquals("fcm-2", store.state!!.registration!!.fcmToken)
+    }
+
+    @Test
+    fun `at start, nothing on the network while the token is the same, a registration when it changed`() = runTest {
+        serverReady()
+        registrar.enable(previews = false)
+        registrar.refresh()
+        assertEquals(3, routes.requests.size)
+
+        fcm.current = "fcm-2"
+        routes.on("POST /register", 201, """{"endpoint":"$relayUrl/push/rt-2","token":"rt-2"}""")
+        registrar.refresh()
+        assertEquals("fcm-2", store.state!!.registration!!.fcmToken)
+    }
+
+    @Test
+    fun `push off or signed out, no registration at start or on a new token`() = runTest {
+        serverReady()
+        registrar.refresh()
+        registrar.onNewToken("fcm-9")
+        store.state = PushState.fresh().copy(enabled = true)
+        mock.current.clear()
+        registrar.refresh()
+        registrar.onNewToken("fcm-9")
+        assertTrue(routes.requests.isEmpty())
+    }
+
+    @Test
+    fun `turning push off unregisters from the instance then the relay`() = runTest {
+        serverReady()
+        registrar.enable(previews = false)
+        registrar.disable()
+        assertEquals(listOf("DELETE /api/push/devices/i-1", "DELETE /register/rt-1"), routes.asked.drop(3))
+        assertFalse(store.state!!.enabled)
+        assertNull(store.state!!.registration)
+        assertNull(registrar.decryptionKeys())
+        assertEquals(1, fcm.deleted)
+    }
+
+    @Test
+    fun `turning push off fails, and stays on, when the instance cannot be told`() = runTest {
+        serverReady()
+        registrar.enable(previews = false)
+        routes.on("DELETE /api/push/devices/i-1", 500, """{"error":"boom"}""")
+        assertThrows<ApiException> { registrar.disable() }
+        assertTrue(store.state!!.enabled)
+        assertNotNull(store.state!!.registration)
+    }
+
+    @Test
+    fun `sign-out unregisters everywhere and forgets the keys, even when the instance fails`() = runTest {
+        serverReady()
+        registrar.enable(previews = false)
+        routes.on("DELETE /api/push/devices/i-1", 500, """{"error":"boom"}""")
+        registrar.signOut()
+        assertEquals(listOf("DELETE /api/push/devices/i-1", "DELETE /register/rt-1"), routes.asked.drop(3))
+        assertNull(store.state)
+        assertEquals(1, fcm.deleted)
+    }
+
+    @Test
+    fun `a dead token, the relay entry and the keys go, the instance is not asked`() = runTest {
+        serverReady()
+        registrar.enable(previews = false)
+        mock.current.clear()
+        registrar.forget()
+        assertEquals(listOf("DELETE /register/rt-1"), routes.asked.drop(3))
+        assertNull(store.state)
+    }
+
+    @Test
+    fun `previews changed while on, registered again with them`() = runTest {
+        serverReady()
+        registrar.enable(previews = false)
+        routes.on("POST /api/push/devices", 200, device("i-1", previews = true))
+        registrar.setPreviews(true)
+        assertTrue(routes.body("POST /api/push/devices")["previews"]!!.jsonPrimitive.boolean)
+        assertTrue(store.state!!.registration!!.previews)
+        // Same endpoint: nothing to drop.
+        assertFalse(routes.asked.any { it.startsWith("DELETE") })
+    }
+
+    @Test
+    fun `the locale tag keeps language and region only`() {
+        assertEquals("fr-CH", PushAppInfo.localeTag(java.util.Locale.forLanguageTag("fr-CH-u-fw-mon")))
+        assertEquals("de", PushAppInfo.localeTag(java.util.Locale.GERMAN))
+        assertEquals("fr", PushAppInfo.localeTag(java.util.Locale.ROOT))
+    }
+}

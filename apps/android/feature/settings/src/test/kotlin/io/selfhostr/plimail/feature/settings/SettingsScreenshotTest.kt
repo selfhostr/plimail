@@ -57,11 +57,19 @@ class SettingsScreenshotTest {
         NotificationsScreen(AccountsUiState(accounts = accounts, loading = false), object : AccountsActions {})
     }
 
+    private val signatureList = listOf(SignatureItem("s1", "Travail", "Noé, Atelier Martin"), SignatureItem("s2", "Perso", "Noé"))
+
     @Test
     fun signatures() = shot("signatures") {
         SignaturesScreen(
             SignaturesUiState(
-                signatures = listOf(SignatureItem("s1", "Travail", "Noé, Atelier Martin"), SignatureItem("s2", "Perso", "Noé")),
+                signatures = signatureList,
+                targets = listOf(
+                    SignatureTarget("a", null, "Personnel", "noe@exemple.ch", "s2"),
+                    SignatureTarget("a", "al1", "Noé Atelier", "noe@atelier.ch", null),
+                    SignatureTarget("b", null, "Travail", "noe@atelier.ch", "s1"),
+                    SignatureTarget("c", null, "Association", "info@club.ch", null),
+                ),
                 loading = false,
             ),
             object : SignaturesActions {},
@@ -69,12 +77,48 @@ class SettingsScreenshotTest {
     }
 
     @Test
+    fun signaturesPicking() = shot("signatures_picking") {
+        val t = SignatureTarget("b", null, "Travail", "noe@atelier.ch", "s1")
+        SignaturesScreen(SignaturesUiState(signatures = signatureList, targets = listOf(t), loading = false, picking = t), object : SignaturesActions {})
+    }
+
+    @Test
     fun signatureFormatted() = shot("signature_formatted") {
         SignatureEditScreen(
-            SignatureEditUiState(isNew = false, name = "Travail", text = "Noé\nAtelier Martin\nhttps://atelier.ch", editable = false),
+            SignatureEditUiState(isNew = false, name = "Travail", text = "Noé\nAtelier Martin", editable = false, previewHtml = "<div><b>Noé</b></div><div>Atelier Martin</div>"),
             object : SignatureEditActions {},
         )
     }
+
+    @Test
+    fun signatureLosesFormatting() = shot("signature_loses_formatting") {
+        SignatureEditScreen(
+            SignatureEditUiState(isNew = false, name = "Travail", text = "Noé\nAtelier Martin", editable = false, previewHtml = "<div><b>Noé</b></div>", confirmText = true),
+            object : SignatureEditActions {},
+        )
+    }
+
+    private val pgpState = PgpUiState(
+        own = listOf(
+            OwnKeyItem("k1", "3a1f90c2aabbccdd11223344556677889900eeff", listOf("noe@exemple.ch"), "Personnel", "a", auto = true, stale = false),
+            OwnKeyItem("k2", "0011223344556677889900aabbccddeeff001122", listOf("noe@atelier.ch"), null, null, auto = false, stale = true),
+        ),
+        keyring = listOf(
+            KeyringItem("zoe@autre.ch", "AAAA1111BBBB2222CCCC3333DDDD4444EEEE5555", "wkd", false),
+            KeyringItem("max@club.ch", "FFFF1111BBBB2222CCCC3333DDDD4444EEEE5555", "manual", true),
+        ),
+        accounts = accounts,
+        loading = false,
+    )
+
+    @Test
+    fun pgp() = shot("pgp") { PgpScreen(pgpState, object : PgpActions {}) }
+
+    @Test
+    fun pgpEmpty() = shot("pgp_empty") { PgpScreen(PgpUiState(loading = false), object : PgpActions {}) }
+
+    @Test
+    fun pgpRemove() = shot("pgp_remove") { PgpScreen(pgpState.copy(confirm = PgpConfirm.RemoveOwn("k1")), object : PgpActions {}) }
 
     @Test
     fun lock() = shot("lock") {

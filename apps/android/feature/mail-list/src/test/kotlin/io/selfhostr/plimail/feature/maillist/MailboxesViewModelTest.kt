@@ -5,8 +5,6 @@ import io.selfhostr.plimail.core.testing.MockServer
 import io.selfhostr.plimail.feature.maillist.data.FolderKind
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -22,7 +20,7 @@ class MailboxesViewModelTest {
 
     private val mock = MockServer(token = "plmd_test")
     private val routes = Routes(mock)
-    private val repo = MailRepository(mock.api(), mock.api(), CoroutineScope(Dispatchers.IO), 300)
+    private val repo = MailRepository(mock.api(), mock.api())
 
     @AfterEach
     fun close() = mock.close()

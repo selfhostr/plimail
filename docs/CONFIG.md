@@ -84,7 +84,11 @@ own connection with `default_transaction_read_only=on` and reads inside a `READ 
 itself refuses any write; a database that does not answer fails after 10 s (`the database could not be read:
 ... connection timeout`, exit 1). After the checks of plain `--check-config`, it checks what a start would refuse: tables without `users`, or a database of
 the old backend whose `schema_migrations` lacks one of `apps/api/src/oldMigrations.ts` (named on stderr, exit 1:
-upgrade the old backend and start it once first). Migrations it does not know are `warning:` lines. It prints
+upgrade the old backend and start it once first). Migrations it does not know are `warning:` lines. It also
+refuses a sequence behind the rows it numbers (`N sequence(s) behind the rows they number: ...`, exit 1), which a
+data copy without the sequence values leaves (owned ids, and the free-standing `folder_status_revision` against
+`folders.server_count_revision`/`status_attempt_revision`): run `apps/api/scripts/resync-sequences.sql` with psql, then
+check again. It prints
 `schema ok` as the last line on stdout and exits 0.
 
 It also prints `warning: <NAME> is not read by plimail` on stderr for an unknown `PLIMAIL_*` variable, and adds

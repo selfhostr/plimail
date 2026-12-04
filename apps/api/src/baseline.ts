@@ -15,6 +15,7 @@ import type { Database, DB, Logger } from '@plimail/core';
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
 import { OLD_BACKEND_MIGRATIONS } from './oldMigrations.ts';
+import { sequenceLagError, sequencesBehind } from './sequences.ts';
 
 export type BaselineSchema = {
   /** Where the SQL was read from. */
@@ -285,7 +286,7 @@ export async function checkLegacySchema(db: Database, log?: Pick<Logger, 'warn'>
 
 /**
  * `--check-config=schema`: what a start would decide about this database, read only (nothing is applied,
- * not even to an empty database). `schema ok` as the last line on stdout and 0, or the reason on stderr and 1.
+ * not even to an empty database), sequences behind their columns included. `schema ok` as the last line on stdout and 0, or the reason on stderr and 1.
  * Warnings are `warning:` lines on stderr and never change the exit code.
  */
 export async function runSchemaCheck(
@@ -311,6 +312,11 @@ export async function runSchemaCheck(
     for (const line of verdict.warnings) out.stderr(`warning: ${line}`);
     if (verdict.error) {
       out.stderr(verdict.error);
+      return 1;
+    }
+    const lag = sequenceLagError(await sequencesBehind(trx));
+    if (lag) {
+      out.stderr(lag);
       return 1;
     }
     return 0;

@@ -1,0 +1,152 @@
+// Locks taken by the startup migrations (applyMigrations). They run before the server listens, on tables the
+// old backend and the mail engine write to: a statement that waits for a lock there blocks the start and, being
+// queued, every writer behind it. Two rules:
+// - skip what is already there without taking a lock: a trigger whose definition is identical, an index that
+//   exists (`statementNeeded`);
+// - bound every remaining wait (`lock_timeout`, set by applyMigrations) and say who holds the lock
+//   (`lockHolders`, `MigrationLockTimeoutError`).
+// A new migration that adds a trigger or an index to an existing table needs nothing more: write it as a plain
+// `CREATE OR REPLACE TRIGGER` or `CREATE [UNIQUE] INDEX IF NOT EXISTS` statement (not inside a DO block) and
+// the runner skips it once it is in place.
+import type { Database } from '@plimail/core';
+import { sql } from 'kysely';
+
+const TRIGGER = /^\s*CREATE\s+OR\s+REPLACE\s+TRIGGER\s+(\w+)\s[\s\S]*?\bON\s+([\w.]+)\s/;
+const INDEX = /^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\s+(\w+)\s+ON\s+([\w.]+)/;
+
+/**
+ * A trigger definition in a comparable form: CREATE OR REPLACE written as pg_get_triggerdef writes it, schema
+ * qualifiers dropped (pg_get_triggerdef always qualifies the table, and the function when it is outside the
+ * search_path), whitespace collapsed, events in the order pg_get_triggerdef lists them (INSERT, DELETE, UPDATE,
+ * TRUNCATE; not for `UPDATE OF`). Two definitions that differ in anything else compare different, and the
+ * statement then runs: a false "different" only costs the lock it always took.
+ */
+export function normalizeTriggerDef(def: string): string {
+  return def
+    .replace(/^\s*CREATE\s+OR\s+REPLACE\s+TRIGGER\b/, 'CREATE TRIGGER')
+    .replace(/(?:"[^"]*"|\b[A-Za-z_][\w$]*)\.(?=["A-Za-z_])/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(EVENTS, (_, timing: string, list: string) => {
+      const events = list.split(' OR ').sort((a, b) => EVENT_ORDER.indexOf(a) - EVENT_ORDER.indexOf(b));
+      return `${timing} ${events.join(' OR ')} ON `;
+    });
+}
+
+const EVENT_ORDER = ['INSERT', 'DELETE', 'UPDATE', 'TRUNCATE'];
+const EVENTS =
+  / (BEFORE|AFTER|INSTEAD OF) ((?:INSERT|DELETE|UPDATE|TRUNCATE)(?: OR (?:INSERT|DELETE|UPDATE|TRUNCATE))*) ON /;
+
+/**
+ * False when running `statement` would change nothing, read from the catalogs without a lock on the table:
+ * - `CREATE OR REPLACE TRIGGER`: a trigger of that name on that table, enabled, with the same definition
+ *   (pg_get_triggerdef). Without this check it takes SHARE ROW EXCLUSIVE on the table at every start.
+ * - `CREATE [UNIQUE] INDEX IF NOT EXISTS`: a relation of that name exists. Postgres checks that only after it
+ *   has taken SHARE on the table.
+ * Every other statement is needed (CREATE TABLE IF NOT EXISTS skips before it locks anything).
+ */
+export async function statementNeeded(db: Database, statement: string): Promise<boolean> {
+  const trigger = TRIGGER.exec(statement);
+  if (trigger) {
+    const [, name, table] = trigger;
+    const { rows } = await sql<{ def: string; enabled: string }>`
+      SELECT pg_get_triggerdef(t.oid) AS def, t.tgenabled AS enabled
+      FROM pg_trigger t
+      WHERE t.tgname = ${name} AND t.tgrelid = to_regclass(${table}) AND NOT t.tgisinternal`.execute(db);
+    const found = rows[0];
+    return !(
+      found &&
+      found.enabled === 'O' &&
+      normalizeTriggerDef(found.def) === normalizeTriggerDef(statement)
+    );
+  }
+  const index = INDEX.exec(statement);
+  if (index) {
+    const { rows } = await sql<{ r: string | null }>`SELECT to_regclass(${index[1]})::text AS r`.execute(db);
+    return !rows[0]?.r;
+  }
+  return true;
+}
+
+/** The table a statement locks first, when it can be read from it (for the error message). */
+export function lockedTable(statement: string): string | undefined {
+  return (
+    /\bLOCK\s+TABLE\s+([\w.]+)/i.exec(statement)?.[1] ??
+    TRIGGER.exec(statement)?.[2] ??
+    INDEX.exec(statement)?.[2] ??
+    /\b(?:INSERT\s+INTO|ALTER\s+TABLE|UPDATE)\s+([\w.]+)/i.exec(statement)?.[1]
+  );
+}
+
+export type LockHolder = {
+  pid: number;
+  state: string | null;
+  application: string;
+  user: string | null;
+  /** Seconds since its transaction began. */
+  xactAgeS: number | null;
+};
+
+/**
+ * The sessions that hold a lock on `table` (or, when the table is not known, the ones idle in a transaction),
+ * oldest transaction first. Read on another connection, after the wait gave up. No query text: it may carry
+ * user data.
+ */
+export async function lockHolders(db: Database, table: string | undefined): Promise<LockHolder[]> {
+  const { rows } = table
+    ? await sql<LockHolder>`
+      SELECT DISTINCT a.pid, a.state, a.application_name AS application, a.usename AS "user",
+        extract(epoch FROM now() - a.xact_start)::int AS "xactAgeS"
+      FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+      WHERE l.granted AND l.locktype = 'relation' AND l.relation = to_regclass(${table})
+        AND a.pid <> pg_backend_pid()
+      ORDER BY "xactAgeS" DESC NULLS LAST LIMIT 5`.execute(db)
+    : await sql<LockHolder>`
+      SELECT a.pid, a.state, a.application_name AS application, a.usename AS "user",
+        extract(epoch FROM now() - a.xact_start)::int AS "xactAgeS"
+      FROM pg_stat_activity a
+      WHERE a.state LIKE 'idle in transaction%' AND a.pid <> pg_backend_pid()
+      ORDER BY "xactAgeS" DESC NULLS LAST LIMIT 5`.execute(db);
+  return rows;
+}
+
+const describeHolder = (h: LockHolder) =>
+  `pid ${h.pid} (${h.state ?? 'unknown state'}${h.xactAgeS === null ? '' : ` for ${h.xactAgeS} s`}` +
+  `${h.application ? `, application "${h.application}"` : ''}${h.user ? `, user ${h.user}` : ''})`;
+
+/** The text of a lock wait that gave up, with what to do about it. */
+export function lockTimeoutMessage(p: {
+  migration: string;
+  table: string | undefined;
+  lockTimeoutMs: number;
+  attempts: number;
+  holders: LockHolder[];
+}): string {
+  const on = p.table ? `a lock on ${p.table}` : 'a lock';
+  const times = p.attempts === 1 ? 'once' : `${p.attempts} times`;
+  const who =
+    p.holders.length > 0
+      ? `held by ${p.holders.map(describeHolder).join(', ')}. End that transaction or terminate it ` +
+        `(SELECT pg_terminate_backend(${p.holders[0]?.pid})), then start plimail again`
+      : 'no session holds it any more: start plimail again';
+  return (
+    `migration ${p.migration} waited more than ${p.lockTimeoutMs / 1000} s for ${on}, ${times}; ${who}. ` +
+    'Nothing was changed (the migrations run in one transaction).'
+  );
+}
+
+export class MigrationLockTimeoutError extends Error {
+  readonly migration: string;
+  readonly table: string | undefined;
+  readonly holders: LockHolder[];
+  constructor(message: string, migration: string, table: string | undefined, holders: LockHolder[]) {
+    super(message);
+    this.name = 'MigrationLockTimeoutError';
+    this.migration = migration;
+    this.table = table;
+    this.holders = holders;
+  }
+}
+
+/** SQLSTATE 55P03 lock_not_available: the lock_timeout fired. */
+export const isLockTimeout = (err: unknown): boolean => (err as { code?: unknown })?.code === '55P03';

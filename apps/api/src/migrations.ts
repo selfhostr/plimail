@@ -13,7 +13,17 @@ import {
   searchSetupGaps,
 } from '@plimail/core';
 import { sql } from 'kysely';
+import {
+  isLockTimeout,
+  lockedTable,
+  lockHolders,
+  lockTimeoutMessage,
+  MigrationLockTimeoutError,
+  statementNeeded,
+} from './migrationLocks.ts';
 import { SYNC_CHANGES_STATEMENTS, SYNC_TRUNCATE_STATEMENTS } from './sync/schema.ts';
+
+export { MigrationLockTimeoutError } from './migrationLocks.ts';
 
 export type Migration = { name: string; statements: string[] };
 
@@ -540,19 +550,97 @@ export const MIGRATIONS: Migration[] = [...APP_MIGRATIONS, ...CORE_MIGRATIONS].s
 // after the other (CREATE TABLE IF NOT EXISTS alone can still fail when two sessions race on it).
 const LOCK_KEY = 7_361_204_919;
 
+/** How long one statement of the migrations waits for a table lock before the attempt gives up. */
+export const MIGRATION_LOCK_TIMEOUT_MS = 15_000;
+/**
+ * Pauses between attempts. With the 15 s lock_timeout, four attempts give up after at most 95 s, inside the
+ * cutover's HEALTH_TIMEOUT (120 s): the error is logged before rollback.sh fires.
+ */
+export const MIGRATION_RETRY_DELAYS_MS = [5_000, 10_000, 20_000];
+
+export type ApplyMigrationsOptions = {
+  lockTimeoutMs?: number;
+  /** One more attempt per entry; `[]` gives up at the first lock timeout. */
+  retryDelaysMs?: number[];
+  log?: Pick<Logger, 'warn'>;
+  sleep?: (ms: number) => Promise<void>;
+  /** For tests. */
+  migrations?: Migration[];
+};
+
+class StatementLockTimeout extends Error {
+  readonly migration: string;
+  readonly statement: string;
+  constructor(cause: unknown, migration: string, statement: string) {
+    super((cause as Error).message, { cause });
+    this.migration = migration;
+    this.statement = statement;
+  }
+}
+
 /**
  * Runs MIGRATIONS in order in one transaction under an advisory lock: all or nothing, serialized across
  * processes, and a no-op on a database that already has everything. There is no migrations table, the
  * statements themselves are idempotent.
+ *
+ * Locks (migrationLocks.ts): a trigger or an index already in place is skipped without touching its table, so
+ * a start on an up-to-date database takes no lock on the old backend's tables. What still runs waits at most
+ * `lockTimeoutMs` per lock (a session idle in a transaction would otherwise hold the start, and every writer
+ * queued behind it, without end). On a lock timeout the whole transaction is rolled back, the holders are
+ * logged, and the migrations are tried again after each of `retryDelaysMs`; then a MigrationLockTimeoutError
+ * says who holds the lock. Any other error is thrown at once.
  */
-export async function applyMigrations(db: Database): Promise<void> {
+export async function applyMigrations(db: Database, options: ApplyMigrationsOptions = {}): Promise<void> {
+  const lockTimeoutMs = options.lockTimeoutMs ?? MIGRATION_LOCK_TIMEOUT_MS;
+  const delays = options.retryDelaysMs ?? MIGRATION_RETRY_DELAYS_MS;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const migrations = options.migrations ?? MIGRATIONS;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await applyOnce(db, migrations, lockTimeoutMs);
+      return;
+    } catch (err) {
+      if (!(err instanceof StatementLockTimeout)) throw err;
+      const table = lockedTable(err.statement);
+      const holders = await lockHolders(db, table).catch(() => []);
+      const message = lockTimeoutMessage({
+        migration: err.migration,
+        table,
+        lockTimeoutMs,
+        attempts: attempt,
+        holders,
+      });
+      const delay = delays[attempt - 1];
+      if (delay === undefined) throw new MigrationLockTimeoutError(message, err.migration, table, holders);
+      options.log?.warn(
+        { migration: err.migration, table, holders },
+        `${message} Trying again in ${delay / 1000} s.`,
+      );
+      await sleep(delay);
+    }
+  }
+}
+
+async function applyOnce(db: Database, migrations: Migration[], lockTimeoutMs: number): Promise<void> {
   await db.transaction().execute(async (trx) => {
     // The pool's statement_timeout (PG_STATEMENT_TIMEOUT_MS) is for requests: a long migration (an index on
     // a large table, a backfill) must not be cancelled half way. Lifted for this transaction only.
     await sql`SET LOCAL statement_timeout = 0`.execute(trx);
+    // A second replica waits here for the first one's migrations as long as they take (0003 may scan
+    // `messages` for a while): no lock_timeout on the advisory lock, whatever the role or database sets.
+    await sql`SET LOCAL lock_timeout = 0`.execute(trx);
     await sql`SELECT pg_advisory_xact_lock(${LOCK_KEY})`.execute(trx);
-    for (const m of MIGRATIONS) {
-      for (const statement of m.statements) await sql.raw(statement).execute(trx);
+    await sql.raw(`SET LOCAL lock_timeout = ${Math.max(1, Math.round(lockTimeoutMs))}`).execute(trx);
+    for (const m of migrations) {
+      for (const statement of m.statements) {
+        if (!(await statementNeeded(trx, statement))) continue;
+        try {
+          await sql.raw(statement).execute(trx);
+        } catch (err) {
+          if (isLockTimeout(err)) throw new StatementLockTimeout(err, m.name, statement);
+          throw err;
+        }
+      }
     }
   });
 }

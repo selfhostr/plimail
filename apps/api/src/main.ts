@@ -104,9 +104,10 @@ try {
   process.exit(1);
 }
 try {
-  await applyMigrations(db);
+  await applyMigrations(db, { log });
 } catch (err) {
-  log.fatal({ err }, 'database migrations failed');
+  // A lock timeout says which session holds the lock and what to do (migrationLocks.ts).
+  log.fatal({ err }, `database migrations failed: ${(err as Error).message}`);
   process.exit(1);
 }
 await logDisplacedRecoveryEmails(db, log).catch((err) =>

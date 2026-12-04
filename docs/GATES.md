@@ -629,6 +629,17 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
         table from disk. Time them on a restored, production-sized copy of the dump; if 0003 and 0012 together
         come close to `HEALTH_TIMEOUT` (120 s), raise it, or create both indexes by hand beforehand with
         `CREATE INDEX CONCURRENTLY` and the same names and definitions (0012 is then a no-op).
+  - [ ] **Lock waits at boot are bounded.** A trigger whose definition is already identical
+        (`pg_get_triggerdef`) and an index that already exists are skipped without a lock on their table, so a
+        start on an up-to-date database takes no lock on the old backend's tables. Whatever still runs (the
+        first start: 0003, 0004, 0012, 0056, 0059) waits at most 15 s per lock (`lock_timeout`); the whole
+        transaction is then rolled back and tried again after 5, 10 and 20 s, at most 95 s in all, inside
+        `HEALTH_TIMEOUT`. The fatal line `database migrations failed: migration <name> waited more than 15 s for a
+        lock on <table>, 4 times; held by pid <n> (idle in transaction for <s> s, ...)` names the session to end
+        (`SELECT pg_terminate_backend(<n>)`). Before the cutover, check that no session is left idle in a
+        transaction: `SELECT pid, application_name, now() - xact_start FROM pg_stat_activity WHERE state LIKE
+        'idle in transaction%';`. A second replica still waits for the first one's migrations (advisory lock,
+        no timeout).
   - [ ] Count, read-only, on the shadow copy and again on production the day before:
         `SELECT count(*) FILTER (WHERE is_deleted IS NULL), count(*) FROM messages;` and
         `SELECT lower(recovery_email), array_agg(username ORDER BY created_at NULLS LAST, id) FROM users

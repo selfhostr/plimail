@@ -3,9 +3,9 @@
 import { randomBytes } from 'node:crypto';
 import { createDb, createLogger } from '@plimail/core';
 import pg from 'pg';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { ensureBaseSchema, loadBaselineSchema } from '../src/baseline.ts';
-import { applyMigrations } from '../src/migrations.ts';
+import { applyMigrations, MigrationLockTimeoutError } from '../src/migrations.ts';
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 
 const url = testDatabaseUrl();
@@ -56,5 +56,89 @@ describe.skipIf(!url)('applyMigrations on PostgreSQL', () => {
       await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
       await admin.end();
     }
+  });
+
+  // Audit v1-readiness-5 P1-1: a session idle in a transaction must not hold the start without end.
+  describe('locks', () => {
+    const TRACKED = [
+      'messages',
+      'folders',
+      'email_accounts',
+      'account_aliases',
+      'account_notification_folders',
+      'folder_sync_exclusions',
+      'users',
+    ];
+    const holder = async (sqlText: string) => {
+      // Another session on the test database (the kind is postgres here).
+      const client = await (testDb.pool as unknown as pg.Pool).connect();
+      await client.query('BEGIN');
+      await client.query(sqlText);
+      return client;
+    };
+
+    it('a second start with everything in place takes no lock on the tracked tables', async () => {
+      // EXCLUSIVE lets only plain reads through: a CREATE TRIGGER or CREATE INDEX on them would wait.
+      const client = await holder(`LOCK TABLE ${TRACKED.join(', ')} IN EXCLUSIVE MODE`);
+      try {
+        const started = Date.now();
+        await applyMigrations(testDb.db, { lockTimeoutMs: 2_000, retryDelaysMs: [] });
+        expect(Date.now() - started).toBeLessThan(2_000);
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+    });
+
+    it('a trigger to replace behind a writer idle in transaction fails fast and says who holds the lock', async () => {
+      await testDb.pool.query('DROP TRIGGER plimail_sync_messages_upd ON messages');
+      // A writer that went idle in its transaction: ROW EXCLUSIVE on messages, which CREATE TRIGGER waits for.
+      const client = await holder('LOCK TABLE messages IN ROW EXCLUSIVE MODE');
+      const pid = (await client.query('SELECT pg_backend_pid() AS pid')).rows[0].pid as number;
+      try {
+        const sleeps: number[] = [];
+        const warn = vi.fn();
+        const started = Date.now();
+        const err = await applyMigrations(testDb.db, {
+          lockTimeoutMs: 500,
+          retryDelaysMs: [10],
+          log: { warn },
+          sleep: async (ms) => {
+            sleeps.push(ms);
+          },
+        }).catch((e) => e);
+        expect(Date.now() - started).toBeLessThan(5_000);
+        expect(err).toBeInstanceOf(MigrationLockTimeoutError);
+        expect(err.message).toContain(
+          'migration 0056_sync_changes waited more than 0.5 s for a lock on messages, 2 times',
+        );
+        expect(err.message).toContain(`pid ${pid} (idle in transaction`);
+        expect(err.message).toContain(`SELECT pg_terminate_backend(${pid})`);
+        expect(sleeps).toEqual([10]);
+        expect(warn).toHaveBeenCalledTimes(1);
+        // Writers are not held behind the start any more.
+        await testDb.pool.query('UPDATE messages SET is_read = is_read WHERE false');
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+      await applyMigrations(testDb.db, { lockTimeoutMs: 2_000, retryDelaysMs: [] });
+      const { rows } = await testDb.pool.query(
+        "SELECT count(*)::int AS n FROM pg_trigger WHERE tgname = 'plimail_sync_messages_upd'",
+      );
+      expect(rows[0].n).toBe(1);
+    });
+
+    it('a second replica still waits for the first one past the lock timeout', async () => {
+      const client = await holder('SELECT pg_advisory_xact_lock(7361204919)');
+      try {
+        const run = applyMigrations(testDb.db, { lockTimeoutMs: 200, retryDelaysMs: [] });
+        await new Promise((r) => setTimeout(r, 800));
+        await client.query('ROLLBACK');
+        await run;
+      } finally {
+        client.release();
+      }
+    });
   });
 });

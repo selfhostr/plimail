@@ -1,0 +1,58 @@
+// What the generated clients (Swift, Kotlin) need from openapi.json, beyond `openapi:check` (which only
+// says the committed file is current): plain integers for paging, nullable types instead of anyOf with null.
+import { describe, expect, it } from 'vitest';
+import { contactsRoutes } from '../src/api/contacts.ts';
+import { buildDocument } from './openapi.ts';
+
+type Json = Record<string, any>;
+const doc = buildDocument() as Json;
+
+const param = (path: string, name: string) =>
+  (doc.paths[path].get.parameters as Json[]).find((p) => p.name === name)?.schema;
+
+/** Every `anyOf` of exactly one schema and null, with its JSON path. */
+function nullableAnyOfs(node: unknown, path = '', out: string[] = []): string[] {
+  if (Array.isArray(node)) for (const [i, n] of node.entries()) nullableAnyOfs(n, `${path}[${i}]`, out);
+  else if (node && typeof node === 'object') {
+    const anyOf = (node as Json).anyOf;
+    if (
+      Array.isArray(anyOf) &&
+      anyOf.length === 2 &&
+      anyOf.some((s) => s.type === 'null') &&
+      anyOf.some((s) => typeof s.type === 'string' && s.type !== 'null' && s.type !== 'object')
+    )
+      out.push(path);
+    for (const [k, v] of Object.entries(node)) nullableAnyOfs(v, `${path}/${k}`, out);
+  }
+  return out;
+}
+
+describe('openapi.json for client generators', () => {
+  it('types the paging parameters as plain integers', () => {
+    for (const [path, names] of [
+      ['/api/contacts', ['limit', 'offset']],
+      ['/api/mail/messages', ['limit', 'offset']],
+      ['/api/search', ['limit', 'offset']],
+      ['/api/admin/users', ['limit', 'offset']],
+      ['/api/notifications', ['limit']],
+    ] as const)
+      for (const name of names) expect(param(path, name), `${path} ${name}`).toEqual({ type: 'integer' });
+  });
+
+  it('gives nullable primitives as a type list, also inside an inlined component', () => {
+    const count = doc.components.schemas.Occurrence.properties.recurrence.properties.count;
+    expect(count.type).toEqual(['integer', 'null']);
+    expect(count.anyOf).toBeUndefined();
+    expect(nullableAnyOfs(doc)).toEqual([]);
+  });
+
+  it('documents the starred filter of the mail list', () => {
+    expect(param('/api/mail/messages', 'starredOnly')).toEqual({ type: 'string' });
+  });
+
+  it('keeps reading paging values as the old backend did (text, or a repeated key)', () => {
+    const query = contactsRoutes.find((r) => r.id === 'contacts.list')?.query;
+    expect(query?.parse({ limit: '20', offset: '40' })).toEqual({ limit: '20', offset: '40' });
+    expect(query?.parse({ limit: ['1', '2'] })).toEqual({ limit: ['1', '2'] });
+  });
+});

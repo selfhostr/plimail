@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CodedErrorBody, ErrorBody, OkBody, SmtpDisabledBody } from '../common.ts';
+import { CodedErrorBody, ErrorBody, OkBody, queryInt, SmtpDisabledBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/auth.md';
@@ -346,7 +346,7 @@ export const authRoutes = defineRoutes([
     method: 'GET',
     path: '/api/auth/events',
     auth: 'session',
-    query: z.object({ limit: z.string().optional(), before: z.string().optional() }),
+    query: z.object({ limit: queryInt(z.string()).optional(), before: z.string().optional() }),
     responses: { 200: z.object({ events: z.array(UserAuthEvent) }), 400: ErrorBody, 401: ErrorBody },
     spec: `${SPEC}#authevents`,
   },

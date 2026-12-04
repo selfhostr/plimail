@@ -2519,7 +2519,7 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           },
           {
@@ -2595,34 +2595,14 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "offset",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           }
         ],
@@ -3578,34 +3558,14 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "offset",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           }
         ],
@@ -3678,34 +3638,14 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "offset",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           }
         ],
@@ -5732,7 +5672,7 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           },
           {
@@ -11038,16 +10978,12 @@
                             "type": "object",
                             "properties": {
                               "n": {
-                                "anyOf": [
-                                  {
-                                    "type": "integer",
-                                    "minimum": -9007199254740991,
-                                    "maximum": 9007199254740991
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
-                                ]
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ],
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
                               },
                               "day": {
                                 "$ref": "#/components/schemas/WeekDay"
@@ -11068,16 +11004,12 @@
                           }
                         },
                         "count": {
-                          "anyOf": [
-                            {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 10000
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1,
+                          "maximum": 10000
                         },
                         "until": {
                           "type": [
@@ -11185,16 +11117,12 @@
                           "type": "object",
                           "properties": {
                             "n": {
-                              "anyOf": [
-                                {
-                                  "type": "integer",
-                                  "minimum": -9007199254740991,
-                                  "maximum": 9007199254740991
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
+                              "type": [
+                                "integer",
+                                "null"
+                              ],
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
                             },
                             "day": {
                               "$ref": "#/components/schemas/WeekDay"
@@ -11215,16 +11143,12 @@
                         }
                       },
                       "count": {
-                        "anyOf": [
-                          {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 10000
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 1,
+                        "maximum": 10000
                       },
                       "until": {
                         "type": [
@@ -11768,32 +11692,28 @@
                           ]
                         },
                         "replier": {
-                          "anyOf": [
-                            {
-                              "type": "object",
-                              "properties": {
-                                "name": {
-                                  "type": [
-                                    "string",
-                                    "null"
-                                  ]
-                                },
-                                "email": {
-                                  "type": "string"
-                                },
-                                "status": {
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "name",
-                                "email",
-                                "status"
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "name": {
+                              "type": [
+                                "string",
+                                "null"
                               ]
                             },
-                            {
-                              "type": "null"
+                            "email": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
                             }
+                          },
+                          "required": [
+                            "name",
+                            "email",
+                            "status"
                           ]
                         }
                       },
@@ -13477,34 +13397,14 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "offset",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              ]
+              "type": "integer"
             }
           },
           {
@@ -16542,19 +16442,26 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "offset",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "unreadOnly",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "starredOnly",
             "schema": {
               "type": "string"
             }
@@ -18074,14 +17981,14 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "offset",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           }
         ],
@@ -21179,7 +21086,7 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           }
         ],
@@ -27482,16 +27389,12 @@
                 ]
               },
               "interval": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 1000
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 1000
               },
               "until": {
                 "type": [
@@ -27500,16 +27403,12 @@
                 ]
               },
               "count": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 10000
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 10000
               }
             },
             "required": [
@@ -29666,16 +29565,12 @@
                 ]
               },
               "count": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
               }
             },
             "required": [
@@ -32617,16 +32512,12 @@
                 ]
               },
               "count": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
               }
             },
             "required": [
@@ -35421,16 +35312,12 @@
                 ]
               },
               "interval": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 1000
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 1000
               },
               "until": {
                 "type": [
@@ -35439,16 +35326,12 @@
                 ]
               },
               "count": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 10000
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 10000
               }
             },
             "required": [

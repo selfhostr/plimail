@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.api.models.QrLoginRequest
+import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.DeviceName
 import io.selfhostr.plimail.core.auth.PairStep
@@ -87,6 +88,7 @@ class QrViewModel @Inject constructor(
     private val approval: QrApproval,
     private val sessions: SessionRepository,
     private val deviceName: DeviceName,
+    private val lock: AppLock,
 ) : ViewModel() {
     private val _state = MutableStateFlow(QrUiState())
     val state: StateFlow<QrUiState> = _state.asStateFlow()
@@ -185,7 +187,10 @@ class QrViewModel @Inject constructor(
         }
     }
 
-    fun onPin(value: String) = _state.update { it.copy(pin = value.filter(Char::isDigit).take(12), pinError = null) }
+    /** The lock PIN of [AppLock] (Réglages > Verrouillage): its length when known, 12 digits at most. */
+    fun onPin(value: String) = _state.update {
+        it.copy(pin = value.filter(Char::isDigit).take(lock.settings.value.pinLength ?: 12), pinError = null)
+    }
 
     fun approve() {
         val s = _state.value
@@ -241,6 +246,8 @@ class QrViewModel @Inject constructor(
         sameNetwork = requester.sameNetwork,
         account = account,
         requestedAt = runCatching { Instant.parse(createdAt) }.getOrNull(),
-        pinRequired = pinRequired,
+        // The server says whether the account has a lock PIN; the app's own lock (AppLock) may know it first.
+        // The PIN is checked by `auth.qrLoginApprove` on the same `unlock:<userId>` budget as the lock screen.
+        pinRequired = pinRequired || lock.settings.value.hasPin,
     )
 }

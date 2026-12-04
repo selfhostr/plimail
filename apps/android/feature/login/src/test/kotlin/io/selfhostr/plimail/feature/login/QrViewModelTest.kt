@@ -3,8 +3,10 @@ package io.selfhostr.plimail.feature.login
 import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
 import io.selfhostr.plimail.api.endpoints.AuthApi
+import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.DeviceName
+import io.selfhostr.plimail.core.auth.InMemoryLockPrefs
 import io.selfhostr.plimail.core.auth.InMemorySessionStore
 import io.selfhostr.plimail.core.auth.QrApproval
 import io.selfhostr.plimail.core.auth.QrError
@@ -33,7 +35,17 @@ class QrViewModelTest {
     private val api = PlimailHttp.let { it.retrofit(it.client(current)) }.create(AuthApi::class.java)
     private val store = InMemorySessionStore()
     private val sessions = SessionRepository(store, current)
-    private val vm = QrViewModel(QrPairing(api, current, sessions), QrApproval(api, current), sessions, DeviceName { "Pixel 8" })
+    private val lockPrefs = InMemoryLockPrefs()
+    // Lazy: a test sets the lock prefs first (AppLock reads them when built).
+    private val vm by lazy {
+        QrViewModel(
+            QrPairing(api, current, sessions),
+            QrApproval(api, current),
+            sessions,
+            DeviceName { "Pixel 8" },
+            AppLock(lockPrefs, sessions, api, java.time.Clock.systemUTC()),
+        )
+    }
     private val base = mock.server.url("/").toString().trimEnd('/')
     private val code = "c".repeat(43)
     private val id = "r".repeat(43)
@@ -154,7 +166,8 @@ class QrViewModelTest {
         assertEquals(0, mock.server.requestCount)
         vm.scanAgain()
 
-        mock.enqueueJson(200, scanned.replace("\"pinRequired\":true", "\"pinRequired\":false"))
+        val noPin = scanned.replace("\"pinRequired\":true", "\"pinRequired\":false")
+        mock.enqueueJson(200, noPin)
         mock.enqueueJson(200, """{"ok":true}""")
         vm.state.test {
             vm.onScanned("$base/qr#login=$id")
@@ -165,6 +178,22 @@ class QrViewModelTest {
         }
         mock.server.takeRequest()
         assertEquals("/api/auth/qr/logins/$id/deny", mock.server.takeRequest().path)
+    }
+
+    @Test
+    fun `flow B asks the PIN of the app lock, at its length`() = runTest {
+        lockPrefs.hasPin = true
+        lockPrefs.pinLength = 4
+        signIn()
+        mock.enqueueJson(200, scanned.replace("\"pinRequired\":true", "\"pinRequired\":false"))
+        vm.state.test {
+            vm.onScanned("$base/qr#login=$id")
+            val approve = until { it.step is QrStep.Approve }.step as QrStep.Approve
+            assertTrue(approve.info.pinRequired)
+            vm.onPin("123456")
+            assertEquals("1234", until { it.pin.isNotEmpty() }.pin)
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 
     @Test

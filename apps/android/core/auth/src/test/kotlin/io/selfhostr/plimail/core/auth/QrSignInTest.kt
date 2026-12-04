@@ -77,7 +77,9 @@ class QrSignInTest {
         mock.enqueueJson(200, completed)
         val done = pairing.exchange(claim)
         assertTrue(done is PairStep.SignedIn)
-        assertEquals(StoredSession(base, "plmd_qr", "6f1c2b9e-1d2a-4c55-9a43-1b9f6f0d2c11", "alice"), store.read())
+        val stored = store.read()!!
+        assertEquals(StoredSession(base, "plmd_qr", "6f1c2b9e-1d2a-4c55-9a43-1b9f6f0d2c11", "alice"), stored.copy(refreshedAt = null))
+        assertTrue(stored.refreshedAt != null)
         assertEquals("plmd_qr", mock.current.bearer)
 
         val claimRequest = mock.server.takeRequest()

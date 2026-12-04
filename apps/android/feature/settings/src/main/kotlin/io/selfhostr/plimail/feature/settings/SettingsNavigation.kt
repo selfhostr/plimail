@@ -30,6 +30,13 @@ data object NotificationsDestination
 data object AppearanceDestination
 
 @Serializable
+data object LockSettingsDestination
+
+/** [mode] is a [PinEditMode] name. */
+@Serializable
+data class PinEditDestination(val mode: String)
+
+@Serializable
 data object DevicesDestination
 
 @Serializable
@@ -51,6 +58,7 @@ fun NavGraphBuilder.settingsGraph(navController: NavController, appVersion: Stri
                         SettingsEntry.Signatures -> SignaturesDestination
                         SettingsEntry.Notifications -> NotificationsDestination
                         SettingsEntry.Appearance -> AppearanceDestination
+                        SettingsEntry.Lock -> LockSettingsDestination
                         SettingsEntry.Devices -> DevicesDestination
                         SettingsEntry.ScanQr -> null
                         SettingsEntry.About -> AboutDestination
@@ -64,6 +72,10 @@ fun NavGraphBuilder.settingsGraph(navController: NavController, appVersion: Stri
         composable<SignatureEditDestination> { SignatureEditRoute(onDone = back) }
         composable<NotificationsDestination> { NotificationsRoute(onBack = back) }
         composable<AppearanceDestination> { AppearanceRoute(onBack = back) }
+        composable<LockSettingsDestination> {
+            LockSettingsRoute(onBack = back, onEditPin = { navController.navigate(PinEditDestination(it.name)) })
+        }
+        composable<PinEditDestination> { PinEditRoute(onDone = back) }
         composable<DevicesDestination> { DevicesRoute(onBack = back) }
         composable<AboutDestination> { AboutRoute(onBack = back, appVersion = appVersion) }
     }

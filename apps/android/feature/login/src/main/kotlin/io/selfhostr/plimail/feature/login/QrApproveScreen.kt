@@ -127,6 +127,11 @@ fun QrApproveScreen(info: ApprovalInfo, state: QrUiState, now: Instant, actions:
                 border = BorderStroke(1.dp, colors.lineStrong),
                 colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = colors.warningInk),
             ) { Text(stringResource(R.string.qr_deny), style = TextStyle(fontSize = FontSize.input, fontWeight = FontWeight.Medium)) }
+            TextButton(
+                onClick = actions::notMe,
+                enabled = !state.busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+            ) { Text(stringResource(R.string.qr_not_me), style = TextStyle(fontSize = FontSize.md), color = colors.ink2) }
         }
     }
 }

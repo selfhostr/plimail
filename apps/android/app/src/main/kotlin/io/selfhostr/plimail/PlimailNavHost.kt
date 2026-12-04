@@ -24,6 +24,7 @@ import io.selfhostr.plimail.feature.login.QrScanDestination
 import io.selfhostr.plimail.feature.login.loginGraph
 import io.selfhostr.plimail.feature.maillist.MailGraph
 import io.selfhostr.plimail.feature.maillist.mailListGraph
+import io.selfhostr.plimail.feature.settings.DevicesDestination
 import io.selfhostr.plimail.feature.settings.SettingsGraph
 import io.selfhostr.plimail.feature.settings.settingsGraph
 import io.selfhostr.plimail.feature.mailread.mailReadGraph
@@ -57,7 +58,12 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
     }
 
     NavHost(navController = navController, startDestination = start) {
-        loginGraph(navController)
+        loginGraph(
+            navController,
+            onOpenSessions = {
+                navController.navigate(DevicesDestination(afterRefusal = true)) { popUpTo<QrScanDestination> { inclusive = true } }
+            },
+        )
         composeGraph(navController)
         mailListGraph(
             navController,

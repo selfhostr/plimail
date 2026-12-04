@@ -56,9 +56,12 @@ class LockViewModelTest {
             assertEquals("""{"pin":"1234"}""", sent.body.readUtf8())
             cancelAndIgnoreRemainingEvents()
         }
+        // The answer unlocks on an OkHttp thread: it may already have landed, so wait for false rather than
+        // expecting to see true first.
         appLock.locked.test {
-            assertTrue(awaitItem())
-            assertFalse(awaitItem())
+            var locked = awaitItem()
+            while (locked) locked = awaitItem()
+            assertFalse(locked)
         }
     }
 

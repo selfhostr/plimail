@@ -12,6 +12,9 @@ import javax.inject.Singleton
 /** Signed in or not, for the whole app. The navigation reads [state]; sign-in and sign-out write it. */
 sealed interface AuthState {
     data object SignedOut : AuthState
+
+    /** A session is stored but the Keystore cannot open it now (busy, not ready): kept, tried again. */
+    data object Unavailable : AuthState
     data class SignedIn(val session: StoredSession) : AuthState
 }
 
@@ -34,7 +37,12 @@ class SessionRepository @Inject constructor(
 
     /** Reads the stored session at start-up and points the API client at it. */
     fun restore(): Unit = synchronized(lock) {
-        val session = store.read()
+        val session = try {
+            store.read()
+        } catch (e: SessionUnavailableException) {
+            _state.value = AuthState.Unavailable
+            return@synchronized
+        }
         val url = session?.let { ServerUrl.parse(it.serverUrl) }
         if (session == null || url == null) {
             _state.value = AuthState.SignedOut
@@ -63,6 +71,11 @@ class SessionRepository @Inject constructor(
         ServerUrl.parse(next.serverUrl)?.let { current.set(it, next.token) }
         _state.value = AuthState.SignedIn(next)
         true
+    }
+
+    /** Reads the store again after [AuthState.Unavailable] (coming back to the foreground, "Réessayer"). */
+    fun retryIfUnavailable(): Unit = synchronized(lock) {
+        if (_state.value is AuthState.Unavailable) restore()
     }
 
     /** Forgets the token locally. Revoking it on the server (`auth.logout`) is the caller's job, first. */

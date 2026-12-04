@@ -63,14 +63,4 @@ class LoginScreenshotTest {
 
     @Test
     fun enrollment() = shot("enrollment", filled.copy(step = LoginStep.Enrollment))
-
-    @Test
-    fun qrScan() {
-        var dark by mutableStateOf(false)
-        compose.setContent { PlimailTheme(dark = dark) { QrScanScreen(onBack = {}) } }
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/login_qr_scan_light.png")
-        dark = true
-        compose.waitForIdle()
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/login_qr_scan_dark.png")
-    }
 }

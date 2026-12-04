@@ -35,6 +35,7 @@ const WRITE_UNAVAILABLE = {
   code: 'write_unavailable',
 } as const;
 const MIN_TARGET_QUERY = 2;
+const FULL_ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_TARGETS = 8;
 /** Public feed fetches per minute, per link and per client address (calendar apps poll every few minutes). */
 const FEED_PER_TOKEN_PER_MINUTE = 30;
@@ -235,9 +236,9 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
       if (tooMany) return tooMany;
       const q = query.q.trim().toLowerCase();
       if (q.length < MIN_TARGET_QUERY) return c.json({ error: 'Type at least 2 characters' }, 400);
-      // Verified addresses of this instance, by address or name: the person sharing picks from these. An
-      // address only typed into an account, or an alias, is never offered.
-      const like = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+      // A verified address of this instance, by its whole address only: a fragment or a name would list the
+      // instance's people to anyone signed in. An address only typed into an account, or an alias, is never offered.
+      if (!FULL_ADDRESS.test(q)) return c.json({ users: [] }, 200);
       const { rows } = await sql<{ email: string; name: string | null }>`
         SELECT DISTINCT v.address AS email, u.display_name AS name
         FROM email_accounts e
@@ -246,7 +247,7 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
         WHERE e.user_id <> ${c.get('userId')}
           AND v.verified_at IS NOT NULL AND v.account_email = e.email_address
           AND v.verified_at > now() - ${PROOF_VALID_MS / 1000}::int * interval '1 second'
-          AND (v.address LIKE ${like} OR lower(COALESCE(u.display_name, '')) LIKE ${like})
+          AND v.address = ${q}
         ORDER BY 1
         LIMIT ${MAX_TARGETS * 3}`.execute(db);
       const seen = new Set<string>();

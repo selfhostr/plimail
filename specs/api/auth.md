@@ -29,8 +29,9 @@ Every `/api` request goes through these steps, in this order
 5. CSRF guard: a `POST`, `PUT`, `PATCH` or `DELETE` without an `X-Requested-With` header (any value;
    the frontend sends `Plimail`) answers `403 { "error": "Missing required X-Requested-With header" }`.
    `GET`, `HEAD` and `OPTIONS` pass. (Source: `backend/src/middleware/csrfGuard.js:13-20`)
-   New: a request authenticated by a device token and `POST /api/auth/device-login` pass without it (no
-   cookie is involved, see [Device tokens](#device-tokens)).
+   New: a request authenticated by a device token, `POST /api/auth/device-login` and its two enrollment
+   steps (`/api/auth/device-login/enrollment/setup` and `/enable`) pass without it (no cookie is involved,
+   see [Device tokens](#device-tokens)).
 6. Screen lock gate: a session with `locked = true` gets
    `423 { "error": "Locked", "locked": true }` on every `/api` path except `/api/auth/unlock`,
    `/api/auth/logout`, `/api/auth/me`, `/api/health` and `/api/version` (path compared without the
@@ -326,9 +327,9 @@ New (native apps, Android and iOS): a long-lived, revocable credential per devic
   without one (the monitoring `HEALTH_TOKEN` of `/api/health` keeps working). For a device token:
   - with a `connect.sid` cookie as well: `400 { "error": "Send either the session cookie or a bearer token,
     not both", "code": "ambiguous_credentials" }`, whatever the token (other cookies do not count);
-  - on a cookie sign-in step (`auth.register`, `auth.login`, `auth.deviceLogin`, the `/api/auth/2fa/...`
-    routes, `passkeys.loginOptions`, `passkeys.loginVerify`): `400 { "error": "Already signed in with a
-    device token", "code": "bearer_not_allowed" }`;
+  - on a cookie sign-in step (`auth.register`, `auth.login`, `auth.deviceLogin` and its enrollment steps, the
+    `/api/auth/2fa/...` routes, `passkeys.loginOptions`, `passkeys.loginVerify`): `400 { "error": "Already
+    signed in with a device token", "code": "bearer_not_allowed" }`;
   - a malformed, unknown, revoked, idle or outdated device token: `401 { "error": "Not authenticated", "code":
     "invalid_token" }` with `WWW-Authenticate: Bearer error="invalid_token"`, on every `/api` path
     (including `auth: none` ones), so the app knows to sign in again;
@@ -895,8 +896,14 @@ the web sign-in too). Order:
 7. `totp_enabled`: `200 { "requiresTOTP": true, "challenge": string, "expiresIn": 300 }`.
 8. `mfa_enforcement = 'required'` and a `recovery_email` the code could be sent to:
    `200 { "requiresEmailOTP": true, "emailHint": string, "challenge": string, "expiresIn": 600 }` (the
-   code mail of `auth.login`). Required without either: `200 { "requiresMFAEnrollment": true }`, no
-   challenge: the user enrolls in the web app, then signs the device in.
+   code mail of `auth.login`). With a `recovery_email` the code could not be sent to:
+   `503 { "error": "The sign-in code could not be sent, try again in a few minutes", "code":
+   "code_not_sent" }`, as `auth.login` (enrolling then would let the password alone register its own
+   authenticator). Without a `recovery_email`: `200 { "requiresMFAEnrollment": true, "enrollmentToken":
+   string, "expiresIn": 600 }`, the app enrolls an authenticator with
+   [auth.deviceEnrollmentSetup](#authdeviceenrollmentsetup) then
+   [auth.deviceEnrollmentEnable](#authdeviceenrollmentenable), which signs the device in. (A server before
+   this answered `{ "requiresMFAEnrollment": true }` alone: the app then sends the user to the web app.)
 9. Otherwise the device is signed in (below).
 
 The challenge is 32 random bytes (base64url), stored for its lifetime in the session store under
@@ -932,8 +939,66 @@ again."`. `code` missing: `400 "Code required"`. Then the per-user second factor
 Any unexpected error of the first step: `500 "Login failed"`; a saturated password hashing pool: `429` as
 `auth.login`.
 
+**Enrollment token.** 32 random bytes (base64url, 43 characters), stored for 10 minutes in the session store
+under `devenrol:<SHA-256 of it>` with the user, the epoch read with the password hash, the device name and
+platform (no `userId`: it is not a session, and its value is never stored). Only the two enrollment routes
+read it, from their JSON body: it is not a bearer token (any `/api` route answers `401` to it), not a cookie,
+not a `challenge`. It ends when its enrollment signs the device in, when its 10 minutes are over (the setups
+do not extend them), or when the second factor budget runs out. Setups do not end it.
+
 Source: new; behaviour of [auth.login](#authlogin), [auth.totpChallenge](#authtotpchallenge) and
 [auth.verifyEmailOtp](#authverifyemailotp).
+
+## auth.deviceEnrollmentSetup
+
+`POST /api/auth/device-login/enrollment/setup`. Auth: none (the enrollment token). No `X-Requested-With`
+needed. New route (native apps): [auth.enrollmentSetup](#authenrollmentsetup) for a device sign-in.
+
+Body: `{ enrollmentToken: string }`.
+
+- Unknown, malformed or used token: `400 "No pending enrollment"`. Expired: dropped,
+  `400 "Session expired. Please log in again."`.
+- More than 10 setups in 15 minutes for the user (the counter of [totp.setup](#totpsetup)):
+  `429 "Too many attempts. Try again later."` with `Retry-After`.
+
+Generates a secret as [auth.enrollmentSetup](#authenrollmentsetup) and keeps it, encrypted as
+`users.totp_secret`, with the token (a later setup replaces it); the token's end does not move.
+`200 { "secret": string, "qrCode": string }`: the app shows the QR code and the secret (to type in, or to open
+with an `otpauth://` link on the same phone).
+
+Source: new.
+
+## auth.deviceEnrollmentEnable
+
+`POST /api/auth/device-login/enrollment/enable`. Auth: none (the enrollment token). No `X-Requested-With`
+needed. Rate limits: sign-in budget, second factor per user. New route (native apps):
+[auth.enrollmentEnable](#authenrollmentenable) for a device sign-in, ending in a device token.
+
+Body: `{ enrollmentToken: string, code: string }`. Order:
+
+1. Sign-in budget: `429`.
+2. Token unknown, malformed or used: `400 "No pending enrollment"`; expired: dropped, `400 "Session expired.
+   Please log in again."`.
+3. `code` missing: `400 "Code required"`. No setup yet: `400 "Setup session expired. Start over."`.
+4. The per-user second factor budget shared with every sign-in (`totp:<userId>`, 5 in 15 minutes):
+   `429 "Too many attempts. Please log in again."`, and the token is dropped.
+5. Not a code of the setup's secret (one step either side): `totp_fail`, `400 "Invalid code, check your
+   device clock and try again."`.
+6. The token is claimed by deleting it: only the request whose delete removed it goes on (`400 "No pending
+   enrollment"` for the other).
+7. In one transaction, with the user row locked: a password changed since the first step (epoch moved):
+   `400 "Session expired. Please log in again."`; a second factor turned on meanwhile:
+   `400 "Two-factor authentication is already on. Please log in again."` (never replaced). Else the
+   encrypted secret is stored with `totp_enabled = true`, the step of the code is recorded (it cannot sign in
+   again, `user_totp_steps`), the ten [recovery codes](#totprecoverycodes) replace any earlier set, and the
+   device row is written under the epoch of the first step. Past 50 active devices the whole transaction is
+   rolled back (nothing turned on, no codes lost): `409 { "code": "too_many_devices" }` as
+   [auth.deviceLogin](#authdevicelogin).
+8. The budgets are reset, `totp_success` and `device_login` are logged, the user's mail connections start,
+   and the answer is `200 { "token", "expiresAt", "device", "user", "recoveryCodes": string[] }`
+   (`user.totpEnabled: true`). The token and the recovery codes are shown only here.
+
+Source: new.
 
 ## auth.deviceRefresh
 

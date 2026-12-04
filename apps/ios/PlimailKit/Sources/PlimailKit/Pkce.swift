@@ -133,14 +133,15 @@ public enum QrPayload: Sendable, Equatable {
         text.count == 43 && text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
     }
 
-    /// Whether `server` is the one this QR belongs to (same scheme, host, port and path).
+    /// Whether the QR comes from `other`, the server this app is signed in to. The server writes its origin
+    /// only (`<origin>/qr#...`, auth.md "QR payloads"), so the scheme, host and port are compared, not a path.
     public func belongs(to other: URL) -> Bool {
-        Self.normalized(server) == Self.normalized(other)
+        Self.origin(server) == Self.origin(other)
     }
 
-    private static func normalized(_ url: URL) -> String {
-        var text = url.absoluteString.lowercased()
-        while text.hasSuffix("/") { text.removeLast() }
-        return text
+    private static func origin(_ url: URL) -> String? {
+        guard let scheme = url.scheme?.lowercased(), let host = url.host()?.lowercased() else { return nil }
+        let port = url.port ?? (scheme == "https" ? 443 : scheme == "http" ? 80 : -1)
+        return "\(scheme)://\(host):\(port)"
     }
 }

@@ -57,7 +57,11 @@ private func signedInWithToken() async throws -> (PlimailClient, FixtureTranspor
         let login = try #require(QrPayload("https://mail.example.org/plimail/qr#login=\(code)"))
         #expect(login == .login(server: URL(string: "https://mail.example.org/plimail")!, id: code))
         #expect(login.belongs(to: URL(string: "https://Mail.Example.org/plimail/")!))
-        #expect(!login.belongs(to: server))
+        #expect(login.belongs(to: server), "the server writes its origin only")
+        #expect(login.belongs(to: URL(string: "https://mail.example.org:443")!))
+        #expect(!login.belongs(to: URL(string: "https://other.example.org")!))
+        #expect(!login.belongs(to: URL(string: "http://mail.example.org")!))
+        #expect(!login.belongs(to: URL(string: "https://mail.example.org:8443")!))
         #expect(QrPayload("http://localhost:8787/qr#pair=\(code)")?.server == URL(string: "http://localhost:8787")!)
     }
 
@@ -255,5 +259,37 @@ private func signedInWithToken() async throws -> (PlimailClient, FixtureTranspor
         for _ in 0..<4 { #expect(try await client.unlock(pin: "0000") == .wrongPin) }
         #expect(try await client.unlock(pin: "0000") == .signedOut)
         #expect(store.load() == nil)
+    }
+}
+
+@Suite struct Push {
+    @Test func configThenRegisterThenUnregister() async throws {
+        let (client, transport, _) = try await signedInWithToken()
+        let config = try await client.pushConfig()
+        #expect(config == PushConfig(vapidPublicKey: "BPublicVapidKey", relayURL: URL(string: "https://push.example.org")))
+        #expect(config.isAvailable)
+        let id = try await client.registerPushDevice(
+            endpoint: "https://push.example.org/push/abc", p256dh: "BKey", auth: "secret", appVersion: "0.1.0",
+            locale: "fr-CH", previews: false)
+        #expect(id == "e0000000-0000-4000-8000-000000000001")
+        #expect(transport.lastBody?["platform"] as? String == "ios")
+        #expect((transport.lastBody?["keys"] as? [String: String]) == ["p256dh": "BKey", "auth": "secret"])
+        #expect(transport.lastBody?["previews"] as? Bool == false)
+        try await client.unregisterPushDevice(id: id)
+        #expect(transport.requests.last?.method == .delete)
+    }
+
+    @Test func anEndpointOffTheRelayIsRefused() async throws {
+        let (client, _, _) = try await signedInWithToken()
+        await #expect(throws: PlimailError.rejected("badRequest", message: "Push endpoint is not on this instance's relay.")) {
+            try await client.registerPushDevice(
+                endpoint: "https://evil.example.net/push/abc", p256dh: "k", auth: "a", appVersion: "1", locale: "fr",
+                previews: false)
+        }
+    }
+
+    @Test func notConfiguredWithoutKeyOrRelay() {
+        #expect(!PushConfig(vapidPublicKey: nil, relayURL: URL(string: "https://push.example.org")).isAvailable)
+        #expect(!PushConfig(vapidPublicKey: "k", relayURL: nil).isAvailable)
     }
 }

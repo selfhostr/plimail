@@ -10,7 +10,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { WebSocket } from 'ws';
 import { z } from 'zod';
 import { pruneDeviceTokens } from '../auth/deviceTokens.ts';
-import { MemoryOnceGuard } from '../auth/limits.ts';
 import { hashPassword } from '../auth/password.ts';
 import { recoveryKey, replaceRecoveryCodes } from '../auth/recoveryCodes.ts';
 import { bumpSessionEpoch } from '../auth/sessionEpoch.ts';
@@ -258,8 +257,8 @@ describe('auth.deviceLogin with a second factor', () => {
       headers: XRW,
     });
     expect(step).toMatchObject({ status: 401, body: { error: 'Invalid code' } });
-    // Web first, then a device: the same code on a fresh guard (as if the first use above never happened).
-    deps.auth.once = new MemoryOnceGuard();
+    // Web first, then a device: the same code with the guard cleared (as if the first use above never happened).
+    await t.pool.query('DELETE FROM user_totp_steps');
     const web2 = await call('POST', '/api/auth/login', {
       body: { username: 'ann', password: PASSWORD },
       headers: XRW,
@@ -274,6 +273,80 @@ describe('auth.deviceLogin with a second factor', () => {
       status: 401,
       body: { error: 'Invalid code' },
     });
+  });
+
+  /** A web sign-in through the password step: the cookie of the session waiting for the second factor. */
+  async function webPending(): Promise<string> {
+    const web = await call('POST', '/api/auth/login', {
+      body: { username: 'ann', password: PASSWORD },
+      headers: XRW,
+    });
+    expect(web.body).toMatchObject({ requiresTOTP: true });
+    return (web.res.headers.getSetCookie()[0] ?? '').split(';')[0] as string;
+  }
+  const webCode = (cookie: string, code: string) =>
+    call('POST', '/api/auth/2fa/challenge', { cookie, body: { code }, headers: XRW });
+
+  it('accepts the code of the previous or the next step, on the web and on a device', async () => {
+    const { secret } = await totpUser();
+    const now = Math.floor(Date.now() / 1000);
+    // A phone 30 s behind the server, then one 30 s ahead.
+    expect((await webCode(await webPending(), await generate({ secret, epoch: now - 30 }))).status).toBe(200);
+    const { challenge } = (await deviceLogin({ username: 'ann', password: PASSWORD, ...DEVICE })).body;
+    expect((await deviceLogin({ challenge, code: await generate({ secret, epoch: now + 30 }) })).status).toBe(
+      200,
+    );
+    // Two steps away is still wrong.
+    expect(await webCode(await webPending(), await generate({ secret, epoch: now + 90 }))).toMatchObject({
+      status: 401,
+      body: { error: 'Invalid code' },
+    });
+  });
+
+  it('one TOTP code sent by two web sign-ins at once signs in one of them', async () => {
+    const { code } = await totpUser();
+    const totp = await code();
+    const [a, b] = [await webPending(), await webPending()];
+    const answers = await Promise.all([webCode(a, totp), webCode(b, totp)]);
+    expect(answers.map((r) => r.status).sort()).toEqual([200, 401]);
+    expect(await events()).toContain('totp_fail:false');
+  });
+
+  it('a TOTP code that signed in cannot turn two-factor off, the next one can', async () => {
+    const { secret } = await totpUser();
+    const now = Math.floor(Date.now() / 1000);
+    const used = await generate({ secret, epoch: now });
+    const signedIn = await webCode(await webPending(), used);
+    expect(signedIn.status).toBe(200);
+    const cookie = (signedIn.res.headers.getSetCookie()[0] ?? '').split(';')[0] as string;
+    const disable = (code: string) =>
+      call('POST', '/api/totp/disable', { cookie, body: { password: PASSWORD, code }, headers: XRW });
+    expect(await disable(used)).toMatchObject({ status: 403, body: { error: 'Invalid code' } });
+    expect((await disable(await generate({ secret, epoch: now + 30 }))).status).toBe(200);
+    expect((await t.pool.query('SELECT totp_enabled FROM users')).rows[0].totp_enabled).toBe(false);
+  });
+
+  it('the code that turned two-factor on cannot sign in again', async () => {
+    await user('ann');
+    const web = await call('POST', '/api/auth/login', {
+      body: { username: 'ann', password: PASSWORD },
+      headers: XRW,
+    });
+    expect(web.status).toBe(200);
+    const cookie = (web.res.headers.getSetCookie()[0] ?? '').split(';')[0] as string;
+    const setup = await call('GET', '/api/totp/setup', { cookie, headers: XRW });
+    expect(setup.status).toBe(200);
+    const secret = setup.body.secret as string;
+    const now = Math.floor(Date.now() / 1000);
+    const used = await generate({ secret, epoch: now });
+    expect(
+      (await call('POST', '/api/totp/enable', { cookie, body: { code: used }, headers: XRW })).status,
+    ).toBe(200);
+    expect(await webCode(await webPending(), used)).toMatchObject({
+      status: 401,
+      body: { error: 'Invalid code' },
+    });
+    expect((await webCode(await webPending(), await generate({ secret, epoch: now + 30 }))).status).toBe(200);
   });
 
   it('shares the per-user second factor budget: the sixth try is 429, even with the right code', async () => {

@@ -497,6 +497,20 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // auth/totp.ts: the time step of the last TOTP code accepted for each user, so each code is used once now
+    // that the steps either side of the current one are accepted too. No row until the first one. A table
+    // beside `users`, like user_session_epochs: `users` keeps the old backend's shape, and the old backend
+    // ignores the table after a rollback.
+    name: '0023_user_totp_steps',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS user_totp_steps (
+        user_id     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        last_step   BIGINT NOT NULL,
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    ],
+  },
+  {
     // specs/api/auth.md#device-tokens: the long-lived bearer tokens of the native apps, one row per device,
     // only the SHA-256 of the token stored. A new table; the old backend ignores it after a rollback.
     name: '0053_device_tokens',

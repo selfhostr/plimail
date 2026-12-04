@@ -49,6 +49,9 @@ function onRelay(endpoint: string, relayOrigin: string): boolean {
   );
 }
 
+/** push.registerDevice calls per user and minute. */
+export const REGISTERS_PER_MINUTE = 30;
+
 export function registerPushRoutes(api: Api): void {
   const [config, list, register, unregister] = pushRoutes;
   const store = pushDevicesOf(api.deps);
@@ -62,6 +65,16 @@ export function registerPushRoutes(api: Api): void {
   api.route(list, async (c) => c.json({ devices: await store.list(c.get('userId')) }, 200));
 
   api.route(register, async (c, { body }) => {
+    // Each call is a transaction under an advisory lock: an app registers at start and on a token change only.
+    const rate = api.deps.mailAccounts.rateLimiter.consume(
+      `push-register:${c.get('userId')}`,
+      REGISTERS_PER_MINUTE,
+      60_000,
+    );
+    if (rate.limited) {
+      c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
+      return c.json({ error: 'Too many push registrations. Try again in a minute.' }, 429);
+    }
     const relay = relayOrigin();
     if (!relay) return c.json({ error: 'Native push is not configured on this server.' }, 503);
     if (!onRelay(body.endpoint, relay)) {

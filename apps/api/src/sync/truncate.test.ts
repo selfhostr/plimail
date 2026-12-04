@@ -4,7 +4,10 @@
 // resets every user of it.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestDb, type TestDb } from '../testing/db.ts';
-import { readChanges, rebaseForeignPositions } from './changes.ts';
+import { TEST_ENCRYPTION_KEY } from '../testing.ts';
+import { cursorKeys, decodeCursor, type Position, readChanges, rebaseForeignPositions } from './changes.ts';
+
+const KEYS = cursorKeys(TEST_ENCRYPTION_KEY);
 
 let t: TestDb;
 beforeAll(async () => {
@@ -27,10 +30,7 @@ async function settle() {
   throw new Error('a transaction of another client stayed open for 60 s');
 }
 
-const decode = (c: string) => {
-  const [, tx, seq] = c.split('.');
-  return { tx: BigInt(tx as string), seq: BigInt(seq as string) };
-};
+const decode = (c: string) => decodeCursor(c, KEYS) as Position;
 
 async function seed(userId?: string) {
   const [u] = await q(
@@ -53,7 +53,7 @@ async function seed(userId?: string) {
 /** A cursor that has read everything so far. */
 async function caughtUp(userId: string) {
   await settle();
-  const first = await readChanges(t.db, userId, undefined, 500);
+  const first = await readChanges(t.db, userId, undefined, 500, KEYS);
   return decode(first.cursor);
 }
 
@@ -61,17 +61,17 @@ describe('sync.changes after a TRUNCATE', { timeout: 180_000 }, () => {
   it('a restore by TRUNCATE CASCADE then INSERT resets the cursors of the restored users', async () => {
     const { userId } = await seed();
     const before = await caughtUp(userId);
-    expect((await readChanges(t.db, userId, before, 500)).reset).toBe(false);
+    expect((await readChanges(t.db, userId, before, 500, KEYS)).reset).toBe(false);
 
     // The old backend's restore: the same user id comes back, without the message the client already has.
     await q('TRUNCATE users CASCADE');
     await seed(userId);
     await settle();
-    const after = await readChanges(t.db, userId, before, 500);
+    const after = await readChanges(t.db, userId, before, 500, KEYS);
     expect(after).toMatchObject({ reset: true, changes: [] });
 
     // From the cursor of the reset, the feed goes on.
-    const resumed = await readChanges(t.db, userId, decode(after.cursor), 500);
+    const resumed = await readChanges(t.db, userId, decode(after.cursor), 500, KEYS);
     expect(resumed.reset).toBe(false);
   });
 
@@ -80,12 +80,12 @@ describe('sync.changes after a TRUNCATE', { timeout: 180_000 }, () => {
     const annCursor = await caughtUp(ann.userId);
     await q('TRUNCATE folder_sync_exclusions');
     await settle();
-    expect((await readChanges(t.db, ann.userId, annCursor, 500)).reset).toBe(true);
+    expect((await readChanges(t.db, ann.userId, annCursor, 500, KEYS)).reset).toBe(true);
     const bob = await seed();
     const bobCursor = await caughtUp(bob.userId);
     await q('UPDATE messages SET is_read = true WHERE account_id = $1', [bob.accountId]);
     await settle();
-    const r = await readChanges(t.db, bob.userId, bobCursor, 500);
+    const r = await readChanges(t.db, bob.userId, bobCursor, 500, KEYS);
     expect(r.reset).toBe(false);
     expect(r.changes.map((c) => c.kind)).toEqual(['message']);
   });
@@ -95,7 +95,7 @@ describe('sync.changes after a TRUNCATE', { timeout: 180_000 }, () => {
     const cursor = await caughtUp(userId);
     await q('SELECT public.plimail_sync_reset_all()');
     await settle();
-    expect((await readChanges(t.db, userId, cursor, 500)).reset).toBe(true);
+    expect((await readChanges(t.db, userId, cursor, 500, KEYS)).reset).toBe(true);
     for (const table of ['messages', 'folders', 'email_accounts', 'users']) {
       const [{ n }] = await q(
         `SELECT count(*)::int AS n FROM pg_trigger WHERE tgrelid = $1::regclass AND tgname = $2`,
@@ -124,21 +124,36 @@ describe('sync.changes after a logical restore (positions of another cluster)', 
       [userId, far],
     );
     await settle();
-    const first = await readChanges(t.db, userId, cursor, 500);
+    const first = await readChanges(t.db, userId, cursor, 500, KEYS);
     expect(first.reset).toBe(false);
-    const fresh = decode((await readChanges(t.db, userId, undefined, 500)).cursor);
-    expect((await readChanges(t.db, userId, fresh, 500)).reset).toBe(false);
-    expect((await readChanges(t.db, userId, fresh, 500)).pending).toBe(false);
+    const fresh = decode((await readChanges(t.db, userId, undefined, 500, KEYS)).cursor);
+    expect((await readChanges(t.db, userId, fresh, 500, KEYS)).reset).toBe(false);
+    expect((await readChanges(t.db, userId, fresh, 500, KEYS)).pending).toBe(false);
 
     const warned: object[] = [];
     expect(await rebaseForeignPositions(t.db, { warn: (o) => warned.push(o) })).toBe(3);
     expect(warned).toHaveLength(1);
     expect(await q("SELECT 1 FROM sync_changes WHERE entity_id = 'ghost'")).toHaveLength(0);
     await settle();
-    expect((await readChanges(t.db, userId, fresh, 500)).reset).toBe(true);
-    const again = decode((await readChanges(t.db, userId, undefined, 500)).cursor);
-    expect((await readChanges(t.db, userId, again, 500)).reset).toBe(false);
+    expect((await readChanges(t.db, userId, fresh, 500, KEYS)).reset).toBe(true);
+    const again = decode((await readChanges(t.db, userId, undefined, 500, KEYS)).cursor);
+    expect((await readChanges(t.db, userId, again, 500, KEYS)).reset).toBe(false);
     expect(await rebaseForeignPositions(t.db, { warn: (o) => warned.push(o) })).toBe(0);
+    expect(warned).toHaveLength(1);
+  });
+
+  it('the start check finds a foreign feed row alone (no horizon), through the per-user index probe', async () => {
+    const { userId } = await seed();
+    const [{ far }] = await q(
+      'SELECT (pg_snapshot_xmax(pg_current_snapshot())::text::numeric + 1000000)::text AS far',
+    );
+    await q(
+      "INSERT INTO sync_changes (user_id, kind, entity_id, op, tx) VALUES ($1, 'message', 'ghost2', 'upsert', $2::xid8)",
+      [userId, far],
+    );
+    const warned: object[] = [];
+    expect(await rebaseForeignPositions(t.db, { warn: (o) => warned.push(o) })).toBe(1);
+    expect(await q("SELECT 1 FROM sync_changes WHERE entity_id = 'ghost2'")).toHaveLength(0);
     expect(warned).toHaveLength(1);
   });
 });

@@ -22,7 +22,7 @@ import {
   recordStatement,
   statementNeeded,
 } from './migrationLocks.ts';
-import { SYNC_CHANGES_STATEMENTS, SYNC_TRUNCATE_STATEMENTS } from './sync/schema.ts';
+import { SYNC_CHANGES_STATEMENTS, SYNC_MORE_STATEMENTS, SYNC_TRUNCATE_STATEMENTS } from './sync/schema.ts';
 
 export { MigrationLockTimeoutError } from './migrationLocks.ts';
 
@@ -536,6 +536,15 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
       'CREATE INDEX IF NOT EXISTS device_token_history_device_idx ON device_token_history (device_id)',
     ],
+  },
+  {
+    // specs/api/sync.md#syncchanges: the kinds calendar, event, addressBook and contact in the change feed, and
+    // `verified` of an account. Our own functions and AFTER triggers on calendars, calendar_events,
+    // caldav_accounts, carddav_books, carddav_cards, carddav_accounts, contacts and email_account_verifications:
+    // no column is added or changed, nothing is rewritten. Plain CREATE OR REPLACE TRIGGER statements, so the
+    // start skips them once in place. See apps/api/src/sync/schema.ts.
+    name: '0061_sync_more_kinds',
+    statements: SYNC_MORE_STATEMENTS,
   },
 ];
 

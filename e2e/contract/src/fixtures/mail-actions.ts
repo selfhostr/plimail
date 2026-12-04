@@ -4,6 +4,8 @@ import { asInvited, listFolder, NO_ID, seeded, spendBudget, stored } from './hel
 import { type Ctx, defineFixtures } from './types.ts';
 
 const id = (key: SeedKey) => async (ctx: Ctx) => ({ id: (await seeded(ctx, key)).id });
+/** The name mail.renameFolder gives the contract's folder. */
+const renamed = (ctx: Ctx) => `Contract-${ctx.runId}-renamed`;
 const inTomorrow = () => new Date(Date.now() + 24 * 3600_000).toISOString();
 
 /** Fixtures of the mail-actions routes, by route id. See e2e/README.md. */
@@ -72,16 +74,45 @@ export default defineFixtures({
     body: (ctx) => ({
       accountId: ctx.account.id,
       oldPath: stored<string>(ctx, 'folder'),
-      newName: `Contract-${ctx.runId}-renamed`,
+      newName: renamed(ctx),
     }),
     after: (ctx, body) => {
       ctx.store.set('folder', (body as { newPath: string }).newPath);
     },
   },
-  // Already at the top: answers its own path and sends nothing to the server.
-  'mail.moveFolder': {
-    body: (ctx) => ({ accountId: ctx.account.id, path: stored<string>(ctx, 'folder'), parentPath: null }),
-  },
+  'mail.moveFolder': [
+    // Already at the top: answers its own path and sends nothing to the server.
+    {
+      name: 'to the top',
+      body: (ctx) => ({ accountId: ctx.account.id, path: stored<string>(ctx, 'folder'), parentPath: null }),
+    },
+    {
+      // The new parent already holds a folder of that name: refused before any IMAP command.
+      name: 'name taken under the new parent',
+      before: async (ctx) => {
+        const parent = await ctx.http.post('/api/mail/folders', {
+          accountId: ctx.account.id,
+          name: `Move-${ctx.runId}`,
+        });
+        if (parent.status !== 200) throw new Error(`creating the parent folder answered ${parent.status}`);
+        const parentPath = (parent.body as { path: string }).path;
+        const twin = await ctx.http.post('/api/mail/folders', {
+          accountId: ctx.account.id,
+          name: renamed(ctx),
+          parentPath,
+        });
+        if (twin.status !== 200) throw new Error(`creating the same-name subfolder answered ${twin.status}`);
+        ctx.store.set('moveParent', parentPath);
+      },
+      body: (ctx) => ({
+        accountId: ctx.account.id,
+        path: stored<string>(ctx, 'folder'),
+        parentPath: stored<string>(ctx, 'moveParent'),
+      }),
+      expectStatus: 409,
+      legacySkip: 'new route: the old backend has none',
+    },
+  ],
   'mail.emptyFolder': {
     body: (ctx) => ({ accountId: ctx.account.id, path: stored<string>(ctx, 'folder') }),
     expectStatus: 202,

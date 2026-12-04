@@ -1,7 +1,7 @@
 import XCTest
 
-/// Runs the app against `MockServer/server.mjs` (started by the workflow) from the server screen to the mail
-/// list, and keeps a screenshot of each screen in the test results.
+/// Runs the app against `MockServer/server.mjs` (started by the workflow) from the server screen through the
+/// mail screens, and keeps a screenshot of each screen in the test results.
 final class SignInFlowUITests: XCTestCase {
     private var mockURL: String {
         ProcessInfo.processInfo.environment["PLIMAIL_MOCK_URL"] ?? "http://localhost:8787"
@@ -70,7 +70,7 @@ final class SignInFlowUITests: XCTestCase {
         app.buttons["mailboxesButton"].tap()
         let inbox = app.buttons["mailbox-Personnel-INBOX"]
         XCTAssertTrue(inbox.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["mailbox-Travail-INBOX"].exists)
+        XCTAssertTrue(app.buttons["mailbox-Travail-INBOX"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.descendants(matching: .any)["accountError-CO"].exists, "the account whose sync failed")
         screenshot("5-boites")
         inbox.tap()
@@ -78,6 +78,73 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].waitForDisappearance())
         XCTAssertTrue(app.staticTexts["Photos de la randonnée"].waitForExistence(timeout: 15))
         screenshot("6-boite-de-reception")
+
+        // Reading: the sender's address under the name, the hidden images, then archive and "Annuler".
+        app.staticTexts["Dîner samedi ?"].tap()
+        let email = app.staticTexts["senderEmail"]
+        XCTAssertTrue(email.waitForExistence(timeout: 15))
+        XCTAssertEqual(email.label, "camille@example.net")
+        XCTAssertEqual(app.staticTexts["senderName"].label, "Camille Durand")
+        XCTAssertTrue(app.buttons["showImagesButton"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.webViews.firstMatch.waitForHeight(above: 40), "the body is drawn, not collapsed")
+        let greeting = NSPredicate(format: "label CONTAINS %@", "Bonjour Alex")
+        XCTAssertTrue(app.webViews.staticTexts.matching(greeting).firstMatch.exists, "the body's text")
+        screenshot("8-lecture")
+        app.buttons["showImagesButton"].tap()
+        XCTAssertTrue(app.buttons["showImagesButton"].waitForDisappearance())
+        app.buttons["archiveButton"].tap()
+        XCTAssertTrue(app.staticTexts["listTitle"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForDisappearance(timeout: 5))
+        let undo = app.buttons["toastUndo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        undo.tap()
+        XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForExistence(timeout: 5))
+
+        // Writing: a reply from the reader, to the sender, in the thread, sent.
+        app.staticTexts["Dîner samedi ?"].tap()
+        let reply = app.buttons["replyButton"]
+        XCTAssertTrue(reply.waitForExistence(timeout: 15))
+        XCTAssertTrue(reply.waitForEnabled())
+        reply.tap()
+        let subject = app.textFields["subjectField"]
+        XCTAssertTrue(subject.waitForExistence(timeout: 15))
+        XCTAssertEqual(subject.value as? String, "Re: Dîner samedi ?")
+        XCTAssertTrue(app.buttons["camille@example.net"].exists, "the sender as a chip")
+        let text = app.descendants(matching: .any)["bodyField"]
+        text.tap()
+        text.typeText("Avec plaisir, à samedi !")
+        screenshot("10-ecrire")
+        app.buttons["sendButton"].tap()
+        XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Message envoyé"))
+        XCTAssertTrue(subject.waitForDisappearance())
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        // The agenda: today's events, and the answer to an invitation.
+        app.tabBars.buttons["Agenda"].tap()
+        XCTAssertTrue(app.staticTexts["Point hebdo"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Réunion de jeudi (déplacée)"].exists)
+        let accept = app.buttons["Accepter"]
+        XCTAssertTrue(accept.exists)
+        screenshot("11-agenda")
+        accept.tap()
+        XCTAssertTrue(accept.waitForDisappearance())
+
+        // Contacts: the list by letter, then the collected ones only.
+        app.tabBars.buttons["Contacts"].tap()
+        XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Claire Dubois"].exists, "a name made of first and last name")
+        screenshot("12-contacts")
+        app.buttons["filter-collected"].tap()
+        XCTAssertTrue(app.staticTexts["Camille Durand"].waitForDisappearance())
+        XCTAssertTrue(app.staticTexts["Jonas Weber"].exists)
+
+        // Settings: the user, the accounts, the signed-in devices.
+        app.tabBars.buttons["Réglages"].tap()
+        XCTAssertTrue(app.buttons["devicesRow"].waitForExistence(timeout: 15))
+        screenshot("13-reglages")
+        app.buttons["devicesRow"].tap()
+        XCTAssertTrue(app.staticTexts["Firefox · Linux"].waitForExistence(timeout: 15))
+        screenshot("14-appareils")
     }
 
     @MainActor
@@ -129,6 +196,22 @@ final class SignInFlowUITests: XCTestCase {
 extension XCUIElement {
     func waitForDisappearance(timeout: TimeInterval = 15) -> Bool {
         let predicate = NSPredicate(format: "exists == false")
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout)
+            == .completed
+    }
+
+    /// Polls the frame: a web view that never measured its page stays 1 pt tall.
+    func waitForHeight(above minimum: CGFloat, timeout: TimeInterval = 15) -> Bool {
+        let end = Date.now.addingTimeInterval(timeout)
+        while Date.now < end {
+            if exists, frame.height > minimum { return true }
+            usleep(250_000)
+        }
+        return false
+    }
+
+    func waitForEnabled(timeout: TimeInterval = 15) -> Bool {
+        let predicate = NSPredicate(format: "isEnabled == true")
         return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout)
             == .completed
     }

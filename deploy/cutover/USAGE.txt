@@ -2,7 +2,7 @@ Production cutover scripts. Run on the host, from the compose directory (or set 
 Layout: docker-compose.yml + docker-compose.override.yml (services.plimail.image),
 service "postgres" (user/db mailflow), health at http://127.0.0.1:8097/api/health.
 
-  cutover.sh [--dry-run] [--allow-dirty] <new-image>
+  cutover.sh [--dry-run] [--allow-dirty] [--skip-data-step] <new-image>
     1. refuses on uncommitted changes in the compose directory, a missing pin or a stopped postgres
     2. preflight: runs `node dist/server.mjs --check-config=cutover` in the new image, with the service's
        environment and no network (docker compose run --rm --no-deps, network_mode: none). It must exit 0
@@ -17,16 +17,44 @@ service "postgres" (user/db mailflow), health at http://127.0.0.1:8097/api/healt
        (to reach postgres) with PGOPTIONS='-c default_transaction_read_only=on': it reads the database in a
        read-only session, applies nothing, and must exit 0 with `schema ok` last, else the script stops and
        nothing is touched. It refuses what the start would refuse: tables without `users`, or an old backend
-       schema missing migrations (named). An unreachable database fails after 10 s. It runs only after step 2,
+       schema missing migrations (named), or a sequence behind the rows it numbers (a data copy without
+       the sequence values: run apps/api/scripts/resync-sequences.sql with psql, then again; docs/GATES.md G4).
+       An unreachable database fails after 10 s. It runs only after step 2,
        which proves the image has the check modes (an image without them would start on the network).
     4. pg_dump -Fc -> backups/pre-cutover-<stamp>.dump (mode 600)
     5. copies the override -> backups/override-pre-cutover-<stamp>.yml
-    6. sets the image, docker compose up -d --no-deps plimail (postgres and redis are left alone)
-    7. waits HEALTH_TIMEOUT (120 s) for health, else rolls back by itself
+    6. data step: stops the old backend (docker compose stop plimail), then migrate-data.sh (below). On a
+       failure nothing is converted: the old backend is started again on its image and the script stops.
+       --skip-data-step leaves it out (the old backend then keeps running until step 7).
+    7. sets the image, docker compose up -d --no-deps plimail (postgres and redis are left alone)
+    8. waits HEALTH_TIMEOUT (120 s) for health, else rolls back by itself (rollback.sh, preferences included)
     Already on that image: only re-checks health (backups are not overwritten).
 
-  rollback.sh [--dry-run] [saved-override.yml]
-    Restores the newest saved override (or the given one), up -d --no-deps, waits for health.
+  rollback.sh [--dry-run] [--keep-preferences] [saved-override.yml]
+    Stops plimail, puts back the preferences the data step converted (migrate-data.sh --revert; a value the
+    user changed since stays; a failure only warns), restores the newest saved override (or the given one),
+    up -d --no-deps, waits for health. --keep-preferences skips the revert.
+
+  migrate-data.sh [--dry-run] [--revert | --counts] [--report FILE]   (docs/GATES.md G4, "Data step")
+    One transaction on the postgres service: volumes before (rows per table, per user, account, calendar and
+    address book, messages per folder, sequence positions), MailFlow preference shapes converted to the new
+    ones (hiddenFolders, autoLockMinutes as text, imageWhitelist, aiActions, ...; originals kept in the table
+    cutover_preferences_backup), apps/api/scripts/resync-sequences.sql, volumes after. Any difference raises
+    and rolls everything back ("FAILED", exit 1). Idempotent: a second run converts nothing. --dry-run does it
+    all, prints the counts and rolls back; it locks and writes nothing (no sequence moved), so it runs on
+    production beside the old backend. --revert puts the originals
+    back. --counts only writes the volumes. Report: backups/migrate-data-*.tsv (mode 600). Needs the checkout:
+    it reads apps/api/scripts. MIGRATE_PSQL='<psql command line>' runs it on another database (a copy).
+    Apply and --revert refuse to run while the plimail service runs (with MIGRATE_PSQL: while another client
+    is connected to the database); cutover.sh and rollback.sh stop it first; --force skips the check.
+    A dry run takes no row lock and writes nothing (since #432's review: an earlier version took FOR UPDATE and
+    could fail with "could not serialize access" beside the live old backend; harmless, a rerun was enough).
+    Known limit: after a --revert, if the old frontend writes a converted key again (in practice hiddenFolders)
+    and the step is applied again, that key's backup now holds the value written after the revert, not the
+    first original; only the earlier hidden-folder list is lost, never a message or an account.
+    Run it on a restored copy of the production dump first, then --dry-run on production the day before:
+      MIGRATE_PSQL='docker exec -i <copy-container> psql -U mailflow -d mailflow' $C/migrate-data.sh --dry-run
+      (then without --dry-run, then once more: "0 user(s), 0 value(s)", "0 sequence(s) moved")
 
 Always run --dry-run first. Env: PLIMAIL_DIR, HEALTH_URL, HEALTH_TIMEOUT.
 The data is not restored by rollback; the dump is for a manual pg_restore.
@@ -51,23 +79,34 @@ plimail:7c2f8588, new = main + #80 (real engine); 3 accounts, TOTP, rules, CalDA
 In production the pg_dump of ~480 MB takes about a minute, before the switch: the old backend still
 serves meanwhile, so the downtime stays a few seconds.
 
+Rehearsal on a copy of production: rehearse.sh [--old-image IMG] [--new-image IMG] <dump-file> <report.md>
+restores a pg_dump of production into a throwaway project (rehearsal/copy.yml: internal network with no way
+out, fresh ENCRYPTION_KEY, the production key refused), runs migrate-data.sh --dry-run, cutover.sh --dry-run,
+cutover.sh, both again (idempotency), rollback.sh and the roll forward, times the start-up migrations, and
+writes a report of counts and timings only (mode 600), the differences explained against the expected list
+of docs/GATES.md G4. Removes everything at the end. rehearsal/sample-dump.sh <out.dump> makes a synthetic
+dump (the cutover-check seed written by the old image against the lab) to try it without real data.
+
 Runbook for the night (prod: ~/dev/plimail/prod on dockerdev1)
  1. Day before: pull/build the new image on the host; docker image inspect it; note its digest.
  2. cd ~/dev/plimail/prod; C=~/dev/plimail-ts/deploy/cutover (main, up to date); docker compose ps: all healthy.
  3. Check .env: APP_URL set (the new image exits without it), TRUST_PROXY_HOPS empty or a number,
     HEALTH_TOKEN set (32+ characters), no shadow guard left. The preflight of step 6 enforces all of it
     and changes nothing when it refuses.
- 4. $C/cutover.sh --dry-run <image>, read every line.
+ 4. $C/cutover.sh --dry-run <image>, read every line. $C/migrate-data.sh --dry-run: read the conversion
+    counts (they were checked on a copy of the dump beforehand, docs/GATES.md G4 "Data step").
  5. Tell users: sessions are dropped (sign in again); https on :443 stops (no TLS listener):
     use https://mail.kxn.ch (cloudflared -> :8097 is unchanged).
- 6. $C/cutover.sh <image>. Expect ~1.5 min (mostly the dump), then "healthy".
+ 6. $C/cutover.sh <image>. Expect ~1.5 min (mostly the dump), then "healthy". The data step runs after the
+    dump with the old backend stopped (seconds; the downtime starts there). If it stops at the data step:
+    nothing converted, the old backend runs again; keep backups/migrate-data-*.tsv and post the error on #49.
  7. If it stops at the preflight: nothing changed; fix .env from the message, go back to 4. If it stops at
     the schema check: nothing changed; upgrade the old backend to the level named and start it once, then 4.
  8. Sign in on https://mail.kxn.ch with TOTP; open each account; the folder counts look right.
  9. Send a test mail to yourself and receive it; open a scheduled send; open the calendar.
 10. docker compose logs -f plimail for 15 min: no fatal, no auth failures, no reconnect loop.
 11. Watch the IMAP sessions of mail.yety.ch (cap 5 persistent): no restarts in a loop.
-12. Anything wrong: $C/rollback.sh (~8 s, the old backend on the same data; sign in again).
+12. Anything wrong: $C/rollback.sh (~8 s, the old backend on the same data, original preferences back; sign in again).
 13. Keep the dump and saved override (backups/) until G4 + 1 week; never pg_restore over newer data.
 14. One hour of watching, then post the timings and the image digest on #26.
 15. Rollback later is still the same command: the old backend reads what the new one wrote.

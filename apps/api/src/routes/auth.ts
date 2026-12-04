@@ -7,6 +7,7 @@ import type { Database } from '@plimail/core';
 import { smtpDisabled } from '@plimail/smtp';
 import { sql } from 'kysely';
 import { BcryptBusyError } from '../auth/bcryptPool.ts';
+import { moveDeviceEpoch } from '../auth/deviceTokens.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import {
   authUser,
@@ -63,7 +64,15 @@ import {
   sessionEpochSql,
 } from '../auth/sessionEpoch.ts';
 import { deviceTrustMs, passwordLoginDisabled, readSetting, readSettings } from '../auth/settings.ts';
-import { decryptTotpSecret, encryptTotpSecret, normalizeCode, totpSetup, verifyTotp } from '../auth/totp.ts';
+import {
+  decryptTotpSecret,
+  encryptTotpSecret,
+  normalizeCode,
+  setTotpLastStep,
+  totpSetup,
+  totpStep,
+  useTotpCode,
+} from '../auth/totp.ts';
 import { background } from '../background.ts';
 import { retimeScheduler, syncIntervalChanged } from '../mail/syncInterval.ts';
 import { requestIsSecure } from '../middleware.ts';
@@ -72,13 +81,12 @@ import { clearSessionCookie } from '../session.ts';
 import { byId, type Ctx, loose, sendingOff, str } from './helpers.ts';
 import { pushDevicesOf } from './push.ts';
 
-const SECOND_FACTOR_MS = 5 * 60 * 1000;
-const EMAIL_CODE_MS = 10 * 60 * 1000;
+export const SECOND_FACTOR_MS = 5 * 60 * 1000;
+export const EMAIL_CODE_MS = 10 * 60 * 1000;
 const SETUP_MS = 10 * 60 * 1000;
 const RESET_LINK_MS = 60 * 60 * 1000;
 const UNLOCK_FAILS = 5;
 const UNLOCK_WINDOW_MS = 15 * 60 * 1000;
-const REPLAY_MS = 90 * 1000;
 const LOCK_PIN_RE = /^\d{4,6}$/;
 const AVATAR_RE = /^data:image\/(jpeg|png|gif|webp);base64,/;
 const REGISTRATION_LOCK = 7936352;
@@ -110,7 +118,7 @@ class Refusal extends Error {
   }
 }
 
-async function selectUser(c: Ctx, userId: string) {
+export async function selectUser(c: Ctx, userId: string) {
   return c
     .get('deps')
     .db.selectFrom('users')
@@ -136,7 +144,7 @@ function pendingEpoch(c: Ctx, user: { session_epoch: number }): number {
 }
 
 /** Six digits, stored as SHA-256 for 10 minutes after the user's unused codes are dropped, then mailed. */
-async function sendEmailCode(c: Ctx, userId: string, to: string): Promise<void> {
+export async function sendEmailCode(c: Ctx, userId: string, to: string): Promise<void> {
   const { db, auth } = c.get('deps');
   const code = String(randomInt(100000, 1000000));
   await db
@@ -153,6 +161,30 @@ async function sendEmailCode(c: Ctx, userId: string, to: string): Promise<void> 
     subject: 'Your Plimail sign-in code',
     text: `Your sign-in code is: ${code}\n\nThis code expires in 10 minutes.\n\nIf you did not request this code, you can ignore this email.`,
   });
+}
+
+/** Marks the user's newest unused, unexpired email code with this value as used; false when there is none. */
+export async function useEmailCode(db: Database, userId: string, code: string): Promise<boolean> {
+  const used = await db
+    .updateTable('email_otp_tokens')
+    .set({ used_at: sql`NOW()` })
+    .where(
+      'id',
+      '=',
+      db
+        .selectFrom('email_otp_tokens')
+        .select('id')
+        .where('user_id', '=', userId)
+        .where('code_hash', '=', sha256(code.trim()))
+        .where('used_at', 'is', null)
+        .where('expires_at', '>', sql<Date>`NOW()`)
+        .orderBy('created_at', 'desc')
+        .limit(1),
+    )
+    .where('used_at', 'is', null)
+    .returning('id')
+    .executeTakeFirst();
+  return !!used;
 }
 
 /** The pending sign-in of the session, or the 400 to answer. Clears an expired one. */
@@ -188,7 +220,7 @@ function pendingSignIn(
 }
 
 /** The per-pending-user budget of second factor attempts. */
-function secondFactorHit(c: Ctx, userId: string): Response | null {
+export function secondFactorHit(c: Ctx, userId: string): Response | null {
   const { limiter } = c.get('deps').auth;
   const r = limiter.consume(`totp:${userId}`, SECOND_FACTOR_LIMIT.max, SECOND_FACTOR_LIMIT.windowMs);
   return r.limited ? tooMany(c, r.resetMs, { error: 'Too many attempts. Please log in again.' }) : null;
@@ -487,8 +519,8 @@ export function registerAuthRoutes(api: Api): void {
       deps.auth.limiter.reset(`totp:${pending.userId}`);
       return c.json({ ...answer, recoveryCodesRemaining: remaining });
     }
-    if (!(await verifyTotp(secret, code, deps.auth.now()))) return fail('Invalid code');
-    if (!deps.auth.once.first(`totp_used:${user.id}:${code}`, REPLAY_MS)) return fail('Invalid code');
+    // A code already used (here or by a device sign-in) is refused like a wrong one.
+    if (!(await useTotpCode(deps.db, user.id, secret, code, deps.auth.now()))) return fail('Invalid code');
 
     const answer = await completeSignIn(c, user, 'totp_success', pendingEpoch(c, user));
     if (body.rememberDevice === true) await rememberDevice(c, user.id);
@@ -528,25 +560,7 @@ export function registerAuthRoutes(api: Api): void {
     const limited = secondFactorHit(c, pending.userId);
     if (limited) return limited;
 
-    const used = await deps.db
-      .updateTable('email_otp_tokens')
-      .set({ used_at: sql`NOW()` })
-      .where(
-        'id',
-        '=',
-        deps.db
-          .selectFrom('email_otp_tokens')
-          .select('id')
-          .where('user_id', '=', pending.userId)
-          .where('code_hash', '=', sha256(String(body.code).trim()))
-          .where('used_at', 'is', null)
-          .where('expires_at', '>', sql<Date>`NOW()`)
-          .orderBy('created_at', 'desc')
-          .limit(1),
-      )
-      .where('used_at', 'is', null)
-      .returning('id')
-      .executeTakeFirst();
+    const used = await useEmailCode(deps.db, pending.userId, String(body.code));
     if (!used) {
       void logAuthEvent(deps.db, deps.log, 'totp_fail', {
         userId: pending.userId,
@@ -588,7 +602,8 @@ export function registerAuthRoutes(api: Api): void {
     }
     const limited = secondFactorHit(c, pending.userId);
     if (limited) return limited;
-    if (!(await verifyTotp(secret, normalizeCode(body.code), deps.auth.now()))) {
+    const step = await totpStep(secret, normalizeCode(body.code), deps.auth.now());
+    if (step === null) {
       return c.json({ error: 'Invalid code, check your device clock and try again.' }, 400);
     }
     await deps.db.transaction().execute(async (trx) => {
@@ -597,6 +612,8 @@ export function registerAuthRoutes(api: Api): void {
         .set({ totp_secret: encryptTotpSecret(secret, deps.config.encryptionKey), totp_enabled: true })
         .where('id', '=', pending.userId)
         .execute();
+      // The code just typed cannot sign in again.
+      await setTotpLastStep(trx, pending.userId, step);
       // Codes of an earlier secret would no longer match anyway; they go.
       await deleteRecoveryCodes(trx, pending.userId);
     });
@@ -632,10 +649,16 @@ export function registerAuthRoutes(api: Api): void {
           .catch((err) => deps.log.error({ err }, 'removing the push subscription at logout failed'));
       }
     }
-    session.destroy();
+    // With a device token, signing out revokes the token (auth/bearer.ts); no cookie is involved.
+    const device = session.deviceId !== null;
+    session.signOut();
     if (userId && sessionId) session.afterSave.push(() => deps.hub.closeSession(sessionId, 'Unauthorized'));
-    c.header('Set-Cookie', clearSessionCookie(requestIsSecure(c, deps.config.trustProxy)), { append: true });
-    clearDeviceCookie(c);
+    if (!device) {
+      c.header('Set-Cookie', clearSessionCookie(requestIsSecure(c, deps.config.trustProxy)), {
+        append: true,
+      });
+      clearDeviceCookie(c);
+    }
     if (userId) void deps.auth.mail.disconnectUser(userId);
     return c.json({ ok: true as const, endSessionUrl: null });
   });
@@ -661,6 +684,10 @@ export function registerAuthRoutes(api: Api): void {
 
   api.route(R['auth.lock'], async (c) => {
     const session = c.get('session');
+    // The screen lock holds a browser session; a native app locks itself (its token is never stored locked).
+    if (session.deviceId) {
+      return c.json({ error: 'The screen lock is for browser sessions', code: 'device_session' }, 400);
+    }
     session.data.locked = true;
     const id = session.id;
     // After the save: a socket that reconnects at once is then refused as locked.
@@ -683,7 +710,7 @@ export function registerAuthRoutes(api: Api): void {
       // Only failures count, so a right PIN is never throttled; the 5th failure signs out.
       if (deps.auth.limiter.consume(failKey, UNLOCK_FAILS - 1, UNLOCK_WINDOW_MS).limited) {
         deps.auth.limiter.reset(failKey);
-        c.get('session').destroy();
+        c.get('session').signOut();
         return c.json({ error: 'Too many attempts', signedOut: true as const }, 401);
       }
       return c.json({ error: 'Incorrect PIN' }, 401);
@@ -1051,7 +1078,12 @@ export function registerAuthRoutes(api: Api): void {
       await trx.deleteFrom('trusted_devices').where('user_id', '=', userId).execute();
       // A recovery address still waiting for its link may be an intruder's: the new password voids it.
       await dropPendingRecoveryEmail(trx, userId);
-      return { epoch: await bumpSessionEpoch(trx, userId) };
+      const epoch = await bumpSessionEpoch(trx, userId);
+      // A device token that made the change moves to the new epoch in the same transaction: no request can see
+      // it dead in between (a sign-out sent meanwhile would fail with 401 and leave it valid once moved).
+      const deviceId = c.get('session').deviceId;
+      if (deviceId) await moveDeviceEpoch(trx, deviceId, epoch);
+      return { epoch };
     });
     if (!changed) return c.json({ error: 'The password changed meanwhile', code: 'password_changed' }, 409);
     // Every other session is revoked by the new epoch; this one moves to it and stays signed in.

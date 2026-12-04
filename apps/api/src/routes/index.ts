@@ -8,6 +8,8 @@ import { registerAdminSettingsRoutes } from './adminSettings.ts';
 import { registerAdminUserRoutes } from './adminUsers.ts';
 import { registerAiRoutes } from './ai.ts';
 import { registerAuthRoutes } from './auth.ts';
+import { registerAuthDeviceRoutes } from './authDevices.ts';
+import { registerAuthQrRoutes } from './authQr.ts';
 import { registerAuthSessionRoutes } from './authSessions.ts';
 import { registerCalendarRoutes } from './calendar.ts';
 import { registerCalendarRecurrenceRoutes } from './calendarRecurrence.ts';
@@ -27,6 +29,7 @@ import { senderFaviconRoutes } from './senderFavicons.ts';
 import { registerSieveRoutes } from './sieve.ts';
 import { registerSignatureRoutes } from './signatures.ts';
 import { registerSyncRoutes } from './sync.ts';
+import { registerSyncChangeRoutes } from './syncChanges.ts';
 import { registerSystemRoutes } from './system.ts';
 import { registerTaskRoutes } from './tasks.ts';
 import { registerTotpRoutes } from './totp.ts';
@@ -53,6 +56,8 @@ export const routeModules: RouteModule[] = [
   registerAdminUserRoutes,
   registerAiRoutes,
   registerAuthRoutes,
+  registerAuthDeviceRoutes,
+  registerAuthQrRoutes,
   registerAuthSessionRoutes,
   registerNotificationRoutes,
   registerOidcRoutes,
@@ -64,6 +69,7 @@ export const routeModules: RouteModule[] = [
   senderFaviconRoutes(),
   registerSignatureRoutes,
   registerSyncRoutes,
+  registerSyncChangeRoutes,
   registerSystemRoutes,
   registerTaskRoutes,
   registerTotpRoutes,

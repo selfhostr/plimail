@@ -25,6 +25,23 @@ public struct MailAccount: Sendable, Hashable, Identifiable {
     public var color: String
     /// The last sync failed (the red dot of the mailbox list).
     public var hasError: Bool
+    /// The name on outgoing mail (`sender_name`), when the account has one.
+    public var senderName: String?
+    /// The other addresses the account sends from.
+    public var aliases: [SenderAlias]
+
+    public init(
+        id: String, name: String, email: String, color: String, hasError: Bool = false, senderName: String? = nil,
+        aliases: [SenderAlias] = []
+    ) {
+        self.id = id
+        self.name = name
+        self.email = email
+        self.color = color
+        self.hasError = hasError
+        self.senderName = senderName
+        self.aliases = aliases
+    }
 
     /// Two letters for the account's chip: the start of the address (`hello@…` → `HE`).
     public var initials: String {
@@ -47,6 +64,22 @@ public struct Mailbox: Sendable, Hashable, Identifiable {
     /// The server's numbers; `nil` until the server has answered a STATUS for the folder.
     public var unreadCount: Int?
     public var totalCount: Int?
+    /// Left out of sync by the user: listed under "Dossiers masqués".
+    public var isHidden: Bool
+
+    public init(
+        id: String, accountId: String, path: String, name: String, role: Role, unreadCount: Int? = nil,
+        totalCount: Int? = nil, isHidden: Bool = false
+    ) {
+        self.isHidden = isHidden
+        self.id = id
+        self.accountId = accountId
+        self.path = path
+        self.name = name
+        self.role = role
+        self.unreadCount = unreadCount
+        self.totalCount = totalCount
+    }
 }
 
 public struct MessageSummary: Sendable, Hashable, Identifiable {
@@ -60,6 +93,22 @@ public struct MessageSummary: Sendable, Hashable, Identifiable {
     public var isRead: Bool
     public var isStarred: Bool
     public var hasAttachments: Bool
+
+    public init(
+        id: String, accountId: String, subject: String?, fromName: String?, fromEmail: String?, date: Date?,
+        snippet: String?, isRead: Bool, isStarred: Bool = false, hasAttachments: Bool = false
+    ) {
+        self.id = id
+        self.accountId = accountId
+        self.subject = subject
+        self.fromName = fromName
+        self.fromEmail = fromEmail
+        self.date = date
+        self.snippet = snippet
+        self.isRead = isRead
+        self.isStarred = isStarred
+        self.hasAttachments = hasAttachments
+    }
 
     public var sender: String { fromName?.nilIfEmpty ?? fromEmail ?? "" }
 

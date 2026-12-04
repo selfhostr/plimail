@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CodedErrorBody, ErrorBody, OkBody, SmtpDisabledBody } from '../common.ts';
+import { CodedErrorBody, ErrorBody, OkBody, queryInt, SmtpDisabledBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/auth.md';
@@ -47,6 +47,21 @@ const ListSortEntry = z.object({
   sort: z.enum(['date', 'from', 'subject']),
   dir: z.enum(['asc', 'desc']),
   starredFirst: z.boolean(),
+});
+
+/** A thread whose new mail never notifies: its key (`thread_id` of the list rows) and a label for Settings. */
+export const MutedThread = z.object({ id: z.string().min(1).max(998), subject: z.string().max(200) });
+
+/**
+ * When push stays silent: `start` to `end` (`HH:MM`, 24 h) on the wall clock of `timezone` (IANA), across
+ * midnight when `start` is later than `end`, on the `days` (0 Sunday) the range starts on.
+ */
+export const QuietHours = z.object({
+  enabled: z.boolean(),
+  start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  days: z.array(z.int().min(0).max(6)).max(7),
+  timezone: z.string(),
 });
 
 /**
@@ -97,10 +112,29 @@ export const Preferences = z.object({
   weekStart: z.enum(['monday', 'sunday', 'saturday']).optional(),
   /** New key: the user's saved searches ("smart folders"), replaced as a whole. Absent: none. */
   savedSearches: z.array(z.object({ id: z.string(), name: z.string(), q: z.string() })).optional(),
+  /**
+   * New key: important senders (addresses, trimmed, lower case, at most 500). Their new mail pushes even in
+   * quiet hours and from a folder that is not notified. Absent: none.
+   */
+  notifyVips: z.array(z.string()).max(500).optional(),
+  /** New key: threads whose new mail never notifies, not even from an important sender. At most 1000. Absent: none. */
+  mutedThreads: z.array(MutedThread).max(1000).optional(),
+  /** New key: when push stays silent (the unread counts and the open app still update). Absent: never. */
+  quietHours: QuietHours.optional(),
 });
 
 /** `PATCH /api/auth/preferences`: any subset; the server checks and normalizes each key. */
 export const PreferencesPatch = z.record(z.string(), z.unknown());
+
+/**
+ * The notification keys of a `PreferencesPatch`, typed for clients. Each key replaces the stored value as a
+ * whole; `null` or absent leaves it unchanged.
+ */
+export const NotifyRulesPatch = z.object({
+  notifyVips: z.array(z.string()).max(500).nullable().optional(),
+  mutedThreads: z.array(MutedThread).max(1000).nullable().optional(),
+  quietHours: QuietHours.nullable().optional(),
+});
 
 /** A passkey as Settings lists it. */
 export const Passkey = z.object({
@@ -161,6 +195,79 @@ export const UserAuthEvent = z.object({
   userAgent: z.string().nullable(),
   success: z.boolean(),
 });
+
+/** One native app signed in with a device token (`auth.listDevices`, `auth.deviceLogin`). */
+export const AuthDevice = z.object({
+  id: Uuid,
+  name: z.string(),
+  /** `android`, `ios` or `other`. */
+  platform: z.string(),
+  createdAt: z.string(),
+  lastUsedAt: z.string().nullable(),
+  lastIp: z.string().nullable(),
+  /** The device whose token authenticated this request (always false from a browser session). */
+  current: z.boolean(),
+});
+
+/**
+ * `auth.deviceLogin`: step one sends the password and the device, step two the code with the `challenge` of
+ * step one, a resend sends only the `challenge` and `resend: true`.
+ */
+export const DeviceLoginBody = z.object({
+  username: z.string().optional(),
+  password: z.string().optional(),
+  deviceName: z.string().optional(),
+  platform: z.enum(['android', 'ios', 'other']).optional(),
+  challenge: z.string().optional(),
+  code: z.string().optional(),
+  resend: z.boolean().optional(),
+});
+
+/**
+ * A device signed in: its bearer token, shown once and never again, and when that token stops being accepted
+ * unless [auth.deviceRefresh] swaps it before (ISO 8601).
+ */
+export const DeviceSignedInBody = z.object({
+  token: z.string(),
+  /** Always sent by this server; optional so that an app still decodes the answer of a server before #436. */
+  expiresAt: z.string().optional(),
+  device: AuthDevice,
+  user: AuthUser,
+  recoveryCodesRemaining: z.number().int().optional(),
+});
+
+/** `auth.deviceRefresh`: the device's new token, shown once; the one sent stays accepted for 5 minutes. */
+export const DeviceRefreshedBody = z.object({
+  token: z.string(),
+  expiresAt: z.string(),
+  /** The device, `current: true`. */
+  device: AuthDevice,
+});
+
+/** The second step of a device sign-in; `challenge` goes back with the code. */
+export const DeviceLoginChallenge = z.union([
+  z
+    .object({ requiresTOTP: z.literal(true), challenge: z.string(), expiresIn: z.number().int() })
+    .meta({ id: 'DeviceLoginTotp' }),
+  z
+    .object({
+      requiresEmailOTP: z.literal(true),
+      emailHint: z.string(),
+      challenge: z.string(),
+      expiresIn: z.number().int(),
+    })
+    .meta({ id: 'DeviceLoginEmailCode' }),
+  z.object({ requiresMFAEnrollment: z.literal(true) }).meta({ id: 'DeviceLoginEnrol' }),
+]);
+
+/** `auth.deviceLogin` 200: signed in, a second step to answer, or a new email code sent (`resend`). */
+export const DeviceLoginResponse = z
+  .union([
+    DeviceSignedInBody,
+    DeviceLoginChallenge,
+    z.object({ ok: z.literal(true), emailHint: z.string() }).meta({ id: 'DeviceLoginCodeResent' }),
+  ])
+  .meta({ id: 'DeviceLoginResponse' });
 
 export const OidcProvider = z.object({ id: Uuid, name: z.string(), slug: z.string() });
 
@@ -299,16 +406,64 @@ export const authRoutes = defineRoutes([
     method: 'GET',
     path: '/api/auth/events',
     auth: 'session',
-    query: z.object({ limit: z.string().optional(), before: z.string().optional() }),
+    query: z.object({ limit: queryInt(z.string()).optional(), before: z.string().optional() }),
     responses: { 200: z.object({ events: z.array(UserAuthEvent) }), 400: ErrorBody, 401: ErrorBody },
     spec: `${SPEC}#authevents`,
+  },
+  {
+    id: 'auth.deviceLogin',
+    method: 'POST',
+    path: '/api/auth/device-login',
+    auth: 'none',
+    body: DeviceLoginBody,
+    responses: {
+      200: DeviceLoginResponse,
+      400: ErrorBody,
+      401: ErrorBody,
+      403: ErrorBody,
+      409: CodedErrorBody,
+      429: ErrorBody,
+      500: ErrorBody,
+      503: SmtpDisabledBody,
+    },
+    spec: `${SPEC}#authdevicelogin`,
+  },
+  {
+    id: 'auth.deviceRefresh',
+    method: 'POST',
+    path: '/api/auth/device-refresh',
+    auth: 'session',
+    responses: {
+      200: DeviceRefreshedBody,
+      400: CodedErrorBody,
+      401: ErrorBody,
+      429: ErrorBody,
+    },
+    spec: `${SPEC}#authdevicerefresh`,
+  },
+  {
+    id: 'auth.listDevices',
+    method: 'GET',
+    path: '/api/auth/devices',
+    auth: 'session',
+    responses: { 200: z.object({ devices: z.array(AuthDevice) }), 401: ErrorBody },
+    spec: `${SPEC}#authlistdevices`,
+  },
+  {
+    id: 'auth.revokeDevice',
+    method: 'DELETE',
+    path: '/api/auth/devices/:id',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: OkBody, 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#authrevokedevice`,
   },
   {
     id: 'auth.lock',
     method: 'POST',
     path: '/api/auth/lock',
     auth: 'session',
-    responses: { 200: OkBody, 401: ErrorBody },
+    responses: { 200: OkBody, 400: CodedErrorBody, 401: ErrorBody },
     spec: `${SPEC}#authlock`,
   },
   {

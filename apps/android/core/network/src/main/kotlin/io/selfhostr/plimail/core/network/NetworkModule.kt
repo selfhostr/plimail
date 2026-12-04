@@ -5,13 +5,13 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import io.selfhostr.plimail.api.endpoints.AccountsApi
+import io.selfhostr.plimail.api.endpoints.AiApi
 import io.selfhostr.plimail.api.endpoints.AddressBooksApi
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.CalendarApi
 import io.selfhostr.plimail.api.endpoints.ContactsApi
 import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.api.endpoints.MailSendApi
-import io.selfhostr.plimail.api.endpoints.MailTransferApi
 import io.selfhostr.plimail.api.endpoints.NotificationsApi
 import io.selfhostr.plimail.api.endpoints.SearchApi
 import io.selfhostr.plimail.api.endpoints.SenderFaviconsApi
@@ -41,6 +41,10 @@ object NetworkModule {
 
     @Provides
     @Singleton
+    fun aiApi(retrofit: Retrofit): AiApi = retrofit.create(AiApi::class.java)
+
+    @Provides
+    @Singleton
     fun addressBooksApi(retrofit: Retrofit): AddressBooksApi = retrofit.create(AddressBooksApi::class.java)
 
     @Provides
@@ -62,10 +66,6 @@ object NetworkModule {
     @Provides
     @Singleton
     fun mailSendApi(retrofit: Retrofit): MailSendApi = retrofit.create(MailSendApi::class.java)
-
-    @Provides
-    @Singleton
-    fun mailTransferApi(retrofit: Retrofit): MailTransferApi = retrofit.create(MailTransferApi::class.java)
 
     @Provides
     @Singleton

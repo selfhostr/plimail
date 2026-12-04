@@ -84,7 +84,11 @@ own connection with `default_transaction_read_only=on` and reads inside a `READ 
 itself refuses any write; a database that does not answer fails after 10 s (`the database could not be read:
 ... connection timeout`, exit 1). After the checks of plain `--check-config`, it checks what a start would refuse: tables without `users`, or a database of
 the old backend whose `schema_migrations` lacks one of `apps/api/src/oldMigrations.ts` (named on stderr, exit 1:
-upgrade the old backend and start it once first). Migrations it does not know are `warning:` lines. It prints
+upgrade the old backend and start it once first). Migrations it does not know are `warning:` lines. It also
+refuses a sequence behind the rows it numbers (`N sequence(s) behind the rows they number: ...`, exit 1), which a
+data copy without the sequence values leaves (owned ids, and the free-standing `folder_status_revision` against
+`folders.server_count_revision`/`status_attempt_revision`): run `apps/api/scripts/resync-sequences.sql` with psql, then
+check again. It prints
 `schema ok` as the last line on stdout and exits 0.
 
 It also prints `warning: <NAME> is not read by plimail` on stderr for an unknown `PLIMAIL_*` variable, and adds
@@ -170,6 +174,19 @@ There is no variable for sessions beyond `SESSION_SECRET` (above), `APP_URL`, `N
   minutes.
 - The `Secure` flag follows the request: set when the proxy says the browser used HTTPS (see
   `TRUST_PROXY_HOPS`).
+
+### Device tokens of the native apps
+
+Read by `deviceLifetimesFromEnv` (`apps/api/src/auth/deviceTokens.ts`); behaviour in
+`specs/api/auth.md#device-tokens`. Absolute lifetimes, never extended by use; the admin ones apply while the
+user is an admin.
+
+| Variable                      | Role                                                                                                           | Default | Accepted values and handling of invalid values                                                                  | Sensitive |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------- | --------- |
+| `DEVICE_TOKEN_TTL_DAYS`       | How long one device token is accepted after it was issued; the app refreshes it before (`auth.deviceRefresh`). | `90`    | whole days, 1 to 3650; unset or blank is the default; **anything else stops the start** (also `--check-config`) | no        |
+| `DEVICE_TOKEN_TTL_ADMIN_DAYS` | The same for an admin.                                                                                         | `30`    | as above; a value above `DEVICE_TOKEN_TTL_DAYS` is lowered to it                                                | no        |
+| `DEVICE_MAX_AGE_DAYS`         | How long after its sign-in a device may go on, refreshes included; then the app signs in again.                | `365`   | as above                                                                                                        | no        |
+| `DEVICE_MAX_AGE_ADMIN_DAYS`   | The same for an admin.                                                                                         | `90`    | as above; a value above `DEVICE_MAX_AGE_DAYS` is lowered to it                                                  | no        |
 
 ## Shadow run safeguards
 

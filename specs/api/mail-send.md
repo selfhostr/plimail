@@ -332,7 +332,7 @@ which stay on the engine side here).
   at once.
 - `draft`: `{ uid, folder, accountId }`, the saved draft to delete once delivered (optional).
 
-**Header**: `X-Idempotency-Key` (optional, the frontend always sends one).
+**Header**: `X-Idempotency-Key` (optional, the frontend always sends one; declared in the contract as `SendHeaders`, so openapi.json lists it as a header parameter). Scheduled sends (`mailSend.createScheduled`) do not read it.
 
 **200** (sent at once): `{ "ok": true, "sentCopySaved"?: false, "rejected"?: string[], "sentFolder"?: string, "messageId"?: string }`.
 The frontend reads `sentFolder`, `messageId`, `sentCopySaved === false` and `rejected`.

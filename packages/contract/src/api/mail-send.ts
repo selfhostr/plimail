@@ -352,12 +352,26 @@ export const SignatureImage = z.object({
 
 const confirmBody = z.object({ confirm: z.boolean().optional() });
 
+/** The headers `mailSend.send` reads: one stable key per logical send, reused on every retry. */
+export const SendHeaders = z.object({
+  'X-Idempotency-Key': z
+    .string()
+    .optional()
+    .meta({
+      description:
+        'One key per logical send (a UUID), reused on every retry of it; cut to 128 characters, scoped ' +
+        'to the user. A retry after the send finished gets the same answer (kept 24 h); one sent while ' +
+        'the first is still being delivered gets 409.',
+    }),
+});
+
 export const mailSendRoutes = defineRoutes([
   {
     id: 'mailSend.send',
     method: 'POST',
     path: '/api/mail/send',
     auth: 'session',
+    headers: SendHeaders,
     body: SendBody,
     responses: {
       200: SendOutcome,

@@ -739,8 +739,8 @@ indexes build):
    to sign in, which is expected (health may say `degraded`). The shadow guards (`IMAP_READ_ONLY` and the
    others) are not used: the cutover preflight refuses them, and the preflight is part of what is rehearsed.
    No OAuth client, no VAPID pair.
-3. The old image (`--old-image`, default `ghcr.io/laupernoe/plimail:latest`, 1.4.0 as in production) starts on
-   the copy. Then the real scripts of `deploy/cutover`: `migrate-data.sh --dry-run` beside the old backend,
+3. The old image (`--old-image`, default `ghcr.io/laupernoe/plimail:1.4.0` pinned by digest, as in
+   production; the report prints its version) starts on the copy. Then the real scripts of `deploy/cutover`: `migrate-data.sh --dry-run` beside the old backend,
    `cutover.sh --dry-run`, `cutover.sh` (preflight, schema check, dump, data step, switch, health), a second
    `cutover.sh` (must say `already on`) and `migrate-data.sh --dry-run` again (must convert nothing and move
    no sequence), `rollback.sh` (with `--revert` of the preferences), `TRUNCATE sessions;` as in Rollback
@@ -761,6 +761,9 @@ indexes build):
 7. Everything is removed at the end, Ctrl-C included: containers, the volume with the copy, the dumps
    cutover.sh wrote, the work directory (`REHEARSE_TMP`, default `/var/tmp`) and the built image. Delete the
    dump file itself by hand once the rehearsal is read. `REHEARSE_KEEP=1` (debugging only) leaves it all up.
+
+It refuses to start (exit 2) when the Docker root or `REHEARSE_TMP` has less free space than 5 times the dump
+(`REHEARSE_DISK_FACTOR`), before anything is created.
 
 Exit 0 on `PASS` or `WARN`, 1 on `FAIL`, 2 when it refused to start. Tested end to end on the synthetic data of
 `cutover-check` (`deploy/cutover/rehearsal/sample-dump.sh <out.dump>`: the old image writes the seed of

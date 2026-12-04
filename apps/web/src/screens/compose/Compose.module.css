@@ -950,7 +950,7 @@
   border: 1px solid var(--c-line-strong);
   border-bottom: 0;
   border-radius: var(--radius-card) var(--radius-card) 0 0;
-  background: var(--c-surface-raised);
+  background: var(--c-canvas);
   box-shadow: var(--shadow-float);
   overflow: hidden;
   transform-origin: bottom right;
@@ -1027,7 +1027,7 @@
 .popup {
   display: flex;
   height: 100dvh;
-  background: var(--c-surface-raised);
+  background: var(--c-canvas);
   color: var(--c-ink);
 }
 

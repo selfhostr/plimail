@@ -10,6 +10,7 @@ import io.selfhostr.plimail.core.auth.DeviceTokenRefresher
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.push.PushFirebase
 import io.selfhostr.plimail.core.push.PushRegistrar
+import io.selfhostr.plimail.core.ui.UndoCenter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,6 +30,9 @@ class PlimailApplication : Application() {
 
     @Inject
     lateinit var push: PushRegistrar
+
+    @Inject
+    lateinit var undo: UndoCenter
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -52,7 +56,11 @@ class PlimailApplication : Application() {
                     scope.launch { runCatching { push.refresh() } }
                 }
 
-                override fun onStop(owner: LifecycleOwner) = appLock.onBackground()
+                override fun onStop(owner: LifecycleOwner) {
+                    appLock.onBackground()
+                    // A held archive or trash goes now: the process may not live to the end of its window.
+                    undo.flush()
+                }
             },
         )
     }

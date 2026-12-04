@@ -37,3 +37,22 @@
   color: var(--c-ink-3);
   font-size: var(--fs-sm);
 }
+
+/* Renaming in place (the menu's "Renommer", or F2): the name becomes a field of the row's height. */
+.rename {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--size-nav-item);
+  padding: 0 var(--space-5);
+  border: 1px solid var(--c-selected-line);
+  border-radius: var(--radius-item);
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  font: inherit;
+  font-size: var(--fs-base);
+  outline: none;
+}
+
+.rename:focus-visible {
+  box-shadow: 0 0 0 2px var(--c-ink);
+}

@@ -18155,6 +18155,144 @@
         }
       }
     },
+    "/api/mail/folders/move": {
+      "post": {
+        "operationId": "mail_moveFolder",
+        "tags": [
+          "mail"
+        ],
+        "description": "specs/api/mail-actions.md#mailmovefolder",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "accountId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  },
+                  "path": {
+                    "$ref": "#/components/schemas/MailFolderName"
+                  },
+                  "parentPath": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1,
+                    "maxLength": 255
+                  }
+                },
+                "required": [
+                  "accountId",
+                  "path",
+                  "parentPath"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "description": "Always `true`."
+                    },
+                    "newPath": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "newPath"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MailFolderMoveError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MailFolderMoveError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailFolderMoveError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/mail/folders/empty": {
       "post": {
         "operationId": "mail_emptyFolder",
@@ -33282,6 +33420,31 @@
           "cached_unread_count",
           "counts_known",
           "counts_stale"
+        ]
+      },
+      "MailFolderMoveError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "$ref": "#/components/schemas/MailFolderMoveRefusal"
+          }
+        },
+        "required": [
+          "error",
+          "code"
+        ]
+      },
+      "MailFolderMoveRefusal": {
+        "type": "string",
+        "enum": [
+          "not_found",
+          "protected",
+          "into_itself",
+          "exists",
+          "no_hierarchy"
         ]
       },
       "MailFolderName": {

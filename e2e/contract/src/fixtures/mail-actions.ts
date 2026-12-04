@@ -78,6 +78,10 @@ export default defineFixtures({
       ctx.store.set('folder', (body as { newPath: string }).newPath);
     },
   },
+  // Already at the top: answers its own path and sends nothing to the server.
+  'mail.moveFolder': {
+    body: (ctx) => ({ accountId: ctx.account.id, path: stored<string>(ctx, 'folder'), parentPath: null }),
+  },
   'mail.emptyFolder': {
     body: (ctx) => ({ accountId: ctx.account.id, path: stored<string>(ctx, 'folder') }),
     expectStatus: 202,

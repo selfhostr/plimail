@@ -98,7 +98,8 @@ function operation(route: RouteContract): ZodOpenApiOperationObject {
   const requestParams: NonNullable<ZodOpenApiOperationObject['requestParams']> = {};
   if (route.params) requestParams.path = route.params as z.ZodObject;
   if (route.query) requestParams.query = route.query as z.ZodObject;
-  if (route.params || route.query) op.requestParams = requestParams;
+  if (route.headers) requestParams.header = route.headers as z.ZodObject;
+  if (route.params || route.query || route.headers) op.requestParams = requestParams;
   if (route.body && !isEmpty(route.body)) op.requestBody = { required: true, content: content(route.body) };
   for (const [code, schema] of Object.entries(route.responses)) {
     if (!schema) continue;

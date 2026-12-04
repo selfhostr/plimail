@@ -4,6 +4,7 @@
 import type { SyncChange } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
+import { provesAddress } from '../accounts/addressVerification.ts';
 import { PgAccountStore } from '../accounts/pgStore.ts';
 import { CONTACT_PHOTO, LIST_EXTRA, ROW_COLUMNS } from '../mail/lists.ts';
 import { listFolders } from '../mail/reads.ts';
@@ -193,11 +194,14 @@ async function accountPayloads(db: Database, userId: string, ids: string[]): Pro
   const want = new Set(ids);
   const rows = (await store.list(userId)).filter((r) => want.has(r.id));
   const aliases = await store.aliasesOf(rows.map((r) => r.id));
+  const proofs = await store.addressVerifications(rows.map((r) => r.id));
   return new Map(
-    rows.map((r) => [
-      r.id,
-      { ...publicAccount(r), aliases: aliases.filter((a) => a.account_id === r.id).map(publicAlias) },
-    ]),
+    rows.map((r) => {
+      const proof = proofs.find((p) => p.account_id === r.id);
+      const verified = provesAddress(proof, r.email_address);
+      const shown = publicAccount(r, verified);
+      return [r.id, { ...shown, aliases: aliases.filter((a) => a.account_id === r.id).map(publicAlias) }];
+    }),
   );
 }
 

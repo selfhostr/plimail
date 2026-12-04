@@ -1,5 +1,5 @@
 // Réglages > Notifications: the sound of a new message, its volume and a preview.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { playSound, SOUND_IDS, SOUNDS, soundOf, volumeOf } from '../../sounds/sounds.ts';
 import { Select } from '../Controls.tsx';
 import { Group, Row, TextButton } from '../kit/Kit.tsx';
@@ -14,6 +14,16 @@ export function SoundGroup() {
   // The slider follows the finger; the preference is written when it is let go.
   const [volume, setVolume] = useState(stored);
   useEffect(() => setVolume(stored), [stored]);
+  // The preview is a sound and nothing else on screen: the button says it is playing for a moment.
+  const [playing, setPlaying] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const preview = () => {
+    playSound(sound, volume);
+    setPlaying(true);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setPlaying(false), 1500);
+  };
   return (
     <Group title={n.soundTitle}>
       <Row label={n.soundLabel}>
@@ -43,8 +53,8 @@ export function SoundGroup() {
         />
       </Row>
       <Row label={n.previewLabel}>
-        <TextButton onPress={() => playSound(sound, volume)} isDisabled={sound === 'none'}>
-          {n.preview}
+        <TextButton onPress={preview} isDisabled={sound === 'none'}>
+          {playing ? n.previewing : n.preview}
         </TextButton>
       </Row>
     </Group>

@@ -32,7 +32,7 @@ test.describe('motion on', () => {
     await page.locator('[data-row]').first().click({ button: 'right' });
     const popover = page.locator('[data-placement]').first();
     await expect(popover).toBeVisible();
-    expect(await started(page)).toContain('motion-pop');
+    await expect.poll(() => started(page)).toContain('motion-pop');
     await shot(page, 'menu-in');
     await page.keyboard.press('Escape');
     await expect(popover).toHaveCount(0);
@@ -43,9 +43,8 @@ test.describe('motion on', () => {
     await page.keyboard.press('?');
     const dialog = page.getByRole('dialog').first();
     await expect(dialog).toBeVisible();
-    const names = await started(page);
-    expect(names).toContain('motion-fade');
-    expect(names).toContain('motion-dialog');
+    await expect.poll(() => started(page)).toContain('motion-fade');
+    await expect.poll(() => started(page)).toContain('motion-dialog');
     await shot(page, 'dialog-in');
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);

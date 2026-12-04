@@ -622,15 +622,6 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
         `carddav_cards`, `contacts` and `email_account_verifications` (an address proof made, dropped or moved
         changes `verified` of its account), plus AFTER TRUNCATE triggers on them. Nothing is altered or
         backfilled. Same removal as 0056.
-  - [ ] **Our triggers take no lock once in place.** A `CREATE OR REPLACE TRIGGER plimail_*` statement takes a
-        SHARE ROW EXCLUSIVE lock on its table, so it waits behind every open writer and every writer then waits
-        behind it. Each trigger carries a comment, a hash of its statement: at start one whose comment matches
-        is not touched. A new or changed one runs in a savepoint with `lock_timeout` 2 s, 4 attempts with a
-        growing pause; still locked out, an older version stays (warning `trigger kept in its previous
-        version`, the next start tries again) and a missing one fails the start (`TriggerLockTimeout`, the
-        container restarts and tries again). Likewise a `CREATE INDEX IF NOT EXISTS` whose index exists is not
-        run (it took its SHARE lock before finding the index, on every start). Expect the first start after an
-        upgrade that changes a trigger to wait for a moment of no long write transaction.
   - [ ] **0059 resets every client on a TRUNCATE.** `0059_sync_truncate` adds `public.plimail_sync_reset_all()`,
         `public.plimail_sync_truncated()` and AFTER TRUNCATE statement triggers `plimail_sync_<table>_truncate` on
         the seven tracked tables: a TRUNCATE (the old backend's backup restore, `TRUNCATE ... CASCADE` then

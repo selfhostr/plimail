@@ -4,8 +4,6 @@
 // migration agreed on #49 (option A, https://github.com/selfhostr/plimail/issues/49#issuecomment-7321830393):
 // NULL `messages.is_deleted` become false, and duplicate recovery addresses are resolved. See docs/GATES.md
 // (G4, Migrations) for what to count and backfill before the cutover.
-
-import { createHash } from 'node:crypto';
 import {
   buildConcurrentIndexes,
   CORE_MIGRATIONS,
@@ -409,6 +407,20 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // auth/totp.ts: the time step of the last TOTP code accepted for each user, so each code is used once now
+    // that the steps either side of the current one are accepted too. No row until the first one. A table
+    // beside `users`, like user_session_epochs: `users` keeps the old backend's shape, and the old backend
+    // ignores the table after a rollback.
+    name: '0023_user_totp_steps',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS user_totp_steps (
+        user_id     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        last_step   BIGINT NOT NULL,
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    ],
+  },
+  {
     // specs/api/accounts.md#address-verification: proof that the user receives mail at an account's address,
     // by a code the system email sends there, and the codes sent lately (for the send limits, which must
     // outlive an account that is removed and added again). Two new tables, nothing existing touched: the old
@@ -515,10 +527,11 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
-    // specs/api/sync.md#syncchanges: the kinds calendar, event, addressBook and contact in the change feed. Our
-    // own functions and AFTER triggers on calendars, calendar_events, caldav_accounts, carddav_books,
-    // carddav_cards, carddav_accounts and contacts: no column is added or changed, nothing is rewritten. See
-    // apps/api/src/sync/schema.ts and the trigger rule of applyMigrations (lock_timeout, kept when unchanged).
+    // specs/api/sync.md#syncchanges: the kinds calendar, event, addressBook and contact in the change feed, and
+    // `verified` of an account. Our own functions and AFTER triggers on calendars, calendar_events,
+    // caldav_accounts, carddav_books, carddav_cards, carddav_accounts, contacts and email_account_verifications:
+    // no column is added or changed, nothing is rewritten. Plain CREATE OR REPLACE TRIGGER statements, so the
+    // start skips them once in place. See apps/api/src/sync/schema.ts.
     name: '0061_sync_more_kinds',
     statements: SYNC_MORE_STATEMENTS,
   },
@@ -536,121 +549,19 @@ export const MIGRATIONS: Migration[] = [...APP_MIGRATIONS, ...CORE_MIGRATIONS].s
 // after the other (CREATE TABLE IF NOT EXISTS alone can still fail when two sessions race on it).
 const LOCK_KEY = 7_361_204_919;
 
-/** How long one CREATE TRIGGER waits for its table lock, and how many times it is tried. */
-export const TRIGGER_LOCK_TIMEOUT_MS = 2000;
-export const TRIGGER_ATTEMPTS = 4;
-
-const EXISTING_INDEX = /^CREATE (?:UNIQUE )?INDEX IF NOT EXISTS (\w+)\s/;
-const relationExists = async (trx: Database, name: string) =>
-  (await sql<{ r: string | null }>`SELECT to_regclass(${name})::text AS r`.execute(trx)).rows[0]?.r != null;
-
-const OUR_TRIGGER = /^CREATE OR REPLACE TRIGGER (plimail_\w+)\s[\s\S]*?\sON (\w+)\s/;
-
-/** What a trigger statement left in the database: created, already there, or an older one kept. */
-export type TriggerOutcome = 'created' | 'kept' | 'outdated';
-
-/** The comment a trigger of ours carries: a hash of the statement that created it. */
-export const triggerFingerprint = (statement: string): string =>
-  `plimail:${createHash('sha256').update(statement.replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 16)}`;
-
-export class TriggerLockTimeout extends Error {
-  constructor(name: string, table: string) {
-    super(
-      `migrations: trigger ${name} not created, ${table} stayed locked by another transaction ` +
-        `(${TRIGGER_ATTEMPTS} attempts of ${TRIGGER_LOCK_TIMEOUT_MS} ms); the next start tries again`,
-    );
-  }
-}
-
-type MigrationLog = { warn(obj: object, msg: string): void };
-
-/**
- * A `CREATE OR REPLACE TRIGGER plimail_*` statement. CREATE TRIGGER takes a SHARE ROW EXCLUSIVE lock on its
- * table: it waits behind every open writer, and every writer (the mail engine) then waits behind it. So:
- * - kept: a trigger of that name whose comment is the statement's fingerprint is already there; nothing is
- *   run and no lock is taken (every start after the first);
- * - otherwise it runs in a savepoint under `lock_timeout` (TRIGGER_LOCK_TIMEOUT_MS), tried TRIGGER_ATTEMPTS
- *   times with a growing pause; then the comment is set;
- * - still locked out: an older trigger of that name stays (`outdated`, one warning; the feed works with its
- *   previous definition until a start gets the lock), and a missing trigger fails the start
- *   (TriggerLockTimeout): without it the feed would silently miss changes.
- */
-async function applyTriggerStatement(
-  trx: Database,
-  statement: string,
-  name: string,
-  table: string,
-  log?: MigrationLog,
-  sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
-): Promise<TriggerOutcome> {
-  const fingerprint = triggerFingerprint(statement);
-  const [existing] = (
-    await sql<{ comment: string | null }>`
-      SELECT obj_description(t.oid, 'pg_trigger') AS comment FROM pg_trigger t
-      WHERE t.tgrelid = to_regclass(${table}) AND t.tgname = ${name}`.execute(trx)
-  ).rows;
-  if (existing?.comment === fingerprint) return 'kept';
-  const before = (await sql<{ v: string }>`SELECT current_setting('lock_timeout') AS v`.execute(trx)).rows[0]
-    ?.v;
-  for (let attempt = 1; attempt <= TRIGGER_ATTEMPTS; attempt++) {
-    await sql`SAVEPOINT plimail_trigger`.execute(trx);
-    try {
-      await sql`SELECT set_config('lock_timeout', ${`${TRIGGER_LOCK_TIMEOUT_MS}ms`}, true)`.execute(trx);
-      await sql.raw(statement).execute(trx);
-      await sql.raw(`COMMENT ON TRIGGER ${name} ON ${table} IS '${fingerprint}'`).execute(trx);
-      await sql`SELECT set_config('lock_timeout', ${before ?? '0'}, true)`.execute(trx);
-      await sql`RELEASE SAVEPOINT plimail_trigger`.execute(trx);
-      return 'created';
-    } catch (err) {
-      // 55P03 lock_not_available: the lock wait timed out. Anything else is a real error.
-      if ((err as { code?: string }).code !== '55P03') throw err;
-      await sql`ROLLBACK TO SAVEPOINT plimail_trigger`.execute(trx);
-      await sql`RELEASE SAVEPOINT plimail_trigger`.execute(trx);
-      if (attempt < TRIGGER_ATTEMPTS) await sleep(attempt * 500);
-    }
-  }
-  if (!existing) throw new TriggerLockTimeout(name, table);
-  log?.warn(
-    { trigger: name, table, attempts: TRIGGER_ATTEMPTS },
-    'migrations: trigger kept in its previous version, the table stayed locked; the next start tries again',
-  );
-  return 'outdated';
-}
-
 /**
  * Runs MIGRATIONS in order in one transaction under an advisory lock: all or nothing, serialized across
  * processes, and a no-op on a database that already has everything. There is no migrations table, the
- * statements themselves are idempotent. Our triggers follow applyTriggerStatement (no lock once in place).
+ * statements themselves are idempotent.
  */
-export async function applyMigrations(
-  db: Database,
-  log?: MigrationLog,
-  opts: { sleep?: (ms: number) => Promise<void> } = {},
-): Promise<void> {
+export async function applyMigrations(db: Database): Promise<void> {
   await db.transaction().execute(async (trx) => {
     // The pool's statement_timeout (PG_STATEMENT_TIMEOUT_MS) is for requests: a long migration (an index on
     // a large table, a backfill) must not be cancelled half way. Lifted for this transaction only.
     await sql`SET LOCAL statement_timeout = 0`.execute(trx);
     await sql`SELECT pg_advisory_xact_lock(${LOCK_KEY})`.execute(trx);
     for (const m of MIGRATIONS) {
-      for (const statement of m.statements) {
-        // CREATE INDEX IF NOT EXISTS takes its SHARE lock before it finds the index there: on every start it
-        // would wait behind each open writer of the table (and they behind it). Same rule as Postgres's IF NOT
-        // EXISTS (any relation of that name), checked without a lock.
-        const index = EXISTING_INDEX.exec(statement);
-        if (index && (await relationExists(trx, index[1] as string))) continue;
-        const trigger = OUR_TRIGGER.exec(statement);
-        if (trigger)
-          await applyTriggerStatement(
-            trx,
-            statement,
-            trigger[1] as string,
-            trigger[2] as string,
-            log,
-            opts.sleep,
-          );
-        else await sql.raw(statement).execute(trx);
-      }
+      for (const statement of m.statements) await sql.raw(statement).execute(trx);
     }
   });
 }

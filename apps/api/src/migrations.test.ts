@@ -4,13 +4,7 @@ import { Kysely } from 'kysely';
 import { PGliteDialect } from 'kysely-pglite-dialect';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ensureBaseSchema } from './baseline.ts';
-import {
-  applyMigrations,
-  buildIndexesInBackground,
-  MIGRATIONS,
-  startIndexBuild,
-  triggerFingerprint,
-} from './migrations.ts';
+import { applyMigrations, buildIndexesInBackground, MIGRATIONS, startIndexBuild } from './migrations.ts';
 import { createTestDb, PGLITE_EXTENSIONS, type TestDb } from './testing/db.ts';
 
 /**
@@ -269,58 +263,6 @@ describe('0060_device_token_rotation', () => {
   });
 });
 
-describe('our triggers (0056, 0059, 0061)', () => {
-  let t: TestDb;
-  afterEach(() => t.close());
-
-  const ours = async () =>
-    (
-      await t.pool.query(
-        `SELECT t.tgname, c.relname, t.xmin::text AS version, obj_description(t.oid, 'pg_trigger') AS comment
-         FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE t.tgname LIKE 'plimail_%' ORDER BY 1, 2`,
-      )
-    ).rows as { tgname: string; relname: string; version: string; comment: string }[];
-
-  it('carry the fingerprint of their statement, and a second start leaves them untouched (no lock)', async () => {
-    t = await createTestDb();
-    const statements = MIGRATIONS.flatMap((m) => m.statements).filter((s) =>
-      s.startsWith('CREATE OR REPLACE TRIGGER plimail_'),
-    );
-    const before = await ours();
-    expect(before).toHaveLength(statements.length);
-    for (const s of statements) {
-      const name = /TRIGGER (\w+)/.exec(s)?.[1];
-      expect(before.find((r) => r.tgname === name)?.comment, name).toBe(triggerFingerprint(s));
-    }
-    await applyMigrations(t.db);
-    expect(await ours()).toEqual(before);
-  });
-
-  it('a trigger whose statement changed (or without a comment) is created again, once', async () => {
-    t = await createTestDb();
-    await t.pool.query('COMMENT ON TRIGGER plimail_sync_messages_upd ON messages IS NULL');
-    await t.pool.query('DROP TRIGGER plimail_sync_contacts_ins ON contacts');
-    const before = await ours();
-    await applyMigrations(t.db);
-    const after = await ours();
-    const changed = after.filter(
-      (r) => !before.some((b) => b.tgname === r.tgname && b.version === r.version),
-    );
-    expect(changed.map((r) => r.tgname).sort()).toEqual([
-      'plimail_sync_contacts_ins',
-      'plimail_sync_messages_upd',
-    ]);
-    expect(after.every((r) => r.comment?.startsWith('plimail:'))).toBe(true);
-  });
-});
-
-describe('triggerFingerprint', () => {
-  it('the fingerprint ignores the layout of the statement, not its content', () => {
-    expect(triggerFingerprint('CREATE  TRIGGER a\n  ON t')).toBe(triggerFingerprint('CREATE TRIGGER a ON t'));
-    expect(triggerFingerprint('CREATE TRIGGER a ON t')).not.toBe(triggerFingerprint('CREATE TRIGGER b ON t'));
-  });
-});
-
 describe('pending_flag_pushes', () => {
   let t: TestDb;
   afterEach(() => t.close());
@@ -517,6 +459,7 @@ describe('applying to a database in each state', () => {
       'user_ai_settings',
       'user_notifications',
       'user_session_epochs',
+      'user_totp_steps',
     ]);
     expect(await Promise.all(old.map((t) => columnsOf(client, t)))).toEqual(shapes);
     expect((await client.query('SELECT username FROM users')).rows).toEqual([{ username: 'alice' }]);

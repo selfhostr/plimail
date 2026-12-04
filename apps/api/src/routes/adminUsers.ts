@@ -342,7 +342,11 @@ export function registerAdminUserRoutes(api: Api): void {
       const before = await target(id);
       if (!before) return c.json({ error: 'User not found' }, 404);
       // The epoch makes a session that is loading right now fail its next check; destroyUser removes the rows.
-      await bumpSessionEpoch(deps.db, id);
+      // The trusted devices go too: otherwise a stolen browser would sign in again without the second factor.
+      await deps.db.transaction().execute(async (trx) => {
+        await bumpSessionEpoch(trx, id);
+        await trx.deleteFrom('trusted_devices').where('user_id', '=', id).execute();
+      });
       const gone = await deps.sessions.destroyUser(id);
       deps.hub.closeUser(id);
       await logAdminChange(c, 'admin_sessions_revoke', { id, username: before.username });

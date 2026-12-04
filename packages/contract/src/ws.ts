@@ -20,6 +20,8 @@ export const WsCloseReason = {
   sessionUnavailable: 'Session unavailable',
   shuttingDown: 'Shutting down',
   restarting: 'Restarting',
+  /** The user already holds the most sockets the server allows (10). */
+  tooManyConnections: 'Too many connections',
 } as const;
 
 // Client to server

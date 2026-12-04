@@ -125,7 +125,10 @@ its id; registered by another user, it becomes theirs (new id). A browser subscr
 
 200 `{ "device": PushDevice }`. 400 for an invalid body or an endpoint off the relay. 409 `Too many
 devices registered: remove one first.` when the user already has 20 other installs. 503 `Native push is not
-configured on this server.` without VAPID keys or relay.
+configured on this server.` without VAPID keys or relay. 429 `Too many push registrations. Try again in
+a minute.` with `Retry-After` (seconds) past 30 calls a minute per user (each call is a transaction under an
+advisory lock; an app registers at start and when its push token changes). A body that fails validation
+answers 400 and is not counted; every other call counts, before the relay check.
 
 ## push.unregisterDevice
 

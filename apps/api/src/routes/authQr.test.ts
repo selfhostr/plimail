@@ -693,4 +693,18 @@ describe('B: signing a browser in from a signed-in device', () => {
     }
     expect(last).toBe(429);
   });
+
+  it('holds at most 10 open requests per address, so a few hundred addresses cannot fill the instance', async () => {
+    const open = (ip: string) =>
+      call('POST', '/api/auth/qr/logins', { body: { codeChallenge: pkce().challenge }, ip });
+    for (let i = 0; i < 10; i++) expect((await open('192.0.2.30')).status).toBe(200);
+    const over = await open('192.0.2.30');
+    expect(over.status).toBe(429);
+    expect(Number(over.res.headers.get('retry-after'))).toBeGreaterThan(0);
+    // another address is not affected
+    expect((await open('192.0.2.31')).status).toBe(200);
+    // once the requests expired and were forgotten (120 s, then 30 s), the address has room again
+    clock += 151_000;
+    expect((await open('192.0.2.30')).status).toBe(200);
+  });
 });

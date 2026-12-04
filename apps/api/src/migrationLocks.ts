@@ -15,21 +15,29 @@ const TRIGGER = /^\s*CREATE\s+OR\s+REPLACE\s+TRIGGER\s+(\w+)\s[\s\S]*?\bON\s+([\
 const INDEX = /^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\s+(\w+)\s+ON\s+([\w.]+)/;
 
 /**
- * A trigger definition in a comparable form: CREATE OR REPLACE written as pg_get_triggerdef writes it, schema
- * qualifiers dropped (pg_get_triggerdef always qualifies the table, and the function when it is outside the
- * search_path), whitespace collapsed, events in the order pg_get_triggerdef lists them (INSERT, DELETE, UPDATE,
- * TRUNCATE; not for `UPDATE OF`). Two definitions that differ in anything else compare different, and the
- * statement then runs: a false "different" only costs the lock it always took.
+ * A trigger definition in a comparable form: CREATE OR REPLACE written as pg_get_triggerdef writes it, the
+ * `public.` schema qualifier dropped (pg_get_triggerdef always qualifies the table, our statements write
+ * `public.` before the function), whitespace collapsed, events in the order pg_get_triggerdef lists them
+ * (INSERT, DELETE, UPDATE, TRUNCATE; not for `UPDATE OF`). String literals (trigger arguments) are kept as
+ * they are, and no other qualifier is touched (`OLD.x` and `NEW.x` in a WHEN, another schema). Two definitions
+ * that differ in anything else compare different, and the statement then runs: a false "different" only
+ * costs the lock it always took, a false "identical" would keep a changed trigger, so the rules stay narrow.
  */
 export function normalizeTriggerDef(def: string): string {
-  return def
-    .replace(/^\s*CREATE\s+OR\s+REPLACE\s+TRIGGER\b/, 'CREATE TRIGGER')
-    .replace(/(?:"[^"]*"|\b[A-Za-z_][\w$]*)\.(?=["A-Za-z_])/g, '')
-    .replace(/\s+/g, ' ')
+  // Odd indexes are the single-quoted literals ('' inside one is an escaped quote).
+  const parts = def.split(/('(?:[^']|'')*')/);
+  return parts
+    .map((part, i) =>
+      i % 2 === 1
+        ? part
+        : part.replace(/(?<![\w$".])(?:public|"public")\.(?=["A-Za-z_])/g, '').replace(/\s+/g, ' '),
+    )
+    .join('')
     .trim()
+    .replace(/^CREATE OR REPLACE TRIGGER\b/, 'CREATE TRIGGER')
     .replace(EVENTS, (_, timing: string, list: string) => {
       const events = list.split(' OR ').sort((a, b) => EVENT_ORDER.indexOf(a) - EVENT_ORDER.indexOf(b));
-      return `${timing} ${events.join(' OR ')} ON `;
+      return ` ${timing} ${events.join(' OR ')} ON `;
     });
 }
 
@@ -126,8 +134,8 @@ export function lockTimeoutMessage(p: {
   const times = p.attempts === 1 ? 'once' : `${p.attempts} times`;
   const who =
     p.holders.length > 0
-      ? `held by ${p.holders.map(describeHolder).join(', ')}. End that transaction or terminate it ` +
-        `(SELECT pg_terminate_backend(${p.holders[0]?.pid})), then start plimail again`
+      ? `held by ${p.holders.map(describeHolder).join(', ')}. Check which one is stuck (a reader idle in its transaction holds a lock too), end that ` +
+        `transaction or terminate it (SELECT pg_terminate_backend(${p.holders[0]?.pid})), then start plimail again`
       : 'no session holds it any more: start plimail again';
   return (
     `migration ${p.migration} waited more than ${p.lockTimeoutMs / 1000} s for ${on}, ${times}; ${who}. ` +

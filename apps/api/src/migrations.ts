@@ -550,13 +550,17 @@ export const MIGRATIONS: Migration[] = [...APP_MIGRATIONS, ...CORE_MIGRATIONS].s
 // after the other (CREATE TABLE IF NOT EXISTS alone can still fail when two sessions race on it).
 const LOCK_KEY = 7_361_204_919;
 
-/** How long one statement of the migrations waits for a table lock before the attempt gives up. */
-export const MIGRATION_LOCK_TIMEOUT_MS = 15_000;
 /**
- * Pauses between attempts. With the 15 s lock_timeout, four attempts give up after at most 95 s, inside the
- * cutover's HEALTH_TIMEOUT (120 s): the error is logged before rollback.sh fires.
+ * How long one statement of the migrations waits for a table lock before the attempt gives up. Short: while a
+ * CREATE TRIGGER waits for its lock, every write to that table queues behind it.
  */
-export const MIGRATION_RETRY_DELAYS_MS = [5_000, 10_000, 20_000];
+export const MIGRATION_LOCK_TIMEOUT_MS = 3_000;
+/**
+ * Pauses between attempts. With the 3 s lock_timeout, eight attempts give up after at most 99 s (24 s of
+ * waiting, writers free the rest of the time), inside the cutover's HEALTH_TIMEOUT (120 s): the error is
+ * logged before rollback.sh fires.
+ */
+export const MIGRATION_RETRY_DELAYS_MS = [5_000, 5_000, 10_000, 10_000, 15_000, 15_000, 15_000];
 
 export type ApplyMigrationsOptions = {
   lockTimeoutMs?: number;

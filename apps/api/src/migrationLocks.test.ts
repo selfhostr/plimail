@@ -76,6 +76,51 @@ describe('normalizeTriggerDef', () => {
   });
 });
 
+describe('normalizeTriggerDef, what it never takes for the same trigger', () => {
+  const pairs: [string, string][] = [
+    [
+      'CREATE TRIGGER a AFTER UPDATE ON m FOR EACH ROW WHEN (OLD.x IS DISTINCT FROM NEW.y) EXECUTE FUNCTION f()',
+      'CREATE TRIGGER a AFTER UPDATE ON m FOR EACH ROW WHEN (NEW.x IS DISTINCT FROM OLD.y) EXECUTE FUNCTION f()',
+    ],
+    [
+      "CREATE TRIGGER a AFTER INSERT ON m FOR EACH ROW EXECUTE FUNCTION f('a.b')",
+      "CREATE TRIGGER a AFTER INSERT ON m FOR EACH ROW EXECUTE FUNCTION f('c.b')",
+    ],
+    [
+      "CREATE TRIGGER a AFTER INSERT ON m FOR EACH ROW EXECUTE FUNCTION f('a  b')",
+      "CREATE TRIGGER a AFTER INSERT ON m FOR EACH ROW EXECUTE FUNCTION f('a b')",
+    ],
+    [
+      "CREATE TRIGGER a AFTER INSERT ON m FOR EACH ROW EXECUTE FUNCTION f('public.x')",
+      "CREATE TRIGGER a AFTER INSERT ON m FOR EACH ROW EXECUTE FUNCTION f('x')",
+    ],
+    [
+      'CREATE TRIGGER a AFTER INSERT ON m FOR EACH ROW EXECUTE FUNCTION other.f()',
+      'CREATE TRIGGER a AFTER INSERT ON m FOR EACH ROW EXECUTE FUNCTION public.f()',
+    ],
+    [
+      'CREATE TRIGGER a AFTER INSERT ON other.m FOR EACH ROW EXECUTE FUNCTION f()',
+      'CREATE TRIGGER a AFTER INSERT ON public.m FOR EACH ROW EXECUTE FUNCTION f()',
+    ],
+  ];
+  it.each(pairs)('%s', (a, b) => {
+    expect(normalizeTriggerDef(a)).not.toBe(normalizeTriggerDef(b));
+  });
+
+  it('still drops public. before the table and the function, outside literals', () => {
+    expect(
+      normalizeTriggerDef(
+        "CREATE OR REPLACE TRIGGER a AFTER INSERT ON messages FOR EACH ROW EXECUTE FUNCTION public.f('public.x')",
+      ),
+    ).toBe("CREATE TRIGGER a AFTER INSERT ON messages FOR EACH ROW EXECUTE FUNCTION f('public.x')");
+    expect(
+      normalizeTriggerDef(
+        'CREATE TRIGGER a AFTER INSERT ON public.messages FOR EACH ROW EXECUTE FUNCTION f()',
+      ),
+    ).toBe('CREATE TRIGGER a AFTER INSERT ON messages FOR EACH ROW EXECUTE FUNCTION f()');
+  });
+});
+
 describe('lockedTable', () => {
   it('names the table each kind of statement locks', () => {
     expect(lockedTable(triggers.find((s) => s.includes('account_aliases')) as string)).toBe(
@@ -148,7 +193,7 @@ describe('applyMigrations on a lock timeout', () => {
     expect(sleep.mock.calls).toEqual([[1], [2]]);
     expect(warn).toHaveBeenCalledTimes(2);
     expect(warn.mock.calls[0]?.[1]).toMatch(
-      /migration 9998_lock_probe waited more than 15 s .* Trying again in/,
+      /migration 9998_lock_probe waited more than 3 s .* Trying again in/,
     );
     expect(
       (await sql<{ r: string | null }>`SELECT to_regclass('lock_probe')::text AS r`.execute(t.db)).rows[0]?.r,

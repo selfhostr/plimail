@@ -12,6 +12,7 @@ import {
   readLegacySchema,
   runSchemaCheck,
   SchemaRefusedError,
+  serverVersionError,
 } from './baseline.ts';
 import { applyMigrations } from './migrations.ts';
 import { OLD_BACKEND_MIGRATIONS } from './oldMigrations.ts';
@@ -36,6 +37,17 @@ const tables = async () =>
       "SELECT table_name AS t FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1",
     )
   ).rows.map((r) => r.t);
+
+describe('serverVersionError', () => {
+  it('refuses PostgreSQL older than 14 (the change feed needs xid8 and CREATE OR REPLACE TRIGGER)', () => {
+    expect(serverVersionError(160004)).toBeNull();
+    expect(serverVersionError(140000)).toBeNull();
+    expect(serverVersionError(130015, '13.15')).toBe(
+      'PostgreSQL 13.15 is too old: Plimail needs PostgreSQL 14 or newer (16 is the tested version)',
+    );
+    expect(serverVersionError(Number.NaN)).not.toBeNull();
+  });
+});
 
 describe('dumpStatements', () => {
   it('drops psql meta-commands and keeps the session settings inside the transaction', () => {

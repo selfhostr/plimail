@@ -18,12 +18,13 @@
 # git checkout. The production ENCRYPTION_KEY is never needed and is refused: the copy's stored passwords and
 # tokens stay undecryptable, and the stack has no network to use them on anyway.
 #
-# Images: --old-image (default ghcr.io/laupernoe/plimail:latest, the production 1.4.0) and --new-image
+# Images: --old-image (default ghcr.io/laupernoe/plimail:1.4.0 pinned by digest, as production) and --new-image
 # (default: built from this checkout as plimail-ts:rehearse-<commit>, removed at the end).
 # Env: REHEARSE_PROJECT (plimail-g4-rehearse), REHEARSE_HTTP_PORT (18197), REHEARSE_PG_IMAGE
 # (postgres:16-alpine), REHEARSE_TMP (/var/tmp, where the copy and its dumps live while it runs),
 # HEALTH_TIMEOUT (120, as cutover.sh), REHEARSE_INDEX_WAIT (900 s for the background search index build),
-# REHEARSE_KEEP=1 (leave it all up, for debugging only: the copy stays on disk).
+# REHEARSE_KEEP=1 (leave it all up, for debugging only: the copy stays on disk), REHEARSE_DISK_FACTOR (5: free
+# space needed in the Docker root and in REHEARSE_TMP, as a multiple of the dump size).
 set -euo pipefail
 export LC_ALL=C
 here=$(cd "$(dirname "$0")" && pwd)
@@ -32,14 +33,15 @@ repo=$(cd "$here/../.." && pwd)
 die() { printf 'rehearse: %s\n' "$*" >&2; exit 2; }
 say() { printf '[%s] %s\n' "$(date +%T)" "$*"; }
 
-OLD=ghcr.io/laupernoe/plimail:latest
+# The production version, by digest: `:latest` can move under a rehearsal (checked 2026-12-04, same digest).
+OLD=ghcr.io/laupernoe/plimail:1.4.0@sha256:b2cc04a3679beeb76146f3950b548f70a507b1f28e9a56d781f6b066fa4b671a
 NEW=
 args=()
 while [ $# -gt 0 ]; do
   case $1 in
     --old-image) [ $# -ge 2 ] || die "--old-image needs an image"; OLD=$2; shift ;;
     --new-image) [ $# -ge 2 ] || die "--new-image needs an image"; NEW=$2; shift ;;
-    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
     -*) die "unknown flag $1" ;;
     *) args+=("$1") ;;
   esac
@@ -65,6 +67,17 @@ dmode=$(stat -c %a "$DUMP")
 [ "$dmode" = 600 ] || [ "$dmode" = 400 ] || say "warning: the dump is mode $dmode, chmod 600 it"
 command -v docker >/dev/null || die "docker is needed"
 command -v curl >/dev/null || die "curl is needed"
+# Disk: the restored copy, its dumps and the image layers need several times the dump. Refuse before anything is
+# created rather than fill the host half way (the dev VM runs near 80 %).
+factor=${REHEARSE_DISK_FACTOR:-5}
+[[ $factor =~ ^[0-9]+$ ]] || die "REHEARSE_DISK_FACTOR must be a whole number"
+need=$(( $(stat -c %s "$DUMP") * factor ))
+docker_root=$(docker info -f '{{.DockerRootDir}}' 2>/dev/null) || docker_root=/var/lib/docker
+for dir in "$docker_root" "${REHEARSE_TMP:-/var/tmp}"; do
+  free=$(df -P -B1 "$dir" 2>/dev/null | awk 'NR == 2 { print $4 }')
+  [ -n "$free" ] || die "cannot read the free space of $dir"
+  [ "$free" -ge "$need" ] || die "not enough free space in $dir: $((free / 1048576)) MiB free, $((need / 1048576)) MiB needed (${factor}x the dump; REHEARSE_DISK_FACTOR)"
+done
 unset COMPOSE_PROJECT_NAME COMPOSE_FILE PLIMAIL_DIR
 
 PROJECT=${REHEARSE_PROJECT:-plimail-g4-rehearse}
@@ -110,6 +123,7 @@ for img in "$OLD" "$NEW"; do
   docker image inspect "$img" >/dev/null 2>&1 || docker pull -q "$img" >/dev/null || die "image $img not found"
 done
 digest() { docker image inspect -f '{{.Id}}' "$1" | cut -c1-19; }
+version() { docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$1" 2>/dev/null || true; }
 
 # --- Layout: copy.yml + override (as production) + throwaway .env ---------------------------------------------
 cp "$here/rehearsal/copy.yml" "$P/docker-compose.yml"
@@ -382,7 +396,7 @@ umask 077
   echo "Verdict: **$VERDICT**. $(date -u '+%Y-%m-%d %H:%M UTC'), on $(hostname), checkout $(git -C "$repo" rev-parse --short HEAD)."
   echo "Counts and timings only: no name, address, folder, id or message content."
   echo
-  echo "- old image: \`$OLD\` ($(digest "$OLD")), new image: \`$NEW\` ($(digest "$NEW"))"
+  echo "- old image: \`$OLD\` (version $(version "$OLD"), $(digest "$OLD")), new image: \`$NEW\` ($(digest "$NEW"))"
   echo "- dump: $fmt, $(du -h "$DUMP" | cut -f1); restored database $DBSIZE, \`messages\` with indexes $MSGSIZE"
   echo "- copy isolated: internal network (egress checked: $egress), fresh ENCRYPTION_KEY, no OAuth client, no VAPID"
   echo "- $(ntables 0-restored) tables, $(nrows 0-restored) rows; users $(total 0-restored users), mail accounts $(total 0-restored email_accounts), messages $(total 0-restored messages), folders with messages $(ngroups 0-restored 'messages per folder')"

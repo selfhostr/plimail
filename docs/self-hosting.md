@@ -9,7 +9,8 @@ This page covers the common case; every variable is documented in full in [`CONF
 - A host name with TLS terminated by a reverse proxy (Caddy, nginx, Traefik, Cloudflare Tunnel...). The
   backend serves plain HTTP only.
 - Outbound access to your mail providers' IMAP and SMTP servers.
-- PostgreSQL 16 (the version CI and the lab use).
+- PostgreSQL 14 or newer is required (the start and `--check-config=schema` refuse an older server); 16 is
+  the version CI and the lab use.
 
 ## Ready-made files
 

@@ -13,7 +13,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 [ $# -ge 1 ] || { echo "usage: sample-dump.sh <out.dump> [old image]" >&2; exit 2; }
-OUTF=$(realpath -m "$1") OLD=${2:-ghcr.io/laupernoe/plimail:latest}
+OUTF=$(realpath -m "$1") OLD=${2:-ghcr.io/laupernoe/plimail:1.4.0@sha256:b2cc04a3679beeb76146f3950b548f70a507b1f28e9a56d781f6b066fa4b671a}
 [ -d "$repo/node_modules" ] || { echo "run pnpm install in $repo first" >&2; exit 2; }
 unset COMPOSE_PROJECT_NAME COMPOSE_FILE
 

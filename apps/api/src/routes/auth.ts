@@ -72,13 +72,13 @@ import { clearSessionCookie } from '../session.ts';
 import { byId, type Ctx, loose, sendingOff, str } from './helpers.ts';
 import { pushDevicesOf } from './push.ts';
 
-const SECOND_FACTOR_MS = 5 * 60 * 1000;
-const EMAIL_CODE_MS = 10 * 60 * 1000;
+export const SECOND_FACTOR_MS = 5 * 60 * 1000;
+export const EMAIL_CODE_MS = 10 * 60 * 1000;
 const SETUP_MS = 10 * 60 * 1000;
 const RESET_LINK_MS = 60 * 60 * 1000;
 const UNLOCK_FAILS = 5;
 const UNLOCK_WINDOW_MS = 15 * 60 * 1000;
-const REPLAY_MS = 90 * 1000;
+export const REPLAY_MS = 90 * 1000;
 const LOCK_PIN_RE = /^\d{4,6}$/;
 const AVATAR_RE = /^data:image\/(jpeg|png|gif|webp);base64,/;
 const REGISTRATION_LOCK = 7936352;
@@ -110,7 +110,7 @@ class Refusal extends Error {
   }
 }
 
-async function selectUser(c: Ctx, userId: string) {
+export async function selectUser(c: Ctx, userId: string) {
   return c
     .get('deps')
     .db.selectFrom('users')
@@ -136,7 +136,7 @@ function pendingEpoch(c: Ctx, user: { session_epoch: number }): number {
 }
 
 /** Six digits, stored as SHA-256 for 10 minutes after the user's unused codes are dropped, then mailed. */
-async function sendEmailCode(c: Ctx, userId: string, to: string): Promise<void> {
+export async function sendEmailCode(c: Ctx, userId: string, to: string): Promise<void> {
   const { db, auth } = c.get('deps');
   const code = String(randomInt(100000, 1000000));
   await db
@@ -153,6 +153,30 @@ async function sendEmailCode(c: Ctx, userId: string, to: string): Promise<void> 
     subject: 'Your Plimail sign-in code',
     text: `Your sign-in code is: ${code}\n\nThis code expires in 10 minutes.\n\nIf you did not request this code, you can ignore this email.`,
   });
+}
+
+/** Marks the user's newest unused, unexpired email code with this value as used; false when there is none. */
+export async function useEmailCode(db: Database, userId: string, code: string): Promise<boolean> {
+  const used = await db
+    .updateTable('email_otp_tokens')
+    .set({ used_at: sql`NOW()` })
+    .where(
+      'id',
+      '=',
+      db
+        .selectFrom('email_otp_tokens')
+        .select('id')
+        .where('user_id', '=', userId)
+        .where('code_hash', '=', sha256(code.trim()))
+        .where('used_at', 'is', null)
+        .where('expires_at', '>', sql<Date>`NOW()`)
+        .orderBy('created_at', 'desc')
+        .limit(1),
+    )
+    .where('used_at', 'is', null)
+    .returning('id')
+    .executeTakeFirst();
+  return !!used;
 }
 
 /** The pending sign-in of the session, or the 400 to answer. Clears an expired one. */
@@ -188,7 +212,7 @@ function pendingSignIn(
 }
 
 /** The per-pending-user budget of second factor attempts. */
-function secondFactorHit(c: Ctx, userId: string): Response | null {
+export function secondFactorHit(c: Ctx, userId: string): Response | null {
   const { limiter } = c.get('deps').auth;
   const r = limiter.consume(`totp:${userId}`, SECOND_FACTOR_LIMIT.max, SECOND_FACTOR_LIMIT.windowMs);
   return r.limited ? tooMany(c, r.resetMs, { error: 'Too many attempts. Please log in again.' }) : null;
@@ -528,25 +552,7 @@ export function registerAuthRoutes(api: Api): void {
     const limited = secondFactorHit(c, pending.userId);
     if (limited) return limited;
 
-    const used = await deps.db
-      .updateTable('email_otp_tokens')
-      .set({ used_at: sql`NOW()` })
-      .where(
-        'id',
-        '=',
-        deps.db
-          .selectFrom('email_otp_tokens')
-          .select('id')
-          .where('user_id', '=', pending.userId)
-          .where('code_hash', '=', sha256(String(body.code).trim()))
-          .where('used_at', 'is', null)
-          .where('expires_at', '>', sql<Date>`NOW()`)
-          .orderBy('created_at', 'desc')
-          .limit(1),
-      )
-      .where('used_at', 'is', null)
-      .returning('id')
-      .executeTakeFirst();
+    const used = await useEmailCode(deps.db, pending.userId, String(body.code));
     if (!used) {
       void logAuthEvent(deps.db, deps.log, 'totp_fail', {
         userId: pending.userId,
@@ -632,10 +638,16 @@ export function registerAuthRoutes(api: Api): void {
           .catch((err) => deps.log.error({ err }, 'removing the push subscription at logout failed'));
       }
     }
+    // With a device token, destroying the session revokes the token (auth/bearer.ts); no cookie is involved.
+    const device = session.deviceId !== null;
     session.destroy();
     if (userId && sessionId) session.afterSave.push(() => deps.hub.closeSession(sessionId, 'Unauthorized'));
-    c.header('Set-Cookie', clearSessionCookie(requestIsSecure(c, deps.config.trustProxy)), { append: true });
-    clearDeviceCookie(c);
+    if (!device) {
+      c.header('Set-Cookie', clearSessionCookie(requestIsSecure(c, deps.config.trustProxy)), {
+        append: true,
+      });
+      clearDeviceCookie(c);
+    }
     if (userId) void deps.auth.mail.disconnectUser(userId);
     return c.json({ ok: true as const, endSessionUrl: null });
   });
@@ -661,6 +673,10 @@ export function registerAuthRoutes(api: Api): void {
 
   api.route(R['auth.lock'], async (c) => {
     const session = c.get('session');
+    // The screen lock holds a browser session; a native app locks itself (its token is never stored locked).
+    if (session.deviceId) {
+      return c.json({ error: 'The screen lock is for browser sessions', code: 'device_session' }, 400);
+    }
     session.data.locked = true;
     const id = session.id;
     // After the save: a socket that reconnects at once is then refused as locked.

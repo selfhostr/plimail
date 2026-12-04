@@ -151,6 +151,7 @@ class QrPairing @Inject constructor(
                     token = done.token,
                     deviceId = done.device.id,
                     username = done.user.username,
+                    expiresAt = done.expiresAt,
                 )
                 sessions.signedIn(session)
                 PairStep.SignedIn(session)

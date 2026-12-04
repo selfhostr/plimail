@@ -504,6 +504,7 @@ export function registerAuthQrRoutes(api: Api): void {
     return c.json({
       status: 'completed' as const,
       token: created.token,
+      expiresAt: new Date(created.expiresAt).toISOString(),
       device: {
         id: d.id,
         name: d.name,

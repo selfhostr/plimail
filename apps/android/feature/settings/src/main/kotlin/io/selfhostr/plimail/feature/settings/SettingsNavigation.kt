@@ -25,6 +25,9 @@ data object SignaturesDestination
 data class SignatureEditDestination(val id: String? = null)
 
 @Serializable
+data object PgpDestination
+
+@Serializable
 data object NotificationsDestination
 
 @Serializable
@@ -72,6 +75,7 @@ fun NavGraphBuilder.settingsGraph(
                         SettingsEntry.Devices -> DevicesDestination()
                         SettingsEntry.ScanQr -> null
                         SettingsEntry.About -> AboutDestination
+                        SettingsEntry.Pgp -> PgpDestination
                     }
                     if (destination != null) navController.navigate(destination) else onScanQr()
                 },
@@ -88,6 +92,7 @@ fun NavGraphBuilder.settingsGraph(
         }
         composable<PinEditDestination> { PinEditRoute(onDone = back) }
         composable<DevicesDestination> { DevicesRoute(onBack = back) }
+        composable<PgpDestination> { PgpRoute(onBack = back) }
         composable<AboutDestination> { AboutRoute(onBack = back, appVersion = appVersion) }
     }
 }

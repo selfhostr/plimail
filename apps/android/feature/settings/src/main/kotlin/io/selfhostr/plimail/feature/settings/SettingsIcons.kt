@@ -17,6 +17,7 @@ internal object SettingsIcons {
     val Lock: ImageVector by lazy { icon("Lock", "M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4") }
     val Devices: ImageVector by lazy { icon("Devices", "M7 3h10v18H7zM11 18h2") }
     val About: ImageVector by lazy { icon("About", "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M12 11v6M12 7.5v.01") }
+    val Key: ImageVector by lazy { icon("Key", "M21 12a5 5 0 1 1-10 0a5 5 0 1 1 10 0M11.5 14.5 3 21v-3M7 17l-2-2") }
     val Chevron: ImageVector by lazy { icon("Chevron", "m9 6 6 6-6 6", stroke = 2f) }
     val Add: ImageVector by lazy { icon("Add", "M12 5v14M5 12h14", stroke = 2f) }
     val Check: ImageVector by lazy { icon("Check", "M5 12l5 5 9-10", stroke = 2f) }

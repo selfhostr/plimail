@@ -12,12 +12,17 @@ import io.selfhostr.plimail.core.network.CurrentServer
 import io.selfhostr.plimail.core.network.ServerUrl
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import javax.inject.Inject
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
  * What a Plimail QR code holds (specs/api/auth.md#qr-payloads): `<APP_URL>/qr#pair=<code>` (flow A, the browser
@@ -25,6 +30,17 @@ import javax.inject.Inject
  */
 sealed interface QrPayload {
     val server: ServerUrl
+
+    /**
+     * What the confirmation shows: `scheme://host[:port]`, the host in ASCII (an IDN as its `xn--` form, so a
+     * lookalike cannot pass for the real name) and without the path, where `https://evil.example/mail.example.org`
+     * would read as the real server.
+     */
+    val origin: String get() = server.url.let { u ->
+        val port = if (u.port == okhttp3.HttpUrl.defaultPort(u.scheme)) "" else ":${u.port}"
+        val host = if (':' in u.host) "[${u.host}]" else u.host
+        "${u.scheme}://$host$port"
+    }
 
     data class Pair(override val server: ServerUrl, val code: String) : QrPayload
     data class Login(override val server: ServerUrl, val id: String) : QrPayload
@@ -102,8 +118,20 @@ enum class QrError {
 
 class QrException(val error: QrError, cause: Throwable? = null) : Exception(error.name, cause)
 
-/** A pairing code claimed by this phone: what [QrPairing.exchange] needs to wait for the computer. */
-data class QrClaim(val server: ServerUrl, val id: String, val verifier: String, val expiresInSeconds: Int)
+/**
+ * A pairing code claimed by this phone: what [QrPairing.exchange] needs to wait for the computer. [expiresAt] is
+ * when the pairing ends on the server (120 s after the claim), on the monotonic clock.
+ */
+data class QrClaim(
+    val server: ServerUrl,
+    val id: String,
+    val verifier: String,
+    val expiresInSeconds: Int,
+    val expiresAt: TimeMark = TimeSource.Monotonic.markNow() + expiresInSeconds.seconds,
+) {
+    /** Never the verifier: a claim printed in a log or a crash report must not carry it. */
+    override fun toString(): String = "QrClaim(server=$server, id=$id, verifier=<redacted>, expiresInSeconds=$expiresInSeconds)"
+}
 
 /** Where flow A stands after an exchange. */
 sealed interface PairStep {
@@ -125,7 +153,8 @@ class QrPairing @Inject constructor(
     suspend fun claim(payload: QrPayload.Pair, deviceName: String): QrClaim {
         current.set(payload.server, null)
         val verifier = Pkce.verifier()
-        val body = call {
+        val body = try {
+            call {
             api.authQrPairClaim(
                 QrPairClaimBody(
                     code = payload.code,
@@ -135,8 +164,31 @@ class QrPairing @Inject constructor(
                     platform = QrDevicePlatform.ANDROID,
                 ),
             ).bodyOrThrow()
+            }
+        } catch (e: Throwable) {
+            // Not signed in (flow A): leave no server of a QR behind for the next calls of the app.
+            current.clear()
+            throw e
         }
         return QrClaim(payload.server, body.id, verifier, body.expiresIn)
+    }
+
+    /**
+     * Long-polls until the computer decides or the pairing expires. A server (or a proxy) that answers
+     * `claimed` at once is polled at most once per [minInterval], and nothing is sent after [QrClaim.expiresAt].
+     */
+    suspend fun await(claim: QrClaim, minInterval: Duration = 1.seconds): StoredSession {
+        while (true) {
+            if (claim.expiresAt.hasPassedNow()) throw QrException(QrError.Expired)
+            val started = TimeSource.Monotonic.markNow()
+            when (val step = exchange(claim)) {
+                is PairStep.SignedIn -> return step.session
+                PairStep.Waiting -> {
+                    val left = minInterval - started.elapsedNow()
+                    if (left.isPositive()) delay(left)
+                }
+            }
+        }
     }
 
     /** One long-poll of [waitSeconds] at most (the read timeout of the client is 30 s). */

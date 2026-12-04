@@ -79,13 +79,15 @@ export function inboxLink(page: import('@playwright/test').Page, unread: string)
     .getByRole('link', { name: `Réception ${unread}`, exact: true });
 }
 
-/** Stars or unstars a message from its row; the star only shows while the row is hovered (or starred). */
+/** Stars or unstars a message with the Favori button of the row's hover bar (the row's own star hides under it). */
 export async function toggleStar(page: import('@playwright/test').Page, subject: string) {
   const r = row(page, subject);
   await r.hover();
-  const star = r.getByRole('button', { name: 'Suivre ce mail' });
+  const star = r.getByRole('button', { name: /^(Ajouter aux favoris|Retirer des favoris)/ });
   const before = await star.getAttribute('aria-pressed');
-  // The hover actions of the row sit over the star: click through the DOM.
-  await star.evaluate((el) => (el as HTMLElement).click());
-  await expect(star).toHaveAttribute('aria-pressed', before === 'true' ? 'false' : 'true');
+  await star.click();
+  await expect(r.getByRole('button', { name: /^(Ajouter aux favoris|Retirer des favoris)/ })).toHaveAttribute(
+    'aria-pressed',
+    before === 'true' ? 'false' : 'true',
+  );
 }

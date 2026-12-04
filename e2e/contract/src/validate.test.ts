@@ -2,7 +2,7 @@ import type { RouteContract } from '@plimail/contract';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { HttpResponse } from './http.ts';
-import { checkInput, checkResponse, checkUnauthenticated } from './validate.ts';
+import { checkInput, checkResponse, checkResponseHeaders, checkUnauthenticated } from './validate.ts';
 
 const route: RouteContract = {
   id: 'mail.get',
@@ -62,5 +62,22 @@ describe('checkUnauthenticated', () => {
     expect(checkUnauthenticated(route, res(401, { error: 'Not authenticated' }))).toEqual({ ok: true });
     expect(checkUnauthenticated(route, res(200, {})).ok).toBe(false);
     expect(checkUnauthenticated(route, res(401, 'nope')).ok).toBe(false);
+  });
+});
+
+describe('headers', () => {
+  const download: RouteContract = {
+    ...route,
+    headers: z.object({ 'X-Filename': z.string(), 'If-None-Match': z.string().optional() }),
+    responseHeaders: { 200: z.object({ ETag: z.string() }) },
+  };
+  it('matches the contract spelling whatever the case of the name', () => {
+    const id = '00000000-0000-4000-8000-000000000000';
+    const input = { params: { id }, body: { read: true } };
+    expect(checkInput(download, { ...input, headers: { 'x-filename': 'a.txt' } }).ok).toBe(true);
+    expect(checkInput(download, input).ok).toBe(false);
+    const ok = { ...res(200, { id }), headers: new Headers({ etag: '"1"' }) };
+    expect(checkResponseHeaders(download, ok)).toEqual({ ok: true });
+    expect(checkResponseHeaders(download, { ...ok, headers: new Headers() }).ok).toBe(false);
   });
 });

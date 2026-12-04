@@ -181,6 +181,8 @@ export default defineFixtures({
       name: 'no file name',
       phase: 'write',
       raw: { bytes: PIXEL, type: 'image/png' },
+      // X-Filename is required by the contract: this case leaves it out on purpose.
+      invalidInput: true,
       expectStatus: 400,
       legacySkip: 'new route (#49, attachments): the old backend has none',
     },

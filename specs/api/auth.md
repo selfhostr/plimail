@@ -1357,6 +1357,10 @@ Source: `backend/src/routes/auth.js:1384-1401`
 Generates a secret as [auth.enrollmentSetup](#authenrollmentsetup), keeps it in the session for
 10 minutes, `200 { "secret": string, "qrCode": string }`.
 
+New: with a device token (native app) the pending secret could not be kept, since a device session is
+never stored: `400 { "error": "Set up two-step sign-in from the web app; it cannot be set up from a
+device.", "code": "device_session" }`, checked first (also on [totp.enable](#totpenable)).
+
 New: at most 10 per 15 minutes per user (in memory; each call rewrites the session, the old backend
 had no limit): `429 "Too many attempts. Try again later."` with `Retry-After`.
 
@@ -1368,6 +1372,7 @@ Source: `backend/src/routes/totp.js:38-52`
 
 Body: `{ code: string }`.
 
+- With a device token: `400 ... "code": "device_session"`, first, as [totp.setup](#totpsetup).
 - `400 "Code required"`; no pending secret: `400 "No pending setup found. Start over."`;
   expired: `400 "Setup session expired. Start over."`.
 - Wrong code: `400 "Invalid code, check your device clock and try again."`.
@@ -1554,6 +1559,9 @@ Source: `backend/src/routes/passkeys.js:188-194`, `backend/src/services/passkeys
 
 Body: `{ password: string }` (the account password again). Checks, in order:
 
+- New, first: with a device token (native app), `400 { "error": "Add passkeys from the web app; they cannot be
+  added from a device.", "code": "device_session" }`: the challenge lives in the session, and a device
+  session is never stored. Same answer, first, from [passkeys.registrationVerify](#passkeysregistrationverify).
 - Unavailable: `409 ... "code": "unavailable"`.
 - User gone: `404 "User not found"`.
 - Password sign-in disabled: `403 ... "code": "passwordLoginOff"`.
@@ -1580,7 +1588,8 @@ Source: `backend/src/routes/passkeys.js:196-243`, `backend/src/services/apiToken
 
 Body: `{ response: RegistrationResponseJSON, name?: string }`.
 
-- Unavailable `409`. `response` missing or not an object: `400 "Passkey response required"`.
+- With a device token: `400 ... "code": "device_session"`. Unavailable `409`.
+  `response` missing or not an object: `400 "Passkey response required"`.
 - Challenge invalid (also when made for another user): `400 ... "code": "challenge"`.
 - Verification fails: `400 { "error": "The passkey could not be verified.", "code": "rejected" }`.
 - Already added, or the limit reached meanwhile:

@@ -134,6 +134,24 @@ describe('settings with a device token', () => {
     expect((await call('GET', '/api/auth/me')).body.user.hasLockPin).toBe(false);
   });
 
+  it('refuses the session-bound set-ups (TOTP, passkey registration) with device_session', async () => {
+    // Their pending state (secret, challenge) lives in the session, and a device session is never stored.
+    for (const [method, path, body] of [
+      ['GET', '/api/totp/setup', undefined],
+      ['POST', '/api/totp/enable', { code: '123456' }],
+      ['POST', '/api/passkeys/registration/options', { password: PASSWORD }],
+      ['POST', '/api/passkeys/registration/verify', { response: {} }],
+    ] as const) {
+      expect(await call(method, path, body)).toMatchObject({ status: 400, body: { code: 'device_session' } });
+    }
+    const user = await t.db
+      .selectFrom('users')
+      .select('totp_enabled')
+      .where('id', '=', userId)
+      .executeTakeFirstOrThrow();
+    expect(user.totp_enabled).toBe(false);
+  });
+
   it('answers the PGP routes: the V1.1 lists empty, the key derivation salt', async () => {
     expect(await call('GET', '/api/pgp/keys')).toEqual({ status: 200, body: { keys: [] } });
     expect(await call('GET', '/api/pgp/keyring')).toEqual({ status: 200, body: { keys: [] } });

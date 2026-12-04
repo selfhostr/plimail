@@ -23,6 +23,17 @@ export type RouteContract = {
   body?: z.ZodType;
   /** One schema per documented status code. */
   responses: Partial<Record<number, z.ZodType>>;
+  /**
+   * Response headers a client may read, per status code, as an object keyed by header name (`ETag`). Only
+   * those the server sets on purpose; `Retry-After` on a 429 is described once for every route.
+   */
+  responseHeaders?: Partial<Record<number, z.ZodObject>>;
+  /**
+   * The 200 is a `text/event-stream`: each `event:` name with the schema of its `data` (one JSON value).
+   * With `json: true` the 200 is the JSON of `responses[200]` unless the request's `Accept` names
+   * `text/event-stream`; without it the route always streams and `responses[200]` is the raw text.
+   */
+  stream?: { events: Record<string, z.ZodType>; json?: boolean };
   /** Where the behaviour is described, e.g. `specs/api/mail-read.md#maillistmessages`. */
   spec: string;
 };

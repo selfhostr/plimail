@@ -5,6 +5,7 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import io.selfhostr.plimail.api.models.AiChatBody
+import io.selfhostr.plimail.api.models.SseDelta
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.ErrorPayload
 import io.selfhostr.plimail.core.network.PlimailHttp
@@ -15,7 +16,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
@@ -68,7 +68,7 @@ class HttpAiChatClient @Inject constructor(client: OkHttpClient) : AiChatClient 
                             val payload = data.toString()
                             data.clear()
                             when (event) {
-                                "delta" -> PlimailHttp.json.decodeFromString<Delta>(payload).text.takeIf { it.isNotEmpty() }?.let { emit(it) }
+                                "delta" -> PlimailHttp.json.decodeFromString<SseDelta>(payload).text.takeIf { it.isNotEmpty() }?.let { emit(it) }
                                 "done" -> return@flow
                                 "error" -> {
                                     val o = runCatching { PlimailHttp.json.decodeFromString<JsonObject>(payload) }.getOrNull()
@@ -91,10 +91,6 @@ class HttpAiChatClient @Inject constructor(client: OkHttpClient) : AiChatClient 
             call.cancel()
         }
     }.flowOn(Dispatchers.IO)
-
-    /** `data` of `event: delta` (`SseDelta` of the contract, not reached by a route so not generated). */
-    @Serializable
-    private class Delta(val text: String = "")
 
     private companion object {
         val JSON = "application/json".toMediaType()

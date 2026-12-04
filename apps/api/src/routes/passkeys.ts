@@ -58,6 +58,22 @@ export function registerPasskeyRoutes(api: Api): void {
     );
   };
 
+  /**
+   * The registration challenge lives in the session, and a device-token session is never stored: the
+   * verify step would always answer `challenge`. A native app is told so up front
+   * (specs/api/auth.md#passkeysregistrationoptions).
+   */
+  const deviceSession = (c: Ctx) =>
+    c.get('session').deviceId
+      ? c.json(
+          {
+            error: 'Add passkeys from the web app; they cannot be added from a device.',
+            code: 'device_session',
+          },
+          400,
+        )
+      : null;
+
   const rememberChallenge = (
     c: Ctx,
     purpose: PasskeyChallenge['purpose'],
@@ -235,6 +251,8 @@ export function registerPasskeyRoutes(api: Api): void {
   });
 
   api.route(loose(R['passkeys.registrationOptions']), async (c, { body }) => {
+    const device = deviceSession(c);
+    if (device) return device;
     const p = rp();
     if (!p.available) return unavailable(c) as Response;
     const confirmed = await confirmWithPassword(c, body.password);
@@ -272,6 +290,8 @@ export function registerPasskeyRoutes(api: Api): void {
   });
 
   api.route(loose(R['passkeys.registrationVerify']), async (c, { body }) => {
+    const device = deviceSession(c);
+    if (device) return device;
     const p = rp();
     if (!p.available) return unavailable(c) as Response;
     const challenge = takeChallenge(c, 'register');

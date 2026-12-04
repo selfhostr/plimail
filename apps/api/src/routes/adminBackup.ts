@@ -10,7 +10,7 @@ import { consumeLoginAttempt, SECOND_FACTOR_LIMIT } from '../auth/limits.ts';
 import { verifyPassword } from '../auth/password.ts';
 import { markReauthenticated } from '../auth/sessionEpoch.ts';
 import { readSettings } from '../auth/settings.ts';
-import { decryptTotpSecret, normalizeCode, verifyTotp } from '../auth/totp.ts';
+import { decryptTotpSecret, normalizeCode, useTotpCode } from '../auth/totp.ts';
 import { BackupFileError } from '../backup/archive.ts';
 import { DEFAULT_KDF_LOG_N } from '../backup/crypto.ts';
 import { BackupJobBusy, backupFilename, buildBackup } from '../backup/export.ts';
@@ -116,9 +116,8 @@ export function registerAdminBackupRoutes(api: Api): void {
         const wrong = c.json({ error: 'Confirm with your current two-factor code', reauth }, 400);
         const code = normalizeCode(body.totpCode ?? '');
         const secret = decryptTotpSecret(user.totp_secret, deps.config.encryptionKey, deps.log);
-        if (!code || !secret || !(await verifyTotp(secret, code, now()))) return wrong;
-        // A code confirms once: a replay within its window is refused.
-        if (!deps.auth.once.first(`backup-totp-used:${user.id}:${code}`, 90_000)) return wrong;
+        // A code confirms once, as at sign-in: its step is claimed for the user (auth/totp.ts).
+        if (!code || !secret || !(await useTotpCode(deps.db, user.id, secret, code, now()))) return wrong;
         deps.auth.limiter.reset(`backup-totp:${user.id}`);
       } else if (reauth === 'password') {
         const attempt = consumeLoginAttempt(

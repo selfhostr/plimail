@@ -249,6 +249,27 @@ export const RECORDS: readonly RecordSpec[] = [
     },
   },
   {
+    table: 'email_account_verifications',
+    kind: 'accountAddressProof',
+    entity: 'accounts',
+    v: 1,
+    key: ['account_id'],
+    // Only the proofs already made: a code waiting for its answer is sent again.
+    where: 'verified_at IS NOT NULL',
+    columns: {
+      account_id: true,
+      user_id: true,
+      address: true,
+      account_email: true,
+      verified_at: true,
+      attempts: true,
+    },
+    dropped: {
+      code_hash: 'a code waiting for its answer, of this instance',
+      code_expires_at: 'a code waiting for its answer, of this instance',
+    },
+  },
+  {
     table: 'account_aliases',
     kind: 'accountAlias',
     entity: 'accounts',
@@ -393,6 +414,14 @@ export const RECORDS: readonly RecordSpec[] = [
     v: 1,
     key: ['id'],
     columns: { id: true, calendar_id: true, email: true, permission: true, status: true, created_at: true },
+  },
+  {
+    table: 'calendar_share_recipients',
+    kind: 'calendarShareRecipient',
+    entity: 'calendars',
+    v: 1,
+    key: ['share_id'],
+    columns: { share_id: true, user_id: true },
   },
   {
     table: 'address_books',
@@ -659,6 +688,11 @@ function version(r: Row, ctx: { versionOf(id: string): number | undefined }): nu
 export const EXCLUDED: Readonly<Record<string, string>> = {
   sessions: 'sign-ins of this instance',
   user_session_epochs: 'sign-ins of this instance',
+  user_totp_steps: 'replay guard of the two-factor codes used on this instance',
+  address_verification_sends: 'send limits of the address codes of this instance',
+  calendar_share_recipients_backfill: 'one-time migration marker of this instance',
+  sync_changes: 'change feed of the mobile clients: its triggers write it again as the restore writes',
+  sync_change_horizons: 'change feed of the mobile clients',
   trusted_devices: 'tied to a browser',
   device_tokens: 'tied to a device',
   device_token_history: 'tied to a device',

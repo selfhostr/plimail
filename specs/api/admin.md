@@ -487,8 +487,8 @@ providers disabled, and private PGP keys, recovery codes and scheduled messages 
 
 Carried (`apps/api/src/backup/tables.ts`, insert order): users, OIDC providers and identities, TOTP recovery
 codes, instance keys, system settings, signatures and their images, mail accounts, aliases, notification
-folders, folder sync exclusions, inbox rules, block list, CalDAV accounts, calendars, events, invitation
-replies, shares, address books, contacts, groups and members, CardDAV accounts and books (sync state reset),
+folders, folder sync exclusions, address proofs already made, inbox rules, block list, CalDAV accounts, calendars, events, invitation
+replies, shares and their recipients, address books, contacts, groups and members, CardDAV accounts and books (sync state reset),
 PGP keys, scheduled messages still waiting (`scheduled`, `paused`, `editing` restored as waiting) with their
 attachment chunks, snoozed messages. Left out of carried tables: last activity, AI columns, sync bookkeeping,
 send claims and edit leases.
@@ -497,7 +497,8 @@ Excluded, with the reason in `EXCLUDED`: sessions and epochs, trusted devices, d
 subscriptions and devices, **passkeys** (bound to the domain: users re-enrol), API, reset, OTP and recovery
 tokens, invites, `auth_events`, notifications, the mail cache (folders, messages, invitations, unfetchable
 UIDs, pending flags, rule forwards), attachment uploads, cached CardDAV cards, calendar public links, removed
-features (secure messages, AI), V1.1 integrations and category lists, `schema_migrations`. The `.env` is never
+features (secure messages, AI), V1.1 integrations and category lists, `schema_migrations`, the TOTP replay guard, address code send limits, one-time migration markers, the
+mobile change feed (its triggers write it again). The `.env` is never
 included. A test fails, and `admin.backupCheck` answers 500, when a table or a column of the schema is
 neither carried nor excluded.
 

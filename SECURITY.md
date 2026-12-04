@@ -2,11 +2,11 @@
 
 ## Supported versions
 
-| Version                         | Supported |
-| ------------------------------- | --------- |
-| `main` (image tag `edge`)       | yes       |
-| the latest release              | yes       |
-| older releases                  | no        |
+| Version                   | Supported |
+| ------------------------- | --------- |
+| `main` (image tag `edge`) | yes       |
+| the latest release        | yes       |
+| older releases            | no        |
 
 Fixes land on `main` first and ship in the next release.
 

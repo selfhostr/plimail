@@ -1,30 +1,34 @@
-// The folders of the left column, as the mail screen extends them: each one takes dropped messages, and
-// has a menu (its "…" button, or a right click) to create a subfolder, rename, empty or delete it. The
-// account row gets "Nouveau dossier". Every change that loses mail asks first.
+// The folders of the left column, as the mail screen extends them: each one takes dropped messages (and
+// dropped folders, see shell/MailNav.tsx), and has a menu (its "…" button, a right click, the menu key or
+// Shift+F10) to create a subfolder, rename it in place (also F2), move it, mark it read, empty or delete
+// it. The account row gets "Nouveau dossier". Every change that loses mail asks first; a move can be undone.
 import { ApiError, NetworkError, route } from '@plimail/client';
 import { cx, IconButton, NavItem, type NavItemProps } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { type ReactNode, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, type RefObject, useRef, useState } from 'react';
 import { Menu, MenuItem, Popover } from 'react-aria-components';
-import { api, type Folder, useUnreadCounts } from '../../app/api.ts';
+import { api, type Folder, useAccounts, useFolders, useUnreadCounts } from '../../app/api.ts';
 import { ot } from '../../offline/strings.ts';
 import { folderLabel, folderRole } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
 import { keys } from './cache.ts';
-import { ConfirmDialog, NameDialog } from './Dialogs.tsx';
+import { ConfirmDialog, folderNameError, NameDialog } from './Dialogs.tsx';
 import { useFolderDrop } from './dnd.ts';
+import { FolderMovePopover } from './FolderMoveMenu.tsx';
 import f from './FolderNav.module.css';
 import { useFavoriteFolders } from './favoriteFolders.ts';
+import { FolderIcon, type FolderIconName } from './folderIcons.tsx';
+import { currentParent, type MoveTarget, subfolderCount } from './folderMove.ts';
 import { useHiddenFolders } from './hiddenFolders.ts';
 import { IconClock, IconMore, IconScheduled } from './icons.tsx';
 import { notify } from './Notices.tsx';
 import menu from './Popover.module.css';
 import { requireNetwork } from './queries.ts';
+import { offerUndo } from './undo.ts';
 
 type Pending =
   | { kind: 'create'; parentPath: string | null; parentLabel: string | null }
-  | { kind: 'rename' }
   | { kind: 'delete' }
   | { kind: 'empty' };
 
@@ -34,13 +38,21 @@ function folderHref(accountId: string, path: string): string {
 
 function errorText(err: unknown, fallback: string): string {
   if (err instanceof NetworkError) return t.messages.errors.network;
-  if (err instanceof ApiError && err.status === 409) return t.folderActions.errors.busy;
-  if (err instanceof ApiError && err.status === 404) return t.folderActions.errors.accountGone;
+  const e = t.folderActions.errors;
+  if (err instanceof ApiError) {
+    if (err.code === 'protected') return e.protected;
+    if (err.code === 'into_itself') return e.intoItself;
+    if (err.code === 'exists') return e.exists;
+    if (err.code === 'no_hierarchy') return e.noHierarchy;
+    if (err.code === 'not_found') return e.notFound;
+    if (err.status === 409) return e.busy;
+    if (err.status === 404) return e.accountGone;
+  }
   return fallback;
 }
 
 /** Folder changes on contract routes; each refetches the account's folders afterwards. */
-function useFolderActions(accountId: string) {
+export function useFolderActions(accountId: string) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (st) => st.location.pathname });
@@ -49,8 +61,49 @@ function useFolderActions(accountId: string) {
     void qc.invalidateQueries({ queryKey: ['mail.unreadCounts'] });
   };
   const isShown = (path: string) => pathname === folderHref(accountId, path);
+  /** The page follows the folder shown when it (or the folder holding it) changes path. */
+  const follow = (oldPath: string, newPath: string, delimiter: string | null) => {
+    const shown = decodeURIComponent(pathname.split('/')[3] ?? '');
+    if (!pathname.startsWith(`/mail/${encodeURIComponent(accountId)}/`)) return;
+    if (shown === oldPath) void navigate({ to: folderHref(accountId, newPath) as never });
+    else if (delimiter && shown.startsWith(`${oldPath}${delimiter}`))
+      void navigate({ to: folderHref(accountId, newPath + shown.slice(oldPath.length)) as never });
+  };
+
+  const move = async (
+    folder: Folder,
+    target: MoveTarget,
+    where: string,
+    /** The folders before the move, to offer "Annuler"; null for the move that takes one back. */
+    before: Folder[] | null,
+  ): Promise<boolean> => {
+    if (!requireNetwork(ot.folderNeedsNetwork)) return false;
+    const label = folderLabel(folder);
+    try {
+      const res = await api.call(route('mail.moveFolder'), {
+        body: { accountId, path: folder.path, parentPath: target },
+      });
+      refresh();
+      void qc.invalidateQueries({ queryKey: keys.lists });
+      follow(folder.path, res.newPath, folder.delimiter);
+      if (before && res.newPath !== folder.path) {
+        const moved = { ...folder, path: res.newPath };
+        const back = currentParent(before, folder);
+        offerUndo(
+          target === null ? t.folderActions.done.movedRoot(label) : t.folderActions.done.moved(label, where),
+          () => void move(moved, back, '', null),
+        );
+      }
+      return true;
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'not_found') refresh();
+      notify(errorText(err, t.folderActions.errors.move));
+      return false;
+    }
+  };
 
   return {
+    move,
     create: async (name: string, parentPath: string | null) => {
       if (!requireNetwork(ot.folderNeedsNetwork)) return;
       try {
@@ -71,7 +124,7 @@ function useFolderActions(accountId: string) {
           body: { accountId, oldPath: folder.path, newName },
         });
         refresh();
-        if (isShown(folder.path)) void navigate({ to: folderHref(accountId, res.newPath) as never });
+        follow(folder.path, res.newPath, folder.delimiter);
       } catch (err) {
         notify(errorText(err, t.folderActions.errors.rename));
       }
@@ -99,33 +152,65 @@ function useFolderActions(accountId: string) {
         notify(errorText(err, t.folderActions.errors.empty));
       }
     },
+    markAllRead: async (folder: Folder) => {
+      if (!requireNetwork(ot.folderNeedsNetwork)) return;
+      try {
+        await api.call(route('mail.markAllRead'), { body: { accountId, folder: folder.path } });
+        notify(t.folderActions.markAllReadDone(folderLabel(folder)), 'info');
+      } catch (err) {
+        notify(errorText(err, t.folderActions.errors.markAllRead));
+      } finally {
+        void qc.invalidateQueries({
+          predicate: (q) => typeof q.queryKey[0] === 'string' && q.queryKey[0].startsWith('mail.'),
+        });
+      }
+    },
   };
 }
+
+type Item = { id: string; text: string; icon: FolderIconName; disabled?: boolean };
+
+/** The menu key and Shift+F10 open a row's menu, as a right click does. */
+const isMenuKey = (e: KeyboardEvent) => e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10');
 
 /** The folder menu: a "…" button over the count, also opened by a right click on the folder. */
 function ActionsMenu({
   label,
   items,
   onAction,
+  onKey,
   children,
   className,
+  extra,
 }: {
   label: string;
-  items: { id: string; text: string }[];
+  items: Item[];
   onAction: (id: string) => void;
+  /** Other keys of the row (F2 on a folder). */
+  onKey?: (e: KeyboardEvent) => void;
   children: ReactNode;
   className?: string;
+  /** Rendered after the menu, anchored to the same row (the "Déplacer vers…" picker). */
+  extra?: (row: RefObject<HTMLDivElement | null>) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLDivElement>(null);
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: a right click opens the menu that the "…" button opens for everyone
+    // biome-ignore lint/a11y/noStaticElementInteractions: a right click and the menu key open the menu that the "…" button opens for everyone
     <div
       ref={trigger}
       className={cx(f.row, open && f.open, className)}
       onContextMenu={(e) => {
         e.preventDefault();
         setOpen(true);
+      }}
+      onKeyDown={(e) => {
+        if (isMenuKey(e)) {
+          e.preventDefault();
+          setOpen(true);
+          return;
+        }
+        onKey?.(e);
       }}
     >
       {children}
@@ -150,17 +235,70 @@ function ActionsMenu({
           aria-label={label}
           className={menu.menu}
           autoFocus="first"
+          disabledKeys={items.filter((it) => it.disabled).map((it) => it.id)}
           onAction={(key) => onAction(String(key))}
           onClose={() => setOpen(false)}
         >
           {items.map((it) => (
-            <MenuItem key={it.id} id={it.id} className={menu.item}>
+            <MenuItem key={it.id} id={it.id} textValue={it.text} className={menu.item}>
+              <FolderIcon name={it.icon} />
               {it.text}
             </MenuItem>
           ))}
         </Menu>
       </Popover>
+      {extra?.(trigger)}
     </div>
+  );
+}
+
+/** The folder's name as a field, in its row: Enter renames, Escape or leaving with nothing changed cancels. */
+function RenameField({
+  folder,
+  label,
+  onDone,
+}: {
+  folder: Folder;
+  label: string;
+  onDone: (name: string | null) => void;
+}) {
+  const [value, setValue] = useState(folder.name);
+  const done = useRef(false);
+  const finish = (name: string | null) => {
+    if (done.current) return;
+    if (name !== null) {
+      const error = folderNameError(name);
+      if (error) {
+        notify(error);
+        return;
+      }
+    }
+    done.current = true;
+    onDone(name === null || name.trim() === folder.name ? null : name.trim());
+  };
+  return (
+    <input
+      // The field replaces the link the user was on: the focus has to land in it.
+      // biome-ignore lint/a11y/noAutofocus: opened by the user's own "Renommer" or F2
+      autoFocus
+      className={f.rename}
+      aria-label={t.folderActions.renameField(label)}
+      value={value}
+      maxLength={255}
+      onChange={(e) => setValue(e.target.value)}
+      onFocus={(e) => e.currentTarget.select()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          finish(value);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          finish(null);
+        }
+      }}
+      onBlur={() => finish(value)}
+    />
   );
 }
 
@@ -178,18 +316,46 @@ export function FolderNavItem({
   const isHidden = hiding.isHidden(folder.account_id, folder.path);
   const favorites = useFavoriteFolders();
   const isFavorite = favorites.isFavorite(folder.account_id, folder.path);
+  const folders = useFolders(folder.account_id, true);
+  const accounts = useAccounts();
+  const account = accounts.data?.find((a) => a.id === folder.account_id)?.name ?? accountName ?? '';
   const [pending, setPending] = useState<Pending | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [opening, setOpening] = useState(0);
   const a = t.folderActions;
+  const own = role === 'other';
+  const list = folders.data ?? [];
+  const subfolders = subfolderCount(list, folder);
 
-  const items = [
-    { id: 'favorite', text: isFavorite ? a.unfavorite : a.favorite },
-    { id: 'create', text: a.newSubfolder },
-    ...(role === 'other' ? [{ id: 'rename', text: a.rename }] : []),
-    ...(role === 'trash' || role === 'junk' ? [{ id: 'empty', text: a.empty(label) }] : []),
-    ...(role === 'other' ? [{ id: 'delete', text: a.delete }] : []),
+  const items: Item[] = [
+    { id: 'create', text: a.newSubfolder, icon: 'newFolder' },
+    ...(own
+      ? [
+          { id: 'rename', text: a.rename, icon: 'rename' as const },
+          { id: 'move', text: a.move, icon: 'move' as const },
+        ]
+      : []),
+    { id: 'read', text: a.markAllRead, icon: 'read', disabled: folder.unread_count === 0 },
+    {
+      id: 'favorite',
+      text: isFavorite ? a.unfavorite : a.favorite,
+      icon: isFavorite ? 'unfavorite' : 'favorite',
+    },
     // The inbox is where mail lands: it cannot be hidden.
-    ...(role === 'inbox' ? [] : [{ id: 'hide', text: isHidden ? a.unhide : a.hide }]),
+    ...(role === 'inbox'
+      ? []
+      : [
+          {
+            id: 'hide',
+            text: isHidden ? a.unhide : a.hide,
+            icon: isHidden ? ('show' as const) : ('hide' as const),
+          },
+        ]),
+    ...(role === 'trash' || role === 'junk'
+      ? [{ id: 'empty', text: a.empty(label), icon: 'empty' as const }]
+      : []),
+    ...(own ? [{ id: 'delete', text: a.delete, icon: 'delete' as const }] : []),
   ];
 
   const open = (next: Pending) => {
@@ -204,46 +370,71 @@ export function FolderNavItem({
         label={a.menu(label)}
         items={items}
         className={isOver ? f.dropping : undefined}
+        onKey={(e) => {
+          if (e.key !== 'F2' || !own || renaming) return;
+          e.preventDefault();
+          setRenaming(true);
+        }}
         onAction={(id) => {
           if (id === 'create') open({ kind: 'create', parentPath: folder.path, parentLabel: label });
-          else if (id === 'rename') open({ kind: 'rename' });
+          else if (id === 'rename') setRenaming(true);
+          else if (id === 'move') setMoving(true);
+          else if (id === 'read') void actions.markAllRead(folder);
           else if (id === 'delete') open({ kind: 'delete' });
           else if (id === 'empty') open({ kind: 'empty' });
           else if (id === 'favorite') favorites.setFavorite(folder.account_id, folder.path, !isFavorite);
           else if (id === 'hide') hiding.setHidden(folder.account_id, folder.path, !isHidden);
         }}
+        extra={(row) =>
+          own ? (
+            <FolderMovePopover
+              folder={folder}
+              accountName={account}
+              triggerRef={row}
+              isOpen={moving}
+              onOpenChange={setMoving}
+              onMove={(target, where) => void actions.move(folder, target, `« ${where} »`, list)}
+            />
+          ) : null
+        }
       >
         <div className={f.drop} {...dropProps}>
-          <NavItem {...nav}>
-            {label}
-            {accountName ? <span className={f.account}> · {accountName}</span> : null}
-          </NavItem>
+          {renaming ? (
+            <RenameField
+              folder={folder}
+              label={label}
+              onDone={(name) => {
+                setRenaming(false);
+                if (name !== null) void actions.rename(folder, name);
+              }}
+            />
+          ) : (
+            <NavItem {...nav}>
+              {label}
+              {accountName ? <span className={f.account}> · {accountName}</span> : null}
+            </NavItem>
+          )}
         </div>
       </ActionsMenu>
-      {pending?.kind === 'create' || pending?.kind === 'rename' ? (
+      {pending?.kind === 'create' ? (
         <NameDialog
           key={opening}
           open
-          title={
-            pending.kind === 'create'
-              ? a.newSubfolderTitle(pending.parentLabel ?? label)
-              : a.renameTitle(label)
-          }
-          hint={pending.kind === 'create' ? a.nestedHint : undefined}
-          initial={pending.kind === 'rename' ? folder.name : ''}
-          submit={pending.kind === 'create' ? a.createSubmit : a.renameSubmit}
+          title={a.newSubfolderTitle(pending.parentLabel ?? label)}
+          hint={a.nestedHint}
+          initial=""
+          submit={a.createSubmit}
           onCancel={close}
           onSubmit={(name) => {
             close();
-            if (pending.kind === 'create') void actions.create(name, folder.path);
-            else void actions.rename(folder, name);
+            void actions.create(name, folder.path);
           }}
         />
       ) : null}
       <ConfirmDialog
         open={pending?.kind === 'delete'}
         title={a.deleteTitle(label)}
-        body={a.deleteBody}
+        body={a.deleteBody(label, folder.total_count ?? folder.cached_total_count ?? null, subfolders)}
         confirm={a.deleteConfirm}
         onCancel={close}
         onConfirm={() => {
@@ -284,7 +475,7 @@ export function AccountRow({
     <>
       <ActionsMenu
         label={a.accountMenu(accountName)}
-        items={[{ id: 'create', text: a.newFolder }]}
+        items={[{ id: 'create', text: a.newFolder, icon: 'newFolder' }]}
         onAction={() => {
           setOpening((n) => n + 1);
           setCreating(true);

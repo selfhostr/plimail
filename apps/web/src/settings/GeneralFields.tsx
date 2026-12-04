@@ -151,7 +151,7 @@ export function GeneralFields() {
         {(['display', 'reading', 'sending'] as const).map((k) => (
           <section key={k} className={s.section}>
             <h2 className={s.group}>{t.groups[k]}</h2>
-            {groups[k](h)}
+            <div className={s.card}>{groups[k](h)}</div>
           </section>
         ))}
       </div>

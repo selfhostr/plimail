@@ -4,6 +4,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { qrMock } from '../../mocks/qrHandlers.ts';
 import { PASSWORD } from '../../mocks/settings/security.ts';
+import { nestedDialog } from '../../test/dialogs.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 beforeEach(() => qrMock.reset());
@@ -62,7 +63,7 @@ describe('connect a phone: the code', () => {
     const { user, dialog } = await open();
     await user.click(within(dialog).getByRole('button', { name: 'Annuler' }));
     await waitFor(() => expect(qrMock.pairing?.status).toBe('denied'));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(nestedDialog()).toBeNull();
   });
 });
 
@@ -119,7 +120,7 @@ describe('connect a phone: the approval', () => {
       await within(dialog).findByRole('heading', { name: 'iPhone de Noé est connecté.' }, SLOW),
     ).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Terminé' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(nestedDialog()).toBeNull();
   });
 
   it('refuses the phone when asked to, and offers a new code', async () => {
@@ -151,6 +152,6 @@ describe('connect a phone: a server without the routes', () => {
     await user.click(within(ask).getByRole('button', { name: 'Afficher le code' }));
     const button = await screen.findByRole('button', { name: 'Bientôt disponible' });
     expect(button.hasAttribute('disabled')).toBe(true);
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(nestedDialog()).toBeNull();
   });
 });

@@ -76,6 +76,7 @@ const plain: Record<string, readonly Rejection[]> = {
   'mail.createFolder': [empty()],
   'mail.deleteFolder': [empty()],
   'mail.renameFolder': [empty()],
+  'mail.moveFolder': [empty()],
   'mail.emptyFolder': [empty()],
   'mail.syncNow': [noAccount()],
   'mail.syncFolders': [noAccount()],
@@ -131,6 +132,7 @@ const more: Record<string, readonly Rejection[]> = {
   'mail.createFolder': [noAccountBody({ name: 'x' })],
   'mail.deleteFolder': [noAccountBody({ path: 'x' })],
   'mail.renameFolder': [noAccountBody({ oldPath: 'x', newName: 'y' })],
+  'mail.moveFolder': [noAccountBody({ path: 'x', parentPath: null })],
   'mail.emptyFolder': [noAccountBody({ path: 'x' })],
   'mail.syncFolder': [noAccountBody({ folder: 'INBOX' })],
   'mailSend.deleteDraft': [

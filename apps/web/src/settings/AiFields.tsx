@@ -32,7 +32,9 @@ export function AiFields() {
       <div className={s.page}>
         <section className={s.section}>
           <h2 className={s.group}>{st.adminOff}</h2>
-          <p className={a.ok}>{st.adminOffHint}</p>
+          <div className={s.card}>
+            <p className={a.ok}>{st.adminOffHint}</p>
+          </div>
         </section>
       </div>
     );
@@ -47,85 +49,95 @@ export function AiFields() {
       <div className={s.grid}>
         <section className={s.section}>
           <h2 className={s.group}>{st.sections.assistant}</h2>
-          <Row label={st.enable} info={st.enableHint}>
-            {(aria) => (
-              <Toggle {...aria} checked={data.enabled} onChange={(enabled) => update.mutate({ enabled })} />
-            )}
-          </Row>
+          <div className={s.card}>
+            <Row label={st.enable} info={st.enableHint}>
+              {(aria) => (
+                <Toggle {...aria} checked={data.enabled} onChange={(enabled) => update.mutate({ enabled })} />
+              )}
+            </Row>
+          </div>
         </section>
 
         <section className={s.section}>
           <h2 className={s.group}>{st.sections.provider}</h2>
-          <Row
-            label={st.provider}
-            hint={[
-              provider ? (provider.local ? ta.sendsToLocal(provider.label) : ta.sendsTo(provider.label)) : '',
-              data.hasKey ? st.providerKeyWarning : '',
-            ]
-              .filter(Boolean)
-              .join(' ')}
-          >
-            {(aria) => (
-              <Select<string>
-                {...aria}
-                value={data.provider ?? ''}
-                onChange={(id) => moveAway({ provider: id || null })}
-                options={[
-                  ...(data.provider ? [] : [{ value: '', label: st.chooseProvider }]),
-                  ...data.providers.map((p) => ({
-                    value: p.id,
-                    label: p.local ? `${p.label}, ${st.providerLocal}` : p.label,
-                  })),
-                ]}
-              />
-            )}
-          </Row>
-          {provider ? (
-            <Fragment key={provider.id}>
-              {provider.needsBaseUrl ? (
+          <div className={s.card}>
+            <Row
+              label={st.provider}
+              hint={[
+                provider
+                  ? provider.local
+                    ? ta.sendsToLocal(provider.label)
+                    : ta.sendsTo(provider.label)
+                  : '',
+                data.hasKey ? st.providerKeyWarning : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+            >
+              {(aria) => (
+                <Select<string>
+                  {...aria}
+                  value={data.provider ?? ''}
+                  onChange={(id) => moveAway({ provider: id || null })}
+                  options={[
+                    ...(data.provider ? [] : [{ value: '', label: st.chooseProvider }]),
+                    ...data.providers.map((p) => ({
+                      value: p.id,
+                      label: p.local ? `${p.label}, ${st.providerLocal}` : p.label,
+                    })),
+                  ]}
+                />
+              )}
+            </Row>
+            {provider ? (
+              <Fragment key={provider.id}>
+                {provider.needsBaseUrl ? (
+                  <TextRow
+                    label={st.baseUrl}
+                    info={st.baseUrlHint}
+                    value={data.baseUrl ?? ''}
+                    onSave={(v) => moveAway({ baseUrl: v || null })}
+                  />
+                ) : null}
                 <TextRow
-                  label={st.baseUrl}
-                  info={st.baseUrlHint}
-                  value={data.baseUrl ?? ''}
-                  onSave={(v) => moveAway({ baseUrl: v || null })}
+                  label={st.model}
+                  info={st.modelHint(provider.defaultModel)}
+                  value={data.model ?? ''}
+                  prefill={provider.defaultModel ?? ''}
+                  placeholder={provider.defaultModel ? undefined : st.modelRequired}
+                  onSave={(v) => update.mutate({ model: v || null })}
                 />
-              ) : null}
-              <TextRow
-                label={st.model}
-                info={st.modelHint(provider.defaultModel)}
-                value={data.model ?? ''}
-                prefill={provider.defaultModel ?? ''}
-                placeholder={provider.defaultModel ? undefined : st.modelRequired}
-                onSave={(v) => update.mutate({ model: v || null })}
-              />
-              {provider.needsKey ? (
-                <KeyRow
-                  data={data}
-                  onSave={(apiKey) => {
-                    setCleared(false);
-                    update.mutate({ apiKey });
-                  }}
-                />
-              ) : null}
-            </Fragment>
-          ) : null}
+                {provider.needsKey ? (
+                  <KeyRow
+                    data={data}
+                    onSave={(apiKey) => {
+                      setCleared(false);
+                      update.mutate({ apiKey });
+                    }}
+                  />
+                ) : null}
+              </Fragment>
+            ) : null}
+          </div>
         </section>
 
         <section className={s.section}>
           <h2 className={s.group}>{st.sections.translation}</h2>
-          <Row label={st.translateTo}>
-            {(aria) => (
-              <Select<string>
-                {...aria}
-                value={data.translateTo}
-                onChange={(translateTo) => update.mutate({ translateTo })}
-                options={languages.map((l) => ({
-                  value: l.tag,
-                  label: l.label.charAt(0).toUpperCase() + l.label.slice(1),
-                }))}
-              />
-            )}
-          </Row>
+          <div className={s.card}>
+            <Row label={st.translateTo}>
+              {(aria) => (
+                <Select<string>
+                  {...aria}
+                  value={data.translateTo}
+                  onChange={(translateTo) => update.mutate({ translateTo })}
+                  options={languages.map((l) => ({
+                    value: l.tag,
+                    label: l.label.charAt(0).toUpperCase() + l.label.slice(1),
+                  }))}
+                />
+              )}
+            </Row>
+          </div>
         </section>
       </div>
       {cleared && !data.hasKey ? (

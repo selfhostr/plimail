@@ -10,6 +10,7 @@ import {
   signaturesHandlers,
   signatureWorkId,
 } from '../../mocks/settings/signatures.ts';
+import { findNestedDialog, nestedDialog } from '../../test/dialogs.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 // This section's mock server answers before the app-wide one (which other screens share).
@@ -75,7 +76,7 @@ describe('Réglages > Signatures: bibliothèque', () => {
     await waitFor(() => expect(editor.textContent).toBe('Au soleil'));
     await user.click(within(dialog).getByRole('button', { name: 'Gras' }));
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(nestedDialog()).toBeNull());
     const row = (await within(library).findByText('Vacances')).closest('li');
     expect(row?.textContent).toContain('Au soleil');
   });
@@ -89,7 +90,7 @@ describe('Réglages > Signatures: bibliothèque', () => {
     await user.click(editor);
     await user.keyboard('merci ');
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(nestedDialog()).toBeNull());
     await waitFor(() => expect(within(library).getByText(/merci.*À bientôt/)).toBeTruthy());
   });
 
@@ -131,7 +132,7 @@ describe('Réglages > Signatures: bibliothèque', () => {
     expect(img.getAttribute('width')).toBe('300');
     expect(dialog.textContent).not.toContain('ne sait pas garder');
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(nestedDialog()).toBeNull());
     const row = (await within(library).findByText('Travail')).closest('li') as HTMLElement;
     await waitFor(() => expect(row.querySelector('img')?.getAttribute('src')).toBe(img.getAttribute('src')));
   });
@@ -188,7 +189,7 @@ describe('Réglages > Signatures: bibliothèque', () => {
     await user.clear(name);
     await user.type(name, 'Bureau');
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(nestedDialog()).toBeNull());
     const row = (await within(library).findByText('Bureau')).closest('li');
     expect(row?.textContent).toContain('Noé Lauper selfhostr');
   });
@@ -221,7 +222,7 @@ describe('Réglages > Signatures: bibliothèque', () => {
     );
     const { user, library } = await open();
     await user.click(within(library).getByRole('button', { name: 'Nouvelle signature' }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await findNestedDialog();
     await user.type(within(dialog).getByRole('textbox', { name: 'Nom' }), 'Une de trop');
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
     expect((await within(dialog).findByRole('alert')).textContent).toContain('100 signatures');

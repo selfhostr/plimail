@@ -1,9 +1,205 @@
-/* docs/design/Reglages.dc.html: the whole width right of the left column. */
-.scroll {
+/* The settings window of the mockup (Réglages en fenêtre): a dimmed overlay, a 900 x 640 dialog, a darker
+   column on the left and the tab on the right. */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--c-canvas-deep) 72%, transparent);
+}
+
+.modal {
+  box-sizing: border-box;
+  width: min(900px, 90vw);
+  height: min(640px, 90vh);
+  border: 1px solid var(--c-line-strong);
+  border-radius: 16px;
+  background: var(--c-surface);
+  box-shadow: 0 32px 96px color-mix(in srgb, #000 60%, transparent);
+  overflow: hidden;
+  outline: none;
+}
+
+.dialog {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  outline: none;
+}
+
+.navCol {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 232px;
+  padding: 16px 10px 0;
+  box-sizing: border-box;
+  border-right: 1px solid var(--c-line);
+  background: var(--c-canvas);
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: 34px;
+  margin: 0 4px 12px;
+  padding: 0 10px;
+  border-radius: 9px;
+  background: var(--c-surface-2);
+  color: var(--c-ink-2);
+}
+
+.search svg {
+  flex-shrink: 0;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fs-md) var(--font-ui);
+  outline: none;
+}
+
+.search:focus-within {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+.nav {
   display: flex;
   flex: 1;
+  flex-direction: column;
+  gap: 2px;
   min-height: 0;
-  padding: 36px 40px 48px;
+  overflow: auto;
+}
+
+.navGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nav a {
+  height: 34px;
+  min-height: 32px;
+  color: var(--c-ink-soft);
+}
+
+.nav a[aria-current="page"] {
+  background: var(--c-selected);
+  color: var(--c-ink);
+  font-weight: var(--fw-medium);
+}
+
+.navPart {
+  padding-left: 37px !important;
+  color: var(--c-ink-2) !important;
+  font-size: var(--fs-md);
+}
+
+.noMatch {
+  margin: var(--space-4) 10px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  padding: 10px;
+  border-top: 1px solid var(--c-line);
+}
+
+.whoAvatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-round);
+  background: var(--c-selected);
+  color: var(--c-ink);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.whoText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: var(--fs-sm);
+}
+
+.whoName {
+  overflow: hidden;
+  color: var(--c-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.whoSub {
+  color: var(--c-ink-2);
+}
+
+.content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  height: 60px;
+  padding: 0 20px 0 32px;
+  border-bottom: 1px solid var(--c-line);
+}
+
+.title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: var(--fw-semibold);
+}
+
+.closeBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--c-ink-soft);
+  cursor: pointer;
+}
+
+.closeBtn:hover {
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+}
+
+.closeBtn:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 24px 32px 32px;
   overflow: auto;
 }
 
@@ -11,18 +207,6 @@
   display: flex;
   flex-direction: column;
   width: 100%;
-}
-
-.title {
-  margin: 0 0 var(--space-2);
-  font-size: 24px;
-  font-weight: var(--fw-semibold);
-}
-
-.sub {
-  margin: 0 0 22px;
-  color: var(--c-ink-2);
-  font-size: var(--fs-md);
 }
 
 /* A page stacked in a tab: its own title, a rule above it, then its groups. */
@@ -34,12 +218,14 @@
 }
 
 .part:first-of-type {
-  margin-top: var(--space-4);
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
 }
 
 .partTitle {
   margin: 0 0 var(--space-2);
-  font-size: var(--fs-xl, 18px);
+  font-size: var(--fs-lg);
   font-weight: var(--fw-semibold);
 }
 

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { dataHandlers, dataMock, resetDataMocks } from '../../mocks/settings/data.ts';
+import { findNestedDialog } from '../../test/dialogs.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 beforeEach(() => {
@@ -233,7 +234,7 @@ describe('settings data: leaving', () => {
     const user = userEvent.setup();
     await renderApp('/settings/data');
     await user.click(await screen.findByRole('button', { name: 'Supprimer…' }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await findNestedDialog();
     return { user, dialog };
   }
 

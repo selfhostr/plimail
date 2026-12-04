@@ -107,4 +107,19 @@
     <string name="settings_pin_error_format">Le code PIN doit compter 4 à 6 chiffres.</string>
     <string name="settings_pin_error_mismatch">Les deux codes PIN ne correspondent pas.</string>
     <string name="settings_pin_error_current">Code PIN actuel incorrect.</string>
+    <!-- Notifications: push on this phone (core/push). -->
+    <string name="settings_push_phone">Sur ce téléphone</string>
+    <string name="settings_push_phone_supporting">Les nouveaux messages, même quand l’app est fermée</string>
+    <string name="settings_push_previews">Afficher l’expéditeur et l’objet</string>
+    <string name="settings_push_previews_supporting">Sinon, seulement « Nouveau message »</string>
+    <string name="settings_push_no_relay">Le serveur n’envoie pas encore de notifications push.</string>
+    <string name="settings_push_no_app_config">Cette version de l’app ne reçoit pas de notifications push.</string>
+    <string name="settings_push_note">Les notifications sont chiffrées pour ce téléphone : ni le relais ni Google ne peuvent les lire.</string>
+    <string name="settings_push_accounts">Comptes</string>
+    <string name="settings_push_blocked">Notifications bloquées par Android</string>
+    <string name="settings_push_blocked_supporting">Autorisez les notifications de Plimail dans les réglages du téléphone.</string>
+    <string name="settings_push_error_too_many">Trop d’appareils reçoivent déjà vos notifications : retirez-en un dans Sessions et appareils.</string>
+    <string name="settings_push_error_play_services">Les services Google Play ne répondent pas sur ce téléphone. Réessayez plus tard.</string>
+    <string name="settings_push_error_permission">Sans l’autorisation d’Android, Plimail ne peut pas vous notifier.</string>
+    <string name="settings_push_error_failed">Les notifications n’ont pas pu être modifiées. Réessayez.</string>
 </resources>

@@ -27,25 +27,41 @@ async function addAccount(owner: string): Promise<string> {
   return row.id;
 }
 
-type Row = { starred?: boolean; read?: boolean; thread?: string; deleted?: boolean };
+type Row = {
+  starred?: boolean;
+  read?: boolean;
+  thread?: string;
+  deleted?: boolean;
+  folder?: string;
+  messageId?: string;
+};
+
+async function addFolder(accountId: string, path: string, specialUse: string | null = null) {
+  const name = path.split('/').at(-1);
+  await q(
+    `INSERT INTO folders (account_id, name, path, delimiter, special_use) VALUES ($1, $2, $3, '/', $4)`,
+    [accountId, name, path, specialUse],
+  );
+}
 
 async function addMessage(accountId: string, r: Row = {}): Promise<string> {
   const id = ++n;
   const [row] = await q(
     `INSERT INTO messages (account_id, uid, folder, message_id, subject, from_email, date, is_read, is_starred,
        is_deleted, thread_id)
-     VALUES ($1, $2::bigint, 'INBOX', $3, $4, 'a@x.example', now() - make_interval(mins => $2::int), $5, $6, $7,
+     VALUES ($1, $2::bigint, $9, $3, $4, 'a@x.example', now() - make_interval(mins => $2::int), $5, $6, $7,
        $8)
      RETURNING id`,
     [
       accountId,
       id,
-      `<m${id}@x>`,
+      r.messageId ?? `<m${id}@x>`,
       `Subject ${id}`,
       r.read ?? false,
       r.starred ?? false,
       r.deleted ?? false,
       r.thread ?? null,
+      r.folder ?? 'INBOX',
     ],
   );
   return row.id as string;
@@ -122,5 +138,52 @@ describe('mail.listMessages starredOnly', () => {
       expect([idsOf(next), next.nextCursor, next.total]).toEqual([[s[3]], null, 4]);
       expect(idsOf(await get(`${base}&offset=3`))).toEqual([s[3]]);
     }
+  });
+});
+
+describe('mail.listMessages starredOnly without a folder (the Suivis list)', () => {
+  it('lists the starred mail of every folder but Trash and Junk, of one account or of all', async () => {
+    await addFolder(acc, 'Archive', '\\Archive');
+    await addFolder(acc, 'Projects/2026');
+    await addFolder(acc, 'Trash', '\\Trash');
+    await addFolder(other, 'Spam');
+    const archived = await addMessage(acc, { starred: true, folder: 'Archive' });
+    const project = await addMessage(acc, { starred: true, folder: 'Projects/2026' });
+    await addMessage(acc, { starred: true, folder: 'Trash' });
+    await addMessage(other, { starred: true, folder: 'Spam' });
+    await addMessage(acc, { folder: 'Archive' });
+
+    const one = await get(`/api/mail/messages?accountId=${acc}&starredOnly=true`);
+    expect([idsOf(one), one.total]).toEqual([[s[0], s[2], archived, project], 4]);
+    const all = await get('/api/mail/messages?starredOnly=true');
+    expect([idsOf(all), all.total]).toEqual([[...s, archived, project], 6]);
+    const threaded = await get('/api/mail/messages?starredOnly=true&threaded=true');
+    expect(idsOf(threaded)).toEqual([...s, archived, project]);
+    // A folder named keeps the list to it, as before.
+    expect(idsOf(await get(`/api/mail/messages?accountId=${acc}&folder=Archive&starredOnly=true`))).toEqual([
+      archived,
+    ]);
+    expect(idsOf(await get(`/api/mail/messages?accountId=${acc}&folder=INBOX&starredOnly=true`))).toEqual([
+      s[0],
+      s[2],
+    ]);
+    // Without starredOnly, no folder still means the INBOX.
+    expect(idsOf(await get(`/api/mail/messages?accountId=${acc}`))).not.toContain(archived);
+  });
+
+  it('lists a Gmail message once, from its own folder, else from All Mail, never from Starred', async () => {
+    await addFolder(acc, '[Gmail]/All Mail', '\\All');
+    await addFolder(acc, '[Gmail]/Starred', '\\Flagged');
+    const copies = async (messageId: string, folders: string[]) => {
+      const ids: string[] = [];
+      for (const folder of folders) ids.push(await addMessage(acc, { starred: true, folder, messageId }));
+      return ids;
+    };
+    const [inInbox] = await copies('<g1@x>', ['INBOX', '[Gmail]/All Mail', '[Gmail]/Starred']);
+    const [inAllMail] = await copies('<g2@x>', ['[Gmail]/All Mail', '[Gmail]/Starred']);
+    const [onlyStarred] = await copies('<g3@x>', ['[Gmail]/Starred']);
+    const list = await get(`/api/mail/messages?accountId=${acc}&starredOnly=true`);
+    expect(idsOf(list)).toEqual([s[0], s[2], inInbox, inAllMail, onlyStarred]);
+    expect(list.total).toBe(5);
   });
 });

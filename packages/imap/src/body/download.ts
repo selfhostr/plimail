@@ -212,6 +212,7 @@ export async function downloadBody(client: ImapFlow, uid: number | string): Prom
     const bytes = await downloadPart(client, uid, cand.part, MAX_INLINE_IMAGE_BYTES);
     if (bytes.length === 0) {
       cidsComplete = false;
+      if (cand.attached) attachments.push(cand.entry);
       continue;
     }
     const type = sniffImageType(bytes);
@@ -222,6 +223,7 @@ export async function downloadBody(client: ImapFlow, uid: number | string): Prom
     const uri = `data:${type};base64,${bytes.toString('base64')}`;
     if (cid && !byCid.has(cid)) byCid.set(cid, uri);
     for (const n of names) byName.set(n, uri);
+    if (cand.attached) attachments.push(cand.entry);
   }
   if (html && (byCid.size > 0 || byName.size > 0)) html = embedImages(html, byCid, byName);
   attachments.sort((a, b) => partOrder(a.part, b.part));

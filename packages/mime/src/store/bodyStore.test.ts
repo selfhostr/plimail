@@ -29,6 +29,14 @@ describe('cid marker', () => {
     expect(needsImageRefetch('', [{ type: 'image/png' }])).toBe(false);
   });
 
+  it('fetches again a body settled under 3 that still has a cid: reference, and only that one', () => {
+    const v3 = '<!--mf-cids-settled:3-->';
+    expect(needsCidRefetch(`<img src="cid:logo@x">${v3}`)).toBe(true);
+    expect(needsImageRefetch(`<p>x</p>${v3}`, [{ type: 'image/png' }])).toBe(false);
+    expect(settledEarlier(`<p>x</p>${v3}`)).toBe(true);
+    expect(withoutCidMarker(`<p>x</p>${v3}`)).toBe('<p>x</p>');
+  });
+
   it('strips NUL', () => {
     expect(stripNul('a\u0000b')).toBe('ab');
   });

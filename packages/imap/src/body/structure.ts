@@ -47,6 +47,11 @@ export interface InlineCandidate {
   /** What the structure says; the bytes decide whether it is shown as an image. */
   type: string;
   entry: AttachmentEntry;
+  /**
+   * Sent as `Content-Disposition: attachment` yet named by its Content-ID (some mailers mark every image so,
+   * logos included): shown where the HTML references it, and still listed as the file the sender attached.
+   */
+  attached?: true;
 }
 
 export interface CalendarPart {
@@ -246,6 +251,11 @@ function analyze(roots: StructNode[], startDepth: number): Analysis {
       : [];
     if ((cid || names.length) && disposition !== 'attachment' && isLikelyImage(type, rawName)) {
       out.inline.push({ part, cid, names, type, entry });
+      return;
+    }
+    // Only by its Content-ID: a file name or a location of an attachment is no proof the HTML means it.
+    if (cid && disposition === 'attachment' && isLikelyImage(type, rawName)) {
+      out.inline.push({ part, cid, names: [], type, entry, attached: true });
       return;
     }
     if (type === 'message/rfc822' && ++attachedMessages > MAX_ATTACHED_MESSAGES) return;

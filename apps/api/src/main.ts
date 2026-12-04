@@ -104,7 +104,7 @@ try {
   process.exit(1);
 }
 try {
-  await applyMigrations(db);
+  await applyMigrations(db, log);
 } catch (err) {
   log.fatal({ err }, 'database migrations failed');
   process.exit(1);

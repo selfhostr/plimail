@@ -1,10 +1,14 @@
-// sync.changes (specs/api/sync.md#syncchanges): what changed in the user's mail since a cursor, for the
-// offline clients. The rows come from `sync_changes`, which triggers keep (./schema.ts); the payloads are read
+// sync.changes (specs/api/sync.md#syncchanges): what changed in the user's mail, calendars and contacts since
+// a cursor, for the offline clients. The rows come from `sync_changes`, which triggers keep (./schema.ts); the payloads are read
 // at answer time, in the same snapshot, in the shapes of the list routes.
+import { createCipheriv, createDecipheriv, createHmac, timingSafeEqual } from 'node:crypto';
 import type { SyncChange } from '@plimail/contract';
-import type { Database } from '@plimail/core';
+import { type Database, deriveKey } from '@plimail/core';
 import { sql } from 'kysely';
 import { PgAccountStore } from '../accounts/pgStore.ts';
+import { listBooks, publicBook, publicCard, tables } from '../addressBooks/store.ts';
+import { listCalendars, publicCalendar } from '../calendar/store.ts';
+import { contactRows } from '../contacts/store.ts';
 import { CONTACT_PHOTO, LIST_EXTRA, ROW_COLUMNS } from '../mail/lists.ts';
 import { listFolders } from '../mail/reads.ts';
 import { NOT_PLACEHOLDER } from '../mail/store.ts';
@@ -20,21 +24,59 @@ export const KEEP_DAYS = 30;
 /** A position in the feed: the writing transaction (xid8), then the sequence number. */
 export type Position = { tx: bigint; seq: bigint };
 
-const CURSOR = /^v1\.(\d{1,20})\.(\d{1,20})$/;
+const CURSOR_V1 = /^v1\.(\d{1,20})\.(\d{1,20})$/;
+const CURSOR_V2 = /^v2\.([A-Za-z0-9_-]{32})$/;
 const U64_MAX = 2n ** 64n - 1n;
 
-export function encodeCursor(p: Position): string {
-  return `v1.${p.tx}.${p.seq}`;
+/**
+ * The keys of the v2 cursors, derived from the instance ENCRYPTION_KEY: a cursor is the position (tx, seq)
+ * as one AES-256 block, so the client never sees the server-wide transaction id and sequence (a user polling
+ * the feed could otherwise measure the activity of the whole instance), plus a truncated HMAC of it.
+ */
+export type CursorKeys = { enc: Buffer; mac: Buffer };
+
+export const cursorKeys = (encryptionKey: string): CursorKeys => ({
+  enc: deriveKey(encryptionKey, 'sync-cursor-enc'),
+  mac: deriveKey(encryptionKey, 'sync-cursor-mac'),
+});
+
+const TAG_BYTES = 8;
+const tagOf = (keys: CursorKeys, block: Buffer) =>
+  createHmac('sha256', keys.mac).update('v2.').update(block).digest().subarray(0, TAG_BYTES);
+
+/** `v2.` and 32 base64url characters: the sealed position (16 bytes) and its tag (8 bytes). */
+export function encodeCursor(p: Position, keys: CursorKeys): string {
+  const plain = Buffer.alloc(16);
+  plain.writeBigUInt64BE(p.tx, 0);
+  plain.writeBigUInt64BE(p.seq, 8);
+  const cipher = createCipheriv('aes-256-ecb', keys.enc, null).setAutoPadding(false);
+  const block = Buffer.concat([cipher.update(plain), cipher.final()]);
+  return `v2.${Buffer.concat([block, tagOf(keys, block)]).toString('base64url')}`;
 }
 
-/** The position of a cursor this server issued, or undefined (the route answers 400). */
-export function decodeCursor(raw: string): Position | undefined {
-  const m = CURSOR.exec(raw);
-  if (!m) return undefined;
-  const tx = BigInt(m[1] as string);
-  const seq = BigInt(m[2] as string);
-  if (tx > U64_MAX || seq > U64_MAX) return undefined;
-  return { tx, seq };
+/**
+ * The position of a cursor: undefined when it is not a cursor at all (the route answers 400), null for a v2
+ * cursor this key did not seal (ENCRYPTION_KEY rotated, another instance): the route answers a reset.
+ * v1 cursors (`v1.<tx>.<seq>`, in clear, issued before v2) are still read, so clients move over on their next
+ * page; the server only issues v2.
+ */
+export function decodeCursor(raw: string, keys: CursorKeys): Position | null | undefined {
+  const v1 = CURSOR_V1.exec(raw);
+  if (v1) {
+    const tx = BigInt(v1[1] as string);
+    const seq = BigInt(v1[2] as string);
+    if (tx > U64_MAX || seq > U64_MAX) return undefined;
+    return { tx, seq };
+  }
+  const v2 = CURSOR_V2.exec(raw);
+  if (!v2) return undefined;
+  const bytes = Buffer.from(v2[1] as string, 'base64url');
+  if (bytes.length !== 16 + TAG_BYTES) return undefined;
+  const block = bytes.subarray(0, 16);
+  if (!timingSafeEqual(bytes.subarray(16), tagOf(keys, block))) return null;
+  const decipher = createDecipheriv('aes-256-ecb', keys.enc, null).setAutoPadding(false);
+  const plain = Buffer.concat([decipher.update(block), decipher.final()]);
+  return { tx: plain.readBigUInt64BE(0), seq: plain.readBigUInt64BE(8) };
 }
 
 export const comparePositions = (a: Position, b: Position): number =>
@@ -60,6 +102,7 @@ export async function readChanges(
   userId: string,
   cursor: Position | undefined,
   limit: number,
+  keys: CursorKeys,
 ): Promise<ChangesResult> {
   return db
     .transaction()
@@ -75,7 +118,7 @@ export async function readChanges(
       const fresh: Position = { tx: xmin, seq: 0n };
       const reset = (): ChangesResult => ({
         reset: true,
-        cursor: encodeCursor(fresh),
+        cursor: encodeCursor(fresh, keys),
         hasMore: false,
         pending: false,
         changes: [],
@@ -125,28 +168,49 @@ export async function readChanges(
         ).rows[0]?.held === true;
       return {
         reset: false,
-        cursor: encodeCursor(next),
+        cursor: encodeCursor(next, keys),
         hasMore,
         pending,
-        changes: await withPayloads(trx, userId, page),
+        changes: await withPayloads(trx, userId, page, keys),
       };
     });
 }
 
-/** The changes of a page with the payload of each upsert; an upsert whose row is no longer listed is a delete. */
-async function withPayloads(db: Database, userId: string, page: Row[]): Promise<SyncChange[]> {
+/**
+ * The changes of a page with the payload of each upsert; an upsert whose row is no longer listed is a delete.
+ * `seq` of a change is the cursor just after it (a client that stops half way through a page resumes there).
+ */
+async function withPayloads(
+  db: Database,
+  userId: string,
+  page: Row[],
+  keys: CursorKeys,
+): Promise<SyncChange[]> {
   const ids = (kind: Row['kind']) =>
     page.filter((r) => r.kind === kind && r.op === 'upsert').map((r) => r.entity_id);
-  const [messages, folders, accounts] = await Promise.all([
+  const [messages, folders, accounts, calendars, events, addressBooks, contacts] = await Promise.all([
     messagePayloads(db, userId, ids('message')),
     folderPayloads(db, userId, ids('folder')),
     accountPayloads(db, userId, ids('account')),
+    calendarPayloads(db, userId, ids('calendar')),
+    eventPayloads(db, userId, ids('event')),
+    addressBookPayloads(db, userId, ids('addressBook')),
+    contactPayloads(db, userId, ids('contact')),
   ]);
-  const payloads = { message: messages, folder: folders, account: accounts } as const;
+  const payloads = {
+    message: messages,
+    folder: folders,
+    account: accounts,
+    calendar: calendars,
+    event: events,
+    addressBook: addressBooks,
+    contact: contacts,
+  } as const;
   return page.map((r): SyncChange => {
+    const seq = encodeCursor({ tx: BigInt(r.tx), seq: BigInt(r.seq) }, keys);
     const payload = r.op === 'upsert' ? payloads[r.kind].get(r.entity_id) : undefined;
-    if (payload === undefined) return { kind: r.kind, op: 'delete', id: r.entity_id, seq: r.seq };
-    return { kind: r.kind, op: 'upsert', id: r.entity_id, seq: r.seq, payload } as SyncChange;
+    if (payload === undefined) return { kind: r.kind, op: 'delete', id: r.entity_id, seq };
+    return { kind: r.kind, op: 'upsert', id: r.entity_id, seq, payload } as SyncChange;
   });
 }
 
@@ -199,6 +263,78 @@ async function accountPayloads(db: Database, userId: string, ids: string[]): Pro
       { ...publicAccount(r), aliases: aliases.filter((a) => a.account_id === r.id).map(publicAlias) },
     ]),
   );
+}
+
+/** As `calendar.listCalendars?all=1` shows the user's own calendars (shared ones are not in the feed). */
+async function calendarPayloads(db: Database, userId: string, ids: string[]): Promise<Map<string, unknown>> {
+  const wanted = uuids(ids);
+  if (wanted.length === 0) return new Map();
+  const rows = (await listCalendars(db, userId, true)).filter((c) => wanted.includes(c.id));
+  return new Map(rows.map((c) => [c.id, publicCalendar(c)]));
+}
+
+/** The stored resource of an event of the user's own calendars (`SyncEvent`). */
+async function eventPayloads(db: Database, userId: string, ids: string[]): Promise<Map<string, unknown>> {
+  const wanted = uuids(ids);
+  if (wanted.length === 0) return new Map();
+  const rows = await db
+    .selectFrom('calendar_events as e')
+    .innerJoin('calendars as c', 'c.id', 'e.calendar_id')
+    .select(['e.id', 'e.calendar_id', 'e.uid', 'e.etag', 'e.ical', 'e.range_start', 'e.range_end'])
+    .where('e.id', 'in', wanted)
+    .where('c.user_id', '=', userId)
+    .execute();
+  const iso = (d: Date | string | null) => (d === null ? null : new Date(d).toISOString());
+  return new Map(
+    rows.map((e) => [
+      e.id,
+      {
+        id: e.id,
+        calendarId: e.calendar_id,
+        uid: e.uid,
+        etag: e.etag,
+        ical: e.ical,
+        rangeStart: iso(e.range_start),
+        rangeEnd: iso(e.range_end),
+      },
+    ]),
+  );
+}
+
+/** As `addressBooks.list` shows them. */
+async function addressBookPayloads(
+  db: Database,
+  userId: string,
+  ids: string[],
+): Promise<Map<string, unknown>> {
+  const wanted = uuids(ids);
+  if (wanted.length === 0) return new Map();
+  const rows = (await listBooks(db, userId)).filter((b) => wanted.includes(b.id));
+  return new Map(rows.map((b) => [b.id, publicBook(b)]));
+}
+
+/**
+ * A contact of the server (`contacts.list` row) or a card of a CardDAV book (`addressBooks.listContacts`
+ * item, which has `bookId`). An unreadable card (`summary.invalid`) is not listed: a delete.
+ */
+async function contactPayloads(db: Database, userId: string, ids: string[]): Promise<Map<string, unknown>> {
+  const wanted = uuids(ids);
+  if (wanted.length === 0) return new Map();
+  const [own, cards] = await Promise.all([
+    contactRows(db, userId, wanted),
+    tables(db)
+      .selectFrom('carddav_cards as c')
+      .innerJoin('carddav_books as b', 'b.id', 'c.book_id')
+      .select(['c.id', 'c.book_id', 'c.user_id', 'c.href', 'c.href_key', 'c.etag', 'c.summary'])
+      .where('c.id', 'in', wanted)
+      .where('b.user_id', '=', userId)
+      .where(sql<boolean>`NOT (c.summary ? 'invalid')`)
+      .execute(),
+  ]);
+  const out = new Map<string, unknown>();
+  for (const r of own) out.set(r.id, r);
+  for (const c of cards) out.set(c.id, publicCard({ ...c, vcard: '' }));
+  return out;
 }
 
 /**

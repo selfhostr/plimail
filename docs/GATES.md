@@ -592,7 +592,10 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       only, on `calendars`, `calendar_events`, `caldav_accounts`, `carddav_*`, `contacts` and
       `email_account_verifications`) (the change feed of the mobile clients, see below),
       `0060_device_token_rotation` (`device_token_history`), `0062_send_idempotency` (#482, `send_idempotency`,
-      the idempotency keys of sends, a new table only). There is no 0007 on `main` (the number was held for
+      the idempotency keys of sends, a new table only), `0063_calendar_share_unproven_recipients` (audit 5 item 21:
+      deletes the 0019 bindings to users who never proved the share's address, shares back to pending) and
+      `0064_calendar_public_link_token_hash` (item 29: `token_hash` and `token_enc` added to
+      `calendar_public_links`, `token` made nullable, hashes backfilled; the tokens are sealed at start). There is no 0007 on `main` (the number was held for
       the search functions, which landed as 0015), and no 0018 or 0020 yet. The old backend ignores the new
       tables after a rollback. All are idempotent (no migrations table) and run in one transaction at start,
       before the server listens, so their time
@@ -862,13 +865,18 @@ image, same database). The data is **not** restored; a restore from the dump los
   `calendar_share_recipients` and `calendar_share_recipients_backfill` (0019), `user_totp_steps` (0023),
   `email_account_verifications` and `address_verification_sends` (0050), `device_tokens` (0053),
   `push_devices` (0054), `sync_changes` and `sync_change_horizons` (0056), `device_token_history` (0060),
-  `send_idempotency` (0062),
+  `send_idempotency` (0062), the `token_hash` and `token_enc` columns of `calendar_public_links` (0064),
   with their indexes; the `mail_invites` markers the new backend writes in the old
   table; the read indexes of 0012 and the search functions (0015) and indexes stay and are harmless to
   the old backend (the old search indexes were kept). To get the disk back after a rollback that is meant to last:
   `DROP INDEX CONCURRENTLY IF EXISTS idx_messages_search_trgm;` then the same for `idx_messages_search_order`,
   `idx_messages_search_subject` and `idx_messages_search_from` (CONCURRENTLY takes one index per statement and runs outside a transaction). Leave the `plimail_*` functions and the extensions:
   they cost nothing and a new start would need them again.
+- Public ICS links (0064): `calendar_public_links` has existed since 0016 and the legacy backend has no public
+  links, so the old backend is not affected. A rollback to a new-backend image older than 0064 is: sealed links have
+  `token` NULL, so the feed answers 404, the share list builds an empty URL and `PUT public-link` does nothing until
+  the link is deleted. Delete and create the links again after such a rollback. 0063 removed bindings for good (the
+  affected shares are pending until their recipient proves the address).
 - `messages.is_deleted` stays NOT NULL and the unique index on `lower(users.recovery_email)` stays (0003/0004):
   the old backend never writes NULL there, but on an address already used it answers 500 on
   `PATCH /profile/recovery-email`, 409 "Username already taken" on the admin user edit, and the same 409 on a

@@ -1,6 +1,6 @@
 // Calendar sharing (specs/api/calendar.md#sharing): shares by address, the read-only ICS link, and the
 // calendars other people shared with the user. Stored in Postgres (calendar/shares.ts).
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { calendarRoutes } from '@plimail/contract';
 import type { Context } from 'hono';
 import { sql } from 'kysely';
@@ -13,7 +13,10 @@ import {
   isOwnAddress,
   mergeIcs,
   ownedCalendar,
+  publicLinkToken,
   publicShared,
+  publicTokenHash,
+  sealedToken,
   sharedWithUser,
   shareForUser,
   sharesOf,
@@ -44,6 +47,9 @@ const FEED_PER_ADDRESS_PER_MINUTE = 60;
 const FEED_FORMAT = 'ics-feed-1';
 /** `calendar.shareTargets` lookups per minute and user: it lists the instance's accounts. */
 const TARGETS_PER_MINUTE = 30;
+type LinkRow = { token: string | null; token_enc: string | null; created_at: Date };
+const sameHash = (a: string, b: string) =>
+  a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const sha256 = (text: string) => createHash('sha256').update(text).digest('base64url');
 
 /** True when `If-None-Match` names `etag` (or is `*`); weak and strong forms compare alike. */
@@ -61,12 +67,14 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
     const origin = deps.config.appUrl ?? new URL(c.req.url).origin;
     return `${origin.replace(/\/+$/, '')}/api/calendar/public/${token}.ics`;
   };
-  const linkView = (c: Context<AppEnv>, l: { token: string; created_at: Date } | undefined) =>
-    l ? { url: publicUrl(c, l.token), createdAt: new Date(l.created_at).toISOString() } : null;
+  const linkView = (c: Context<AppEnv>, l: LinkRow | undefined) => {
+    const token = l ? publicLinkToken(l, deps.config.encryptionKey) : null;
+    return l && token ? { url: publicUrl(c, token), createdAt: new Date(l.created_at).toISOString() } : null;
+  };
   const linkOf = (calendarId: string) =>
     sharing(db)
       .selectFrom('calendar_public_links')
-      .select(['token', 'created_at'])
+      .select(['token', 'token_enc', 'created_at'])
       .where('calendar_id', '=', calendarId)
       .executeTakeFirst();
 
@@ -127,12 +135,24 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
   api.route(R['calendar.createPublicLink'], async (c, { params }) => {
     const cal = UUID_RE.test(params.id) ? await ownedCalendar(db, c.get('userId'), params.id) : null;
     if (!cal) return notFound(c);
-    // 32 random bytes: the token is the whole credential. A second request returns the same link.
-    await sharing(db)
-      .insertInto('calendar_public_links')
-      .values({ calendar_id: cal.id, token: randomBytes(32).toString('base64url') })
-      .onConflict((oc) => oc.column('calendar_id').doNothing())
-      .execute();
+    // 32 random bytes: the token is the whole credential. A second request returns the same link. Stored as a
+    // hash (the lookup) and an encrypted copy (shown again in the share dialog), never in clear.
+    const fresh = () => sealedToken(randomBytes(32).toString('base64url'), deps.config.encryptionKey);
+    const known = await linkOf(cal.id);
+    if (known && !publicLinkToken(known, deps.config.encryptionKey)) {
+      // Sealed under another key: it cannot be shown, so it is replaced by a new link.
+      await sharing(db)
+        .updateTable('calendar_public_links')
+        .set({ ...fresh(), created_at: new Date() })
+        .where('calendar_id', '=', cal.id)
+        .execute();
+    } else {
+      await sharing(db)
+        .insertInto('calendar_public_links')
+        .values({ calendar_id: cal.id, ...fresh() })
+        .onConflict((oc) => oc.column('calendar_id').doNothing())
+        .execute();
+    }
     const link = await linkOf(cal.id);
     return c.json(linkView(c, link) as NonNullable<ReturnType<typeof linkView>>, 200);
   });
@@ -163,12 +183,14 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
       ? await sharing(db)
           .selectFrom('calendar_public_links as l')
           .innerJoin('calendars as c', 'c.id', 'l.calendar_id')
-          .select(['l.calendar_id', sql<string>`COALESCE(c.display_name, c.name)`.as('name')])
-          .where('l.token', '=', token)
+          .select(['l.calendar_id', 'l.token_hash', sql<string>`COALESCE(c.display_name, c.name)`.as('name')])
+          .where('l.token_hash', '=', publicTokenHash(token))
           .where('c.ignored', '=', false)
           .executeTakeFirst()
       : undefined;
-    if (!link) return notFound(c);
+    // The index finds the row by the hash of the token (unguessable, so the lookup leaks nothing about the
+    // token); the comparison itself is constant time.
+    if (!link?.token_hash || !sameHash(link.token_hash, publicTokenHash(token))) return notFound(c);
     deps.auth.limiter.release(ipKey);
     // Then per link (the key is a hash, never the token).
     const byToken = limited(c, `ics:token:${sha256(token)}`, FEED_PER_TOKEN_PER_MINUTE);

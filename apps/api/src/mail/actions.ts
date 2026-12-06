@@ -69,6 +69,10 @@ const CARRIED = [
 
 const carriedList = sql.join(CARRIED.map((c) => sql.ref(c)));
 
+type DroppedRow = { message_id: string | null; thread_id: string | null; date: Date | null };
+/** Per account and destination folder: the rows dropped after a move without a new UID, waiting for a sync. */
+const destinationSyncs = new Map<string, { dropped: DroppedRow[]; tail: Promise<void> }>();
+
 /**
  * Puts a moved row at its destination. Known UID: with `keepId` the row is repointed (a row a sync
  * already put at that UID goes); without, it is re-inserted under a new id, so a replayed delete of the
@@ -90,9 +94,30 @@ export async function relocate(
       .where('id', '=', row.id)
       .returning(['message_id', 'thread_id', 'date'])
       .executeTakeFirst();
-    ctx.runtime.background(ctx.log, 'destination sync', async () => {
-      await ctx.ops.syncFolder(row.account_id, dest);
-      if (dropped) await restoreThread(db, row.account_id, dest, dropped);
+    const key = `${row.account_id}\u0000${dest}`;
+    let queue = destinationSyncs.get(key);
+    if (!queue) {
+      queue = { dropped: [], tail: Promise.resolve() };
+      destinationSyncs.set(key, queue);
+    }
+    const q = queue;
+    if (dropped) q.dropped.push(dropped);
+    ctx.runtime.background(ctx.log, 'destination sync', () => {
+      // One sync of a destination at a time, each followed by the restores of the rows dropped before it
+      // began: two syncs of one folder at once (a bulk move) could each miss the copy the other files.
+      const run = q.tail.then(async () => {
+        const batch = q.dropped.splice(0);
+        if (batch.length === 0 && dropped) return; // an earlier run already took this row
+        await ctx.ops.syncFolder(row.account_id, dest);
+        for (const d of batch) await restoreThread(db, row.account_id, dest, d);
+      });
+      const tail = run.catch(() => {});
+      q.tail = tail;
+      void tail.then(() => {
+        if (q.tail === tail && q.dropped.length === 0 && destinationSyncs.get(key) === q)
+          destinationSyncs.delete(key);
+      });
+      return run;
     });
     return null;
   }
@@ -145,7 +170,7 @@ async function restoreThread(
   db: Database,
   accountId: string,
   folder: string,
-  dropped: { message_id: string | null; thread_id: string | null; date: Date | null },
+  dropped: DroppedRow,
 ): Promise<void> {
   const { message_id: messageId, thread_id: threadId, date } = dropped;
   if (!messageId || !threadId) return;

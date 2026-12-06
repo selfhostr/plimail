@@ -107,10 +107,10 @@ run cp -p "$OVERRIDE" "$SAVED"
 # the switch) would end the script with plimail stopped and nothing started; Ctrl-C, a TERM or a hangup (an SSH
 # session that drops) would do the same. So a failure, a signal or a health timeout from here on runs
 # rollback.sh: the data revert (migrate-data.sh --revert, a no-op when nothing was converted), the saved
-# override back and the old backend started again. Once only: the traps are cleared first, and INT, TERM and
-# HUP are ignored meanwhile. rollback.sh runs in its own session (setsid), so that a second Ctrl-C or the
-# hangup of the terminal never reaches it or its docker commands (the docker CLI takes SIGINT back even when
-# it is ignored), with its output in backups/rollback-<stamp>.log: the terminal may be gone. Logging is best
+# override back and the old backend started again. Once only: the traps are cleared first, and INT, TERM, HUP
+# and PIPE (a `| tee` whose tee died with the session) are ignored meanwhile. rollback.sh runs in its own
+# session (setsid), so that a second Ctrl-C or the hangup of the terminal never reaches it or its docker
+# commands (the docker CLI takes SIGINT back even when it is ignored), with its output in backups/rollback-<stamp>.log: the terminal may be gone. Logging is best
 # effort and `set -e` is off in there, so that a dead terminal cannot stop the rollback.
 ROLLED_BACK=0
 STAGE="old backend stopped"
@@ -124,7 +124,8 @@ roll_back() {
   [ "$ROLLED_BACK" = 0 ] || return 0
   ROLLED_BACK=1
   trap - ERR
-  trap '' INT TERM HUP
+  # PIPE too: with `cutover.sh 2>&1 | tee log` over SSH, tee dies on the hangup and the next write would kill us.
+  trap '' INT TERM HUP PIPE
   note "CUTOVER FAILED after the point of no return ($STAGE): $why"
   note "rolling back to $CURRENT with $here/rollback.sh $SAVED (data revert included); log: $ROLLBACK_LOG"
   local rc from
@@ -194,7 +195,7 @@ STAGE="$IMAGE started"
 say "started, waiting for $HEALTH_URL"
 
 if wait_health; then
-  trap - ERR INT TERM HUP
+  trap - ERR INT TERM HUP PIPE
   say "healthy on $IMAGE"
   say "next: log in, open a mailbox, send and receive a test mail, watch the logs"
   say "  (docker compose logs -f plimail) for an hour. Dump: $DUMP"

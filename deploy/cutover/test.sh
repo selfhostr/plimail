@@ -249,6 +249,24 @@ docker compose ps --status running --services | grep -qx plimail && curl -fsS "$
 rm -rf backups
 ok a dead terminal does not stop the rollback, a data step failing after its commit is reverted
 
+# The same behind a pipe whose reader is gone (`cutover.sh 2>&1 | tee log` after an SSH drop killed tee):
+# every write to stderr raises SIGPIPE, and the rollback still runs to the end.
+exec 3> >(:); sleep 0.5
+set +e
+"$here/cutover.sh" $F:good2 >"$W/out" 2>&3
+rc=$?
+set -e
+exec 3>&-
+[ "$rc" = 1 ] || fail "closed pipe: exit $rc: $(cat "$W/out")"
+log=$(ls backups/rollback-*.log)
+grep -q 'CUTOVER FAILED after the point of no return' "$log" && grep -q 'healthy after rollback' "$log" \
+  || fail "closed pipe: rollback log: $(cat "$log")"
+[ "$(pin)" = $F:good ] && [ "$(prefs)" = "$ORIG" ] || fail "closed pipe: pin $(pin) or preferences: $(prefs)"
+docker compose ps --status running --services | grep -qx plimail && curl -fsS "$HEALTH_URL" >/dev/null \
+  || fail "closed pipe: old backend not running again"
+rm -rf backups
+ok stderr on a pipe whose reader is gone, SIGPIPE, does not stop the rollback
+
 # the compose directory inside a larger repository (prod is a git-excluded folder of a checkout):
 # only changes in the compose directory block, not the rest of the checkout
 g() { git -C "$W" -c user.name=t -c user.email=t@t "$@"; }

@@ -45,7 +45,12 @@ for (const theme of ['dark', 'light'] as const) {
     await trouble(page);
     if (theme === 'light') {
       await light(page);
-      await page.getByRole('link', { name: 'État de la synchronisation' }).click();
+      // The status page has no entry in the settings window any more: go there as the router does, so that
+      // the light theme (kept only while the page lives) stays.
+      await page.evaluate(() => {
+        window.history.pushState({}, '', '/status');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
     } else {
       await page.goto('/status');
     }
@@ -68,6 +73,8 @@ for (const theme of ['dark', 'light'] as const) {
     await trouble(page);
     if (theme === 'light') {
       await light(page);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
       await page
         .getByRole('navigation', { name: 'Applications' })
         .getByRole('link', { name: 'Courrier' })

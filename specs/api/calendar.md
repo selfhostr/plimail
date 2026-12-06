@@ -842,7 +842,7 @@ or an address a CalDAV server lists grants nothing.
   normalized, with a non-ASCII domain as typed, is rewritten in the normalized form at that check.
 - A bound user sees the share (list, answer, leave, its events) only while they prove its address: a proof
   that expired or an account address changed since hides it. A binding to a user who does not prove the
-  address (the `0019` backfill bound shares to holders of typed addresses) gives way to the one other user who
+  address (the `0019` backfill bound shares to holders of typed addresses; `0063` removes those bindings, and a share left unbound is pending again) gives way to the one other user who
   proves it, and the share is `pending` again; an address several users prove binds nobody new.
 - `calendar.shareTargets` offers verified addresses only; `own_address` means an address the owner proved; the
   owner is shown to the recipient by an address the owner proved, else by user name.
@@ -873,8 +873,12 @@ the user's.
 ## calendar.createPublicLink
 
 `PUT /api/calendar/calendars/:id/public-link` creates, or returns the existing, read-only ICS link. The token is
-32 random bytes (base64url) and is the only credential. It is stored as is, not hashed: `calendar.listShares`
-shows the owner the same link again later (the share dialog copies it), which a hash cannot give back.
+32 random bytes (base64url) and is the only credential. It is never stored in clear: the feed looks it up by its
+SHA-256 (`token_hash`, hex, unique index, compared in constant time), and `calendar.listShares` still shows the
+owner the same link later (the share dialog copies it) from `token_enc`, the token encrypted with the instance key
+(AES-GCM, `enc:v1:`). The contract is unchanged. A link whose copy cannot be decrypted (the key changed) shows as
+no link and a new `PUT` replaces it. Links made before migration 0064 are sealed at start (`sealPublicLinkTokens`).
+After a rollback to the old backend a sealed link stops working (its clear token is gone): make it again.
 
 ## calendar.revokePublicLink
 

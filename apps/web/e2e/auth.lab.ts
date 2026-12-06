@@ -133,7 +133,9 @@ test('password, TOTP, an expired session and a locked one, against apps/api', as
   await axe(page);
   await page.getByLabel('Code PIN').fill('0000');
   await page.getByLabel('Code PIN').press('Enter');
-  await expect(page.getByRole('alert')).toHaveText('Code incorrect. Encore 4 essais, puis la session se ferme.');
+  await expect(page.getByRole('alert')).toHaveText(
+    'Code incorrect. Encore 4 essais, puis la session se ferme.',
+  );
   await page.getByLabel('Code PIN').fill(PIN);
   await page.getByLabel('Code PIN').press('Enter');
   await expect(page.getByText('Session verrouillée', { exact: true })).toBeHidden();

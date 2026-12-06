@@ -340,7 +340,13 @@ describe('auth.deviceLogin with a second factor', () => {
     const now = Math.floor(Date.now() / 1000);
     const used = await generate({ secret, epoch: now });
     expect(
-      (await call('POST', '/api/totp/enable', { cookie, body: { code: used }, headers: XRW })).status,
+      (
+        await call('POST', '/api/totp/enable', {
+          cookie,
+          body: { code: used, password: PASSWORD },
+          headers: XRW,
+        })
+      ).status,
     ).toBe(200);
     expect(await webCode(await webPending(), used)).toMatchObject({
       status: 401,

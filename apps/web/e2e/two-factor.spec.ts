@@ -27,7 +27,6 @@ for (const theme of ['light', 'dark'] as const) {
       // The open (i) is a floating note outside every landmark (axe "region"): the page is checked closed.
       if (tip) {
         await page.mouse.move(0, 0);
-        await page.keyboard.press('Escape');
         await expect(page.getByRole('note')).toHaveCount(0);
       }
       expect(await violations(page)).toEqual([]);

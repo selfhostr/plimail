@@ -13,7 +13,8 @@ const fontDir = dirname(require.resolve('@fontsource-variable/inter/wght.css'));
 const outDir = join(import.meta.dirname, '..', 'test-results', 'visual');
 // 3 %: the mockup still draws Langue and Réponse par défaut, which did nothing and were removed from Général,
 // and it predates the regrouping into seven tabs and the help texts moved into (i) popovers (2.5 % measured).
-const MAX_DIFF_RATIO = Number(process.env.SETTINGS_MAX_DIFF_RATIO ?? 0.03);
+// Settings are a 900×640 window over the dimmed app now, the mockup a full page: the diff is looser (the window itself is checked in settings-window.spec.ts).
+const MAX_DIFF_RATIO = Number(process.env.SETTINGS_MAX_DIFF_RATIO ?? 0.05);
 
 function mockup(file: string): string {
   return renderMockup(readFileSync(new URL(`../../../docs/design/${file}`, import.meta.url), 'utf8'));

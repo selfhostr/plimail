@@ -152,7 +152,7 @@ const screens: Screen[] = [
     ready: heading('Comptes'),
     act: async (page) => {
       await page.getByRole('button', { name: 'Ajouter un compte', exact: true }).click();
-      await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(page.getByRole('dialog', { name: 'Ajouter un compte mail' })).toBeVisible();
     },
   },
 ];

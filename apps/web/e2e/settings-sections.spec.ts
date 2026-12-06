@@ -53,7 +53,7 @@ for (const theme of themes) {
     mkdirSync(outDir, { recursive: true });
     await open(page, 'accounts', 'Comptes et identités', theme);
     await page.getByRole('button', { name: 'Ajouter un compte', exact: true }).click();
-    const add = page.getByRole('dialog');
+    const add = page.getByRole('dialog', { name: 'Ajouter un compte mail' });
     await expect(add).toBeVisible();
     await page.screenshot({ path: join(outDir, `dialog-add-account-${theme}.png`) });
     expect(await violations(page)).toEqual([]);

@@ -684,9 +684,10 @@ const APP_MIGRATIONS: Migration[] = [
     // token under the instance key (AES-GCM), so the share dialog still shows the link. `token` becomes nullable and
     // holds NULL once sealed. This migration hashes the tokens in place (SQL has the hash but not the key); the
     // encrypted copy and the erasing of the clear token are done at start by sealPublicLinkTokens
-    // (calendar/shares.ts), which also seals a link the old backend made after a rollback. After a rollback the
-    // old backend cannot serve a sealed link (its token is NULL): it is made again from the share dialog. The
-    // table is tiny; the ALTER takes a short ACCESS EXCLUSIVE lock under the migrations' lock_timeout, and only
+    // (calendar/shares.ts). The legacy backend has no public links, so a rollback to it is not a concern; a rollback
+    // to a new-backend image older than 0064 reads `token` (NULL once sealed): the feed answers 404, the list builds
+    // an empty URL and PUT does nothing until the link is deleted. Delete and create the links again after such a
+    // rollback. The table is tiny; the ALTER takes a short ACCESS EXCLUSIVE lock under the migrations' lock_timeout, and only
     // when a column is missing.
     name: '0064_calendar_public_link_token_hash',
     statements: [

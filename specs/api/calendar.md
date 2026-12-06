@@ -878,7 +878,9 @@ SHA-256 (`token_hash`, hex, unique index, compared in constant time), and `calen
 owner the same link later (the share dialog copies it) from `token_enc`, the token encrypted with the instance key
 (AES-GCM, `enc:v1:`). The contract is unchanged. A link whose copy cannot be decrypted (the key changed) shows as
 no link and a new `PUT` replaces it. Links made before migration 0064 are sealed at start (`sealPublicLinkTokens`).
-After a rollback to the old backend a sealed link stops working (its clear token is gone): make it again.
+The legacy backend has no public links. After a rollback to a new-backend image older than 0064, a sealed link
+(`token` NULL) stops working: the feed answers 404, the list shows an empty URL and `PUT` does nothing until the
+link is deleted. Delete and create the links again after such a rollback.
 
 ## calendar.revokePublicLink
 

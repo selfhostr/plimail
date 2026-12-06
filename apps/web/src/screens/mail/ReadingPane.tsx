@@ -528,12 +528,19 @@ function FoldedMessage(props: Props & { m: ThreadMsg }) {
 const NO_PGP: PgpPart = { signs: [], body: null };
 
 /** "à Alice +2": the first recipient, the rest counted; everyone shows on hover, on focus and on click. */
-export function Recipients({ to, count }: { to: string[]; count: number }) {
+export function Recipients({ to, count, plain }: { to: string[]; count: number; plain?: boolean }) {
   const [open, setOpen] = useState(false);
   const [first, ...rest] = to;
   return (
     <>
-      {first ? (
+      {first && plain ? (
+        // Inside the fold button: no nested control, the whole row folds.
+        <span className={s.recipients} title={to.join(', ')}>
+          <span className={s.recipientsTo}>{t.messages.to}</span>
+          <span className={s.recipientsFirst}>{first}</span>
+          {rest.length > 0 ? <span className={s.recipientsMore}>+{rest.length}</span> : null}
+        </span>
+      ) : first ? (
         <TooltipTrigger delay={300} closeDelay={0} isOpen={open} onOpenChange={setOpen}>
           <Focusable>
             <button type="button" className={s.recipients} data-recipients onClick={() => setOpen((v) => !v)}>
@@ -625,7 +632,7 @@ function MessageContent({
   }, [primary, theme, setScheme]);
   const from = senderLabel({ name: m.from_name, email: m.from_email }, ownAddresses);
   const to = recipientList([m.to_addresses, m.cc_addresses], ownAddresses);
-  const meta = to.length > 0 || count > 1 ? <Recipients to={to} count={count} /> : null;
+  const meta = to.length > 0 || count > 1 ? <Recipients to={to} count={count} plain={!!onFold} /> : null;
   // An encrypted message lists its ciphertext as an attachment, a signed one its signature file: neither is a file.
   const attachments = (loaded?.attachments ?? []).filter(
     (a) =>

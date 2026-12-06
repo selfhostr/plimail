@@ -21,6 +21,7 @@ vi.mock('../../emoji/EmojiPicker.tsx', () => ({
 
 beforeAll(async () => {
   await import('./ComposeWindow.tsx');
+  await import('../../emoji/EmojiPicker.tsx');
   const empty = () => Object.assign([], { item: () => null }) as unknown as DOMRectList;
   Range.prototype.getClientRects = empty;
   Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
@@ -115,6 +116,8 @@ describe('the floating window', () => {
   });
 });
 
+const frame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+
 describe('the formatting bar', () => {
   it('sits at the foot of the window, with the attach button; the header has none', async () => {
     const win = await openWindow();
@@ -145,14 +148,22 @@ describe('the formatting bar', () => {
     const editor = within(win).getByRole('textbox', { name: 'Corps du message' });
     await userEvent.click(editor);
     await userEvent.click(within(win).getByRole('button', { name: 'Souligné' }));
+    // Tiptap's focus() moves the selection on the next animation frame: typing before it lands loses letters.
+    await frame();
+    await waitFor(() =>
+      expect(within(win).getByRole('button', { name: 'Souligné' }).getAttribute('aria-pressed')).toBe('true'),
+    );
     await userEvent.keyboard('sous');
     await userEvent.click(within(win).getByRole('button', { name: 'Souligné' }));
+    await frame();
     await userEvent.click(within(win).getByRole('button', { name: 'Emoji' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'choisir 🎉' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'choisir 🎉' }, { timeout: 5000 }));
+    await frame();
     expect(editor.innerHTML).toContain('<u>sous</u>');
     expect(editor.textContent).toContain('🎉');
     await userEvent.click(within(win).getByRole('button', { name: 'Couleur du texte' }));
     await userEvent.click(await screen.findByRole('button', { name: '#d93025' }));
+    await frame();
     await userEvent.keyboard('rouge');
     expect(editor.innerHTML).toMatch(/<span style="color: ?(#d93025|rgb\(217, 48, 37\))[^"]*">rouge<\/span>/);
   });

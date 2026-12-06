@@ -52,7 +52,7 @@ for (const theme of ['dark', 'light'] as const) {
     mkdirSync(outDir, { recursive: true });
     await open(page, theme);
     await page.getByRole('button', { name: 'Supprimer…', exact: true }).click();
-    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Supprimer votre compte' })).toBeVisible();
     await page.screenshot({ path: join(outDir, `dialog-delete-${theme}.png`) });
     expect(await violations(page)).toEqual([]);
   });

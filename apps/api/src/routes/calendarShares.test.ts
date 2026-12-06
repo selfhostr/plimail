@@ -413,6 +413,15 @@ describe('public link', () => {
     expect((await kit.app.request('/api/calendar/public/short.ics')).status).toBe(404);
     expect((await kit.app.request(`/api/calendar/public/${'A'.repeat(43)}.ics`)).status).toBe(404);
 
+    // Stored as a hash and an encrypted copy, never in clear.
+    const token = /public\/(.+)\.ics$/.exec(made.url)?.[1] as string;
+    const { rows } = await kit.pg.pool.query('SELECT * FROM calendar_public_links');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].token).toBeNull();
+    expect(rows[0].token_hash).toBe(shares.publicTokenHash(token));
+    expect(rows[0].token_enc).toMatch(/^enc:v1:/);
+    expect(JSON.stringify(rows)).not.toContain(token);
+
     expect((await kit.call('DELETE', path)).status).toBe(200);
     expect((await kit.app.request(feedPath)).status).toBe(404);
     const again = await json(await kit.call('PUT', path));
@@ -577,5 +586,44 @@ describe('share targets', () => {
     expect(
       (await json(await kit.call('GET', '/api/calendar/share-targets?q=ceo%40example.org'))).users,
     ).toEqual([]);
+  });
+});
+
+describe('public link sealing', () => {
+  it('seals a clear token left by an older version: the feed and the dialog keep working', async () => {
+    const { cal } = await setup();
+    const token = 'L'.repeat(43);
+    await kit.pg.pool.query(
+      'INSERT INTO calendar_public_links (calendar_id, token, token_hash) VALUES ($1, $2, $3)',
+      [cal.calendarId, token, shares.publicTokenHash(token)],
+    );
+    // Still usable before it is sealed.
+    expect((await kit.app.request(`/api/calendar/public/${token}.ics`)).status).toBe(200);
+    const before = await json(await kit.call('GET', `/api/calendar/calendars/${cal.calendarId}/shares`));
+    expect(before.publicLink.url).toContain(token);
+
+    expect(await shares.sealPublicLinkTokens(kit.pg.db, TEST_ENCRYPTION_KEY)).toBe(1);
+    expect(await shares.sealPublicLinkTokens(kit.pg.db, TEST_ENCRYPTION_KEY)).toBe(0);
+    const { rows } = await kit.pg.pool.query('SELECT token, token_enc FROM calendar_public_links');
+    expect(rows[0].token).toBeNull();
+    expect(JSON.stringify(rows)).not.toContain(token);
+    expect((await kit.app.request(`/api/calendar/public/${token}.ics`)).status).toBe(200);
+    const after = await json(await kit.call('GET', `/api/calendar/calendars/${cal.calendarId}/shares`));
+    expect(after.publicLink.url).toBe(before.publicLink.url);
+  });
+
+  it('replaces a link sealed under another key, which cannot be shown', async () => {
+    const { cal } = await setup();
+    const path = `/api/calendar/calendars/${cal.calendarId}/public-link`;
+    const made = await json(await kit.call('PUT', path));
+    await kit.pg.pool.query('UPDATE calendar_public_links SET token_enc = $1', [
+      encrypt('x'.repeat(43), 'ab'.repeat(32)) as string,
+    ]);
+    const list = await json(await kit.call('GET', `/api/calendar/calendars/${cal.calendarId}/shares`));
+    expect(list.publicLink).toBeNull();
+    const again = await json(await kit.call('PUT', path));
+    expect(again.url).not.toBe(made.url);
+    expect((await kit.app.request(new URL(again.url).pathname)).status).toBe(200);
+    expect(await json(await kit.call('PUT', path))).toEqual(again);
   });
 });

@@ -19,6 +19,11 @@ export const AuthUser = z.object({
 
 export const SignedInBody = z.object({ user: AuthUser });
 
+/** `auth.enrollmentEnable`: the sign-in, plus the recovery codes of the new authenticator (shown this once). */
+export const EnrolledBody = SignedInBody.extend({ recoveryCodes: z.array(z.string()) });
+/** `totp.enable`: the recovery codes of the new authenticator, shown this once. */
+export const TotpEnabledBody = OkBody.extend({ recoveryCodes: z.array(z.string()) });
+
 /** `GET /api/auth/me`: the sign-in user plus what the app start needs. */
 export const MeUser = AuthUser.extend({
   hasPassword: z.boolean(),
@@ -40,6 +45,12 @@ export const LoginChallenge = z.union([
 export const TotpSetupBody = z.object({ secret: z.string(), qrCode: z.string() });
 
 export const LockedBody = ErrorBody.extend({ locked: z.literal(true) });
+
+/**
+ * `auth.setLockPin`, `auth.removeLockPin` 403: a wrong `currentPin` (no `code`), or none given in a session
+ * that did not sign in within the last 10 minutes (`reauth_required`).
+ */
+export const PinRefusedBody = ErrorBody.extend({ code: z.literal('reauth_required').optional() });
 
 const SecondFactorBody = z.object({ code: z.string(), rememberDevice: z.boolean().optional() });
 
@@ -73,6 +84,10 @@ export const Preferences = z.object({
   theme: z.string().optional(),
   font: z.string().optional(),
   layout: z.string().optional(),
+  /** Old key (the sound of a new message: `tritone`, `marimba`, … or `none`). */
+  notificationSound: z.string().optional(),
+  /** New key: the volume of that sound, 0 to 100 (stored as text). Absent: 70. */
+  notificationVolume: z.union([z.string(), z.number()]).optional(),
   language: z.string().optional(),
   pageSize: z.union([z.string(), z.number()]).optional(),
   syncInterval: z.union([z.string(), z.number()]).optional(),
@@ -99,10 +114,22 @@ export const Preferences = z.object({
   undoSendDelay: z.union([z.literal(0), z.literal(5), z.literal(10), z.literal(30)]).optional(),
   /** New key, default `true`. The old key `shortcuts` (the user's key overrides) is left as it is. */
   shortcutsEnabled: z.boolean().optional(),
+  /** New key, default `ask`: what to do with a read receipt a message asks for. `always` answers by itself when nothing is doubtful. */
+  readReceiptReply: z.enum(['ask', 'always', 'never']).optional(),
+  /** New key, default `true`: the "Annuler" bar after a move, an archive or a delete. `false`: the action is applied at once. */
+  undoNotices: z.boolean().optional(),
+  /** Old key, default `next`: what opens after the open message is deleted or archived. */
+  afterRemove: z.enum(['next', 'previous', 'list']).optional(),
+  /** Old key: the user's key overrides, `{ action: key }` (`reply: 'r'`). Absent: the defaults. */
+  shortcuts: z.record(z.string(), z.string()).optional(),
+  /** New key, absent until chosen: the theme (`light` or `dark`) the reader last gave a message, kept for the next ones on every device. */
+  readingTheme: z.enum(['light', 'dark']).optional(),
   imageWhitelist: z
     .object({ addresses: z.array(z.string()).optional(), domains: z.array(z.string()).optional() })
     .optional(),
   favoriteFolders: z.array(z.unknown()).optional(),
+  /** Folders hidden from the left column, as `accountId:path`. Absent: none. */
+  hiddenFolders: z.array(z.unknown()).optional(),
   listSort: z.record(z.string(), ListSortEntry).optional(),
   defaultSender: z.string().optional(),
   customCss: z.string().optional(),
@@ -110,8 +137,14 @@ export const Preferences = z.object({
   calendarTimezone: z.string().optional(),
   /** New key: the first day of the calendar week. Absent: `monday`. */
   weekStart: z.enum(['monday', 'sunday', 'saturday']).optional(),
+  /** New key: the calendar a new event goes to (an id from `calendar.listCalendars`). Absent or empty: the last one used. */
+  defaultCalendarId: z.string().optional(),
+  /** New key: whether the Tâches screen is on (nav, palette, shortcuts, `/tasks`). Absent: off. */
+  tasksEnabled: z.boolean().optional(),
   /** New key: the user's saved searches ("smart folders"), replaced as a whole. Absent: none. */
   savedSearches: z.array(z.object({ id: z.string(), name: z.string(), q: z.string() })).optional(),
+  /** New key: the user's reply templates, replaced as a whole (at most 50, html as the signatures). Absent: none. */
+  replyTemplates: z.array(z.object({ id: z.string(), name: z.string(), html: z.string() })).optional(),
   /**
    * New key: important senders (addresses, trimmed, lower case, at most 500). Their new mail pushes even in
    * quiet hours and from a folder that is not notified. Absent: none.
@@ -186,6 +219,19 @@ export const AuthSession = z.object({
   userAgent: z.string().nullable(),
 });
 
+/** One signed-in user of this browser (`auth.browserSessions`, multi-session). */
+export const BrowserSession = z.object({
+  /** An opaque handle (a hash of the session id), never the session id itself. */
+  id: z.string(),
+  /** The session every request acts for now (`connect.sid`). */
+  active: z.boolean(),
+  locked: z.boolean(),
+  user: AuthUser,
+});
+
+/** Optional body of the browser-session logouts: the push subscription of this browser to remove. */
+const PushEndpointBody = z.object({ pushEndpoint: z.string().optional() }).optional();
+
 /** One row of the user's own security log (`auth.events`). */
 export const UserAuthEvent = z.object({
   id: z.string(),
@@ -257,8 +303,30 @@ export const DeviceLoginChallenge = z.union([
       expiresIn: z.number().int(),
     })
     .meta({ id: 'DeviceLoginEmailCode' }),
-  z.object({ requiresMFAEnrollment: z.literal(true) }).meta({ id: 'DeviceLoginEnrol' }),
+  z
+    .object({
+      requiresMFAEnrollment: z.literal(true),
+      /**
+       * Always sent by this server (absent from older ones, whose apps sent the user to the web app): the
+       * short single-use token of [auth.deviceEnrollmentSetup] and [auth.deviceEnrollmentEnable], good for
+       * nothing else.
+       */
+      enrollmentToken: z.string().optional(),
+      expiresIn: z.number().int().optional(),
+    })
+    .meta({ id: 'DeviceLoginEnrol' }),
 ]);
+
+/** `auth.deviceEnrollmentSetup`: the enrollment token of `auth.deviceLogin`. */
+export const DeviceEnrollmentSetupBody = z.object({ enrollmentToken: z.string() });
+
+/** `auth.deviceEnrollmentEnable`: the enrollment token and the first code of the new authenticator. */
+export const DeviceEnrollmentEnableBody = z.object({ enrollmentToken: z.string(), code: z.string() });
+
+/** The device signed in by its first TOTP code, with the recovery codes of the new authenticator (shown once). */
+export const DeviceEnrolledBody = DeviceSignedInBody.extend({ recoveryCodes: z.array(z.string()) }).meta({
+  id: 'DeviceEnrolled',
+});
 
 /** `auth.deviceLogin` 200: signed in, a second step to answer, or a new email code sent (`resend`). */
 export const DeviceLoginResponse = z
@@ -302,6 +370,8 @@ export const authRoutes = defineRoutes([
       403: ErrorBody,
       429: ErrorBody,
       500: ErrorBody,
+      /** 2FA is required and the code to the recovery email could not be sent. */
+      503: ErrorBody,
     },
     spec: `${SPEC}#authlogin`,
   },
@@ -356,7 +426,7 @@ export const authRoutes = defineRoutes([
     path: '/api/auth/2fa/enrollment/enable',
     auth: 'none',
     body: z.object({ code: z.string() }),
-    responses: { 200: SignedInBody, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody },
+    responses: { 200: EnrolledBody, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody },
     spec: `${SPEC}#authenrollmentenable`,
   },
   {
@@ -402,6 +472,50 @@ export const authRoutes = defineRoutes([
     spec: `${SPEC}#authrevokesession`,
   },
   {
+    id: 'auth.browserSessions',
+    method: 'GET',
+    path: '/api/auth/browser-sessions',
+    auth: 'none',
+    responses: { 200: z.object({ sessions: z.array(BrowserSession), max: z.number() }) },
+    spec: `${SPEC}#authbrowsersessions`,
+  },
+  {
+    id: 'auth.addBrowserSession',
+    method: 'POST',
+    path: '/api/auth/browser-sessions/add',
+    auth: 'session',
+    responses: { 200: OkBody, 401: ErrorBody, 409: ErrorBody },
+    spec: `${SPEC}#authaddbrowsersession`,
+  },
+  {
+    id: 'auth.switchBrowserSession',
+    method: 'POST',
+    path: '/api/auth/browser-sessions/:id/switch',
+    auth: 'none',
+    params: IdParams,
+    responses: { 200: z.object({ user: AuthUser, locked: z.boolean() }), 404: ErrorBody },
+    spec: `${SPEC}#authswitchbrowsersession`,
+  },
+  {
+    id: 'auth.logoutBrowserSession',
+    method: 'POST',
+    path: '/api/auth/browser-sessions/:id/logout',
+    auth: 'none',
+    params: IdParams,
+    body: PushEndpointBody,
+    responses: { 200: z.object({ ok: z.literal(true), wasActive: z.boolean() }), 404: ErrorBody },
+    spec: `${SPEC}#authlogoutbrowsersession`,
+  },
+  {
+    id: 'auth.logoutAllBrowserSessions',
+    method: 'POST',
+    path: '/api/auth/browser-sessions/logout-all',
+    auth: 'none',
+    body: PushEndpointBody,
+    responses: { 200: z.object({ ok: z.literal(true), count: z.number() }) },
+    spec: `${SPEC}#authlogoutallbrowsersessions`,
+  },
+  {
     id: 'auth.events',
     method: 'GET',
     path: '/api/auth/events',
@@ -424,9 +538,37 @@ export const authRoutes = defineRoutes([
       409: CodedErrorBody,
       429: ErrorBody,
       500: ErrorBody,
-      503: SmtpDisabledBody,
+      /**
+       * `smtp_disabled` (a resend), or `code_not_sent`: 2FA is required and the code to the recovery email
+       * could not be sent.
+       */
+      503: CodedErrorBody,
     },
     spec: `${SPEC}#authdevicelogin`,
+  },
+  {
+    id: 'auth.deviceEnrollmentSetup',
+    method: 'POST',
+    path: '/api/auth/device-login/enrollment/setup',
+    auth: 'none',
+    body: DeviceEnrollmentSetupBody,
+    responses: { 200: TotpSetupBody, 400: ErrorBody, 429: ErrorBody },
+    spec: `${SPEC}#authdeviceenrollmentsetup`,
+  },
+  {
+    id: 'auth.deviceEnrollmentEnable',
+    method: 'POST',
+    path: '/api/auth/device-login/enrollment/enable',
+    auth: 'none',
+    body: DeviceEnrollmentEnableBody,
+    responses: {
+      200: DeviceEnrolledBody,
+      400: ErrorBody,
+      409: CodedErrorBody,
+      429: ErrorBody,
+      500: ErrorBody,
+    },
+    spec: `${SPEC}#authdeviceenrollmentenable`,
   },
   {
     id: 'auth.deviceRefresh',
@@ -475,7 +617,11 @@ export const authRoutes = defineRoutes([
     responses: {
       200: OkBody,
       400: ErrorBody,
-      401: z.union([ErrorBody.extend({ signedOut: z.literal(true) }), ErrorBody]),
+      401: z.union([
+        ErrorBody.extend({ signedOut: z.literal(true) }),
+        // Wrong PIN: the tries left before the session is closed.
+        ErrorBody.extend({ attemptsLeft: z.number().int().min(0).optional() }),
+      ]),
     },
     spec: `${SPEC}#authunlock`,
   },
@@ -485,7 +631,7 @@ export const authRoutes = defineRoutes([
     path: '/api/auth/lock-pin',
     auth: 'session',
     body: z.object({ pin: z.string(), currentPin: z.string().optional() }),
-    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody },
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: PinRefusedBody },
     spec: `${SPEC}#authsetlockpin`,
   },
   {
@@ -494,7 +640,7 @@ export const authRoutes = defineRoutes([
     path: '/api/auth/lock-pin',
     auth: 'session',
     body: z.object({ currentPin: z.string().optional() }),
-    responses: { 200: OkBody, 401: ErrorBody, 403: ErrorBody },
+    responses: { 200: OkBody, 401: ErrorBody, 403: PinRefusedBody },
     spec: `${SPEC}#authremovelockpin`,
   },
   {
@@ -698,7 +844,12 @@ export const authRoutes = defineRoutes([
     path: '/api/totp/enable',
     auth: 'session',
     body: z.object({ code: z.string() }),
-    responses: { 200: OkBody, 400: z.union([CodedErrorBody, ErrorBody]), 401: ErrorBody, 429: ErrorBody },
+    responses: {
+      200: TotpEnabledBody,
+      400: z.union([CodedErrorBody, ErrorBody]),
+      401: ErrorBody,
+      429: ErrorBody,
+    },
     spec: `${SPEC}#totpenable`,
   },
   {
@@ -714,7 +865,7 @@ export const authRoutes = defineRoutes([
     method: 'POST',
     path: '/api/totp/disable',
     auth: 'session',
-    body: PasswordConfirm,
+    body: PasswordConfirm.extend({ code: z.string() }),
     responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 429: ErrorBody },
     spec: `${SPEC}#totpdisable`,
   },

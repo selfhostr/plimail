@@ -3,7 +3,7 @@ export const rt = {
   // Règles de Plimail
   rules: 'Règles de Plimail',
   rulesHint:
-    "Elles s'appliquent au courrier qui arrive, dans l'ordre de la liste. Plimail les applique lui-même, sans passer par le serveur de ta boîte mail.",
+    "Elles s'appliquent au courrier qui arrive, dans l'ordre de la liste. Plimail les applique lui-même, sans passer par le serveur de votre boîte mail.",
   rulesList: 'Règles',
   newRule: 'Nouvelle règle',
   runNow: 'Appliquer maintenant',
@@ -12,18 +12,18 @@ export const rt = {
     "C'est lancé. Les règles passent sur les messages de la boîte de réception, cela peut prendre quelques minutes.",
   runUnavailable: "Ce serveur ne peut pas encore appliquer les règles à l'existant.",
   runBusy: 'Les règles sont déjà en cours d’application.',
-  runError: "Impossible d'appliquer les règles. Réessaie dans un instant.",
+  runError: "Impossible d'appliquer les règles. Réessayez dans un instant.",
   noRules: "Aucune règle pour l'instant. Une règle range, marque ou transfère le courrier qui arrive.",
   unnamed: 'Règle sans nom',
   allAccounts: 'Tous les comptes',
   custom: "Cette règle utilise des éléments que l'éditeur ne gère pas.",
-  stops: 'Arrête les suivantes',
+  stops: 'Arrêter les suivantes',
   enable: (name: string) => `Activer la règle ${name}`,
   up: (name: string) => `Monter la règle ${name}`,
   down: (name: string) => `Descendre la règle ${name}`,
   menu: (name: string) => `Plus d'actions : ${name}`,
-  moveError: "Impossible de changer l'ordre. Réessaie dans un instant.",
-  toggleError: 'Impossible de changer cette règle. Réessaie dans un instant.',
+  moveError: "Impossible de changer l'ordre. Réessayez dans un instant.",
+  toggleError: 'Impossible de changer cette règle. Réessayez dans un instant.',
   deleteTitle: (name: string) => `Supprimer la règle « ${name} » ?`,
   deleteBody: 'Le courrier déjà rangé ne bouge pas. Cette action est définitive.',
 
@@ -55,11 +55,11 @@ export const rt = {
   stopProcessing: 'Arrêter les règles suivantes quand celle-ci s’applique',
   headerPlaceholder: 'X-Mailer',
   valuePlaceholder: 'Texte',
-  noConditions: 'Ajoute au moins une condition.',
-  noActions: 'Ajoute au moins une action.',
+  noConditions: 'Ajoutez au moins une condition.',
+  noActions: 'Ajoutez au moins une action.',
   emptyValue: 'Une condition a une valeur vide.',
   emptyHeader: "Une condition sur un en-tête a besoin du nom de l'en-tête.",
-  noFolder: 'Choisis le dossier où ranger le courrier.',
+  noFolder: 'Choisissez le dossier où ranger le courrier.',
   badAddress: "L'adresse de transfert n'est pas valide.",
   badRegex: 'Une expression régulière dépasse 200 caractères.',
 
@@ -114,7 +114,6 @@ export const rt = {
 
   // Adresses bloquées
   blocked: 'Adresses bloquées',
-  blockedHint: 'Le courrier de ces adresses va directement à la corbeille.',
   blockedList: 'Adresses bloquées',
   block: 'Bloquer une adresse',
   blockTitle: 'Bloquer une adresse',
@@ -127,7 +126,7 @@ export const rt = {
   unblockLabel: (email: string) => `Débloquer ${email}`,
   unblockTitle: (email: string) => `Débloquer ${email} ?`,
   unblockBody: 'Ses prochains messages arriveront de nouveau dans la boîte de réception.',
-  badBlockAddress: 'Entre une adresse mail complète.',
+  badBlockAddress: 'Entrez une adresse mail complète.',
 
   // Filtres du serveur
   server: 'Filtres du serveur',
@@ -171,8 +170,8 @@ export const rt = {
   filterRemoveBody: 'Il disparaît de la liste et du serveur au prochain enregistrement des filtres.',
   filterRemove: 'Retirer',
   filterEmpty: 'Le texte à chercher est vide.',
-  filterNeedFolder: 'Choisis un dossier.',
-  filterNeedAddress: "Entre l'adresse de redirection.",
+  filterNeedFolder: 'Choisissez un dossier.',
+  filterNeedAddress: "Entrez l'adresse de redirection.",
   saved: 'Enregistré',
   savedWarn: (w: string) => `Enregistré. Le serveur signale : ${w}`,
   fromServer: (n: number) => `Filtres du serveur, ${n}`,
@@ -192,7 +191,7 @@ export const rt = {
     `Le script « ${name} » est actif sur ce serveur. À l'enregistrement, Plimail y ajoutera une ligne « include » pour lancer ses filtres. Le reste du script ne change pas.`,
 
   // Conflits
-  includeTitle: 'Ajouter Plimail à ton script actif ?',
+  includeTitle: 'Ajouter Plimail à votre script actif ?',
   includeBody: (name: string) =>
     `Le script « ${name} » est actif sur ce serveur. Plimail y ajoute une ligne « include » vers son propre script, sans toucher au reste.`,
   includeConfirm: 'Ajouter',
@@ -212,9 +211,9 @@ export const rt = {
   errors: {
     readOnly:
       'Les filtres du serveur ne peuvent pas être modifiés pour le moment (serveur en lecture seule).',
-    authFailed: 'Le serveur a refusé la connexion aux filtres. Vérifie le mot de passe du compte.',
-    upstream: 'Impossible de joindre le serveur de filtres. Réessaie dans un instant.',
-    rateLimited: 'Trop de requêtes vers le serveur de mail. Réessaie dans une minute.',
+    authFailed: 'Le serveur a refusé la connexion aux filtres. Vérifiez le mot de passe du compte.',
+    upstream: 'Impossible de joindre le serveur de filtres. Réessayez dans un instant.',
+    rateLimited: 'Trop de requêtes vers le serveur de mail. Réessayez dans une minute.',
     rejected: (text: string) => `Le serveur a refusé le script : ${text}`,
     invalidRule: (n: number | undefined) =>
       n === undefined ? 'Un filtre est invalide.' : `Le filtre ${n + 1} est invalide.`,
@@ -222,31 +221,14 @@ export const rt = {
     unknownFolder: "Un des dossiers choisis n'existe pas sur ce compte.",
     extension: 'Ce serveur ne gère pas une des fonctions utilisées (extension Sieve manquante).',
     noTrash: 'Ce compte n’a pas de dossier corbeille pour le filtre « mettre à la corbeille ».',
-    generic: "Impossible d'enregistrer. Réessaie dans un instant.",
+    generic: "Impossible d'enregistrer. Réessayez dans un instant.",
   },
 
   // Réponse d'absence
   vacation: "Réponse d'absence",
-  vacationHint: 'Une réponse automatique envoyée par le serveur pendant que tu es absent.',
-  vacationOn: "Réponse d'absence activée",
-  vacationOnHint: 'Désactivée, la réponse garde son texte pour la prochaine fois.',
-  vacationSubject: 'Objet',
-  vacationBody: 'Message',
-  vacationStart: 'Du',
-  vacationEnd: 'Au',
-  vacationDays: 'Jours entre deux réponses au même expéditeur',
-  vacationAddresses: 'Adresses qui reçoivent la réponse',
-  vacationAddressesHint: 'Tes adresses, séparées par des espaces ou des virgules. Vide : celle du compte.',
-  vacationSave: 'Enregistrer',
-  vacationRunning: 'Active sur le serveur',
-  vacationNotRunning: "Enregistrée, mais le script actif du serveur n'est pas celui de Plimail",
-  vacationOff: 'Désactivée',
-  vacationNoExt: "Ce serveur ne gère pas les réponses d'absence.",
-  vacationNoDates: 'Ce serveur ne gère pas les dates : la réponse sera active en continu.',
-  vacationNeedBody: 'Écris le message de la réponse.',
-  vacationBadDates: 'La date de fin est avant la date de début.',
-  vacationBadDays: 'Entre un nombre de jours de 1 à 30.',
-  noVacationNeeded: 'Choisis un compte compatible plus haut.',
+  vacationMoved: "La réponse d'absence se règle maintenant dans sa propre section, compte par compte.",
+  vacationMovedLink: 'Ouvrir le répondeur',
+  noVacationNeeded: 'Choisissez un compte compatible plus haut.',
 };
 
 /** The server's English messages of the rules routes, as texts for the form. */
@@ -258,7 +240,7 @@ export const ruleServerErrors: Record<string, string> = {
   'Regex pattern is invalid or too complex (possible catastrophic backtracking)':
     'Une expression régulière est invalide ou trop complexe.',
   'A user may have at most 100 regex conditions across enabled rules':
-    'Tu as atteint la limite de 100 expressions régulières dans les règles actives.',
+    'Vous avez atteint la limite de 100 expressions régulières dans les règles actives.',
   'Move destination folder not found for this account': "Ce dossier n'existe pas sur ce compte.",
   'A rule may have at most 20 conditions': 'Une règle peut avoir 20 conditions au plus.',
   'Account not found': "Ce compte n'existe plus.",

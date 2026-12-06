@@ -38,6 +38,13 @@ const plain: Record<string, readonly Rejection[]> = {
   'accounts.create': [empty()],
   'accounts.reorder': [empty()],
   'accounts.autodiscover': [empty()],
+  'addressBooks.addAccount': [
+    {
+      name: 'unknown mail account',
+      status: 404,
+      body: { serverUrl: 'https://imap.example.org/dav/', mailAccountId: NO },
+    },
+  ],
   'addressBooks.deleteContact': [{ name: 'no etag', status: 400, params: { id: NO } }],
   'admin.createInvite': [empty()],
   'admin.saveSystemEmail': [empty()],
@@ -57,6 +64,7 @@ const plain: Record<string, readonly Rejection[]> = {
   'calendar.listEvents': [{ name: 'no range', status: 400 }],
   'calendar.searchEvents': [{ name: 'no query', status: 400 }],
   'calendar.replyInvitation': [empty()],
+  'dav.discover': [empty(), noAccount()],
   'contacts.photo': [{ name: 'no email', status: 400 }],
   'contacts.create': [empty()],
   'mail.bulkRead': [empty()],
@@ -68,6 +76,7 @@ const plain: Record<string, readonly Rejection[]> = {
   'mail.createFolder': [empty()],
   'mail.deleteFolder': [empty()],
   'mail.renameFolder': [empty()],
+  'mail.moveFolder': [empty()],
   'mail.emptyFolder': [empty()],
   'mail.syncNow': [noAccount()],
   'mail.syncFolders': [noAccount()],
@@ -123,6 +132,7 @@ const more: Record<string, readonly Rejection[]> = {
   'mail.createFolder': [noAccountBody({ name: 'x' })],
   'mail.deleteFolder': [noAccountBody({ path: 'x' })],
   'mail.renameFolder': [noAccountBody({ oldPath: 'x', newName: 'y' })],
+  'mail.moveFolder': [noAccountBody({ path: 'x', parentPath: null })],
   'mail.emptyFolder': [noAccountBody({ path: 'x' })],
   'mail.syncFolder': [noAccountBody({ folder: 'INBOX' })],
   'mailSend.deleteDraft': [
@@ -171,7 +181,12 @@ const more: Record<string, readonly Rejection[]> = {
   'admin.updateSettings': [{ name: 'out of range', status: 400, body: { auth_max_attempts: -5 } }],
   'passkeys.registrationOptions': [{ name: 'no password', status: 400, body: { password: '' } }],
   'totp.disable': [
-    { name: 'wrong password', status: 403, body: { password: 'not-the-password' }, as: 'totp-refusals' },
+    {
+      name: 'wrong password',
+      status: 403,
+      body: { password: 'not-the-password', code: '000000' },
+      as: 'totp-refusals',
+    },
   ],
   'auth.updateRecoveryEmail': [
     {

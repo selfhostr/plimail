@@ -1,6 +1,6 @@
 // The screens the dead-button audit walks: by role and position, so the same list fits the MSW fixtures and
 // a real mailbox.
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import type { Screen } from './deadButtons.ts';
 
 const SIDEBAR_TOP = 'aside > :first-child';
@@ -18,18 +18,7 @@ async function openMenu(page: Page, name: string) {
   await page.getByRole('region', { name: 'Lecture' }).getByRole('button', { name, exact: true }).click();
 }
 
-const settingsSections = [
-  'general',
-  'accounts',
-  'signatures',
-  'rules',
-  'notifications',
-  'calendar',
-  'contacts',
-  'security',
-  'ai',
-  'advanced',
-];
+const settingsSections = ['general', 'accounts', 'mail', 'calendar', 'security', 'ai', 'system'];
 
 export const screens: Screen[] = [
   { name: 'Colonne de gauche (Courrier)', url: '/mail', scope: SIDEBAR_TOP },
@@ -43,12 +32,6 @@ export const screens: Screen[] = [
     exclude: ['section[aria-label="Lecture"]'],
   },
   { name: 'Lecture', url: '/mail', prepare: openFirst, scope: 'section[aria-label="Lecture"]' },
-  {
-    name: 'Menu Répondre',
-    url: '/mail',
-    prepare: (p) => openMenu(p, 'Répondre, répondre à tous ou transférer'),
-    scope: '[role="menu"]',
-  },
   { name: 'Menu « … »', url: '/mail', prepare: (p) => openMenu(p, "Plus d'actions"), scope: '[role="menu"]' },
   {
     name: 'Menu Assistant IA',
@@ -78,8 +61,12 @@ export const screens: Screen[] = [
     name: 'Aide des raccourcis',
     url: '/mail',
     prepare: async (p) => {
-      await p.keyboard.press('?');
-      await p.getByRole('dialog', { name: 'Raccourcis clavier' }).waitFor();
+      // The key is read once the shell has mounted its listener: press it again until the dialog is there.
+      await expect(async () => {
+        if (!(await p.getByRole('dialog', { name: 'Raccourcis clavier' }).isVisible()))
+          await p.keyboard.press('?');
+        await expect(p.getByRole('dialog', { name: 'Raccourcis clavier' })).toBeVisible({ timeout: 1000 });
+      }).toPass({ timeout: 15_000 });
     },
     scope: '[role="dialog"]',
   },

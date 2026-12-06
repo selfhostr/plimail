@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { dataHandlers, dataMock, resetDataMocks } from '../../mocks/settings/data.ts';
+import { findNestedDialog } from '../../test/dialogs.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 beforeEach(() => {
@@ -223,7 +224,7 @@ describe('settings data: leaving', () => {
     await renderApp('/settings/data');
     await user.click(await screen.findByRole('button', { name: 'Retirer de Plimail : Perso' }));
     const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText(/Rien n'est supprimé chez ton fournisseur/)).toBeTruthy();
+    expect(within(dialog).getByText(/Rien n'est supprimé chez votre fournisseur/)).toBeTruthy();
     expect(calls).toEqual([]);
     await user.click(within(dialog).getByRole('button', { name: 'Retirer le compte' }));
     await waitFor(() => expect(calls).toEqual([perso]));
@@ -233,20 +234,20 @@ describe('settings data: leaving', () => {
     const user = userEvent.setup();
     await renderApp('/settings/data');
     await user.click(await screen.findByRole('button', { name: 'Supprimer…' }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await findNestedDialog();
     return { user, dialog };
   }
 
   it('needs the password and the typed word, and says the mailboxes are not touched', async () => {
     const { user, dialog } = await openDelete();
-    expect(within(dialog).getByText(/tes boîtes ne sont pas supprimées/)).toBeTruthy();
+    expect(within(dialog).getByText(/vos boîtes ne sont pas supprimées/)).toBeTruthy();
     const submit = within(dialog).getByRole('button', { name: 'Supprimer mon compte' });
     expect(submit.hasAttribute('disabled')).toBe(true);
     await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret-passw0rd');
     expect(submit.hasAttribute('disabled')).toBe(true);
-    await user.type(within(dialog).getByLabelText('Tape « supprimer » pour confirmer'), 'supprim');
+    await user.type(within(dialog).getByLabelText('Tapez « supprimer » pour confirmer'), 'supprim');
     expect(submit.hasAttribute('disabled')).toBe(true);
-    await user.type(within(dialog).getByLabelText('Tape « supprimer » pour confirmer'), 'er');
+    await user.type(within(dialog).getByLabelText('Tapez « supprimer » pour confirmer'), 'er');
     expect(submit.hasAttribute('disabled')).toBe(false);
     expect(dataMock.deletions).toEqual([]);
   });
@@ -254,7 +255,7 @@ describe('settings data: leaving', () => {
   it('shows a wrong password and schedules nothing', async () => {
     const { user, dialog } = await openDelete();
     await user.type(within(dialog).getByLabelText('Mot de passe'), 'nope');
-    await user.type(within(dialog).getByLabelText('Tape « supprimer » pour confirmer'), 'supprimer');
+    await user.type(within(dialog).getByLabelText('Tapez « supprimer » pour confirmer'), 'supprimer');
     await user.click(within(dialog).getByRole('button', { name: 'Supprimer mon compte' }));
     expect((await within(dialog).findByRole('alert')).textContent).toBe('Mot de passe incorrect.');
     expect(dataMock.deletion.scheduledFor).toBeNull();
@@ -263,7 +264,7 @@ describe('settings data: leaving', () => {
   it('schedules the deletion with the grace period, and cancels it', async () => {
     const { user, dialog } = await openDelete();
     await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret-passw0rd');
-    await user.type(within(dialog).getByLabelText('Tape « supprimer » pour confirmer'), 'supprimer');
+    await user.type(within(dialog).getByLabelText('Tapez « supprimer » pour confirmer'), 'supprimer');
     await user.click(within(dialog).getByRole('button', { name: 'Supprimer mon compte' }));
     expect(await screen.findByText(/Suppression programmée le 1 janvier 2027/)).toBeTruthy();
     expect(dataMock.deletions).toEqual([{ password: 'secret-passw0rd', confirmation: 'supprimer' }]);

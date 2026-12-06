@@ -60,13 +60,13 @@ export function useRevokePublicLink(calendarId: string) {
   });
 }
 
-/** The people of the instance matching what is typed, to suggest as the share's target. */
+/** The account of the instance with the whole address typed (the server matches nothing less). */
 export function useShareTargets(q: string) {
   const text = q.trim();
   return useQuery({
     queryKey: ['calendar.shareTargets', { q: text }],
     queryFn: ({ signal }) => api.call(shRoutes.targets, { query: { q: text } }, { signal }),
-    enabled: text.length >= 2,
+    enabled: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text),
     staleTime: 15_000,
     retry: false,
   });

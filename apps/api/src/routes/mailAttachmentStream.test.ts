@@ -115,7 +115,9 @@ describe('mail.getAttachment, streamed', () => {
         `attachment; filename="Rapport _t_.pdf"; filename*=UTF-8''Rapport%20%C3%A9t%C3%A9.pdf`,
       );
       expect(full.headers.get('x-content-type-options')).toBe('nosniff');
-      expect(full.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'");
+      expect(full.headers.get('content-security-policy')).toBe(
+        "sandbox; default-src 'none'; base-uri 'none'",
+      );
       // the decoded size is not known before the first complete stream
       expect(full.headers.get('content-length')).toBeNull();
       expect(await bytes(full)).toEqual(data);

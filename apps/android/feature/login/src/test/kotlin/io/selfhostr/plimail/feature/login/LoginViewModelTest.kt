@@ -123,4 +123,67 @@ class LoginViewModelTest {
             assertEquals("alice", back.username.trim())
         }
     }
+
+    private val signedIn = """{"token":"plmd_e","device":{"id":"d1","name":"Pixel 8","platform":"android","createdAt":"2026-12-03T10:00:00Z","current":false},
+        "user":{"id":"u1","username":"alice","isAdmin":false,"totpEnabled":true},"recoveryCodes":["aaaa-bbbb","cccc-dddd"]}"""
+
+    @Test
+    fun `enrollment secret, code, recovery codes, then signed in only when they are noted`() = runTest {
+        fill()
+        mock.enqueueJson(200, """{"requiresMFAEnrollment":true,"enrollmentToken":"tok","expiresIn":600}""")
+        mock.enqueueJson(200, """{"secret":"JBSWY3DPEHPK3PXP","qrCode":"data:image/png;base64,AAAA"}""")
+        vm.submitCredentials()
+        vm.state.test {
+            var s = awaitItem()
+            while (s.loading || (s.step as? LoginStep.Enrollment)?.setup == null) s = awaitItem()
+            assertEquals("JBSWY3DPEHPK3PXP", (s.step as LoginStep.Enrollment).setup?.secret)
+
+            vm.submitEnrollment()
+            assertEquals(FieldError.Required, awaitItem().codeError)
+            vm.onCode("123456")
+            awaitItem()
+            mock.enqueueJson(400, """{"error":"Invalid code, check your device clock and try again."}""")
+            vm.submitEnrollment()
+            assertTrue(awaitItem().loading)
+            val wrong = awaitItem()
+            assertEquals(SignInError.InvalidCode, wrong.error)
+            assertTrue(wrong.step is LoginStep.Enrollment)
+
+            mock.enqueueJson(200, signedIn)
+            vm.submitEnrollment()
+            assertTrue(awaitItem().loading)
+            val codes = awaitItem()
+            assertEquals(LoginStep.RecoveryCodes(listOf("aaaa-bbbb", "cccc-dddd")), codes.step)
+            assertTrue(sessions.state.value !is AuthState.SignedIn)
+
+            vm.finishEnrollment()
+            expectNoEvents()
+            assertTrue(sessions.state.value !is AuthState.SignedIn)
+            vm.onCodesNoted(true)
+            awaitItem()
+            vm.finishEnrollment()
+            assertEquals(LoginStep.Done, awaitItem().step)
+        }
+        assertTrue(sessions.state.value is AuthState.SignedIn)
+    }
+
+    @Test
+    fun `an expired enrollment goes back to the password`() = runTest {
+        fill()
+        mock.enqueueJson(200, """{"requiresMFAEnrollment":true,"enrollmentToken":"tok","expiresIn":600}""")
+        mock.enqueueJson(200, """{"secret":"JBSWY3DPEHPK3PXP","qrCode":"data:image/png;base64,AAAA"}""")
+        vm.submitCredentials()
+        vm.state.test {
+            var s = awaitItem()
+            while (s.loading || (s.step as? LoginStep.Enrollment)?.setup == null) s = awaitItem()
+            vm.onCode("123456")
+            awaitItem()
+            mock.enqueueJson(400, """{"error":"Session expired. Please log in again."}""")
+            vm.submitEnrollment()
+            assertTrue(awaitItem().loading)
+            val back = awaitItem()
+            assertEquals(LoginStep.Credentials, back.step)
+            assertEquals(SignInError.TimedOut, back.error)
+        }
+    }
 }

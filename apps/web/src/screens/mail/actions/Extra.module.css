@@ -68,8 +68,8 @@
   top: 0;
   left: -10000px;
   width: 720px;
-  background: #fff;
-  color: #000;
+  background: var(--paper-sheet);
+  color: var(--paper-ink);
   font: 12pt / 1.4 var(--font-ui, system-ui, sans-serif);
 }
 
@@ -100,12 +100,12 @@
   gap: 2pt 12pt;
   margin: 0 0 12pt;
   padding-bottom: 8pt;
-  border-bottom: 1pt solid #999;
+  border-bottom: 1pt solid var(--paper-rule);
   font-size: 10pt;
 }
 
 .sheetMeta dt {
-  color: #555;
+  color: var(--paper-ink-2);
 }
 
 .sheetMeta dd {

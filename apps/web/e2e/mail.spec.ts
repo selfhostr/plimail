@@ -14,8 +14,14 @@ const mockup = renderMockup(
 );
 const outDir = join(import.meta.dirname, '..', 'test-results', 'visual-mail');
 
-/** Largest share of differing pixels accepted between the app's screen and the mockup's. */
-const MAX_DIFF_RATIO = Number(process.env.MAIL_MAX_DIFF_RATIO ?? 0.01);
+/**
+ * Largest share of differing pixels accepted between the app's screen and the mockup's. The mockup predates
+ * the changes Noé asked for after testing (3.4 % measured): the sender avatar flush left in the list rows, the
+ * reading pane's actions in the mail's own header (no bar above), only « Aujourd'hui » and « Plus anciens » as
+ * date separators, « Ctrl K » in the search field, the avatar alone in the profile button. The left column,
+ * list and reading pane are still compared region by region below; anything past this bound is a real change.
+ */
+const MAX_DIFF_RATIO = Number(process.env.MAIL_MAX_DIFF_RATIO ?? 0.04);
 // The mockup's list runs from 08:40 to 11:17 today: noon on a Monday.
 const NOW = new Date('2026-11-30T12:00:00+01:00');
 const THREAD = '00000000-0000-4000-8000-000000007001';

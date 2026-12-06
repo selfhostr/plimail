@@ -7,6 +7,7 @@ import { ErrorText, Grid, Group, Note, PrimaryButton, Row, Status, TextButton } 
 import { k } from '../kit/strings.ts';
 import { pushEnv } from './pushEnv.ts';
 import { AccountRules, MutedThreads, QuietHoursGroup, Vips } from './Rules.tsx';
+import { SoundGroup } from './Sound.tsx';
 import { n } from './strings.ts';
 
 type Browser =
@@ -71,8 +72,8 @@ function BrowserPush() {
   const word = state.kind === 'loading' ? k.loading : n.states[state.kind];
 
   return (
-    <Group title={n.browserTitle} hint={n.browserHint}>
-      <Row label={n.pushLabel} hint={n.pushHint}>
+    <Group title={n.browserTitle}>
+      <Row label={n.pushLabel}>
         <Status tone={tone}>{word}</Status>
         {(state.kind === 'ask' || state.kind === 'off') && (
           <PrimaryButton onPress={() => enable.mutate()} isDisabled={enable.isPending}>
@@ -108,6 +109,7 @@ export function NotificationsSection() {
   return (
     <Grid>
       <BrowserPush />
+      <SoundGroup />
       <HideContent />
       <PerAccount />
       <Vips />

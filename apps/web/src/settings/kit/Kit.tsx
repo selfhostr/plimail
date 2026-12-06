@@ -21,6 +21,7 @@ import {
   TextField,
 } from 'react-aria-components';
 import { useAnnounce } from '../../a11y/announce.ts';
+import { InfoLabel, InfoTip } from './InfoTip.tsx';
 import s from './Kit.module.css';
 import { k } from './strings.ts';
 
@@ -42,12 +43,15 @@ export function Grid({ children }: { children: ReactNode }) {
 export function Group({
   title,
   hint,
+  info,
   action,
   wide = false,
   children,
 }: {
   title: string;
+  /** What the group shows under its title: data (a sync time), never an explanation. */
   hint?: ReactNode;
+  info?: ReactNode;
   action?: ReactNode;
   wide?: boolean;
   children: ReactNode;
@@ -56,13 +60,16 @@ export function Group({
   return (
     <section aria-labelledby={id} className={cx(s.group, wide && s.wide)}>
       <div className={s.groupHead}>
-        <h2 id={id} className={s.groupTitle}>
-          {title}
-        </h2>
+        <span className={s.groupTitleLine}>
+          <h2 id={id} className={s.groupTitle}>
+            {title}
+          </h2>
+          {info && <InfoTip>{info}</InfoTip>}
+        </span>
         {action}
       </div>
       {hint && <p className={s.groupHint}>{hint}</p>}
-      {children}
+      <div className={s.card}>{children}</div>
     </section>
   );
 }
@@ -74,11 +81,15 @@ export function Group({
 export function Row({
   label,
   hint,
+  info,
   lead,
   children,
 }: {
   label: ReactNode;
+  /** What the row shows under its label: data (an address, a date, a state), never an explanation. */
   hint?: ReactNode;
+  /** An explanation worth keeping: an (i) next to the label. */
+  info?: ReactNode;
   lead?: ReactNode;
   children?: ReactNode;
 }) {
@@ -87,7 +98,7 @@ export function Row({
       <span className={s.lead}>
         {lead}
         <span className={s.lbl}>
-          <span>{label}</span>
+          <InfoLabel label={label} info={info} />
           {hint && <span className={s.hint}>{hint}</span>}
         </span>
       </span>
@@ -266,6 +277,7 @@ export function AreaField({
   value,
   onChange,
   hint,
+  info,
   error,
   rows = 5,
   mono = false,
@@ -275,6 +287,7 @@ export function AreaField({
   value: string;
   onChange: (value: string) => void;
   hint?: string;
+  info?: ReactNode;
   error?: string | null | undefined;
   rows?: number;
   mono?: boolean;
@@ -288,7 +301,10 @@ export function AreaField({
       isInvalid={!!error}
       validationBehavior="aria"
     >
-      <Label className={s.fieldLabel}>{label}</Label>
+      <span className={s.fieldLabelLine}>
+        <Label className={s.fieldLabel}>{label}</Label>
+        {info && <InfoTip>{info}</InfoTip>}
+      </span>
       <TextArea className={cx(s.textarea, mono && s.mono)} rows={rows} placeholder={placeholder} />
       {hint && (
         <Text slot="description" className={s.hint}>

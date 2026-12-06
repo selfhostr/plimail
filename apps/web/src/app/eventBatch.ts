@@ -43,6 +43,8 @@ export function createEventBatcher(
   /** Each event, in order, before its cache effects: the sync state's reducer plugs in here. */
   onEvent: (event: WsServerEvent) => void,
   timers: Timers = realTimers,
+  /** True for a `message_flags` that only repeats a change this client made and wrote to its cache. */
+  isOwnEcho: (event: WsServerEvent) => boolean = () => false,
 ): EventBatcher {
   const queue: WsServerEvent[] = [];
   let timer: unknown = null;
@@ -51,8 +53,24 @@ export function createEventBatcher(
   /** Queries to refetch once the fetch they are running ends. */
   const after = new Set<string>();
 
+  /** Queries marked stale while the page was hidden, to be read again when it shows. */
+  const held = new Set<Query>();
+  const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+  const onVisible = () => {
+    if (hidden() || held.size === 0) return;
+    const queries = new Set([...held].filter((q) => queryClient.getQueryCache().get(q.queryHash) === q));
+    held.clear();
+    invalidate(queries);
+  };
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible);
+
   const invalidate = (queries: Set<Query>, cancelRefetch = true) => {
     if (queries.size === 0) return;
+    if (hidden()) {
+      void queryClient.invalidateQueries({ predicate: (q) => queries.has(q), refetchType: 'none' });
+      for (const q of queries) held.add(q);
+      return;
+    }
     void queryClient.invalidateQueries({ predicate: (q) => queries.has(q) }, { cancelRefetch });
     for (const q of queries) if (q.state.fetchStatus === 'fetching') ours.add(q.queryHash);
   };
@@ -89,7 +107,7 @@ export function createEventBatcher(
       for (const event of events) {
         onEvent(event);
         // Its writes and invalidations happen before its first await.
-        void applyEvent(cache, event);
+        void applyEvent(cache, event, { own: isOwnEcho(event) });
       }
     });
 
@@ -120,6 +138,8 @@ export function createEventBatcher(
       queue.length = 0;
       after.clear();
       ours.clear();
+      held.clear();
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible);
       unsubscribe();
     },
   };

@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { dismissUndo, flushHeld, holdAction, offerUndo, resetUndo, UNDO_MS, undoLast } from './undo.ts';
+import {
+  dismissUndo,
+  flushHeld,
+  holdAction,
+  offerUndo,
+  resetUndo,
+  setUndoNotices,
+  UNDO_MS,
+  undoLast,
+} from './undo.ts';
 
 function held(ids: string[]) {
   const log: string[] = [];
@@ -19,6 +28,21 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   resetUndo();
   vi.useRealTimers();
+});
+
+describe('undo notices off', () => {
+  afterEach(() => setUndoNotices(true));
+  it('sends a held action at once and offers nothing', async () => {
+    setUndoNotices(false);
+    const log = held(['a']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(log).toEqual(['apply', 'commit']);
+    expect(undoLast()).toBe(false);
+    const undone = vi.fn();
+    offerUndo('Mail suivi.', undone);
+    expect(undoLast()).toBe(false);
+    expect(undone).not.toHaveBeenCalled();
+  });
 });
 
 describe('undo', () => {

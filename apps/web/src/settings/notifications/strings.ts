@@ -1,8 +1,13 @@
 export const n = {
+  soundTitle: 'Son',
+  soundLabel: 'Son d’un nouveau mail',
+  soundNone: 'Aucun son',
+  volumeLabel: 'Volume',
+  previewLabel: 'Aperçu',
+  preview: 'Écouter',
+  previewing: 'Lecture…',
   browserTitle: 'Ce navigateur',
-  browserHint: 'Une notification quand du courrier arrive dans une boîte de réception, même onglet fermé.',
   pushLabel: 'Notifications push',
-  pushHint: 'Reçois les nouveaux messages sur cet appareil.',
   states: {
     on: 'Activées',
     off: 'Désactivées',
@@ -13,18 +18,17 @@ export const n = {
   enable: 'Activer',
   disable: 'Désactiver',
   deniedHelp:
-    "Ce navigateur bloque les notifications de Plimail. Autorise-les dans les réglages du site (l'icône à gauche de l'adresse), puis recharge la page.",
+    "Ce navigateur bloque les notifications de Plimail. Autorisez-les dans les réglages du site (l'icône à gauche de l'adresse), puis rechargez la page.",
   unsupported: 'Ce navigateur ne gère pas les notifications push (service worker ou PushManager absent).',
   notConfigured:
-    "Le push n'est pas configuré sur ce serveur : demande à son administrateur de définir les clés VAPID.",
-  enableError: "Impossible d'activer les notifications. Réessaie dans un instant.",
-  disableError: 'Impossible de désactiver les notifications. Réessaie dans un instant.',
+    "Le push n'est pas configuré sur ce serveur : demandez à son administrateur de définir les clés VAPID.",
+  enableError: "Impossible d'activer les notifications. Réessayez dans un instant.",
+  disableError: 'Impossible de désactiver les notifications. Réessayez dans un instant.',
   accountsTitle: 'Par compte',
-  accountsHint: "Coupe les notifications d'un compte sans le désactiver.",
-  accountsLabel: 'Comptes mail',
+  accountsLabel: 'Comptes qui notifient',
   accountsEmpty: "Aucun compte mail pour l'instant.",
   muted: (name: string) => `Notifications de ${name}`,
-  mutedHint: 'Réglage valable pour tous tes appareils.',
+  mutedHint: 'Réglage valable pour tous vos appareils.',
   // Folders of each account
   foldersToggle: (name: string) => `Dossiers qui notifient pour ${name}`,
   foldersSummary: (labels: string[]) =>
@@ -62,7 +66,6 @@ export const n = {
   quietFrom: 'De',
   quietTo: 'À',
   quietDays: 'Jours',
-  quietDaysHint: 'Une nuit compte pour le jour où elle commence.',
   quietNow: 'En ce moment : calme',
   quietNotNow: 'En ce moment : notifications actives',
   days: ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'],

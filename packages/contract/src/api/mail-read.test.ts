@@ -536,12 +536,13 @@ describe('mail.renderBody', () => {
     expect(RenderBodyQuery.safeParse({ remoteImages: 'true' }).success).toBe(false);
   });
 
-  it('keeps the page inert: no scripts, no forms, framed only by the app', () => {
+  it('keeps the page inert: no scripts, no forms, no <base>, framed only by the app', () => {
     const directives = RENDER_BODY_CSP.split(';').map((d) => d.trim());
     expect(directives[0]).toBe('sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox');
     expect(RENDER_BODY_CSP).not.toMatch(/allow-scripts|allow-forms/);
     expect(directives).toContain("script-src 'none'");
     expect(directives).toContain("form-action 'none'");
+    expect(directives).toContain("base-uri 'none'");
     expect(directives).toContain("frame-ancestors 'self'");
   });
 

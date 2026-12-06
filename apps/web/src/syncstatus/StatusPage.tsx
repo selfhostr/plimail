@@ -5,7 +5,8 @@ import { Button, IconButton, Skeleton } from '@plimail/ui';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button as AriaButton, Link } from 'react-aria-components';
 import { type Account, type Folder, useFolders } from '../app/api.ts';
-import page from '../settings/SettingsPage.module.css';
+import { oauthStartHref } from '../settings/accounts/oauth.tsx';
+import page from '../settings/FullPage.module.css';
 import { folderLabel, sidebarFolders } from '../shell/folders.ts';
 import {
   type AccountHealth,
@@ -283,7 +284,7 @@ function Failure({
           {failedAgain ? ts.actions.stillFailing : connected ? ts.actions.connected : ''}
         </span>
         {cause.action === 'reauth' && account.oauth_provider ? (
-          <a className={s.link} href={`/oauth/${account.oauth_provider}`}>
+          <a className={s.link} href={oauthStartHref(account.oauth_provider, { accountId: account.id })}>
             {ts.actions.reauth}
           </a>
         ) : cause.action === 'password' ? (

@@ -7,7 +7,7 @@ import { server } from '../mocks/server.ts';
 import { closeLayer } from '../palette/openState.ts';
 import { setShortcutsEnabled, shortcutsEnabled } from '../shortcuts/enabled.ts';
 import { renderApp } from '../test/renderApp.tsx';
-import { shortcutRows } from './ShortcutsHelp.tsx';
+import { osKey, shortcutRows } from './ShortcutsHelp.tsx';
 
 afterEach(() => {
   closeLayer();
@@ -65,5 +65,15 @@ describe('the shortcuts help', () => {
   it('lists the keys the mail list answers to', () => {
     const keys = shortcutRows('mail').flatMap((g) => g.rows.flatMap((r) => r.keys.flat()));
     for (const key of ['j', 'k', 'Entrée', 'o', 'e', '#', 's', '?']) expect(keys).toContain(key);
+  });
+
+  it('lists Suppr and Maj+I, written as the OS writes them', () => {
+    const keys = shortcutRows('mail').flatMap((g) => g.rows.flatMap((r) => r.keys.flat()));
+    for (const key of ['Suppr', 'Maj', '!', 'v', 'u', '*']) expect(keys).toContain(key);
+    expect(osKey('Suppr', true)).toBe('⌫');
+    expect(osKey('Maj', true)).toBe('⇧');
+    expect(osKey('mod', true)).toBe('⌘');
+    expect(osKey('Suppr', false)).toBe('Suppr');
+    expect(osKey('mod', false)).toBe('Ctrl');
   });
 });

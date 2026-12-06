@@ -71,7 +71,7 @@ const screens: { name: string; session?: 'signedOut' | 'locked'; open: (page: Pa
     name: 'session-expired',
     open: async (page) => {
       await page.goto('/login?redirect=%2Fcalendar&notice=expired');
-      await expect(page.getByRole('status')).toContainText('Ta session a expiré');
+      await expect(page.getByRole('status')).toContainText('Votre session a expiré');
     },
   },
   {
@@ -134,7 +134,8 @@ const screens: { name: string; session?: 'signedOut' | 'locked'; open: (page: Pa
     session: 'locked',
     open: async (page) => {
       await page.goto('/mail');
-      await expect(h1(page, 'Session verrouillée')).toBeVisible();
+      await expect(h1(page, 'Noé')).toBeVisible();
+      await expect(page.getByText('Session verrouillée')).toBeVisible();
     },
   },
 ];
@@ -167,7 +168,10 @@ test('sign-in with the authenticator code opens the page the user came from', as
 test('the lock screen gives the app back with the PIN', async ({ page }) => {
   await prepare(page, 'dark', 'locked');
   await page.goto('/mail');
+  // A wrong code of six digits is refused by itself, with the tries left; a short right one needs Enter.
+  await page.getByLabel('Code PIN').fill('000000');
+  await expect(page.getByRole('alert')).toHaveText(/Encore 4 essais/);
   await page.getByLabel('Code PIN').fill('1234');
-  await page.getByRole('button', { name: 'Déverrouiller' }).click();
+  await page.getByLabel('Code PIN').press('Enter');
   await expect(page.getByRole('navigation', { name: 'Boîtes aux lettres' })).toBeVisible();
 });

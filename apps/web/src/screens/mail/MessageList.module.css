@@ -21,6 +21,25 @@
   width: 100%;
 }
 
+/* A mail that just left: its row folds to nothing (the grid row shrinks from 1fr to 0fr) and fades. */
+.folding {
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: fold var(--motion-fast) var(--motion-standard) forwards;
+}
+
+.folding > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@keyframes fold {
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
 .day {
   margin: 0;
   padding: var(--space-5) var(--space-7) var(--space-2);
@@ -31,9 +50,9 @@
 .row {
   position: relative;
   display: grid;
-  grid-template-columns: 14px 32px minmax(0, 1fr);
+  grid-template-columns: 32px minmax(0, 1fr);
   gap: var(--space-5);
-  padding: var(--space-6) var(--space-7) var(--space-6) var(--space-3);
+  padding: var(--space-6) var(--space-7);
   border-radius: var(--radius-block);
   color: var(--c-ink-2);
 }
@@ -43,10 +62,13 @@
   box-shadow: inset 0 0 0 1px var(--c-selected-line);
 }
 
+/* The thread chevron sits on the avatar's lower left corner: no column of its own, so no gap before the avatar. */
 .toggleCell {
+  position: absolute;
+  bottom: var(--space-4);
+  left: var(--space-4);
+  z-index: 2;
   display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 .toggle {
@@ -55,11 +77,12 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 14px;
-  height: 24px;
+  width: 16px;
+  height: 16px;
   padding: 0;
-  border: 0;
-  background: transparent;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-round);
+  background: var(--c-canvas);
   color: var(--c-ink-2);
   cursor: pointer;
 }
@@ -312,4 +335,13 @@
 
 .row[draggable="true"] {
   -webkit-user-drag: element;
+}
+
+/* Réglages > Général > Densité de la liste. */
+:global(html[data-density="compact"]) .row {
+  padding-block: var(--space-3);
+}
+
+:global(html[data-density="airy"]) .row {
+  padding-block: var(--space-8);
 }

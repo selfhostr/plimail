@@ -312,6 +312,13 @@ export class WsHub {
       return;
     }
 
+    // `?uid=`: the user the page shows. Another user's session (switched meanwhile in another tab) is refused.
+    const expected = new URL(req.url ?? '/', 'http://x').searchParams.get('uid');
+    if (expected && expected !== userId) {
+      ws.close(WsCloseCode.policy, WsCloseReason.unauthorized);
+      return;
+    }
+
     const cap = this.opts.maxSocketsPerUser ?? WS_MAX_SOCKETS_PER_USER;
     let held = 0;
     const now = Date.now();

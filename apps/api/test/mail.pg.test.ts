@@ -2,6 +2,7 @@
 // fake engine for IMAP. Runs only when PLIMAIL_TEST_DATABASE_URL is set, at the validation gates:
 //   PLIMAIL_TEST_DATABASE_URL=postgres://plimail:plimail@localhost:5433/<db> pnpm --filter @plimail/api test
 // Every test makes its own user, so runs do not see each other's rows.
+import { randomUUID } from 'node:crypto';
 import type { MessageRef, WsServerEvent } from '@plimail/contract';
 import { PGP_ENCRYPTED_SNIPPET } from '@plimail/mime';
 import { sql } from 'kysely';
@@ -10,10 +11,17 @@ import { bridgeEngineToBus } from '../src/engineBridge.ts';
 import { MessageMismatchError } from '../src/fakeEngine.ts';
 import { MailRuntime } from '../src/mail/context.ts';
 import { type FakeNet, fakeOutbound, PNG } from '../src/mail/fakeOutbound.ts';
+import { imageSigner } from '../src/mail/imageProxy.ts';
 import { SEARCH_TIMEOUT_MS, searchMessages } from '../src/mail/search.ts';
 import { mailRoutes } from '../src/routes/mail.ts';
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
-import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../src/testing.ts';
+import {
+  createTestApp,
+  createTestDeps,
+  loginCookie,
+  TEST_ENCRYPTION_KEY,
+  type TestDeps,
+} from '../src/testing.ts';
 
 const url = testDatabaseUrl();
 // Top-level await: the database is needed while the suites are being declared. Skipped without a server.
@@ -792,7 +800,9 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
         expect(res.status).toBe(200);
         expect(res.headers.get('content-type')).toBe('application/octet-stream');
         expect(res.headers.get('content-disposition')).toMatch(/^attachment;/);
-        expect(res.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'");
+        expect(res.headers.get('content-security-policy')).toBe(
+          "sandbox; default-src 'none'; base-uri 'none'",
+        );
         expect(res.headers.get('x-content-type-options')).toBe('nosniff');
       }
     });
@@ -826,7 +836,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
         `attachment; filename="a.pdf"; filename*=UTF-8''a.pdf`,
       );
       expect(one.headers.get('content-type')).toBe('application/pdf');
-      expect(one.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'");
+      expect(one.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'; base-uri 'none'");
       expect(one.headers.get('x-content-type-options')).toBe('nosniff');
       expect((await get(`/api/mail/messages/${m.id}/attachments/9`)).data).toEqual({
         error: 'Attachment not found',
@@ -836,7 +846,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect(zip.status).toBe(200);
       expect(zip.headers.get('content-type')).toBe('application/zip');
       expect(new TextDecoder('latin1').decode(zip.data as unknown as Uint8Array)).toContain('a (2).pdf');
-      expect(zip.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'");
+      expect(zip.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'; base-uri 'none'");
       const raw = await get(`/api/mail/messages/${m.id}/raw.eml`);
       expect(raw.headers.get('content-type')).toBe('message/rfc822');
       expect(raw.headers.get('content-disposition')).toContain('Invoice.eml');
@@ -884,7 +894,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
         expect(res.headers.get('cache-control')).toBe('private, no-store');
         expect(res.headers.get('cross-origin-resource-policy')).toBe('same-origin');
         expect(res.headers.get('content-security-policy')).toBe(
-          "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox; frame-ancestors 'self'",
+          "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; sandbox; frame-ancestors 'self'",
         );
       }
       // Without the flag, the same file is still a download.
@@ -1746,7 +1756,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
           return { ...r, moved: r.moved.map((m) => ({ ...m, newUid: null })) };
         };
         const sync = deps.engine.syncFolder.bind(deps.engine);
-        deps.engine.syncFolder = async (accountId, path) => {
+        const fileAgain = async (accountId: string, path: string) => {
           await sync(accountId, path);
           for (const m of deps.engine.messages(accountId, path)) {
             const there = await q(
@@ -1760,6 +1770,14 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
               [accountId, path, m.uid, m.messageId, threadOf(m.messageId), old],
             );
           }
+        };
+        // One sync at a time, as the engine runs a folder's syncs (`serialized` in folderSync.ts): each moved
+        // row starts its own destination sync, and two at once would both try to file the same UID.
+        let running: Promise<void> = Promise.resolve();
+        deps.engine.syncFolder = (accountId, path) => {
+          const next = running.then(() => fileAgain(accountId, path));
+          running = next.catch(() => {});
+          return next;
         };
       }
       const threadOfCopy = async (messageId: string, path = 'Archive') =>
@@ -2146,6 +2164,146 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       ).toEqual([{ path: 'Work', name: 'Work' }]);
     });
 
+    describe('move folder', () => {
+      const move = (path: string, parentPath: string | null, accountId = acc) =>
+        call('POST', '/api/mail/folders/move', { accountId, path, parentPath });
+      const renames = () => deps.engine.calls.filter((c) => c.method === 'renameFolder').map((c) => c.args);
+      const paths = async (accountId = acc) =>
+        (await q('SELECT path FROM folders WHERE account_id = $1 ORDER BY path', [accountId])).map(
+          (r) => r.path,
+        );
+
+      it('moves a folder and its subtree under another parent, then back to the top, keeping the cache', async () => {
+        await folder('Projects/Clients');
+        await folder('Projects/Clients/2026');
+        await folder('Work');
+        const m = await msg('Projects/Clients/2026');
+        await q('UPDATE users SET preferences = $2 WHERE id = $1', [
+          userId,
+          JSON.stringify({
+            favoriteFolders: [`${acc}:Projects/Clients/2026`, `${acc}:INBOX`],
+            hiddenFolders: { [acc]: ['Projects/Clients'] },
+            theme: 'system',
+          }),
+        ]);
+        const moved = await move('Projects/Clients', 'Work');
+        expect(moved).toMatchObject({ status: 200, data: { ok: true, newPath: 'Work/Clients' } });
+        expect(renames()).toEqual([[acc, 'Projects/Clients', 'Work/Clients']]);
+        // The same row, its id and UID kept: nothing is fetched again.
+        expect(await rowById(m.id)).toMatchObject({ folder: 'Work/Clients/2026', uid: String(m.uid) });
+        expect(await paths()).toEqual(
+          expect.arrayContaining(['Projects', 'Work', 'Work/Clients', 'Work/Clients/2026']),
+        );
+        expect(await paths()).not.toContain('Projects/Clients');
+        const [prefs] = await q('SELECT preferences FROM users WHERE id = $1', [userId]);
+        expect(prefs?.preferences).toEqual({
+          favoriteFolders: [`${acc}:Work/Clients/2026`, `${acc}:INBOX`],
+          hiddenFolders: { [acc]: ['Work/Clients'] },
+          theme: 'system',
+        });
+        const back = await move('Work/Clients', null);
+        expect(back).toMatchObject({ status: 200, data: { ok: true, newPath: 'Clients' } });
+        expect((await rowById(m.id))?.folder).toBe('Clients/2026');
+        expect(deps.engine.folders(acc)).toEqual(expect.arrayContaining(['Clients', 'Clients/2026']));
+      });
+
+      it('refuses INBOX, special folders and a folder that holds one, before any IMAP command', async () => {
+        await folder('Projects/Old');
+        await q(`UPDATE email_accounts SET folder_mappings = '{"archive": "Projects/Old"}' WHERE id = $1`, [
+          acc,
+        ]);
+        for (const path of [
+          'INBOX',
+          'Trash',
+          'Sent',
+          'Drafts',
+          'Junk',
+          'Archive',
+          'Projects',
+          'Projects/Old',
+        ]) {
+          const res = await move(path, null);
+          expect([path, res.status, res.data.code]).toEqual([path, 400, 'protected']);
+        }
+        expect(renames()).toEqual([]);
+      });
+
+      it('refuses a move into itself or a subfolder, onto a name taken there, or of an unknown folder', async () => {
+        await folder('Projects/Clients');
+        await folder('Work');
+        await folder('Work/Clients');
+        expect((await move('Projects', 'Projects')).data.code).toBe('into_itself');
+        expect((await move('Projects', 'Projects/Clients')).data.code).toBe('into_itself');
+        const taken = await move('Projects/Clients', 'Work');
+        expect([taken.status, taken.data.code]).toEqual([409, 'exists']);
+        const missing = await move('Nope', null);
+        expect([missing.status, missing.data.code]).toEqual([404, 'not_found']);
+        const noParent = await move('Projects/Clients', 'Nope');
+        expect([noParent.status, noParent.data.code]).toEqual([404, 'not_found']);
+        expect(renames()).toEqual([]);
+        // Rows behind the server: the engine's own check answers the same 409, and nothing changes.
+        deps.engine.addFolder(acc, 'Clients');
+        const stale = await move('Projects/Clients', null);
+        expect([stale.status, stale.data.code]).toEqual([409, 'exists']);
+        expect(await paths()).toContain('Projects/Clients');
+      });
+
+      it("never crosses accounts: another user's account is not found, whatever its folders", async () => {
+        const [other] = await q(`INSERT INTO users (username, password_hash) VALUES ($1, 'x') RETURNING id`, [
+          `mail-test-other-${Date.now()}-${++n}`,
+        ]);
+        const [foreign] = await q(
+          `INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'X', $2) RETURNING id`,
+          [other?.id, `x-${n}@example.org`],
+        );
+        await folder('Theirs', {}, foreign?.id as string);
+        const res = await move('Theirs', null, foreign?.id as string);
+        expect(res.status).toBe(404);
+        expect(renames()).toEqual([]);
+      });
+
+      it('on a server that keeps every folder under INBOX, the top is INBOX and its delimiter', async () => {
+        const dotted = await account('Courier');
+        for (const p of ['INBOX', 'INBOX.Work', 'INBOX.Work.Clients']) {
+          await q('INSERT INTO folders (account_id, name, path, delimiter) VALUES ($1, $2, $3, $4)', [
+            dotted,
+            p.split('.').pop(),
+            p,
+            '.',
+          ]);
+          deps.engine.addFolder(dotted, p);
+        }
+        const res = await move('INBOX.Work.Clients', null, dotted);
+        expect(res).toMatchObject({ status: 200, data: { newPath: 'INBOX.Clients' } });
+        expect(renames()).toEqual([[dotted, 'INBOX.Work.Clients', 'INBOX.Clients']]);
+      });
+
+      it('a folder already under that parent answers its path and sends nothing', async () => {
+        const res = await move('Projects', null);
+        expect(res).toMatchObject({ status: 200, data: { ok: true, newPath: 'Projects' } });
+        expect(renames()).toEqual([]);
+      });
+
+      it('rename: the starred and hidden folders follow the folder and its subtree', async () => {
+        await folder('Projects/Clients');
+        await q('UPDATE users SET preferences = $2 WHERE id = $1', [
+          userId,
+          JSON.stringify({
+            favoriteFolders: [`${acc}:Projects`, `${acc}:Projects/Clients`, `${acc}:ProjectsX`],
+          }),
+        ]);
+        await call('POST', '/api/mail/folders/rename', {
+          accountId: acc,
+          oldPath: 'Projects',
+          newName: 'Work',
+        });
+        const [prefs] = await q('SELECT preferences FROM users WHERE id = $1', [userId]);
+        expect(prefs?.preferences).toEqual({
+          favoriteFolders: [`${acc}:Work`, `${acc}:Work/Clients`, `${acc}:ProjectsX`],
+        });
+      });
+    });
+
     it('INV-03: empties a folder once at a time and reports over the socket', async () => {
       await msg('Trash');
       deps.engine.emptyFolder = async () => {
@@ -2308,8 +2466,27 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       }
     });
 
+    const signed = (id: string, u: string) => imageSigner(TEST_ENCRYPTION_KEY, userId)(id, u);
     const imageUrl = (id: string, u: string, w?: number) =>
-      `/api/mail/messages/${id}/image?u=${encodeURIComponent(u)}${w ? `&w=${w}` : ''}`;
+      `/api/mail/messages/${id}/image?u=${encodeURIComponent(u)}${w ? `&w=${w}` : ''}&s=${signed(id, u)}`;
+
+    it('loads only a reference signed for this user and message, as the body route serves it', async () => {
+      const m = await msg('INBOX', { body_html: '<p><img src="https://cdn.example/a.png"></p>' });
+      const n2 = await msg('INBOX', { body_html: '<p><img src="https://cdn.example/a.png"></p>' });
+      net.dns.set('cdn.example', ['93.184.216.34']);
+      net.replies.set('https://cdn.example/a.png', { status: 200, body: PNG });
+      const bare = `/api/mail/messages/${m.id}/image?u=${encodeURIComponent('https://cdn.example/a.png')}`;
+      // What a message can write itself (a CSS url() relative to the render page): no signature, or a made-up one.
+      expect((await call('GET', bare)).status).toBe(404);
+      expect((await call('GET', `${bare}&s=${'A'.repeat(32)}`)).status).toBe(404);
+      // A signature of another message, or of another user, is not this one's.
+      expect((await call('GET', `${bare}&s=${signed(n2.id, 'https://cdn.example/a.png')}`)).status).toBe(404);
+      const foreign = imageSigner(TEST_ENCRYPTION_KEY, randomUUID())(m.id, 'https://cdn.example/a.png');
+      expect((await call('GET', `${bare}&s=${foreign}`)).status).toBe(404);
+      expect(net.requests).toHaveLength(0);
+      expect((await call('GET', imageUrl(m.id, 'https://cdn.example/a.png'))).status).toBe(200);
+      expect(net.requests).toHaveLength(1);
+    });
 
     it('proxies a remote image the message holds, with cache headers, ETag and 304', async () => {
       const m = await msg('INBOX', {
@@ -2364,7 +2541,9 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       const m = await msg('INBOX', { body_html: '<p><img src="https://cdn.example/a(1).png"></p>' });
       const body = await get(`/api/mail/messages/${m.id}/body?remoteImages=1`);
       const src = /src="([^"]+)"/.exec(body.data.html as string)?.[1] as string;
-      expect(src).toBe(`/api/mail/messages/${m.id}/image?u=https%3A%2F%2Fcdn.example%2Fa%281%29.png`);
+      expect(src.replace(/&amp;/g, '&')).toBe(
+        `/api/mail/messages/${m.id}/image?u=https%3A%2F%2Fcdn.example%2Fa%281%29.png&s=${signed(m.id, 'https://cdn.example/a(1).png')}`,
+      );
       net.dns.set('cdn.example', ['93.184.216.34']);
       net.replies.set('https://cdn.example/a(1).png', { status: 200, body: PNG });
       expect((await call('GET', src.replace(/&amp;/g, '&'))).status).toBe(200);

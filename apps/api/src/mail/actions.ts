@@ -159,6 +159,54 @@ export async function relocate(
 }
 
 /**
+ * `relocate(…, keepId = false)` for the rows of one account the server moved to known UIDs, in one transaction of
+ * five statements whatever their number: a bulk move or archive of 50 messages was 50 transactions. Same result per
+ * row: a row a sync already put at the new UID stays and takes what only Plimail knew; any other is re-inserted
+ * under a new id and the old one goes.
+ */
+export async function relocateMany(
+  ctx: Pick<MailContext, 'db'>,
+  moves: { row: OwnedMessage; newUid: number }[],
+  dest: string,
+): Promise<void> {
+  if (moves.length === 0) return;
+  const accountId = (moves[0] as { row: OwnedMessage }).row.account_id;
+  if (moves.some((m) => m.row.account_id !== accountId))
+    throw new Error('relocateMany: one account at a time');
+  const ids = moves.map((m) => m.row.id);
+  const uids = moves.map((m) => String(m.newUid));
+  await ctx.db.transaction().execute(async (trx) => {
+    const there = await sql<{ id: string; uid: string }>`
+      SELECT id, uid FROM messages
+      WHERE account_id = ${accountId} AND folder = ${dest} AND uid = ANY(${uids}::bigint[])
+        AND id <> ALL(${ids}::uuid[])`.execute(trx);
+    const synced = new Map(there.rows.map((r) => [String(r.uid), r.id]));
+    const merge = moves.flatMap((m) => {
+      const target = synced.get(String(m.newUid));
+      return target ? [{ from: m.row.id, to: target }] : [];
+    });
+    if (merge.length > 0) {
+      // The synced row stays, and takes what only Plimail knew from the moved row when it had it.
+      await sql`UPDATE messages t SET category = coalesce(s.category, t.category),
+          unsubscribed_at = coalesce(s.unsubscribed_at, t.unsubscribed_at),
+          bcc_addresses = coalesce(s.bcc_addresses, t.bcc_addresses),
+          thread_id = coalesce(s.thread_id, t.thread_id)
+        FROM unnest(${merge.map((m) => m.to)}::uuid[], ${merge.map((m) => m.from)}::uuid[]) AS v(target, source)
+        JOIN messages s ON s.id = v.source
+        WHERE t.id = v.target`.execute(trx);
+    }
+    const fresh = moves.filter((m) => !synced.has(String(m.newUid)));
+    if (fresh.length > 0) {
+      await sql`INSERT INTO messages (account_id, folder, uid, ${carriedList})
+        SELECT account_id, ${dest}, v.new_uid, ${carriedList}
+        FROM unnest(${fresh.map((m) => m.row.id)}::uuid[], ${fresh.map((m) => String(m.newUid))}::bigint[]) AS v(old_id, new_uid)
+        JOIN messages ON messages.id = v.old_id`.execute(trx);
+    }
+    await sql`DELETE FROM messages WHERE id = ANY(${ids}::uuid[])`.execute(trx);
+  });
+}
+
+/**
  * Gives a message re-filed by the destination sync after a move without a new UID the thread its dropped
  * row had. The sync threads it again from its headers, which loses a thread formed on the subject alone
  * once the mail is older than the subject window (90 days) or a merge the headers do not show. Only a copy
@@ -462,11 +510,24 @@ async function applyMoves(
   keepId: boolean,
 ) {
   await withCounts(ctx.db, async (counts) => {
+    if (keepId) {
+      for (const m of moved) {
+        const row = rowOf(m.ref);
+        await relocate(ctx, row, dest, m.newUid, keepId);
+        countMove(counts, row, dest, m.newUid);
+      }
+      return;
+    }
+    const known: { row: OwnedMessage; newUid: number }[] = [];
     for (const m of moved) {
       const row = rowOf(m.ref);
-      await relocate(ctx, row, dest, m.newUid, keepId);
-      countMove(counts, row, dest, m.newUid);
+      if (m.newUid === null) {
+        await relocate(ctx, row, dest, null, false);
+        countMove(counts, row, dest, null);
+      } else known.push({ row, newUid: m.newUid });
     }
+    await relocateMany(ctx, known, dest);
+    for (const { row, newUid } of known) countMove(counts, row, dest, newUid);
   });
 }
 
@@ -561,20 +622,26 @@ export async function bulkArchive(ctx: MailContext, userId: string, ids: string[
     const rowOf = byRef(movable);
     const report = await ctx.ops.guarded(movable.map(refOf), async () => {
       const moved = await ctx.ops.move(movable.map(refOf), dest);
-      await withCounts(ctx.db, async (counts) => {
-        for (const m of moved.moved) {
-          const row = rowOf(m.ref);
-          if (allMail) {
-            // All Mail is not synced: the message leaves our view.
-            await ctx.db.deleteFrom('messages').where('id', '=', row.id).execute();
-            countMove(counts, row, null, null);
-          } else {
-            await relocate(ctx, row, dest, m.newUid, false);
-            countMove(counts, row, dest, m.newUid);
-          }
-          archived.push(row.id);
-        }
-      });
+      if (allMail) {
+        // All Mail is not synced: the messages leave our view.
+        const rows = moved.moved.map((m) => rowOf(m.ref));
+        await withCounts(ctx.db, async (counts) => {
+          if (rows.length > 0)
+            await ctx.db
+              .deleteFrom('messages')
+              .where(
+                'id',
+                'in',
+                rows.map((r) => r.id),
+              )
+              .execute();
+          for (const row of rows) countMove(counts, row, null, null);
+        });
+        archived.push(...rows.map((r) => r.id));
+      } else {
+        await applyMoves(ctx, moved.moved, rowOf, dest, false);
+        archived.push(...moved.moved.map((m) => rowOf(m.ref).id));
+      }
       return moved;
     });
     resyncSources(ctx, [...report.refused, ...report.failed]);

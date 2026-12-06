@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cleanName,
   extLabel,
   faviconDomain,
   fileSize,
@@ -17,18 +18,17 @@ const at = (day: number, h: number, m: number, month = 10, year = 2026) =>
   new Date(year, month, day, h, m).toISOString();
 
 describe('day groups and times', () => {
-  it('names today, yesterday, the days of the last week, then the month', () => {
+  it('names today, then everything older (each row carries its own date)', () => {
     expect(groupLabel(at(30, 9, 52), now)).toBe("Aujourd'hui");
-    expect(groupLabel(at(29, 20, 41), now)).toBe('Hier');
-    expect(groupLabel(at(26, 8, 0), now)).toBe('Jeudi');
-    expect(groupLabel(at(2, 8, 0), now)).toBe('Novembre');
-    expect(groupLabel(at(2, 8, 0, 9, 2025), now)).toBe('Octobre 2025');
+    expect(groupLabel(at(29, 20, 41), now)).toBe('Plus anciens');
+    expect(groupLabel(at(26, 8, 0), now)).toBe('Plus anciens');
+    expect(groupLabel(at(2, 8, 0, 9, 2025), now)).toBe('Plus anciens');
     expect(groupLabel(null, now)).toBe('Sans date');
   });
 
-  it('prints the hour under today and yesterday, the day before that', () => {
+  it('prints the hour today, "Hier" yesterday, the day before that', () => {
     expect(rowTime(at(30, 9, 52), now)).toBe('09:52');
-    expect(rowTime(at(29, 20, 41), now)).toBe('20:41');
+    expect(rowTime(at(29, 20, 41), now)).toBe('Hier');
     expect(rowTime(at(23, 14, 20), now)).toBe('23 nov.');
   });
 
@@ -61,6 +61,24 @@ describe('people', () => {
         null,
       ]),
     ).toBe('noe@selfhostr.ch, Sophie Martin');
+  });
+
+  it('names the receiving mailbox by its address, never by the name the account carries', () => {
+    const own = new Set(['yeti@x.test']);
+    expect(
+      recipients(
+        [[{ name: 'Yeti SRL', email: 'Yeti@x.test' }], [{ name: 'Sophie Martin', email: 's@x.test' }]],
+        own,
+      ),
+    ).toBe('Yeti@x.test, Sophie Martin');
+  });
+
+  it('drops the address that old imported names carry', () => {
+    expect(cleanName('no-reply@infomaniak.com (Infomaniak)')).toBe('Infomaniak');
+    expect(cleanName('Dorsaz Rébecca (rebecca.dorsaz@kmy.ch)')).toBe('Dorsaz Rébecca');
+    expect(cleanName('Sophie Martin <s@x.test>')).toBe('Sophie Martin');
+    expect(cleanName('I, TSRL')).toBe('I, TSRL');
+    expect(senderLabel({ name: 'a@x.test (TSRL)', email: 'a@x.test' }, new Set())).toBe('TSRL');
   });
 
   it('takes the first letter for the avatar', () => {

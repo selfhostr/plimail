@@ -4,6 +4,7 @@ import {
   cardFor,
   parsePrefs,
   parsePush,
+  shellPage,
   strategyFor,
   targetPath,
   unreadCountOf,
@@ -173,6 +174,29 @@ describe('offline body documents', () => {
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'private, no-store',
     });
-    expect(offlineRenderHeaders(undefined)['Content-Security-Policy']).toBe("sandbox; default-src 'none'");
+    expect(offlineRenderHeaders(undefined)['Content-Security-Policy']).toBe(
+      "sandbox; default-src 'none'; base-uri 'none'",
+    );
+  });
+});
+
+describe('the page of a navigation', () => {
+  const page = (body: string, status = 200) => new Response(body, { status });
+
+  it('is the network one when the server answers, not the page of an older build kept in the cache', async () => {
+    const res = await shellPage(Promise.resolve(page('new build')), page('old build'));
+    expect(await res.text()).toBe('new build');
+  });
+
+  it('is the cached one offline, or while the server answers an error', async () => {
+    expect(await (await shellPage(Promise.reject(new TypeError('offline')), page('kept'))).text()).toBe(
+      'kept',
+    );
+    expect(await (await shellPage(Promise.resolve(page('down', 502)), page('kept'))).text()).toBe('kept');
+  });
+
+  it('is the network answer, or its failure, when nothing is cached', async () => {
+    expect((await shellPage(Promise.resolve(page('down', 502)), undefined)).status).toBe(502);
+    await expect(shellPage(Promise.reject(new TypeError('offline')), undefined)).rejects.toThrow('offline');
   });
 });

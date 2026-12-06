@@ -5,30 +5,45 @@ import { createWsManager, type WsManager } from '@plimail/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { closeForEvent } from '../pwa/closeRead.ts';
+import { isOwnFlagEcho } from '../screens/mail/ownFlags.ts';
+import { soundForEvent } from '../sounds/useSound.ts';
 import { createEventBatcher } from './eventBatch.ts';
+import { setPushUp } from './push.ts';
 import { syncStoreFor } from './sync.ts';
 
-export function wsUrl(location: Pick<Location, 'protocol' | 'host'>): string {
-  return `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`;
+/** `uid`: the user the page shows; the server refuses the socket of another user's session. */
+export function wsUrl(location: Pick<Location, 'protocol' | 'host'>, uid?: string): string {
+  const base = `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`;
+  return uid ? `${base}?uid=${encodeURIComponent(uid)}` : base;
 }
 
-export function useLiveUpdates(enabled: boolean) {
+/** One socket per signed-in user: a switch to another user closes it and opens the new user's. */
+export function useLiveUpdates(enabled: boolean, userId?: string) {
   const queryClient = useQueryClient();
   useEffect(() => {
     if (!enabled) return;
     const sync = syncStoreFor(queryClient);
-    const batcher = createEventBatcher(queryClient, (event) => sync.dispatch(event));
+    const batcher = createEventBatcher(
+      queryClient,
+      (event) => sync.dispatch(event),
+      undefined,
+      isOwnFlagEcho,
+    );
     const manager: WsManager = createWsManager({
-      url: wsUrl(window.location),
+      url: wsUrl(window.location, userId),
       onEvent: (event) => {
         closeForEvent(event);
+        soundForEvent(queryClient, event);
         batcher.push(event);
       },
       invalidateAll: () => {
         batcher.flush();
         void queryClient.invalidateQueries();
       },
-      onStatus: (status) => sync.setStatus(status),
+      onStatus: (status) => {
+        sync.setStatus(status);
+        setPushUp(status === 'open');
+      },
       onInvalidFrame: (raw, reason) => console.warn(`ws: ignored frame (${reason})`, raw),
     });
     const revive = () => {
@@ -42,6 +57,7 @@ export function useLiveUpdates(enabled: boolean) {
       window.removeEventListener('online', revive);
       manager.stop();
       batcher.stop();
+      setPushUp(false);
     };
-  }, [enabled, queryClient]);
+  }, [enabled, userId, queryClient]);
 }

@@ -293,7 +293,7 @@ export const RenderBodyQuery = z.object({
 
 /** The Content-Security-Policy of `mail.renderBody`, word for word (FRONTEND-PLAN D3). */
 export const RENDER_BODY_CSP =
-  "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src 'self' data:; form-action 'none'; frame-ancestors 'self'";
+  "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
 
 /**
  * Same-origin URL of the body font that `mail.renderBody` declares (`Inter Variable`, latin, woff2). The
@@ -335,6 +335,12 @@ export const ReactionsResponse = z.object({ reactions: z.array(Reaction) });
 export const ImageQuery = z.object({
   u: z.string().min(1).max(8192),
   w: z.string().optional(),
+  /**
+   * The signature the body route wrote with the URL. Optional in the schema so that a missing one answers
+   * the proxy's own `404` rather than a `400`; declared so that a client generated from openapi.json (the
+   * iOS and Android apps) can send it back.
+   */
+  s: z.string().max(64).optional(),
 });
 
 // ── Search ──────────────────────────────────────────────────────────────────

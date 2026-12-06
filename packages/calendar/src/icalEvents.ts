@@ -2215,3 +2215,41 @@ export function setSeriesRecurrence(ics: string, rule: WireRule | null): string 
   touch(master);
   return root.toString();
 }
+
+/** What an import shows of one resource before writing it (specs/api/calendar.md#calendarimportics). */
+export type ImportPreview = {
+  uid: string | null;
+  summary: string | null;
+  /** An instant (ISO, UTC), or `YYYY-MM-DD` for an all-day event. */
+  start: string;
+  allDay: boolean;
+  recurring: boolean;
+};
+
+/**
+ * Reads one resource the way the calendar will: its start, and for a series its first occurrence, under the
+ * same step budget as `resourceInfo`. Throws for a resource that has no readable DTSTART or a rule too costly
+ * to walk, which an import reports as failed instead of storing.
+ */
+export function importPreview(ics: string): ImportPreview {
+  return withBudget({ left: RESOURCE_INFO_STEPS }, () => {
+    const root = parseRoot(ics);
+    const zones = zonesOf(root);
+    const { master, overrides } = masterAndOverrides(root);
+    const first = master ?? overrides[0];
+    if (!first) throw new Error('No event');
+    const b = bounds(first, zones);
+    if (!b || !Number.isFinite(b.startMs) || !Number.isFinite(b.endMs)) throw new Error('Unreadable start');
+    const recurring = master ? isSeries(master) : false;
+    // The first step of the walk the calendar does for every display: a rule that cannot take it is refused.
+    if (master && recurring) new ICAL.Event(master).iterator().next();
+    const uid = first.getFirstPropertyValue('uid');
+    return {
+      uid: uid ? String(uid) : null,
+      summary: text(first, 'summary'),
+      start: b.allDay ? isoDate(b.start) : new Date(b.startMs).toISOString(),
+      allDay: b.allDay,
+      recurring,
+    };
+  });
+}

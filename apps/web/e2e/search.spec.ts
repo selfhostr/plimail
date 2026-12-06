@@ -25,13 +25,15 @@ async function violations(page: Page) {
   return page.evaluate(async () => {
     const axe = (
       window as unknown as {
-        axe: { run: (c: Document, o: object) => Promise<{ violations: unknown[] }> };
+        axe: { run: (c: object, o: object) => Promise<{ violations: unknown[] }> };
       }
     ).axe;
-    const found = (await axe.run(document, { iframes: false })).violations as {
-      id: string;
-      nodes: { target: unknown }[];
-    }[];
+    const found = // emoji-mart is third-party shadow DOM whose aria we cannot change (aria-allowed-attr).
+      (await axe.run({ include: [document], exclude: [['em-emoji-picker']] }, { iframes: false }))
+        .violations as {
+        id: string;
+        nodes: { target: unknown }[];
+      }[];
     return found.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target) }));
   });
 }
@@ -93,7 +95,9 @@ for (const theme of ['dark', 'light']) {
       await open(page, `/mail?m=${WITH_REACTIONS}`, theme);
       await expect(page.getByRole('list', { name: 'Réactions' })).toBeVisible();
       await page.getByRole('button', { name: 'Réagir avec un emoji' }).click();
-      await expect(page.getByRole('listbox', { name: 'Fréquents' })).toBeVisible();
+      await expect(
+        page.getByRole('dialog', { name: 'Réagir avec un emoji' }).locator('em-emoji-picker'),
+      ).toBeVisible();
       await capture(page, 'reactions', theme);
       expect(await violations(page)).toEqual([]);
     });

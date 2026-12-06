@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -96,7 +96,7 @@ describe('sign-in page', () => {
     await u.type(screen.getByLabelText('Code'), '123456');
     await u.click(screen.getByRole('button', { name: 'Vérifier' }));
     await heading('Connexion');
-    expect(screen.getByRole('alert').textContent).toBe('Le délai est dépassé. Reconnecte-toi.');
+    expect(screen.getByRole('alert').textContent).toBe('Le délai est dépassé. Reconnectez-vous.');
   });
 
   it('takes an e-mailed code and can send a new one', async () => {
@@ -115,11 +115,18 @@ describe('sign-in page', () => {
   it('sets up the authenticator when the server requires one', async () => {
     const { router } = await renderApp('/login');
     const u = await signIn('enroll');
-    await heading('Active la vérification en deux étapes');
+    await heading('Activez la vérification en deux étapes');
     expect(await screen.findByRole('img', { name: /Code QR/ })).toBeTruthy();
     expect(screen.getByText('JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP')).toBeTruthy();
     await u.type(screen.getByLabelText('Code'), '123456');
     await u.click(screen.getByRole('button', { name: 'Activer et se connecter' }));
+    // Forced enrollment: the recovery codes are shown once before the app opens.
+    await heading('Vos codes de secours');
+    expect(
+      within(screen.getByRole('list', { name: 'Codes de secours' })).getAllByRole('listitem'),
+    ).toHaveLength(2);
+    expect(router.state.location.pathname).toBe('/login');
+    await u.click(screen.getByRole('button', { name: "J'ai noté mes codes" }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
   });
 
@@ -141,7 +148,7 @@ describe('a session that expires or locks while the app is open', () => {
     const page = `/mail/${fx.accounts[0]?.id}/INBOX`;
     const { router } = await renderApp(page);
     await heading('Connexion');
-    expect(screen.getByRole('status').textContent).toMatch(/Ta session a expiré/);
+    expect(screen.getByRole('status').textContent).toMatch(/Votre session a expiré/);
     expect(router.state.location.search).toEqual({ redirect: page, notice: 'expired' });
 
     server.resetHandlers();
@@ -165,19 +172,31 @@ describe('a session that expires or locks while the app is open', () => {
       ),
     );
     await user().click(gmail);
-    await heading('Session verrouillée');
-    expect(screen.getByText('Connecté en tant que Noé.')).toBeTruthy();
+    await heading('Noé');
+    expect(screen.getByText('Session verrouillée')).toBeTruthy();
     expect(router.state.location.pathname).toBe('/mail');
 
     server.resetHandlers();
     const u = user();
-    await u.type(screen.getByLabelText('Code PIN'), '0000');
-    await u.click(screen.getByRole('button', { name: 'Déverrouiller' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('Code PIN incorrect.');
+    // A wrong PIN of six digits is sent by itself: no button. The boxes empty and say how many tries remain.
+    await u.type(screen.getByLabelText('Code PIN'), '000000');
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Code incorrect. Encore 4 essais, puis la session se ferme.',
+    );
+    expect(screen.queryByRole('button', { name: 'Déverrouiller' })).toBeNull();
+    expect((screen.getByLabelText('Code PIN') as HTMLInputElement).value).toBe('');
 
     await u.type(screen.getByLabelText('Code PIN'), '1234');
-    await u.click(screen.getByRole('button', { name: 'Déverrouiller' }));
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Session verrouillée' })).toBeNull());
+    await u.type(screen.getByLabelText('Code PIN'), '56');
+    await screen.findByText(/Encore 3 essais/);
+    await u.type(screen.getByLabelText('Code PIN'), '999999');
+    await screen.findByText(/Encore 2 essais/);
+    await u.type(screen.getByLabelText('Code PIN'), '999999');
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Encore 1 essai, puis/);
+
+    // A PIN shorter than six digits is sent with Enter.
+    await u.type(screen.getByLabelText('Code PIN'), '1234{Enter}');
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Noé' })).toBeNull());
     // The app comes back as it was: the account opened behind the lock is still open.
     const nav = await screen.findByRole('navigation', { name: 'Boîtes aux lettres' });
     expect(nav.closest('[hidden]')).toBeNull();
@@ -187,7 +206,7 @@ describe('a session that expires or locks while the app is open', () => {
   it('a session locked at start shows only the lock screen; signing out goes to sign-in', async () => {
     resetMockSession('locked');
     const { router } = await renderApp('/mail');
-    await heading('Session verrouillée');
+    await heading('Noé');
     expect(screen.queryByRole('navigation', { name: 'Boîtes aux lettres' })).toBeNull();
     await user().click(screen.getByRole('button', { name: 'Se déconnecter' }));
     await heading('Connexion');
@@ -199,11 +218,106 @@ describe('a session that expires or locks while the app is open', () => {
     server.use(mock('auth.unlock', () => ({ error: 'Too many attempts', signedOut: true }), 401));
     const { router } = await renderApp('/mail');
     const u = user();
-    await u.type(await screen.findByLabelText('Code PIN'), '9999');
-    await u.click(screen.getByRole('button', { name: 'Déverrouiller' }));
+    await u.type(await screen.findByLabelText('Code PIN'), '999999');
     await heading('Connexion');
     expect(screen.getByRole('status').textContent).toMatch(/Trop de codes PIN faux/);
     expect(router.state.location.search).toEqual({ notice: 'lockedOut', redirect: '/mail' });
+  });
+});
+
+describe('the lock screen', () => {
+  it('asks for six boxes in one password field and unlocks on the sixth digit', async () => {
+    resetMockSession('locked');
+    await renderApp('/mail');
+    const input = (await screen.findByLabelText('Code PIN')) as HTMLInputElement;
+    expect(input.type).toBe('password');
+    expect(input.inputMode).toBe('numeric');
+    expect(input.maxLength).toBe(6);
+    const u = user();
+    await u.type(input, '12345');
+    // Five digits are not sent: the screen is still there and says nothing is wrong.
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Noé' })).toBeTruthy();
+    await u.type(input, '6');
+    // 123456 is not the PIN of the mock (1234): the sixth digit was sent and refused.
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Code incorrect\. Encore 4 essais/);
+  });
+
+  it('says only that the code is wrong when the server gives no count', async () => {
+    resetMockSession('locked');
+    server.use(mock('auth.unlock', () => ({ error: 'Incorrect PIN' }), 401));
+    await renderApp('/mail');
+    await user().type(await screen.findByLabelText('Code PIN'), '123456');
+    expect((await screen.findByRole('alert')).textContent).toBe('Code incorrect.');
+  });
+
+  it('"Code oublié ?" signs out to the sign-in page with a notice', async () => {
+    resetMockSession('locked');
+    const { router } = await renderApp('/mail');
+    await user().click(await screen.findByRole('button', { name: 'Code oublié ?' }));
+    await heading('Connexion');
+    expect(router.state.location.search).toEqual({ notice: 'pinForgotten' });
+    expect(screen.getByRole('status').textContent).toBe(
+      'Reconnectez-vous, puis choisissez un nouveau code PIN.',
+    );
+  });
+
+  it('after "Code oublié ?" and a sign-in, a new PIN is chosen without the old one, then the app opens unlocked', async () => {
+    resetMockSession('locked');
+    const sent: unknown[] = [];
+    server.events.on('request:start', async ({ request }) => {
+      if (request.url.endsWith('/api/auth/lock-pin')) sent.push(await request.clone().json());
+    });
+    const { router } = await renderApp('/mail');
+    await user().click(await screen.findByRole('button', { name: 'Code oublié ?' }));
+    await heading('Connexion');
+    const u = await signIn('noe');
+    await heading('Nouveau code PIN');
+    await u.type(screen.getByLabelText('Nouveau code PIN'), '2468');
+    await u.type(screen.getByLabelText('Confirmez le code'), '2460');
+    await u.click(screen.getByRole('button', { name: 'Enregistrer le code' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Les deux codes ne sont pas identiques.');
+    await u.clear(screen.getByLabelText('Confirmez le code'));
+    await u.type(screen.getByLabelText('Confirmez le code'), '2468');
+    await u.click(screen.getByRole('button', { name: 'Enregistrer le code' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
+    server.events.removeAllListeners();
+    // No old PIN sent: the fresh sign-in is what allows it.
+    expect(sent).toEqual([{ pin: '2468' }]);
+    expect(screen.queryByRole('button', { name: 'Code oublié ?' })).toBeNull();
+    expect(await findAccountRow()).toBeTruthy();
+  });
+
+  it('"Plus tard" skips the new PIN and opens the app', async () => {
+    resetMockSession('signedOut');
+    const { router } = await renderApp('/login?notice=pinForgotten');
+    const u = await signIn('noe');
+    await heading('Nouveau code PIN');
+    await u.click(screen.getByRole('button', { name: 'Plus tard' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
+  });
+
+  it('a sign-in without "Code oublié ?" goes straight to the app', async () => {
+    resetMockSession('signedOut');
+    const { router } = await renderApp('/login');
+    await signIn('noe');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
+    expect(screen.queryByRole('heading', { level: 1, name: 'Nouveau code PIN' })).toBeNull();
+  });
+
+  it('shows no PIN field when the account has none, only the way out', async () => {
+    resetMockSession('locked');
+    server.use(
+      mock('auth.me', () => ({
+        user: { ...fx.me, hasLockPin: false, locked: true },
+      })),
+    );
+    await renderApp('/mail');
+    await heading('Noé');
+    expect(screen.getByText(/Aucun code PIN n'est défini/)).toBeTruthy();
+    expect(screen.queryByLabelText('Code PIN')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Code oublié ?' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Se déconnecter' })).toBeTruthy();
   });
 });
 
@@ -235,25 +349,27 @@ describe('account recovery', () => {
 
     const u = user();
     await u.type(screen.getByLabelText('Nouveau mot de passe'), 'long enough');
-    await u.type(screen.getByLabelText('Confirme le mot de passe'), 'long enougH');
+    await u.type(screen.getByLabelText('Confirmez le mot de passe'), 'long enougH');
     await u.click(screen.getByRole('button', { name: 'Changer le mot de passe' }));
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Les deux mots de passe ne sont pas identiques.',
     );
 
-    await u.clear(screen.getByLabelText('Confirme le mot de passe'));
-    await u.type(screen.getByLabelText('Confirme le mot de passe'), 'long enough');
+    await u.clear(screen.getByLabelText('Confirmez le mot de passe'));
+    await u.type(screen.getByLabelText('Confirmez le mot de passe'), 'long enough');
     await u.click(screen.getByRole('button', { name: 'Changer le mot de passe' }));
     await heading('Connexion');
     expect(sent).toEqual({ token: 's3cr3t-token', password: 'long enough' });
-    expect(screen.getByRole('status').textContent).toBe('Mot de passe changé. Connecte-toi avec le nouveau.');
+    expect(screen.getByRole('status').textContent).toBe(
+      'Mot de passe changé. Connectez-vous avec le nouveau.',
+    );
   });
 
   it('says when the reset link is dead', async () => {
     await renderApp('/?reset_token=expired');
     const u = user();
     await u.type(await screen.findByLabelText('Nouveau mot de passe'), 'long enough');
-    await u.type(screen.getByLabelText('Confirme le mot de passe'), 'long enough');
+    await u.type(screen.getByLabelText('Confirmez le mot de passe'), 'long enough');
     await u.click(screen.getByRole('button', { name: 'Changer le mot de passe' }));
     expect(await screen.findByText('Ce lien a expiré ou a déjà servi.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Demander un nouveau lien' })).toBeTruthy();
@@ -298,7 +414,7 @@ describe('registration', () => {
     const u = user();
     await u.type(screen.getByLabelText("Nom d'utilisateur"), 'marc');
     await u.type(screen.getByLabelText('Mot de passe'), 'long enough');
-    await u.type(screen.getByLabelText('Confirme le mot de passe'), 'long enough');
+    await u.type(screen.getByLabelText('Confirmez le mot de passe'), 'long enough');
     await u.click(screen.getByRole('button', { name: 'Créer le compte' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
     expect(sent).toEqual({ username: 'marc', password: 'long enough', inviteToken: 'invitation' });
@@ -315,15 +431,15 @@ describe('registration', () => {
     const u = user();
     await u.type(await screen.findByLabelText("Nom d'utilisateur"), 'pris');
     await u.type(screen.getByLabelText('Mot de passe'), 'court');
-    await u.type(screen.getByLabelText('Confirme le mot de passe'), 'court');
+    await u.type(screen.getByLabelText('Confirmez le mot de passe'), 'court');
     await u.click(screen.getByRole('button', { name: 'Créer le compte' }));
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Le mot de passe doit faire 8 caractères au moins.',
     );
     await u.clear(screen.getByLabelText('Mot de passe'));
-    await u.clear(screen.getByLabelText('Confirme le mot de passe'));
+    await u.clear(screen.getByLabelText('Confirmez le mot de passe'));
     await u.type(screen.getByLabelText('Mot de passe'), 'long enough');
-    await u.type(screen.getByLabelText('Confirme le mot de passe'), 'long enough');
+    await u.type(screen.getByLabelText('Confirmez le mot de passe'), 'long enough');
     await u.click(screen.getByRole('button', { name: 'Créer le compte' }));
     await waitFor(() =>
       expect(screen.getByRole('alert').textContent).toBe("Ce nom d'utilisateur est déjà pris."),

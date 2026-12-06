@@ -1,9 +1,10 @@
 // Texts shared by the settings sections. Each section keeps its own texts in `<section>/strings.ts`, so
 // sections stay in their own files; they move to the app's i18n with the rest of `src/strings.ts`.
-import type { SectionId } from '../sections.tsx';
+import type { PartId, SectionId } from '../sections.tsx';
 
 export const k = {
   cancel: 'Annuler',
+  info: 'Plus d’informations',
   save: 'Enregistrer',
   add: 'Ajouter',
   edit: 'Modifier',
@@ -12,23 +13,36 @@ export const k = {
   more: (what: string) => `Plus d'actions : ${what}`,
   pending: 'Un instant…',
   loading: 'Chargement…',
-  loadError: 'Impossible de charger cette section. Réessaie dans un instant.',
-  saveError: "Impossible d'enregistrer. Réessaie dans un instant.",
+  loadError: 'Impossible de charger cette section. Réessayez dans un instant.',
+  saveError: "Impossible d'enregistrer. Réessayez dans un instant.",
   unavailable: 'Pas encore disponible sur ce serveur.',
-  /** The subtitle under each section's title. */
+  /** The subtitle under the title of each tab. */
   hints: {
-    general: "S'applique à tous tes comptes, sur cet appareil et les autres.",
-    accounts: 'Tes boîtes mail, agendas CalDAV et carnets CardDAV, et leur état de synchronisation.',
+    general: "S'applique à tous vos comptes, sur cet appareil et les autres.",
+    accounts: 'Vos boîtes mail, agendas et carnets, leur état de synchronisation, et vos données.',
+    mail: 'Règles et filtres, répondeur, signatures et notifications.',
+    calendar: "Les agendas affichés, le fuseau horaire, et les carnets d'adresses synchronisés.",
+    security: "Mot de passe, double authentification, clés d'accès, jetons et sessions.",
+    ai: "Résumer, traduire, rédiger. Rien ne part tant qu'il est désactivé.",
+    system: "L'administration du serveur, la version, les nouveautés et la synchronisation.",
+  } satisfies Record<SectionId, string>,
+  /** The subtitle under the title of each page a tab stacks. */
+  partHints: {
+    behaviour: 'Comment le courrier réagit à vos actions.',
+    shortcuts: 'Les touches des actions de la liste des mails.',
+    accounts: 'Vos boîtes mail, agendas CalDAV et carnets CardDAV, et leur état de synchronisation.',
+    data: 'Exporter, importer, retirer un compte ou supprimer votre compte Plimail.',
     signatures: 'Une bibliothèque de signatures, puis laquelle va avec chaque compte et chaque identité.',
-    rules: "Ce qui arrive au courrier entrant : règles de Plimail, filtres du serveur et réponse d'absence.",
+    rules: 'Ce qui arrive au courrier entrant : règles de Plimail et filtres du serveur.',
+    autoreply: 'Une réponse automatique pendant votre absence, compte par compte, une fois par expéditeur.',
     notifications: 'Les notifications de ce navigateur, et les comptes qui en envoient.',
     calendar: 'Les agendas affichés, le fuseau horaire et le premier jour de la semaine.',
     contacts: "Les carnets d'adresses synchronisés et ce qu'ils contiennent.",
-    security: "Mot de passe, double authentification, clés d'accès et jetons.",
-    ai: "Résumer, traduire, rédiger. Rien ne part tant qu'il est désactivé.",
-    data: 'Exporter, importer, retirer un compte ou supprimer ton compte Plimail.',
+    admin: 'Utilisateurs, inscriptions, santé du serveur et journal.',
+    about: 'La version, les licences et le code source.',
+    'whats-new': 'Les nouveautés des dernières versions.',
     advanced: "La version du serveur, la synchronisation et l'index de recherche.",
-  } satisfies Record<SectionId, string>,
+  } satisfies Record<PartId, string>,
 };
 
 /** « il y a 3 min », « hier », « 12 mars » : when something last happened, from an ISO time. */

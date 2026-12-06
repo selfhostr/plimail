@@ -2,13 +2,16 @@
 // from a few words. Nothing replaces the user's text until they press Remplacer or Insérer.
 import type { AiRunInput, Tone, WriteAction } from '@plimail/contract';
 import { Button } from '@plimail/ui';
-import { type ReactNode, useLayoutEffect, useRef } from 'react';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { AiMenu, type AiMenuItem } from './AiMenu.tsx';
+import { ChatPanel } from './ChatPanel.tsx';
+import type { ChatContext } from './chat.ts';
 import { useAiRun } from './queries.ts';
 import { ResultPanel } from './ResultPanel.tsx';
 import { ta } from './strings.ts';
 
 export const writeItems: readonly AiMenuItem[] = [
+  { id: 'chat', glyph: '…', ...ta.write.chat },
   { id: 'improve', glyph: '✦', ...ta.write.improve },
   { id: 'shorten', glyph: '−', ...ta.write.shorten },
   { id: 'fix', glyph: '✓', ...ta.write.fix },
@@ -44,6 +47,8 @@ export type ComposeText = {
   replace: (text: string) => void;
   /** Puts this text at the caret. */
   insert: (text: string) => void;
+  /** What "Discuter" gives the assistant to read: the draft as it is now and the message being answered. */
+  chatContext: () => ChatContext;
 };
 
 export function useComposeAssistant(
@@ -51,12 +56,14 @@ export function useComposeAssistant(
   { triggerClassName }: { triggerClassName?: string } = {},
 ) {
   const { state, run, stop, reset } = useAiRun();
+  const [chat, setChat] = useState(false);
   const latest = useRef(body);
   useLayoutEffect(() => {
     latest.current = body;
   });
 
   const act = (action: WriteAction, options?: AiRunInput['options']) => {
+    setChat(false);
     void run({ action, text: latest.current.getText(), options });
   };
 
@@ -68,14 +75,25 @@ export function useComposeAssistant(
       items={writeItems}
       onAsk={(prompt) => act('draft', { prompt })}
       onAction={(key) => {
-        if (key.startsWith('tone:')) act('tone', { tone: key.slice(5) as Tone });
+        if (key === 'chat') {
+          reset();
+          setChat(true);
+        } else if (key.startsWith('tone:')) act('tone', { tone: key.slice(5) as Tone });
         else if (key === 'improve' || key === 'shorten' || key === 'fix') act(key);
       }}
     />
   );
 
   let panel: ReactNode = null;
-  if (state.status !== 'idle') {
+  if (chat) {
+    panel = (
+      <ChatPanel
+        context={() => latest.current.chatContext()}
+        onInsert={(text) => latest.current.insert(text)}
+        onClose={() => setChat(false)}
+      />
+    );
+  } else if (state.status !== 'idle') {
     const action = state.input.action as WriteAction;
     const done = state.status === 'done' ? state.result : null;
     const hasText = latest.current.getText().trim() !== '';

@@ -56,6 +56,16 @@ describe('NavItem', () => {
     expect(link.getAttribute('aria-current')).toBeNull();
   });
 
+  it('says and shows when its count is not confirmed', () => {
+    render(
+      <NavItem href="/mail" count={1} countLabel={(n) => `${n} non lu`} countUnconfirmed="pas confirmé">
+        hello@
+      </NavItem>,
+    );
+    const link = screen.getByRole('link', { name: /^hello@ ?1 non lu, pas confirmé$/ });
+    expect(link.querySelector('[title="pas confirmé"]')?.textContent).toBe('1');
+  });
+
   it('marks the current page and hides a zero count', () => {
     render(
       <NavItem href="/mail" isActive count={0}>

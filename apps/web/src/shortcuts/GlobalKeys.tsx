@@ -6,7 +6,7 @@ import { useEffect, useEffectEvent, useRef } from 'react';
 import { emitCommand } from '../palette/bus.ts';
 import { toggleLayer } from '../palette/openState.ts';
 import { typingIn } from '../screens/mail/keyboard.ts';
-import { shortcutsEnabled } from './enabled.ts';
+import { shortcutsEnabled, tasksEnabled } from './enabled.ts';
 import { lookup, type Scope, scopeOf } from './registry.ts';
 
 /** How long `g` waits for its letter. */
@@ -62,7 +62,8 @@ export function GlobalKeys() {
   const run = useEffectEvent((id: string, scope: Scope) => {
     if (id === 'help') return toggleLayer('help');
     if (id === 'search') return focusSearch();
-    if (GO[id]) return void navigate({ to: GO[id] as never });
+    if (GO[id])
+      return id === 'go.tasks' && !tasksEnabled() ? undefined : void navigate({ to: GO[id] as never });
     if (id.endsWith('.next') || id.endsWith('.previous')) return moveFocus(id.endsWith('.next') ? 1 : -1);
     if (id === 'create') {
       if (scope === 'mail') return emitCommand('compose');
@@ -78,6 +79,12 @@ export function GlobalKeys() {
       const el = e.target instanceof HTMLElement ? e.target : null;
       if (el?.closest('main') && el.matches('input, textarea, select') && !el.closest('[role="dialog"]'))
         el.blur();
+      return;
+    }
+    // Ctrl or ⌘ and a comma opens the settings window, even from a field, as in most desktop apps.
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === ',') {
+      e.preventDefault();
+      if (!pathname.startsWith('/settings')) void navigate({ to: '/settings' });
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey || !shortcutsEnabled() || typingIn(e.target)) return;

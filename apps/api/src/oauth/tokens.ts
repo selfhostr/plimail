@@ -1,7 +1,7 @@
 // Access tokens of the OAuth mail accounts (Gmail, Microsoft 365) the old backend connected: the
 // TokenProvider the IMAP engine (packages/imap, conn/oauth.ts) and the SMTP side ask before each login.
-// Behaviour: specs/api/accounts.md, "OAuth access tokens". Linking a NEW OAuth account (the consent
-// flow) stays V1.1; this only keeps the existing ones working.
+// Behaviour: specs/api/accounts.md, "OAuth access tokens". Linking a new account (the consent flow) is
+// signin.ts and routes/oauth.ts (specs/api/oauth.md); this keeps every linked account's token fresh.
 //
 // - The stored access token is used while it has more than 5 minutes left; otherwise, or when the
 //   caller says the server rejected it (`forceRefresh`), it is refreshed at the provider's token
@@ -550,8 +550,10 @@ export async function createOAuthTokens(opts: {
   encryptionKey: string;
   log: Logger;
   onTerminal?: TokenProviderDeps['onTerminal'];
+  /** Already loaded (main.ts shares them with the sign-in routes); else read here. */
+  clients?: OAuthClients;
 }): Promise<TokenProvider> {
-  const clients = await loadOAuthClients(opts.db, opts.env, opts.encryptionKey, opts.log);
+  const clients = opts.clients ?? (await loadOAuthClients(opts.db, opts.env, opts.encryptionKey, opts.log));
   return createTokenProvider({
     store: new PgOAuthTokenStore(opts.db),
     clients,

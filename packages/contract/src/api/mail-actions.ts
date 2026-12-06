@@ -16,6 +16,21 @@ export const MailFolderName = z
   // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
   .refine((s) => !/[\x00-\x1f\x7f]/.test(s), 'control character');
 
+/**
+ * Why a folder was not moved: `not_found` (the folder, or the new parent, is not in the account),
+ * `protected` (INBOX, a special folder, or a folder holding one), `into_itself` (the new parent is the folder
+ * or one of its subfolders), `exists` (the new parent already has a folder of that name), `no_hierarchy`
+ * (the server has no subfolders).
+ */
+export const MailFolderMoveRefusal = z.enum([
+  'not_found',
+  'protected',
+  'into_itself',
+  'exists',
+  'no_hierarchy',
+]);
+export const MailFolderMoveError = ErrorBody.extend({ code: MailFolderMoveRefusal });
+
 const IdParams = z.object({ id: Id });
 const BulkIds = z.array(Id).min(1).max(500);
 const Ok = z.object({ ok: z.literal(true) });
@@ -241,6 +256,23 @@ export const mailActionsRoutes = defineRoutes([
     body: z.object({ accountId: Id, oldPath: MailFolderName, newName: z.string() }),
     responses: { 200: z.object({ ok: z.literal(true), newPath: z.string() }), ...E404, 500: ErrorBody },
     spec: `${SPEC}#mailrenamefolder`,
+  },
+  {
+    id: 'mail.moveFolder',
+    method: 'POST',
+    path: '/api/mail/folders/move',
+    auth: 'session',
+    // `parentPath: null` moves the folder to the top of the account's hierarchy.
+    body: z.object({ accountId: Id, path: MailFolderName, parentPath: MailFolderName.nullable() }),
+    responses: {
+      200: z.object({ ok: z.literal(true), newPath: z.string() }),
+      400: z.union([MailFolderMoveError, ErrorBody]),
+      401: ErrorBody,
+      404: z.union([MailFolderMoveError, ErrorBody]),
+      409: MailFolderMoveError,
+      502: ErrorBody,
+    },
+    spec: `${SPEC}#mailmovefolder`,
   },
   {
     id: 'mail.emptyFolder',

@@ -154,12 +154,18 @@ struct ComposeView: View {
 
     private var header: some View {
         HStack {
-            Button("Annuler") {
+            // Always there: closing with something written offers to keep the draft.
+            Button {
                 if hasContent { confirmingDiscard = true } else { dismiss() }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Color.ink)
+                    .frame(width: 36, height: 36)
+                    .background(Color.surface2, in: Circle())
+                    .frame(width: 44, height: 44)
             }
-            .font(.system(size: 16))
-            .foregroundStyle(Color.info)
-            .frame(minWidth: 44, minHeight: 44)
+            .accessibilityLabel("Fermer")
             .accessibilityIdentifier("cancelComposeButton")
             Spacer()
             VStack(spacing: 1) {
@@ -573,6 +579,8 @@ struct ComposeView: View {
         while saving, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
         message.draft = saved
         message.bodyHasSignature = draft.bodyHasSignature
+        // The server holds it a little longer than the toast shows "Annuler", so that a late tap still stops it.
+        message.undoSeconds = Int(MailStore.undoSeconds) + 2
         do {
             let outcome = try await store.client.send(message)
             dismiss()
@@ -587,7 +595,7 @@ struct ComposeView: View {
                 // The closure outlives this view: it holds the store, not the environment.
                 let reopen = MailStore.ComposeRequest(draft: currentDraft, files: files)
                 store.show(
-                    String(localized: "Envoi dans quelques secondes"),
+                    String(localized: "Message envoyé"),
                     undo: {
                         Task { await Self.cancel(pendingId, store: store, reopen: reopen) }
                     })

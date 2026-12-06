@@ -48,7 +48,7 @@ const examples: Record<string, [number, unknown]> = {
   'auth.sendEmailOtp': [200, { ok: true, emailHint: 'j**e@example.com' }],
   'auth.verifyEmailOtp': [401, { error: 'Invalid or expired code' }],
   'auth.enrollmentSetup': [200, QR],
-  'auth.enrollmentEnable': [200, { user: { ...USER, totpEnabled: true } }],
+  'auth.enrollmentEnable': [200, { user: { ...USER, totpEnabled: true }, recoveryCodes: ['abcde-fghjk'] }],
   'auth.logout': [200, { ok: true, endSessionUrl: null }],
   'auth.me': [200, { user: { ...USER, hasPassword: true, hasLockPin: false, locked: false } }],
   'auth.sessions': [
@@ -76,6 +76,25 @@ const examples: Record<string, [number, unknown]> = {
   ],
   'auth.revokeOtherSessions': [200, { ok: true, revoked: 2 }],
   'auth.revokeSession': [400, { error: 'This is the current session: sign out instead' }],
+  'auth.browserSessions': [
+    200,
+    {
+      sessions: [
+        { id: '3f1d0c9b8a7e6d5c4b3a2918f7e6d5c4', active: true, locked: false, user: USER },
+        {
+          id: '9a8b7c6d5e4f30211203f4e5d6c7b8a9',
+          active: false,
+          locked: true,
+          user: { ...USER, id: '1b2c3d4e-5f60-4718-8a9b-0c1d2e3f4a5b', username: 'public', isAdmin: false },
+        },
+      ],
+      max: 5,
+    },
+  ],
+  'auth.addBrowserSession': [409, { error: 'Too many users signed in on this browser' }],
+  'auth.switchBrowserSession': [200, { user: USER, locked: false }],
+  'auth.logoutBrowserSession': [200, { ok: true, wasActive: false }],
+  'auth.logoutAllBrowserSessions': [200, { ok: true, count: 2 }],
   'auth.deviceLogin': [
     200,
     {
@@ -91,6 +110,28 @@ const examples: Record<string, [number, unknown]> = {
         current: false,
       },
       user: USER,
+    },
+  ],
+  'auth.deviceEnrollmentSetup': [
+    200,
+    { secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', qrCode: 'data:image/png;base64,iVBORw0KGgo=' },
+  ],
+  'auth.deviceEnrollmentEnable': [
+    200,
+    {
+      token: 'plmd_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG',
+      expiresAt: '2027-03-03T08:00:00.000Z',
+      device: {
+        id: '8a7b6c5d-4e3f-4a1b-9c8d-7e6f5a4b3c2d',
+        name: 'iPhone',
+        platform: 'ios',
+        createdAt: '2026-12-03T08:00:00.000Z',
+        lastUsedAt: '2026-12-03T08:00:00.000Z',
+        lastIp: '203.0.113.7',
+        current: false,
+      },
+      user: { ...USER, totpEnabled: true },
+      recoveryCodes: ['a2b3c-d4e5f', 'g6h7j-k8m9n'],
     },
   ],
   'auth.deviceRefresh': [
@@ -198,7 +239,7 @@ const examples: Record<string, [number, unknown]> = {
   'auth.pushSubscribe': [400, { error: 'Push endpoint must use HTTPS.' }],
   'auth.pushUnsubscribe': [200, OK],
   'totp.setup': [200, QR],
-  'totp.enable': [200, OK],
+  'totp.enable': [200, { ok: true, recoveryCodes: ['abcde-fghjk'] }],
   'totp.cancel': [200, OK],
   'totp.disable': [403, { error: 'Incorrect password' }],
   'totp.recoveryCodesStatus': [200, { remaining: 8, used: 2, generatedAt: '2026-12-02T09:15:00.000Z' }],

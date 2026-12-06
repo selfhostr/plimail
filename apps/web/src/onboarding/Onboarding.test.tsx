@@ -15,8 +15,14 @@ beforeEach(() => {
 
 const calls = (name: string) => accountCalls.filter((c) => c.route === name);
 
+/** The welcome screen to the address step. */
+async function startFlow(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: 'Ajouter un compte mail' }));
+}
+
 async function toServerStep(user: ReturnType<typeof userEvent.setup>, email: string) {
   const { queryClient } = await renderApp('/mail');
+  await startFlow(user);
   await user.type(await screen.findByRole('textbox', { name: 'Adresse e-mail' }), email);
   await user.click(screen.getByRole('button', { name: 'Continuer' }));
   await screen.findByLabelText('Mot de passe');
@@ -37,6 +43,46 @@ async function setHost(user: ReturnType<typeof userEvent.setup>, host: string) {
 }
 
 describe('first run', () => {
+  it('opens on a plain welcome with the way in and the way out, and no account form yet', async () => {
+    await renderApp('/mail');
+    expect(await screen.findByRole('heading', { name: 'Bienvenue sur Plimail' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Ajouter un compte mail' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Adresse e-mail' })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Boîtes aux lettres' })).toBeNull();
+  });
+
+  it('lets the user skip everything from the welcome and reach the mail', async () => {
+    const user = userEvent.setup();
+    const { router } = await renderApp('/mail');
+    await user.click(await screen.findByRole('button', { name: 'Passer' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Bienvenue sur Plimail' })).toBeNull());
+    expect(router.state.location.pathname).toBe('/mail');
+  });
+
+  it('lets the user skip the account, then asks for the theme, applies it at once, and opens the mail', async () => {
+    const user = userEvent.setup();
+    const { router } = await renderApp('/mail');
+    await startFlow(user);
+    await user.click(await screen.findByRole('button', { name: 'Passer' }));
+    const group = await screen.findByRole('group', { name: 'Choisissez l’apparence' });
+    await user.click(within(group).getByRole('radio', { name: 'Clair' }));
+    expect(document.documentElement.dataset.theme).toBe('light');
+    await user.click(screen.getByRole('button', { name: 'Ouvrir mon courrier' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Choisissez l’apparence' })).toBeNull());
+    expect(router.state.location.pathname).toBe('/mail');
+  });
+
+  it('goes from the first sync to the theme before the mail', async () => {
+    const user = userEvent.setup();
+    await toServerStep(user, 'noe@exemple.ch');
+    await connect(user, 'secret');
+    await screen.findByRole('list', { name: 'Dossiers à synchroniser' });
+    await user.click(screen.getByRole('button', { name: 'Continuer' }));
+    await screen.findByRole('progressbar', { name: 'Progression de la synchronisation' });
+    await user.click(screen.getByRole('button', { name: 'Continuer pendant la synchronisation' }));
+    expect(await screen.findByRole('group', { name: 'Choisissez l’apparence' })).toBeTruthy();
+  });
+
   it('shows the flow instead of the app when the user has no account, and fills the servers from the lookup', async () => {
     const user = userEvent.setup();
     await toServerStep(user, 'noe@exemple.ch');
@@ -57,13 +103,14 @@ describe('first run', () => {
   it('lets the user type the servers when the lookup finds nothing', async () => {
     const user = userEvent.setup();
     await toServerStep(user, 'noe@panne.test');
-    expect(screen.getByText(/Saisis les réglages du serveur à la main/)).toBeTruthy();
+    expect(screen.getByText(/Saisissez les réglages du serveur à la main/)).toBeTruthy();
     expect((screen.getByLabelText('Serveur IMAP') as HTMLInputElement).value).toBe('');
   });
 
   it('says what is wrong with the address, or that the lookups are rate limited, and stays on the step', async () => {
     const user = userEvent.setup();
     await renderApp('/mail');
+    await startFlow(user);
     await user.type(await screen.findByRole('textbox', { name: 'Adresse e-mail' }), 'noe@limite.test');
     await user.click(screen.getByRole('button', { name: 'Continuer' }));
     expect((await screen.findByRole('alert')).textContent).toMatch(/Trop de recherches/);
@@ -149,7 +196,30 @@ describe('first run', () => {
     });
     await waitFor(() => expect(bar.getAttribute('aria-valuenow')).toBe('25'));
     expect(screen.getByText('150 sur 600 mails')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Continuer en arrière-plan' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Continuer pendant la synchronisation' })).toBeTruthy();
+  });
+
+  it('offers the calendar and the contacts of the new account above the folders, unticked', async () => {
+    const user = userEvent.setup();
+    await toServerStep(user, 'noe@cloud.test');
+    await connect(user, 'secret');
+    const section = await screen.findByRole('region', { name: 'Agenda et contacts' });
+    const cards = await within(section).findByRole('checkbox', { name: /Activer les contacts/ });
+    expect(cards).toHaveProperty('checked', false);
+    expect(within(section).getByRole('checkbox', { name: /Activer l'agenda/ })).toHaveProperty(
+      'checked',
+      false,
+    );
+    expect(within(section).queryByRole('button', { name: 'Activer' })).toBeNull();
+    await user.click(cards);
+    await user.click(within(section).getByRole('button', { name: 'Activer' }));
+    expect(await within(section).findByText(/Activé/)).toBeTruthy();
+    expect(calls('addressBooks.addAccount')[0]?.body).toMatchObject({
+      serverUrl: 'https://cloud.test/remote.php/dav/',
+      mailAccountId: expect.any(String),
+    });
+    expect(calls('addressBooks.addAccount')[0]?.body).not.toHaveProperty('password');
+    expect(calls('calendar.addAccountFromMail')).toHaveLength(0);
   });
 
   it('says the choice could not be saved and lets the user go on without it', async () => {

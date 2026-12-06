@@ -1,4 +1,5 @@
 public import Foundation
+import HTTPTypes
 internal import OpenAPIRuntime
 
 // The calls of the reading, writing, agenda, contacts and settings screens.
@@ -45,14 +46,40 @@ extension PlimailClient {
 
     /// An image of a body, through the server's proxy: `reference` is the `u` of the proxy URL in the HTML.
     public func proxiedImage(messageId: String, reference: String, width: String? = nil) async throws -> Data {
-        try await signedIn {
-            let query = Operations.MailGetImage.Input.Query(u: reference, w: width)
-            switch try await client.mailGetImage(path: .init(id: messageId), query: query) {
-            case .ok(let ok): return try await Data(collecting: try ok.body.binary, upTo: 20 << 20)
-            case .unauthorized: throw PlimailError.unauthorized(nil)
-            case let other: throw Self.rejection(other)
+        var query = [URLQueryItem(name: "u", value: reference)]
+        if let width { query.append(URLQueryItem(name: "w", value: width)) }
+        return try await proxiedImage(messageId: messageId, query: query)
+    }
+
+    /// An image of a body, with the query of the proxy URL exactly as the server wrote it in the HTML: `u`,
+    /// `w`, and the signature `s` the server adds to the URLs it hands to other clients. The request goes out
+    /// with the app's own credential, so a signed or an unsigned URL both load.
+    public func proxiedImage(messageId: String, query: [URLQueryItem]) async throws -> Data {
+        let path = "/api/mail/messages/\(messageId)/image?" + query.map { item in
+            Self.queryEscape(item.name) + "=" + Self.queryEscape(item.value ?? "")
+        }.joined(separator: "&")
+        let operation = "mail_getImage"
+        return try await signedIn {
+            let request = HTTPRequest(method: .get, scheme: nil, authority: nil, path: path)
+            let (response, body) = try await AuthMiddleware(store: store).intercept(
+                request, body: nil, baseURL: serverURL, operationID: operation
+            ) { request, body, baseURL in
+                try await transport.send(request, body: body, baseURL: baseURL, operationID: operation)
+            }
+            switch response.status.code {
+            case 200:
+                guard let body else { throw PlimailError.rejected("emptyImage", message: nil) }
+                return try await Data(collecting: body, upTo: 20 << 20)
+            case 401: throw PlimailError.unauthorized(nil)
+            default: throw PlimailError.rejected("status\(response.status.code)", message: nil)
             }
         }
+    }
+
+    /// Percent-encodes a query name or value: everything but the unreserved characters.
+    static func queryEscape(_ text: String) -> String {
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        return text.addingPercentEncoding(withAllowedCharacters: allowed) ?? text
     }
 
     public func attachment(messageId: String, part: String, maxBytes: Int = 100 << 20) async throws -> Data {
@@ -145,6 +172,7 @@ extension PlimailClient {
             priority: message.priority == .normal ? nil : .init(rawValue: message.priority.rawValue),
             readReceipt: message.readReceipt ? true : nil,
             attachments: files.isEmpty ? nil : files,
+            undoSeconds: message.undoSeconds.map(Double.init),
             draft: message.draft.map { .init(uid: Double($0.uid), folder: $0.folder, accountId: $0.accountId) }
         )
         return try await signedIn {
@@ -317,6 +345,46 @@ extension PlimailClient {
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
             case .forbidden(let r): throw PlimailError.rejected("forbidden", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// Rewrites an event with the form's values (the whole series for a recurring one).
+    public func update(eventId: String, _ event: NewEvent) async throws {
+        let dates = event.apiDates()
+        let body = Components.Schemas.UpdateEventBody(
+            lang: "fr",
+            timezone: event.allDay ? nil : TimeZone.current.identifier,
+            summary: event.summary,
+            location: event.location,
+            allDay: event.allDay,
+            start: dates.start,
+            end: dates.end,
+            calendarId: event.calendarId
+        )
+        try await signedIn {
+            switch try await client.calendarUpdateEvent(path: .init(eventId: eventId), body: .json(body)) {
+            case .ok: return
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case .forbidden(let r): throw PlimailError.rejected("forbidden", message: try? r.body.json.error)
+            case .notFound(let r): throw PlimailError.rejected("notFound", message: try? r.body.json.error)
+            case .conflict(let r): throw PlimailError.rejected("conflict", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    public func deleteEvent(eventId: String) async throws {
+        try await signedIn {
+            let body = Operations.CalendarDeleteEvent.Input.Body.json(.init(lang: "fr", timezone: TimeZone.current.identifier))
+            switch try await client.calendarDeleteEvent(path: .init(eventId: eventId), body: body) {
+            case .ok: return
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .forbidden(let r): throw PlimailError.rejected("forbidden", message: try? r.body.json.error)
+            case .notFound(let r): throw PlimailError.rejected("notFound", message: try? r.body.json.error)
+            case .conflict(let r): throw PlimailError.rejected("conflict", message: try? r.body.json.error)
             case let other: throw Self.rejection(other)
             }
         }

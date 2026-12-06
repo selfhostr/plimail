@@ -52,7 +52,14 @@ import {
 } from '../mail/body.ts';
 import { type MailContext, MailRuntime } from '../mail/context.ts';
 import { MailOps } from '../mail/engine.ts';
-import { createFolder, deleteFolder, emptyFolder, renameFolder } from '../mail/folders.ts';
+import {
+  createFolder,
+  deleteFolder,
+  emptyFolder,
+  FolderMoveError,
+  moveFolder,
+  renameFolder,
+} from '../mail/folders.ts';
 import {
   fetchImage,
   IMAGE_FAILURE_CACHE_CONTROL,
@@ -60,12 +67,15 @@ import {
   imageHeaders,
   imageKey,
   imageRefsOf,
+  imageSignatureValid,
+  imageSigner,
   proxyWidth,
 } from '../mail/imageProxy.ts';
 import { categoryCounts, cursorPageable, decodeCursor, listMessages, pageOf } from '../mail/lists.ts';
 import { type Outbound, systemOutbound } from '../mail/outbound.ts';
 import { PartSizes } from '../mail/partStream.ts';
 import {
+  cadenceOf,
   getMessage,
   getReactions,
   getThread,
@@ -295,15 +305,16 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
   /** Users with a message source being fetched: it is buffered whole, so one at a time per user. */
   const rawsInProgress = new Set<string>();
   const { db } = ctx;
+  const cadence = cadenceOf(api.deps.engine);
 
   api.route(readRoute('mail.listFolders'), async (c, { params }) => {
-    const folders = await listFolders(db, c.get('userId'), params.id);
+    const folders = await listFolders(db, c.get('userId'), params.id, Date.now(), cadence);
     return folders ? c.json(folders) : fail(c, 404, 'Account not found');
   });
 
   api.route(readRoute('mail.unreadCounts'), async (c) => {
     c.header('Cache-Control', 'no-store');
-    return c.json(await unreadCounts(db, c.get('userId')));
+    return c.json(await unreadCounts(db, c.get('userId'), Date.now(), cadence));
   });
 
   api.route(
@@ -479,6 +490,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
         serveBody(loaded.row, await imagePrefs(db, userId), {
           remoteImages: query.remoteImages === '1',
           original: query.original === '1',
+          sign: imageSigner(api.deps.config.encryptionKey, userId),
         }),
       );
     },
@@ -497,6 +509,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
       const served = serveBody(loaded.row, await imagePrefs(db, userId), {
         remoteImages: query.remoteImages === '1',
         original: false,
+        sign: imageSigner(api.deps.config.encryptionKey, userId),
       });
       return c.body(renderDocument(served, query.theme ?? 'dark'), 200, RENDER_HEADERS);
     },
@@ -590,6 +603,9 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
       const userId = c.get('userId');
       // remoteImages 'never': the proxy loads nothing, whatever the reference.
       if ((await imagePrefs(db, userId)).never) return noBody(c, 404);
+      // Only a reference the body route signed for this user: not one the message wrote itself.
+      const sign = imageSigner(api.deps.config.encryptionKey, userId);
+      if (!imageSignatureValid(sign, params.id, query.u, query.s)) return noBody(c, 404);
       const width = proxyWidth(query.w);
       const images = ctx.runtime.images;
       const refsKey = `${userId}:${params.id}`;
@@ -861,7 +877,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
   });
 }
 
-const noOpts = { remoteImages: false, original: false };
+const noOpts = { remoteImages: false, original: false, sign: () => '' };
 
 function registerActions(api: Api, ctx: MailContext) {
   const { db } = ctx;
@@ -1097,6 +1113,29 @@ function registerActions(api: Api, ctx: MailContext) {
   );
 
   api.route(
+    actionRoute('mail.moveFolder'),
+    async (c, { body }) => {
+      if (!(await ownedAccount(db, c.get('userId'), body.accountId)))
+        return fail(c, 404, 'Account not found');
+      try {
+        const newPath = await moveFolder(ctx, body.accountId, body.path, body.parentPath);
+        return c.json({ ok: true as const, newPath });
+      } catch (err) {
+        if (err instanceof FolderMoveError) return fail(c, err.status, err.message, { code: err.code });
+        ctx.log.warn({ err, accountId: body.accountId }, 'move folder failed');
+        return fail(c, 502, 'Failed to move folder');
+      }
+    },
+    {
+      onInvalid: invalidWith((_p, field, issue) => {
+        if (issue.code === 'invalid_type') return 'accountId, path and parentPath required';
+        if (field === 'accountId') return 'Invalid account id';
+        return 'Invalid folder path';
+      }),
+    },
+  );
+
+  api.route(
     actionRoute('mail.emptyFolder'),
     async (c, { body }) => {
       const userId = c.get('userId');
@@ -1180,7 +1219,7 @@ function registerActions(api: Api, ctx: MailContext) {
       // disabled, engine not bridged yet). For all accounts the null one is always ours.
       ctx.runtime.background(ctx.log, 'manual sync', async () => {
         const announced = await syncAnnounced(ctx, userId, () =>
-          Promise.allSettled(ids.map((id) => ctx.ops.syncFolder(id, 'INBOX'))).then((results) => {
+          Promise.allSettled(ids.map((id) => ctx.ops.syncNow(id))).then((results) => {
             for (const r of results) {
               if (r.status === 'rejected') ctx.log.warn({ err: r.reason }, 'manual sync failed');
             }

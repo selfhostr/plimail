@@ -312,6 +312,20 @@ describe('auth.deviceLogin with a second factor', () => {
     expect(await events()).toContain('totp_fail:false');
   });
 
+  it('a TOTP code that signed in cannot turn two-factor off, the next one can', async () => {
+    const { secret } = await totpUser();
+    const now = Math.floor(Date.now() / 1000);
+    const used = await generate({ secret, epoch: now });
+    const signedIn = await webCode(await webPending(), used);
+    expect(signedIn.status).toBe(200);
+    const cookie = (signedIn.res.headers.getSetCookie()[0] ?? '').split(';')[0] as string;
+    const disable = (code: string) =>
+      call('POST', '/api/totp/disable', { cookie, body: { password: PASSWORD, code }, headers: XRW });
+    expect(await disable(used)).toMatchObject({ status: 403, body: { error: 'Invalid code' } });
+    expect((await disable(await generate({ secret, epoch: now + 30 }))).status).toBe(200);
+    expect((await t.pool.query('SELECT totp_enabled FROM users')).rows[0].totp_enabled).toBe(false);
+  });
+
   it('the code that turned two-factor on cannot sign in again', async () => {
     await user('ann');
     const web = await call('POST', '/api/auth/login', {
@@ -372,12 +386,14 @@ describe('auth.deviceLogin with a second factor', () => {
     expect(step2.body.token).toMatch(/^plmd_/);
   });
 
-  it('required second factor without any: enrollment happens on the web first', async () => {
+  it('required second factor, recovery address but the code mail fails: 503, no enrollment', async () => {
     await t.pool.query("INSERT INTO system_settings (key, value) VALUES ('mfa_enforcement', 'required')");
-    await user('ann');
+    await user('ann', { recovery_email: 'ann@example.org' });
+    deps.auth.mailer.fail = 'smtp down';
     const r = await deviceLogin({ username: 'ann', password: PASSWORD, ...DEVICE });
-    expect(r.body).toEqual({ requiresMFAEnrollment: true });
-    expect((await t.pool.query('SELECT count(*)::int AS n FROM device_tokens')).rows[0].n).toBe(0);
+    expect(r).toMatchObject({ status: 503, body: { code: 'code_not_sent' } });
+    expect(r.body.enrollmentToken).toBeUndefined();
+    expect((await t.pool.query('SELECT count(*)::int AS n FROM sessions')).rows[0].n).toBe(0);
   });
 
   it('a password changed between the two steps leaves the new device revoked', async () => {
@@ -392,6 +408,196 @@ describe('auth.deviceLogin with a second factor', () => {
     const r = await deviceLogin({ challenge, code });
     expect(r.status).toBe(200);
     expect((await call('GET', '/api/auth/me', { token: r.body.token })).status).toBe(401);
+  });
+});
+
+describe('device enrollment (second factor required, none yet)', () => {
+  const setupCall = (body: Record<string, unknown>, opts: { token?: string } = {}) =>
+    call('POST', '/api/auth/device-login/enrollment/setup', { body, ...opts });
+  const enableCall = (body: Record<string, unknown>, opts: { token?: string } = {}) =>
+    call('POST', '/api/auth/device-login/enrollment/enable', { body, ...opts });
+  const codeOf = (secret: string, at = Date.now()) => generate({ secret, epoch: Math.floor(at / 1000) });
+  const count = async (table: string) =>
+    (await t.pool.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n as number;
+
+  async function enrolling(name = 'ann'): Promise<{ id: string; enrollmentToken: string }> {
+    await t.pool.query(
+      "INSERT INTO system_settings (key, value) VALUES ('mfa_enforcement', 'required') ON CONFLICT DO NOTHING",
+    );
+    const id = await user(name);
+    const r = await deviceLogin({ username: name, password: PASSWORD, ...DEVICE });
+    expect(r.status).toBe(200);
+    return { id, enrollmentToken: r.body.enrollmentToken };
+  }
+
+  it('a token from the password, setup, a wrong code, then the right one: device signed in, codes shown once', async () => {
+    await t.pool.query("INSERT INTO system_settings (key, value) VALUES ('mfa_enforcement', 'required')");
+    const id = await user('ann');
+    const first = await deviceLogin({ username: 'ann', password: PASSWORD, ...DEVICE });
+    expect(first.status).toBe(200);
+    expect(first.res.headers.getSetCookie()).toEqual([]);
+    expect(first.body).toEqual({
+      requiresMFAEnrollment: true,
+      enrollmentToken: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+      expiresIn: 600,
+    });
+    const { enrollmentToken } = first.body;
+    // Stored under its hash only, and not as a session of the user.
+    const rows = (await t.pool.query('SELECT id, user_id, data::text AS data FROM sessions')).rows;
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).toMatch(/^devenrol:[0-9a-f]{64}$/);
+    expect(rows[0].user_id).toBeNull();
+    expect(`${rows[0].id}${rows[0].data}`).not.toContain(enrollmentToken);
+    expect(await count('device_tokens')).toBe(0);
+
+    // Enable before any setup: nothing to confirm.
+    expect(await enableCall({ enrollmentToken, code: '123456' })).toMatchObject({
+      status: 400,
+      body: { error: 'Setup session expired. Start over.' },
+    });
+    const setup = await setupCall({ enrollmentToken });
+    expect(setup.status).toBe(200);
+    expect(setup.res.headers.getSetCookie()).toEqual([]);
+    expect(setup.body.qrCode).toMatch(/^data:image\/png;base64,/);
+    const { secret } = setup.body as { secret: string };
+    // The secret is kept encrypted with the token.
+    const stored = (await t.pool.query('SELECT data::text AS data FROM sessions')).rows[0].data as string;
+    expect(stored).not.toContain(secret);
+
+    expect(await enableCall({ enrollmentToken, code: '000000' })).toMatchObject({
+      status: 400,
+      body: { error: 'Invalid code, check your device clock and try again.' },
+    });
+    const code = await codeOf(secret);
+    const done = await enableCall({ enrollmentToken, code });
+    expect(done.status).toBe(200);
+    expect(done.res.headers.getSetCookie()).toEqual([]);
+    expect(done.body.token).toMatch(/^plmd_[A-Za-z0-9_-]{43}$/);
+    expect(done.body.recoveryCodes).toHaveLength(10);
+    expect(done.body.user).toMatchObject({ id, totpEnabled: true });
+    expect(done.body.device).toMatchObject({ name: 'Pixel 9', platform: 'android' });
+    const row = (await t.pool.query('SELECT totp_enabled, totp_secret FROM users')).rows[0];
+    expect(row.totp_enabled).toBe(true);
+    expect(row.totp_secret).not.toContain(secret);
+    expect((await call('GET', '/api/auth/me', { token: done.body.token })).status).toBe(200);
+    await backgroundIdle();
+    expect(await events()).toEqual(
+      expect.arrayContaining(['totp_fail:false', 'totp_success:true', 'device_login:true']),
+    );
+
+    // Single use: the token is gone, and so is its session row.
+    expect(await enableCall({ enrollmentToken, code })).toMatchObject({
+      status: 400,
+      body: { error: 'No pending enrollment' },
+    });
+    expect(await setupCall({ enrollmentToken })).toMatchObject({ status: 400 });
+    expect(await count('sessions')).toBe(0);
+    // The code that enrolled cannot sign another device in (user_totp_steps), and the second factor is now asked.
+    const again = await deviceLogin({ username: 'ann', password: PASSWORD, ...DEVICE });
+    expect(again.body.requiresTOTP).toBe(true);
+    expect((await deviceLogin({ challenge: again.body.challenge, code })).status).toBe(401);
+  });
+
+  it('the token is good for nothing else: not a bearer, not a cookie, not a challenge', async () => {
+    const { enrollmentToken } = await enrolling();
+    expect((await call('GET', '/api/auth/me', { token: enrollmentToken })).status).toBe(401);
+    expect((await call('GET', '/api/totp/setup', { token: enrollmentToken })).status).toBe(401);
+    expect(
+      (await call('GET', '/api/auth/me', { cookie: `connect.sid=devenrol:${enrollmentToken}` })).status,
+    ).toBe(401);
+    expect(await deviceLogin({ challenge: enrollmentToken, code: '123456' })).toMatchObject({
+      status: 400,
+      body: { error: 'No pending authentication' },
+    });
+    // Nor does a sign-in challenge open the enrollment.
+    const secret = newTotpSecret();
+    await user('bob', { totp_enabled: true, totp_secret: encryptTotpSecret(secret, TEST_ENCRYPTION_KEY) });
+    const { challenge } = (await deviceLogin({ username: 'bob', password: PASSWORD, ...DEVICE })).body;
+    expect(await setupCall({ enrollmentToken: challenge })).toMatchObject({
+      status: 400,
+      body: { error: 'No pending enrollment' },
+    });
+    for (const bad of [undefined, 'x', 'A'.repeat(43)]) {
+      expect((await setupCall({ enrollmentToken: bad })).status).toBe(400);
+      expect((await enableCall({ enrollmentToken: bad, code: '123456' })).status).toBe(400);
+    }
+    // A device already signed in cannot use the enrollment steps.
+    await user('carl');
+    await t.pool.query("UPDATE system_settings SET value = 'off' WHERE key = 'mfa_enforcement'");
+    const token = await signIn('carl');
+    expect(await setupCall({ enrollmentToken }, { token })).toMatchObject({
+      status: 400,
+      body: { code: 'bearer_not_allowed' },
+    });
+    expect(await enableCall({ enrollmentToken, code: '123456' }, { token })).toMatchObject({
+      status: 400,
+      body: { code: 'bearer_not_allowed' },
+    });
+  });
+
+  it('expires after 10 minutes', async () => {
+    const { enrollmentToken } = await enrolling();
+    const { secret } = (await setupCall({ enrollmentToken })).body;
+    const later = Date.now() + 10 * 60 * 1000 + 1000;
+    (deps.auth as { now: () => number }).now = () => later;
+    expect(await enableCall({ enrollmentToken, code: await codeOf(secret, later) })).toMatchObject({
+      status: 400,
+      body: { error: 'Session expired. Please log in again.' },
+    });
+    expect(await count('sessions')).toBe(0);
+    expect((await t.pool.query('SELECT totp_enabled FROM users')).rows[0].totp_enabled).toBe(false);
+  });
+
+  it('a password changed since the first step enrolls nothing', async () => {
+    const { id, enrollmentToken } = await enrolling();
+    const { secret } = (await setupCall({ enrollmentToken })).body;
+    await bumpSessionEpoch(t.db, id);
+    expect(await enableCall({ enrollmentToken, code: await codeOf(secret) })).toMatchObject({
+      status: 400,
+      body: { error: 'Session expired. Please log in again.' },
+    });
+    expect((await t.pool.query('SELECT totp_enabled, totp_secret FROM users')).rows[0]).toEqual({
+      totp_enabled: false,
+      totp_secret: null,
+    });
+    expect(await count('device_tokens')).toBe(0);
+  });
+
+  it('never replaces an authenticator turned on meanwhile', async () => {
+    const { id, enrollmentToken } = await enrolling();
+    const { secret } = (await setupCall({ enrollmentToken })).body;
+    const theirs = encryptTotpSecret(newTotpSecret(), TEST_ENCRYPTION_KEY);
+    await t.pool.query('UPDATE users SET totp_enabled = true, totp_secret = $1 WHERE id = $2', [theirs, id]);
+    expect((await enableCall({ enrollmentToken, code: await codeOf(secret) })).status).toBe(400);
+    expect((await t.pool.query('SELECT totp_secret FROM users')).rows[0].totp_secret).toBe(theirs);
+    expect(await count('device_tokens')).toBe(0);
+  });
+
+  it('shares the second factor budget: the sixth try is 429 and ends the token', async () => {
+    const { enrollmentToken } = await enrolling();
+    const { secret } = (await setupCall({ enrollmentToken })).body;
+    for (let i = 0; i < 5; i++) {
+      expect((await enableCall({ enrollmentToken, code: '000000' })).status).toBe(400);
+    }
+    expect((await enableCall({ enrollmentToken, code: await codeOf(secret) })).status).toBe(429);
+    expect(await count('sessions')).toBe(0);
+    expect((await t.pool.query('SELECT totp_enabled FROM users')).rows[0].totp_enabled).toBe(false);
+  });
+
+  it('with too many devices nothing is turned on (the codes would be lost)', async () => {
+    const { id, enrollmentToken } = await enrolling();
+    await t.pool.query(
+      `INSERT INTO device_tokens (user_id, token_hash, name, platform)
+       SELECT $1, md5(g::text), 'old', 'ios' FROM generate_series(1, 50) g`,
+      [id],
+    );
+    const { secret } = (await setupCall({ enrollmentToken })).body;
+    expect(await enableCall({ enrollmentToken, code: await codeOf(secret) })).toMatchObject({
+      status: 409,
+      body: { code: 'too_many_devices' },
+    });
+    expect((await t.pool.query('SELECT totp_enabled FROM users')).rows[0].totp_enabled).toBe(false);
+    expect(await count('totp_recovery_codes')).toBe(0);
   });
 });
 

@@ -1,8 +1,11 @@
 import Foundation
 import Observation
 import PlimailKit
+import UIKit
 
-/// Where the app is in sign-in, and the client once there is a server.
+/// Where the app is in sign-in, and the client once there is a server. The app holds a device token
+/// (`auth.deviceLogin`, or a QR pairing with a signed-in browser), refreshed once a day, and locks itself with
+/// the account's PIN when it comes back after the account's delay.
 @MainActor @Observable
 final class AppModel {
     enum Screen: Equatable {
@@ -10,15 +13,38 @@ final class AppModel {
         case server
         case signIn
         case totp
+        /// The server requires 2FA and the account has none: the authenticator is set up here.
+        case enrollment
+        /// The recovery codes of the new authenticator, shown once before the mail opens.
+        case recoveryCodes
+        /// A browser's QR was scanned: the user confirms on the computer.
+        case pairing
         case mail(User)
     }
 
     private static let serverKey = "serverURL"
+    private static let refreshedKey = "deviceTokenRefreshedAt"
+    private static let leftKey = "leftAt"
+    /// A day between refreshes, as the spec asks of the apps.
+    private static let refreshInterval: TimeInterval = 86_400
 
     private(set) var screen: Screen = .server
     private(set) var client: PlimailClient?
     private(set) var busy = false
     var errorMessage: String?
+    /// The second step of a sign-in: its challenge, and the address the code was mailed to (nil: TOTP).
+    private(set) var codeHint: String?
+    private var challenge: String?
+    private(set) var pairing: PairingClaim?
+    private var enrollmentToken: String?
+    private var enrollmentUsername = ""
+    /// The authenticator being set up (nil until the server answered).
+    private(set) var enrollment: TotpEnrollment?
+    private(set) var recoveryCodes: [String] = []
+    private var enrolledUser: User?
+    /// The PIN screen covers the app.
+    private(set) var locked = false
+    private(set) var lockSettings: LockSettings?
 
     private let defaults: UserDefaults
     private let store: any CredentialStore
@@ -27,7 +53,7 @@ final class AppModel {
         self.defaults = defaults
         self.store = store
         if ProcessInfo.processInfo.arguments.contains("-reset") {
-            defaults.removeObject(forKey: Self.serverKey)
+            for key in [Self.serverKey, Self.refreshedKey, Self.leftKey] { defaults.removeObject(forKey: key) }
             store.save(nil)
         }
         guard let saved = defaults.url(forKey: Self.serverKey) else { return }
@@ -46,9 +72,22 @@ final class AppModel {
         return url.scheme == "https" ? url.absoluteString.replacingOccurrences(of: "https://", with: "") : url.absoluteString
     }
 
+    /// What the server records for this device ("iPhone de Alex").
+    static var deviceName: String {
+        let name = UIDevice.current.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return String((name.isEmpty ? "iPhone" : name).prefix(100))
+    }
+
     private func resume(_ client: PlimailClient) async {
         do {
-            screen = .mail(try await client.currentUser())
+            let user = try await client.currentUser()
+            await loadLock()
+            // Coming back to a closed app counts as coming back: the time away is the time it was closed.
+            let away = (defaults.object(forKey: Self.leftKey) as? Date).map { Date.now.timeIntervalSince($0) } ?? .infinity
+            locked = lockSettings?.locks(after: away) ?? false
+            screen = .mail(user)
+            await refreshIfDue()
+            Task { await PushCenter.shared.enable(client: client) }
         } catch {
             screen = .server
         }
@@ -65,25 +104,89 @@ final class AppModel {
         }
     }
 
+    // MARK: Password sign-in
+
     func signIn(username: String, password: String) async {
         guard let client else { return }
         await run {
-            switch try await client.login(username: username, password: password) {
-            case .signedIn(let user): screen = .mail(user)
-            case .totpRequired: screen = .totp
-            case .unsupportedChallenge:
-                errorMessage = String(localized: "Terminez cette connexion dans Plimail sur ordinateur, puis réessayez.")
+            switch try await client.deviceLogin(username: username, password: password, deviceName: Self.deviceName) {
+            case .signedIn(let user):
+                await signedIn(user)
+            case .totpRequired(let challenge):
+                self.challenge = challenge
+                codeHint = nil
+                screen = .totp
+            case .emailCodeRequired(let challenge, let hint):
+                self.challenge = challenge
+                codeHint = hint
+                screen = .totp
+            case .enrollmentRequired(let token):
+                enrollmentToken = token
+                enrollmentUsername = username
+                enrollment = nil
+                screen = .enrollment
+            case .enrollmentRequiredOnWeb:
+                errorMessage = String(localized: "Activez la double authentification depuis le site web.")
             }
         }
     }
 
     func verify(code: String) async {
-        guard let client else { return }
-        await run { screen = .mail(try await client.verifyTOTP(code: code)) }
+        guard let client, let challenge else { return }
+        await run { await signedIn(try await client.verifyDeviceCode(challenge: challenge, code: code)) }
     }
 
     func cancelTOTP() {
-        store.save(nil)
+        challenge = nil
+        codeHint = nil
+        errorMessage = nil
+        screen = .signIn
+    }
+
+    // MARK: Enrolling the required second factor
+
+    /// Asks for a secret (the enrolment screen shows it); a second call replaces the first one.
+    func beginEnrollment() async {
+        guard let client, let enrollmentToken, enrollment == nil else { return }
+        await run { enrollment = try await client.enrollmentSetup(token: enrollmentToken, username: enrollmentUsername) }
+    }
+
+    /// The first code of the new authenticator: it turns 2FA on and signs this device in, then the recovery codes
+    /// are shown, once, before the mail opens.
+    func enable(code: String) async {
+        guard let client, let enrollmentToken else { return }
+        await run {
+            do {
+                let enrolled = try await client.enrollmentEnable(token: enrollmentToken, code: code)
+                recoveryCodes = enrolled.recoveryCodes
+                enrolledUser = enrolled.user
+                self.enrollmentToken = nil
+                enrollment = nil
+                screen = .recoveryCodes
+            } catch PlimailError.rejected(let reason, _) where reason == "invalidCode" {
+                errorMessage = String(localized: "Code incorrect. Vérifiez l'heure de votre téléphone et réessayez.")
+            } catch PlimailError.rejected(let reason, _) where reason == "expired" || reason == "tooManyRequests" {
+                // The token is over: only the password gets a new one.
+                let tooMany = reason == "tooManyRequests"
+                cancelEnrollment()
+                errorMessage = tooMany
+                    ? String(localized: "Trop de tentatives. Reconnectez-vous dans quelques minutes.")
+                    : String(localized: "La session a expiré. Reconnectez-vous.")
+            }
+        }
+    }
+
+    /// "Je les ai notés": the mail opens.
+    func acknowledgeRecoveryCodes() async {
+        guard let user = enrolledUser else { return }
+        recoveryCodes = []
+        enrolledUser = nil
+        await signedIn(user)
+    }
+
+    func cancelEnrollment() {
+        enrollmentToken = nil
+        enrollment = nil
         errorMessage = nil
         screen = .signIn
     }
@@ -93,14 +196,158 @@ final class AppModel {
         screen = .server
     }
 
+    // MARK: QR pairing (flow A)
+
+    /// Signs this phone in with the pairing code of a browser's QR: the server is the QR's, the browser confirms.
+    func pair(with payload: QrPayload) async {
+        guard case .pair(let server, let code) = payload else { return }
+        await run {
+            let client = PlimailClient(serverURL: server, store: store)
+            try await client.probe()
+            pairing = try await client.claimPairing(code: code, deviceName: Self.deviceName)
+            defaults.set(server, forKey: Self.serverKey)
+            self.client = client
+            screen = .pairing
+        }
+        await waitForPairing()
+    }
+
+    /// Asks for the token until the computer confirms, refuses, or the code runs out.
+    private func waitForPairing() async {
+        while screen == .pairing, let client, let claim = pairing {
+            do {
+                switch try await client.exchangePairing(claim) {
+                case .completed(let user):
+                    pairing = nil
+                    await signedIn(user)
+                case .waiting:
+                    continue
+                }
+            } catch is CancellationError {
+                return
+            } catch let error as URLError where error.code == .timedOut || error.code == .networkConnectionLost {
+                // A long poll cut on the way: ask again.
+                try? await Task.sleep(for: .seconds(1))
+            } catch {
+                guard screen == .pairing else { return }
+                pairing = nil
+                screen = .server
+                errorMessage = Self.pairingMessage(for: error)
+            }
+        }
+    }
+
+    func cancelPairing() {
+        pairing = nil
+        errorMessage = nil
+        screen = .server
+    }
+
+    static func pairingMessage(for error: any Error) -> String {
+        switch error {
+        case PlimailError.rejected(let code, _) where code == "denied":
+            String(localized: "La connexion a été refusée sur l'ordinateur.")
+        case PlimailError.rejected(let code, _) where code == "expired":
+            String(localized: "Ce QR code a expiré ou a déjà servi. Affichez-en un nouveau sur l'ordinateur.")
+        case PlimailError.rejected(let code, _) where code == "too_many_devices":
+            String(localized: "Trop d'appareils sont connectés. Déconnectez-en un dans Plimail sur ordinateur.")
+        case PlimailError.rejected(let code, _) where code == "tooManyRequests":
+            String(localized: "Trop de tentatives. Réessayez dans quelques minutes.")
+        case is URLError:
+            String(localized: "Le serveur ne répond pas. Vérifiez la connexion.")
+        default:
+            String(localized: "L'appairage a échoué. Recommencez depuis l'ordinateur.")
+        }
+    }
+
+    // MARK: Signed in
+
+    private func signedIn(_ user: User) async {
+        challenge = nil
+        codeHint = nil
+        defaults.set(Date.now, forKey: Self.refreshedKey)
+        defaults.removeObject(forKey: Self.leftKey)
+        locked = false
+        screen = .mail(user)
+        await loadLock()
+        // In the background: the APNs answer must not hold up the mail.
+        if let client { Task { await PushCenter.shared.enable(client: client) } }
+    }
+
+    /// A new device token once a day (single flight in the client); a failed refresh keeps the old one.
+    func refreshIfDue() async {
+        guard let client else { return }
+        if let last = defaults.object(forKey: Self.refreshedKey) as? Date,
+            Date.now.timeIntervalSince(last) < Self.refreshInterval
+        {
+            return
+        }
+        do {
+            if try await client.refreshDeviceToken() != nil { defaults.set(Date.now, forKey: Self.refreshedKey) }
+        } catch PlimailError.unauthorized {
+            sessionEnded()
+        } catch {
+            // Offline or refused for now: the token still works, the next return tries again.
+        }
+    }
+
+    // MARK: Lock
+
+    func loadLock() async {
+        guard let client, let settings = try? await client.lockSettings() else { return }
+        lockSettings = settings
+    }
+
+    /// The app leaves the screen.
+    func didLeave() {
+        guard case .mail = screen else { return }
+        defaults.set(Date.now, forKey: Self.leftKey)
+    }
+
+    /// The app is back: the PIN when it was away long enough, then a token refresh when one is due.
+    func didReturn() async {
+        guard case .mail = screen else { return }
+        if let left = defaults.object(forKey: Self.leftKey) as? Date, !locked {
+            locked = lockSettings?.locks(after: Date.now.timeIntervalSince(left)) ?? false
+        }
+        defaults.removeObject(forKey: Self.leftKey)
+        await refreshIfDue()
+        await loadLock()
+    }
+
+    /// The account's PIN, checked by the server (five wrong ones sign this device out).
+    func unlock(pin: String) async -> UnlockResult? {
+        guard let client else { return nil }
+        do {
+            let result = try await client.unlock(pin: pin)
+            switch result {
+            case .unlocked: locked = false
+            case .signedOut: sessionEnded()
+            case .wrongPin: break
+            }
+            return result
+        } catch {
+            errorMessage = failure(error)
+            return nil
+        }
+    }
+
+    /// Face ID or Touch ID, on this device only.
+    func unlockWithBiometrics() {
+        locked = false
+    }
+
     func signOut() async {
+        await PushCenter.shared.disable(client: client)
         await client?.logout()
+        locked = false
         screen = .server
     }
 
     /// A refused session sends the user back to sign in.
     func sessionEnded() {
         store.save(nil)
+        locked = false
         screen = .server
     }
 
@@ -129,8 +376,13 @@ final class AppModel {
         do {
             try await action()
         } catch {
-            errorMessage = Self.message(for: error, screen: screen)
+            errorMessage = screen == .server ? Self.pairingOrServerMessage(error) : Self.message(for: error, screen: screen)
         }
+    }
+
+    private static func pairingOrServerMessage(_ error: any Error) -> String {
+        if case PlimailError.rejected = error { return pairingMessage(for: error) }
+        return message(for: error, screen: .server)
     }
 
     static func message(for error: any Error, screen: Screen) -> String {
@@ -143,6 +395,10 @@ final class AppModel {
                 : String(localized: "Identifiant ou mot de passe incorrect.")
         case PlimailError.rejected(let reason, _) where reason == "tooManyRequests":
             return String(localized: "Trop de tentatives. Réessayez dans quelques minutes.")
+        case PlimailError.rejected(let reason, _) where reason == "code_not_sent":
+            return String(localized: "Le code de connexion n'a pas pu être envoyé. Réessayez dans quelques minutes.")
+        case PlimailError.rejected(let reason, _) where reason == "conflict" || reason == "too_many_devices":
+            return String(localized: "Trop d'appareils sont connectés. Déconnectez-en un dans Plimail sur ordinateur.")
         case is URLError:
             return String(localized: "Le serveur ne répond pas. Vérifiez l'adresse et la connexion.")
         default:

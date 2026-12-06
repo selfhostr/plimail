@@ -11,7 +11,20 @@ export function faviconUrl(domain: string): string {
   return buildPath(route('senderFavicons.get').path, { domain });
 }
 
-/** The sender's square: its domain's favicon, or a person when there is none. Decorative. */
+/** Stable hue (0-359) of an address: the same sender gets the same color everywhere. */
+export function avatarHue(email: string | null): number {
+  let h = 0;
+  for (const ch of (email ?? '').trim().toLowerCase()) h = (h * 31 + ch.codePointAt(0)!) % 360;
+  return h;
+}
+
+/** First letter or digit of the address (upper case), `?` when there is none. */
+export function avatarInitial(email: string | null): string {
+  const m = /[\p{L}\p{N}]/u.exec((email ?? '').trim());
+  return m ? m[0].toUpperCase() : '?';
+}
+
+/** The sender's square: its domain's favicon, or the person icon when none is found. Decorative. */
 export function Favicon({ email }: { email: string | null }) {
   const domain = faviconDomain(email);
   const [failed, setFailed] = useState(false);
@@ -33,7 +46,9 @@ export function Favicon({ email }: { email: string | null }) {
           }}
         />
       ) : (
-        <IconPerson />
+        <span data-avatar-person="" style={{ display: 'contents' }}>
+          <IconPerson />
+        </span>
       )}
     </span>
   );

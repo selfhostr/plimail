@@ -1,8 +1,10 @@
 import { route } from '@plimail/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
+import { setExpectedUser } from '../../app/activeUser.ts';
 import { api } from '../../app/api.ts';
-import { safeRedirect } from './session.ts';
+import { forgetUnlockedKeys } from '../../pgp/session.ts';
+import { type Notice, safeRedirect } from './session.ts';
 
 export function useRegistrationStatus() {
   return useQuery({
@@ -36,6 +38,8 @@ export function useFinishSignIn() {
   const queryClient = useQueryClient();
   const router = useRouter();
   return async (redirect?: string) => {
+    // The user the page shows changes: the next `auth.me` says who (multi-session, activeUser.ts).
+    setExpectedUser(null);
     queryClient.clear();
     await router.navigate({ href: safeRedirect(redirect), replace: true });
   };
@@ -45,7 +49,7 @@ export function useFinishSignIn() {
 export function useSignOut() {
   const queryClient = useQueryClient();
   const router = useRouter();
-  return async () => {
+  return async (notice: Notice = 'signedOut') => {
     let endSessionUrl: string | null = null;
     try {
       ({ endSessionUrl } = await api.call(route('auth.logout'), { body: {} }));
@@ -53,10 +57,11 @@ export function useSignOut() {
       // The session ends on the server or it is already gone: the sign-in page is right either way.
     }
     queryClient.clear();
+    forgetUnlockedKeys();
     if (endSessionUrl && /^https:\/\//.test(endSessionUrl)) {
       window.location.assign(endSessionUrl);
       return;
     }
-    await router.navigate({ to: '/login', search: { notice: 'signedOut' }, replace: true });
+    await router.navigate({ to: '/login', search: { notice }, replace: true });
   };
 }

@@ -231,6 +231,8 @@ export const aiRoutes = defineRoutes([
       429: AiQuotaError,
       502: AiUpstreamError,
     },
+    // With `Accept: text/event-stream`: `delta` any number of times, then one `result` or one `error`.
+    stream: { events: { delta: SseDelta, result: AiResult, error: SseError }, json: true },
     spec: 'specs/api/ai.md#airun',
   },
   {
@@ -249,6 +251,7 @@ export const aiRoutes = defineRoutes([
       429: AiQuotaError,
       502: AiUpstreamError,
     },
+    stream: { events: { delta: SseDelta, done: SseDone, error: SseChatError } },
     spec: 'specs/api/ai.md#aichat',
   },
 ] as const);

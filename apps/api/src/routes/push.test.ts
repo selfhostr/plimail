@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PgSessionStore } from '../pgSessionStore.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../testing.ts';
-import { pushDevicesOf } from './push.ts';
+import { pushDevicesOf, REGISTERS_PER_MINUTE } from './push.ts';
 
 type Row = Record<string, unknown>;
 let t: TestDb;
@@ -158,6 +158,21 @@ describe('push.registerDevice', () => {
     expect(
       (await w.call('POST', '/api/push/devices', reg({ endpoint: endpoint('c0'), locale: 'de' }))).status,
     ).toBe(200);
+  });
+});
+
+describe('push.registerDevice rate limit', () => {
+  it(`answers 429 with Retry-After past ${REGISTERS_PER_MINUTE} calls a minute, per user`, async () => {
+    const w = await world();
+    for (let i = 0; i < REGISTERS_PER_MINUTE; i++) {
+      expect((await w.call('POST', '/api/push/devices', reg())).status).toBe(200);
+    }
+    const over = await w.call('POST', '/api/push/devices', reg());
+    expect(over).toEqual({
+      status: 429,
+      body: { error: 'Too many push registrations. Try again in a minute.' },
+    });
+    expect((await w.call('POST', '/api/push/devices', reg(), w.bobCookie)).status).toBe(200);
   });
 });
 

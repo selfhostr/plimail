@@ -80,6 +80,12 @@ const sendError = (c: C, err: unknown) => {
 /** Immediate and held sends a user may start in a minute (scheduled sends have their own 30, in Postgres). */
 export const SENDS_PER_MINUTE = 30;
 
+/**
+ * Draft saves a user may make in a minute: each one may fetch forwarded parts again and write up to 35 MB
+ * over IMAP. An autosave every few seconds stays far below.
+ */
+export const DRAFT_SAVES_PER_MINUTE = 60;
+
 /** The JSON body as express.json() read it: `{}` for anything that is not JSON. Null: malformed. */
 async function readJson(c: C): Promise<Record<string, unknown> | null> {
   if (!/^application\/(?:[\w.+-]+\+)?json\b/i.test(c.req.header('content-type') ?? '')) return {};
@@ -579,6 +585,16 @@ export function registerMailSendRoutes(api: Api): void {
     async (c) => {
       const svc = svcOf(c);
       const userId = c.get('userId');
+      const rate = c
+        .get('deps')
+        .mailAccounts.rateLimiter.consume(`draft:${userId}`, DRAFT_SAVES_PER_MINUTE, 60_000);
+      if (rate.limited) {
+        c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
+        return answer(c, 429, {
+          error: 'Too many draft saves in a short time. Try again in a minute.',
+          code: 'rate_limited',
+        });
+      }
       const body = await readJson(c);
       if (body === null) return answer(c, 400, { error: 'Invalid JSON body' });
       const widened = Array.isArray(body.uploadedAttachments) && body.uploadedAttachments.length > 0;

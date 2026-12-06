@@ -1,6 +1,7 @@
 // A stand-in for the Plimail API that the UI test runs the app against (`node server.mjs`, PORT 8787).
 // Same answers as PlimailKitTesting.FixtureTransport: the fixtures, the user `alex` / `demo-password`,
 // TOTP `123456`, and the session in a `connect.sid` cookie. No dependencies.
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
@@ -30,6 +31,19 @@ for (const e of calendar.events) {
   e.start = move(e.start);
   e.end = move(e.end);
   e.id = `${e.eventId}:${e.start}`;
+}
+let draftUid = 100;
+// `limit` and `cursor` (the offset as text) over a fixture list, as the server pages.
+function page(list, params) {
+  const all = list?.messages ?? [];
+  const start = Number(params.get('cursor') ?? 0) || 0;
+  const limit = Number(params.get('limit') ?? 50) || 50;
+  const end = Math.min(all.length, start + limit);
+  return {
+    messages: all.slice(start, end),
+    total: all.length,
+    nextCursor: end < all.length ? String(end) : null,
+  };
 }
 const findMessage = (id) =>
   Object.values(messages)
@@ -92,6 +106,32 @@ function bodyOf(m, remoteImages) {
   };
 }
 
+// Device tokens (Authorization: Bearer plmd_...), the QR pairing of flow A and the browser request of flow B,
+// as PlimailKitTesting.FixtureTransport answers them. The pairing completes on its second exchange: the browser
+// "confirms" meanwhile.
+const PAIRING_CODE = `pair${'A'.repeat(39)}`;
+const LOGIN_REQUEST = `login${'B'.repeat(38)}`;
+const LOCK_PIN = '1234';
+const tokens = new Set();
+const pairings = new Map();
+let unlockFailures = 0;
+const device = {
+  id: 'd0000000-0000-4000-8000-000000000001',
+  name: 'iPhone',
+  platform: 'ios',
+  createdAt: '2026-12-03T08:00:00.000Z',
+  lastUsedAt: null,
+  lastIp: null,
+  current: false,
+};
+const issueToken = () => {
+  const token = `plmd_${randomBytes(32).toString('base64url')}`;
+  tokens.add(token);
+  return token;
+};
+const s256 = (verifier) => createHash('sha256').update(verifier).digest('base64url');
+const later = (seconds) => new Date(Date.now() + seconds * 1000).toISOString();
+
 createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const session = /(?:^|;\s*)connect\.sid=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
@@ -111,9 +151,103 @@ createServer(async (req, res) => {
     if (session !== PENDING || code !== '123456') return send(res, 401, { error: 'Invalid code' });
     return send(res, 200, { user }, SIGNED_IN);
   }
-  if (session !== SIGNED_IN) return send(res, 401, { error: 'Not authenticated' });
+  if (route === 'POST /api/auth/device-login') {
+    const body = await readJson(req);
+    if (body.challenge !== undefined) {
+      if (body.challenge !== 'challenge-1') return send(res, 400, { error: 'No pending authentication' });
+      if (body.code !== '123456') return send(res, 401, { error: 'Invalid code' });
+      return send(res, 200, { token: issueToken(), expiresAt: later(90 * 86400), device, user });
+    }
+    if (body.username !== 'alex' || body.password !== 'demo-password') {
+      return send(res, 401, { error: 'Invalid credentials' });
+    }
+    if (typeof body.deviceName !== 'string' || body.platform !== 'ios') {
+      return send(res, 400, { error: 'deviceName is required (1 to 100 characters)' });
+    }
+    return send(res, 200, { requiresTOTP: true, challenge: 'challenge-1', expiresIn: 300 });
+  }
+  if (route === 'POST /api/auth/qr/pairings/claim') {
+    const { code, codeChallenge } = await readJson(req);
+    if (code !== PAIRING_CODE || typeof codeChallenge !== 'string') {
+      return send(res, 404, { error: 'Pairing code not found or expired', code: 'expired' });
+    }
+    const id = `pairing${'C'.repeat(36)}`;
+    pairings.set(id, { challenge: codeChallenge, exchanges: 0 });
+    return send(res, 200, { id, status: 'claimed', expiresAt: later(120), expiresIn: 120 });
+  }
+  if (route === 'POST /api/auth/qr/pairings/exchange') {
+    const { id, codeVerifier } = await readJson(req);
+    const pairing = pairings.get(id);
+    if (!pairing) return send(res, 404, { error: 'Pairing not found or expired', code: 'expired' });
+    if (s256(codeVerifier ?? '') !== pairing.challenge) {
+      return send(res, 403, { error: 'Wrong verifier', code: 'wrong_verifier' });
+    }
+    pairing.exchanges += 1;
+    if (pairing.exchanges === 1) {
+      // The computer has not confirmed yet: answer after a moment, as the long poll does.
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return send(res, 200, { status: 'claimed', expiresAt: later(120) });
+    }
+    pairings.delete(id);
+    return send(res, 200, { status: 'completed', token: issueToken(), device, user });
+  }
+  const bearer = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
+  if (bearer && !tokens.has(bearer))
+    return send(res, 401, { error: 'Not authenticated', code: 'invalid_token' });
+  if (session !== SIGNED_IN && !bearer) return send(res, 401, { error: 'Not authenticated' });
+  if (route === 'POST /api/auth/device-refresh') {
+    if (!bearer)
+      return send(res, 400, { error: 'Only a device token can be refreshed', code: 'device_token_required' });
+    tokens.delete(bearer);
+    return send(res, 200, {
+      token: issueToken(),
+      expiresAt: later(90 * 86400),
+      device: { ...device, current: true },
+    });
+  }
+  // No relay on the mock, as on an instance without one: the app registers nothing.
+  if (route === 'GET /api/push/config') return send(res, 200, { vapidPublicKey: null, relayUrl: null });
+  if (route === 'GET /api/auth/preferences') return send(res, 200, { autoLockMinutes: '1', theme: 'dark' });
+  if (route === 'POST /api/auth/unlock') {
+    const { pin } = await readJson(req);
+    if (pin === LOCK_PIN) {
+      unlockFailures = 0;
+      return send(res, 200, { ok: true });
+    }
+    unlockFailures += 1;
+    if (unlockFailures >= 5) {
+      if (bearer) tokens.delete(bearer);
+      return send(res, 401, { error: 'Too many attempts', signedOut: true });
+    }
+    return send(res, 401, { error: 'Incorrect PIN' });
+  }
+  if (route === `POST /api/auth/qr/logins/${LOGIN_REQUEST}/scan`) {
+    return send(res, 200, {
+      id: LOGIN_REQUEST,
+      status: 'scanned',
+      createdAt: new Date(Date.now() - 12_000).toISOString(),
+      expiresAt: later(108),
+      pinRequired: true,
+      requester: {
+        ip: '198.51.100.7',
+        location: { city: 'Lausanne', country: 'Suisse' },
+        browser: 'Firefox 140',
+        os: 'Linux',
+        userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0',
+        sameNetwork: false,
+      },
+    });
+  }
+  if (route === `POST /api/auth/qr/logins/${LOGIN_REQUEST}/approve`) {
+    const { pin } = await readJson(req);
+    if (pin === undefined)
+      return send(res, 403, { error: 'Enter your lock PIN to approve', code: 'pin_required' });
+    if (pin !== LOCK_PIN) return send(res, 403, { error: 'Incorrect PIN', code: 'wrong_pin' });
+    return send(res, 200, { ok: true });
+  }
+  if (route === `POST /api/auth/qr/logins/${LOGIN_REQUEST}/deny`) return send(res, 200, { ok: true });
   if (route === 'GET /api/auth/me') {
-    return send(res, 200, { user: { ...user, hasPassword: true, hasLockPin: false, locked: false } });
+    return send(res, 200, { user: { ...user, hasPassword: true, hasLockPin: true, locked: false } });
   }
   if (route === 'POST /api/auth/logout') return send(res, 200, { ok: true, endSessionUrl: null }, 'ended');
   if (route === 'GET /api/accounts') return send(res, 200, accounts);
@@ -121,8 +255,25 @@ createServer(async (req, res) => {
   if (folderList) return send(res, 200, folders[folderList[1]] ?? []);
   if (route === 'GET /api/mail/messages') {
     const key = `${url.searchParams.get('accountId')}/${url.searchParams.get('folder')}`;
-    return send(res, 200, messages[key] ?? { messages: [], total: 0, nextCursor: null });
+    return send(res, 200, page(messages[key], url.searchParams));
   }
+  if (route === 'GET /api/search') {
+    const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
+    const account = url.searchParams.get('accountId');
+    const found = Object.values(messages)
+      .flatMap((list) => list.messages)
+      .filter((m) => q && (!account || m.account_id === account) && m.folder !== 'Trash')
+      .filter((m) => `${m.subject} ${m.from_name} ${m.from_email} ${m.snippet}`.toLowerCase().includes(q))
+      .map((m) => ({ ...m, thread_id: null }));
+    return send(res, 200, { messages: found, query: url.searchParams.get('q') ?? '' });
+  }
+  if (route === 'POST /api/mail/draft') {
+    const { accountId } = await readJson(req);
+    if (!accountId) return send(res, 400, { error: 'accountId required' });
+    draftUid += 1;
+    return send(res, 200, { uid: draftUid, folder: 'Drafts' });
+  }
+  if (/^DELETE \/api\/mail\/draft\/\d+$/.test(route)) return send(res, 200, { ok: true });
   const one = /^(GET|DELETE) \/api\/mail\/messages\/([0-9a-f-]{36})$/.exec(route);
   if (one) {
     const m = findMessage(one[2]);
@@ -151,9 +302,19 @@ createServer(async (req, res) => {
   }
   if (route === 'POST /api/mail/sync') return send(res, 200, { ok: true });
   if (route === 'POST /api/mail/send') {
-    const { to } = await readJson(req);
+    const { to, undoSeconds } = await readJson(req);
     if (!Array.isArray(to) || to.length === 0)
       return send(res, 400, { error: 'At least one recipient is required' });
+    // Held for undoSeconds, as the server does: "Annuler" can still stop it.
+    if (undoSeconds > 0) {
+      return send(res, 202, {
+        ok: true,
+        pending: true,
+        pendingId: 'held-1',
+        sendAt: later(undoSeconds),
+        remainingMs: undoSeconds * 1000,
+      });
+    }
     return send(res, 200, {
       ok: true,
       sentCopySaved: true,
@@ -162,6 +323,7 @@ createServer(async (req, res) => {
       messageId: '<sent@example.org>',
     });
   }
+  if (route === 'POST /api/mail/send/held-1/cancel') return send(res, 200, { cancelled: true });
   if (route === 'GET /api/calendar/accounts') return send(res, 200, calendar.accounts);
   if (/^POST \/api\/calendar\/accounts\/[^/]+\/sync$/.test(route)) {
     return send(res, 200, { ok: true, account: calendar.accounts[0] });

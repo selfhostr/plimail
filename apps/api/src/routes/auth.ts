@@ -731,7 +731,7 @@ export function registerAuthRoutes(api: Api): void {
       if (fail.limited) {
         deps.auth.limiter.reset(failKey);
         // Everyone signed in on this browser goes, or a switch would step around the lock.
-        await endBundle(c);
+        if (c.get('session').deviceId === null) await endBundle(c);
         c.get('session').signOut();
         return c.json({ error: 'Too many attempts', signedOut: true as const }, 401);
       }

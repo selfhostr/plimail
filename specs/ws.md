@@ -49,14 +49,15 @@ ever sends a ping.
 **Session check.** The upgrade request is run through the same session middleware as `/api` (cookie
 `connect.sid`). The new backend keeps sessions in Postgres, but the rules are the same:
 
-| Condition                                   | Result                                                   |
-| ------------------------------------------- | -------------------------------------------------------- |
-| socket already closed while the lookup ran  | nothing (no frame parsed, no account reconnect)          |
-| session store error                         | close `1011` `Session unavailable` (the browser retries) |
-| no `userId` in the session                  | close `1008` `Unauthorized`                              |
-| user row gone, or session revoked (new)     | close `1008` `Unauthorized`                              |
-| session is screen-locked (`session.locked`) | close `1008` `Locked`                                    |
-| otherwise                                   | authenticated                                            |
+| Condition                                   | Result                                                                                                                                                                                   |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| socket already closed while the lookup ran  | nothing (no frame parsed, no account reconnect)                                                                                                                                          |
+| session store error                         | close `1011` `Session unavailable` (the browser retries)                                                                                                                                 |
+| no `userId` in the session                  | close `1008` `Unauthorized`                                                                                                                                                              |
+| user row gone, or session revoked (new)     | close `1008` `Unauthorized`                                                                                                                                                              |
+| session is screen-locked (`session.locked`) | close `1008` `Locked`                                                                                                                                                                    |
+| user already holds 10 open sockets (new)    | first its sockets silent for 75 s (half-open: a slept laptop, a phone on a new network) are terminated; if 10 live ones remain, close `1008` `Too many connections`, logged as a warning |
+| otherwise                                   | authenticated                                                                                                                                                                            |
 
 On success the server:
 

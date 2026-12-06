@@ -1,6 +1,6 @@
 // Calendar sharing (specs/api/calendar.md#sharing): shares by address, the read-only ICS link, and the
 // calendars other people shared with the user. Stored in Postgres (calendar/shares.ts).
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { calendarRoutes } from '@plimail/contract';
 import type { Context } from 'hono';
 import { sql } from 'kysely';
@@ -13,7 +13,10 @@ import {
   isOwnAddress,
   mergeIcs,
   ownedCalendar,
+  publicLinkToken,
   publicShared,
+  publicTokenHash,
+  sealedToken,
   sharedWithUser,
   shareForUser,
   sharesOf,
@@ -35,13 +38,18 @@ const WRITE_UNAVAILABLE = {
   code: 'write_unavailable',
 } as const;
 const MIN_TARGET_QUERY = 2;
-const MAX_TARGETS = 8;
 const FULL_ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_TARGETS = 8;
 /** Public feed fetches per minute, per link and per client address (calendar apps poll every few minutes). */
 const FEED_PER_TOKEN_PER_MINUTE = 30;
 const FEED_PER_ADDRESS_PER_MINUTE = 60;
+/** Part of the feed's ETag: bump it when mergeIcs changes what it writes for the same rows. */
+const FEED_FORMAT = 'ics-feed-1';
 /** `calendar.shareTargets` lookups per minute and user: it lists the instance's accounts. */
 const TARGETS_PER_MINUTE = 30;
+type LinkRow = { token: string | null; token_enc: string | null; created_at: Date };
+const sameHash = (a: string, b: string) =>
+  a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const sha256 = (text: string) => createHash('sha256').update(text).digest('base64url');
 
 /** True when `If-None-Match` names `etag` (or is `*`); weak and strong forms compare alike. */
@@ -59,12 +67,14 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
     const origin = deps.config.appUrl ?? new URL(c.req.url).origin;
     return `${origin.replace(/\/+$/, '')}/api/calendar/public/${token}.ics`;
   };
-  const linkView = (c: Context<AppEnv>, l: { token: string; created_at: Date } | undefined) =>
-    l ? { url: publicUrl(c, l.token), createdAt: new Date(l.created_at).toISOString() } : null;
+  const linkView = (c: Context<AppEnv>, l: LinkRow | undefined) => {
+    const token = l ? publicLinkToken(l, deps.config.encryptionKey) : null;
+    return l && token ? { url: publicUrl(c, token), createdAt: new Date(l.created_at).toISOString() } : null;
+  };
   const linkOf = (calendarId: string) =>
     sharing(db)
       .selectFrom('calendar_public_links')
-      .select(['token', 'created_at'])
+      .select(['token', 'token_enc', 'created_at'])
       .where('calendar_id', '=', calendarId)
       .executeTakeFirst();
 
@@ -125,12 +135,24 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
   api.route(R['calendar.createPublicLink'], async (c, { params }) => {
     const cal = UUID_RE.test(params.id) ? await ownedCalendar(db, c.get('userId'), params.id) : null;
     if (!cal) return notFound(c);
-    // 32 random bytes: the token is the whole credential. A second request returns the same link.
-    await sharing(db)
-      .insertInto('calendar_public_links')
-      .values({ calendar_id: cal.id, token: randomBytes(32).toString('base64url') })
-      .onConflict((oc) => oc.column('calendar_id').doNothing())
-      .execute();
+    // 32 random bytes: the token is the whole credential. A second request returns the same link. Stored as a
+    // hash (the lookup) and an encrypted copy (shown again in the share dialog), never in clear.
+    const fresh = () => sealedToken(randomBytes(32).toString('base64url'), deps.config.encryptionKey);
+    const known = await linkOf(cal.id);
+    if (known && !publicLinkToken(known, deps.config.encryptionKey)) {
+      // Sealed under another key: it cannot be shown, so it is replaced by a new link.
+      await sharing(db)
+        .updateTable('calendar_public_links')
+        .set({ ...fresh(), created_at: new Date() })
+        .where('calendar_id', '=', cal.id)
+        .execute();
+    } else {
+      await sharing(db)
+        .insertInto('calendar_public_links')
+        .values({ calendar_id: cal.id, ...fresh() })
+        .onConflict((oc) => oc.column('calendar_id').doNothing())
+        .execute();
+    }
     const link = await linkOf(cal.id);
     return c.json(linkView(c, link) as NonNullable<ReturnType<typeof linkView>>, 200);
   });
@@ -151,25 +173,45 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
   };
 
   api.route(R['calendar.publicFeed'], async (c, { params }) => {
-    // Per address first, so guessing tokens is bounded too; then per link (the key is a hash, never the token).
-    const byAddress = limited(c, `ics:ip:${rateLimitAddress(clientIp(c))}`, FEED_PER_ADDRESS_PER_MINUTE);
+    // Per address, but only misses count: a hit is handed back once the link is known, so Google or Outlook
+    // polling many feeds from a few addresses are never throttled, and guessing tokens stays bounded.
+    const ipKey = `ics:ip:${rateLimitAddress(clientIp(c))}`;
+    const byAddress = limited(c, ipKey, FEED_PER_ADDRESS_PER_MINUTE);
     if (byAddress) return byAddress;
     const token = params.token.replace(/\.ics$/i, '');
-    const wellFormed = /^[A-Za-z0-9_-]{20,100}$/.test(token);
-    if (wellFormed) {
-      const byToken = limited(c, `ics:token:${sha256(token)}`, FEED_PER_TOKEN_PER_MINUTE);
-      if (byToken) return byToken;
-    }
-    const link = wellFormed
+    const link = /^[A-Za-z0-9_-]{20,100}$/.test(token)
       ? await sharing(db)
           .selectFrom('calendar_public_links as l')
           .innerJoin('calendars as c', 'c.id', 'l.calendar_id')
-          .select(['l.calendar_id', sql<string>`COALESCE(c.display_name, c.name)`.as('name')])
-          .where('l.token', '=', token)
+          .select(['l.calendar_id', 'l.token_hash', sql<string>`COALESCE(c.display_name, c.name)`.as('name')])
+          .where('l.token_hash', '=', publicTokenHash(token))
           .where('c.ignored', '=', false)
           .executeTakeFirst()
       : undefined;
-    if (!link) return notFound(c);
+    // The index finds the row by the hash of the token (unguessable, so the lookup leaks nothing about the
+    // token); the comparison itself is constant time.
+    if (!link?.token_hash || !sameHash(link.token_hash, publicTokenHash(token))) return notFound(c);
+    deps.auth.limiter.release(ipKey);
+    // Then per link (the key is a hash, never the token).
+    const byToken = limited(c, `ics:token:${sha256(token)}`, FEED_PER_TOKEN_PER_MINUTE);
+    if (byToken) return byToken;
+    // The ETag comes from the rows' ids and versions and the name, read without the event bodies: a calendar
+    // app that sends it back gets a 304 before any event is loaded.
+    const version = await sql<{ digest: string | null; n: string }>`
+      SELECT count(*) AS n,
+             md5(string_agg(id::text || '/' || updated_at::text || '/' || COALESCE(etag, ''), ',' ORDER BY id))
+               AS digest
+      FROM calendar_events WHERE calendar_id = ${link.calendar_id}`.execute(db);
+    const v = version.rows[0];
+    const etag = `"${sha256(`${FEED_FORMAT}\n${link.name}\n${v?.n ?? 0}\n${v?.digest ?? ''}`)}"`;
+    const headers = {
+      ETag: etag,
+      // `no-cache`: a client may keep the feed but asks again (with If-None-Match); `private`: no shared cache.
+      'Cache-Control': 'private, no-cache',
+      'X-Robots-Tag': 'noindex',
+      'Referrer-Policy': 'no-referrer',
+    };
+    if (etagMatches(c.req.header('if-none-match'), etag)) return new Response(null, { status: 304, headers });
     const rows = await db
       .selectFrom('calendar_events')
       .select('ical')
@@ -180,16 +222,6 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
       link.name,
       rows.map((r) => r.ical),
     );
-    // The feed's own hash: a calendar app that sends it back gets a 304 and no body.
-    const etag = `"${sha256(body)}"`;
-    const headers = {
-      ETag: etag,
-      // `no-cache`: a client may keep the feed but asks again (with If-None-Match); `private`: no shared cache.
-      'Cache-Control': 'private, no-cache',
-      'X-Robots-Tag': 'noindex',
-      'Referrer-Policy': 'no-referrer',
-    };
-    if (etagMatches(c.req.header('if-none-match'), etag)) return new Response(null, { status: 304, headers });
     return new Response(body, {
       status: 200,
       headers: { ...headers, 'Content-Type': 'text/calendar; charset=utf-8' },

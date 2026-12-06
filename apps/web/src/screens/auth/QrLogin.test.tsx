@@ -1,7 +1,7 @@
 // The sign-in page: sign in with a phone that is already signed in (flow B of specs/api/auth.md#qr-sign-in).
 import { screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetMockSession } from '../../mocks/authHandlers.ts';
 import { qrMock } from '../../mocks/qrHandlers.ts';
 import { renderApp } from '../../test/renderApp.tsx';
@@ -78,13 +78,20 @@ describe('sign in with the phone: the code', () => {
   });
 
   it('offers a new code when this one expires', async () => {
-    qrMock.loginTtl = 1;
-    const { user } = await openQr();
-    expect(await screen.findByRole('heading', { name: 'Code expiré' }, { timeout: 4000 })).toBeTruthy();
-    qrMock.loginTtl = 120;
-    await user.click(screen.getByRole('button', { name: 'Nouveau code' }));
-    expect(await screen.findByRole('img', { name: 'Code QR de connexion' })).toBeTruthy();
-    expect(qrMock.created).toBe(2);
+    // The clock stands still until the test moves it past the code's lifetime: a slow run cannot let the
+    // code expire before the page shows it.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { user } = await openQr();
+      await waitFor(() => expect(polls().length).toBeGreaterThan(0));
+      vi.setSystemTime(Date.now() + (qrMock.loginTtl + 1) * 1000);
+      expect(await screen.findByRole('heading', { name: 'Code expiré' }, { timeout: 4000 })).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: 'Nouveau code' }));
+      expect(await screen.findByRole('img', { name: 'Code QR de connexion' })).toBeTruthy();
+      expect(qrMock.created).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('goes back to the password form', async () => {

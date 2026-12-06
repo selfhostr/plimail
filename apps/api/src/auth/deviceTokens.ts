@@ -317,6 +317,9 @@ export async function listActiveDevices(
     }));
 }
 
+/** First key of the advisory lock that serializes createDevice per user (the second is hashtext(user id)). */
+const DEVICE_CREATE_LOCK = 7936355;
+
 /**
  * Stores a new device under `epoch` (the one read with the credential just checked, never re-read) and returns
  * its token, shown once. Null when the user already holds DEVICE_MAX_ACTIVE active devices.
@@ -336,11 +339,40 @@ export async function createDevice(
   },
 ): Promise<{ token: string; expiresAt: number; device: DeviceRow } | null> {
   const lifetimes = input.lifetimes ?? DEFAULT_DEVICE_LIFETIMES;
-  const active = await listActiveDevices(db, input.userId, input.now, lifetimes);
-  if (active.length >= DEVICE_MAX_ACTIVE) return null;
   const token = newDeviceToken();
   const at = new Date(input.now);
-  const row = await tables(db)
+  // Count and insert under a per-user lock: parallel sign-ins cannot go past the cap together.
+  const create = async (trx: Database) => {
+    await sql`SELECT pg_advisory_xact_lock(${DEVICE_CREATE_LOCK}, hashtext(${input.userId}))`.execute(trx);
+    const active = await listActiveDevices(trx, input.userId, input.now, lifetimes);
+    if (active.length >= DEVICE_MAX_ACTIVE) return null;
+    return insertDevice(trx, input, token, at);
+  };
+  // Inside the caller's transaction (a device enrollment writes the authenticator with it), the lock is held
+  // until that one ends.
+  const row = await (db.isTransaction ? create(db) : db.transaction().execute(create));
+  if (!row) return null;
+  return {
+    token,
+    expiresAt: tokenExpiry({ created_at: at, token_issued_at: at, is_admin: input.isAdmin }, lifetimes),
+    device: {
+      id: row.id,
+      name: input.name,
+      platform: input.platform,
+      createdAt: new Date(row.created_at),
+      lastUsedAt: at,
+      lastIp: input.ip ? input.ip.slice(0, 45) : null,
+    },
+  };
+}
+
+function insertDevice(
+  db: Database,
+  input: { userId: string; name: string; platform: DevicePlatform; epoch: number; ip: string | null },
+  token: string,
+  at: Date,
+) {
+  return tables(db)
     .insertInto('device_tokens')
     .values({
       user_id: input.userId,
@@ -354,18 +386,6 @@ export async function createDevice(
     })
     .returning(['id', 'created_at'])
     .executeTakeFirstOrThrow();
-  return {
-    token,
-    expiresAt: tokenExpiry({ created_at: at, token_issued_at: at, is_admin: input.isAdmin }, lifetimes),
-    device: {
-      id: row.id,
-      name: input.name,
-      platform: input.platform,
-      createdAt: new Date(row.created_at),
-      lastUsedAt: at,
-      lastIp: input.ip ? input.ip.slice(0, 45) : null,
-    },
-  };
 }
 
 /**

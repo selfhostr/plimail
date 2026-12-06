@@ -413,6 +413,15 @@ describe('public link', () => {
     expect((await kit.app.request('/api/calendar/public/short.ics')).status).toBe(404);
     expect((await kit.app.request(`/api/calendar/public/${'A'.repeat(43)}.ics`)).status).toBe(404);
 
+    // Stored as a hash and an encrypted copy, never in clear.
+    const token = /public\/(.+)\.ics$/.exec(made.url)?.[1] as string;
+    const { rows } = await kit.pg.pool.query('SELECT * FROM calendar_public_links');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].token).toBeNull();
+    expect(rows[0].token_hash).toBe(shares.publicTokenHash(token));
+    expect(rows[0].token_enc).toMatch(/^enc:v1:/);
+    expect(JSON.stringify(rows)).not.toContain(token);
+
     expect((await kit.call('DELETE', path)).status).toBe(200);
     expect((await kit.app.request(feedPath)).status).toBe(404);
     const again = await json(await kit.call('PUT', path));
@@ -496,6 +505,52 @@ describe('public feed hardening', () => {
     expect((await from('203.0.113.7', feedPath)).status).toBe(429);
     expect((await from('203.0.113.8', feedPath)).status).toBe(200);
   });
+
+  it('counts only misses per address: one address polling many known feeds is never throttled', async () => {
+    const { feedPath } = await feedLink();
+    const paths = [feedPath];
+    for (const name of ['Work', 'Club']) {
+      const cal = await kit.seedCalendar({ name, username: `${name}@example.org` });
+      const made = await json(await kit.call('PUT', `/api/calendar/calendars/${cal.calendarId}/public-link`));
+      paths.push(new URL(made.url).pathname);
+    }
+    // 75 fetches from one address (Google, Outlook), 25 per link
+    for (let i = 0; i < 25; i++) {
+      for (const p of paths) expect((await from('192.0.2.50', p)).status).toBe(200);
+    }
+  });
+
+  it('answers 304 from the rows and the name, before loading the events', async () => {
+    const { cal, feedPath } = await feedLink();
+    const etag = (await kit.app.request(feedPath)).headers.get('etag') as string;
+    const loads: string[] = [];
+    const spy = vi.spyOn(shares, 'mergeIcs').mockImplementation(async (name) => {
+      loads.push(name);
+      return 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n';
+    });
+    try {
+      expect((await kit.app.request(feedPath, { headers: { 'if-none-match': etag } })).status).toBe(304);
+      expect(loads).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+    // a renamed calendar, a changed event or a removed one is a new feed
+    await kit.pg.pool.query("UPDATE calendars SET display_name = 'Family 2' WHERE id = $1", [cal.calendarId]);
+    const renamed = await kit.app.request(feedPath, { headers: { 'if-none-match': etag } });
+    expect(renamed.status).toBe(200);
+    const etag2 = renamed.headers.get('etag') as string;
+    await kit.pg.pool.query(
+      "UPDATE calendar_events SET updated_at = now() + interval '1 second' WHERE calendar_id = $1 AND href LIKE '%a.ics'",
+      [cal.calendarId],
+    );
+    const edited = await kit.app.request(feedPath, { headers: { 'if-none-match': etag2 } });
+    expect(edited.status).toBe(200);
+    const etag3 = edited.headers.get('etag') as string;
+    await kit.pg.pool.query("DELETE FROM calendar_events WHERE calendar_id = $1 AND href LIKE '%b.ics'", [
+      cal.calendarId,
+    ]);
+    expect((await kit.app.request(feedPath, { headers: { 'if-none-match': etag3 } })).status).toBe(200);
+  });
 });
 
 describe('share targets', () => {
@@ -531,5 +586,44 @@ describe('share targets', () => {
     expect(
       (await json(await kit.call('GET', '/api/calendar/share-targets?q=ceo%40example.org'))).users,
     ).toEqual([]);
+  });
+});
+
+describe('public link sealing', () => {
+  it('seals a clear token left by an older version: the feed and the dialog keep working', async () => {
+    const { cal } = await setup();
+    const token = 'L'.repeat(43);
+    await kit.pg.pool.query(
+      'INSERT INTO calendar_public_links (calendar_id, token, token_hash) VALUES ($1, $2, $3)',
+      [cal.calendarId, token, shares.publicTokenHash(token)],
+    );
+    // Still usable before it is sealed.
+    expect((await kit.app.request(`/api/calendar/public/${token}.ics`)).status).toBe(200);
+    const before = await json(await kit.call('GET', `/api/calendar/calendars/${cal.calendarId}/shares`));
+    expect(before.publicLink.url).toContain(token);
+
+    expect(await shares.sealPublicLinkTokens(kit.pg.db, TEST_ENCRYPTION_KEY)).toBe(1);
+    expect(await shares.sealPublicLinkTokens(kit.pg.db, TEST_ENCRYPTION_KEY)).toBe(0);
+    const { rows } = await kit.pg.pool.query('SELECT token, token_enc FROM calendar_public_links');
+    expect(rows[0].token).toBeNull();
+    expect(JSON.stringify(rows)).not.toContain(token);
+    expect((await kit.app.request(`/api/calendar/public/${token}.ics`)).status).toBe(200);
+    const after = await json(await kit.call('GET', `/api/calendar/calendars/${cal.calendarId}/shares`));
+    expect(after.publicLink.url).toBe(before.publicLink.url);
+  });
+
+  it('replaces a link sealed under another key, which cannot be shown', async () => {
+    const { cal } = await setup();
+    const path = `/api/calendar/calendars/${cal.calendarId}/public-link`;
+    const made = await json(await kit.call('PUT', path));
+    await kit.pg.pool.query('UPDATE calendar_public_links SET token_enc = $1', [
+      encrypt('x'.repeat(43), 'ab'.repeat(32)) as string,
+    ]);
+    const list = await json(await kit.call('GET', `/api/calendar/calendars/${cal.calendarId}/shares`));
+    expect(list.publicLink).toBeNull();
+    const again = await json(await kit.call('PUT', path));
+    expect(again.url).not.toBe(made.url);
+    expect((await kit.app.request(new URL(again.url).pathname)).status).toBe(200);
+    expect(await json(await kit.call('PUT', path))).toEqual(again);
   });
 });

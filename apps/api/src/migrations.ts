@@ -13,7 +13,18 @@ import {
   searchSetupGaps,
 } from '@plimail/core';
 import { sql } from 'kysely';
-import { SYNC_CHANGES_STATEMENTS, SYNC_TRUNCATE_STATEMENTS } from './sync/schema.ts';
+import {
+  isLockTimeout,
+  lockedTable,
+  lockHolders,
+  lockTimeoutMessage,
+  MigrationLockTimeoutError,
+  recordStatement,
+  statementNeeded,
+} from './migrationLocks.ts';
+import { SYNC_CHANGES_STATEMENTS, SYNC_MORE_STATEMENTS, SYNC_TRUNCATE_STATEMENTS } from './sync/schema.ts';
+
+export { MigrationLockTimeoutError } from './migrationLocks.ts';
 
 export type Migration = { name: string; statements: string[] };
 
@@ -617,6 +628,81 @@ const APP_MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS device_token_history_device_idx ON device_token_history (device_id)',
     ],
   },
+  {
+    // specs/api/sync.md#syncchanges: the kinds calendar, event, addressBook and contact in the change feed, and
+    // `verified` of an account. Our own functions and AFTER triggers on calendars, calendar_events,
+    // caldav_accounts, carddav_books, carddav_cards, carddav_accounts, contacts and email_account_verifications:
+    // no column is added or changed, nothing is rewritten. Plain CREATE OR REPLACE TRIGGER statements, so the
+    // start skips them once in place. See apps/api/src/sync/schema.ts.
+    name: '0061_sync_more_kinds',
+    statements: SYNC_MORE_STATEMENTS,
+  },
+  {
+    // specs/api/mail-send.md ("Idempotency of a send"): the `X-Idempotency-Key`s of sends, kept across a
+    // restart (an in-flight marker for 5 min, the answer for 24 h; `value` NULL while in flight). A new table
+    // only, dropped with its user; the old backend ignores it after a rollback.
+    name: '0062_send_idempotency',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS send_idempotency (
+        user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        key         TEXT NOT NULL,
+        value       JSONB,
+        expires_at  TIMESTAMPTZ NOT NULL,
+        PRIMARY KEY (user_id, key)
+      )`,
+    ],
+  },
+  {
+    // audit 5 item 21 (specs/api/calendar.md#sharing): the 0019 backfill bound a share to the one user holding an
+    // account with its address, a typed and unproven address. A binding to a user who never verified the share's
+    // address is removed, and the share is pending again (an acceptance by an unproven holder counts for nothing).
+    // The proof is not required to be current: a proof that only expired keeps its binding. The shares then
+    // wait for the one user who proves the address (syncShareBindings). Rows whose address is not plain ASCII are
+    // left (their form is rewritten at runtime first). Idempotent: nothing left to remove at the next start. New
+    // tables untouched by the old backend; nothing of it changes.
+    name: '0063_calendar_share_unproven_recipients',
+    statements: [
+      `WITH gone AS (
+        DELETE FROM calendar_share_recipients r
+        USING calendar_shares s
+        WHERE s.id = r.share_id AND s.email ~ '^[ -~]*$'
+          AND NOT EXISTS (
+            SELECT 1 FROM email_accounts e
+            JOIN email_account_verifications v ON v.account_id = e.id AND v.user_id = e.user_id
+            WHERE e.user_id = r.user_id AND v.address = s.email
+              AND v.verified_at IS NOT NULL AND v.account_email = e.email_address
+          )
+        RETURNING r.share_id
+      )
+      UPDATE calendar_shares SET status = 'pending'
+      WHERE id IN (SELECT share_id FROM gone) AND status <> 'pending'`,
+    ],
+  },
+  {
+    // audit 5 item 29 (specs/api/calendar.md#calendarcreatepubliclink): the public ICS link token is no longer kept in
+    // clear. `token_hash` (SHA-256 of the token, hex) is what the feed looks up (unique index); `token_enc` is the
+    // token under the instance key (AES-GCM), so the share dialog still shows the link. `token` becomes nullable and
+    // holds NULL once sealed. This migration hashes the tokens in place (SQL has the hash but not the key); the
+    // encrypted copy and the erasing of the clear token are done at start by sealPublicLinkTokens
+    // (calendar/shares.ts). The legacy backend has no public links, so a rollback to it is not a concern; a rollback
+    // to a new-backend image older than 0064 reads `token` (NULL once sealed): the feed answers 404, the list builds
+    // an empty URL and PUT does nothing until the link is deleted. Delete and create the links again after such a
+    // rollback. The table is tiny; the ALTER takes a short ACCESS EXCLUSIVE lock under the migrations' lock_timeout, and only
+    // when a column is missing.
+    name: '0064_calendar_public_link_token_hash',
+    statements: [
+      `DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema()
+                       AND table_name = 'calendar_public_links' AND column_name = 'token_hash') THEN
+          ALTER TABLE calendar_public_links ADD COLUMN token_hash TEXT, ADD COLUMN token_enc TEXT,
+            ALTER COLUMN token DROP NOT NULL;
+        END IF;
+      END $$`,
+      `UPDATE calendar_public_links SET token_hash = encode(sha256(convert_to(token, 'UTF8')), 'hex')
+        WHERE token_hash IS NULL AND token IS NOT NULL`,
+      'CREATE UNIQUE INDEX IF NOT EXISTS calendar_public_links_token_hash_key ON calendar_public_links (token_hash)',
+    ],
+  },
 ];
 
 /**
@@ -632,18 +718,101 @@ export const MIGRATIONS: Migration[] = [...APP_MIGRATIONS, ...CORE_MIGRATIONS].s
 const LOCK_KEY = 7_361_204_919;
 
 /**
+ * How long one statement of the migrations waits for a table lock before the attempt gives up. Short: while a
+ * CREATE TRIGGER waits for its lock, every write to that table queues behind it.
+ */
+export const MIGRATION_LOCK_TIMEOUT_MS = 3_000;
+/**
+ * Pauses between attempts. With the 3 s lock_timeout, eight attempts give up after at most 99 s (24 s of
+ * waiting, writers free the rest of the time), inside the cutover's HEALTH_TIMEOUT (120 s): the error is
+ * logged before rollback.sh fires.
+ */
+export const MIGRATION_RETRY_DELAYS_MS = [5_000, 5_000, 10_000, 10_000, 15_000, 15_000, 15_000];
+
+export type ApplyMigrationsOptions = {
+  lockTimeoutMs?: number;
+  /** One more attempt per entry; `[]` gives up at the first lock timeout. */
+  retryDelaysMs?: number[];
+  log?: Pick<Logger, 'warn'>;
+  sleep?: (ms: number) => Promise<void>;
+  /** For tests. */
+  migrations?: Migration[];
+};
+
+class StatementLockTimeout extends Error {
+  readonly migration: string;
+  readonly statement: string;
+  constructor(cause: unknown, migration: string, statement: string) {
+    super((cause as Error).message, { cause });
+    this.migration = migration;
+    this.statement = statement;
+  }
+}
+
+/**
  * Runs MIGRATIONS in order in one transaction under an advisory lock: all or nothing, serialized across
  * processes, and a no-op on a database that already has everything. There is no migrations table, the
  * statements themselves are idempotent.
+ *
+ * Locks (migrationLocks.ts): a trigger or an index already in place is skipped without touching its table, so
+ * a start on an up-to-date database takes no lock on the old backend's tables. What still runs waits at most
+ * `lockTimeoutMs` per lock (a session idle in a transaction would otherwise hold the start, and every writer
+ * queued behind it, without end). On a lock timeout the whole transaction is rolled back, the holders are
+ * logged, and the migrations are tried again after each of `retryDelaysMs`; then a MigrationLockTimeoutError
+ * says who holds the lock. Any other error is thrown at once.
  */
-export async function applyMigrations(db: Database): Promise<void> {
+export async function applyMigrations(db: Database, options: ApplyMigrationsOptions = {}): Promise<void> {
+  const lockTimeoutMs = options.lockTimeoutMs ?? MIGRATION_LOCK_TIMEOUT_MS;
+  const delays = options.retryDelaysMs ?? MIGRATION_RETRY_DELAYS_MS;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const migrations = options.migrations ?? MIGRATIONS;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await applyOnce(db, migrations, lockTimeoutMs);
+      return;
+    } catch (err) {
+      if (!(err instanceof StatementLockTimeout)) throw err;
+      const table = lockedTable(err.statement);
+      const holders = await lockHolders(db, table).catch(() => []);
+      const message = lockTimeoutMessage({
+        migration: err.migration,
+        table,
+        lockTimeoutMs,
+        attempts: attempt,
+        holders,
+      });
+      const delay = delays[attempt - 1];
+      if (delay === undefined) throw new MigrationLockTimeoutError(message, err.migration, table, holders);
+      options.log?.warn(
+        { migration: err.migration, table, holders },
+        `${message} Trying again in ${delay / 1000} s.`,
+      );
+      await sleep(delay);
+    }
+  }
+}
+
+async function applyOnce(db: Database, migrations: Migration[], lockTimeoutMs: number): Promise<void> {
   await db.transaction().execute(async (trx) => {
     // The pool's statement_timeout (PG_STATEMENT_TIMEOUT_MS) is for requests: a long migration (an index on
     // a large table, a backfill) must not be cancelled half way. Lifted for this transaction only.
     await sql`SET LOCAL statement_timeout = 0`.execute(trx);
+    // A second replica waits here for the first one's migrations as long as they take (0003 may scan
+    // `messages` for a while): no lock_timeout on the advisory lock, whatever the role or database sets.
+    await sql`SET LOCAL lock_timeout = 0`.execute(trx);
     await sql`SELECT pg_advisory_xact_lock(${LOCK_KEY})`.execute(trx);
-    for (const m of MIGRATIONS) {
-      for (const statement of m.statements) await sql.raw(statement).execute(trx);
+    await sql.raw(`SET LOCAL lock_timeout = ${Math.max(1, Math.round(lockTimeoutMs))}`).execute(trx);
+    for (const m of migrations) {
+      for (const statement of m.statements) {
+        if (!(await statementNeeded(trx, statement))) continue;
+        try {
+          await sql.raw(statement).execute(trx);
+          await recordStatement(trx, statement);
+        } catch (err) {
+          if (isLockTimeout(err)) throw new StatementLockTimeout(err, m.name, statement);
+          throw err;
+        }
+      }
     }
   });
 }

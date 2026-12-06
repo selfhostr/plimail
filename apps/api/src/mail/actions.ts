@@ -11,6 +11,7 @@ import type { MailContext } from './context.ts';
 import type { FlagName, MovedRef } from './engine.ts';
 import {
   adjustCounts,
+  CountDeltas,
   folderRow,
   mappingsOf,
   type OwnedMessage,
@@ -68,6 +69,10 @@ const CARRIED = [
 
 const carriedList = sql.join(CARRIED.map((c) => sql.ref(c)));
 
+type DroppedRow = { message_id: string | null; thread_id: string | null; date: Date | null };
+/** Per account and destination folder: the rows dropped after a move without a new UID, waiting for a sync. */
+const destinationSyncs = new Map<string, { dropped: DroppedRow[]; tail: Promise<void> }>();
+
 /**
  * Puts a moved row at its destination. Known UID: with `keepId` the row is repointed (a row a sync
  * already put at that UID goes); without, it is re-inserted under a new id, so a replayed delete of the
@@ -89,9 +94,30 @@ export async function relocate(
       .where('id', '=', row.id)
       .returning(['message_id', 'thread_id', 'date'])
       .executeTakeFirst();
-    ctx.runtime.background(ctx.log, 'destination sync', async () => {
-      await ctx.ops.syncFolder(row.account_id, dest);
-      if (dropped) await restoreThread(db, row.account_id, dest, dropped);
+    const key = `${row.account_id}\u0000${dest}`;
+    let queue = destinationSyncs.get(key);
+    if (!queue) {
+      queue = { dropped: [], tail: Promise.resolve() };
+      destinationSyncs.set(key, queue);
+    }
+    const q = queue;
+    if (dropped) q.dropped.push(dropped);
+    ctx.runtime.background(ctx.log, 'destination sync', () => {
+      // One sync of a destination at a time, each followed by the restores of the rows dropped before it
+      // began: two syncs of one folder at once (a bulk move) could each miss the copy the other files.
+      const run = q.tail.then(async () => {
+        const batch = q.dropped.splice(0);
+        if (batch.length === 0 && dropped) return; // an earlier run already took this row
+        await ctx.ops.syncFolder(row.account_id, dest);
+        for (const d of batch) await restoreThread(db, row.account_id, dest, d);
+      });
+      const tail = run.catch(() => {});
+      q.tail = tail;
+      void tail.then(() => {
+        if (q.tail === tail && q.dropped.length === 0 && destinationSyncs.get(key) === q)
+          destinationSyncs.delete(key);
+      });
+      return run;
     });
     return null;
   }
@@ -192,7 +218,7 @@ async function restoreThread(
   db: Database,
   accountId: string,
   folder: string,
-  dropped: { message_id: string | null; thread_id: string | null; date: Date | null },
+  dropped: DroppedRow,
 ): Promise<void> {
   const { message_id: messageId, thread_id: threadId, date } = dropped;
   if (!messageId || !threadId) return;
@@ -209,9 +235,20 @@ async function restoreThread(
 
 const unreadDelta = (row: OwnedMessage) => (row.is_read ? 0 : 1);
 
-async function countMove(db: Database, row: OwnedMessage, dest: string | null, newUid: number | null) {
-  await adjustCounts(db, row.account_id, row.folder, -1, -unreadDelta(row));
-  if (dest && newUid !== null) await adjustCounts(db, row.account_id, dest, 1, unreadDelta(row));
+/** A moved row leaves its folder's counts and, when the destination UID is known, joins the destination's. */
+function countMove(counts: CountDeltas, row: OwnedMessage, dest: string | null, newUid: number | null) {
+  counts.add(row.account_id, row.folder, -1, -unreadDelta(row));
+  if (dest && newUid !== null) counts.add(row.account_id, dest, 1, unreadDelta(row));
+}
+
+/** Runs `fn` with a fresh `CountDeltas` and writes it once at the end, also when `fn` throws half-way. */
+async function withCounts<T>(db: Database, fn: (counts: CountDeltas) => Promise<T>): Promise<T> {
+  const counts = new CountDeltas();
+  try {
+    return await fn(counts);
+  } finally {
+    await counts.flush(db);
+  }
 }
 
 // ── Flags ─────────────────────────────────────────────────────────────────────
@@ -253,7 +290,10 @@ export async function setFlags(
       .execute();
   }
   if (flag === 'seen') {
-    for (const r of changed) await adjustCounts(ctx.db, r.account_id, r.folder, 0, value ? -1 : 1);
+    // One counts write per folder, not per message (CountDeltas).
+    const counts = new CountDeltas();
+    for (const r of changed) counts.add(r.account_id, r.folder, 0, value ? -1 : 1);
+    await counts.flush(ctx.db);
   }
   if (changed.length > 0) {
     const changes = changed.map((r) => ({ id: r.id, [col]: value }));
@@ -363,10 +403,12 @@ async function dropRefused(ctx: MailContext, userId: string, rows: OwnedMessage[
     )
     .execute();
   const folders = new Map<string, OwnedMessage>();
+  const counts = new CountDeltas();
   for (const r of rows) {
-    await adjustCounts(ctx.db, r.account_id, r.folder, -1, -unreadDelta(r));
+    counts.add(r.account_id, r.folder, -1, -unreadDelta(r));
     folders.set(`${r.account_id}\u0000${r.folder}`, r);
   }
+  await counts.flush(ctx.db);
   for (const r of folders.values()) {
     ctx.runtime.background(ctx.log, 'folder sync', () => ctx.ops.syncFolder(r.account_id, r.folder));
     ctx.notify(userId, { type: 'folder_updated', accountId: r.account_id, folder: r.folder });
@@ -420,7 +462,9 @@ export async function bulkDelete(ctx: MailContext, userId: string, ids: string[]
             gone.map((r) => r.id),
           )
           .execute();
-        for (const r of gone) await adjustCounts(ctx.db, r.account_id, r.folder, -1, -unreadDelta(r));
+        const counts = new CountDeltas();
+        for (const r of gone) counts.add(r.account_id, r.folder, -1, -unreadDelta(r));
+        await counts.flush(ctx.db);
       }
       result.deleted.push(...gone.map((r) => r.id));
       const refused = removed.refused.map(rowOf);
@@ -465,25 +509,26 @@ async function applyMoves(
   dest: string,
   keepId: boolean,
 ) {
-  if (keepId) {
+  await withCounts(ctx.db, async (counts) => {
+    if (keepId) {
+      for (const m of moved) {
+        const row = rowOf(m.ref);
+        await relocate(ctx, row, dest, m.newUid, keepId);
+        countMove(counts, row, dest, m.newUid);
+      }
+      return;
+    }
+    const known: { row: OwnedMessage; newUid: number }[] = [];
     for (const m of moved) {
       const row = rowOf(m.ref);
-      await relocate(ctx, row, dest, m.newUid, keepId);
-      await countMove(ctx.db, row, dest, m.newUid);
+      if (m.newUid === null) {
+        await relocate(ctx, row, dest, null, false);
+        countMove(counts, row, dest, null);
+      } else known.push({ row, newUid: m.newUid });
     }
-    return;
-  }
-  const known: { row: OwnedMessage; newUid: number }[] = [];
-  for (const m of moved) {
-    const row = rowOf(m.ref);
-    if (m.newUid === null) {
-      // As before: the row goes and its counters move before the next row, whose destination sync may run meanwhile.
-      await relocate(ctx, row, dest, null, false);
-      await countMove(ctx.db, row, dest, null);
-    } else known.push({ row, newUid: m.newUid });
-  }
-  await relocateMany(ctx, known, dest);
-  for (const { row, newUid } of known) await countMove(ctx.db, row, dest, newUid);
+    await relocateMany(ctx, known, dest);
+    for (const { row, newUid } of known) countMove(counts, row, dest, newUid);
+  });
 }
 
 export type DeleteOneResult = { ok: true } | { status: 404 | 409 | 422 | 500; error: string };
@@ -522,7 +567,7 @@ export async function deleteMessage(ctx: MailContext, userId: string, id: string
         const [done] = report.moved;
         if (!done) return true;
         await relocate(ctx, row, trash, done.newUid, false);
-        await countMove(ctx.db, row, trash, done.newUid);
+        await withCounts(ctx.db, async (counts) => countMove(counts, row, trash, done.newUid));
         return false;
       });
       if (failed) {
@@ -580,16 +625,18 @@ export async function bulkArchive(ctx: MailContext, userId: string, ids: string[
       if (allMail) {
         // All Mail is not synced: the messages leave our view.
         const rows = moved.moved.map((m) => rowOf(m.ref));
-        if (rows.length > 0)
-          await ctx.db
-            .deleteFrom('messages')
-            .where(
-              'id',
-              'in',
-              rows.map((r) => r.id),
-            )
-            .execute();
-        for (const row of rows) await countMove(ctx.db, row, null, null);
+        await withCounts(ctx.db, async (counts) => {
+          if (rows.length > 0)
+            await ctx.db
+              .deleteFrom('messages')
+              .where(
+                'id',
+                'in',
+                rows.map((r) => r.id),
+              )
+              .execute();
+          for (const row of rows) countMove(counts, row, null, null);
+        });
         archived.push(...rows.map((r) => r.id));
       } else {
         await applyMoves(ctx, moved.moved, rowOf, dest, false);
@@ -645,7 +692,7 @@ export async function moveSpam(
     const [done] = report.moved;
     if (done) {
       await relocate(ctx, row, dest, done.newUid, true);
-      await countMove(ctx.db, row, dest, done.newUid);
+      await withCounts(ctx.db, async (counts) => countMove(counts, row, dest, done.newUid));
     }
     return { report, done };
   });

@@ -715,6 +715,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
           key: attachmentKey(row, att.part),
           kind,
           size: Number(query.size ?? '256') as ThumbnailSize,
+          owner: c.get('userId'),
           header: (name) => c.req.header(name),
         });
         if (res instanceof Response) return res;

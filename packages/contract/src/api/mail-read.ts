@@ -2,7 +2,15 @@
 // headers, Bcc, reactions, attachments, raw source, the image proxy, and search.
 // Behaviour: specs/api/mail-read.md. Objects are not strict: they hold what the frontend reads.
 import { z } from 'zod';
-import { BinaryBody, ErrorBody, NoBody, queryInt } from '../common.ts';
+import {
+  BinaryBody,
+  conditionalHeaders,
+  ErrorBody,
+  etagHeader,
+  NoBody,
+  queryInt,
+  rangeHeaders,
+} from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/mail-read.md';
@@ -527,6 +535,7 @@ export const mailReadRoutes = defineRoutes([
     auth: 'session',
     params: z.object({ id: LooseId, part: z.string().min(1) }),
     query: AttachmentQuery,
+    headers: rangeHeaders,
     responses: {
       ...binary,
       /** A `Range` request (one `bytes=` range). */
@@ -541,6 +550,18 @@ export const mailReadRoutes = defineRoutes([
       416: ErrorBody,
       500: ErrorBody,
     },
+    responseHeaders: {
+      200: etagHeader.extend({
+        'Accept-Ranges': z.string().meta({ description: 'Always `bytes`.' }),
+        'Content-Disposition': z.string(),
+      }),
+      206: etagHeader.extend({
+        'Content-Range': z.string().meta({ description: '`bytes first-last/total`.' }),
+        'Content-Disposition': z.string(),
+      }),
+      304: etagHeader,
+      416: z.object({ 'Content-Range': z.string().meta({ description: '`bytes */total`.' }) }),
+    },
     spec: `${SPEC}#mailgetattachment`,
   },
   {
@@ -550,6 +571,7 @@ export const mailReadRoutes = defineRoutes([
     auth: 'session',
     params: z.object({ id: LooseId, part: z.string().min(1) }),
     query: ThumbnailQuery,
+    headers: conditionalHeaders,
     responses: {
       /** `image/jpeg`. */
       ...binary,
@@ -561,6 +583,12 @@ export const mailReadRoutes = defineRoutes([
       415: ErrorBody,
       500: ErrorBody,
       503: ErrorBody,
+    },
+    responseHeaders: {
+      200: etagHeader,
+      304: etagHeader,
+      /** The thumbnail workers are busy. */
+      503: z.object({ 'Retry-After': z.int().meta({ description: 'Seconds to wait (5).' }) }),
     },
     spec: `${SPEC}#mailgetattachmentthumbnail`,
   },
@@ -588,6 +616,7 @@ export const mailReadRoutes = defineRoutes([
     auth: 'session',
     params: MessageIdParams,
     query: ImageQuery,
+    headers: conditionalHeaders,
     responses: {
       ...binary,
       304: NoBody,
@@ -598,6 +627,7 @@ export const mailReadRoutes = defineRoutes([
       415: NoBody,
       502: NoBody,
     },
+    responseHeaders: { 200: etagHeader, 304: etagHeader },
     spec: `${SPEC}#mailgetimage`,
   },
   {

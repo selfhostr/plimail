@@ -4,6 +4,7 @@ import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.core.network.ServerUrl
 import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.testTimeSource
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -90,9 +91,10 @@ class QrSignInTest {
         repeat(2) { mock.enqueueJson(200, """{"status":"claimed","expiresAt":"2026-12-04T10:02:00.000Z"}""") }
         mock.enqueueJson(200, completed)
         mock.current.set(payload.server, null)
-        assertEquals("plmd_qr", pairing.await(claim, minInterval = kotlin.time.Duration.parse("200ms")).token)
-        // Two short answers, two pauses of almost 200 ms (virtual time of runTest).
-        assertTrue(testScheduler.currentTime >= 300, "${testScheduler.currentTime}")
+        assertEquals("plmd_qr", pairing.await(claim, minInterval = kotlin.time.Duration.parse("200ms"), clock = testTimeSource).token)
+        // Two short answers, two pauses of 200 ms. The pace is measured on the virtual clock: with the real one a
+        // slow answer (a loaded machine) eats into the pause and the total is no longer fixed.
+        assertEquals(400, testScheduler.currentTime)
 
         // Past the expiry: nothing is sent.
         val before = mock.server.requestCount

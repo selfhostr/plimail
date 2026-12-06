@@ -26,6 +26,10 @@ async function start(page: Page, theme: 'dark' | 'light') {
     await page.getByText('Clair', { exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   }
+  // Settings open as a window over the app, which stays inert behind it: leave it.
+  await expect(page.getByRole('dialog', { name: 'Général' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
 /** Through the profile menu, as a user does: the mock server keeps the saved theme only while the page lives. */
@@ -36,6 +40,7 @@ async function viaMenu(page: Page, item: 'Aide') {
 
 /** À propos and Quoi de neuf live in Réglages > Système, no longer in the profile menu. */
 async function viaSystem(page: Page) {
+  await page.keyboard.press('Control+,');
   await page
     .getByRole('navigation', { name: 'Sections des réglages' })
     .getByRole('link', { name: 'Système' })

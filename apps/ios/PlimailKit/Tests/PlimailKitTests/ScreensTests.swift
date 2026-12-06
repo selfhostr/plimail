@@ -86,6 +86,58 @@ private var utc: Calendar {
         let path = try #require(transport.requests.last?.path)
         #expect(URLComponents(string: path)?.queryItems?.first?.value == "https://example.net/a.png")
     }
+
+    /// The query of a proxy URL goes out as the server wrote it, signature included, with the app's credential.
+    @Test func proxiedImageKeepsTheSignatureAndTheCredential() async throws {
+        let (client, transport) = try await signedIn()
+        let query = [
+            URLQueryItem(name: "u", value: "https://example.net/a b.png?x=1&y=2+3"),
+            URLQueryItem(name: "w", value: "320"), URLQueryItem(name: "s", value: "ab_-12"),
+        ]
+        let data = try await client.proxiedImage(messageId: camille, query: query)
+        #expect(data == FixtureTransport.pixel)
+        let request = try #require(transport.requests.last)
+        let items = try #require(URLComponents(string: request.path ?? "")?.queryItems)
+        #expect(items.map(\.name) == ["u", "w", "s"])
+        #expect(items[0].value == "https://example.net/a b.png?x=1&y=2+3")
+        #expect(items[2].value == "ab_-12")
+        #expect(request.headerFields[.cookie]?.hasPrefix("connect.sid=") == true)
+    }
+}
+
+@Suite struct EventEditing {
+    @Test func updateAndDeleteHitTheEventRoutes() async throws {
+        let (client, transport) = try await signedIn()
+        let event = NewEvent(
+            calendarId: "c1", summary: "Dîner", location: "", allDay: false, start: Date(timeIntervalSince1970: 0),
+            end: Date(timeIntervalSince1970: 3600))
+        // The fixture server does not know the routes: what matters is the request that goes out.
+        _ = try? await client.update(eventId: "e1", event)
+        #expect(transport.requests.last?.method == .patch)
+        #expect(transport.requests.last?.path == "/api/calendar/events/e1")
+        #expect(transport.lastBody?["summary"] as? String == "Dîner")
+        _ = try? await client.deleteEvent(eventId: "e1")
+        #expect(transport.requests.last?.method == .delete)
+        #expect(transport.requests.last?.path?.hasPrefix("/api/calendar/events/e1") == true)
+    }
+}
+
+@Suite struct SignatureText {
+    @Test func plainTextOfHTML() {
+        let signature = MailSignature(id: "s", name: "Pro", html: "<div>Alex &amp; Co</div><div><br></div><div>+41 79</div>")
+        #expect(signature.plainText == "Alex & Co\n\n+41 79")
+        #expect(signature.isSimple)
+    }
+
+    @Test func richOrImageSignaturesAreNotEditedAsText() {
+        #expect(!MailSignature(id: "s", name: "", html: "<div><img src=\"x\"></div>").isSimple)
+        #expect(!MailSignature(id: "s", name: "", html: "<div style=\"color:red\">a</div>").isSimple)
+        #expect(!MailSignature(id: "s", name: "", html: "<a href=\"https://e.org\">a</a>").isSimple)
+    }
+
+    @Test func typedTextBecomesBlocks() {
+        #expect(MailSignature.html(fromPlain: "A <b>\n\nB") == "<div>A &lt;b&gt;</div><div><br></div><div>B</div>")
+    }
 }
 
 @Suite struct Writing {
@@ -198,6 +250,21 @@ private var utc: Calendar {
         let attachments = try #require(body["attachments"] as? [[String: Any]])
         #expect(attachments.first?["content"] as? String == "aGk=")
         #expect(attachments.first?["encoding"] as? String == "base64")
+    }
+
+    @Test func aHeldSendCanBeCancelled() async throws {
+        let (client, transport) = try await signedIn()
+        let from = SenderIdentity(accountId: "acc", name: "Alex", email: "alex@example.org")
+        let outcome = try await client.send(
+            OutgoingMessage(from: from, to: ["camille@example.net"], subject: "A", body: "B", undoSeconds: 6))
+        #expect(transport.lastBody?["undoSeconds"] as? Int == 6)
+        guard case .held(let pendingId, let sendAt) = outcome else {
+            Issue.record("not held")
+            return
+        }
+        #expect(pendingId == "held-1")
+        #expect(sendAt != nil)
+        #expect(try await client.cancelSend(pendingId: pendingId))
     }
 
     @Test func sendWithoutRecipientIsRefusedWithTheServerMessage() async throws {

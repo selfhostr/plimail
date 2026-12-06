@@ -13,6 +13,7 @@ import io.selfhostr.plimail.api.endpoints.ContactsApi
 import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.api.endpoints.MailSendApi
 import io.selfhostr.plimail.api.endpoints.NotificationsApi
+import io.selfhostr.plimail.api.endpoints.PushApi
 import io.selfhostr.plimail.api.endpoints.SearchApi
 import io.selfhostr.plimail.api.endpoints.SenderFaviconsApi
 import io.selfhostr.plimail.api.endpoints.SignaturesApi
@@ -94,4 +95,8 @@ object NetworkModule {
     @Provides
     @Singleton
     fun tasksApi(retrofit: Retrofit): TasksApi = retrofit.create(TasksApi::class.java)
+
+    @Provides
+    @Singleton
+    fun pushApi(retrofit: Retrofit): PushApi = retrofit.create(PushApi::class.java)
 }

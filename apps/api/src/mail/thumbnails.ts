@@ -134,6 +134,10 @@ export type ThumbnailOptions = {
   concurrency?: number;
   /** Jobs waiting for a thread; past it, `busy`. Default 16. */
   maxQueue?: number;
+  /** Requests one owner (a user) may have reading or making a thumbnail at once (ownerSlot). Default 4. */
+  maxPerOwner?: number;
+  /** Requests of one owner waiting for one of those slots; past it, `busy` for that owner only. Default 32. */
+  maxOwnerWaiting?: number;
   maxPixels?: number;
 };
 
@@ -148,6 +152,8 @@ export class Thumbnails {
   private running = 0;
   private readonly waiting: Array<() => void> = [];
   private readonly inFlight = new Map<string, Promise<Uint8Array>>();
+  /** Slots held and requests waiting, per owner: one user cannot fill the queue everyone shares. */
+  private readonly perOwner = new Map<string, { held: number; waiters: Array<() => void> }>();
   /** Used when the directory cannot be (a read-only root file system): in memory, a smaller cap. */
   private readonly memory = new Map<string, { bytes: Uint8Array; at: number }>();
   private memoryTotal = 0;
@@ -160,6 +166,8 @@ export class Thumbnails {
       timeoutMs: opts.timeoutMs ?? THUMBNAIL_TIMEOUT_MS,
       concurrency: opts.concurrency ?? 2,
       maxQueue: opts.maxQueue ?? 16,
+      maxPerOwner: opts.maxPerOwner ?? 4,
+      maxOwnerWaiting: opts.maxOwnerWaiting ?? 32,
       maxPixels: opts.maxPixels ?? THUMBNAIL_MAX_PIXELS,
     };
   }
@@ -196,6 +204,34 @@ export class Thumbnails {
       await this.drop(index, name);
       return null;
     }
+  }
+
+  /**
+   * Waits for one of `owner`'s `maxPerOwner` slots and returns its release (idempotent). Taken before the
+   * image is read: a user's requests past the slots wait here holding no bytes, in order, instead of failing
+   * (a reader asks for every thumbnail of a message at once). Past `maxOwnerWaiting` waiting, `busy`.
+   */
+  async ownerSlot(owner: string): Promise<() => void> {
+    let s = this.perOwner.get(owner);
+    if (!s) {
+      s = { held: 0, waiters: [] };
+      this.perOwner.set(owner, s);
+    }
+    const slot = s;
+    if (slot.held < this.o.maxPerOwner) slot.held++;
+    else if (slot.waiters.length >= this.o.maxOwnerWaiting)
+      throw new ThumbnailError('busy', 'Thumbnails are busy, try again shortly');
+    // a slot that frees up is handed over as is: `held` stays the same
+    else await new Promise<void>((resolve) => slot.waiters.push(resolve));
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const next = slot.waiters.shift();
+      if (next) return next();
+      slot.held--;
+      if (slot.held === 0 && this.perOwner.get(owner) === slot) this.perOwner.delete(owner);
+    };
   }
 
   /**

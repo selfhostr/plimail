@@ -11,6 +11,17 @@ filter:
     - auth_totpChallenge
     - auth_me
     - auth_logout
+    - auth_deviceLogin
+    - auth_deviceEnrollmentSetup
+    - auth_deviceEnrollmentEnable
+    - auth_deviceRefresh
+    - auth_unlock
+    - auth_getPreferences
+    - auth_qrPairClaim
+    - auth_qrPairExchange
+    - auth_qrLoginScan
+    - auth_qrLoginApprove
+    - auth_qrLoginDeny
     - accounts_list
     - mail_listFolders
     - mail_listMessages
@@ -26,6 +37,12 @@ filter:
     - mail_bulkMove
     - mailSend_send
     - mailSend_cancelSend
+    - mailSend_saveDraft
+    - mailSend_deleteDraft
+    - search_messages
+    - push_config
+    - push_registerDevice
+    - push_unregisterDevice
     - calendar_listAccounts
     - calendar_syncAccount
     - calendar_listCalendars
@@ -35,3 +52,16 @@ filter:
     - contacts_list
     - contacts_create
     - auth_sessions
+    - signatures_list
+    - signatures_create
+    - signatures_update
+    - signatures_delete
+    - signatures_assign
+    - auth_getPreferences
+    - auth_patchPreferences
+    - auth_setLockPin
+    - auth_removeLockPin
+    - auth_lock
+    - auth_unlock
+    - calendar_updateEvent
+    - calendar_deleteEvent

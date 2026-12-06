@@ -336,6 +336,46 @@ describe('mail.getAttachmentThumbnail', () => {
     await first;
   });
 
+  it('caps the requests of one user: past the slots they wait in order, past the waiting cap 503', async () => {
+    const shared = new Thumbnails({ dir, maxPerOwner: 2, maxOwnerWaiting: 1 });
+    const first = await shared.ownerSlot('u1');
+    const second = await shared.ownerSlot('u1');
+    let third: (() => void) | null = null;
+    const waiting = shared.ownerSlot('u1').then((release) => {
+      third = release;
+    });
+    await expect(shared.ownerSlot('u1')).rejects.toMatchObject({ reason: 'busy' });
+    // another user is not affected
+    (await shared.ownerSlot('u2'))();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(third).toBeNull();
+    // a freed slot goes to the one waiting; releasing twice frees it once
+    first();
+    first();
+    await waiting;
+    expect(third).not.toBeNull();
+    second();
+    (third as unknown as () => void)();
+    // both slots are free again
+    const again = [await shared.ownerSlot('u1'), await shared.ownerSlot('u1')];
+    for (const release of again) release();
+  });
+
+  it('serves every thumbnail of a message asked at once, past the per-user slots', async () => {
+    const shared = new Thumbnails({ dir, maxPerOwner: 1 });
+    const out = await Promise.all(
+      ['a', 'b', 'c'].map(async (k) => {
+        const release = await shared.ownerSlot('u1');
+        try {
+          return await shared.make(k, png(300, 300), 'png', 128);
+        } finally {
+          release();
+        }
+      }),
+    );
+    expect(out.every((b) => b.byteLength > 0)).toBe(true);
+  });
+
   it('keeps thumbnails in memory when the cache directory cannot be used', async () => {
     const blocked = join(dir, 'file');
     await writeFile(blocked, 'not a directory');

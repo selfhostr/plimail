@@ -26,7 +26,7 @@ export const newSyncNowGates = (now?: () => number): SyncNowGates => ({
 });
 
 export function registerSyncNowRoutes(api: Api, gates: SyncNowGates = newSyncNowGates()): void {
-  const [, now] = syncRoutes;
+  const [, now] = syncRoutes; // [sync.status, sync.now, sync.changes]
   const { db, log, hub, bus } = api.deps;
   const ops = new MailOps(api.deps.engine, log);
   const calendar = calendarRuntime(api.deps);

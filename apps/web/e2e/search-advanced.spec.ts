@@ -21,6 +21,8 @@ async function open(page: Page, path: string, theme: string) {
   await page.evaluate(() => document.fonts.ready);
   if (theme === 'light') {
     await page.getByText('Clair', { exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await page
       .getByRole('navigation', { name: 'Applications' })
       .getByRole('link', { name: 'Courrier' })

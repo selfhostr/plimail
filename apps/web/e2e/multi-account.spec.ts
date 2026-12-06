@@ -79,6 +79,18 @@ for (const theme of ['dark', 'light']) {
       const palette = page.getByRole('dialog', { name: 'Palette de commandes' });
       await palette.getByRole('searchbox').fill('compte');
       await expect(palette.getByRole('menuitem', { name: /Aller au compte Gmail/ })).toBeVisible();
+      // The search box points at the focused row (aria-activedescendant); while the list is still filtering
+      // it may name a row that has just left, which axe reports: let it settle.
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const id = document
+              .querySelector('[role="dialog"] input[type="search"]')
+              ?.getAttribute('aria-activedescendant');
+            return !id || !!document.getElementById(id);
+          }),
+        )
+        .toBe(true);
       await capture(page, 'palette', theme);
       expect(await violations(page)).toEqual([]);
       await page.keyboard.press('Escape');

@@ -105,6 +105,8 @@ test.describe('compose', () => {
     await page.clock.setFixedTime(NOW);
     await page.goto('/settings/general');
     await page.getByText('Clair', { exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await page
       .getByRole('navigation', { name: 'Applications' })
       .getByRole('link', { name: 'Courrier' })

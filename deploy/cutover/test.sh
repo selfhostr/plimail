@@ -160,12 +160,112 @@ docker tag $F:good $F:good2
 mkdir -p "$W/badsql"; cp "$here/../../apps/api/scripts/"*.sql "$W/badsql/"
 printf 'SELECT 1/0;\n' >> "$W/badsql/migrate-legacy-data.sql"
 if MIGRATE_SQL_DIR=$W/badsql "$here/cutover.sh" $F:good2 >"$W/out" 2>&1; then fail "failing data step returned 0"; fi
-grep -q 'stopped at the data step' "$W/out" || fail "data step failure not reported: $(cat "$W/out")"
+grep -q 'CUTOVER FAILED after the point of no return (old backend stopped): the data step failed' "$W/out" \
+  || fail "data step failure not reported: $(cat "$W/out")"
 [ "$(pin)" = $F:good ] && [ "$(prefs)" = "$ORIG" ] || fail "failed data step changed state"
 docker compose ps --status running --services | grep -qx plimail && curl -fsS "$HEALTH_URL" >/dev/null \
   || fail "old backend not running again after the failed data step"
 rm -rf backups
 ok a failed data step rolls back and starts the old backend again
+
+# Past the point of no return (the old backend stopped), any failure or interrupt rolls back through the trap:
+# rollback.sh with the data revert, the saved override back, the old backend healthy again, once. Shims on PATH
+# inject it at each step: the docker command of a step fails, or signals cutover.sh right after it ran (it is
+# their parent: `run` calls docker directly), and mktemp fails on the override rewrite.
+mkdir -p "$W/shim"
+cat > "$W/shim/docker" <<S
+#!/bin/sh
+case "\$*" in
+  *'stop plimail') step=stop ;;
+  *'up -d --no-deps plimail') step=up ;;
+  *) step= ;;
+esac
+if [ -n "\$step" ] && [ "\$step" = "\$INJECT_STEP" ] && [ ! -e "\$INJECT_MARK" ]; then
+  ps -o pgid= -p \$PPID | tr -d ' ' > "\$INJECT_MARK"
+  if [ "\$INJECT_HOW" = fail ]; then echo "injected: docker \$step fails" >&2; exit 1; fi
+  how=\${INJECT_HOW%2}
+  "$(command -v docker)" "\$@"; s=\$?; kill -"\$how" \$PPID; exit \$s
+fi
+# INT2: a second Ctrl-C to the process group of cutover.sh while a docker command of rollback.sh runs (a
+# 1.5 s compose events before its up): the docker CLI takes SIGINT back even when it is ignored on entry.
+if [ "\$INJECT_HOW" = INT2 ] && [ "\$step" = up ] && [ -s "\$INJECT_MARK" ] && [ ! -e "\$INJECT_MARK.2" ]; then
+  : > "\$INJECT_MARK.2"
+  "$(command -v docker)" compose --project-directory "\$PLIMAIL_DIR" events >/dev/null 2>&1 &
+  lp=\$!; sleep 0.5; /bin/kill -s INT -- "-\$(cat "\$INJECT_MARK")"; sleep 1
+  if kill -0 \$lp 2>/dev/null; then kill \$lp; wait \$lp
+  else echo 'injected: the second Ctrl-C killed a docker command of the rollback' >&2; exit 130; fi
+fi
+exec "$(command -v docker)" "\$@"
+S
+cat > "$W/shim/mktemp" <<S
+#!/bin/sh
+case "\$*" in *.override.*) [ "\$INJECT_STEP" = mktemp ] && { echo 'injected: mktemp fails' >&2; exit 1; } ;; esac
+exec "$(command -v mktemp)" "\$@"
+S
+chmod +x "$W/shim/docker" "$W/shim/mktemp"
+inject() { # <step> <fail|INT|TERM> <expected exit code> [converted: the data step ran, so the revert restores]
+  rm -f "$W/mark" "$W/mark.2"
+  # INT2 signals the process group: cutover.sh gets its own (setsid) so that this script is not in it.
+  local wrap=; [ "$2" = INT2 ] && wrap="setsid -w"
+  set +e
+  PATH=$W/shim:$PATH INJECT_STEP=$1 INJECT_HOW=$2 INJECT_MARK=$W/mark $wrap "$here/cutover.sh" $F:good2 >"$W/out" 2>&1
+  rc=$?
+  set -e
+  [ -z "${CUTOVER_TEST_VERBOSE:-}" ] || sed "s|^|  $1/$2: |" "$W/out"
+  [ "$rc" = "$3" ] || fail "$1/$2: exit $rc, not $3: $(cat "$W/out")"
+  [ "$(grep -c 'CUTOVER FAILED after the point of no return' "$W/out")" = 1 ] && grep -q 'restoring' "$W/out" \
+    && grep -q "rolled back: $F:good is running again" "$W/out" || fail "$1/$2: no single rollback: $(cat "$W/out")"
+  [ "$(pin)" = $F:good ] && [ "$(prefs)" = "$ORIG" ] || fail "$1/$2: pin $(pin) or preferences not restored: $(prefs)"
+  docker compose ps --status running --services | grep -qx plimail && curl -fsS "$HEALTH_URL" >/dev/null \
+    || fail "$1/$2: old backend not running again"
+  if [ "${4:-}" = converted ]; then
+    grep -q 'preferences restored: 1 user(s), 2 value(s)' "$W/out" || fail "$1/$2: the revert did not restore: $(cat "$W/out")"
+  fi
+  rm -rf backups
+}
+inject stop fail 1; ok failed stop of the old backend rolls back
+inject stop TERM 143; ok SIGTERM once the old backend is stopped rolls back
+inject mktemp fail 1 converted; ok failed override rewrite after the data step rolls back, preferences reverted
+inject up fail 1 converted; ok failed switch rolls back, preferences reverted
+inject up INT 130 converted; ok SIGINT after the switch rolls back, preferences reverted
+inject stop HUP 129; ok SIGHUP once the old backend is stopped rolls back
+inject up INT2 130 converted; [ -e "$W/mark.2" ] || fail "the second Ctrl-C was not sent"
+ok a second Ctrl-C to the process group during the rollback does not reach it
+
+# A dead terminal (stderr fails every write, as after a hangup): the rollback still runs, its log is in
+# backups/. Here the data step itself fails after its COMMIT (its summary cannot be written), so the revert
+# of the rollback is what puts the preferences back.
+set +e
+"$here/cutover.sh" $F:good2 >"$W/out" 2>/dev/full
+rc=$?
+set -e
+[ "$rc" = 1 ] || fail "dead stderr: exit $rc: $(cat "$W/out")"
+log=$(ls backups/rollback-*.log)
+grep -q 'CUTOVER FAILED after the point of no return' "$log" && grep -q 'healthy after rollback' "$log" \
+  && grep -q 'preferences restored: 1 user(s), 2 value(s)' "$log" || fail "dead stderr: rollback log: $(cat "$log")"
+[ "$(pin)" = $F:good ] && [ "$(prefs)" = "$ORIG" ] || fail "dead stderr: pin $(pin) or preferences: $(prefs)"
+docker compose ps --status running --services | grep -qx plimail && curl -fsS "$HEALTH_URL" >/dev/null \
+  || fail "dead stderr: old backend not running again"
+rm -rf backups
+ok a dead terminal does not stop the rollback, a data step failing after its commit is reverted
+
+# The same behind a pipe whose reader is gone (`cutover.sh 2>&1 | tee log` after an SSH drop killed tee):
+# every write to stderr raises SIGPIPE, and the rollback still runs to the end.
+exec 3> >(:); sleep 0.5
+set +e
+"$here/cutover.sh" $F:good2 >"$W/out" 2>&3
+rc=$?
+set -e
+exec 3>&-
+[ "$rc" = 1 ] || fail "closed pipe: exit $rc: $(cat "$W/out")"
+log=$(ls backups/rollback-*.log)
+grep -q 'CUTOVER FAILED after the point of no return' "$log" && grep -q 'healthy after rollback' "$log" \
+  || fail "closed pipe: rollback log: $(cat "$log")"
+[ "$(pin)" = $F:good ] && [ "$(prefs)" = "$ORIG" ] || fail "closed pipe: pin $(pin) or preferences: $(prefs)"
+docker compose ps --status running --services | grep -qx plimail && curl -fsS "$HEALTH_URL" >/dev/null \
+  || fail "closed pipe: old backend not running again"
+rm -rf backups
+ok stderr on a pipe whose reader is gone, SIGPIPE, does not stop the rollback
 
 # the compose directory inside a larger repository (prod is a git-excluded folder of a checkout):
 # only changes in the compose directory block, not the rest of the checkout

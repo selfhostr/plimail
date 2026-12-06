@@ -146,6 +146,10 @@ const bus = new EventBus((err, userId, event) =>
 // scheduled-send pushes.
 const vapid = loadVapid(process.env);
 const relay = boot.pushRelay;
+// Said once at start: without these a phone never gets a notification, and nothing else would tell.
+if (!vapid) log.info('push off: no VAPID pair, so no browser or app notification');
+else if (!relay) log.info('push to browsers only: the native apps need PUSH_RELAY_URL and PUSH_RELAY_TOKEN');
+else log.info({ relay: relay.origin }, 'push to browsers and to the native apps through the relay');
 if (vapid) {
   startBusPush({
     bus,

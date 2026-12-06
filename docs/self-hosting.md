@@ -329,3 +329,28 @@ printf 'fs.inotify.max_user_instances = 1024\nfs.inotify.max_user_watches = 5242
 Then restart Dovecot (new IMAP processes pick up an instance). Each idling IMAP session needs one instance,
 so count at least one per connected plimail account plus your other mail clients. Other servers that never
 push new mail show the same warning; plimail still gets the mail through this check and the sync interval.
+
+### No notification on the Android app
+
+A phone gets new mail only when every link below is in place; the API logs which push it does at start
+(`push off`, `push to browsers only`, or `push to browsers and to the native apps through the relay`).
+
+1. **A Firebase project.** Create one, add an Android app with the package `io.selfhostr.plimail`, and keep
+   its four client values (project id, application id `1:...:android:...`, API key, sender id). They are not
+   secrets (every APK carries them).
+2. **An app built with it.** Without `plimail.fcm.*` the APK has no push at all and Réglages > Notifications
+   says "Cette version de l'app ne reçoit pas de notifications push". Locally, put the four values in
+   `~/.gradle/gradle.properties` (`apps/android/README.md`, Push). The CI APK (`android-debug-apk`) carries
+   them when the repository variables `PLIMAIL_FCM_PROJECT_ID`, `PLIMAIL_FCM_APPLICATION_ID`,
+   `PLIMAIL_FCM_API_KEY` and `PLIMAIL_FCM_SENDER_ID` are set.
+3. **The push relay**, reachable over HTTPS on port 443 at a public address (the instance refuses to push to
+   a private one): `docker build --target push-relay .`, configured from
+   [`apps/push-relay/relay.env.example`](../apps/push-relay/relay.env.example), with the service account JSON
+   of the same Firebase project (`FCM_SERVICE_ACCOUNT_FILE`) and this instance's token hash in
+   `RELAY_INSTANCES`.
+4. **The instance**: `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` (`npx web-push generate-vapid-keys`), then
+   `PUSH_RELAY_URL` (the relay's origin) and `PUSH_RELAY_TOKEN` (the token whose hash the relay lists). Without
+   them the app says "Le serveur n'envoie pas encore de notifications push".
+5. **On the phone**: Réglages > Notifications > "Sur ce téléphone" (off by default), and allow notifications
+   when Android asks. The account must not be muted on the same screen, and only INBOX notifies unless the
+   account's notified folders say otherwise.

@@ -97,7 +97,10 @@ plimail.fcm.apiKey=...
 plimail.fcm.senderId=...
 ```
 
-Without them (debug builds, CI) the app builds and runs with push off, and Réglages > Notifications says so.
+Without them the app builds and runs with push off, and Réglages > Notifications says so. The CI debug APK
+carries them when the repository variables `PLIMAIL_FCM_PROJECT_ID`, `PLIMAIL_FCM_APPLICATION_ID`,
+`PLIMAIL_FCM_API_KEY` and `PLIMAIL_FCM_SENDER_ID` are set. The whole chain (relay, instance, phone) is in
+`docs/self-hosting.md`, Troubleshooting.
 Push stays off until the user turns on "Sur ce téléphone" (which asks for the notification permission on
 Android 13 and later); sign-out unregisters the phone from the instance and the relay and forgets the keys.
 

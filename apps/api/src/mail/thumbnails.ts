@@ -134,8 +134,10 @@ export type ThumbnailOptions = {
   concurrency?: number;
   /** Jobs waiting for a thread; past it, `busy`. Default 16. */
   maxQueue?: number;
-  /** Jobs one owner (a user) may have running or waiting; past it, `busy` for that owner only. Default 4. */
+  /** Requests one owner (a user) may have reading or making a thumbnail at once (ownerSlot). Default 4. */
   maxPerOwner?: number;
+  /** Requests of one owner waiting for one of those slots; past it, `busy` for that owner only. Default 32. */
+  maxOwnerWaiting?: number;
   maxPixels?: number;
 };
 
@@ -150,8 +152,8 @@ export class Thumbnails {
   private running = 0;
   private readonly waiting: Array<() => void> = [];
   private readonly inFlight = new Map<string, Promise<Uint8Array>>();
-  /** Jobs running or waiting, per owner: one user cannot fill the queue everyone shares. */
-  private readonly perOwner = new Map<string, number>();
+  /** Slots held and requests waiting, per owner: one user cannot fill the queue everyone shares. */
+  private readonly perOwner = new Map<string, { held: number; waiters: Array<() => void> }>();
   /** Used when the directory cannot be (a read-only root file system): in memory, a smaller cap. */
   private readonly memory = new Map<string, { bytes: Uint8Array; at: number }>();
   private memoryTotal = 0;
@@ -165,6 +167,7 @@ export class Thumbnails {
       concurrency: opts.concurrency ?? 2,
       maxQueue: opts.maxQueue ?? 16,
       maxPerOwner: opts.maxPerOwner ?? 4,
+      maxOwnerWaiting: opts.maxOwnerWaiting ?? 32,
       maxPixels: opts.maxPixels ?? THUMBNAIL_MAX_PIXELS,
     };
   }
@@ -204,40 +207,43 @@ export class Thumbnails {
   }
 
   /**
-   * Makes the thumbnail of `bytes` (already read whole) and caches it. One job per key at a time: a second
-   * request for the same thumbnail waits for the first. `owner` (the user id) holds at most `maxPerOwner`
-   * jobs at once; past it the call fails `busy` and the others' jobs are not affected.
+   * Waits for one of `owner`'s `maxPerOwner` slots and returns its release (idempotent). Taken before the
+   * image is read: a user's requests past the slots wait here holding no bytes, in order, instead of failing
+   * (a reader asks for every thumbnail of a message at once). Past `maxOwnerWaiting` waiting, `busy`.
    */
-  make(
-    key: string,
-    bytes: Uint8Array,
-    kind: ThumbnailKind,
-    size: ThumbnailSize,
-    owner?: string,
-  ): Promise<Uint8Array> {
+  async ownerSlot(owner: string): Promise<() => void> {
+    let s = this.perOwner.get(owner);
+    if (!s) {
+      s = { held: 0, waiters: [] };
+      this.perOwner.set(owner, s);
+    }
+    const slot = s;
+    if (slot.held < this.o.maxPerOwner) slot.held++;
+    else if (slot.waiters.length >= this.o.maxOwnerWaiting)
+      throw new ThumbnailError('busy', 'Thumbnails are busy, try again shortly');
+    // a slot that frees up is handed over as is: `held` stays the same
+    else await new Promise<void>((resolve) => slot.waiters.push(resolve));
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const next = slot.waiters.shift();
+      if (next) return next();
+      slot.held--;
+      if (slot.held === 0 && this.perOwner.get(owner) === slot) this.perOwner.delete(owner);
+    };
+  }
+
+  /**
+   * Makes the thumbnail of `bytes` (already read whole) and caches it. One job per key at a time: a second
+   * request for the same thumbnail waits for the first.
+   */
+  make(key: string, bytes: Uint8Array, kind: ThumbnailKind, size: ThumbnailSize): Promise<Uint8Array> {
     const running = this.inFlight.get(key);
     if (running) return running;
-    if (owner !== undefined && !this.claim(owner))
-      return Promise.reject(new ThumbnailError('busy', 'Thumbnails are busy, try again shortly'));
-    const job = this.build(key, bytes, kind, size).finally(() => {
-      this.inFlight.delete(key);
-      if (owner !== undefined) this.release(owner);
-    });
+    const job = this.build(key, bytes, kind, size).finally(() => this.inFlight.delete(key));
     this.inFlight.set(key, job);
     return job;
-  }
-
-  private claim(owner: string): boolean {
-    const held = this.perOwner.get(owner) ?? 0;
-    if (held >= this.o.maxPerOwner) return false;
-    this.perOwner.set(owner, held + 1);
-    return true;
-  }
-
-  private release(owner: string): void {
-    const held = (this.perOwner.get(owner) ?? 1) - 1;
-    if (held > 0) this.perOwner.set(owner, held);
-    else this.perOwner.delete(owner);
   }
 
   private async build(key: string, bytes: Uint8Array, kind: ThumbnailKind, size: ThumbnailSize) {

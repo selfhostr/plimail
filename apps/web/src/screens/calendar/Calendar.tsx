@@ -3,15 +3,23 @@ import { useEffect, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { type Occurrence, useCalendars } from '../../app/api.ts';
 import { useCommand } from '../../palette/bus.ts';
+import {
+  lastCalendarId,
+  pickCalendar,
+  rememberCalendar,
+  useCalendarPrefs,
+} from '../../settings/calendar/calendarPrefs.ts';
 import { LoadError } from '../../status/StateViews.tsx';
 import { t } from '../../strings.ts';
 import { type Actions, ActionsContext, type Answer } from './actions.ts';
 import s from './Calendar.module.css';
 import {
+  calendarBody,
   createBody,
   type Draft,
   draftFromOccurrence,
   draftProblem,
+  duplicateBody,
   isUnchanged,
   moveBody,
   needsWireRule,
@@ -29,6 +37,7 @@ import { tc, tr, trc } from './moreStrings.ts';
 import { useEventReminders, useReminderDefaults, useSetEventReminders } from './reminderQueries.ts';
 import { fitsLegacy, type Reminder, sameReminders } from './reminders.ts';
 import './print.css';
+import { SyncButton } from '../../syncbutton/SyncButton.tsx';
 import { MonthGrid } from './MonthGrid.tsx';
 import { useNow } from './now.ts';
 import {
@@ -158,7 +167,8 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   const visible = (events.data?.events ?? []).filter((e) => !hidden.has(e.calendarId));
 
   const writable = calendars.filter((c) => !c.readOnly && !c.ignored);
-  const defaultCalendar = (writable.find((c) => c.visible) ?? writable[0])?.id ?? '';
+  const calendarPrefs = useCalendarPrefs();
+  const defaultCalendar = pickCalendar(writable, calendarPrefs.defaultCalendarId, lastCalendarId());
 
   const openNew = (slot: { day: Date; start: number; end: number }) => {
     setFormError(null);
@@ -265,6 +275,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
         const body = createBody(draft, zone);
         if (!body) return;
         const made = await create.mutateAsync(body);
+        rememberCalendar(draft.calendarId);
         eventId = made.eventId;
         finishWrite(made);
       } else {
@@ -374,6 +385,18 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
       const draft = draftFromOccurrence(o, zone);
       setForm({ draft, initial: draft });
     },
+    duplicate: (o) => {
+      setNotice(null);
+      const body = duplicateBody(o, zone);
+      if (!body) return;
+      create.mutateAsync(body).then(finishWrite, (err) => setNotice(writeError(err)));
+    },
+    changeCalendar: (o, calendarId) => {
+      setNotice(null);
+      update
+        .mutateAsync({ eventId: o.eventId, body: calendarBody(calendarId) })
+        .then(finishWrite, (err) => setNotice(writeError(err)));
+    },
     remove: (o) => setPending({ kind: 'delete', target: targetOf(o), fromForm: false }),
     move: (o, start, end) => {
       setNotice(null);
@@ -453,7 +476,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   return (
     <ActionsContext.Provider value={actions}>
       <div className={s.page}>
-        <header className={s.header}>
+        <header className={s.header} data-print-header>
           <h1 className={s.title}>{periodTitle(view, anchor, first)}</h1>
           <AriaButton className={s.icon} aria-label={LABELS[view].previous} onPress={() => step(-1)}>
             <Prev />
@@ -509,6 +532,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
           >
             <Search />
           </AriaButton>
+          <SyncButton kind="calendar" />
         </header>
         {events.isError && <LoadError message={t.agenda.unavailable} onRetry={() => void events.refetch()} />}
         {notice && (
@@ -533,19 +557,31 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
               void navigate({ to: '/calendar', search: { ...searchFor(next, day), open: e.id } });
             }}
           />
-        ) : view === 'list' ? (
-          <ListView days={days} now={now} zone={zone} events={visible} calendars={calendars} />
-        ) : view === 'month' ? (
-          <MonthGrid
-            days={days}
-            month={startOfMonth(anchor)}
-            now={now}
-            events={visible}
-            calendars={calendars}
-            onOpenDay={(d) => go('day', d)}
-          />
         ) : (
-          <TimeGrid days={days} now={now} zone={zone} events={visible} calendars={calendars} ghost={ghost} />
+          // Another view (day, week, month, list) fades in; moving along the same one does not.
+          <div key={view} className={`${s.view} motion-fade-in`}>
+            {view === 'list' ? (
+              <ListView days={days} now={now} zone={zone} events={visible} calendars={calendars} />
+            ) : view === 'month' ? (
+              <MonthGrid
+                days={days}
+                month={startOfMonth(anchor)}
+                now={now}
+                events={visible}
+                calendars={calendars}
+                onOpenDay={(d) => go('day', d)}
+              />
+            ) : (
+              <TimeGrid
+                days={days}
+                now={now}
+                zone={zone}
+                events={visible}
+                calendars={calendars}
+                ghost={ghost}
+              />
+            )}
+          </div>
         )}
       </div>
 

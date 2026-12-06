@@ -73,6 +73,14 @@ export const colorLight: Record<keyof typeof color, string> = {
   info: '#1f5fc4',
 };
 
+/** Ink on paper, the same in every theme: a printed sheet and the white behind a QR code (a scanner needs dark on light). */
+export const paper = {
+  sheet: '#ffffff',
+  ink: '#000000',
+  ink2: '#555555',
+  rule: '#999999',
+} as const;
+
 export const font = {
   // `Inter Variable` is the self-hosted face (@fontsource-variable/inter), `Inter` an installed one.
   ui: '"Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif',
@@ -154,10 +162,19 @@ export const shadowLight: Record<keyof typeof shadow, string> = {
 export const motion = {
   ease: 'cubic-bezier(0.16, 1, 0.3, 1)',
   hover: '200ms',
+  /** The standard easing of every enter, exit and layout change; the durations stay between 120 and 220 ms. */
+  standard: 'cubic-bezier(0.2, 0, 0, 1)',
+  /** A menu, a popover, a tooltip, a row folding away. */
+  fast: '120ms',
+  /** A toast, a message swapping in the reader, a tab or a calendar view changing. */
+  base: '180ms',
+  /** A dialog, the compose window, the left column folding. */
+  slow: '220ms',
 } as const;
 
 export const tokens = {
   color,
+  paper,
   font,
   fontSize,
   fontWeight,
@@ -174,6 +191,7 @@ export type ColorToken = keyof typeof color;
 /** CSS variable prefix of each group. */
 const prefix: Record<keyof Tokens, string> = {
   color: 'c',
+  paper: 'paper',
   font: 'font',
   fontSize: 'fs',
   fontWeight: 'fw',
@@ -222,6 +240,12 @@ export function lightEntries(): [string, string][] {
   ];
 }
 
+/** The same variables in their dark values, to put them back under a light page (see `[data-scheme]`). */
+export function darkEntries(): [string, string][] {
+  const dark = new Set(lightEntries().map(([name]) => name));
+  return cssEntries().filter(([name]) => dark.has(name));
+}
+
 /**
  * The content of `tokens.css`. Dark is the default (no attribute). `data-theme` on `<html>` is `dark`,
  * `light` or `system`; `system` follows `prefers-color-scheme` here in CSS, so it needs no script.
@@ -236,6 +260,16 @@ export function renderCss(): string {
       ...light.map((l) => `${indent}${l.slice(2)}`),
       `${indent}}`,
     ].join('\n');
+  // `data-scheme` on any element sets one theme for what is inside it, whatever the page's: the reading pane
+  // follows the theme of the open mail, so that a light mail is light all over (header, margins) and a dark
+  // one is exactly the page's own dark.
+  const scoped = (scheme: 'dark' | 'light', entries: [string, string][]) =>
+    [
+      `[data-scheme="${scheme}"] {`,
+      `  color-scheme: ${scheme};`,
+      ...entries.map(([name, value]) => `  ${name}: ${value};`),
+      '}',
+    ].join('\n');
   return [
     '/* Generated from tokens.ts by `pnpm --filter @plimail/tokens gen`. Do not edit. */',
     ':root {',
@@ -246,6 +280,8 @@ export function renderCss(): string {
     '@media (prefers-color-scheme: light) {',
     lightBlock(':root[data-theme="system"]', '  '),
     '}',
+    scoped('dark', darkEntries()),
+    scoped('light', lightEntries()),
     '',
   ].join('\n');
 }

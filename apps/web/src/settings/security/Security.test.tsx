@@ -4,11 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '../../mocks/server.ts';
 import {
   PASSWORD,
+  RECOVERY_CODES,
   resetSecurityMocks,
   security,
   securityHandlers,
   TOTP_CODE,
 } from '../../mocks/settings/security.ts';
+import { nestedDialog } from '../../test/dialogs.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { setWebAuthn } from './webauthn.ts';
 
@@ -38,6 +40,7 @@ describe('security: overview', () => {
       'Mot de passe',
       'Double authentification',
       "Clés d'accès",
+      'Verrouillage',
       'Sessions actives',
       'Applications mobiles',
       'Journal de sécurité',
@@ -92,7 +95,7 @@ describe('security: password', () => {
     await user.type(within(d).getByLabelText('Confirmer le nouveau mot de passe'), 'un-nouveau-mdp');
     await user.click(within(d).getByRole('button', { name: 'Changer le mot de passe' }));
     expect(await screen.findByText('Mot de passe changé.')).toBeTruthy();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(nestedDialog()).toBeNull();
   });
 
   it('shows the server refusal for a wrong current password and keeps the dialog open', async () => {
@@ -160,8 +163,15 @@ describe('security: two-factor', () => {
     await user.clear(within(d).getByLabelText('Code à 6 chiffres'));
     await user.type(within(d).getByLabelText('Code à 6 chiffres'), TOTP_CODE);
     await user.click(within(d).getByRole('button', { name: 'Activer' }));
+    // The set of the new authenticator is shown right away, this once.
+    const shown = await dialog('Vos codes de secours');
+    const codes = within(within(shown).getByRole('list', { name: 'Codes de secours' }))
+      .getAllByRole('listitem')
+      .map((li) => li.textContent);
+    expect(codes).toEqual(RECOVERY_CODES);
+    await user.click(within(shown).getByRole('button', { name: "J'ai noté mes codes" }));
     expect(await screen.findByText('Activée')).toBeTruthy();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(nestedDialog()).toBeNull();
     expect(security.calls.cancelled).toBe(0);
   });
 
@@ -197,13 +207,25 @@ describe('security: two-factor', () => {
 
     await user.click(screen.getByRole('button', { name: 'Désactiver' }));
     const d2 = await alertDialog('Désactiver la double authentification ?');
+    const codeField = within(d2).getByLabelText("Code de l'application ou code de secours");
     await user.type(within(d2).getByLabelText('Mot de passe'), 'faux');
+    // Without the code the button stays off: the password alone does not turn it off.
+    expect(within(d2).getByRole('button', { name: 'Désactiver' }).hasAttribute('disabled')).toBe(true);
+    await user.type(codeField, TOTP_CODE);
     await user.click(within(d2).getByRole('button', { name: 'Désactiver' }));
     expect((await within(d2).findByRole('alert')).textContent).toBe('Mot de passe incorrect.');
     expect(security.totpEnabled).toBe(true);
 
     await user.clear(within(d2).getByLabelText('Mot de passe'));
     await user.type(within(d2).getByLabelText('Mot de passe'), PASSWORD);
+    await user.clear(codeField);
+    await user.type(codeField, '000000');
+    await user.click(within(d2).getByRole('button', { name: 'Désactiver' }));
+    expect((await within(d2).findByRole('alert')).textContent).toBe("Ce code n'est pas bon.");
+    expect(security.totpEnabled).toBe(true);
+
+    await user.clear(codeField);
+    await user.type(codeField, RECOVERY_CODES[0] as string);
     await user.click(within(d2).getByRole('button', { name: 'Désactiver' }));
     expect(await screen.findByText('Désactivée')).toBeTruthy();
     expect(security.totpEnabled).toBe(false);
@@ -218,23 +240,24 @@ describe('security: recovery codes', () => {
     Object.assign(URL, { createObjectURL, revokeObjectURL });
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     const user = await open();
-    await user.click(await screen.findByRole('button', { name: 'Générer' }));
-    const d = await dialog('Générer de nouveaux codes de secours');
+    expect(await screen.findByText('7 restants')).toBeTruthy();
+    await user.click(await screen.findByRole('button', { name: 'Régénérer' }));
+    const d = await dialog('Régénérer les codes de secours');
     await user.type(within(d).getByLabelText('Mot de passe'), PASSWORD);
-    await user.click(within(d).getByRole('button', { name: 'Générer' }));
-    const shown = await dialog('Tes codes de secours');
+    await user.click(within(d).getByRole('button', { name: 'Régénérer' }));
+    const shown = await dialog('Vos codes de secours');
     const codes = within(within(shown).getByRole('list', { name: 'Codes de secours' }))
       .getAllByRole('listitem')
       .map((li) => li.textContent);
-    expect(codes).toEqual(['a1b2-c3d4', 'e5f6-a7b8', 'c9d0-e1f2', 'a3b4-c5d6']);
+    expect(codes).toEqual(RECOVERY_CODES);
     await user.click(within(shown).getByRole('button', { name: 'Télécharger (.txt)' }));
     const blob = (createObjectURL.mock.calls[0] as unknown as [Blob])[0];
-    expect(await blob.text()).toBe('a1b2-c3d4\ne5f6-a7b8\nc9d0-e1f2\na3b4-c5d6\n');
+    expect(await blob.text()).toBe(`${RECOVERY_CODES.join('\n')}\n`);
     expect(click).toHaveBeenCalled();
     await user.click(within(shown).getByRole('button', { name: 'Copier' }));
-    expect(await navigator.clipboard.readText()).toContain('a1b2-c3d4');
+    expect(await navigator.clipboard.readText()).toContain(RECOVERY_CODES[0] as string);
     await user.click(within(shown).getByRole('button', { name: "J'ai noté mes codes" }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(nestedDialog()).toBeNull());
     click.mockRestore();
   });
 
@@ -242,10 +265,10 @@ describe('security: recovery codes', () => {
     security.totpEnabled = true;
     security.recoveryRoute = false;
     const user = await open();
-    await user.click(await screen.findByRole('button', { name: 'Générer' }));
-    const d = await dialog('Générer de nouveaux codes de secours');
+    await user.click(await screen.findByRole('button', { name: 'Régénérer' }));
+    const d = await dialog('Régénérer les codes de secours');
     await user.type(within(d).getByLabelText('Mot de passe'), PASSWORD);
-    await user.click(within(d).getByRole('button', { name: 'Générer' }));
+    await user.click(within(d).getByRole('button', { name: 'Régénérer' }));
     expect((await within(d).findByRole('alert')).textContent).toBe('Pas encore disponible sur ce serveur.');
   });
 });

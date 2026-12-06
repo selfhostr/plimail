@@ -259,16 +259,20 @@ describe('selection and bulk actions', () => {
     await user.keyboard('{/Control}');
     expect(
       within(list())
-        .getByRole('button', { name: /^Déplacer : choisis des mails/ })
+        .getByRole('button', { name: /^Déplacer : choisissez des mails/ })
         .hasAttribute('disabled'),
     ).toBe(true);
   });
 });
 
+const images: Element[] = [];
+
 describe('drag and drop', () => {
   function dataTransfer() {
     const data = new Map<string, string>();
     return {
+      setDragImage: (el: Element) => images.push(el),
+      clearData: () => data.clear(),
       setData: (k: string, v: string) => data.set(k, v),
       getData: (k: string) => data.get(k) ?? '',
       effectAllowed: 'all',
@@ -284,7 +288,16 @@ describe('drag and drop', () => {
     const dt = dataTransfer();
 
     // Perso's folders are open; the bank message is Perso's.
+    images.length = 0;
+    dt.setData('text/uri-list', 'http://localhost/favicon.png');
     fireEvent.dragStart(row, { dataTransfer: dt });
+    expect(dt.getData('text/uri-list')).toBe('');
+    // The image is the whole row; a message that was not selected is selected first.
+    expect(images).toHaveLength(1);
+    expect(images[0]?.textContent).toBe(row.textContent);
+    // At the row's size: the padding is inside the width, not added to it.
+    expect((images[0] as HTMLElement).style.boxSizing).toBe('border-box');
+    await waitFor(() => expect(row.hasAttribute('data-checked')).toBe(true));
     const target = archive.parentElement as HTMLElement;
     const over = fireEvent.dragOver(target, { dataTransfer: dt });
     expect(over).toBe(false); // accepted: the default was prevented
@@ -318,7 +331,7 @@ describe('folders', () => {
     await user.click(within(menu).getByRole('menuitem', { name: 'Nouveau sous-dossier…' }));
     const dialog = await screen.findByRole('dialog', { name: 'Nouveau dossier dans « Archives »' });
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
-    expect(within(dialog).getByRole('alert').textContent).toBe('Donne un nom au dossier.');
+    expect(within(dialog).getByRole('alert').textContent).toBe('Donnez un nom au dossier.');
     await user.type(within(dialog).getByRole('textbox', { name: 'Nom' }), '2026');
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
     await waitFor(() => expect(calls).toContain('POST /api/mail/folders'));
@@ -331,6 +344,22 @@ describe('folders', () => {
       expect(router.state.location.pathname).toBe(`/mail/${perso}/${encodeURIComponent('Archive/2026')}`),
     );
     expect(await within(nav()).findByRole('link', { name: '2026' })).toBeTruthy();
+  });
+
+  it('hides a folder from its menu and finds it again under "Dossiers masqués"', async () => {
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    const menu = await folderMenu(user, 'Archives');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Masquer' }));
+    await waitFor(() => expect(within(nav()).queryByRole('link', { name: 'Archives' })).toBeNull());
+    await user.click(await within(nav()).findByRole('button', { name: 'Dossiers masqués (1)' }));
+    expect(await within(nav()).findByRole('link', { name: 'Archives' })).toBeTruthy();
+    const again = await folderMenu(user, 'Archives');
+    await user.click(within(again).getByRole('menuitem', { name: 'Réafficher' }));
+    await waitFor(() =>
+      expect(within(nav()).queryByRole('button', { name: /^Dossiers masqués/ })).toBeNull(),
+    );
+    expect(await within(nav()).findByRole('link', { name: 'Archives' })).toBeTruthy();
   });
 
   it('creates a folder at the top of an account from its menu', async () => {
@@ -354,7 +383,8 @@ describe('folders', () => {
     await renderApp('/mail');
     let menu = await folderMenu(user, 'Archives');
     // Special folders cannot be renamed or deleted.
-    expect(within(menu).queryByRole('menuitem', { name: 'Renommer…' })).toBeNull();
+    expect(within(menu).queryByRole('menuitem', { name: 'Renommer' })).toBeNull();
+    expect(within(menu).queryByRole('menuitem', { name: 'Déplacer vers…' })).toBeNull();
     await user.keyboard('{Escape}');
 
     await user.click(await within(nav()).findByRole('button', { name: 'Actions du compte Perso' }));
@@ -362,10 +392,10 @@ describe('folders', () => {
     await user.type(await screen.findByRole('textbox', { name: 'Nom' }), 'Vieux{Enter}');
     await within(nav()).findByRole('link', { name: 'Vieux' });
 
+    // Renamed in place: the name becomes a field in its row.
     menu = await folderMenu(user, 'Vieux');
-    await user.click(within(menu).getByRole('menuitem', { name: 'Renommer…' }));
-    const rename = await screen.findByRole('dialog', { name: 'Renommer « Vieux »' });
-    const field = within(rename).getByRole('textbox', { name: 'Nom' });
+    await user.click(within(menu).getByRole('menuitem', { name: 'Renommer' }));
+    const field = await within(nav()).findByRole('textbox', { name: /^Nouveau nom de « Vieux »/ });
     await user.clear(field);
     await user.type(field, 'Ancien{Enter}');
     await waitFor(() =>
@@ -390,6 +420,205 @@ describe('folders', () => {
       expect(bodyOf('POST /api/mail/folders/delete')).toEqual({ accountId: perso, path: 'Ancien' }),
     );
     await waitFor(() => expect(within(nav()).queryByRole('link', { name: 'Ancien' })).toBeNull());
+  });
+
+  const asso = accounts[4]?.id as string;
+  const assoInbox = `/mail/${asso}/INBOX`;
+
+  it('gives every entry of a folder menu an icon, and the whole set to a folder of its own', async () => {
+    await renderApp(assoInbox);
+    const user = userEvent.setup();
+    const menu = await folderMenu(user, 'Copropriété');
+    const items = within(menu).getAllByRole('menuitem');
+    expect(items.map((i) => i.textContent)).toEqual([
+      'Nouveau sous-dossier…',
+      'Renommer',
+      'Déplacer vers…',
+      'Marquer tout comme lu',
+      'Ajouter aux favoris',
+      'Masquer',
+      'Supprimer le dossier…',
+    ]);
+    for (const item of items) expect(item.querySelector('svg[data-menu-icon]')).not.toBeNull();
+  });
+
+  it('renames with F2 and cancels with Escape', async () => {
+    await renderApp(assoInbox);
+    const user = userEvent.setup();
+    const folder = await within(nav()).findByRole('link', { name: 'Rénovation' });
+    act(() => folder.focus());
+    await user.keyboard('{F2}');
+    const field = await within(nav()).findByRole('textbox', { name: /^Nouveau nom de « Rénovation »/ });
+    expect(document.activeElement).toBe(field);
+    await user.keyboard('{Escape}');
+    expect(await within(nav()).findByRole('link', { name: 'Rénovation' })).toBeTruthy();
+    expect(calls).not.toContain('POST /api/mail/folders/rename');
+    // The menu key opens the same menu as a right click.
+    act(() => within(nav()).getByRole('link', { name: 'Rénovation' }).focus());
+    await user.keyboard('{Shift>}{F10}{/Shift}');
+    expect(await screen.findByRole('menu', { name: 'Actions du dossier Rénovation' })).toBeTruthy();
+  });
+
+  it('moves a folder with "Déplacer vers…" and takes it back with "Annuler"', async () => {
+    await renderApp(assoInbox);
+    const user = userEvent.setup();
+    const menu = await folderMenu(user, 'Rénovation');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Déplacer vers…' }));
+    const picker = await screen.findByRole('menu', { name: 'Déplacer « Rénovation » vers' });
+    // Neither where it is now, nor itself: the top of the account, Copropriété, and the special folders.
+    expect(within(picker).queryByRole('menuitem', { name: 'Projets' })).toBeNull();
+    expect(within(picker).queryByRole('menuitem', { name: 'Projets / Rénovation' })).toBeNull();
+    await user.type(screen.getByRole('searchbox', { name: 'Filtrer les dossiers' }), 'racine');
+    await user.click(within(picker).getByRole('menuitem', { name: 'Racine de Association' }));
+    await waitFor(() =>
+      expect(bodyOf('POST /api/mail/folders/move')).toEqual({
+        accountId: asso,
+        path: 'Projets/Rénovation',
+        parentPath: null,
+      }),
+    );
+    expect(await screen.findByText('« Rénovation » remonté à la racine.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Annuler' }));
+    await waitFor(() =>
+      expect(bodies.filter((b) => b.call === 'POST /api/mail/folders/move').map((b) => b.body)).toEqual([
+        { accountId: asso, path: 'Projets/Rénovation', parentPath: null },
+        { accountId: asso, path: 'Rénovation', parentPath: 'Projets' },
+      ]),
+    );
+  });
+
+  it('marks a whole folder read from its menu', async () => {
+    await renderApp(assoInbox);
+    const user = userEvent.setup();
+    const menu = await folderMenu(user, 'Copropriété');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Marquer tout comme lu' }));
+    await waitFor(() =>
+      expect(bodyOf('POST /api/mail/mark-all-read')).toEqual({
+        accountId: asso,
+        folder: 'Projets/Copropriété',
+      }),
+    );
+    expect(await screen.findByText('Tous les mails de « Copropriété » sont lus.')).toBeTruthy();
+  });
+
+  it('says how many mails and subfolders a delete takes before asking', async () => {
+    await renderApp(assoInbox);
+    const user = userEvent.setup();
+    const menu = await folderMenu(user, 'Rénovation');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Supprimer le dossier…' }));
+    const confirm = await screen.findByRole('alertdialog', { name: 'Supprimer le dossier « Rénovation » ?' });
+    expect(
+      within(confirm).getByText(/^« Rénovation » contient 48 mails\. Le dossier et ses mails/),
+    ).toBeTruthy();
+    await user.click(within(confirm).getByRole('button', { name: 'Annuler' }));
+    expect(calls).not.toContain('POST /api/mail/folders/delete');
+  });
+
+  describe('dragging a folder', () => {
+    function dataTransfer() {
+      // As a browser starting a drag on a link: its URL is already there.
+      const data = new Map<string, string>([['text/uri-list', 'http://localhost/mail/x']]);
+      return {
+        images: [] as Element[],
+        setData: (k: string, v: string) => data.set(k, v),
+        getData: (k: string) => data.get(k) ?? '',
+        clearData: () => data.clear(),
+        setDragImage(el: Element) {
+          this.images.push(el);
+        },
+        effectAllowed: 'all',
+        dropEffect: 'none',
+        get types() {
+          return [...data.keys()];
+        },
+      };
+    }
+    const row = (name: string | RegExp) =>
+      within(nav()).getByRole('link', { name }).closest('[data-folder-drop]') as HTMLElement;
+
+    it('makes it a subfolder of the folder it is dropped on, greying what would refuse it', async () => {
+      await renderApp(assoInbox);
+      await within(nav()).findByRole('link', { name: 'Rénovation' });
+      const dt = dataTransfer();
+      const inbox = (accountId: string) =>
+        nav()
+          .querySelector(`a[href="/mail/${accountId}/INBOX"]`)
+          ?.closest('[data-folder-drop]') as HTMLElement;
+      // Special folders stay where they are: they cannot be picked up.
+      expect(inbox(asso).getAttribute('draggable')).toBeNull();
+      fireEvent.dragStart(row(/^Copropriété/), { dataTransfer: dt });
+      // Its own preview (icon and name), not the link's: no URL travels with it.
+      expect(dt.images).toHaveLength(1);
+      expect(dt.images[0]?.getAttribute('data-drag-preview')).toBe('folder');
+      expect(dt.images[0]?.textContent).toBe('Copropriété');
+      expect(dt.types).not.toContain('text/uri-list');
+      // Itself, another account's folders, and the folder it is already in are refused.
+      await waitFor(() => expect(row(/^Copropriété/).hasAttribute('data-drop-refused')).toBe(true));
+      expect(inbox(perso).hasAttribute('data-drop-refused')).toBe(true);
+      expect(inbox(asso).hasAttribute('data-drop-refused')).toBe(false);
+      expect(
+        within(nav())
+          .getByRole('button', { name: /^Projets/ })
+          .closest('[data-folder-drop]'),
+      ).toHaveProperty('dataset.dropRefused', 'true');
+      const target = row('Rénovation');
+      expect(fireEvent.dragOver(row(/^Copropriété/), { dataTransfer: dt })).toBe(true); // refused: no preventDefault
+      expect(fireEvent.dragOver(target, { dataTransfer: dt })).toBe(false); // accepted
+      fireEvent.drop(target, { dataTransfer: dt });
+      fireEvent.dragEnd(row(/^Copropriété/), { dataTransfer: dt });
+      await waitFor(() =>
+        expect(bodyOf('POST /api/mail/folders/move')).toEqual({
+          accountId: asso,
+          path: 'Projets/Copropriété',
+          parentPath: 'Projets/Rénovation',
+        }),
+      );
+      expect(await screen.findByText('« Copropriété » déplacé dans « Rénovation ».')).toBeTruthy();
+      await waitFor(() => expect(row('Rénovation').hasAttribute('data-drop-refused')).toBe(false));
+    });
+
+    it("dropped on its account's header, it goes back to the top; another account refuses it", async () => {
+      await renderApp(assoInbox);
+      await within(nav()).findByRole('link', { name: 'Rénovation' });
+      const dt = dataTransfer();
+      fireEvent.dragStart(row('Rénovation'), { dataTransfer: dt });
+      const header = (name: string) =>
+        within(nav())
+          .getByRole('button', { name: new RegExp(`^${name}`) })
+          .closest('[data-folder-drop=""]') as HTMLElement;
+      expect(fireEvent.dragOver(header('Perso'), { dataTransfer: dt })).toBe(true);
+      expect(header('Perso').hasAttribute('data-drop-refused')).toBe(true);
+      expect(fireEvent.dragOver(header('Association'), { dataTransfer: dt })).toBe(false);
+      fireEvent.drop(header('Association'), { dataTransfer: dt });
+      fireEvent.dragEnd(row('Rénovation'), { dataTransfer: dt });
+      await waitFor(() =>
+        expect(bodyOf('POST /api/mail/folders/move')).toEqual({
+          accountId: asso,
+          path: 'Projets/Rénovation',
+          parentPath: null,
+        }),
+      );
+    });
+
+    it('opens a folded folder after hovering it a moment', async () => {
+      await renderApp(assoInbox);
+      const fold = await within(nav()).findByRole('button', { name: 'Replier Projets' });
+      act(() => fold.click());
+      expect(within(nav()).queryByRole('link', { name: 'Rénovation' })).toBeNull();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        const dt = dataTransfer();
+        dt.setData('application/x-plimail-messages', '{}');
+        const projets = fold.closest('[data-folder-drop]') as HTMLElement;
+        fireEvent.dragOver(projets, { dataTransfer: dt });
+        act(() => vi.advanceTimersByTime(300));
+        expect(within(nav()).queryByRole('link', { name: 'Rénovation' })).toBeNull();
+        act(() => vi.advanceTimersByTime(400));
+        expect(within(nav()).getByRole('link', { name: 'Rénovation' })).toBeTruthy();
+      } finally {
+        vi.useFakeTimers({ toFake: ['Date'] });
+      }
+    });
   });
 
   it('empties the trash only after asking', async () => {
@@ -431,21 +660,50 @@ describe('reading', () => {
   it('says remote images are blocked, shows them once, or always for the sender', async () => {
     await renderApp(`/mail?m=${recraft}`);
     const user = userEvent.setup();
-    expect(await within(reading()).findByText('Images distantes bloquées')).toBeTruthy();
+    expect(await within(reading()).findByText('Images masquées pour protéger votre vie privée')).toBeTruthy();
     await user.keyboard('i');
     await waitFor(() =>
       expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toBe(
         `/api/mail/messages/${recraft}/render?theme=dark&remoteImages=1`,
       ),
     );
-    expect(within(reading()).queryByText('Images distantes bloquées')).toBeNull();
+    expect(within(reading()).queryByText('Images masquées pour protéger votre vie privée')).toBeNull();
     expect(calls).not.toContain('POST /api/auth/preferences/whitelist-add');
   });
 
-  it('adds the sender to the trusted senders with "Toujours pour cet expéditeur"', async () => {
+  it('offers « Afficher les images », « Toujours pour <adresse> » and « Toujours pour <domaine> »', async () => {
+    await renderApp(`/mail?m=${recraft}`);
+    const band = await within(reading()).findByRole('region', {
+      name: 'Images masquées pour protéger votre vie privée',
+    });
+    expect(
+      within(band)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Afficher les images', 'Toujours pour hello@recraft.ai', 'Toujours pour recraft.ai']);
+  });
+
+  it('adds the whole domain to the trusted senders with « Toujours pour <domaine> »', async () => {
     await renderApp(`/mail?m=${recraft}`);
     const user = userEvent.setup();
-    await user.click(await within(reading()).findByRole('button', { name: 'Toujours pour cet expéditeur' }));
+    await user.click(await within(reading()).findByRole('button', { name: 'Toujours pour recraft.ai' }));
+    await waitFor(() =>
+      expect(bodyOf('POST /api/auth/preferences/whitelist-add')).toEqual({
+        type: 'domain',
+        value: 'recraft.ai',
+      }),
+    );
+    expect(await screen.findByText("Les images de recraft.ai s'afficheront toujours.")).toBeTruthy();
+    expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toContain('remoteImages=1');
+    expect(within(reading()).queryByRole('region', { name: /Images masquées/ })).toBeNull();
+  });
+
+  it('adds the sender to the trusted senders with « Toujours pour <adresse> »', async () => {
+    await renderApp(`/mail?m=${recraft}`);
+    const user = userEvent.setup();
+    await user.click(
+      await within(reading()).findByRole('button', { name: 'Toujours pour hello@recraft.ai' }),
+    );
     await waitFor(() =>
       expect(bodyOf('POST /api/auth/preferences/whitelist-add')).toEqual({
         type: 'address',

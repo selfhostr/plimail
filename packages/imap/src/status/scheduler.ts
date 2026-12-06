@@ -1,7 +1,7 @@
 import type { Logger } from '@plimail/core';
 import type { ImapFlow } from 'imapflow';
 import { type WsEvent, ws } from '../events/index.ts';
-import { STATUS_INTERVAL_MS } from '../sync/counts.ts';
+import { STATUS_FOLDER_BATCH, STATUS_INTERVAL_MS, type StatusCadence } from '../sync/counts.ts';
 import {
   accountBackoffMs,
   FORCED_REFRESH_DELAY_MS,
@@ -20,6 +20,32 @@ import type { StatusStore } from './store.ts';
 
 /** How early a tick may come and still run a cycle that is due by the 60 s cadence. */
 const TICK_EARLY_TOLERANCE_MS = 10_000;
+/** Weight of the newest gap in the smoothed cycle time. */
+const CADENCE_ALPHA = 0.3;
+/** A gap longer than this (a sleep, an outage) is counted as this much in the smoothed cycle time. */
+const MAX_CADENCE_GAP_MS = 30 * 60_000;
+/** Rotating folders a cycle may take when its cycles come late, as a multiple of the regular share. */
+const MAX_SHARE_FACTOR = 4;
+/** Past this gap (an outage, a sleep, a stopped account) a late cycle does not catch up: regular share. */
+const LONG_GAP_MS = 2 * MAX_SHARE_FACTOR * STATUS_INTERVAL_MS;
+/**
+ * Most STATUS one cycle of a tick-driven account sends, INBOX and touched folders included: the regular
+ * cycle's 6 at most `MAX_SHARE_FACTOR` times over the rotation, never more whatever the gap or the activity.
+ */
+export const MAX_TICK_CYCLE_STATUS = 1 + MAX_SHARE_FACTOR * (STATUS_FOLDER_BATCH - 1);
+
+/**
+ * Rotating folders (INBOX and the touched ones aside) a cycle asks, given the time since the last rotation
+ * cycle started. Cycles come every 60 s on a persistent account, but on a poll-only one they ride the sync
+ * tick (IMAP_SYNC_INTERVAL, its floor of #411, a slow server): the share grows with the gap so the rotation
+ * keeps about `STATUS_FOLDER_BATCH - 1` folders a minute, up to `MAX_SHARE_FACTOR` times the regular share.
+ */
+export function rotationShare(sinceLastStartMs: number): number {
+  const regular = STATUS_FOLDER_BATCH - 1;
+  if (!Number.isFinite(sinceLastStartMs) || sinceLastStartMs <= STATUS_INTERVAL_MS) return regular;
+  if (sinceLastStartMs > LONG_GAP_MS) return regular;
+  return Math.min(regular * MAX_SHARE_FACTOR, Math.ceil((regular * sinceLastStartMs) / STATUS_INTERVAL_MS));
+}
 
 /** Runs `fn` with an authenticated client that has no mailbox selected, so IDLE is left alone. */
 export type WithClient = <T>(accountId: string, fn: (client: ImapFlow) => Promise<T>) => Promise<T>;
@@ -71,9 +97,24 @@ type AccountState = {
   forced: boolean;
   changed: Set<string>;
   timer: ReturnType<typeof setTimeout> | null;
+  /** Smoothed gap between two rotation cycle starts; null until two were seen. */
+  cycleMs: number | null;
+  /** Start of the previous rotation cycle that observed folders, for the next gap. */
+  prevOkStart: number;
+  /** Rotating folders and the share of the last regular rotation cycle. */
+  rotating: number;
+  share: number;
+  lastCycleAt: number;
 };
 
-type CycleResult = { observed: number; failed: number };
+/** `broken`: a STATUS timed out and the connection was closed, so the next cycle needs a new login. */
+type CycleResult = {
+  observed: number;
+  failed: number;
+  broken?: boolean;
+  /** Folders STATUS found in need of a sync, asked for once the cycle's session is back in the pool. */
+  candidates: { folder: FolderState; sample: StatusSample }[];
+};
 
 export class StatusScheduler {
   private readonly accountsState = new Map<string, AccountState>();
@@ -257,6 +298,11 @@ export class StatusScheduler {
         forced: false,
         changed: new Set(),
         timer: null,
+        cycleMs: null,
+        prevOkStart: -Infinity,
+        rotating: 0,
+        share: STATUS_FOLDER_BATCH - 1,
+        lastCycleAt: -Infinity,
       };
       this.accountsState.set(accountId, s);
     }
@@ -274,16 +320,30 @@ export class StatusScheduler {
     const s = this.state(accountId);
     s.running = true;
     s.lastAnyStart = this.now();
+    // Only a tick-driven account takes a larger share: its cycles ride the sync tick on the tick's own
+    // connection. A persistent account's gap includes its previous cycle's own duration, so a slow server
+    // would get more STATUS the slower it answers; and no account catches up right after a backoff.
+    // The first cycle of a tick-driven account takes the widest share, so its counts are known after a
+    // tick or two instead of several minutes (a persistent account gets `fullPass` on connect instead).
+    const tickDriven = this.deps.tickDriven?.(accountId) === true;
+    const share =
+      !tickDriven || s.failures > 0
+        ? STATUS_FOLDER_BATCH - 1
+        : Number.isFinite(s.lastStart)
+          ? rotationShare(s.lastAnyStart - s.lastStart)
+          : MAX_TICK_CYCLE_STATUS - 1;
     if (!narrow) s.lastStart = s.lastAnyStart;
     const changed = new Set(s.changed);
     s.changed.clear();
     const full = !narrow && s.full;
     if (!narrow) s.full = false;
-    let result: CycleResult = { observed: 0, failed: 1 };
+    let result: CycleResult = { observed: 0, failed: 1, candidates: [] };
     try {
       result = client
-        ? await this.cycle(accountId, client, changed, full, narrow)
-        : await this.deps.withClient(accountId, (c) => this.cycle(accountId, c, changed, full, narrow));
+        ? await this.cycle(accountId, client, changed, full, narrow, share)
+        : await this.deps.withClient(accountId, (c) =>
+            this.cycle(accountId, c, changed, full, narrow, share),
+          );
     } catch (err) {
       if (this.gone(accountId, s)) {
         this.deps.log.debug({ err, accountId }, 'folder status: account removed during its cycle');
@@ -297,13 +357,27 @@ export class StatusScheduler {
       s.running = false;
     }
     if (this.gone(accountId, s)) return;
-    if (result.failed > 0) {
+    // After the lease, not inside it: a sync asked for while STATUS still held the pooled session would log in
+    // a second one, which then sat unused until its idle TTL closed it, at every membership check.
+    let queued = 0;
+    for (const { folder } of orderSyncCandidates(result.candidates)) {
+      if (queued >= MAX_SYNCS_QUEUED_PER_CYCLE) break;
+      if (this.deps.requestSync(accountId, folder.path)) queued += 1;
+    }
+    // Rule 75: the account backs off when the cycle could not observe anything (no client, every STATUS
+    // failed), or when a STATUS timed out and closed the connection: whatever INBOX answered, the next
+    // cycle would log in again, and a slow or fail2ban-guarded host must not see that every minute. A
+    // folder that only answers NO is marked stale by its own error and does not slow the others down.
+    if (result.failed > 0 && (result.observed === 0 || result.broken)) {
       s.failures += 1;
       s.nextCheck = this.now() + accountBackoffMs(s.failures);
     } else {
       s.failures = 0;
       if (!narrow) s.nextCheck = this.now() + STATUS_INTERVAL_MS;
     }
+    // The rotation moved on if the cycle observed anything: one folder that keeps failing must not make
+    // the whole account look stalled (its own error already marks it stale).
+    if (!narrow && result.observed > 0) this.measured(s, s.lastStart);
     if (result.observed > 0 || result.failed > 0) this.deps.emit(accountId, ws.folderCounts(accountId));
     if (s.forceAgain) {
       const prompt = s.promptAgain;
@@ -312,6 +386,28 @@ export class StatusScheduler {
       if (this.deps.tickDriven?.(accountId)) s.forced = true;
       else this.scheduleCountRefresh(accountId, [], { prompt });
     }
+  }
+
+  /**
+   * The cadence measured for the account (rule 76 judges staleness by it), or null before two rotation
+   * cycles went through. The rotation time is how long the measured cycles take to visit every non-INBOX
+   * folder at the share of the last regular cycle.
+   */
+  cadence(accountId: string): StatusCadence | null {
+    const s = this.accountsState.get(accountId);
+    if (!s || s.cycleMs === null) return null;
+    const cycles = Math.max(1, Math.ceil(s.rotating / Math.max(1, s.share)));
+    return { cycleMs: s.cycleMs, rotationMs: cycles * s.cycleMs, lastCycleAt: s.lastCycleAt };
+  }
+
+  /** A rotation cycle observed folders: its start feeds the smoothed cycle time. */
+  private measured(s: AccountState, start: number): void {
+    if (Number.isFinite(s.prevOkStart)) {
+      const gap = Math.min(MAX_CADENCE_GAP_MS, Math.max(0, start - s.prevOkStart));
+      s.cycleMs = s.cycleMs === null ? gap : s.cycleMs + CADENCE_ALPHA * (gap - s.cycleMs);
+    }
+    s.prevOkStart = start;
+    s.lastCycleAt = this.now();
   }
 
   private isActive(accountId: string): boolean {
@@ -329,16 +425,22 @@ export class StatusScheduler {
     changed: Set<string>,
     full: boolean,
     narrow = false,
+    share = STATUS_FOLDER_BATCH - 1,
   ): Promise<CycleResult> {
     const { store, log } = this.deps;
     const s = this.state(accountId);
     const folders = await store.listSelectable(accountId);
-    const batch = pickCycleFolders(folders, changed, full ? Number.POSITIVE_INFINITY : undefined, narrow);
+    const picked = pickCycleFolders(folders, changed, full ? Number.POSITIVE_INFINITY : share + 1, narrow);
+    const batch = this.deps.tickDriven?.(accountId) ? capTickCycle(picked, changed) : picked;
+    if (!narrow) {
+      s.rotating = folders.filter((f) => f.path.toUpperCase() !== 'INBOX').length;
+      if (!full) s.share = share;
+    }
     const inBatch = new Set(batch.map((f) => f.path));
     // Touched folders beyond this cycle's share wait for the next one; a folder gone from the list is dropped.
     for (const f of folders) if (changed.has(f.path) && !inBatch.has(f.path)) s.changed.add(f.path);
-    const result: CycleResult = { observed: 0, failed: 0 };
-    const candidates: { folder: FolderState; sample: StatusSample }[] = [];
+    const result: CycleResult = { observed: 0, failed: 0, candidates: [] };
+    const candidates = result.candidates;
     const reached = new Set<string>();
 
     for (const folder of batch) {
@@ -354,7 +456,10 @@ export class StatusScheduler {
         await store.recordError(folder.id, revision, message);
         result.failed += 1;
         log.warn({ accountId, folder: folder.path, err }, 'folder status: STATUS failed');
-        if (err instanceof StatusTimeout) break; // closed connection: the rest waits for the next cycle
+        if (err instanceof StatusTimeout) {
+          result.broken = true;
+          break; // closed connection: the rest waits for the next cycle
+        }
         continue;
       }
       if (!sample) {
@@ -369,17 +474,11 @@ export class StatusScheduler {
       if (folderRowNeedsSync(folder, sample, new Date(this.now()))) candidates.push({ folder, sample });
     }
 
-    if (!this.isActive(accountId)) return result;
+    if (!this.isActive(accountId)) return { ...result, candidates: [] };
     // Folders the cycle never reached are noted again for the next one.
     // An interrupted full pass is run again in full.
     for (const f of batch) if (!reached.has(f.path)) s.changed.add(f.path);
     if (full && reached.size < batch.length) s.full = true;
-
-    let queued = 0;
-    for (const { folder } of orderSyncCandidates(candidates)) {
-      if (queued >= MAX_SYNCS_QUEUED_PER_CYCLE) break;
-      if (this.deps.requestSync(accountId, folder.path)) queued += 1;
-    }
     return result;
   }
 
@@ -411,6 +510,23 @@ export class StatusScheduler {
       clearTimeout(timer);
     }
   }
+}
+
+/**
+ * A tick-driven cycle sends at most `MAX_TICK_CYCLE_STATUS` STATUS, on the tick's own connection: INBOX,
+ * then the touched folders, leaving the regular share to the rotation so steady activity cannot starve
+ * it, then the rest of the rotation. Touched folders cut here are noted again for the next cycle.
+ */
+export function capTickCycle(picked: FolderState[], changed: ReadonlySet<string>): FolderState[] {
+  if (picked.length <= MAX_TICK_CYCLE_STATUS) return picked;
+  const inbox = picked.filter((f) => f.path.toUpperCase() === 'INBOX');
+  const others = picked.filter((f) => f.path.toUpperCase() !== 'INBOX');
+  const touched = others.filter((f) => changed.has(f.path));
+  const rest = others.filter((f) => !changed.has(f.path));
+  const room = MAX_TICK_CYCLE_STATUS - inbox.length;
+  const keepRest = Math.min(rest.length, STATUS_FOLDER_BATCH - 1);
+  const keptTouched = touched.slice(0, Math.max(0, room - keepRest));
+  return [...inbox, ...keptTouched, ...rest.slice(0, room - keptTouched.length)];
 }
 
 class StatusTimeout extends Error {

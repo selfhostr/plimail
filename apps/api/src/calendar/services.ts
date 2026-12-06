@@ -19,5 +19,8 @@ export type CalendarServices = {
    * The CalDAV server an address publishes (autoconfig, SRV, .well-known), looked up server-side. Lets a mail
    * account's password go to that host. Read-only, so `CALDAV_READ_ONLY` does not affect it.
    */
-  caldavUrlFor?(email: string, opts: { allowPrivate: boolean }): Promise<string | null>;
+  caldavUrlFor?(email: string, opts: { allowPrivate: boolean }): Promise<string | CaldavHint | null>;
 };
+
+/** A CalDAV URL the address publishes; `fromSrv`: read from an SRV record (RFC 6764 section 8). */
+export type CaldavHint = { url: string; fromSrv: boolean };

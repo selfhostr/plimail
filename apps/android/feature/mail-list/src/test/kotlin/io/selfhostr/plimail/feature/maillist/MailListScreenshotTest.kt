@@ -76,7 +76,7 @@ class MailListScreenshotTest {
                 title = InboxTitle.Folder(FolderKind.Inbox),
                 selectedAccount = ACCOUNT_A,
                 rows = rows.map { it.copy(accountColor = null) },
-                notice = Notice.Trashed(1),
+                notice = Notice.SyncLimited,
             ),
             object : InboxActions {},
         )

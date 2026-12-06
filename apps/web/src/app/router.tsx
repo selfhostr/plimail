@@ -2,44 +2,47 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  Navigate,
   Outlet,
   type RouterHistory,
   redirect,
   useRouter,
+  useRouterState,
 } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { type ReactNode, Suspense } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
 import { isAdminSectionId } from '../admin/sections.ts';
 import { FirstRun } from '../onboarding/FirstRun.tsx';
 import { ErrorView } from '../pages/ErrorView.tsx';
 import { NotFound } from '../pages/NotFound.tsx';
 import { AuthWatcher } from '../screens/auth/AuthWatcher.tsx';
-import { LoginPage } from '../screens/auth/LoginPage.tsx';
-import { ForgotPage, ResetPage } from '../screens/auth/RecoveryPages.tsx';
-import { RegisterPage } from '../screens/auth/RegisterPage.tsx';
 import { validateLoginSearch } from '../screens/auth/session.ts';
 import { parseAgendaSearch } from '../screens/calendar/week.ts';
 import { CATEGORY_IDS } from '../screens/mail/actions/categories.ts';
 import { useOpenByMessageId } from '../screens/mail/byMessageId.ts';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
-import { isSectionId } from '../settings/sections.tsx';
+import { usePreferencesQuery } from '../settings/prefs.ts';
+import { legacySections, type PartId, resolveSection } from '../settings/sections.tsx';
 import { Shell } from '../shell/Shell.tsx';
 import { Gate } from './Gate.tsx';
 import {
-  AboutPage,
   AdminNav,
   AdminPage,
   AttachmentsScreen,
   CalendarNav,
   CalendarScreen,
+  ComposePopup,
   ContactsNav,
   ContactsPage,
+  ForgotPage,
   HelpPage,
+  LoginPage,
   load,
   preloadLazy,
+  RegisterPage,
+  ResetPage,
   ScheduledScreen,
-  SettingsNav,
   SettingsPage,
   StatusPage,
   TasksNav,
@@ -100,10 +103,25 @@ const index = createRoute({
   },
 });
 
+/** Écrire in a window of its own (the floating window's menu): behind the Gate, outside the Shell. */
+const composeWindow = createRoute({
+  getParentRoute: () => top,
+  path: '/compose',
+  component: () => (
+    <Gate>
+      <Suspense fallback={null}>
+        <ComposePopup />
+      </Suspense>
+    </Gate>
+  ),
+});
+
 const login = createRoute({
   getParentRoute: () => top,
   path: '/login',
   validateSearch: validateLoginSearch,
+  loader: () => load(LoginPage),
+  wrapInSuspense: true,
   component: function Login() {
     return <LoginPage search={login.useSearch()} />;
   },
@@ -120,12 +138,26 @@ const register = createRoute({
       throw redirect({ to: '/register', state: { invite: search.invite } as never, replace: true });
     }
   },
+  loader: () => load(RegisterPage),
+  wrapInSuspense: true,
   component: () => <RegisterPage />,
 });
 
-const forgot = createRoute({ getParentRoute: () => top, path: '/forgot', component: () => <ForgotPage /> });
+const forgot = createRoute({
+  getParentRoute: () => top,
+  path: '/forgot',
+  loader: () => load(ForgotPage),
+  wrapInSuspense: true,
+  component: () => <ForgotPage />,
+});
 
-const reset = createRoute({ getParentRoute: () => top, path: '/reset', component: () => <ResetPage /> });
+const reset = createRoute({
+  getParentRoute: () => top,
+  path: '/reset',
+  loader: () => load(ResetPage),
+  wrapInSuspense: true,
+  component: () => <ResetPage />,
+});
 
 /** `?m=<id>`: the open message. `?q=<text>`: the search shown in the list. Anything else is dropped. */
 function mailSearch(search: Record<string, unknown>): { m?: string; q?: string; acc?: string; cat?: string } {
@@ -230,8 +262,9 @@ const contacts = createRoute({
   path: '/contacts',
   validateSearch: (
     raw: Record<string, unknown>,
-  ): { group?: string; c?: string; new?: true; import?: true } => ({
+  ): { group?: string; book?: string; c?: string; new?: true; import?: true } => ({
     ...(typeof raw.group === 'string' && raw.group ? { group: raw.group } : {}),
+    ...(typeof raw.book === 'string' && raw.book ? { book: raw.book } : {}),
     ...(typeof raw.c === 'string' && raw.c ? { c: raw.c } : {}),
     // `?new=1` opens the new-contact form, `?import=1` the import dialog: the targets of the sidebar button and the palette.
     ...(raw.new === '1' || raw.new === 1 || raw.new === true ? { new: true as const } : {}),
@@ -244,6 +277,14 @@ const contacts = createRoute({
   },
 });
 
+/** The Tâches screen is off by default: `/tasks` goes to the mail until Réglages turns it on. */
+function TasksGate({ children }: { children: ReactNode }) {
+  const prefs = usePreferencesQuery();
+  // The screen stays mounted while the preferences load (they are nearly always cached already): its own
+  // keys must be bound before the app's, as they were.
+  return prefs.data && prefs.data.tasksEnabled !== true ? <Navigate to="/mail" replace /> : children;
+}
+
 const tasks = createRoute({
   getParentRoute: () => root,
   path: '/tasks',
@@ -254,7 +295,13 @@ const tasks = createRoute({
   }),
   loader: () => load(TasksPage, TasksNav),
   wrapInSuspense: true,
-  component: () => <TasksPage />,
+  component: function Tasks() {
+    return (
+      <TasksGate>
+        <TasksPage />
+      </TasksGate>
+    );
+  },
 });
 
 const settings = createRoute({
@@ -269,15 +316,21 @@ const settingsSection = createRoute({
   getParentRoute: () => root,
   path: '/settings/$section',
   beforeLoad: ({ params }) => {
-    if (!isSectionId(params.section)) {
-      throw redirect({ to: '/settings/$section', params: { section: 'general' } });
+    const found = resolveSection(params.section);
+    if (!found) throw redirect({ to: '/settings/$section', params: { section: 'general' } });
+    const legacy = legacySections[params.section];
+    // `/settings/rules` and the like: the page is now stacked in a tab, whose address carries it as a hash.
+    if (legacy?.redirect) {
+      throw redirect({ to: '/settings/$section', params: { section: legacy.tab }, hash: legacy.part });
     }
   },
-  loader: () => load(SettingsPage, SettingsNav),
+  loader: () => load(SettingsPage),
   wrapInSuspense: true,
   component: function SettingsSection() {
     const { section } = settingsSection.useParams();
-    return isSectionId(section) ? <SettingsPage section={section} /> : null;
+    const found = resolveSection(section);
+    const hash = useRouterState({ select: (state) => state.location.hash });
+    return found ? <SettingsPage section={found.tab} part={found.part ?? (hash as PartId)} /> : null;
   },
 });
 
@@ -291,9 +344,9 @@ const help = createRoute({
 const about = createRoute({
   getParentRoute: () => root,
   path: '/about',
-  loader: () => load(AboutPage),
-  wrapInSuspense: true,
-  component: AboutPage,
+  beforeLoad: () => {
+    throw redirect({ to: '/settings/$section', params: { section: 'about' } });
+  },
 });
 const admin = createRoute({
   getParentRoute: () => root,
@@ -356,6 +409,7 @@ export const routeTree = top.addChildren([
     status,
     notFound,
   ]),
+  composeWindow,
   login,
   register,
   forgot,

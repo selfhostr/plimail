@@ -35,6 +35,8 @@ export const defaultTimings = {
   initialSyncTimeoutMs: 60_000,
   /** Poll-only tick: folder sync (20 s) plus INBOX sync (40 s). */
   pollTickTimeoutMs: 60_000,
+  /** A manual sync of a poll-only account this soon after its last poll joins it (no new login). */
+  manualPollMinGapMs: 60_000,
   persistentCommandTimeoutMs: 5_000,
   throttleSkipTicks: 4,
   healthCheckMs: 90_000,

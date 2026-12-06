@@ -24,9 +24,9 @@ describe('MemoryRateLimiter', () => {
     let t = 0;
     const l = new MemoryRateLimiter(() => t);
     for (let i = 0; i < 3; i++) expect(l.consume('k', 3, 1000).limited).toBe(false);
-    expect(l.consume('k', 3, 1000)).toEqual({ limited: true, resetMs: 1000 });
+    expect(l.consume('k', 3, 1000)).toEqual({ limited: true, resetMs: 1000, count: 4 });
     t = 400;
-    expect(l.consume('k', 3, 1000)).toEqual({ limited: true, resetMs: 600 });
+    expect(l.consume('k', 3, 1000)).toEqual({ limited: true, resetMs: 600, count: 5 });
     t = 1000;
     expect(l.consume('k', 3, 1000).limited).toBe(false);
   });

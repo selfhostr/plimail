@@ -12,6 +12,8 @@ public final class PlimailClient: Sendable {
     public let serverURL: URL
     let store: any CredentialStore
     let client: Client
+    let refreshGate = RefreshGate()
+    let transport: any ClientTransport
 
     /// Over the network (URLSession).
     public convenience init(serverURL: URL, store: any CredentialStore) {
@@ -26,10 +28,12 @@ public final class PlimailClient: Sendable {
     private init(serverURL: URL, store: any CredentialStore, optionalTransport transport: (any ClientTransport)?) {
         self.serverURL = serverURL
         self.store = store
+        let transport = transport ?? URLSessionTransport(configuration: .init(session: Self.urlSession()))
+        self.transport = transport
         client = Client(
             serverURL: serverURL,
             configuration: Configuration(dateTranscoder: FlexibleISO8601Transcoder()),
-            transport: transport ?? URLSessionTransport(configuration: .init(session: Self.urlSession())),
+            transport: transport,
             middlewares: [AuthMiddleware(store: store)]
         )
     }
@@ -113,7 +117,8 @@ public final class PlimailClient: Sendable {
                         MailAccount(
                             id: $0.id, name: $0.name, email: $0.emailAddress, color: $0.color,
                             hasError: $0.syncError != nil, senderName: $0.senderName?.nilIfEmpty,
-                            aliases: $0.aliases.map { alias in SenderAlias(id: alias.id, name: alias.name, email: alias.email) })
+                            aliases: $0.aliases.map { alias in SenderAlias(id: alias.id, name: alias.name, email: alias.email) },
+                            signatureId: $0.signatureId)
                     }
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)

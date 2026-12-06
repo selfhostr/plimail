@@ -7,6 +7,7 @@ import { HttpResponse, http } from 'msw';
 import type { z } from 'zod';
 import * as fx from './fixtures.ts';
 import * as mail from './mailFixtures.ts';
+import { echoFlags } from './onboardingMock.ts';
 
 type In<S extends z.ZodType> = z.input<S>;
 
@@ -18,7 +19,6 @@ const notFound = () => HttpResponse.json({ error: 'Message not found' }, { statu
 
 const extras = {
   folders: new Map<string, In<typeof MailFolder>[]>(),
-  whitelist: [] as string[],
   scheduled: [] as In<typeof ScheduledMessage>[],
 };
 
@@ -84,7 +84,6 @@ const undoTokens = new Map<string, In<typeof ScheduledMessage>>();
 
 export function resetMailExtras() {
   extras.folders.clear();
-  extras.whitelist = [];
   extras.scheduled = [];
   seeded = false;
   undoTokens.clear();
@@ -103,17 +102,21 @@ async function json<T>(request: Request): Promise<T> {
 }
 
 export const mailExtraHandlers = [
+  // No message of the mock mailbox asks for a read receipt.
+  http.get(path('mailSend.getReadReceipt'), () => HttpResponse.json({ status: 'none', mode: 'ask' })),
   http.get(path('mail.listFolders'), ({ params }) => HttpResponse.json(foldersOf(String(params.id)))),
   http.post(path('mail.bulkRead'), async ({ request }) => {
     const { ids, read } = await json<{ ids: string[]; read: boolean }>(request);
     const updated = ids.filter((id) => mail.findMail(id));
     for (const id of updated) mail.setRead(id, read);
+    echoFlags(updated, { is_read: read }, false, (m) => mail.findMail(m)?.account.id);
     return HttpResponse.json({ ok: true, updated });
   }),
   http.post(path('mail.bulkStar'), async ({ request }) => {
     const { ids, starred } = await json<{ ids: string[]; starred: boolean }>(request);
     const updated = ids.filter((id) => mail.findMail(id));
     for (const id of updated) mail.setStarred(id, starred);
+    echoFlags(updated, { is_starred: starred }, false, (m) => mail.findMail(m)?.account.id);
     return HttpResponse.json({ ok: true, updated });
   }),
   http.post(path('mail.bulkDelete'), async ({ request }) => {
@@ -181,6 +184,50 @@ export const mailExtraHandlers = [
     folder.name = newName;
     return HttpResponse.json({ ok: true, newPath });
   }),
+  // As the server: one RENAME that takes the subfolders along, refused for special folders, into itself,
+  // or onto a name already there (packages/imap, apps/api mail/folders.ts).
+  http.post(path('mail.moveFolder'), async ({ request }) => {
+    const {
+      accountId,
+      path: from,
+      parentPath,
+    } = await json<{
+      accountId: string;
+      path: string;
+      parentPath: string | null;
+    }>(request);
+    const list = foldersOf(accountId);
+    const refuse = (status: number, code: string, error: string) =>
+      HttpResponse.json({ error, code }, { status });
+    const source = list.find((f) => f.path === from);
+    if (!source) return refuse(404, 'not_found', 'Folder not found');
+    if (parentPath !== null && !list.some((f) => f.path === parentPath))
+      return refuse(404, 'not_found', 'Destination folder not found');
+    const under = (p: string, of: string) => p === of || p.startsWith(`${of}/`);
+    if (list.some((f) => under(f.path, from) && (f.special_use || f.path.toUpperCase() === 'INBOX')))
+      return refuse(400, 'protected', 'This folder cannot be moved');
+    if (parentPath !== null && under(parentPath, from))
+      return refuse(400, 'into_itself', 'A folder cannot be moved into itself or one of its subfolders');
+    const leaf = from.split('/').at(-1) ?? from;
+    const to = parentPath === null ? leaf : `${parentPath}/${leaf}`;
+    if (to === from) return HttpResponse.json({ ok: true, newPath: from });
+    if (list.some((f) => f.path === to) || to.toUpperCase() === 'INBOX')
+      return refuse(409, 'exists', 'A folder with this name already exists there');
+    for (const f of list) if (under(f.path, from)) f.path = to + f.path.slice(from.length);
+    mail.repathFolderMail(accountId, from, to);
+    return HttpResponse.json({ ok: true, newPath: to });
+  }),
+  http.post(path('mail.markAllRead'), async ({ request }) => {
+    const { accountId, folder } = await json<{ accountId: string; folder: string }>(request);
+    const changed = mail.markFolderRead(accountId, folder);
+    const row = foldersOf(accountId).find((f) => f.path === folder);
+    if (row) {
+      row.unread_count = 0;
+      row.cached_unread_count = 0;
+    }
+    echoFlags(changed, { is_read: true }, false, () => accountId);
+    return HttpResponse.json({ ok: true });
+  }),
   http.post(path('mail.deleteFolder'), async ({ request }) => {
     const { accountId, path: p } = await json<{ accountId: string; path: string }>(request);
     const list = foldersOf(accountId);
@@ -213,11 +260,6 @@ export const mailExtraHandlers = [
     mail.unsubscribeMail(id);
     return HttpResponse.json({ ok: true, type: 'one-click' });
   }),
-  http.post(path('auth.whitelistAdd'), async ({ request }) => {
-    const { value } = await json<{ value: string }>(request);
-    extras.whitelist.push(value);
-    return HttpResponse.json({ ok: true });
-  }),
   // A tiny PNG and PDF, so that the preview has something to show.
   http.get(path('mail.getAttachment'), ({ params, request }) => {
     const m = mail.findMail(String(params.id));
@@ -229,7 +271,7 @@ export const mailExtraHandlers = [
       headers: {
         'Content-Type': a.type,
         'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${a.filename}"`,
-        'Content-Security-Policy': "sandbox; default-src 'none'",
+        'Content-Security-Policy': "sandbox; default-src 'none'; base-uri 'none'",
       },
     });
   }),

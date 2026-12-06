@@ -7,6 +7,17 @@ export function setShortcutsEnabled(on: boolean) {
   enabled = on;
 }
 
+/** The « Tâches » setting (`tasksEnabled`): off until the preferences say otherwise, as on the server. */
+let tasks = false;
+
+export function setTasksEnabled(on: boolean) {
+  tasks = on;
+}
+
+export function tasksEnabled(): boolean {
+  return tasks;
+}
+
 export function shortcutsEnabled(): boolean {
   return enabled;
 }

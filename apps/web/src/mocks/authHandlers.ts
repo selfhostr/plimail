@@ -4,10 +4,11 @@
 //
 // Mock accounts: any username with the password `wrong` is refused, `totp` asks for an authenticator
 // code, `email` for an e-mailed code, `enroll` for the forced setup, `lent` is rate limited. Codes: `123456`.
-// PIN: `1234`. Taken username: `pris`. Invite token: `invitation`. Dead reset token: `expired`.
+// PIN: `1234` (`auth.setLockPin` changes it; without the current one only after a sign-in in this page). Taken username: `pris`. Invite token: `invitation`. Dead reset token: `expired`.
 import { type RouteId, route } from '@plimail/client';
 import { HttpResponse, http } from 'msw';
 import * as fx from './fixtures.ts';
+import { security } from './settings/security.ts';
 
 type SessionState = 'signedIn' | 'signedOut' | 'locked';
 
@@ -24,19 +25,37 @@ function initial(): SessionState {
 }
 
 let state: SessionState = initial();
+let wrongPins = 0;
+let pin = '1234';
+/** As the server's `reauthAt`: a sign-in in this page, until a lock (a PIN unlock is not a sign-in). */
+let fresh = false;
 
 /** Tests start each case signed in. */
 export function resetMockSession(next: SessionState = 'signedIn') {
   state = next;
+  wrongPins = 0;
+  pin = '1234';
+  fresh = false;
+}
+
+/** `auth.setLockPin` / `auth.removeLockPin`: the 403 to answer, or null when the change may go on. */
+function pinRefusal(currentPin: unknown): Response | null {
+  if (typeof currentPin === 'string' && currentPin !== '') {
+    return currentPin === pin ? null : err(403, 'Current PIN is incorrect');
+  }
+  return fresh
+    ? null
+    : err(403, 'Enter your current PIN, or sign in again to choose a new one.', { code: 'reauth_required' });
 }
 
 const CODE = '123456';
 const json = (body: unknown, status = 200) => HttpResponse.json(body as never, { status });
 const err = (status: number, error: string, extra: object = {}) => json({ error, ...extra }, status);
-const signedIn = () => {
+const signedIn = (extra: object = {}) => {
   state = 'signedIn';
+  fresh = true;
   const { hasPassword: _p, hasLockPin: _l, locked: _k, ...user } = fx.me;
-  return json({ user });
+  return json({ user, ...extra });
 };
 
 function on(id: RouteId, resolve: (request: Request) => Response | Promise<Response>) {
@@ -65,7 +84,9 @@ export function authHandlers() {
   return [
     on('auth.me', () => {
       if (state === 'signedOut') return err(401, 'Not authenticated');
-      return json({ user: { ...fx.me, hasLockPin: true, locked: state === 'locked' } });
+      // Two-factor follows what Réglages > Sécurité did in this page, and starts as the fixture says.
+      const totpEnabled = security.totpTouched ? security.totpEnabled : fx.me.totpEnabled;
+      return json({ user: { ...fx.me, totpEnabled, hasLockPin: true, locked: state === 'locked' } });
     }),
     on('auth.registrationStatus', () => json({ open: true, internalAuthDisabled: false })),
     on('passkeys.status', () => json({ available: true, rpId: 'localhost' })),
@@ -94,15 +115,52 @@ export function authHandlers() {
     on('auth.enrollmentSetup', () => json({ secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', qrCode: QR })),
     on('auth.enrollmentEnable', async (request) =>
       (await body(request)).code === CODE
-        ? signedIn()
+        ? signedIn({ recoveryCodes: ['a1b2c-d3e4f', 'g5h6j-k7m8n'] })
         : err(400, 'Invalid code, check your device clock and try again.'),
     ),
     on('auth.logout', () => {
       state = 'signedOut';
       return json({ ok: true, endSessionUrl: null });
     }),
+    // One user on this browser by default; the switcher tests add others with `server.use`.
+    on('auth.browserSessions', () => {
+      const { hasPassword: _p, hasLockPin: _l, locked: _k, ...user } = fx.me;
+      const active = { id: 'a'.repeat(32), active: true, locked: state === 'locked', user };
+      return json({ sessions: state === 'signedOut' ? [] : [active], max: 5 });
+    }),
+    on('auth.addBrowserSession', () => {
+      state = 'signedOut';
+      return json({ ok: true });
+    }),
+    on('auth.lock', () => {
+      state = 'locked';
+      fresh = false;
+      return json({ ok: true });
+    }),
+    on('auth.setLockPin', async (request) => {
+      const b = await body(request);
+      if (typeof b.pin !== 'string' || !/^\d{4,6}$/.test(b.pin)) return err(400, 'PIN must be 4 to 6 digits');
+      const refused = pinRefusal(b.currentPin);
+      if (refused) return refused;
+      pin = b.pin;
+      return json({ ok: true });
+    }),
+    on('auth.removeLockPin', async (request) => {
+      const refused = pinRefusal((await body(request)).currentPin);
+      return refused ?? json({ ok: true });
+    }),
     on('auth.unlock', async (request) => {
-      if ((await body(request)).pin !== '1234') return err(401, 'Incorrect PIN');
+      if ((await body(request)).pin !== pin) {
+        // As the server: five wrong PINs end the session, each earlier one says how many tries are left.
+        wrongPins += 1;
+        if (wrongPins >= 5) {
+          wrongPins = 0;
+          state = 'signedOut';
+          return json({ error: 'Too many attempts', signedOut: true }, 401);
+        }
+        return json({ error: 'Incorrect PIN', attemptsLeft: 5 - wrongPins }, 401);
+      }
+      wrongPins = 0;
       state = 'signedIn';
       return json({ ok: true });
     }),

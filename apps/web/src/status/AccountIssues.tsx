@@ -5,6 +5,7 @@ import { Link } from '@tanstack/react-router';
 import { useAnnounce } from '../a11y/announce.ts';
 import { type Account, api, useAccounts } from '../app/api.ts';
 import { describeFailure } from '../onboarding/errors.ts';
+import { oauthStartHref } from '../settings/accounts/oauthParams.ts';
 import { lastSyncLabel } from '../shell/ConnectionBanner.tsx';
 import { t } from '../strings.ts';
 import { FailureNotice } from './FailureNotice.tsx';
@@ -37,7 +38,7 @@ function AccountIssue({ account }: { account: Account }) {
     <FailureNotice view={{ ...view, title: `${account.name} : ${view.title}`, hint: `${view.hint} ${last}` }}>
       {failedAgain && <span>{t.accountIssue.stillFailing}</span>}
       {view.action === 'reauth' && account.oauth_provider ? (
-        <a className={s.link} href={`/oauth/${account.oauth_provider}`}>
+        <a className={s.link} href={oauthStartHref(account.oauth_provider, { accountId: account.id })}>
           {t.accountIssue.reauth}
         </a>
       ) : (

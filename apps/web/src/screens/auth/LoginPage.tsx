@@ -6,10 +6,16 @@ import { useMutation } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import { api } from '../../app/api.ts';
+import { createError, isUnavailable } from '../../qr/errors.ts';
+import { pkceSupported } from '../../qr/pkce.ts';
+import { qr } from '../../qr/strings.ts';
+import { SignedInUsers } from '../../shell/AccountSwitcher.tsx';
 import s from './Auth.module.css';
 import { AuthPage, Field, Form, FormAlert, Links, Notice } from './AuthLayout.tsx';
 import { loginError, passkeyError } from './errors.ts';
 import { IconKey } from './icons.tsx';
+import { NewPinStep } from './NewPin.tsx';
+import { createLoginRequest, type LoginRequest, PhoneSignIn } from './PhoneSignIn.tsx';
 import { getAssertion, passkeysSupported } from './passkey.ts';
 import { useFinishSignIn, usePasskeyStatus, useRegistrationStatus } from './queries.ts';
 import { type Challenge, SecondFactor } from './SecondFactor.tsx';
@@ -19,8 +25,16 @@ import { a } from './strings.ts';
 export function LoginPage({ search }: { search: LoginSearch }) {
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [phone, setPhone] = useState<LoginRequest | null>(null);
+  const [newPin, setNewPin] = useState(false);
   const finish = useFinishSignIn();
-  const signedIn = () => void finish(search.redirect);
+  const done = () => void finish(search.redirect);
+  // After "Code oublié ?": a sign-in with a credential lets the user choose a new PIN without the old one.
+  const signedIn = search.notice === 'pinForgotten' ? () => setNewPin(true) : done;
+
+  if (newPin) return <NewPinStep onDone={done} />;
+  // A QR sign-in typed no credential here: the server would ask for the old PIN, so it goes straight in.
+  if (phone) return <PhoneSignIn initial={phone} onSignedIn={done} onBack={() => setPhone(null)} />;
 
   if (challenge) {
     return (
@@ -41,6 +55,7 @@ export function LoginPage({ search }: { search: LoginSearch }) {
       setError={setError}
       onChallenge={setChallenge}
       onSignedIn={signedIn}
+      onPhone={setPhone}
     />
   );
 }
@@ -51,12 +66,14 @@ function PasswordStep({
   setError,
   onChallenge,
   onSignedIn,
+  onPhone,
 }: {
   search: LoginSearch;
   error: string | null;
   setError: (message: string | null) => void;
   onChallenge: (c: Challenge) => void;
   onSignedIn: () => void;
+  onPhone: (request: LoginRequest) => void;
 }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -94,6 +111,17 @@ function PasswordStep({
     onError: (err) => setError(passkeyError(err)),
   });
 
+  // The sign-in request is made on click: a server without the routes answers 404, and the link then says so.
+  const phone = useMutation({
+    mutationFn: createLoginRequest,
+    onSuccess: onPhone,
+    onError: (err) => {
+      if (isUnavailable(err)) setPhoneSoon(true);
+      else setError(createError(err));
+    },
+  });
+  const [phoneSoon, setPhoneSoon] = useState(false);
+
   const submit = () => {
     if (username.trim() === '' || password === '') {
       setInvalid(true);
@@ -107,11 +135,12 @@ function PasswordStep({
 
   const passwordOff = registration.data?.internalAuthDisabled === true;
   const showPasskey = !passwordOff && passkeys.data?.available === true && passkeysSupported();
-  const busy = login.isPending || passkey.isPending;
+  const busy = login.isPending || passkey.isPending || phone.isPending;
 
   return (
     <AuthPage title={a.login.title} hint={a.login.hint}>
       {search.notice ? <Notice>{a.notice[search.notice]}</Notice> : null}
+      <SignedInUsers />
       {passwordOff ? (
         <Notice>{a.login.passwordOff}</Notice>
       ) : (
@@ -153,6 +182,27 @@ function PasswordStep({
             {a.login.passkey}
           </Button>
         </>
+      ) : null}
+      {pkceSupported() ? (
+        <Links>
+          {phoneSoon ? (
+            <span>
+              {qr.login.link} · {qr.soon}
+            </span>
+          ) : (
+            <button
+              type="button"
+              className={`${s.inline} ${s.linkButton}`}
+              disabled={busy}
+              onClick={() => {
+                setError(null);
+                phone.mutate();
+              }}
+            >
+              {qr.login.link}
+            </button>
+          )}
+        </Links>
       ) : null}
       {registration.data?.open && !passwordOff ? (
         <Links>

@@ -2,8 +2,10 @@
 // images a reader allowed to /api/mail/messages/<id>/image?u=<reference>, so the sender's server sees
 // Plimail, never the reader.
 //
-// It is not an open proxy: a reference is fetched only when that message of the user's holds it, as
-// written, among its remote image references (trackers excluded). The fetch goes through the outbound
+// It is not an open proxy: a reference is fetched only when it carries the signature the body route gave it
+// (an HMAC of user, message and reference: only a body served with its images allowed holds one, so a URL the
+// message writes itself loads nothing) and that message of the user's holds it, as written, among its remote
+// image references (trackers excluded). The fetch goes through the outbound
 // guard (outbound.ts: https only, public addresses only on every hop, socket pinned to the checked
 // address), sends no cookie and no referrer, must start answering within 8 s and end within 15 s, and
 // reads at most 10 MiB. At most 6 fetches run at once per user; the rest wait. Only raster images
@@ -11,7 +13,8 @@
 //
 // Images are not resized: `w` only takes part in the cache key and the ETag (no image library in the
 // workspace). A small in-memory cache keeps recent images; failures are remembered for 10 minutes.
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { deriveKey } from '@plimail/core';
 import { remoteImageRefs, splitDarkScheme, withoutCidMarker } from '@plimail/mime';
 import { guardedFetch, type Outbound, OutboundError } from './outbound.ts';
 
@@ -37,6 +40,36 @@ export const imageHeaders = (etag: string): Record<string, string> => ({
   'Cross-Origin-Resource-Policy': 'same-origin',
   'Referrer-Policy': 'no-referrer',
 });
+
+/** The signature of one proxy reference of one message, for the user it was served to. */
+export type ImageSigner = (messageId: string, reference: string) => string;
+
+const signingKeys = new Map<string, Buffer>();
+
+/** Signs the proxy references served to `userId`, under a key derived from ENCRYPTION_KEY. */
+export function imageSigner(encryptionKey: string, userId: string): ImageSigner {
+  let key = signingKeys.get(encryptionKey);
+  if (!key) {
+    key = deriveKey(encryptionKey, 'image-proxy-reference');
+    signingKeys.set(encryptionKey, key);
+  }
+  const k = key;
+  return (messageId, reference) =>
+    createHmac('sha256', k).update(`${userId}\n${messageId}\n${reference}`).digest('base64url').slice(0, 32);
+}
+
+/** True when `given` is the signature of the reference. */
+export function imageSignatureValid(
+  sign: ImageSigner,
+  messageId: string,
+  reference: string,
+  given: string | undefined,
+): boolean {
+  if (!given) return false;
+  const want = Buffer.from(sign(messageId, reference));
+  const got = Buffer.from(given);
+  return got.length === want.length && timingSafeEqual(got, want);
+}
 
 /** The shown width when it is a whole number of pixels from 1 to 4000, else null. */
 export function proxyWidth(value: string | undefined): number | null {
@@ -81,7 +114,10 @@ export class ImageFailure extends Error {
 export type ProxiedImage = { bytes: Uint8Array; type: string };
 
 /** Fetches one remote image under the proxy's rules. Throws ImageFailure. */
-export async function fetchImage(outbound: Outbound, url: string): Promise<ProxiedImage> {
+export async function fetchImage(outbound: Outbound, reference: string): Promise<ProxiedImage> {
+  // Plenty of mail still says http://: the guard fetches https only, so those are tried over https
+  // (what every image proxy does) instead of never loading.
+  const url = reference.replace(/^http:/i, 'https:');
   let res: Awaited<ReturnType<typeof guardedFetch>>;
   try {
     res = await guardedFetch(outbound, url, {

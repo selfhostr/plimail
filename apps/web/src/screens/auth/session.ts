@@ -1,6 +1,7 @@
 // What a 401 or a 423 from any call means for the app, and where sign-in sends the user afterwards.
 import { LockedError, SessionExpiredError } from '@plimail/client';
 import type { RouteContract } from '@plimail/contract';
+import { forgetUnlockedKeys } from '../../pgp/session.ts';
 
 export type AuthEvent = 'expired' | 'locked';
 
@@ -25,7 +26,11 @@ export function reportCallError(route: Pick<RouteContract, 'id' | 'path'>, err: 
   let event: AuthEvent | null = null;
   if (err instanceof LockedError) event = 'locked';
   else if (err instanceof SessionExpiredError && !isSignInRoute(route)) event = 'expired';
-  if (event) for (const listener of [...listeners]) listener(event);
+  if (event) {
+    // An unlocked OpenPGP key does not outlive the session or the lock screen.
+    forgetUnlockedKeys();
+    for (const listener of [...listeners]) listener(event);
+  }
 }
 
 /** The pages a signed-out visitor can open. */
@@ -58,7 +63,7 @@ export function safeRedirect(target: unknown): string {
   return url.pathname + url.search + url.hash;
 }
 
-export const NOTICES = ['expired', 'lockedOut', 'reset', 'signedOut', 'sso'] as const;
+export const NOTICES = ['expired', 'lockedOut', 'pinForgotten', 'reset', 'signedOut', 'sso'] as const;
 export type Notice = (typeof NOTICES)[number];
 export type LoginSearch = { redirect?: string; notice?: Notice };
 

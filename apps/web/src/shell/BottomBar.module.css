@@ -1,4 +1,5 @@
 .bar {
+  container-type: inline-size;
   display: flex;
   flex-shrink: 0;
   align-items: center;
@@ -14,9 +15,9 @@
   background: none;
   text-align: left;
   cursor: pointer;
-  flex: 1;
+  flex: 0 1 auto;
   align-items: center;
-  gap: var(--space-5);
+  gap: var(--space-4);
   min-width: 0;
   height: var(--size-primary-button);
   padding: 0 var(--space-3);
@@ -55,12 +56,46 @@
 }
 
 .name {
+  min-width: 0;
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Very narrow: the initial alone. */
+@container (max-width: 200px) {
+  .name {
+    display: none;
+  }
 }
 
 .apps {
+  flex-shrink: 0;
   display: flex;
   gap: var(--space-2);
+  margin-left: auto;
+}
+
+/* The compact column (Shell.module.css): the profile and the apps stack as icons. */
+:global([data-compact]) .bar {
+  flex-direction: column;
+  align-items: center;
+  height: auto;
+  padding: var(--space-4) 0;
+  gap: var(--space-3);
+}
+
+:global([data-compact]) .name {
+  display: none;
+}
+
+:global([data-compact]) .profile {
+  flex: none;
+  justify-content: center;
+}
+
+:global([data-compact]) .apps {
+  flex-direction: column;
+  align-items: center;
+  margin-left: 0;
 }

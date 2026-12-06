@@ -69,12 +69,10 @@ describe('context menu', () => {
     for (const name of [
       /Épingler en haut/,
       /Catégorie/,
-      /Créer une règle/,
       /Bloquer l'expéditeur/,
       /Signaler comme indésirable/,
-      /Imprimer/,
-      /Télécharger \(\.eml\)/,
-      /Afficher la source/,
+      /Imprimer$/,
+      /Imprimer toute la conversation/,
     ]) {
       expect(within(menu).getByRole('menuitem', { name })).toBeTruthy();
     }
@@ -85,6 +83,35 @@ describe('context menu', () => {
     const row = (await link(bankRow)).closest('[data-row]') as HTMLElement;
     fireEvent.keyDown(row, { key: 'F10', shiftKey: true });
     expect(await screen.findByRole('menu', { name: 'Actions sur ce mail' })).toBeTruthy();
+  });
+});
+
+describe('forward as an attachment', () => {
+  it('opens a new message with the whole mail attached as an .eml file', async () => {
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    const menu = await contextMenuOn(bankRow);
+    await user.click(within(menu).getByRole('menuitem', { name: 'Transférer en pièce jointe' }));
+    expect(await screen.findByText("Calendrier de l'Avent.eml")).toBeTruthy();
+    expect(screen.getByDisplayValue("Fwd: Calendrier de l'Avent")).toBeTruthy();
+    expect(calls.some((c) => c.startsWith('GET /api/mail/messages/') && c.endsWith('/raw.eml'))).toBe(true);
+  });
+});
+
+describe('read state in the context menu', () => {
+  it('offers the opposite of the current state, and applies it', async () => {
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    const readMenu = await contextMenuOn(/^Recraft,/);
+    expect(within(readMenu).getByRole('menuitem', { name: 'Marquer comme non lu' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    const menu = await contextMenuOn(bankRow);
+    await user.click(within(menu).getByRole('menuitem', { name: 'Marquer comme lu' }));
+    await waitFor(async () =>
+      expect(
+        ((await link(/^Banque Raiffeisen/)).closest('[data-row]') as HTMLElement).hasAttribute('data-unread'),
+      ).toBe(false),
+    );
   });
 });
 
@@ -161,7 +188,8 @@ describe('categories', () => {
     await user.click(within(menu).getByRole('menuitem', { name: /Catégorie/ }));
     await user.click(await screen.findByRole('menuitemradio', { name: 'Promotions' }));
     await waitFor(async () => expect((await link(bankRow)).getAttribute('aria-label')).toMatch(/Promotions/));
-    await user.click(within(list()).getByRole('button', { name: 'Filtrer par catégorie' }));
+    // The filter lives in the search field now, not in the list header.
+    await user.click(screen.getByRole('button', { name: 'Catégorie' }));
     await user.click(await screen.findByRole('menuitemradio', { name: 'Promotions' }));
     await waitFor(() => expect(within(list()).queryByRole('link', { name: posteRow })).toBeNull());
     expect(await link(bankRow)).toBeTruthy();
@@ -223,8 +251,11 @@ describe('block and rule', () => {
   it('offers the sender, the subject and the list, and hands the choice to the rules page', async () => {
     await renderApp('/mail');
     const user = userEvent.setup();
-    const menu = await contextMenuOn(bankRow);
-    await user.click(within(menu).getByRole('menuitem', { name: /Créer une règle/ }));
+    await user.click(await link(bankRow));
+    await user.click(await screen.findByRole('button', { name: "Plus d'actions" }));
+    await user.click(
+      within(await screen.findByRole('menu')).getByRole('menuitem', { name: /Créer une règle/ }),
+    );
     const dialog = await screen.findByRole('dialog');
     const from = within(dialog).getByRole('checkbox', { name: /Expéditeur/ }) as HTMLInputElement;
     expect(from.checked).toBe(true);
@@ -250,6 +281,79 @@ describe('mute', () => {
   });
 });
 
+describe('context menu', () => {
+  it("starts with reply, reply all and forward, and leaves the open message's menu its own items", async () => {
+    await renderApp('/mail');
+    const menu = await contextMenuOn(bankRow);
+    const names = within(menu)
+      .getAllByRole('menuitem')
+      .map((i) => i.textContent);
+    expect(names.slice(0, 3)).toEqual(['Répondre', 'Répondre à tous', 'Transférer']);
+    // An icon on every entry, and Imprimer among the first.
+    const items = within(menu).getAllByRole('menuitem');
+    expect(items.every((item) => item.querySelector('svg[data-menu-icon]'))).toBe(true);
+    expect(names.findIndex((n) => /^Imprimer$/.test(n ?? ''))).toBeLessThan(7);
+    for (const gone of [/Créer une règle/, /Afficher la source/, /Télécharger/])
+      expect(within(menu).queryByRole('menuitem', { name: gone })).toBeNull();
+  });
+});
+
+describe('a row has no hover actions of its own', () => {
+  it('keeps only the favourite star, so nothing sits under the context menu', async () => {
+    await renderApp('/mail');
+    const row = (await link(bankRow)).closest('[data-row]') as HTMLElement;
+    for (const name of ['Archiver', 'Supprimer', 'Marquer comme lu', 'Marquer comme non lu'])
+      expect(within(row).queryByRole('button', { name })).toBeNull();
+    expect(within(row).getByRole('button', { name: 'Suivre ce mail' })).toBeTruthy();
+  });
+
+  it('answers from the right click without touching the read state', async () => {
+    const user = userEvent.setup();
+    await renderApp('/mail');
+    const row = (await link(bankRow)).closest('[data-row]') as HTMLElement;
+    const wasUnread = row.hasAttribute('data-unread');
+    const menu = await contextMenuOn(bankRow);
+    await user.click(within(menu).getByRole('menuitem', { name: 'Répondre' }));
+    expect(await screen.findByRole('region', { name: 'Réponse' })).toBeTruthy();
+    expect(row.hasAttribute('data-unread')).toBe(wasUnread);
+    expect(calls.some((c) => c.startsWith('PATCH') && /read|flags/.test(c))).toBe(false);
+  });
+});
+
+describe('copy actions', () => {
+  it('copies the sender address and the subject from the right click menu', async () => {
+    const user = userEvent.setup();
+    await renderApp('/mail');
+    const menu = await contextMenuOn(bankRow);
+    await user.click(within(menu).getByRole('menuitem', { name: /Copier l.objet/ }));
+    expect(await navigator.clipboard.readText()).toMatch(/\S/);
+    expect(await screen.findByText('Objet copié.')).toBeTruthy();
+    const again = await contextMenuOn(bankRow);
+    await user.click(within(again).getByRole('menuitem', { name: /Copier l.adresse/ }));
+    expect(await navigator.clipboard.readText()).toMatch(/@/);
+  });
+});
+
+describe('reading pane reply button', () => {
+  it('is one Répondre button whose menu offers reply, reply all and forward', async () => {
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    await user.click(await link(bankRow));
+    const reading = await screen.findByRole('article');
+    expect(within(reading).queryByRole('button', { name: 'Répondre à tous' })).toBeNull();
+    expect(within(reading).queryByRole('button', { name: 'Transférer' })).toBeNull();
+    await user.click(await within(reading).findByRole('button', { name: 'Répondre' }));
+    const menu = await screen.findByRole('menu', { name: 'Répondre' });
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((i) => i.textContent),
+    ).toEqual(['Répondre', 'Répondre à tous', 'Transférer']);
+    await user.click(within(menu).getByRole('menuitem', { name: 'Transférer' }));
+    expect(await screen.findByDisplayValue("Fwd: Calendrier de l'Avent")).toBeTruthy();
+  });
+});
+
 describe('reading pane menu', () => {
   it('has the same actions in the "…" menu', async () => {
     await renderApp('/mail');
@@ -257,7 +361,14 @@ describe('reading pane menu', () => {
     await user.click(await link(bankRow));
     await user.click(await screen.findByRole('button', { name: "Plus d'actions" }));
     const menu = await screen.findByRole('menu');
+    const items = within(menu).getAllByRole('menuitem');
+    expect(items.every((item) => item.querySelector('svg[data-menu-icon]'))).toBe(true);
+    // Print is one of the first entries, right under move.
+    const names = items.map((item) => item.textContent ?? '');
+    expect(names.findIndex((n) => /^Imprimer$/.test(n))).toBeLessThan(5);
     expect(within(menu).getByRole('menuitem', { name: /Imprimer/ })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: /Télécharger \(\.eml\)/ })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: /Créer une règle/ })).toBeTruthy();
     expect(within(menu).getByRole('menuitem', { name: /Afficher la source/ })).toBeTruthy();
     await user.click(within(menu).getByRole('menuitem', { name: /Afficher la source/ }));
     const dialog = await screen.findByRole('dialog');

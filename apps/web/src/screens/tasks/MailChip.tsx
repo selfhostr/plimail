@@ -1,6 +1,6 @@
 import { Link } from 'react-aria-components';
 import { t } from '../../strings.ts';
-import { useOriginMail } from './api.ts';
+import { useOriginMail } from '../mail/originMail.ts';
 import s from './TasksPage.module.css';
 
 /** The chip that opens the mail a task came from. Its label is the mail's subject once it is known. */

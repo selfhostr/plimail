@@ -7,7 +7,8 @@ import http from 'node:http';
 import https from 'node:https';
 import { isIP } from 'node:net';
 import { assertCaldavMethodAllowed, type CaldavTransport, ResponseTooLargeError } from '@plimail/calendar';
-import { isBlockedAddress } from '@plimail/core';
+import { isBlockedAddress, netMeter } from '@plimail/core';
+import type { AccountsDeps } from '../accounts/deps.ts';
 import { type HostResolver, validateHost, validateHostLiteral } from '../accounts/hosts.ts';
 
 type Lookup = (
@@ -19,6 +20,11 @@ type Lookup = (
 export type Policy = {
   allowPrivate: boolean;
   plaintextPrivateOnly: boolean;
+  /**
+   * A private address on a port other than 80 or 443 (admin `allow_nonstandard_ports`). Off unless set: private
+   * hosts open the local network's web servers, not every service on it.
+   */
+  privateAnyPort?: boolean;
   maxBytes?: number;
   /** Deadline for a request whose caller passed no signal (default DEFAULT_TIMEOUT_MS). */
   timeoutMs?: number;
@@ -32,14 +38,26 @@ export const DEFAULT_MAX_BYTES = 50 * 1024 * 1024;
 
 const PRIVATE_REFUSED = 'Host resolves to a private or reserved IP address';
 const PLAINTEXT_REFUSED = 'Plaintext HTTP is only allowed for a private address';
+const PRIVATE_PORT_REFUSED = 'A private address is only reached on port 80 or 443';
+
+/** No port (the scheme's own), 80 or 443. */
+const standardPort = (port: string) => port === '' || port === '80' || port === '443';
 
 /**
  * The verdict on the addresses a connection would use: any private one is refused unless the admin allowed
  * them, and plaintext is let through only when every address is itself private (so a public host, or a name
  * that resolves to one, needs HTTPS even when private hosts are allowed). Null means go ahead.
  */
-export function checkAddresses(addresses: readonly string[], policy: Policy, plain: boolean): string | null {
+export function checkAddresses(
+  addresses: readonly string[],
+  policy: Policy,
+  plain: boolean,
+  port = '',
+): string | null {
   if (!policy.allowPrivate && addresses.some(isBlockedAddress)) return PRIVATE_REFUSED;
+  if (!policy.privateAnyPort && !standardPort(port) && addresses.some(isBlockedAddress)) {
+    return PRIVATE_PORT_REFUSED;
+  }
   if (plain && policy.plaintextPrivateOnly && !addresses.every(isBlockedAddress)) return PLAINTEXT_REFUSED;
   return null;
 }
@@ -55,6 +73,7 @@ export function guardedLookup(
   plain: boolean,
   resolve: Resolve = dns.lookup as Resolve,
   timeoutMs = 15_000,
+  port = '',
 ): Lookup {
   return (hostname, options, cb0) => {
     // INV-18: a resolver that never answers fails the request after 15 s
@@ -75,6 +94,7 @@ export function guardedLookup(
         addresses.map((a) => a.address),
         policy,
         plain,
+        port,
       );
       if (refusal) return cb(new Error(refusal));
       const first = addresses[0];
@@ -123,11 +143,15 @@ function pinnedRequest(url: string, init: RequestInit, policy: Policy): Promise<
   if (isIP(host) && !policy.allowPrivate && validateHostLiteral(host)) {
     return Promise.reject(new Error('Host is a private or reserved IP address'));
   }
+  if (isIP(host) && isBlockedAddress(host) && !policy.privateAnyPort && !standardPort(target.port)) {
+    return Promise.reject(new Error(PRIVATE_PORT_REFUSED));
+  }
   const plain = target.protocol === 'http:';
   // A literal is checked here; a name is checked on the addresses it resolves to, in the pinned lookup.
   if (plain && policy.plaintextPrivateOnly && isIP(host) && !isBlockedAddress(host)) {
     return Promise.reject(new Error(PLAINTEXT_REFUSED));
   }
+  netMeter.count('dav', host, init.method ?? 'GET');
   return new Promise((resolve, reject) => {
     const mod = plain ? http : https;
     const headers: Record<string, string> = {};
@@ -138,7 +162,11 @@ function pinnedRequest(url: string, init: RequestInit, policy: Policy): Promise<
     if (body !== undefined) headers['content-length'] = String(Buffer.byteLength(body));
     const req = mod.request(
       target,
-      { method: init.method, headers, lookup: guardedLookup(policy, plain) as never },
+      {
+        method: init.method,
+        headers,
+        lookup: guardedLookup(policy, plain, undefined, undefined, target.port) as never,
+      },
       (res) => {
         const maxBytes = policy.maxBytes ?? DEFAULT_MAX_BYTES;
         const declared = Number(res.headers['content-length']);
@@ -185,12 +213,24 @@ function pinnedRequest(url: string, init: RequestInit, policy: Policy): Promise<
   });
 }
 
+/** Whether a private address may be reached on any port, read per request. */
+export type PrivatePorts = () => Promise<boolean>;
+
+/** The mail accounts' port policy: the admin's `allow_nonstandard_ports`, or `ALLOW_NONSTANDARD_PORTS`. */
+export async function privateAnyPort(
+  accounts: Pick<AccountsDeps, 'policy' | 'allowAnyPort'>,
+): Promise<boolean> {
+  return accounts.allowAnyPort || (await accounts.policy.get()).allowNonstandardPorts;
+}
+
 export function caldavTransport(
   resolveHost: HostResolver,
+  privateAnyPort: PrivatePorts,
   dnsSrv?: Pick<CaldavTransport, 'resolveSrv' | 'resolveTxt'>,
 ): CaldavTransport {
   return {
-    fetch: pinnedFetch,
+    fetch: async (url, init, policy) =>
+      pinnedFetch(url, init, { ...policy, privateAnyPort: await privateAnyPort() }),
     validateHost: (hostname, opts) => validateHost(hostname, resolveHost, opts),
     ...dnsSrv,
   };

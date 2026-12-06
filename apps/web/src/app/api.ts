@@ -10,8 +10,12 @@ import {
 } from '@plimail/client';
 import { QueryClient, useQuery } from '@tanstack/react-query';
 import { reportCallError } from '../screens/auth/session.ts';
+import { withActiveUser } from './activeUser.ts';
+import { pushedStale } from './push.ts';
 
 const client = createClient({
+  // Says which user this page shows (multi-session, activeUser.ts).
+  fetch: withActiveUser((...a: Parameters<typeof fetch>) => fetch(...a)),
   onResponseMismatch: import.meta.env.PROD ? 'report' : 'throw',
   onMismatch: (err) => console.error(err.message, err.issues),
 });
@@ -49,6 +53,8 @@ export function useMe() {
   return useQuery({
     queryKey: ['auth.me'],
     queryFn: ({ signal }) => api.call(route('auth.me'), {}, { signal }),
+    // The lock and second factor settings that change it invalidate it.
+    staleTime: 5 * 60_000,
   });
 }
 
@@ -56,6 +62,7 @@ export function useAccounts() {
   return useQuery({
     queryKey: ['accounts.list'],
     queryFn: ({ signal }) => api.call(route('accounts.list'), {}, { signal }),
+    staleTime: pushedStale,
   });
 }
 
@@ -63,6 +70,7 @@ export function useUnreadCounts() {
   return useQuery({
     queryKey: ['mail.unreadCounts'],
     queryFn: ({ signal }) => api.call(route('mail.unreadCounts'), {}, { signal }),
+    staleTime: pushedStale,
   });
 }
 
@@ -70,6 +78,7 @@ export function useFolders(accountId: string, enabled: boolean) {
   return useQuery({
     queryKey: ['mail.listFolders', { id: accountId }],
     queryFn: ({ signal }) => api.call(route('mail.listFolders'), { params: { id: accountId } }, { signal }),
+    staleTime: pushedStale,
     enabled,
   });
 }

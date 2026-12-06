@@ -119,7 +119,7 @@ test('password, TOTP, an expired session and a locked one, against apps/api', as
   // and after signing in again the app is back on the page that was asked for.
   await page.request.post('/api/auth/logout', { headers: H, data: {} });
   await page.getByRole('link', { name: 'Agenda' }).click();
-  await expect(page.getByRole('status')).toContainText('Ta session a expiré');
+  await expect(page.getByRole('status')).toContainText('Votre session a expiré');
   await expect(page).toHaveURL(/\/login\?.*redirect=%2Fcalendar/);
   await signIn(page);
   await expect(page).toHaveURL(/\/calendar$/);
@@ -129,14 +129,16 @@ test('password, TOTP, an expired session and a locked one, against apps/api', as
   await call(page.request, 'POST', '/api/auth/lock-pin', { pin: PIN });
   await call(page.request, 'POST', '/api/auth/lock');
   await page.getByRole('link', { name: 'Tâches' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Session verrouillée' })).toBeVisible();
+  await expect(page.getByText('Session verrouillée', { exact: true })).toBeVisible();
   await axe(page);
   await page.getByLabel('Code PIN').fill('0000');
-  await page.getByRole('button', { name: 'Déverrouiller' }).click();
-  await expect(page.getByRole('alert')).toHaveText('Code PIN incorrect.');
+  await page.getByLabel('Code PIN').press('Enter');
+  await expect(page.getByRole('alert')).toHaveText(
+    'Code incorrect. Encore 4 essais, puis la session se ferme.',
+  );
   await page.getByLabel('Code PIN').fill(PIN);
-  await page.getByRole('button', { name: 'Déverrouiller' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Session verrouillée' })).toBeHidden();
+  await page.getByLabel('Code PIN').press('Enter');
+  await expect(page.getByText('Session verrouillée', { exact: true })).toBeHidden();
   await expect(page).toHaveURL(/\/tasks$/);
 
   // Nothing typed ever reached an address or the console.

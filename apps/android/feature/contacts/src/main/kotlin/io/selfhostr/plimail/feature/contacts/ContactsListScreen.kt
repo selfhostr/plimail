@@ -7,12 +7,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -54,6 +52,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.FootNote
+import io.selfhostr.plimail.core.designsystem.MainTab
+import io.selfhostr.plimail.core.designsystem.MainTabBar
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Radius
 import io.selfhostr.plimail.core.designsystem.Space
@@ -70,6 +70,7 @@ interface ContactsListActions {
 fun ContactsListRoute(
     onOpen: (ContactSummary) -> Unit,
     onCreate: (ContactSource) -> Unit,
+    onTab: (MainTab) -> Unit = {},
     viewModel: ContactsListViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -86,12 +87,13 @@ fun ContactsListRoute(
             }
             override fun retry() = viewModel.retry()
         },
+        onTab,
     )
 }
 
 /** docs/design/mobile/Contacts.dc.html: title and "+", search, filter chips, then the list by letter. */
 @Composable
-fun ContactsListScreen(state: ContactsListUiState, actions: ContactsListActions) {
+fun ContactsListScreen(state: ContactsListUiState, actions: ContactsListActions, onTab: (MainTab) -> Unit = {}) {
     val colors = PlimailTheme.colors
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
@@ -123,6 +125,7 @@ fun ContactsListScreen(state: ContactsListUiState, actions: ContactsListActions)
                     else -> ContactList(state, actions)
                 }
             }
+            MainTabBar(selected = MainTab.Contacts, onSelect = onTab)
         }
     }
 }
@@ -228,7 +231,6 @@ private fun ContactList(state: ContactsListUiState, actions: ContactsListActions
                 )
             }
         }
-        item(key = "nav") { Spacer(Modifier.navigationBarsPadding()) }
     }
 }
 

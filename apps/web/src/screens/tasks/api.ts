@@ -6,7 +6,7 @@ import { type QueryClient, useMutation, useQueries, useQuery, useQueryClient } f
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { api } from '../../app/api.ts';
 import { t } from '../../strings.ts';
-import { messageByMessageId, type Task, type TaskList, taskRoutes } from './contract.ts';
+import { type Task, type TaskList, taskRoutes } from './contract.ts';
 import { pushToast } from './toasts.ts';
 
 export type TasksData = { tasks: Task[]; invalid: number };
@@ -45,18 +45,6 @@ export function useAllTasks() {
       for (const r of results) void r.refetch();
     },
   };
-}
-
-/** The subject of the mail a task points at. `null` while unknown: the chip then says "Mail d'origine". */
-export function useOriginMail(messageId: string | null) {
-  return useQuery({
-    queryKey: ['mail.messageByMessageId', { messageId }],
-    enabled: messageId !== null,
-    retry: false,
-    staleTime: 5 * 60_000,
-    queryFn: ({ signal }) =>
-      api.call(messageByMessageId, { query: { messageId: messageId ?? '' } }, { signal }),
-  });
 }
 
 // Tasks that were deleted and can still be taken back: hidden from every list until the delete is sent.

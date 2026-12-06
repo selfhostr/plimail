@@ -1,18 +1,91 @@
-import { sectionContent } from './content.tsx';
+import { IconClose } from '@plimail/ui';
+import { useRouter } from '@tanstack/react-router';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Dialog, Modal, ModalOverlay } from 'react-aria-components';
+import { useMe } from '../app/api.ts';
+import { t } from '../strings.ts';
+import { backgroundView } from './background.ts';
+import { type Part, sectionContent } from './content.tsx';
 import { k } from './kit/strings.ts';
+import { SettingsNav } from './SettingsNav.tsx';
 import s from './SettingsPage.module.css';
-import { type SectionId, sectionName } from './sections.tsx';
+import { type PartId, type SectionId, sectionName } from './sections.tsx';
 
-/** One section of the settings as a full page, across the whole width right of the left column. */
-export function SettingsPage({ section }: { section: SectionId }) {
-  const Content = sectionContent[section];
+/**
+ * The settings as a window over the app (900 x 640, centred, the view they were opened from dimmed behind). The
+ * address still names the tab and the page (`/settings/about`, or the `#rules` of an older address); closing
+ * (the cross, Échap, a click on the dim) goes back to the view the user came from, or to the mail.
+ * A tab with several pages stacks them under their own titles; `part` is the one to bring into view.
+ */
+export function SettingsPage({ section, part }: { section: SectionId; part?: PartId | null }) {
+  const content = sectionContent[section];
+  const isAdmin = useMe().data?.user.isAdmin === true;
+  const router = useRouter();
+  const titleId = useId();
+  const [query, setQuery] = useState('');
+  const dialogRef = useRef<HTMLElement>(null);
+  // The window is modal: React Aria hides the rest from assistive tech, this says so on the dialog itself.
+  useEffect(() => dialogRef.current?.setAttribute('aria-modal', 'true'));
+  useEffect(() => {
+    if (!part) return;
+    document.getElementById(`settings-${part}`)?.scrollIntoView?.({ block: 'start' });
+  }, [part]);
+  const parts: Part[] | null = Array.isArray(content)
+    ? content.filter((p) => p.id !== 'admin' || isAdmin)
+    : null;
+  const Single = Array.isArray(content) ? null : content;
   return (
-    <div className={s.scroll}>
-      <div className={s.column}>
-        <h1 className={s.title}>{sectionName(section)}</h1>
-        <p className={s.sub}>{k.hints[section]}</p>
-        {Content && <Content />}
-      </div>
-    </div>
+    <ModalOverlay
+      isOpen
+      isDismissable
+      onOpenChange={(open) => {
+        if (!open) router.history.push(backgroundView());
+      }}
+      className={s.overlay}
+    >
+      <Modal className={s.modal}>
+        <Dialog aria-labelledby={titleId} data-settings-window="" ref={dialogRef} className={s.dialog}>
+          {({ close }) => (
+            <>
+              <SettingsNav section={section} query={query} onQuery={setQuery} />
+              <div className={s.content}>
+                <header className={s.head}>
+                  <h1 id={titleId} className={s.title}>
+                    {sectionName(section)}
+                  </h1>
+                  <button
+                    type="button"
+                    className={s.closeBtn}
+                    aria-label={t.settingsPage.close}
+                    onClick={close}
+                  >
+                    <IconClose width={18} height={18} aria-hidden="true" />
+                  </button>
+                </header>
+                <div className={s.scroll}>
+                  {/* Keyed by the tab: another tab is another page, which fades in rather than swapping under the pointer. */}
+                  <div key={section} className={`${s.column} motion-fade-in`}>
+                    {Single && <Single />}
+                    {parts?.map(({ id, Content }) => (
+                      <section key={id} id={`settings-${id}`} aria-label={t.parts[id]} className={s.part}>
+                        {parts.length > 1 && (
+                          <>
+                            <h2 id={`settings-${id}-title`} className={s.partTitle}>
+                              {t.parts[id]}
+                            </h2>
+                            <p className={s.partSub}>{k.partHints[id]}</p>
+                          </>
+                        )}
+                        <Content />
+                      </section>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
   );
 }

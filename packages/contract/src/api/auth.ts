@@ -613,7 +613,7 @@ export const authRoutes = defineRoutes([
     method: 'POST',
     path: '/api/auth/lock',
     auth: 'session',
-    responses: { 200: OkBody, 400: CodedErrorBody, 401: ErrorBody, 403: CodedErrorBody },
+    responses: { 200: OkBody, 401: ErrorBody, 403: CodedErrorBody },
     spec: `${SPEC}#authlock`,
   },
   {

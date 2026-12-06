@@ -25,6 +25,7 @@ import {
   runConfigCheck,
 } from './bootConfig.ts';
 import { calendarRuntime } from './calendar/runtime.ts';
+import { sealPublicLinkTokens } from './calendar/shares.ts';
 import { createCalendarServices } from './calendar/wire.ts';
 import { systemCategoryListDeps } from './categories/sources.ts';
 import { installCrashHandlers, installSignalHandlers } from './crash.ts';
@@ -128,6 +129,9 @@ try {
   log.fatal({ err }, `database migrations failed: ${(err as Error).message}`);
   process.exit(err instanceof MigrationLockTimeoutError ? 75 : 1);
 }
+await sealPublicLinkTokens(db, config.encryptionKey).catch((err) =>
+  log.error({ err }, 'public link tokens not sealed'),
+);
 await logDisplacedRecoveryEmails(db, log).catch((err) =>
   log.error({ err }, 'could not read recovery_email_displaced'),
 );

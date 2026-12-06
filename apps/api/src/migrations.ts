@@ -652,6 +652,57 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // audit 5 item 21 (specs/api/calendar.md#sharing): the 0019 backfill bound a share to the one user holding an
+    // account with its address, a typed and unproven address. A binding to a user who never verified the share's
+    // address is removed, and the share is pending again (an acceptance by an unproven holder counts for nothing).
+    // The proof is not required to be current: a proof that only expired keeps its binding. The shares then
+    // wait for the one user who proves the address (syncShareBindings). Rows whose address is not plain ASCII are
+    // left (their form is rewritten at runtime first). Idempotent: nothing left to remove at the next start. New
+    // tables untouched by the old backend; nothing of it changes.
+    name: '0063_calendar_share_unproven_recipients',
+    statements: [
+      `WITH gone AS (
+        DELETE FROM calendar_share_recipients r
+        USING calendar_shares s
+        WHERE s.id = r.share_id AND s.email ~ '^[ -~]*$'
+          AND NOT EXISTS (
+            SELECT 1 FROM email_accounts e
+            JOIN email_account_verifications v ON v.account_id = e.id AND v.user_id = e.user_id
+            WHERE e.user_id = r.user_id AND v.address = s.email
+              AND v.verified_at IS NOT NULL AND v.account_email = e.email_address
+          )
+        RETURNING r.share_id
+      )
+      UPDATE calendar_shares SET status = 'pending'
+      WHERE id IN (SELECT share_id FROM gone) AND status <> 'pending'`,
+    ],
+  },
+  {
+    // audit 5 item 29 (specs/api/calendar.md#calendarcreatepubliclink): the public ICS link token is no longer kept in
+    // clear. `token_hash` (SHA-256 of the token, hex) is what the feed looks up (unique index); `token_enc` is the
+    // token under the instance key (AES-GCM), so the share dialog still shows the link. `token` becomes nullable and
+    // holds NULL once sealed. This migration hashes the tokens in place (SQL has the hash but not the key); the
+    // encrypted copy and the erasing of the clear token are done at start by sealPublicLinkTokens
+    // (calendar/shares.ts). The legacy backend has no public links, so a rollback to it is not a concern; a rollback
+    // to a new-backend image older than 0064 reads `token` (NULL once sealed): the feed answers 404, the list builds
+    // an empty URL and PUT does nothing until the link is deleted. Delete and create the links again after such a
+    // rollback. The table is tiny; the ALTER takes a short ACCESS EXCLUSIVE lock under the migrations' lock_timeout, and only
+    // when a column is missing.
+    name: '0064_calendar_public_link_token_hash',
+    statements: [
+      `DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema()
+                       AND table_name = 'calendar_public_links' AND column_name = 'token_hash') THEN
+          ALTER TABLE calendar_public_links ADD COLUMN token_hash TEXT, ADD COLUMN token_enc TEXT,
+            ALTER COLUMN token DROP NOT NULL;
+        END IF;
+      END $$`,
+      `UPDATE calendar_public_links SET token_hash = encode(sha256(convert_to(token, 'UTF8')), 'hex')
+        WHERE token_hash IS NULL AND token IS NOT NULL`,
+      'CREATE UNIQUE INDEX IF NOT EXISTS calendar_public_links_token_hash_key ON calendar_public_links (token_hash)',
+    ],
+  },
 ];
 
 /**

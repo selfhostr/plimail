@@ -137,12 +137,116 @@ describe('calendar_shares', () => {
           'SELECT s.email, r.user_id FROM calendar_share_recipients r JOIN calendar_shares s ON s.id = r.share_id ORDER BY s.email',
         )
       ).rows;
-    await applyMigrations(t.db);
+    // The backfill (0019) binds bob's typed address; 0063 then unbinds it, as bob never proved it.
+    await applyMigrations(t.db, {
+      migrations: MIGRATIONS.filter((m) => m.name <= '0019_calendar_share_recipients'),
+    });
     expect(await bound()).toEqual([{ email: 'bob@example.org', user_id: bob }]);
     // Claiming an address afterwards binds nothing on the next start.
     await account(mal, 'later@example.org');
-    await applyMigrations(t.db);
+    await applyMigrations(t.db, {
+      migrations: MIGRATIONS.filter((m) => m.name <= '0019_calendar_share_recipients'),
+    });
     expect(await bound()).toEqual([{ email: 'bob@example.org', user_id: bob }]);
+    await applyMigrations(t.db);
+    expect(await bound()).toEqual([]);
+  });
+
+  it('0063 unbinds a user who never proved the address, and keeps one whose proof expired', async () => {
+    t = await createTestDb();
+    await applyMigrations(t.db);
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const user = async (name: string) =>
+      (await q('INSERT INTO users (username) VALUES ($1) RETURNING id', [name])).rows[0]?.id;
+    const [own, bob, eve] = [await user('own'), await user('bob'), await user('eve')];
+    const account = async (u: string, email: string, verifiedAt: string | null) => {
+      const id = (
+        await q(
+          "INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'a', $2) RETURNING id",
+          [u, email],
+        )
+      ).rows[0]?.id;
+      await q(
+        'INSERT INTO email_account_verifications (account_id, user_id, address, account_email, verified_at) VALUES ($1, $2, $3, $3, $4)',
+        [id, u, email.toLowerCase(), verifiedAt],
+      );
+    };
+    const acc = (
+      await q(
+        "INSERT INTO caldav_accounts (user_id, name, server_url, username, password) VALUES ($1, 'a', 'https://d.example/', 'u', 'p') RETURNING id",
+        [own],
+      )
+    ).rows[0]?.id;
+    const cal = (
+      await q(
+        "INSERT INTO calendars (account_id, user_id, url, name) VALUES ($1, $2, 'https://d.example/c/', 'c') RETURNING id",
+        [acc, own],
+      )
+    ).rows[0]?.id;
+    await account(bob, 'bob@example.org', '2000-01-01T00:00:00Z');
+    await account(eve, 'eve@example.org', null);
+    for (const email of ['bob@example.org', 'eve@example.org']) {
+      const id = (
+        await q(
+          "INSERT INTO calendar_shares (calendar_id, email, status) VALUES ($1, $2, 'active') RETURNING id",
+          [cal, email],
+        )
+      ).rows[0]?.id;
+      await q('INSERT INTO calendar_share_recipients (share_id, user_id) VALUES ($1, $2)', [
+        id,
+        email.startsWith('bob') ? bob : eve,
+      ]);
+    }
+    const m = MIGRATIONS.find((x) => x.name === '0063_calendar_share_unproven_recipients');
+    expect(m).toBeDefined();
+    for (let run = 0; run < 2; run++) for (const statement of m?.statements ?? []) await q(statement);
+    expect(
+      (
+        await q(
+          'SELECT s.email, s.status, r.user_id IS NOT NULL AS bound FROM calendar_shares s LEFT JOIN calendar_share_recipients r ON r.share_id = s.id ORDER BY s.email',
+        )
+      ).rows,
+    ).toEqual([
+      { email: 'bob@example.org', status: 'active', bound: true },
+      { email: 'eve@example.org', status: 'pending', bound: false },
+    ]);
+  });
+
+  it('0064 hashes the clear tokens, allows a NULL token, keeps hashes unique and runs again', async () => {
+    t = await createTestDb();
+    const upTo = MIGRATIONS.filter((m) => m.name < '0064_calendar_public_link_token_hash');
+    await applyMigrations(t.db, { migrations: upTo });
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const own = (await q("INSERT INTO users (username) VALUES ('own') RETURNING id")).rows[0]?.id;
+    const acc = (
+      await q(
+        "INSERT INTO caldav_accounts (user_id, name, server_url, username, password) VALUES ($1, 'a', 'https://d.example/', 'u', 'p') RETURNING id",
+        [own],
+      )
+    ).rows[0]?.id;
+    const mk = async (n: number) =>
+      (
+        await q(
+          "INSERT INTO calendars (account_id, user_id, url, name) VALUES ($1, $2, $3, 'c') RETURNING id",
+          [acc, own, `https://d.example/c${n}/`],
+        )
+      ).rows[0]?.id;
+    const [c1, c2] = [await mk(1), await mk(2)];
+    await q("INSERT INTO calendar_public_links (calendar_id, token) VALUES ($1, 'abc')", [c1]);
+    await applyMigrations(t.db);
+    await applyMigrations(t.db);
+    const { rows } = await q('SELECT token, token_hash, token_enc FROM calendar_public_links');
+    expect(rows).toEqual([
+      {
+        token: 'abc',
+        token_hash: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+        token_enc: null,
+      },
+    ]);
+    await q("INSERT INTO calendar_public_links (calendar_id, token_hash) VALUES ($1, 'h')", [c2]);
+    await expect(
+      q("UPDATE calendar_public_links SET token_hash = 'h' WHERE calendar_id = $1", [c1]),
+    ).rejects.toThrow();
   });
 
   it('keeps one share per address and calendar, and goes with its calendar', async () => {
@@ -400,8 +504,10 @@ describe('MIGRATIONS', () => {
 
   it('only creates objects or inserts, never alters or drops an existing table', () => {
     // 0003 and 0004 are the data migrations agreed on #49 (option A), guarded and idempotent. A trigger of
-    // ours (`plimail_*`, 0056) is the one thing attached to an existing table: no column changes.
-    for (const m of MIGRATIONS.filter((x) => !/^000[34]_/.test(x.name))) {
+    // ours (`plimail_*`, 0056) is the one thing attached to an existing table: no column changes. 0063 and 0064
+    // are the audit 5 data fixes (items 21 and 29), approved on 2026-12-06: a DELETE of wrong bindings and the
+    // token hash column of calendar_public_links, both idempotent and run under the migrations' lock_timeout.
+    for (const m of MIGRATIONS.filter((x) => !/^(000[34]|0063|0064)_/.test(x.name))) {
       for (const s of m.statements) expect(isAllowedStatement(s), s).toBe(true);
     }
   });

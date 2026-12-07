@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,6 +78,7 @@ interface ReadActions {
     fun retryBody(id: String) {}
     fun showImages(id: String) {}
     fun openAttachment(id: String, attachment: Attachment) {}
+    fun shareAttachment(id: String, attachment: Attachment) {}
     fun archive() {}
     fun delete() {}
     fun openMove() {}
@@ -321,7 +323,10 @@ private fun MessageBlock(message: ReaderMessage, state: ReadUiState, actions: Re
                 }
                 body.body.attachments.forEach { attachment ->
                     val key = AttachmentKey(message.id, attachment.part)
-                    AttachmentRow(attachment, state.downloads[key], state.thumbnails[key]) { actions.openAttachment(message.id, attachment) }
+                    AttachmentRow(
+                        attachment, state.downloads[key], state.thumbnails[key],
+                        onLongClick = { actions.shareAttachment(message.id, attachment) },
+                    ) { actions.openAttachment(message.id, attachment) }
                 }
             }
         }
@@ -384,7 +389,7 @@ private fun ImagesBanner(blockedBySettings: Boolean, onShow: () -> Unit) {
 }
 
 @Composable
-private fun AttachmentRow(attachment: Attachment, download: DownloadState?, thumbnail: androidx.compose.ui.graphics.ImageBitmap?, onClick: () -> Unit) {
+private fun AttachmentRow(attachment: Attachment, download: DownloadState?, thumbnail: androidx.compose.ui.graphics.ImageBitmap?, onLongClick: () -> Unit, onClick: () -> Unit) {
     val colors = PlimailTheme.colors
     val description = stringResource(
         when (download) {
@@ -396,7 +401,10 @@ private fun AttachmentRow(attachment: Attachment, download: DownloadState?, thum
     )
     Row(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.card)).border(BorderStroke(1.dp, colors.line), RoundedCornerShape(Radius.card))
-            .clickable(role = Role.Button, onClickLabel = description, onClick = onClick).padding(Space.s6),
+            .combinedClickable(
+                role = Role.Button, onClickLabel = description, onClick = onClick,
+                onLongClickLabel = stringResource(R.string.read_attachment_share), onLongClick = onLongClick,
+            ).padding(Space.s6),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s6),
     ) {

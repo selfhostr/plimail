@@ -30,6 +30,7 @@
     <string name="read_size_kilo">%1$s ko</string>
     <string name="read_size_mega">%1$s Mo</string>
     <string name="read_attachment_download">Télécharger %1$s</string>
+    <string name="read_attachment_share">Partager</string>
     <string name="read_attachment_open">Ouvrir %1$s</string>
     <string name="read_attachment_downloading">Téléchargement de %1$s</string>
     <string name="read_attachment_retry">Le téléchargement a échoué. Touchez pour reprendre.</string>

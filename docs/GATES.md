@@ -813,8 +813,11 @@ new    user_ai_settings            0014
 new    calendar_shares             0016
 new    calendar_public_links       0016
 new    mail_attachment_uploads     0017
+new    mail_autoreply_settings     0018 (empty until a user sets an auto-reply)
+new    mail_autoreply_log          0018 (empty until an auto-reply is sent)
 new    calendar_share_recipients   0019
 new    calendar_share_recipients_backfill 0019 (one flag row once the backfill ran)
+new    oauth_account_identities    0022 (empty until an OAuth account signs in again)
 new    user_totp_steps             0023
 new    email_account_verifications 0050
 new    address_verification_sends  0050
@@ -920,3 +923,7 @@ G2 row and the 0056 measures updated on 2026-12-04 (main 55416f9f). G3 and G4 up
 on 2026-12-03; G4 run against `main` at d82bcbcd with the real old image `ghcr.io/laupernoe/plimail:latest`, the
 rehearsal on `rehearsal/sample-dump.sh` data, no real data). G0 and G1 as of 2026-12-02. Update the date and the
 results when a gate moves.
+
+G4 was done on 2026-12-06 (main f203faf): the cutover ran with about 6 s of downtime, after a rehearsal on a copy of
+the production data that passed. The expected list above was completed afterwards with the three empty tables of the
+auto-reply and OAuth identity migrations, so a rehearsal no longer warns about them.

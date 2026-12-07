@@ -20,6 +20,12 @@ export class RateLimiter {
     b.count++;
     return { limited: b.count > max, resetMs: b.resetAt - t };
   }
+
+  /** Whether `key` already holds `max` hits in its window, without counting a new one. */
+  full(key: string, max: number): boolean {
+    const b = this.buckets.get(key);
+    return !!b && this.now() < b.resetAt && b.count >= max;
+  }
 }
 
 /** The instance's connection settings, cached for 30 s and dropped when an admin changes them. */

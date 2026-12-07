@@ -24,6 +24,13 @@ export const MAX_BROWSER_SESSIONS = 5;
 const HANDLE_RE = /^[0-9a-f]{32}$/;
 const NOT_FOUND = 'Session not found';
 
+/** The 403 for a request authenticated by a device token: browser sessions belong to browsers only. */
+export function deviceRefusal(c: Ctx): Response | null {
+  return c.get('session').deviceId
+    ? c.json({ error: 'Browser sessions are for browsers', code: 'device_session' }, 403)
+    : null;
+}
+
 /** A signed-in session of this browser, checked: unexpired, user row present, epoch current. */
 export type BrowserEntry = { id: string; data: SessionData; userId: string; active: boolean };
 
@@ -85,6 +92,7 @@ export async function forgetReauth(c: Ctx, id: string, data: SessionData): Promi
  * its own user's PIN (or a sign-in again).
  */
 export async function lockBundle(c: Ctx): Promise<void> {
+  if (c.get('session').deviceId) return;
   const { config, sessions, hub } = c.get('deps');
   const current = c.get('session').id;
   for (const id of bundleIdsFromCookieHeader(c.req.header('cookie'), config.sessionSecret)) {
@@ -212,6 +220,8 @@ export function registerBrowserSessionRoutes(api: Api): void {
   });
 
   api.route(R['auth.addBrowserSession'], async (c) => {
+    const refused = deviceRefusal(c);
+    if (refused) return refused;
     const session = c.get('session');
     const entries = await browserEntries(c);
     if (entries.length >= MAX_BROWSER_SESSIONS) {
@@ -235,6 +245,8 @@ export function registerBrowserSessionRoutes(api: Api): void {
   });
 
   api.route(R['auth.switchBrowserSession'], async (c, { params }) => {
+    const refused = deviceRefusal(c);
+    if (refused) return refused;
     const session = c.get('session');
     const entries = await browserEntries(c);
     const target = find(entries, params.id.toLowerCase());
@@ -263,6 +275,8 @@ export function registerBrowserSessionRoutes(api: Api): void {
   });
 
   api.route(R['auth.logoutBrowserSession'], async (c, { params, body }) => {
+    const refused = deviceRefusal(c);
+    if (refused) return refused;
     const entries = await browserEntries(c);
     const target = find(entries, params.id.toLowerCase());
     if (!target) return c.json({ error: NOT_FOUND }, 404);
@@ -283,6 +297,8 @@ export function registerBrowserSessionRoutes(api: Api): void {
   });
 
   api.route(R['auth.logoutAllBrowserSessions'], async (c, { body }) => {
+    const refused = deviceRefusal(c);
+    if (refused) return refused;
     const session = c.get('session');
     const entries = await browserEntries(c);
     for (const e of entries) await endUser(c, e.userId, body?.pushEndpoint);

@@ -484,7 +484,7 @@ export const authRoutes = defineRoutes([
     method: 'POST',
     path: '/api/auth/browser-sessions/add',
     auth: 'session',
-    responses: { 200: OkBody, 401: ErrorBody, 409: ErrorBody },
+    responses: { 200: OkBody, 401: ErrorBody, 403: CodedErrorBody, 409: ErrorBody },
     spec: `${SPEC}#authaddbrowsersession`,
   },
   {
@@ -493,7 +493,11 @@ export const authRoutes = defineRoutes([
     path: '/api/auth/browser-sessions/:id/switch',
     auth: 'none',
     params: IdParams,
-    responses: { 200: z.object({ user: AuthUser, locked: z.boolean() }), 404: ErrorBody },
+    responses: {
+      200: z.object({ user: AuthUser, locked: z.boolean() }),
+      403: CodedErrorBody,
+      404: ErrorBody,
+    },
     spec: `${SPEC}#authswitchbrowsersession`,
   },
   {
@@ -503,7 +507,11 @@ export const authRoutes = defineRoutes([
     auth: 'none',
     params: IdParams,
     body: PushEndpointBody,
-    responses: { 200: z.object({ ok: z.literal(true), wasActive: z.boolean() }), 404: ErrorBody },
+    responses: {
+      200: z.object({ ok: z.literal(true), wasActive: z.boolean() }),
+      403: CodedErrorBody,
+      404: ErrorBody,
+    },
     spec: `${SPEC}#authlogoutbrowsersession`,
   },
   {
@@ -512,7 +520,7 @@ export const authRoutes = defineRoutes([
     path: '/api/auth/browser-sessions/logout-all',
     auth: 'none',
     body: PushEndpointBody,
-    responses: { 200: z.object({ ok: z.literal(true), count: z.number() }) },
+    responses: { 200: z.object({ ok: z.literal(true), count: z.number() }), 403: CodedErrorBody },
     spec: `${SPEC}#authlogoutallbrowsersessions`,
   },
   {
@@ -605,7 +613,7 @@ export const authRoutes = defineRoutes([
     method: 'POST',
     path: '/api/auth/lock',
     auth: 'session',
-    responses: { 200: OkBody, 400: CodedErrorBody, 401: ErrorBody },
+    responses: { 200: OkBody, 401: ErrorBody, 403: CodedErrorBody },
     spec: `${SPEC}#authlock`,
   },
   {

@@ -124,7 +124,7 @@ describe('settings with a device token', () => {
     expect((await call('GET', '/api/auth/me')).status).toBe(200);
     // The server lock is for browser sessions: the app locks itself.
     expect(await call('POST', '/api/auth/lock')).toMatchObject({
-      status: 400,
+      status: 403,
       body: { code: 'device_session' },
     });
     expect((await call('PATCH', '/api/auth/preferences', { autoLockMinutes: 5 })).status).toBe(200);

@@ -62,6 +62,13 @@ final class MailStore {
         accounts = try await client.accounts()
     }
 
+    /// The account's Junk folder; nil when it has none.
+    func junkMailbox(accountId: String) async -> Mailbox? {
+        if let sample { return sample.mailboxes[accountId]?.first { $0.role == .junk } }
+        let boxes = try? await client.mailboxes(accountId: accountId)
+        return boxes?.first { $0.role == .junk }
+    }
+
     func mailChanged() {
         revision += 1
     }

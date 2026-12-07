@@ -222,8 +222,10 @@ final class SignInFlowUITests: XCTestCase {
         screenshot("12b-contact-modifie")
         XCTAssertTrue(tap(app.buttons["contactMenu"], in: app, until: app.buttons["deleteContactButton"]))
         tap(app.buttons["deleteContactButton"], in: app)
-        XCTAssertTrue(app.buttons["confirmDeleteContact"].waitForExistence(timeout: 15))
-        tap(app.buttons["confirmDeleteContact"], in: app)
+        // The dialog's button is found by its label: an action sheet does not keep the identifier.
+        let confirm = app.sheets.buttons["Supprimer"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 15))
+        tap(confirm, in: app)
         XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Contact supprimé"))
         XCTAssertTrue(app.staticTexts["Claire Dubois"].waitForExistence(timeout: 15), "back on the list")
         XCTAssertFalse(app.staticTexts["Camille Durand"].exists, "gone from the list at once")

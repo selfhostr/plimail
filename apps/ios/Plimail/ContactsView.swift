@@ -298,7 +298,6 @@ struct ContactDetailView: View {
         }
         .confirmationDialog("Supprimer ce contact ?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Supprimer", role: .destructive) { onDelete(contact) }
-                .accessibilityIdentifier("confirmDeleteContact")
         }
     }
 }

@@ -70,8 +70,13 @@ describe('favorite folders', () => {
       if (!s) throw new Error('no section');
       return s;
     });
-    const first = await within(fav).findAllByRole('link', { name: /^Réception/ });
-    first[0]?.focus();
+    // A row renders once its account's folders have loaded: wait for both, or the order is not settled yet.
+    const rows = await waitFor(() => {
+      const found = within(fav).getAllByRole('link', { name: /^Réception/ });
+      if (found.length < 2) throw new Error('only one favorite loaded');
+      return found;
+    });
+    rows[0]?.focus();
     await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
     await waitFor(() => expect(lastFavorites()).toEqual([`${asso}:INBOX`, `${perso}:INBOX`]));
   });

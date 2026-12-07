@@ -66,6 +66,7 @@
     <string name="mail_error_network">Le serveur ne répond pas. Rien n\'a été modifié.</string>
     <string name="mail_sync_limited">Trop de synchronisations demandées. Réessayez dans une minute.</string>
     <string name="mail_offline">Le serveur est injoignable.</string>
+    <string name="mail_error_offline">Vous êtes hors ligne. Rien n\'a été modifié.</string>
 
     <!-- Mailboxes.dc.html -->
     <string name="mailboxes_title">Boîtes</string>

@@ -499,6 +499,7 @@ private fun noticeText(notice: Notice): String = when (notice) {
     is Notice.Failed -> stringResource(
         when (notice.failure.reason) {
             FailReason.Network -> R.string.mail_error_network
+            FailReason.Offline -> R.string.mail_error_offline
             FailReason.NoArchiveFolder -> R.string.mail_error_no_archive_folder
             FailReason.NoTrash -> R.string.mail_error_no_trash
             FailReason.Changed -> R.string.mail_error_changed

@@ -121,6 +121,16 @@ final class SignInFlowUITests: XCTestCase {
         undo.tap()  // at once: the toast goes after a few seconds
         XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForExistence(timeout: 5))
 
+        // Selecting: a long press starts it, the bar offers the batch actions, "Terminé" ends it.
+        app.staticTexts["Dîner samedi ?"].press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["selectionArchive"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["selectionMove"].exists)
+        XCTAssertTrue(app.buttons["selectionMore"].exists, "star and junk sit under Plus")
+        app.buttons["selectAllButton"].tap()
+        XCTAssertTrue(app.buttons["selectAllButton"].label == "Aucun", "every row is selected")
+        app.buttons["selectionDoneButton"].tap()
+        XCTAssertTrue(app.buttons["selectionArchive"].waitForDisappearance(timeout: 5))
+
         // Writing: a reply from the reader, to the sender, in the thread, sent.
         tap(app.staticTexts["Dîner samedi ?"], in: app)
         let reply = app.buttons["replyButton"]

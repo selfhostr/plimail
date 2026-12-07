@@ -31,7 +31,7 @@ import { AccountDot } from '../accounts/AccountDot.tsx';
 import acc from '../accounts/Accounts.module.css';
 import { setAccountOpen, useAccountOpen } from '../accounts/collapsed.ts';
 import { moveId, sortAccounts } from '../accounts/order.ts';
-import { safeColor } from '../accounts/palette.ts';
+import { accountColor, safeColor } from '../accounts/palette.ts';
 import { m } from '../accounts/strings.ts';
 import {
   type AccountUnread,
@@ -211,68 +211,145 @@ export function MailNav({ compact = false }: { compact?: boolean }) {
 }
 
 const FAVORITE_DRAG = 'application/x-plimail-favorite';
+const FAVORITES_OPEN_KEY = 'plimail.nav.favorites';
 
-/** "Favoris": the starred folders under "Toutes les boîtes", with their account, in the order the user set. */
+function readFavoritesOpen(): boolean {
+  try {
+    return localStorage.getItem(FAVORITES_OPEN_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * "Favoris": the starred folders under "Toutes les boîtes", with their account, in the order the user set.
+ * Folders are added by dragging one from an account tree onto the section (never a server move) or from the
+ * folder's menu; dragging a favorite out of the section removes it. Empty, the section shows only as a drop
+ * target while a folder is dragged.
+ */
 function FavoriteFolders(props: {
   accounts: Account[];
   activeAccount: string | undefined;
   activeFolder: string | undefined;
 }) {
   const favorites = useFavoriteFolders();
+  const dragged = useDraggedFolder();
+  const [open, setOpenState] = useState(readFavoritesOpen);
   const [over, setOver] = useState<{ key: string; after: boolean } | null>(null);
+  const [holding, setHolding] = useState(false);
+  const section = useRef<HTMLElement>(null);
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    try {
+      localStorage.setItem(FAVORITES_OPEN_KEY, next ? '1' : '0');
+    } catch {
+      // Private mode: the choice lasts until the page closes.
+    }
+  };
   const keys = favorites.list.filter((k) => {
     const sp = splitKey(k);
     return sp && props.accounts.some((a) => a.id === sp.accountId);
   });
-  if (keys.length === 0) return null;
+  if (keys.length === 0 && !dragged) return null;
+  const listId = 'favorites-list';
   return (
-    <section aria-label={t.folderActions.favorites} className={s.favorites}>
-      <h3 className={s.favoritesTitle}>{t.folderActions.favorites}</h3>
-      {keys.map((key, i) => {
-        const sp = splitKey(key);
-        const account = props.accounts.find((a) => a.id === sp?.accountId);
-        if (!sp || !account) return null;
-        return (
-          // biome-ignore lint/a11y/noStaticElementInteractions: dragging is a mouse shortcut, Alt + arrows reorders from the keyboard
-          <div
-            key={key}
-            draggable
-            className={cx(over?.key === key && (over.after ? s.favAfter : s.favBefore))}
-            onKeyDown={(e) => {
-              if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
-              e.preventDefault();
-              favorites.move(key, e.key === 'ArrowUp' ? i - 1 : i + 1);
-            }}
-            onDragStart={(e) => {
-              e.dataTransfer.setData(FAVORITE_DRAG, key);
-              e.dataTransfer.effectAllowed = 'move';
-            }}
-            onDragOver={(e) => {
-              if (!e.dataTransfer.types.includes(FAVORITE_DRAG)) return;
-              e.preventDefault();
-              const r = e.currentTarget.getBoundingClientRect();
-              setOver({ key, after: e.clientY > r.top + r.height / 2 });
-            }}
-            onDragLeave={() => setOver(null)}
-            onDrop={(e) => {
-              const from = e.dataTransfer.getData(FAVORITE_DRAG);
-              const after = over?.after ?? false;
-              setOver(null);
-              if (!from) return;
-              e.preventDefault();
-              const target = keys.indexOf(from);
-              const slot = after ? i + 1 : i;
-              favorites.move(from, target < slot ? slot - 1 : slot);
-            }}
-          >
-            <FavoriteRow
-              account={account}
-              path={sp.path}
-              active={props.activeAccount === account.id && props.activeFolder === sp.path}
-            />
-          </div>
-        );
-      })}
+    <section
+      ref={section}
+      aria-label={t.folderActions.favorites}
+      className={cx(s.favorites, holding && s.favHolding, keys.length === 0 && s.favEmpty)}
+      data-favorites-drop
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes(FOLDER_DRAG)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'copy';
+        if (!holding) setHolding(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+        setHolding(false);
+      }}
+      onDrop={(e) => {
+        setHolding(false);
+        if (!e.dataTransfer.types.includes(FOLDER_DRAG)) return;
+        // Starring is not a move: nothing reaches the server.
+        e.preventDefault();
+        e.stopPropagation();
+        const d = draggedFolder();
+        endFolderDrag();
+        if (d) favorites.setFavorite(d.accountId, d.folder.path, true);
+      }}
+    >
+      <button
+        type="button"
+        className={s.favoritesTitle}
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen(!open)}
+      >
+        <IconChevronDown aria-hidden="true" className={cx(s.chevron, !open && s.chevronClosed)} />
+        {t.folderActions.favorites}
+      </button>
+      {keys.length === 0 ? <p className={s.favHint}>{t.folderActions.favoritesDrop}</p> : null}
+      <div id={listId} hidden={!open}>
+        {keys.map((key, i) => {
+          const sp = splitKey(key);
+          const account = props.accounts.find((a) => a.id === sp?.accountId);
+          if (!sp || !account) return null;
+          return (
+            // biome-ignore lint/a11y/noStaticElementInteractions: dragging is a mouse shortcut, Alt + arrows reorders from the keyboard
+            <div
+              key={key}
+              draggable
+              className={cx(over?.key === key && (over.after ? s.favAfter : s.favBefore))}
+              onKeyDown={(e) => {
+                if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+                e.preventDefault();
+                favorites.move(key, e.key === 'ArrowUp' ? i - 1 : i + 1);
+              }}
+              onDragStart={(e) => {
+                e.dataTransfer.setData(FAVORITE_DRAG, key);
+                e.dataTransfer.effectAllowed = 'move';
+              }}
+              onDragEnd={(e) => {
+                // Let go outside the section: the folder leaves the favorites.
+                const r = section.current?.getBoundingClientRect();
+                if (!r || e.dataTransfer.dropEffect !== 'none') return;
+                const inside =
+                  e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+                if (!inside && (e.clientX !== 0 || e.clientY !== 0))
+                  favorites.setFavorite(sp.accountId, sp.path, false);
+              }}
+              onDragOver={(e) => {
+                if (!e.dataTransfer.types.includes(FAVORITE_DRAG)) return;
+                e.preventDefault();
+                e.stopPropagation();
+                e.dataTransfer.dropEffect = 'move';
+                const r = e.currentTarget.getBoundingClientRect();
+                setOver({ key, after: e.clientY > r.top + r.height / 2 });
+              }}
+              onDragLeave={() => setOver(null)}
+              onDrop={(e) => {
+                const from = e.dataTransfer.getData(FAVORITE_DRAG);
+                const after = over?.after ?? false;
+                setOver(null);
+                if (!from) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const target = keys.indexOf(from);
+                const slot = after ? i + 1 : i;
+                favorites.move(from, target < slot ? slot - 1 : slot);
+              }}
+            >
+              <FavoriteRow
+                account={account}
+                path={sp.path}
+                active={props.activeAccount === account.id && props.activeFolder === sp.path}
+              />
+            </div>
+          );
+        })}
+      </div>
     </section>
   );
 }
@@ -285,6 +362,7 @@ function FavoriteRow(props: { account: Account; path: string; active: boolean })
     <FolderNavItem
       folder={folder}
       accountName={props.account.name}
+      accountColor={accountColor(props.account)}
       href={folderHref(props.account.id, folder.path)}
       icon={roleIcon[folderRole(folder)]}
       count={folderCount(folder)}
@@ -342,7 +420,7 @@ function AccountChip(props: { account: Account; unread: AccountUnread; error: bo
       aria-current={active ? 'page' : undefined}
       data-chip
       className={cx(s.chip, active && s.chipActive)}
-      style={{ background: safeColor(account.color), color: onColor(account.color) }}
+      style={{ background: accountColor(account), color: onColor(accountColor(account)) }}
     >
       {/* The name comes from the hidden text, not an aria-label: a label that omits the visible letters fails
           "label in name" for voice control. */}
@@ -397,6 +475,7 @@ function AccountFolders(props: {
       onKeyDown={onKey}
     >
       <IconChevronDown aria-hidden="true" className={cx(s.chevron, !isOpen && s.chevronClosed)} />
+      <AccountDot color={accountColor(account)} />
       <span className={s.accountName}>{account.name}</span>
       {health?.level === 'error' && <SyncDot level="error" title={health.label} />}
       {badge ? (
@@ -408,8 +487,6 @@ function AccountFolders(props: {
           {badge}
         </Badge>
       ) : null}
-      {/* Every row's dot sits in the same column, just left of the "…" that shows on hover. */}
-      {isOpen ? null : <AccountDot color={account.color} className={s.accountDot} />}
     </AriaButton>
   );
   return (

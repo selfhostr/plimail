@@ -51,13 +51,15 @@ compose ps --status running --services 2>/dev/null | grep -qx postgres \
 # the whole startup configuration without opening the database or the network (the run has none anyway),
 # and also refuses a shadow guard left on or a missing HEALTH_TOKEN. Exit 0 and `config ok` last, or nothing
 # is touched.
+# `timeout --foreground`: without it timeout moves docker into a background process group, which a terminal (screen,
+# tmux) stops on its first read, so the step hung or failed there.
 if [ "$DRY" = 1 ]; then
   printf '+ preflight: %s --check-config=cutover with the service environment and no network\n' "$IMAGE"
 else
   say "preflight: $IMAGE against this configuration"
   pre=$(mktemp "$DIR/.preflight.XXXXXX")
   printf 'services:\n  plimail:\n    image: %s\n    network_mode: none\n    restart: "no"\n' "$IMAGE" > "$pre"
-  out=$(cd "$DIR" && timeout 120 docker compose -f docker-compose.yml -f docker-compose.override.yml -f "$pre" \
+  out=$(cd "$DIR" && timeout --foreground 120 docker compose -f docker-compose.yml -f docker-compose.override.yml -f "$pre" \
     run --rm --no-deps -T plimail node dist/server.mjs --check-config=cutover 2>&1) && ok=1 || ok=0
   rm -f "$pre"
   [ "$ok" = 1 ] && [ "$(printf '%s\n' "$out" | tail -n 1)" = 'config ok' ] \
@@ -76,7 +78,7 @@ else
   say "schema check: $IMAGE against the database (read only)"
   pre=$(mktemp "$DIR/.schemacheck.XXXXXX")
   printf 'services:\n  plimail:\n    image: %s\n    restart: "no"\n' "$IMAGE" > "$pre"
-  out=$(cd "$DIR" && timeout 120 docker compose -f docker-compose.yml -f docker-compose.override.yml -f "$pre" \
+  out=$(cd "$DIR" && timeout --foreground 120 docker compose -f docker-compose.yml -f docker-compose.override.yml -f "$pre" \
     run --rm --no-deps -T -e 'PGOPTIONS=-c default_transaction_read_only=on' plimail \
     node dist/server.mjs --check-config=schema 2>&1) && ok=1 || ok=0
   rm -f "$pre"

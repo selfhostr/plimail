@@ -158,11 +158,6 @@
   transform: rotate(-90deg);
 }
 
-/* The dot shows only while the account is folded, in one column just left of the "…" (24 px at the row's edge). */
-.accountDot {
-  margin-right: 24px;
-}
-
 .favorites {
   display: flex;
   flex-direction: column;
@@ -171,10 +166,36 @@
 }
 
 .favoritesTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   margin: 0;
   padding: var(--space-2) var(--space-5);
+  border: 0;
+  background: none;
   color: var(--c-ink-3);
   font: var(--fw-medium) var(--fs-sm) var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.favHolding {
+  border-radius: var(--radius-2, 8px);
+  outline: 2px dashed var(--c-primary);
+  outline-offset: -2px;
+}
+
+.favEmpty {
+  border-radius: var(--radius-2, 8px);
+  outline: 1px dashed var(--c-ink-3);
+  outline-offset: -1px;
+}
+
+.favHint {
+  margin: 0;
+  padding: var(--space-2) var(--space-5) var(--space-3);
+  color: var(--c-ink-3);
+  font: var(--fs-sm) var(--font-ui);
 }
 
 .favBefore {

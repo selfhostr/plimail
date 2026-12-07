@@ -22,6 +22,9 @@ targets:
     dependencies:
       - package: PlimailKit
         product: PlimailKit
+      - package: PlimailKit
+        product: PlimailPush
+      - target: NotificationService
     # The bundle identifier and the team: a placeholder until the app is signed for TestFlight, overridden by
     # an optional, uncommitted Local.xcconfig to run on one's own iPhone.
     configFiles:
@@ -30,6 +33,21 @@ targets:
     settings:
       base:
         INFOPLIST_FILE: Plimail/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+  # Decrypts each push and shows the sender and the subject (NotificationService/NotificationService.swift).
+  NotificationService:
+    type: app-extension
+    platform: iOS
+    sources: [NotificationService]
+    dependencies:
+      - package: PlimailKit
+        product: PlimailPush
+    configFiles:
+      Debug: NotificationService.xcconfig
+      Release: NotificationService.xcconfig
+    settings:
+      base:
+        INFOPLIST_FILE: NotificationService/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"
   PlimailUITests:
     type: bundle.ui-testing

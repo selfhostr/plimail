@@ -88,6 +88,7 @@ export function registerPgpRoutes(api: Api, opts: { now?: () => number } = {}): 
         armoredPrivate: body.armoredPrivate,
         accountId: body.accountId ?? null,
         protection: body.protection ?? 'passphrase',
+        auto: body.auto === true,
       });
       return c.json({ key }, 201);
     } catch (err) {

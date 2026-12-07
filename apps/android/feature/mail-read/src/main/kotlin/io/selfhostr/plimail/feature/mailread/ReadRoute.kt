@@ -27,7 +27,7 @@ fun ReadRoute(onBack: () -> Unit, onCompose: (ComposeMode, String) -> Unit, view
                 ReadEvent.Close -> back()
                 is ReadEvent.Compose -> compose(event.mode, event.messageId)
                 is ReadEvent.OpenLink -> if (!context.openLink(event.url)) viewModel.noApp()
-                is ReadEvent.OpenFile -> if (!context.openFile(event.file, event.type)) viewModel.noApp()
+                is ReadEvent.OpenFile -> if (!context.openFile(event.file, event.type, event.share)) viewModel.noApp()
             }
         }
     }
@@ -40,6 +40,7 @@ fun ReadRoute(onBack: () -> Unit, onCompose: (ComposeMode, String) -> Unit, view
             override fun retryBody(id: String) = viewModel.retryBody(id)
             override fun showImages(id: String) = viewModel.showImages(id)
             override fun openAttachment(id: String, attachment: Attachment) = viewModel.openAttachment(id, attachment)
+            override fun shareAttachment(id: String, attachment: Attachment) = viewModel.openAttachment(id, attachment, share = true)
             override fun archive() = viewModel.archive()
             override fun delete() = viewModel.delete()
             override fun openMove() = viewModel.openMove()
@@ -66,11 +67,15 @@ private fun Context.openLink(url: String): Boolean = try {
     false
 }
 
-/** Hands the downloaded file to the app the user picks, read only, through the FileProvider. */
-private fun Context.openFile(file: File, type: String): Boolean = try {
+/** Hands the downloaded file to the app the user picks (to view it, or to share it), read only, through the FileProvider. */
+private fun Context.openFile(file: File, type: String, share: Boolean): Boolean = try {
     val uri = FileProvider.getUriForFile(this, "$packageName.attachments", file)
     val mime = type.substringBefore(';').trim().lowercase().ifEmpty { "application/octet-stream" }
-    val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    val view = if (share) {
+        Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    } else {
+        Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
     startActivity(Intent.createChooser(view, file.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
     true
 } catch (_: ActivityNotFoundException) {

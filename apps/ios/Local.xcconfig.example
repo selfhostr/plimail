@@ -1,6 +1,7 @@
 // Copy to Local.xcconfig (ignored by git) to install the app on your own iPhone: your team ID (Xcode >
-// Settings > Accounts, or a free Personal Team) and a bundle identifier of your own.
+// Settings > Accounts, or a free Personal Team) and a bundle identifier of your own. The Notification Service
+// Extension takes `<PLIMAIL_BUNDLE_ID>.notifications` and the App Group `group.<PLIMAIL_BUNDLE_ID>`.
 DEVELOPMENT_TEAM =
-PRODUCT_BUNDLE_IDENTIFIER = ch.kxn.plimail.noe
-// With a paid Apple Developer account and the APNs key on the push relay: notifications.
-// PLIMAIL_ENTITLEMENTS = Plimail.entitlements
+PLIMAIL_BUNDLE_ID = org.example.plimail.yourname
+// With a paid Apple Developer account and the APNs key on the push relay: notifications (README, "Notifications").
+// PLIMAIL_PUSH = YES

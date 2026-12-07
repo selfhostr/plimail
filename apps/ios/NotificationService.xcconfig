@@ -1,0 +1,6 @@
+// The Notification Service Extension: the app's identity and switches (Plimail.xcconfig, then Local.xcconfig),
+// its own bundle identifier under the app's, and its own entitlements (the App Group only).
+#include "Plimail.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = $(PLIMAIL_BUNDLE_ID).notifications
+PLIMAIL_ENTITLEMENTS_YES = NotificationService/NotificationService.entitlements

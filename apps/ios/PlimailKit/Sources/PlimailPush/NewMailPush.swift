@@ -1,0 +1,117 @@
+import Foundation
+
+// What a push says once decrypted, and what the notification shows of it. No CryptoKit here: tested on Linux too.
+
+/// The decrypted push for new mail (specs/api/push.md#payload).
+public struct NewMailPush: Decodable, Equatable, Sendable {
+    public var v: Int
+    public var type: String
+    public var accountId: String
+    public var folder: String
+    public var count: Int
+    public var messageId: String
+    public var unreadCount: Int?
+    /// Only when the install registered with previews.
+    public var from: String?
+    public var subject: String?
+
+    /// Nil for anything else than a version 1 `new_mail` (a later payload this app does not know).
+    public static func parse(_ plain: Data) -> NewMailPush? {
+        guard let push = try? JSONDecoder().decode(NewMailPush.self, from: plain), push.v == 1, push.type == "new_mail"
+        else { return nil }
+        return push
+    }
+}
+
+/// The message a notification opens, carried in its `userInfo`. Both ids are UUIDs: anything else is dropped, so a
+/// push never puts an arbitrary string into an API path.
+public struct MailLink: Equatable, Hashable, Sendable {
+    public var accountId: String
+    public var messageId: String
+
+    static let accountKey = "plimailAccountId"
+    static let messageKey = "plimailMessageId"
+
+    public init?(accountId: String, messageId: String) {
+        guard UUID(uuidString: accountId) != nil, UUID(uuidString: messageId) != nil else { return nil }
+        self.accountId = accountId.lowercased()
+        self.messageId = messageId.lowercased()
+    }
+
+    public init?(userInfo: [AnyHashable: Any]) {
+        guard let account = userInfo[Self.accountKey] as? String, let message = userInfo[Self.messageKey] as? String
+        else { return nil }
+        self.init(accountId: account, messageId: message)
+    }
+
+    public var userInfo: [String: String] { [Self.accountKey: accountId, Self.messageKey: messageId] }
+}
+
+/// What the notification shows. The app is French only for now, as are these words.
+public struct MailNotification: Equatable, Sendable {
+    public var title: String
+    public var subtitle: String
+    public var body: String
+    /// iOS groups the notifications of one mail account together.
+    public var threadIdentifier: String
+    /// The unread INBOX count over the enabled accounts, when the server could read it.
+    public var badge: Int?
+    public var link: MailLink?
+
+    /// `UNNotificationCategory` of a new mail: its "Marquer comme lu" action.
+    public static let category = "new_mail"
+    public static let markReadAction = "mark_read"
+    public static let markReadTitle = "Marquer comme lu"
+    /// What a locked screen shows when the system hides previews.
+    public static let hiddenPreview = "Nouveau message"
+
+    /// When the push cannot be read (other keys, damaged, a payload this version does not know): the words of a
+    /// new mail, nothing else.
+    public static let generic = MailNotification(
+        title: "Nouveau message", subtitle: "", body: "", threadIdentifier: "plimail", badge: nil, link: nil)
+
+    /// The sender as title when the push carries it, else the count ("Nouveau message", "3 nouveaux messages");
+    /// the subject as text when there is one. The same choices as the Android app's `MailNotice`.
+    public init(_ push: NewMailPush) {
+        let count = max(push.count, 1)
+        let countTitle = count == 1 ? "Nouveau message" : "\(count) nouveaux messages"
+        let sender = push.from?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+        title = sender ?? countTitle
+        subtitle = sender != nil && count > 1 ? countTitle : ""
+        body = push.subject?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty ?? ""
+        threadIdentifier = "account:\(push.accountId.lowercased())"
+        badge = push.unreadCount.map { max($0, 0) }
+        link = MailLink(accountId: push.accountId, messageId: push.messageId)
+    }
+
+    public init(title: String, subtitle: String, body: String, threadIdentifier: String, badge: Int?, link: MailLink?) {
+        self.title = title
+        self.subtitle = subtitle
+        self.body = body
+        self.threadIdentifier = threadIdentifier
+        self.badge = badge
+        self.link = link
+    }
+}
+
+/// Base64 without padding, with `-` and `_` (RFC 4648 §5).
+public enum Base64URL {
+    public static func encode(_ data: Data) -> String {
+        data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    public static func decode(_ text: String) -> Data? {
+        var base64 = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        while base64.hasSuffix("=") { base64.removeLast() }
+        base64 = base64.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while base64.count % 4 != 0 { base64 += "=" }
+        return Data(base64Encoded: base64)
+    }
+}
+
+extension String {
+    fileprivate var nonEmpty: String? { isEmpty ? nil : self }
+}

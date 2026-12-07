@@ -1,4 +1,5 @@
 import PlimailKit
+import PlimailPush
 import SwiftUI
 
 /// What the mail list shows: every account's inbox, one account's inbox, or one mailbox.
@@ -96,6 +97,7 @@ struct InboxView: View {
         .tint(Color.info)
         .task(id: LoadKey(scope: scope, revision: store.revision)) { await load() }
         .task(id: SearchKey(query: query, scope: scope)) { await search() }
+        .task(id: PushCenter.shared.opening) { await openPushed() }
         .sheet(isPresented: $showingMailboxes) {
             MailboxesSheet(scope: $scope)
         }
@@ -555,6 +557,29 @@ struct InboxView: View {
                 if let text = model.failure(error) { store.show(text, isError: true) }
             }
         }
+    }
+
+    /// A tapped notification: its message in the reader, over whatever was open. Read from the server, as it
+    /// may not be loaded yet (or ever, in this scope).
+    private func openPushed() async {
+        guard let link = PushCenter.shared.opening, store.sample == nil else { return }
+        let store = self.store
+        let model = self.model
+        do {
+            let detail = try await store.client.message(id: link.messageId)
+            path = [
+                MessageSummary(
+                    id: detail.id, accountId: detail.accountId, subject: detail.subject, fromName: detail.from?.name,
+                    fromEmail: detail.from?.email, date: detail.date, snippet: nil, isRead: detail.isRead,
+                    isStarred: detail.isStarred)
+            ]
+        } catch is CancellationError {
+            return
+        } catch {
+            if let text = model.failure(error) { store.show(text, isError: true) }
+        }
+        // Last: it changes this task's id, which would cancel the read above.
+        if PushCenter.shared.opening == link { PushCenter.shared.opening = nil }
     }
 
     /// Asks the server to sync, then reads the list again.

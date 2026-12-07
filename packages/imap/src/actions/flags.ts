@@ -13,7 +13,15 @@ import {
 
 const accountLock = new KeyedMutex();
 
-export type SetFlagsOptions = { attempts?: number; retryDelayMs?: number };
+export type SetFlagsOptions = {
+  attempts?: number;
+  retryDelayMs?: number;
+  /**
+   * Runs on the same leased session right after a STORE the server took, once the folder's lock is
+   * released (the engine re-reads the folder's server counts there). Its failure is not the STORE's.
+   */
+  afterStore?: (client: ImapFlow, accountId: string, folder: string) => Promise<void>;
+};
 
 export type FlagRefusal = 'mismatch' | 'unprovable' | 'uidvalidity_changed';
 
@@ -71,7 +79,7 @@ export async function setFlags(
   refs: readonly MessageRef[],
   flags: readonly string[],
   mode: 'add' | 'remove',
-  { attempts = 2, retryDelayMs = 400 }: SetFlagsOptions = {},
+  { attempts = 2, retryDelayMs = 400, afterStore }: SetFlagsOptions = {},
 ): Promise<SetFlagsReport> {
   const report = emptyReport();
   for (const [accountId, forAccount] of groupBy(refs, (r) => r.accountId)) {
@@ -84,9 +92,9 @@ export async function setFlags(
         for (let attempt = 1; attempt <= attempts; attempt++) {
           try {
             outcome = await withClient(accountId, async (client) => {
+              const part = emptyReport();
               const lock = await client.getMailboxLock(first.folder);
               try {
-                const part = emptyReport();
                 const ok = await checkRefs(client, group, part);
                 if (ok.length === 0) return part;
                 const apply = mode === 'add' ? client.messageFlagsAdd : client.messageFlagsRemove;
@@ -95,10 +103,11 @@ export async function setFlags(
                   throw new ActionError('flags_not_applied', `no matching message in ${first.folder}`);
                 }
                 part.applied.push(...ok);
-                return part;
               } finally {
                 lock.release();
               }
+              await afterStore?.(client, accountId, first.folder).catch(() => {});
+              return part;
             });
             lastError = undefined;
             break;

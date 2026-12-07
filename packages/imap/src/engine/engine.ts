@@ -155,6 +155,8 @@ export class CopyGoneError extends NotFoundError {
 
 /** Count refresh for a change the unread counter shows (rule 70, prompt). */
 const PROMPT = { prompt: true } as const;
+/** Folders per account whose server count a flag change reads again on its own session (rest: prompt refresh). */
+export const OBSERVED_FOLDERS_PER_ACTION = 3;
 /**
  * The longest shutdown waits for engine work under way (a sync tick, a background sync, a body warm) to end
  * its database writes before it closes the connections; the caller closes its pool right after.
@@ -444,8 +446,15 @@ export class ImapMailEngine implements MailEngine {
           }
           const flag = op.flag === 'read' ? '\\Seen' : '\\Flagged';
           // refused or gone: the row no longer names that message, the next sync settles it
-          const report = await setFlags(this.withClient, [ref], [flag], op.value ? 'add' : 'remove');
-          return report.applied.length > 0;
+          const counts = this.countsAfterStore([ref]);
+          try {
+            const report = await setFlags(this.withClient, [ref], [flag], op.value ? 'add' : 'remove', {
+              afterStore: counts.afterStore,
+            });
+            return report.applied.length > 0;
+          } finally {
+            counts.announce();
+          }
         },
         bumpMarker: (op) => this.store.setFlagMarker(op.messageId, op.flag, new Date()),
         clearMarker: (op) => this.store.setFlagMarker(op.messageId, op.flag, null),
@@ -891,14 +900,16 @@ export class ImapMailEngine implements MailEngine {
     this.refuseIfReadOnly('setFlags');
     if (refs.length === 0) return { applied: [], gone: [], refused: [] };
     let report: SetFlagsReport;
+    const counts = this.countsAfterStore(refs);
     try {
-      report = await setFlags(this.withClient, refs, flags, mode);
+      report = await setFlags(this.withClient, refs, flags, mode, { afterStore: counts.afterStore });
     } catch (err) {
       // The API has already applied the change locally: keep pushing it until it sticks. A queued push
       // checks the message again, so a ref that would have been refused is dropped there.
       await this.queueFlagPush(refs, flags, mode === 'add');
       throw err;
     } finally {
+      counts.announce();
       this.refreshCounts(refs);
     }
     const untouched = [...report.refused.map((r) => r.ref), ...report.gone];
@@ -1213,7 +1224,14 @@ export class ImapMailEngine implements MailEngine {
     options: Pick<MarkAllReadOptions, 'retryDelaysMs' | 'chunkRetryDelayMs' | 'onProgress'>,
   ): Promise<MarkAllReadResult> {
     const { accountId, folder, uidCeiling } = op;
-    return markAllRead(this.withClient, accountId, folder, {
+    // the folder's server count is read again on the session that marked it, before it goes back
+    const withClient: WithClient = (id, fn) =>
+      this.withClient(id, async (client) => {
+        const out = await fn(client);
+        await this.scheduler.observeOn(id, client, [folder]);
+        return out;
+      });
+    return markAllRead(withClient, accountId, folder, {
       ...(options.retryDelaysMs ? { retryDelaysMs: options.retryDelaysMs } : {}),
       ...(options.chunkRetryDelayMs === undefined ? {} : { chunkRetryDelayMs: options.chunkRetryDelayMs }),
       ...(options.onProgress ? { onProgress: options.onProgress } : {}),
@@ -1639,6 +1657,40 @@ export class ImapMailEngine implements MailEngine {
     if (this.flagQueue.restore(op, row.id))
       await this.store.setFlagMarker(cached.id, change.flag, new Date());
     return null;
+  }
+
+  /**
+   * After a STORE of the user's, the folder's server count (what the sidebar shows, rule 70) is read
+   * again on the same session, before it goes back to the pool: the count follows the change in the time
+   * of one STATUS, whatever the connection mode, instead of after the prompt timer and a second lease
+   * (which waits behind a sync holding the pool) or, on a poll-only account, after the next tick.
+   */
+  private countsAfterStore(refs: readonly MessageRef[]): {
+    afterStore: (client: ImapFlow, accountId: string, folder: string) => Promise<void>;
+    announce: () => void;
+  } {
+    // At most OBSERVED_FOLDERS_PER_ACTION folders per account, INBOX first: a bulk action over many
+    // folders (a search result) must not hold the account's flag lock for a STATUS per folder. The
+    // others wait for the prompt refresh, as before. One `folder_counts` per account and action.
+    const allowed = new Map<string, Set<string>>();
+    for (const [accountId, group] of groupBy(refs, (r) => r.accountId)) {
+      const folders = [...new Set(group.map((r) => r.folder))].sort(
+        (a, b) => Number(b.toUpperCase() === 'INBOX') - Number(a.toUpperCase() === 'INBOX'),
+      );
+      allowed.set(accountId, new Set(folders.slice(0, OBSERVED_FOLDERS_PER_ACTION)));
+    }
+    const observed = new Set<string>();
+    return {
+      afterStore: async (client, accountId, folder) => {
+        if (!allowed.get(accountId)?.has(folder)) return;
+        if (await this.scheduler.observeOn(accountId, client, [folder], { announce: false }))
+          observed.add(accountId);
+      },
+      announce: () => {
+        for (const accountId of observed) this.scheduler.announceCounts(accountId);
+        observed.clear();
+      },
+    };
   }
 
   private refreshCounts(refs: MessageRef[]): void {

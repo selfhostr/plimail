@@ -7,7 +7,11 @@ import { createMailEngine } from '../src/index.ts';
 // and a read within 2 s, not the 5 to 15 s of the plain forced refresh.
 const lease = labUser('unreadcounter');
 const USER = lease.user;
-afterAll(() => lease.dispose());
+const leader = labUser('unreadleader');
+const polled = labUser('unreadpolled');
+afterAll(async () => {
+  for (const l of [lease, leader, polled]) await l.dispose();
+});
 const KEY = '0123456789abcdef'.repeat(4);
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const silent = {
@@ -54,11 +58,11 @@ describe.skipIf(!url)('INBOX unread counter on Dovecot', () => {
     await pool.end();
   });
 
-  const inbox = async () => {
+  const inbox = async (id = accountId) => {
     const r = await pool.query(
       `SELECT server_unread_count AS unread, server_counts_at AS at FROM folders
         WHERE account_id = $1 AND path = 'INBOX'`,
-      [accountId],
+      [id],
     );
     return r.rows[0] as { unread: number | null; at: Date | null } | undefined;
   };
@@ -136,6 +140,80 @@ describe.skipIf(!url)('INBOX unread counter on Dovecot', () => {
       await until(async () => folderCounts > counted, 1_000, 'folder_counts after the read');
     } finally {
       await engine.stop(accountId);
+      await engine.shutdown();
+    }
+  }, 60_000);
+
+  // A poll-only account's STATUS rides its sync tick (rule 20): a read must not wait for the next one.
+  it('counts a read within 2 s on a poll-only account, long before its next tick', async () => {
+    const account = async (user: string) => {
+      const u = await pool.query(
+        `INSERT INTO users (username, password_hash, preferences)
+         VALUES ('unread-lab-' || gen_random_uuid(), 'x', '{"syncInterval":60}') RETURNING id`,
+      );
+      const a = await pool.query(
+        `INSERT INTO email_accounts (user_id, name, email_address, imap_host, imap_port, imap_tls, auth_user, auth_pass)
+         VALUES ($1, 'u', $2, $3, $4, false, $5, $6) RETURNING id`,
+        [u.rows[0].id, `${user}@lab.test`, lab.host, lab.imap.port, user, encrypt(lab.password, KEY)],
+      );
+      return a.rows[0].id as string;
+    };
+    // created first, so the leader holds the host's one persistent connection and the other polls
+    const leaderId = await account(leader.user);
+    const polledId = await account(polled.user);
+    const messageId = `<polled-${Date.now()}@lab.test>`;
+    await deliver(
+      polled.user,
+      `Message-ID: ${messageId}\r\nFrom: a@lab.test\r\nTo: ${polled.user}@lab.test\r\nSubject: polled\r\nDate: Wed, 02 Dec 2026 10:00:00 +0000\r\n\r\nbody\r\n`,
+    );
+    const engine = createMailEngine({
+      db,
+      config: { encryptionKey: KEY },
+      log: silent,
+      policy: { allowInsecureTls: true, allowPrivateHosts: true },
+      env: { IMAP_MAX_PERSISTENT_PER_HOST: '1' },
+      timings: { maxTickJitterMs: 1_000 },
+    });
+    try {
+      await engine.start(leaderId);
+      await engine.start(polledId);
+      const conn = (engine as unknown as { conn: { health(id: string): { mode: string } } }).conn;
+      expect(conn.health(polledId).mode).toBe('poll-only');
+      // the first tick syncs the mail and asks STATUS: the counter shows it unread
+      const row = await until(
+        async () =>
+          (
+            await pool.query(
+              `SELECT m.uid, f.uid_validity FROM messages m
+                 JOIN folders f ON f.account_id = m.account_id AND f.path = m.folder
+                WHERE m.account_id = $1 AND m.folder = 'INBOX' AND m.message_id = $2`,
+              [polledId, messageId],
+            )
+          ).rows[0] as { uid: number; uid_validity: number } | undefined,
+        20_000,
+        'the polled row',
+      );
+      await until(async () => Number((await inbox(polledId))?.unread) === 1, 20_000, 'the first count');
+
+      const read = Date.now();
+      await engine.setFlags(
+        [
+          {
+            accountId: polledId,
+            folder: 'INBOX',
+            uid: Number(row.uid),
+            uidValidity: Number(row.uid_validity),
+            messageId,
+          },
+        ],
+        ['\\Seen'],
+        'add',
+      );
+      await until(async () => Number((await inbox(polledId))?.unread) === 0, 2_000, 'the read in the count');
+      expect(Date.now() - read).toBeLessThan(2_000);
+    } finally {
+      await engine.stop(polledId);
+      await engine.stop(leaderId);
       await engine.shutdown();
     }
   }, 60_000);

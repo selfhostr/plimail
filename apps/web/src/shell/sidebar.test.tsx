@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ACCOUNT_COLORS, accountColor } from '../accounts/palette.ts';
 import { renderApp } from '../test/renderApp.tsx';
 import { initials, onColor } from './MailNav.tsx';
 import { clampWidth, SIDEBAR_MAX, SIDEBAR_MIN } from './sidebar.ts';
@@ -84,5 +85,28 @@ describe('the left column', () => {
     // Mid blues and reds that a luminance cut-off sent to white (contrast 3.2) now read black (AA).
     expect(onColor('#4f8cff')).toBe('#07080a');
     expect(onColor('#e06340')).toBe('#07080a');
+  });
+});
+
+describe('the account colour dot', () => {
+  it('shows in every account header, open or folded, before the name', async () => {
+    const user = userEvent.setup();
+    await renderApp('/mail');
+    await waitFor(() => expect(document.querySelector('aside [data-account-dot]')).toBeTruthy());
+    const header = document.querySelector('aside [data-account-dot]')?.closest('button') as HTMLElement;
+    expect(header.getAttribute('aria-expanded')).toBe('true');
+    const dot = header.querySelector('[data-account-dot]') as HTMLElement;
+    expect(dot.getAttribute('aria-hidden')).toBe('true');
+    expect(dot.nextElementSibling?.textContent).toBeTruthy();
+    await user.click(header);
+    await waitFor(() => expect(header.getAttribute('aria-expanded')).toBe('false'));
+    expect(header.querySelectorAll('[data-account-dot]').length).toBe(1);
+  });
+
+  it('picks a stable palette colour for an account without one', () => {
+    const a = accountColor({ id: 'abc', color: '' });
+    expect(ACCOUNT_COLORS as readonly string[]).toContain(a);
+    expect(accountColor({ id: 'abc', color: null })).toBe(a);
+    expect(accountColor({ id: 'abc', color: '#112233' })).toBe('#112233');
   });
 });

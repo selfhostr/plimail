@@ -19291,6 +19291,219 @@
         }
       }
     },
+    "/api/mail/messages/{id}/pin": {
+      "patch": {
+        "operationId": "mail_pinMessage",
+        "tags": [
+          "mail"
+        ],
+        "description": "specs/api/mail-actions.md#mailpinmessage",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pinned": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "pinned"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "description": "Always `true`."
+                    },
+                    "pinned": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "pinned"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/mail/threads/{threadId}/mute": {
+      "patch": {
+        "operationId": "mail_muteThread",
+        "tags": [
+          "mail"
+        ],
+        "description": "specs/api/mail-actions.md#mailmutethread",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "threadId",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 998
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "muted": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "muted"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "description": "Always `true`."
+                    },
+                    "muted": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "muted"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/mail/messages/{id}/unsubscribe": {
       "post": {
         "operationId": "mail_unsubscribe",
@@ -35130,6 +35343,12 @@
               "null"
             ]
           },
+          "is_pinned": {
+            "type": "boolean"
+          },
+          "is_muted": {
+            "type": "boolean"
+          },
           "unsubscribed_at": {
             "type": [
               "string",
@@ -35287,6 +35506,12 @@
               "string",
               "null"
             ]
+          },
+          "is_pinned": {
+            "type": "boolean"
+          },
+          "is_muted": {
+            "type": "boolean"
           },
           "is_bulk": {
             "type": [
@@ -38531,6 +38756,12 @@
               "string",
               "null"
             ]
+          },
+          "is_pinned": {
+            "type": "boolean"
+          },
+          "is_muted": {
+            "type": "boolean"
           },
           "unsubscribed_at": {
             "type": [
@@ -41948,6 +42179,12 @@
               "null"
             ]
           },
+          "is_pinned": {
+            "type": "boolean"
+          },
+          "is_muted": {
+            "type": "boolean"
+          },
           "is_bulk": {
             "type": [
               "boolean",
@@ -42758,6 +42995,12 @@
               "null"
             ]
           },
+          "is_pinned": {
+            "type": "boolean"
+          },
+          "is_muted": {
+            "type": "boolean"
+          },
           "is_bulk": {
             "type": [
               "boolean",
@@ -42950,6 +43193,12 @@
               "string",
               "null"
             ]
+          },
+          "is_pinned": {
+            "type": "boolean"
+          },
+          "is_muted": {
+            "type": "boolean"
           },
           "unsubscribed_at": {
             "type": [

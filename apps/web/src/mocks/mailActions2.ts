@@ -1,9 +1,9 @@
 // MSW handlers of the second round of mail actions: categories, junk, block list, pin, mute and the
-// attachments view, on the in-memory mailbox of `mailFixtures.ts`. Pin, mute and the attachments list are
-// asked on #49 and defined in `screens/mail/actions/routes.ts`.
+// attachments view, on the in-memory mailbox of `mailFixtures.ts`. The attachments list is asked on
+// #49 and defined in `screens/mail/actions/routes.ts`.
 import { route as contractRoute, type RouteId } from '@plimail/client';
 import { HttpResponse, http } from 'msw';
-import { attachmentsRoute, muteRoute, pinRoute } from '../screens/mail/actions/routes.ts';
+import { attachmentsRoute } from '../screens/mail/actions/routes.ts';
 import * as mail from './mailFixtures.ts';
 
 function path(id: RouteId): string {
@@ -48,7 +48,7 @@ export const mailActionHandlers = [
       { status: 201 },
     );
   }),
-  http.patch(`*${pinRoute.path}`, async ({ params, request }) => {
+  http.patch(path('mail.pinMessage'), async ({ params, request }) => {
     const m = mail.findMail(String(params.id));
     if (!m) return notFound();
     const { pinned } = (await request.json()) as { pinned: boolean };
@@ -56,7 +56,7 @@ export const mailActionHandlers = [
     else mail.flagsState.pinned.delete(m.id);
     return HttpResponse.json({ ok: true, pinned });
   }),
-  http.patch(`*${muteRoute.path}`, async ({ params, request }) => {
+  http.patch(path('mail.muteThread'), async ({ params, request }) => {
     const { muted } = (await request.json()) as { muted: boolean };
     const threadId = decodeURIComponent(String(params.threadId));
     if (muted) mail.flagsState.muted.add(threadId);

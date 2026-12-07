@@ -703,6 +703,13 @@ const APP_MIGRATIONS: Migration[] = [
       'CREATE UNIQUE INDEX IF NOT EXISTS calendar_public_links_token_hash_key ON calendar_public_links (token_hash)',
     ],
   },
+  {
+    // specs/api/mail-actions.md#mailpinmessage: a pinned message is Plimail's own state (no IMAP flag), per message row.
+    // The default is stored in the catalog (Postgres 11+), so the table is not rewritten; the ALTER takes a short ACCESS
+    // EXCLUSIVE lock under the migrations' lock_timeout. The old backend never reads or writes the column and keeps running.
+    name: '0070_messages_is_pinned',
+    statements: ['ALTER TABLE messages ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN NOT NULL DEFAULT false'],
+  },
 ];
 
 /**

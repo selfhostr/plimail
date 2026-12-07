@@ -46,6 +46,7 @@ const CARRIED = [
   'has_attachments',
   'in_reply_to',
   'is_bulk',
+  'is_pinned',
   'is_read',
   'is_starred',
   'list_unsubscribe',
@@ -142,6 +143,7 @@ export async function relocate(
     if (there) {
       // The synced row stays, and takes what only Plimail knew from the moved row when it had it.
       await sql`UPDATE messages t SET category = coalesce(s.category, t.category),
+          is_pinned = t.is_pinned OR s.is_pinned,
           unsubscribed_at = coalesce(s.unsubscribed_at, t.unsubscribed_at),
           bcc_addresses = coalesce(s.bcc_addresses, t.bcc_addresses),
           thread_id = coalesce(s.thread_id, t.thread_id)
@@ -188,6 +190,7 @@ export async function relocateMany(
     if (merge.length > 0) {
       // The synced row stays, and takes what only Plimail knew from the moved row when it had it.
       await sql`UPDATE messages t SET category = coalesce(s.category, t.category),
+          is_pinned = t.is_pinned OR s.is_pinned,
           unsubscribed_at = coalesce(s.unsubscribed_at, t.unsubscribed_at),
           bcc_addresses = coalesce(s.bcc_addresses, t.bcc_addresses),
           thread_id = coalesce(s.thread_id, t.thread_id)

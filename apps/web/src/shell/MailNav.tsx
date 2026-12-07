@@ -31,7 +31,7 @@ import { AccountDot } from '../accounts/AccountDot.tsx';
 import acc from '../accounts/Accounts.module.css';
 import { setAccountOpen, useAccountOpen } from '../accounts/collapsed.ts';
 import { moveId, sortAccounts } from '../accounts/order.ts';
-import { safeColor } from '../accounts/palette.ts';
+import { accountColor, safeColor } from '../accounts/palette.ts';
 import { m } from '../accounts/strings.ts';
 import {
   type AccountUnread,
@@ -362,7 +362,7 @@ function FavoriteRow(props: { account: Account; path: string; active: boolean })
     <FolderNavItem
       folder={folder}
       accountName={props.account.name}
-      accountColor={props.account.color}
+      accountColor={accountColor(props.account)}
       href={folderHref(props.account.id, folder.path)}
       icon={roleIcon[folderRole(folder)]}
       count={folderCount(folder)}
@@ -420,7 +420,7 @@ function AccountChip(props: { account: Account; unread: AccountUnread; error: bo
       aria-current={active ? 'page' : undefined}
       data-chip
       className={cx(s.chip, active && s.chipActive)}
-      style={{ background: safeColor(account.color), color: onColor(account.color) }}
+      style={{ background: accountColor(account), color: onColor(accountColor(account)) }}
     >
       {/* The name comes from the hidden text, not an aria-label: a label that omits the visible letters fails
           "label in name" for voice control. */}
@@ -475,6 +475,7 @@ function AccountFolders(props: {
       onKeyDown={onKey}
     >
       <IconChevronDown aria-hidden="true" className={cx(s.chevron, !isOpen && s.chevronClosed)} />
+      <AccountDot color={accountColor(account)} />
       <span className={s.accountName}>{account.name}</span>
       {health?.level === 'error' && <SyncDot level="error" title={health.label} />}
       {badge ? (
@@ -486,8 +487,6 @@ function AccountFolders(props: {
           {badge}
         </Badge>
       ) : null}
-      {/* Every row's dot sits in the same column, just left of the "…" that shows on hover. */}
-      {isOpen ? null : <AccountDot color={account.color} className={s.accountDot} />}
     </AriaButton>
   );
   return (

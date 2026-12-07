@@ -40,13 +40,12 @@ function useOrderedServer(): { saved: string[][] } {
 }
 
 describe('the left column', () => {
-  it('shows a dot of the account colour on each folded account', async () => {
+  it('shows a dot of the account colour on each account, open or folded', async () => {
     await renderApp('/mail');
     await within(nav()).findByRole('button', { name: /^Perso/ });
     const dots = nav().querySelectorAll<HTMLElement>('[data-account-dot]');
-    // #74: the dot shows only on an account that is folded, so the open one has none.
-    expect(dots.length).toBeGreaterThan(1);
-    expect(dots.length).toBeLessThan(fx.accounts.length);
+    // One per account header, folded or not.
+    expect(dots.length).toBe(fx.accounts.length);
     expect(dots[0]?.style.background).toMatch(/rgb|#/);
     expect(new Set([...dots].map((d) => d.style.background)).size).toBeGreaterThan(1);
   });

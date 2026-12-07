@@ -158,11 +158,6 @@
   transform: rotate(-90deg);
 }
 
-/* The dot shows only while the account is folded, in one column just left of the "…" (24 px at the row's edge). */
-.accountDot {
-  margin-right: 24px;
-}
-
 .favorites {
   display: flex;
   flex-direction: column;

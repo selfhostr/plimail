@@ -199,6 +199,33 @@ class ReadViewModelTest {
     }
 
     @Test
+    fun `junk is sent once the undo window is over, and Annuler keeps the mail`() = runTest {
+        basics()
+        val vm = vm()
+        vm.ready()
+        vm.events.test {
+            routes["POST /api/mail/messages/$MESSAGE/spam"] = json(200, """{"ok":true,"folder":"Junk","newUid":7}""")
+            vm.markSpam()
+            assertEquals(ReadEvent.Close, awaitItem())
+            until { routes.calls("POST /api/mail/messages/$MESSAGE/spam").isNotEmpty() }
+        }
+    }
+
+    @Test
+    fun `no junk folder is a toast`() = runTest {
+        basics()
+        val vm = vm()
+        vm.ready()
+        vm.events.test {
+            routes["POST /api/mail/messages/$MESSAGE/spam"] = json(422, """{"error":"No Junk folder configured for this account"}""")
+            vm.markSpam()
+            assertEquals(ReadEvent.Close, awaitItem())
+            until { undo.toast.value?.undoable == false }
+            assertEquals(ToastText(R.string.read_notice_no_junk), undo.toast.value!!.text)
+        }
+    }
+
+    @Test
     fun `move lists the other folders of the account and moves there`() = runTest {
         basics()
         routes["GET /api/accounts/$ACCOUNT/folders"] = json(

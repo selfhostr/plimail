@@ -22,15 +22,17 @@ data object InboxDestination
 @Serializable
 data object MailboxesDestination
 
+@Serializable
+data object SearchDestination
+
 /**
- * The mail list graph. The screens it does not own yet (the reader, compose, search, the other tabs) are
+ * The mail list graph. The screens it does not own yet (the reader, compose, the other tabs) are
  * the app's callbacks.
  */
 fun NavGraphBuilder.mailListGraph(
     navController: NavController,
     onOpenMessage: (OpenMessage) -> Unit,
     onCompose: () -> Unit,
-    onSearch: () -> Unit,
     onTab: (MainTab) -> Unit,
 ) {
     navigation<MailGraph>(startDestination = InboxDestination) {
@@ -39,9 +41,12 @@ fun NavGraphBuilder.mailListGraph(
                 onOpenMailboxes = { navController.navigate(MailboxesDestination) { launchSingleTop = true } },
                 onOpenMessage = onOpenMessage,
                 onCompose = onCompose,
-                onSearch = onSearch,
+                onSearch = { navController.navigate(SearchDestination) { launchSingleTop = true } },
                 onTab = onTab,
             )
+        }
+        composable<SearchDestination> {
+            SearchRoute(onBack = { navController.popBackStack() }, onOpenMessage = onOpenMessage)
         }
         composable<MailboxesDestination> { MailboxesRoute(onDone = { navController.popBackStack() }) }
     }

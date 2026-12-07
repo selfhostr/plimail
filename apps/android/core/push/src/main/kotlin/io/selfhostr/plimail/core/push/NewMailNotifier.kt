@@ -52,6 +52,11 @@ class NewMailNotifier(private val context: Context) {
                 res.getString(R.string.push_mark_read),
                 markReadIntent(payload.messageId),
             )
+            .addAction(
+                0,
+                res.getString(R.string.push_archive),
+                archiveIntent(payload.messageId),
+            )
             .apply { payload.unreadCount?.let(::setNumber) }
             .build()
         val summary = NotificationCompat.Builder(context, CHANNEL_ID)
@@ -95,6 +100,16 @@ class NewMailNotifier(private val context: Context) {
 
     private fun markReadIntent(messageId: String): PendingIntent {
         val intent = Intent(context, MarkReadReceiver::class.java).putExtra(MarkReadReceiver.EXTRA_MESSAGE_ID, messageId)
+        return PendingIntent.getBroadcast(
+            context,
+            messageId.hashCode(),
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
+
+    private fun archiveIntent(messageId: String): PendingIntent {
+        val intent = Intent(context, ArchiveReceiver::class.java).putExtra(ArchiveReceiver.EXTRA_MESSAGE_ID, messageId)
         return PendingIntent.getBroadcast(
             context,
             messageId.hashCode(),

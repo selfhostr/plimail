@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.FootNote
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
@@ -123,10 +124,10 @@ fun PgpScreen(state: PgpUiState, actions: PgpActions) {
             text = { Text(groupFingerprint(own.fingerprint), style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = FontSize.md)) },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = { ownMenu = null; actions.ask(PgpConfirm.LinkOwn(own.id)) }, enabled = state.accounts.isNotEmpty(), modifier = Modifier.heightIn(min = 44.dp)) {
+                    TextButton(onClick = { ownMenu = null; actions.ask(PgpConfirm.LinkOwn(own.id)) }, enabled = state.accounts.isNotEmpty(), modifier = Modifier.heightIn(min = Size.touch)) {
                         Text(stringResource(R.string.settings_pgp_link))
                     }
-                    TextButton(onClick = { ownMenu = null; actions.ask(PgpConfirm.RemoveOwn(own.id)) }, modifier = Modifier.heightIn(min = 44.dp)) {
+                    TextButton(onClick = { ownMenu = null; actions.ask(PgpConfirm.RemoveOwn(own.id)) }, modifier = Modifier.heightIn(min = Size.touch)) {
                         Text(stringResource(R.string.settings_pgp_remove), color = colors.warningInk)
                     }
                 }
@@ -142,10 +143,10 @@ fun PgpScreen(state: PgpUiState, actions: PgpActions) {
             text = { Text(groupFingerprint(ring.fingerprint), style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = FontSize.md)) },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = { ringMenu = null; actions.setVerified(ring.fingerprint, !ring.verified) }, modifier = Modifier.heightIn(min = 44.dp)) {
+                    TextButton(onClick = { ringMenu = null; actions.setVerified(ring.fingerprint, !ring.verified) }, modifier = Modifier.heightIn(min = Size.touch)) {
                         Text(stringResource(if (ring.verified) R.string.settings_pgp_unverify else R.string.settings_pgp_verify))
                     }
-                    TextButton(onClick = { ringMenu = null; actions.ask(PgpConfirm.RemoveKeyring(ring.fingerprint, ring.email)) }, modifier = Modifier.heightIn(min = 44.dp)) {
+                    TextButton(onClick = { ringMenu = null; actions.ask(PgpConfirm.RemoveKeyring(ring.fingerprint, ring.email)) }, modifier = Modifier.heightIn(min = Size.touch)) {
                         Text(stringResource(R.string.settings_pgp_remove), color = colors.warningInk)
                     }
                 }

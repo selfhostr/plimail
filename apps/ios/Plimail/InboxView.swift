@@ -1,4 +1,5 @@
 import PlimailKit
+import PlimailPush
 import SwiftUI
 
 /// What the mail list shows: every account's inbox, one account's inbox, or one mailbox.
@@ -38,6 +39,10 @@ struct InboxView: View {
     @State private var showingMailboxes = false
     @State private var opening: String?
     @State private var path: [MessageSummary] = []
+    /// The long-press selection: nil when not selecting.
+    @State private var selection: Set<String>?
+    @State private var movingSelection = false
+    @State private var moveTarget: Mailbox?
 
     /// Messages per page; the UI test passes `-pageSize 3` to read several pages from its fixtures.
     private static var pageSize: Int {
@@ -68,11 +73,16 @@ struct InboxView: View {
                 list
             }
             .background(Color.canvas.ignoresSafeArea())
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let chosen = selection { selectionBar(chosen) }
+            }
             .overlay(alignment: .bottomTrailing) {
+                if selection == nil {
                 FloatingButton(symbol: "square.and.pencil", title: String(localized: "Écrire"), label: String(localized: "Écrire")) {
                     store.write()
                 }
                 .accessibilityIdentifier("composeButton")
+                }
             }
             .navigationTitle("Courrier")
             .toolbar(.hidden, for: .navigationBar)
@@ -87,9 +97,24 @@ struct InboxView: View {
         .tint(Color.info)
         .task(id: LoadKey(scope: scope, revision: store.revision)) { await load() }
         .task(id: SearchKey(query: query, scope: scope)) { await search() }
+        .task(id: PushCenter.shared.opening) { await openPushed() }
         .sheet(isPresented: $showingMailboxes) {
             MailboxesSheet(scope: $scope)
         }
+        .sheet(
+            isPresented: $movingSelection,
+            onDismiss: {
+                if let target = moveTarget {
+                    moveTarget = nil
+                    removeSelection(.move(target))
+                }
+            }
+        ) {
+            if let first = selectedMessages.first {
+                MoveSheet(accountId: first.accountId, currentPath: currentPath) { moveTarget = $0 }
+            }
+        }
+        .onChange(of: scope) { selection = nil }
     }
 
     private var header: some View {
@@ -101,13 +126,27 @@ struct InboxView: View {
                 }
                 .padding(.leading, -10)
                 .accessibilityIdentifier("mailboxesButton")
-                Text(title)
-                    .font(.system(size: 22, weight: .semibold))
+                Text(selection.map { String(localized: "\($0.count) sélectionné(s)") } ?? title)
+                    .plimailFont(22, weight: .semibold)
                     .foregroundStyle(Color.ink)
-                    .lineLimit(1)
+                    .lineLimit(2)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("listTitle")
                 Spacer(minLength: 0)
+                if let chosen = selection {
+                    Button(chosen.count == displayed.count ? "Aucun" : "Tout sélectionner") {
+                        selection = chosen.count == displayed.count ? [] : Set(displayed.map(\.id))
+                    }
+                    .plimailFont(15)
+                    .foregroundStyle(Color.info)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("selectAllButton")
+                    Button("Terminé") { selection = nil }
+                        .plimailFont(15)
+                        .foregroundStyle(Color.info)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .accessibilityIdentifier("selectionDoneButton")
+                }
             }
             chips
             SearchField(text: $query, prompt: String(localized: "Rechercher"))
@@ -187,23 +226,44 @@ struct InboxView: View {
     }
 
     private func row(_ message: MessageSummary, index: Int, showsPreview: Bool) -> some View {
-        MessageRow(message: message, index: index, showsPreview: showsPreview)
+        let chosen = selection?.contains(message.id) == true
+        return MessageRow(message: message, index: index, showsPreview: showsPreview)
             .contentShape(Rectangle())
+            .overlay(alignment: .trailing) {
+                if selection != nil {
+                    Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
+                        .plimailFont(22)
+                        .foregroundStyle(chosen ? Color.info : Color.ink2)
+                        .padding(.trailing, 16)
+                        .accessibilityHidden(true)
+                }
+            }
+            .background(chosen ? Color.selected.opacity(0.5) : Color.clear)
+            .accessibilityAddTraits(chosen ? .isSelected : [])
             .overlay(alignment: .trailing) {
                 if opening == message.id { ProgressView().padding(.trailing, 16) }
             }
-            .onTapGesture { open(message) }
+            .onTapGesture { if selection != nil { toggle(message.id) } else { open(message) } }
+            .onLongPressGesture { if selection == nil { selection = [message.id] } }
             .accessibilityAction(named: Text("Ouvrir")) { open(message) }
+            .accessibilityAction(named: Text(message.isRead ? "Marquer comme non lu" : "Marquer comme lu")) {
+                setRead(message.id, !message.isRead, sendToServer: true, offerUndo: true)
+            }
+            .accessibilityAction(named: Text(message.isStarred ? "Ne plus suivre" : "Suivre")) { toggleStar(message) }
+            .accessibilityAction(named: Text("Archiver")) { remove(message, .archive) }
+            .accessibilityAction(named: Text("Corbeille")) { remove(message, .trash) }
+            .accessibilityAction(named: Text("Sélectionner")) { selection = [message.id] }
             .listRowStyle()
-            .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                Button {
+            .swipeActions(edge: .leading, allowsFullSwipe: selection == nil) {
+                if selection == nil { Button {
                     setRead(message.id, !message.isRead, sendToServer: true, offerUndo: true)
                 } label: {
                     Label(message.isRead ? "Non lu" : "Lu", systemImage: message.isRead ? "envelope.badge" : "envelope.open")
                 }
-                .tint(Color.info)
+                .tint(Color.info) }
             }
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            .swipeActions(edge: .trailing, allowsFullSwipe: selection == nil) {
+                if selection == nil {
                 // The first button is the one a full swipe runs.
                 Button(role: .destructive) { remove(message, .trash) } label: {
                     Label("Corbeille", systemImage: "trash")
@@ -213,7 +273,194 @@ struct InboxView: View {
                     Label("Archiver", systemImage: "archivebox")
                 }
                 .tint(Color.connector)
+                Button { Task { await markJunk(message) } } label: {
+                    Label("Indésirable", systemImage: "xmark.bin")
+                }
+                .tint(Color.ink3)
+                }
             }
+    }
+
+    private func markJunk(_ message: MessageSummary) async {
+        guard let junk = await store.junkMailbox(accountId: message.accountId) else {
+            store.show(String(localized: "Ce compte n'a pas de dossier Indésirables."), isError: true)
+            return
+        }
+        remove(message, .move(junk))
+    }
+
+    // MARK: Selection
+
+    private var selectedMessages: [MessageSummary] {
+        let chosen = selection ?? []
+        return displayed.filter { chosen.contains($0.id) }
+    }
+
+    /// The mailbox the selection sits in, hidden from the move list; nil when the list spans several.
+    private var currentPath: String {
+        if case .mailbox(let mailbox) = scope { return mailbox.path }
+        return "INBOX"
+    }
+
+    private func toggle(_ id: String) {
+        guard var chosen = selection else { return }
+        if chosen.contains(id) { chosen.remove(id) } else { chosen.insert(id) }
+        selection = chosen
+    }
+
+    private func selectionBar(_ chosen: Set<String>) -> some View {
+        let messages = selectedMessages
+        let none = chosen.isEmpty
+        let oneAccount = Set(messages.map(\.accountId)).count == 1
+        let allRead = messages.allSatisfy(\.isRead)
+        return HStack(spacing: 0) {
+            SelectionButton(
+                symbol: allRead ? "envelope.badge" : "envelope.open",
+                title: allRead ? String(localized: "Non lu") : String(localized: "Lu"), id: "selectionRead"
+            ) { markSelection(read: !allRead) }
+            SelectionButton(symbol: "archivebox", title: String(localized: "Archiver"), id: "selectionArchive") {
+                removeSelection(.archive)
+            }
+            SelectionButton(symbol: "folder", title: String(localized: "Déplacer"), id: "selectionMove") {
+                movingSelection = true
+            }
+            .disabled(!oneAccount)
+            SelectionButton(symbol: "trash", title: String(localized: "Corbeille"), id: "selectionTrash") {
+                removeSelection(.trash)
+            }
+            Menu {
+                let allStarred = messages.allSatisfy(\.isStarred)
+                Button { starSelection(!allStarred) } label: {
+                    Label(allStarred ? "Ne plus suivre" : "Suivre", systemImage: allStarred ? "star.slash" : "star")
+                }
+                .accessibilityIdentifier("selectionStar")
+                Button { Task { await junkSelection() } } label: {
+                    Label("Indésirable", systemImage: "xmark.bin")
+                }
+                .disabled(!oneAccount)
+                .accessibilityIdentifier("selectionJunk")
+            } label: {
+                SelectionLabel(symbol: "ellipsis", title: String(localized: "Plus"))
+            }
+            .accessibilityIdentifier("selectionMore")
+        }
+        .disabled(none)
+        .opacity(none ? 0.4 : 1)
+        .background(Color.canvas.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { RowDivider() }
+    }
+
+    private func starSelection(_ starred: Bool) {
+        let chosen = selectedMessages.filter { $0.isStarred != starred }
+        let store = self.store
+        let model = self.model
+        selection = nil
+        for message in chosen {
+            let id = message.id
+            update(id) { $0.isStarred = starred }
+            guard store.sample == nil else { continue }
+            Task {
+                do {
+                    try await store.client.setStarred(messageId: id, starred)
+                } catch {
+                    update(id) { $0.isStarred = !starred }
+                    if let text = model.failure(error) { store.show(text, isError: true) }
+                }
+            }
+        }
+    }
+
+    private func junkSelection() async {
+        guard let first = selectedMessages.first else { return }
+        guard let junk = await store.junkMailbox(accountId: first.accountId) else {
+            store.show(String(localized: "Ce compte n'a pas de dossier Indésirables."), isError: true)
+            return
+        }
+        removeSelection(.move(junk))
+    }
+
+    private func markSelection(read: Bool) {
+        let ids = selectedMessages.filter { $0.isRead != read }.map(\.id)
+        selection = nil
+        for id in ids { setRead(id, read, sendToServer: true) }
+    }
+
+    /// One toast for the whole selection: "Annuler" puts every message back, a failure puts back those the
+    /// server did not take.
+    private func removeSelection(_ removal: Removal) {
+        let chosen = selectedMessages
+        selection = nil
+        guard !chosen.isEmpty else { return }
+        let ids = Set(chosen.map(\.id))
+        let before = messages
+        let resultsBefore = results
+        for id in ids { drop(id) }
+        let permanent = removal == .trash && scope.deletesPermanently
+        let count = chosen.count
+        let text: String =
+            switch removal {
+            case .archive: String(localized: "\(count) messages archivés")
+            case .trash:
+                permanent
+                    ? String(localized: "\(count) messages supprimés définitivement")
+                    : String(localized: "\(count) messages placés dans la corbeille")
+            case .move(let mailbox): String(localized: "\(count) messages déplacés vers \(mailbox.title)")
+            }
+        let store = self.store
+        let model = self.model
+        let list = $feed
+        let found = $results
+        // Puts back the messages `failed` names, in the order they had.
+        let putBack: @MainActor (Set<String>) -> Void = { failed in
+            let current = Set(list.wrappedValue.messages.map(\.id))
+            let restored = before.filter { failed.contains($0.id) && !current.contains($0.id) }
+            guard !restored.isEmpty else { return }
+            let keep = Set(list.wrappedValue.messages.map(\.id)).union(restored.map(\.id))
+            list.wrappedValue.messages = before.filter { keep.contains($0.id) }
+                + list.wrappedValue.messages.filter { message in !before.contains { $0.id == message.id } }
+            if found.wrappedValue != nil, let resultsBefore {
+                let shown = Set(found.wrappedValue!.map(\.id)).union(failed)
+                found.wrappedValue = resultsBefore.filter { shown.contains($0.id) }
+            }
+        }
+        store.show(
+            text,
+            undo: { putBack(ids) },
+            commit: {
+                guard store.sample == nil else { return }
+                do {
+                    switch removal {
+                    case .archive:
+                        let done = Set(try await store.client.archive(messageIds: Array(ids)))
+                        if done != ids {
+                            putBack(ids.subtracting(done))
+                            store.show(String(localized: "Certains messages n'ont pas pu être archivés."), isError: true)
+                        }
+                    case .trash:
+                        var failed = Set<String>()
+                        var lastError: (any Error)?
+                        for id in ids {
+                            do { try await store.client.delete(messageId: id) } catch {
+                                failed.insert(id)
+                                lastError = error
+                            }
+                        }
+                        if !failed.isEmpty {
+                            putBack(failed)
+                            if let lastError, let text = model.failure(lastError) { store.show(text, isError: true) }
+                        }
+                    case .move(let mailbox):
+                        let moved = Set(try await store.client.move(messageIds: Array(ids), to: mailbox.path))
+                        if moved != ids {
+                            putBack(ids.subtracting(moved))
+                            store.show(String(localized: "Certains messages n'ont pas été déplacés."), isError: true)
+                        }
+                    }
+                } catch {
+                    putBack(ids)
+                    if let text = model.failure(error) { store.show(text, isError: true) }
+                }
+            })
     }
 
     @ViewBuilder private var placeholder: some View {
@@ -381,6 +628,29 @@ struct InboxView: View {
         }
     }
 
+    /// A tapped notification: its message in the reader, over whatever was open. Read from the server, as it
+    /// may not be loaded yet (or ever, in this scope).
+    private func openPushed() async {
+        guard let link = PushCenter.shared.opening, store.sample == nil else { return }
+        let store = self.store
+        let model = self.model
+        do {
+            let detail = try await store.client.message(id: link.messageId)
+            path = [
+                MessageSummary(
+                    id: detail.id, accountId: detail.accountId, subject: detail.subject, fromName: detail.from?.name,
+                    fromEmail: detail.from?.email, date: detail.date, snippet: nil, isRead: detail.isRead,
+                    isStarred: detail.isStarred)
+            ]
+        } catch is CancellationError {
+            return
+        } catch {
+            if let text = model.failure(error) { store.show(text, isError: true) }
+        }
+        // Last: it changes this task's id, which would cancel the read above.
+        if PushCenter.shared.opening == link { PushCenter.shared.opening = nil }
+    }
+
     /// Asks the server to sync, then reads the list again.
     private func sync() async {
         let store = self.store
@@ -403,6 +673,23 @@ struct InboxView: View {
     private func update(_ id: String, _ change: (inout MessageSummary) -> Void) {
         if let index = messages.firstIndex(where: { $0.id == id }) { change(&messages[index]) }
         if let index = results?.firstIndex(where: { $0.id == id }) { change(&results![index]) }
+    }
+
+    private func toggleStar(_ message: MessageSummary) {
+        let id = message.id
+        let starred = !message.isStarred
+        let store = self.store
+        let model = self.model
+        update(id) { $0.isStarred = starred }
+        guard store.sample == nil else { return }
+        Task {
+            do {
+                try await store.client.setStarred(messageId: id, starred)
+            } catch {
+                update(id) { $0.isStarred = !starred }
+                if let text = model.failure(error) { store.show(text, isError: true) }
+            }
+        }
     }
 
     private func drop(_ id: String) {
@@ -489,6 +776,10 @@ struct MessageRow: View {
     let message: MessageSummary
     let index: Int
     let showsPreview: Bool
+    /// At the accessibility text sizes a row takes several lines instead of cutting its text at one.
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var lines: Int { typeSize.isAccessibilitySize ? 3 : 1 }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -504,31 +795,31 @@ struct MessageRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(message.sender)
-                        .font(.system(size: 15, weight: weight))
+                        .plimailFont(15, weight: weight)
                         .foregroundStyle(Color.ink)
-                        .lineLimit(1)
+                        .lineLimit(lines)
                     Spacer(minLength: 0)
                     if message.isStarred {
-                        Image(systemName: "star.fill").font(.system(size: 11)).foregroundStyle(Color.ink2)
+                        Image(systemName: "star.fill").plimailFont(11).foregroundStyle(Color.ink2)
                             .accessibilityLabel("Suivi")
                     }
                     if message.hasAttachments {
-                        Image(systemName: "paperclip").font(.system(size: 12)).foregroundStyle(Color.ink2)
+                        Image(systemName: "paperclip").plimailFont(12).foregroundStyle(Color.ink2)
                             .accessibilityLabel("Pièce jointe")
                     }
                     if let date = message.date {
-                        Text(date.listLabel).font(.system(size: 13)).foregroundStyle(Color.ink2)
+                        Text(date.listLabel).plimailFont(13).foregroundStyle(Color.ink2)
                     }
                 }
                 Text(message.subject?.isEmpty == false ? message.subject! : String(localized: "(sans objet)"))
-                    .font(.system(size: 14, weight: weight))
+                    .plimailFont(14, weight: weight)
                     .foregroundStyle(Color.inkBody)
-                    .lineLimit(1)
+                    .lineLimit(lines)
                 if showsPreview, let snippet = message.snippet, !snippet.isEmpty {
                     Text(snippet)
-                        .font(.system(size: 13))
+                        .plimailFont(13)
                         .foregroundStyle(Color.ink2)
-                        .lineLimit(1)
+                        .lineLimit(lines)
                 }
             }
         }
@@ -586,4 +877,32 @@ extension [Mailbox] {
         }
     }
     .background(Color.canvas)
+}
+
+/// An icon over its label in the selection bar.
+private struct SelectionLabel: View {
+    let symbol: String
+    let title: String
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Image(systemName: symbol).plimailFont(19).foregroundStyle(Color.ink).frame(height: 24)
+            Text(title).plimailFont(11).foregroundStyle(Color.ink2).lineLimit(1).minimumScaleFactor(0.6)
+        }
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct SelectionButton: View {
+    let symbol: String
+    let title: String
+    let id: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { SelectionLabel(symbol: symbol, title: title) }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(id)
+    }
 }

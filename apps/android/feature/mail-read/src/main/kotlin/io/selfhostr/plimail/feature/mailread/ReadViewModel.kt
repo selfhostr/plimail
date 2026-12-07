@@ -181,6 +181,17 @@ class ReadViewModel @Inject constructor(
         }
     }
 
+    /** « Indésirable »: the server moves the message to the account's junk folder, after the undo window. */
+    fun markSpam() = hold(ToastText(R.string.read_done_spam)) {
+        try {
+            mail.mailMarkSpam(messageId).bodyOrThrow()
+            null
+        } catch (e: ApiException) {
+            if (e.status != 422) throw e
+            R.string.read_notice_no_junk
+        }
+    }
+
     /** "Déplacer": the folders of the message's account, but its own. */
     fun openMove() {
         val message = _state.value.message ?: return
@@ -241,12 +252,12 @@ class ReadViewModel @Inject constructor(
 
     fun dismissLink() = _state.update { it.copy(pendingLink = null) }
 
-    /** Downloads the attachment, or opens it when it is already here. */
-    fun openAttachment(id: String, attachment: Attachment) {
+    /** Downloads the attachment, or opens it (or hands it to the share sheet) when it is already here. */
+    fun openAttachment(id: String, attachment: Attachment, share: Boolean = false) {
         val key = AttachmentKey(id, attachment.part)
         val current = _state.value.downloads[key]
         if (current is DownloadState.Done && current.file.isFile) {
-            _events.trySend(ReadEvent.OpenFile(current.file, attachment.type))
+            _events.trySend(ReadEvent.OpenFile(current.file, attachment.type, share))
             return
         }
         if (downloads[key]?.isActive == true) return
@@ -261,7 +272,7 @@ class ReadViewModel @Inject constructor(
                         )
                         is DownloadProgress.Done -> {
                             setDownload(key, DownloadState.Done(progress.file))
-                            _events.trySend(ReadEvent.OpenFile(progress.file, attachment.type))
+                            _events.trySend(ReadEvent.OpenFile(progress.file, attachment.type, share))
                         }
                     }
                 }

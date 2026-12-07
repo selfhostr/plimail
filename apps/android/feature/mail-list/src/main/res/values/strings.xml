@@ -27,6 +27,7 @@
     <!-- Actions on a mail: swipes, long press, selection bar -->
     <string name="mail_mark_read">Marquer comme lu</string>
     <string name="mail_mark_unread">Marquer comme non lu</string>
+    <string name="mail_junk">Indésirable</string>
     <string name="mail_archive">Archiver</string>
     <string name="mail_trash">Supprimer</string>
     <string name="mail_star">Suivre</string>
@@ -43,6 +44,8 @@
     <!-- One and many apart (not plurals): the single case has no number, which lint refuses in a plural. -->
     <string name="mail_done_trashed_one">Mail mis à la corbeille.</string>
     <string name="mail_done_trashed_many">%1$d mails mis à la corbeille.</string>
+    <string name="mail_done_junk_one">Mail signalé comme indésirable.</string>
+    <string name="mail_done_junk_many">%1$d mails signalés comme indésirables.</string>
     <string name="mail_done_archived_one">Mail archivé.</string>
     <string name="mail_done_archived_many">%1$d mails archivés.</string>
     <string name="mail_done_read_one">Mail marqué comme lu.</string>
@@ -59,6 +62,8 @@
     <string name="mail_error_unstar">L\'étoile n\'a pas pu être retirée.</string>
     <string name="mail_error_archive">Le mail n\'a pas pu être archivé.</string>
     <string name="mail_error_delete">Le mail n\'a pas pu être supprimé.</string>
+    <string name="mail_error_junk">Le mail n\'a pas pu être signalé comme indésirable.</string>
+    <string name="mail_error_no_junk">Ce compte n\'a pas de dossier d\'indésirables : le mail n\'a pas été déplacé.</string>
     <string name="mail_error_no_archive_folder">Ce compte n\'a pas de dossier d\'archives : le mail n\'a pas été archivé.</string>
     <string name="mail_error_no_trash">Ce compte n\'a pas de corbeille : le mail n\'a pas été supprimé.</string>
     <string name="mail_error_changed">Ce mail a changé sur le serveur et n\'a pas été supprimé. La liste a été rechargée.</string>
@@ -82,4 +87,12 @@
     <string name="folder_trash">Corbeille</string>
 
     <!-- The bottom bar -->
+
+    <!-- Search -->
+    <string name="search_hint">Rechercher dans le courrier</string>
+    <string name="search_back">Retour</string>
+    <string name="search_clear">Effacer la recherche</string>
+    <string name="search_idle">Saisissez un nom, une adresse ou un mot du message.</string>
+    <string name="search_none">Aucun résultat pour cette recherche.</string>
+    <string name="search_failed">La recherche n\'a pas abouti. Vérifiez la connexion et réessayez.</string>
 </resources>

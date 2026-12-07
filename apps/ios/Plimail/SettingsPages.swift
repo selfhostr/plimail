@@ -25,7 +25,7 @@ private struct Footnote: View {
     let text: String
 
     var body: some View {
-        Text(text).font(.system(size: 13)).foregroundStyle(Color.ink2).padding(.horizontal, 4)
+        Text(text).plimailFont(13).foregroundStyle(Color.ink2).padding(.horizontal, 4)
     }
 }
 
@@ -65,7 +65,7 @@ struct SignaturesView: View {
                         ForEach(store.accounts) { account in
                             HStack(spacing: 12) {
                                 AccountChip(account: account, size: 28)
-                                Text(account.email).font(.system(size: 15)).foregroundStyle(Color.ink).lineLimit(1)
+                                Text(account.email).plimailFont(15).foregroundStyle(Color.ink).lineLimit(1)
                                 Spacer(minLength: 8)
                                 Picker("Signature", selection: assigned(account, signatures)) {
                                     Text("Aucune").tag(String?.none)
@@ -150,7 +150,7 @@ private struct SignatureEditor: View {
         SettingsPage(title: signature == nil ? String(localized: "Nouvelle signature") : String(localized: "Signature")) {
             Card {
                 TextField("Nom", text: $name)
-                    .font(.system(size: 16))
+                    .plimailFont(16)
                     .padding(.horizontal, 14)
                     .frame(minHeight: 48)
                     .accessibilityIdentifier("signatureNameField")
@@ -158,7 +158,7 @@ private struct SignatureEditor: View {
             Card {
                 if editsText {
                     TextEditor(text: $text)
-                        .font(.system(size: 16))
+                        .plimailFont(16)
                         .scrollContentBackground(.hidden)
                         .frame(minHeight: 160)
                         .padding(.horizontal, 10)
@@ -167,7 +167,7 @@ private struct SignatureEditor: View {
                         .accessibilityIdentifier("signatureTextField")
                 } else {
                     Text(signature?.plainText ?? "")
-                        .font(.system(size: 16))
+                        .plimailFont(16)
                         .foregroundStyle(Color.ink2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(14)
@@ -184,7 +184,7 @@ private struct SignatureEditor: View {
                     confirmingDelete = true
                 } label: {
                     Text("Supprimer la signature")
-                        .font(.system(size: 16, weight: .medium))
+                        .plimailFont(16, weight: .medium)
                         .foregroundStyle(Color.warningInk)
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 16))
@@ -244,19 +244,35 @@ private struct SignatureEditor: View {
 
 // MARK: Notifications
 
-/// The quiet hours of the server's notifications. The push itself is switched on by the system permission.
+/// What this phone's pushes show, then the quiet hours of the server's notifications. The push itself is switched
+/// on by the system permission.
 struct NotificationsView: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
     @State private var hours = QuietHours()
     @State private var loaded = false
     @State private var failure: String?
+    @State private var previews = PushCenter.shared.previews
 
     var body: some View {
         SettingsPage(title: String(localized: "Notifications")) {
             Card {
                 HStack {
-                    Text("Heures calmes").font(.system(size: 16)).foregroundStyle(Color.ink)
+                    Text("Afficher l'expéditeur et l'objet").plimailFont(16).foregroundStyle(Color.ink)
+                    Spacer()
+                    Toggle("Afficher l'expéditeur et l'objet", isOn: $previews).labelsHidden().tint(Color.info)
+                        .accessibilityIdentifier("pushPreviewsToggle")
+                }
+                .padding(.horizontal, 14)
+                .frame(minHeight: 50)
+            }
+            .onChange(of: previews) { _, on in
+                Task { await PushCenter.shared.setPreviews(on) }
+            }
+            Footnote(text: String(localized: "Sinon, les notifications de ce téléphone disent seulement « Nouveau message »."))
+            Card {
+                HStack {
+                    Text("Heures calmes").plimailFont(16).foregroundStyle(Color.ink)
                     Spacer()
                     Toggle("Heures calmes", isOn: binding(\.enabled)).labelsHidden().tint(Color.info)
                         .accessibilityIdentifier("quietHoursToggle")
@@ -278,7 +294,7 @@ struct NotificationsView: View {
 
     private func timeRow(_ title: String, _ keyPath: WritableKeyPath<QuietHours, String>) -> some View {
         HStack {
-            Text(title).font(.system(size: 16)).foregroundStyle(Color.ink)
+            Text(title).plimailFont(16).foregroundStyle(Color.ink)
             Spacer()
             DatePicker(
                 title, selection: time(keyPath), displayedComponents: .hourAndMinute
@@ -365,7 +381,7 @@ struct LockSettingsView: View {
         SettingsPage(title: String(localized: "Verrouillage")) {
             Card {
                 HStack {
-                    Text("Verrouiller après").font(.system(size: 16)).foregroundStyle(Color.ink)
+                    Text("Verrouiller après").plimailFont(16).foregroundStyle(Color.ink)
                     Spacer()
                     Picker("Verrouiller après", selection: delay) {
                         ForEach(Self.delays, id: \.self) { Text(label($0)).tag($0) }
@@ -387,7 +403,7 @@ struct LockSettingsView: View {
                 Task { await setPin() }
             } label: {
                 Text("Enregistrer le code").frame(maxWidth: .infinity, minHeight: 50)
-                    .font(.system(size: 16, weight: .semibold))
+                    .plimailFont(16, weight: .semibold)
                     .foregroundStyle(Color.onPrimary)
                     .background(Color.primaryFill, in: RoundedRectangle(cornerRadius: 16))
             }
@@ -399,7 +415,7 @@ struct LockSettingsView: View {
                 Task { await removePin() }
             } label: {
                 Text("Supprimer le code").frame(maxWidth: .infinity, minHeight: 50)
-                    .font(.system(size: 16, weight: .medium))
+                    .plimailFont(16, weight: .medium)
                     .foregroundStyle(Color.warningInk)
                     .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 16))
             }
@@ -428,7 +444,7 @@ struct LockSettingsView: View {
         SecureField(prompt, text: text)
             .keyboardType(.numberPad)
             .textContentType(.oneTimeCode)
-            .font(.system(size: 16))
+            .plimailFont(16)
             .padding(.horizontal, 14)
             .frame(minHeight: 50)
             .overlay(alignment: .bottom) { RowDivider() }
@@ -457,6 +473,8 @@ struct LockSettingsView: View {
         guard store.sample == nil else { return }
         do {
             try await store.client.setAutoLock(minutes: minutes)
+            // The lock reads its cached settings: refresh them now, not at the next launch.
+            await model.loadLock()
             failure = nil
         } catch {
             failure = model.failure(error)
@@ -469,6 +487,7 @@ struct LockSettingsView: View {
         do {
             if store.sample == nil {
                 try await store.client.setLockPin(newPin, currentPin: currentPin.nilIfEmpty)
+                await model.loadLock()
             }
             newPin = ""
             currentPin = ""
@@ -484,7 +503,10 @@ struct LockSettingsView: View {
         let store = self.store
         let model = self.model
         do {
-            if store.sample == nil { try await store.client.removeLockPin(currentPin: currentPin.nilIfEmpty) }
+            if store.sample == nil {
+                try await store.client.removeLockPin(currentPin: currentPin.nilIfEmpty)
+                await model.loadLock()
+            }
             currentPin = ""
             failure = nil
             done = String(localized: "Code supprimé.")
@@ -509,10 +531,10 @@ struct PGPKeysView: View {
             Card {
                 VStack(alignment: .leading, spacing: 10) {
                     Label("Messages chiffrés", systemImage: "lock.shield")
-                        .font(.system(size: 16, weight: .medium))
+                        .plimailFont(16, weight: .medium)
                         .foregroundStyle(Color.ink)
                     Text("Les messages chiffrés ou signés sont signalés dans la lecture. Le serveur ne garde jamais vos clés privées : la gestion des clés sur le téléphone arrive avec les routes de clés du serveur.")
-                        .font(.system(size: 14))
+                        .plimailFont(14)
                         .foregroundStyle(Color.ink2)
                 }
                 .padding(14)

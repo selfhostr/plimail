@@ -53,6 +53,7 @@ object PlimailIcons {
     val Archive: ImageVector get() = Symbols.Archive
 
     val Trash: ImageVector get() = Symbols.Delete
+    val Warning: ImageVector get() = Symbols.Warning
 
     /** Marquer comme lu: an open envelope. */
     val MarkRead: ImageVector get() = Symbols.Drafts

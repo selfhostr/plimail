@@ -20,6 +20,9 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<!-- The Keychain access group shared with the Notification Service Extension (PushKeyStore). -->
+	<key>PlimailAppGroup</key>
+	<string>$(PLIMAIL_APP_GROUP)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Plimail lit les QR codes de connexion affichés par Plimail sur ordinateur.</string>
 	<key>NSFaceIDUsageDescription</key>

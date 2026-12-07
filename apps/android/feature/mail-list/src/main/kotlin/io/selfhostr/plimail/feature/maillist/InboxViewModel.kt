@@ -115,6 +115,7 @@ interface InboxActions {
     fun starSelection() {}
     fun archiveSelection() {}
     fun trashSelection() {}
+    fun junkSelection() {}
     fun undo() {}
     fun dismissNotice() {}
     fun compose() {}
@@ -276,6 +277,10 @@ class InboxViewModel @Inject constructor(
         trash(takeSelection() ?: return)
     }
 
+    fun junkSelection() {
+        junk(takeSelection() ?: return)
+    }
+
     /** « Annuler »: the held archive or trash does not happen, a flag change is sent back. */
     fun undo() {
         undoCenter.undo()
@@ -290,6 +295,9 @@ class InboxViewModel @Inject constructor(
     // does not cancel them); a failure comes back on repo.failures.
     private fun archive(ids: List<String>) =
         undoCenter.hold(ToastText(R.string.mail_done_archived_one, R.string.mail_done_archived_many, ids.size), ids) { repo.archive(ids) }
+
+    private fun junk(ids: List<String>) =
+        undoCenter.hold(ToastText(R.string.mail_done_junk_one, R.string.mail_done_junk_many, ids.size), ids) { repo.junk(ids) }
 
     private fun trash(ids: List<String>) =
         undoCenter.hold(ToastText(R.string.mail_done_trashed_one, R.string.mail_done_trashed_many, ids.size), ids) { repo.trash(ids) }

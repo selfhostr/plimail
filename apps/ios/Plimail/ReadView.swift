@@ -24,6 +24,7 @@ struct ReadView: View {
     @State private var moveTarget: Mailbox?
     @State private var confirmingDelete = false
     @State private var preview: URL?
+    @State private var shared: SharedFile?
     @State private var downloading: String?
 
     init(
@@ -55,9 +56,10 @@ struct ReadView: View {
                 if let attachments = content?.attachments, !attachments.isEmpty {
                     VStack(spacing: 8) {
                         ForEach(attachments) { attachment in
-                            AttachmentRow(attachment: attachment, downloading: downloading == attachment.part) {
-                                Task { await open(attachment) }
-                            }
+                            AttachmentRow(
+                                attachment: attachment, downloading: downloading == attachment.part,
+                                action: { Task { await open(attachment) } },
+                                share: { Task { await share(attachment) } })
                         }
                     }
                 }
@@ -121,6 +123,7 @@ struct ReadView: View {
             Button("Supprimer", role: .destructive) { remove(.trash) }
         }
         .quickLookPreview($preview)
+        .sheet(item: $shared) { file in ActivitySheet(url: file.url).presentationDetents([.medium, .large]) }
     }
 
     private var subject: String {
@@ -382,9 +385,18 @@ struct ReadView: View {
     }
 
     private func open(_ attachment: Attachment) async {
+        preview = await download(attachment)
+    }
+
+    private func share(_ attachment: Attachment) async {
+        shared = await download(attachment).map(SharedFile.init)
+    }
+
+    /// The attachment as a file in the temporary folder; nil in the previews or when the download failed.
+    private func download(_ attachment: Attachment) async -> URL? {
         let store = self.store
         let model = self.model
-        guard store.sample == nil else { return }
+        guard store.sample == nil else { return nil }
         downloading = attachment.part
         defer { downloading = nil }
         do {
@@ -395,11 +407,28 @@ struct ReadView: View {
             let name = attachment.filename.replacingOccurrences(of: "/", with: "_")
             let file = folder.appending(path: name.isEmpty ? "piece-jointe" : name, directoryHint: .notDirectory)
             try data.write(to: file, options: [.atomic, .completeFileProtection])
-            preview = file
+            return file
         } catch {
             if let message = model.failure(error) { store.show(message, isError: true) }
+            return nil
         }
     }
+}
+
+/// The system share sheet for a downloaded file.
+private struct ActivitySheet: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+struct SharedFile: Identifiable {
+    let url: URL
+    var id: URL { url }
 }
 
 /// An icon over its label, in the action bar.
@@ -433,8 +462,27 @@ struct AttachmentRow: View {
     let attachment: Attachment
     let downloading: Bool
     let action: () -> Void
+    var share: (() -> Void)?
 
     var body: some View {
+        HStack(spacing: 4) {
+            open
+            if let share {
+                Button(action: share) {
+                    Image(systemName: "square.and.arrow.up").font(.system(size: 17))
+                        .foregroundStyle(Color.ink2)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(downloading)
+                .accessibilityLabel("Partager \(attachment.filename)")
+                .accessibilityIdentifier("shareAttachment")
+            }
+        }
+    }
+
+    private var open: some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Text(attachment.badge)

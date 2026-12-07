@@ -237,6 +237,12 @@ struct InboxView: View {
             .onTapGesture { if selection != nil { toggle(message.id) } else { open(message) } }
             .onLongPressGesture { if selection == nil { selection = [message.id] } }
             .accessibilityAction(named: Text("Ouvrir")) { open(message) }
+            .accessibilityAction(named: Text(message.isRead ? "Marquer comme non lu" : "Marquer comme lu")) {
+                setRead(message.id, !message.isRead, sendToServer: true, offerUndo: true)
+            }
+            .accessibilityAction(named: Text(message.isStarred ? "Ne plus suivre" : "Suivre")) { toggleStar(message) }
+            .accessibilityAction(named: Text("Archiver")) { remove(message, .archive) }
+            .accessibilityAction(named: Text("Corbeille")) { remove(message, .trash) }
             .accessibilityAction(named: Text("Sélectionner")) { selection = [message.id] }
             .listRowStyle()
             .swipeActions(edge: .leading, allowsFullSwipe: selection == nil) {
@@ -579,6 +585,21 @@ struct InboxView: View {
     private func update(_ id: String, _ change: (inout MessageSummary) -> Void) {
         if let index = messages.firstIndex(where: { $0.id == id }) { change(&messages[index]) }
         if let index = results?.firstIndex(where: { $0.id == id }) { change(&results![index]) }
+    }
+
+    private func toggleStar(_ message: MessageSummary) {
+        let id = message.id
+        let starred = !message.isStarred
+        update(id) { $0.isStarred = starred }
+        guard store.sample == nil else { return }
+        Task {
+            do {
+                try await store.client.setStarred(messageId: id, starred)
+            } catch {
+                update(id) { $0.isStarred = !starred }
+                if let text = model.failure(error) { store.show(text, isError: true) }
+            }
+        }
     }
 
     private func drop(_ id: String) {

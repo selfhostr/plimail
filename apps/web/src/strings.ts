@@ -549,6 +549,7 @@ export const t = {
     favorite: 'Ajouter aux favoris',
     unfavorite: 'Retirer des favoris',
     favorites: 'Favoris',
+    favoritesDrop: 'Glissez un dossier ici pour l’ajouter aux favoris.',
     moveUp: 'Monter',
     moveDown: 'Descendre',
     hide: 'Masquer',

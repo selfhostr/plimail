@@ -66,6 +66,14 @@ final class AppModel {
 
     var serverHost: String { client?.serverURL.host() ?? "" }
 
+    /// The saved server with the saved credential, as a launch reads them: for a notification's action when the app
+    /// was started in the background for it.
+    static func savedClient() -> PlimailClient? {
+        UserDefaults.standard.url(forKey: serverKey).map {
+            PlimailClient(serverURL: $0, store: KeychainCredentialStore(account: "credential"))
+        }
+    }
+
     /// The server as the user would type it, to fill the server field again.
     var savedAddress: String {
         guard let url = client?.serverURL else { return "" }
@@ -344,8 +352,10 @@ final class AppModel {
         screen = .server
     }
 
-    /// A refused session sends the user back to sign in.
+    /// A refused session sends the user back to sign in. The instance drops the push install with the sign-in;
+    /// the relay and the keys are this phone's to forget.
     func sessionEnded() {
+        Task { await PushCenter.shared.disable(client: nil) }
         store.save(nil)
         locked = false
         screen = .server

@@ -1,11 +1,19 @@
 // The app's signing and identity. A machine's own values (an Apple team, another bundle identifier) go in
 // Local.xcconfig, which is not committed (see Local.xcconfig.example): it is read last, so it wins, and
 // without it nothing changes.
-PRODUCT_BUNDLE_IDENTIFIER = com.example.plimail
+PLIMAIL_BUNDLE_ID = com.example.plimail
+PRODUCT_BUNDLE_IDENTIFIER = $(PLIMAIL_BUNDLE_ID)
 DEVELOPMENT_TEAM =
-// Push needs the aps-environment entitlement, which a free Personal Team cannot sign: off unless Local.xcconfig
-// sets PLIMAIL_ENTITLEMENTS = Plimail.entitlements.
-PLIMAIL_ENTITLEMENTS =
-CODE_SIGN_ENTITLEMENTS = $(PLIMAIL_ENTITLEMENTS)
+// The App Group the app and its Notification Service Extension share: the push keys live in its Keychain group.
+PLIMAIL_APP_GROUP = group.$(PLIMAIL_BUNDLE_ID)
+// The APNs gateway the app's token belongs to: the sandbox for a Debug build (PushCenter tells the relay so).
+PLIMAIL_APS_ENVIRONMENT = production
+PLIMAIL_APS_ENVIRONMENT[config=Debug] = development
+// Push needs the aps-environment and App Group entitlements, which a free Personal Team cannot sign: off (an
+// unsigned build, as on the CI) unless Local.xcconfig sets PLIMAIL_PUSH = YES.
+PLIMAIL_PUSH = NO
+PLIMAIL_ENTITLEMENTS_NO =
+PLIMAIL_ENTITLEMENTS_YES = Plimail.entitlements
+CODE_SIGN_ENTITLEMENTS = $(PLIMAIL_ENTITLEMENTS_$(PLIMAIL_PUSH))
 
 #include? "Local.xcconfig"

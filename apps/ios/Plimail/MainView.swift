@@ -1,4 +1,5 @@
 import PlimailKit
+import PlimailPush
 import SwiftUI
 import UIKit
 
@@ -48,6 +49,10 @@ struct MainView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: store.toast?.id)
+        // A tapped notification opens its message in the mail tab (InboxView).
+        .onChange(of: PushCenter.shared.opening, initial: true) { _, link in
+            if link != nil { tab = .mail }
+        }
     }
 
     /// The bar of the mockups: the surface ground, a line on top, the ink for the chosen tab, grey for the others.

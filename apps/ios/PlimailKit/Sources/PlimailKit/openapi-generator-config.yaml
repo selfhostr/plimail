@@ -35,6 +35,10 @@ filter:
     - mail_deleteMessage
     - mail_bulkArchive
     - mail_bulkMove
+    - mail_deleteFolder
+    - mail_moveFolder
+    - mail_renameFolder
+    - mail_createFolder
     - mailSend_send
     - mailSend_cancelSend
     - mailSend_saveDraft

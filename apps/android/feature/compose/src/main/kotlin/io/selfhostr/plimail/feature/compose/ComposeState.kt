@@ -41,6 +41,10 @@ sealed interface ComposeError {
     data object SmtpDisabled : ComposeError
     data class SendFailed(val detail: String? = null) : ComposeError
     data object SendUnknown : ComposeError
+    data object ScheduleFailed : ComposeError
+    data object ScheduleTooSoon : ComposeError
+    data object ScheduleTooFar : ComposeError
+    data object ScheduleTooMany : ComposeError
     data object UndoTooLate : ComposeError
     data object UndoFailed : ComposeError
     data object SaveFailed : ComposeError
@@ -60,6 +64,9 @@ sealed interface SendPhase {
     /** The window is over (or there was none): waiting for the outcome. */
     data object Delivering : SendPhase
 
+    /** Handed to the server for [at]: the time is shown for a moment, then the screen closes. */
+    data class Scheduled(val at: java.time.Instant) : SendPhase
+
     /** Delivered: the screen closes. */
     data object Sent : SendPhase
 
@@ -68,7 +75,7 @@ sealed interface SendPhase {
 }
 
 /** A question in a dialog before going on. */
-enum class ComposeDialog { NoSubject, Discard }
+enum class ComposeDialog { NoSubject, Discard, Schedule }
 
 /** The autosave line next to the toolbar. */
 sealed interface DraftStatus {

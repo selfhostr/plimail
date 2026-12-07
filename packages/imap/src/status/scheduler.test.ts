@@ -820,15 +820,26 @@ describe('StatusScheduler.observeOn (counts after the user own change)', () => {
 
   it('never throws: a failed or timed out STATUS leaves the counts and the folder error to the cycles', async () => {
     const failing = setup([mkFolder('INBOX')], () => new Error('NO'));
-    await expect(failing.sched.observeOn('acc', failing.client, ['INBOX'])).resolves.toBeUndefined();
+    await expect(failing.sched.observeOn('acc', failing.client, ['INBOX'])).resolves.toBe(false);
     expect(failing.errors).toEqual([]);
     expect(failing.events).toEqual([]);
 
     const hung = setup([mkFolder('INBOX')], () => new Promise(() => {}));
     const done = hung.sched.observeOn('acc', hung.client, ['INBOX']);
     await vi.advanceTimersByTimeAsync(10_000);
-    await expect(done).resolves.toBeUndefined();
+    await expect(done).resolves.toBe(false);
     expect(hung.closed).toHaveBeenCalled();
     expect(hung.events).toEqual([]);
+  });
+});
+
+describe('StatusScheduler.observeOn announce: false', () => {
+  it('stores the sample and leaves folder_counts to announceCounts', async () => {
+    const t = setup([mkFolder('INBOX')]);
+    await expect(t.sched.observeOn('acc', t.client, ['INBOX'], { announce: false })).resolves.toBe(true);
+    expect(t.samples).toEqual(['INBOX']);
+    expect(t.events).toEqual([]);
+    t.sched.announceCounts('acc');
+    expect(t.events).toEqual([{ type: 'folder_counts', accountId: 'acc' }]);
   });
 });

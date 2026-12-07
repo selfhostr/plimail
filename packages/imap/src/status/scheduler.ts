@@ -256,16 +256,23 @@ export class StatusScheduler {
    * and the cycle state (cadence, rotation, backoff, touched folders) is left alone: the scheduled
    * refresh still runs as before. The revision is taken after the change, so a cycle in flight whose
    * STATUS predates it can never overwrite this sample. Never throws: the change itself succeeded.
+   * `announce: false` leaves `folder_counts` to the caller (`announceCounts`), so an action over several
+   * folders sends one event. True when a sample was stored.
    */
-  async observeOn(accountId: string, client: ImapFlow, folders: readonly string[]): Promise<void> {
-    if (folders.length === 0 || !this.isActive(accountId)) return;
+  async observeOn(
+    accountId: string,
+    client: ImapFlow,
+    folders: readonly string[],
+    opts: { announce?: boolean } = {},
+  ): Promise<boolean> {
+    if (folders.length === 0 || !this.isActive(accountId)) return false;
     const { store, log } = this.deps;
     let observed = 0;
     try {
       const wanted = new Set(folders);
       const known = (await store.listSelectable(accountId)).filter((f) => wanted.has(f.path));
       for (const folder of known) {
-        if (!this.isActive(accountId)) return;
+        if (!this.isActive(accountId)) return false;
         const revision = await store.nextRevision();
         const sample = await this.status(client, folder.path);
         if (sample && (await store.recordSample(folder.id, revision, sample))) observed += 1;
@@ -274,7 +281,13 @@ export class StatusScheduler {
       // a timed out STATUS closed the session; the scheduled refresh asks again
       log.debug({ err, accountId }, 'folder status: count after the change not read');
     }
-    if (observed > 0 && this.isActive(accountId)) this.deps.emit(accountId, ws.folderCounts(accountId));
+    if (observed > 0 && opts.announce !== false) this.announceCounts(accountId);
+    return observed > 0;
+  }
+
+  /** `folder_counts` for the account, unless it is gone. */
+  announceCounts(accountId: string): void {
+    if (this.isActive(accountId)) this.deps.emit(accountId, ws.folderCounts(accountId));
   }
 
   private fireForced(accountId: string): void {

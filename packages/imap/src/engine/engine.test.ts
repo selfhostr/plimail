@@ -2093,4 +2093,70 @@ describe('ImapMailEngine counts after the user own read', () => {
     expect(order).toEqual(['lease 1', 'release 1']);
     await t.engine.shutdown();
   });
+
+  it('a bulk read over many folders reads at most 3 counts on its sessions, INBOX first, and announces once', async () => {
+    const paths = ['F1', 'F2', 'F3', 'F4', 'INBOX'];
+    const fake = fakeClient({
+      folders: Object.fromEntries(paths.map((p, i) => [p, [{ uid: i + 1, messageId: `<${p}@x>` }]])),
+      uidValidity: Object.fromEntries(paths.map((p) => [p, 7])),
+    });
+    const asked: string[] = [];
+    Object.assign(fake.client, {
+      status: async (path: string) => {
+        asked.push(path);
+        return { path, messages: 1, unseen: 0, uidNext: 10, uidValidity: 7 };
+      },
+    });
+    let rev = 0;
+    const statusStore: StatusStore = {
+      listSelectable: async () =>
+        paths.map((path) => ({
+          id: path,
+          path,
+          cachedTotal: 1,
+          cachedUnread: 1,
+          attemptedAt: null,
+          server: null,
+          statusError: null,
+          checkpoint: { uidNext: '10', uidValidity: '7', modseq: null, at: new Date() },
+        })),
+      nextRevision: async () => String(++rev),
+      recordSample: async () => true,
+      recordError: async () => {},
+      checkpoint: async () => true,
+    };
+    const t = setup({ client: fake.client, statusStore });
+    t.listen('folder_counts');
+    await t.engine.start('a');
+    t.healthOf.set('a', health());
+    const refs = paths.map((p, i) => ({ ...ref(i + 1, `<${p}@x>`, 7), folder: p }));
+    await t.engine.setFlags(refs, ['\\Seen'], 'add');
+    // INBOX is kept although it comes last; F3 and F4 wait for the prompt refresh
+    expect(asked).toEqual(['F1', 'F2', 'INBOX']);
+    expect(t.events).toEqual([{ type: 'folder_counts', accountId: 'a' }]);
+    await t.engine.shutdown();
+  });
+
+  it('a queued flag push, replayed once the account is back, reads the count on its own session too', async () => {
+    const order: string[] = [];
+    const c = counted(order);
+    const t = setup({ client: c.client, statusStore: c.statusStore, lease: c.lease });
+    t.listen('folder_counts');
+    await t.engine.start('a');
+    t.healthOf.set('a', health());
+    t.store.refOf = async () => ref(1, '<m1@x>', 7);
+    const queue = (
+      t.engine as unknown as {
+        flagQueue: { enqueue(op: object): void; reconcile(): Promise<void>; size: number };
+      }
+    ).flagQueue;
+    queue.enqueue({ accountId: 'a', messageId: 'row1', flag: 'read', value: true });
+    order.length = 0;
+    await queue.reconcile();
+    expect(queue.size).toBe(0);
+    expect(order).toEqual(['lease 1', 'store 1', 'status INBOX', 'release 1']);
+    expect(c.samples).toEqual([{ folder: 'INBOX', unread: 1 }]);
+    expect(t.events).toEqual([{ type: 'folder_counts', accountId: 'a' }]);
+    await t.engine.shutdown();
+  });
 });

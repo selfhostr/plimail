@@ -193,9 +193,29 @@
   text-overflow: ellipsis;
 }
 
-.row[data-unread] .link,
+/* Read rows recede (muted ink, regular weight); unread rows keep full ink, heavier type and an accent dot. */
+.row:not([data-unread]) .link,
+.row:not([data-unread]) .subject {
+  color: var(--c-ink-2);
+}
+
+.row[data-unread] .link {
+  font-weight: var(--fw-bold);
+}
+
 .row[data-unread] .subject {
+  color: var(--c-ink);
   font-weight: var(--fw-semibold);
+}
+
+.dot {
+  position: absolute;
+  top: calc(var(--space-6) + 12px);
+  left: var(--space-3);
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-round);
+  background: var(--c-info);
 }
 
 .marks {

@@ -20,18 +20,18 @@ struct ApproveView: View {
             VStack(spacing: 24) {
                 VStack(spacing: 14) {
                     Image(systemName: "laptopcomputer")
-                        .font(.system(size: 28))
+                        .plimailFont(28)
                         .frame(width: 64, height: 64)
                         .background(Color.surface2, in: RoundedRectangle(cornerRadius: 20))
                         .accessibilityHidden(true)
                     Text("Se connecter sur cet ordinateur ?")
-                        .font(.system(size: 22, weight: .semibold))
+                        .plimailFont(22, weight: .semibold)
                         .multilineTextAlignment(.center)
                         .accessibilityIdentifier("approveTitle")
                     Text(
                         "Approuvez seulement si c'est vous qui vous connectez, sur un appareil devant vous. Plimail ne vous demande jamais de scanner un code que quelqu'un vous a envoyé."
                     )
-                    .font(.system(size: 15))
+                    .plimailFont(15)
                     .lineSpacing(3)
                     .foregroundStyle(Color.ink2)
                     .multilineTextAlignment(.center)
@@ -59,11 +59,11 @@ struct ApproveView: View {
     @ViewBuilder private func details(_ request: LoginRequest) -> some View {
         VStack(spacing: 6) {
             Text(request.ip ?? String(localized: "Adresse inconnue"))
-                .font(.system(size: 28, weight: .semibold).monospacedDigit())
+                .plimailFont(28, weight: .semibold, digits: true)
                 .textSelection(.enabled)
                 .accessibilityIdentifier("approveAddress")
             if let place = request.place {
-                Text(place).font(.system(size: 17)).foregroundStyle(Color.inkBody)
+                Text(place).plimailFont(17).foregroundStyle(Color.inkBody)
             }
         }
         Card(radius: 16) {
@@ -80,12 +80,12 @@ struct ApproveView: View {
         if let agent = request.userAgent {
             DisclosureGroup("Signalé par l'appareil qui demande") {
                 Text(agent)
-                    .font(.system(size: 12, design: .monospaced))
+                    .plimailFont(12, design: .monospaced)
                     .foregroundStyle(Color.ink2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 6)
             }
-            .font(.system(size: 13))
+            .plimailFont(13)
             .foregroundStyle(Color.ink2)
             .tint(Color.ink2)
         }
@@ -189,9 +189,9 @@ private struct DetailLine: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 16) {
-            Text(label).font(.system(size: 14)).foregroundStyle(Color.ink2)
+            Text(label).plimailFont(14).foregroundStyle(Color.ink2)
             Spacer()
-            Text(value).font(.system(size: 14)).multilineTextAlignment(.trailing)
+            Text(value).plimailFont(14).multilineTextAlignment(.trailing)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
@@ -206,8 +206,8 @@ private struct Warning: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle").font(.system(size: 14))
-            Text(text).font(.system(size: 13)).lineSpacing(2)
+            Image(systemName: "exclamationmark.triangle").plimailFont(14)
+            Text(text).plimailFont(13).lineSpacing(2)
             Spacer(minLength: 0)
         }
         .foregroundStyle(Color.advisory)

@@ -44,7 +44,7 @@ struct ReadView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text(subject)
-                    .font(.system(size: 22, weight: .semibold))
+                    .plimailFont(22, weight: .semibold)
                     .lineSpacing(3)
                     .foregroundStyle(Color.ink)
                     .textSelection(.enabled)
@@ -138,13 +138,13 @@ struct ReadView: View {
             InitialAvatar(initial: current.senderInitial)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name)
-                    .font(.system(size: 15, weight: .semibold))
+                    .plimailFont(15, weight: .semibold)
                     .foregroundStyle(Color.ink)
-                    .lineLimit(1)
+                    .lineLimit(2)
                     .accessibilityIdentifier("senderName")
                 if !email.isEmpty, email != name {
                     Text(email)
-                        .font(.system(size: 13))
+                        .plimailFont(13)
                         .foregroundStyle(Color.ink2)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -152,7 +152,7 @@ struct ReadView: View {
                         .accessibilityIdentifier("senderEmail")
                 }
                 Text(recipientsLine)
-                    .font(.system(size: 13))
+                    .plimailFont(13)
                     .foregroundStyle(Color.ink2)
                     .lineLimit(2)
             }
@@ -172,9 +172,9 @@ struct ReadView: View {
 
     private var imagesBanner: some View {
         HStack(spacing: 10) {
-            Image(systemName: "photo").font(.system(size: 15)).foregroundStyle(Color.ink2)
+            Image(systemName: "photo").plimailFont(15).foregroundStyle(Color.ink2)
             Text("Images masquées pour protéger votre vie privée.")
-                .font(.system(size: 13))
+                .plimailFont(13)
                 .foregroundStyle(Color.inkBody)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button {
@@ -183,7 +183,7 @@ struct ReadView: View {
                 Group {
                     if showingImages { ProgressView().controlSize(.small) } else { Text("Afficher") }
                 }
-                .font(.system(size: 13, weight: .medium))
+                .plimailFont(13, weight: .medium)
                 .foregroundStyle(Color.ink)
                 .padding(.horizontal, 10)
                 .frame(height: 32)
@@ -214,7 +214,7 @@ struct ReadView: View {
             VStack(alignment: .leading, spacing: 12) {
                 ErrorText(message: failure)
                 Button("Réessayer") { Task { await load() } }
-                    .font(.system(size: 15, weight: .medium))
+                    .plimailFont(15, weight: .medium)
                     .foregroundStyle(Color.info)
                     .frame(minHeight: 44)
             }
@@ -451,9 +451,9 @@ private struct ActionLabel: View {
 
     var body: some View {
         VStack(spacing: 3) {
-            Image(systemName: symbol).font(.system(size: 19)).foregroundStyle(Color.ink)
+            Image(systemName: symbol).plimailFont(19).foregroundStyle(Color.ink)
                 .frame(height: 24)
-            Text(title).font(.system(size: 11)).foregroundStyle(Color.ink2)
+            Text(title).plimailFont(11).foregroundStyle(Color.ink2).lineLimit(1).minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity, minHeight: 48)
         .contentShape(Rectangle())
@@ -482,7 +482,7 @@ struct AttachmentRow: View {
             open
             if let share {
                 Button(action: share) {
-                    Image(systemName: "square.and.arrow.up").font(.system(size: 17))
+                    Image(systemName: "square.and.arrow.up").plimailFont(17)
                         .foregroundStyle(Color.ink2)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
@@ -499,18 +499,18 @@ struct AttachmentRow: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Text(attachment.badge)
-                    .font(.system(size: 11, weight: .semibold))
+                    .plimailFont(11, weight: .semibold)
                     .foregroundStyle(isPDF ? Color.warningInk : Color.ink2)
                     .frame(width: 40, height: 40)
                     .background(isPDF ? Color.warning.opacity(0.12) : Color.surface2, in: RoundedRectangle(cornerRadius: 8))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(attachment.filename.isEmpty ? String(localized: "Pièce jointe") : attachment.filename)
-                        .font(.system(size: 14))
+                        .plimailFont(14)
                         .foregroundStyle(Color.ink)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Text(Int64(attachment.size).formatted(.byteCount(style: .file)))
-                        .font(.system(size: 12))
+                        .plimailFont(12)
                         .foregroundStyle(Color.ink2)
                 }
                 Spacer(minLength: 0)
@@ -549,7 +549,7 @@ struct MoveSheet: View {
                             choose(mailbox)
                         } label: {
                             HStack {
-                                Text(mailbox.title).font(.system(size: 16)).foregroundStyle(Color.ink)
+                                Text(mailbox.title).plimailFont(16).foregroundStyle(Color.ink)
                                 Spacer()
                             }
                             .padding(.horizontal, 14)

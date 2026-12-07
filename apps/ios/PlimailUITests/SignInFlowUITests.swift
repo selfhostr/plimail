@@ -18,14 +18,14 @@ final class SignInFlowUITests: XCTestCase {
     private var loginRequest: String { "login" + String(repeating: "B", count: 38) }
 
     @MainActor
-    private func launch(scanning payload: String) -> XCUIApplication {
+    private func launch(scanning payload: String, extraArguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         // Three messages a page: the fixtures then take several pages, as a real mailbox does. The simulator has no
         // camera: the scanner reads `-qrPayload` instead. A tap can take five seconds here, longer than a toast.
         app.launchArguments += [
             "-reset", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-pageSize", "3", "-qrPayload", payload,
             "-toastSeconds", "10",
-        ]
+        ] + extraArguments
         app.launch()
         return app
     }
@@ -256,6 +256,26 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["pairingTitle"].waitForExistence(timeout: 15))
         screenshot("19-appairage")
         XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForExistence(timeout: 30), "signed in once confirmed")
+    }
+
+    /// The largest text size most people use with VoiceOver off (Settings > Accessibility > Larger Text): the list
+    /// takes several lines a row, and a mail still opens, with its sender and its actions in reach.
+    @MainActor
+    func testMailOpensAtAccessibilityTextSize() throws {
+        let app = launch(
+            scanning: qr("pair", pairingCode),
+            extraArguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
+        let scan = app.buttons["scanQRButton"]
+        XCTAssertTrue(scan.waitForExistence(timeout: 15))
+        tap(scan, in: app)
+        let subject = app.staticTexts["Dîner samedi ?"]
+        XCTAssertTrue(waitPastSavePasswordPrompt(app, until: subject), "the list, at the large size")
+        screenshot("20-grande-taille-liste")
+        tap(subject, in: app)
+        XCTAssertTrue(app.staticTexts["senderName"].waitForExistence(timeout: 15))
+        XCTAssertEqual(app.staticTexts["senderName"].label, "Camille Durand")
+        XCTAssertTrue(app.buttons["archiveButton"].waitForExistence(timeout: 15), "the actions are not cut off")
+        screenshot("21-grande-taille-lecture")
     }
 
     @MainActor

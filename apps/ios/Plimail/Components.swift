@@ -28,7 +28,7 @@ struct SectionLabel: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 13, weight: weight))
+            .plimailFont(13, weight: weight)
             .foregroundStyle(Color.ink2)
             .padding(.horizontal, 16)
             .padding(.top, top)
@@ -103,9 +103,9 @@ struct SearchField: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .semibold))
+            Image(systemName: "magnifyingglass").plimailFont(14, weight: .semibold)
             TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Color.ink2))
-                .font(.system(size: 15))
+                .plimailFont(15)
                 .foregroundStyle(Color.ink)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
@@ -114,7 +114,7 @@ struct SearchField: View {
                 .accessibilityIdentifier(identifier)
             if !text.isEmpty {
                 Button { text = "" } label: {
-                    Image(systemName: "xmark.circle.fill").font(.system(size: 15))
+                    Image(systemName: "xmark.circle.fill").plimailFont(15)
                         .frame(width: 32, height: 40)
                 }
                 .accessibilityLabel("Effacer")
@@ -122,7 +122,7 @@ struct SearchField: View {
         }
         .foregroundStyle(Color.ink2)
         .padding(.horizontal, 12)
-        .frame(height: 40)
+        .frame(minHeight: 40)
         .background(Color.surface2, in: RoundedRectangle(cornerRadius: 12))
     }
 }
@@ -137,7 +137,7 @@ struct FilterChip: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                .plimailFont(13, weight: selected ? .semibold : .regular)
                 .padding(.horizontal, 12)
                 .frame(height: height)
                 .foregroundStyle(selected ? Color.onPrimary : Color.ink)
@@ -160,7 +160,7 @@ struct IconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: size))
+            Image(systemName: symbol).plimailFont(size)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
@@ -179,8 +179,8 @@ struct FloatingButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 18, weight: .semibold))
-                if let title { Text(title).font(.system(size: 15, weight: .semibold)) }
+                Image(systemName: symbol).plimailFont(18, weight: .semibold)
+                if let title { Text(title).plimailFont(15, weight: .semibold) }
             }
             .padding(.horizontal, title == nil ? 0 : 20)
             .frame(width: title == nil ? 56 : nil, height: title == nil ? 56 : 52)
@@ -202,13 +202,13 @@ struct ToastView: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(toast.text)
-                .font(.system(size: 14))
+                .plimailFont(14)
                 .foregroundStyle(toast.isError ? Color.warningInk : Color.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("toastText")
             if toast.canUndo {
                 Button("Annuler", action: undo)
-                    .font(.system(size: 14, weight: .semibold))
+                    .plimailFont(14, weight: .semibold)
                     .foregroundStyle(Color.info)
                     .frame(minWidth: 44, minHeight: 44)
                     .accessibilityIdentifier("toastUndo")
@@ -229,7 +229,7 @@ struct EmptyState: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 15))
+            .plimailFont(15)
             .foregroundStyle(Color.ink2)
             .multilineTextAlignment(.center)
             .padding(32)

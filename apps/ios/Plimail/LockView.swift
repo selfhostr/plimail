@@ -19,18 +19,18 @@ struct LockView: View {
         VStack(spacing: 0) {
             InitialAvatar(initial: String(user.name.prefix(1)).uppercased(), size: 56, background: .lineStrong)
             Text("Plimail est verrouillé")
-                .font(.system(size: 20, weight: .semibold))
+                .plimailFont(20, weight: .semibold)
                 .padding(.top, 16)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("lockTitle")
             Text(message ?? String(localized: "Saisissez votre code PIN"))
-                .font(.system(size: 14))
+                .plimailFont(14)
                 .foregroundStyle(message == nil ? Color.ink2 : Color.warningInk)
                 .padding(.top, 6)
                 .accessibilityIdentifier("lockMessage")
             dots.padding(.top, 36)
             Button(String(localized: "OK")) { Task { await submit() } }
-                .font(.system(size: 16, weight: .semibold))
+                .plimailFont(16, weight: .semibold)
                 .foregroundStyle(Color.info)
                 .frame(minWidth: 44, minHeight: 44)
                 .opacity(pin.count >= 4 && !checking ? 1 : 0)
@@ -40,7 +40,7 @@ struct LockView: View {
             keypad
             Spacer(minLength: 16)
             Button(String(localized: "Se déconnecter")) { Task { await model.signOut() } }
-                .font(.system(size: 14))
+                .plimailFont(14)
                 .foregroundStyle(Color.ink2)
                 .frame(minHeight: 44)
         }
@@ -80,7 +80,7 @@ struct LockView: View {
                 Color.clear.frame(height: 72)
             } else {
                 Button { Task { await unlockWithBiometrics() } } label: {
-                    Image(systemName: biometry == .faceID ? "faceid" : "touchid").font(.system(size: 26))
+                    Image(systemName: biometry == .faceID ? "faceid" : "touchid").plimailFont(26)
                         .frame(maxWidth: .infinity, minHeight: 72)
                 }
                 .foregroundStyle(Color.ink2)
@@ -90,7 +90,7 @@ struct LockView: View {
             Button {
                 if !pin.isEmpty { pin.removeLast() }
             } label: {
-                Image(systemName: "delete.left").font(.system(size: 22))
+                Image(systemName: "delete.left").plimailFont(22)
                     .frame(maxWidth: .infinity, minHeight: 72)
             }
             .foregroundStyle(Color.ink2)
@@ -134,7 +134,7 @@ private struct KeyButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(text).font(.system(size: 26, weight: .medium))
+            Text(text).plimailFont(26, weight: .medium)
                 .frame(maxWidth: .infinity, minHeight: 72)
                 .background(Color.surface2, in: Capsule())
         }

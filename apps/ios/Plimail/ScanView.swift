@@ -61,7 +61,7 @@ struct ScanView: View {
             RoundButton(symbol: "xmark", label: String(localized: "Fermer")) { dismiss() }
                 .accessibilityIdentifier("closeScanButton")
             Spacer()
-            Text("Scanner").font(.system(size: 17, weight: .semibold))
+            Text("Scanner").plimailFont(17, weight: .semibold)
             Spacer()
             RoundButton(symbol: torch ? "flashlight.on.fill" : "flashlight.off.fill", label: String(localized: "Lampe")) {
                 torch.toggle()
@@ -75,7 +75,7 @@ struct ScanView: View {
         VStack(spacing: 10) {
             if let problem {
                 Text(problem)
-                    .font(.system(size: 14, weight: .medium))
+                    .plimailFont(14, weight: .medium)
                     .foregroundStyle(Color.warningInk)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 14)
@@ -85,19 +85,19 @@ struct ScanView: View {
             }
             if cameraDenied {
                 Text("Plimail n'a pas accès à l'appareil photo.")
-                    .font(.system(size: 17, weight: .semibold))
+                    .plimailFont(17, weight: .semibold)
                 Button("Ouvrir les Réglages") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
-                .font(.system(size: 15, weight: .medium))
+                .plimailFont(15, weight: .medium)
                 .foregroundStyle(Color.info)
                 .frame(minHeight: 44)
             } else {
                 Text(title)
-                    .font(.system(size: 17, weight: .semibold))
+                    .plimailFont(17, weight: .semibold)
                     .multilineTextAlignment(.center)
                 Text(hint)
-                    .font(.system(size: 14))
+                    .plimailFont(14)
                     .lineSpacing(3)
                     .foregroundStyle(Color.ink2)
                     .multilineTextAlignment(.center)
@@ -211,7 +211,7 @@ private struct RoundButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 17, weight: .medium))
+            Image(systemName: symbol).plimailFont(17, weight: .medium)
                 .frame(width: 44, height: 44)
                 .background(Color.surface2, in: Circle())
         }

@@ -63,13 +63,57 @@ extension UIColor {
     }
 }
 
+/// Text and symbols at the mockups' point size on the default text setting, growing with the system's Dynamic
+/// Type (Settings > Display > Text Size, and the accessibility sizes). The size picks the curve it scales along:
+/// a 12 pt caption grows less than a 22 pt title, as the system styles do.
+struct ScaledFont: ViewModifier {
+    @ScaledMetric private var size: CGFloat
+    let weight: Font.Weight
+    let design: Font.Design
+    let digits: Bool
+
+    nonisolated init(size: CGFloat, weight: Font.Weight, design: Font.Design, digits: Bool) {
+        let style: Font.TextStyle =
+            switch size {
+            case ..<11.5: .caption2
+            case ..<12.5: .caption
+            case ..<14: .footnote
+            case ..<15.5: .subheadline
+            case ..<16.5: .callout
+            case ..<19: .body
+            case ..<21: .title3
+            case ..<24: .title2
+            case ..<29: .title
+            default: .largeTitle
+            }
+        _size = ScaledMetric(wrappedValue: size, relativeTo: style)
+        self.weight = weight
+        self.design = design
+        self.digits = digits
+    }
+
+    func body(content: Content) -> some View {
+        let font = Font.system(size: size, weight: weight, design: design)
+        content.font(digits ? font.monospacedDigit() : font)
+    }
+}
+
+extension View {
+    /// `.font(.system(size:))` that follows Dynamic Type. Put Text-only modifiers (`kerning`) before it.
+    nonisolated func plimailFont(
+        _ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default, digits: Bool = false
+    ) -> some View {
+        modifier(ScaledFont(size: size, weight: weight, design: design, digits: digits))
+    }
+}
+
 /// The filled button of the mockups (ink ground).
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 16, weight: .semibold))
+            .plimailFont(16, weight: .semibold)
             .frame(maxWidth: .infinity, minHeight: 52)
             .foregroundStyle(Color.onPrimary)
             .background(Color.primaryFill, in: RoundedRectangle(cornerRadius: 14))
@@ -81,7 +125,7 @@ struct PrimaryButtonStyle: ButtonStyle {
 struct SecondaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 16, weight: .medium))
+            .plimailFont(16, weight: .medium)
             .frame(maxWidth: .infinity, minHeight: 52)
             .foregroundStyle(Color.ink)
             .background(configuration.isPressed ? Color.surface2 : .clear, in: RoundedRectangle(cornerRadius: 14))
@@ -96,12 +140,12 @@ struct FieldBox<Field: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(label).font(.system(size: 13)).foregroundStyle(Color.ink2)
+            Text(label).plimailFont(13).foregroundStyle(Color.ink2)
             field
-                .font(.system(size: 16))
+                .plimailFont(16)
                 .foregroundStyle(Color.ink)
                 .padding(.horizontal, 14)
-                .frame(height: 50)
+                .frame(minHeight: 50)
                 .background(Color.surface2, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lineStrong, lineWidth: 1))
         }
@@ -140,7 +184,7 @@ struct ErrorText: View {
     var body: some View {
         if let message {
             Text(message)
-                .font(.system(size: 14))
+                .plimailFont(14)
                 .foregroundStyle(Color.warningInk)
                 .accessibilityIdentifier("errorMessage")
         }

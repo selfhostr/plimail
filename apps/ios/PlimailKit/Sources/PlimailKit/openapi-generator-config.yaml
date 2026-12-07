@@ -35,6 +35,8 @@ filter:
     - mail_deleteMessage
     - mail_bulkArchive
     - mail_bulkMove
+    - mail_unsnooze
+    - mail_snooze
     - mailSend_send
     - mailSend_cancelSend
     - mailSend_saveDraft

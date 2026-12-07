@@ -31,6 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -160,7 +161,7 @@ private fun Header(state: InboxUiState, actions: InboxActions) {
         // The title shares the top line with the mailboxes button (retour 86): no sync button, a pull on the
         // list syncs.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = actions::openMailboxes, modifier = Modifier.offset(x = (-10).dp).size(44.dp)) {
+            IconButton(onClick = actions::openMailboxes, modifier = Modifier.offset(x = (-10).dp).size(Size.touch)) {
                 Icon(PlimailIcons.Menu, stringResource(R.string.mail_mailboxes), tint = colors.ink, modifier = Modifier.size(24.dp))
             }
             val title = when (val t = state.title) {
@@ -188,10 +189,13 @@ private fun AccountPills(state: InboxUiState, actions: InboxActions) {
         item {
             val all = state.selectedAccount == null
             Box(
-                Modifier.height(32.dp).clip(RoundedCornerShape(16.dp))
-                    .background(if (all) colors.ink else colors.surface2)
+                Modifier.clip(RoundedCornerShape(24.dp))
                     .clickable(role = Role.Tab, onClick = actions::showAll)
                     .semantics { selected = all }
+                    // The pill stays 32 dp tall; its touch target is the 48 dp around it.
+                    .minimumInteractiveComponentSize()
+                    .height(32.dp).clip(RoundedCornerShape(16.dp))
+                    .background(if (all) colors.ink else colors.surface2)
                     .padding(horizontal = Space.s6),
                 contentAlignment = Alignment.Center,
             ) {
@@ -214,7 +218,8 @@ private fun AccountPills(state: InboxUiState, actions: InboxActions) {
                     .semantics {
                         selected = current
                         contentDescription = label
-                    },
+                    }
+                    .minimumInteractiveComponentSize(),
             )
         }
     }
@@ -224,7 +229,7 @@ private fun AccountPills(state: InboxUiState, actions: InboxActions) {
 private fun SearchField(onClick: () -> Unit) {
     val colors = PlimailTheme.colors
     Row(
-        Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(Radius.field)).background(colors.surface2)
+        Modifier.fillMaxWidth().heightIn(min = Size.touch).clip(RoundedCornerShape(Radius.field)).background(colors.surface2)
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = Space.s6),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s4),
@@ -241,7 +246,7 @@ private fun SelectionBar(state: InboxUiState, actions: InboxActions) {
         Modifier.fillMaxWidth().padding(horizontal = Space.s4, vertical = Space.s4),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = actions::clearSelection, modifier = Modifier.size(44.dp)) {
+        IconButton(onClick = actions::clearSelection, modifier = Modifier.size(Size.touch)) {
             Icon(PlimailIcons.Close, stringResource(R.string.mail_cancel_selection), tint = colors.ink, modifier = Modifier.size(20.dp))
         }
         Text(

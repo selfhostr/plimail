@@ -42,6 +42,7 @@ export const defs: readonly Def[] = [
   // accounts/AccountJump.tsx: the same g, then a digit
   { id: 'go.account', scope: 'global', keys: [[...acct.help.keys]], label: acct.help.goTo, by: 'screen' },
   // Mail (screens/mail/keyboard.ts)
+  { id: 'list.arrows', scope: 'mail', keys: [['↑'], ['↓']], label: k.listArrows, by: 'screen' },
   { id: 'mail.next', scope: 'mail', keys: [['j']], label: k.next, by: 'screen' },
   { id: 'mail.previous', scope: 'mail', keys: [['k']], label: k.previous, by: 'screen' },
   { id: 'mail.open', scope: 'mail', keys: [['Entrée'], ['o']], label: k.open, by: 'screen' },

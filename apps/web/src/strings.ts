@@ -874,6 +874,7 @@ export const t = {
     keys: {
       folderRename: 'Renommer le dossier (dans la colonne)',
       folderMenu: 'Menu du dossier (dans la colonne)',
+      listArrows: 'Parcourir la liste et ouvrir le mail (↑ ↓, Début, Fin, Page↑, Page↓)',
       next: 'Mail suivant',
       previous: 'Mail précédent',
       open: 'Ouvrir le mail',

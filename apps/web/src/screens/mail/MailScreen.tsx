@@ -53,6 +53,8 @@ import { useHiddenIds, useUndoKeys } from './undo.ts';
 
 /** How long the cursor rests on a row, moved with the arrows, before its message opens. */
 const LIST_OPEN_MS = 150;
+/** How long the row chosen by the last arrow counts as the cursor, before the focus has reached it. */
+const LIST_KEY_AHEAD_MS = 400;
 
 /** The current time, moved on every minute so that "Aujourd'hui" and "Hier" stay right. */
 function useNow(): Date {
@@ -217,6 +219,7 @@ export function MailScreen({
   const hrefFor = (id: string) => `${pathname}?${new URLSearchParams({ ...withQ, m: id })}`;
   // A draft opens in Écrire, where it goes on being written, instead of the reading pane.
   const inDrafts = folder ? folderRole(folder) === 'drafts' : false;
+  const lastListKey = useRef<{ id: string; at: number } | undefined>(undefined);
   const openTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(openTimer.current), []);
   const openMessage = (id: string) => {
@@ -249,11 +252,14 @@ export function MailScreen({
    * A draft opens in Écrire, so there the cursor only moves.
    */
   const onListKey = (key: string, from: string | undefined, page: number) => {
-    const here = from ?? cursorId ?? openId;
+    // A key that repeats faster than the focus lands on the last row it chose starts from that row.
+    const ahead = lastListKey.current;
+    const here = ahead && Date.now() - ahead.at < LIST_KEY_AHEAD_MS ? ahead.id : (from ?? cursorId ?? openId);
     const to =
       order[listTarget(key, here ? order.findIndex((e) => e.id === here) : -1, order.length, page) ?? -1];
     if (!to) return;
     moveCursor(to);
+    lastListKey.current = { id: to.id, at: Date.now() };
     clearTimeout(openTimer.current);
     if (!inDrafts && to.id !== openId) openTimer.current = setTimeout(() => openMessage(to.id), LIST_OPEN_MS);
   };

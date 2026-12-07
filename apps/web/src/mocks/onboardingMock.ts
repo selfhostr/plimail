@@ -3,12 +3,19 @@
 // that was just added, the folder choice, and a simulated first sync on `/ws`.
 // `globalThis.__mockNoAccounts = true` (set before the page loads) starts with no account;
 // `__mockBrokenAccount = true` puts the second one in an `auth_failed` error.
+// `__mockUnverified = ['noe@gmail.test', ...]` leaves those addresses unverified until a code is confirmed
+// (the code is always 424242); `factures@perso.test` then stands for a server whose own email is not set up.
 import { route } from '@plimail/client';
 import { HttpResponse, http } from 'msw';
 import * as fx from './fixtures.ts';
 import { createdMailAccounts, resetAccountsMocks } from './settings/accounts.ts';
 
 let synced: string[] | null = null;
+/** Accounts whose address was proved through the mock since the page loaded. */
+const verifiedNow = new Set<string>();
+const pendingCode = new Set<string>();
+const VERIFY_CODE = '424242';
+const NO_SYSTEM_EMAIL = 'factures@perso.test';
 const syncing = new Set<string>();
 /** The folder paths each `setSyncedFolders` call sent. */
 export const syncedFolderCalls: string[][] = [];
@@ -18,10 +25,16 @@ export function resetOnboardingMock() {
   synced = null;
   syncing.clear();
   syncedFolderCalls.length = 0;
+  verifiedNow.clear();
+  pendingCode.clear();
 }
 
 export function listAccounts() {
-  const flags = globalThis as { __mockNoAccounts?: boolean; __mockBrokenAccount?: boolean };
+  const flags = globalThis as {
+    __mockNoAccounts?: boolean;
+    __mockBrokenAccount?: boolean;
+    __mockUnverified?: string[];
+  };
   const base = flags.__mockBrokenAccount
     ? fx.accounts.map((a, i) =>
         i === 1
@@ -29,8 +42,14 @@ export function listAccounts() {
           : a,
       )
     : fx.accounts;
-  return [...(flags.__mockNoAccounts ? [] : base), ...createdMailAccounts()];
+  const all = [...(flags.__mockNoAccounts ? [] : base), ...createdMailAccounts()];
+  const unverified = flags.__mockUnverified ?? [];
+  return all.map((a) =>
+    unverified.includes(a.email_address) && !verifiedNow.has(a.id) ? { ...a, verified: false } : a,
+  );
 }
+
+const errorOf = (status: number, code: string) => HttpResponse.json({ error: code, code }, { status });
 
 const p = (id: Parameters<typeof route>[0]) => `*${route(id).path}`;
 
@@ -82,6 +101,23 @@ function simulateSync(accountId: string) {
 }
 
 export const onboardingHandlers = [
+  http.post(p('accounts.sendVerification'), ({ params }) => {
+    const acc = listAccounts().find((a) => a.id === params.id);
+    if (!acc) return errorOf(404, 'not_found');
+    if (acc.verified !== false) return errorOf(409, 'already_verified');
+    if (acc.email_address === NO_SYSTEM_EMAIL) return errorOf(503, 'system_email_unavailable');
+    pendingCode.add(acc.id);
+    return HttpResponse.json({ sent: true, expires_at: new Date(Date.now() + 30 * 60_000).toISOString() });
+  }),
+  http.post(p('accounts.confirmVerification'), async ({ request, params }) => {
+    const id = String(params.id);
+    const { code } = (await request.json()) as { code: string };
+    if (!pendingCode.has(id)) return errorOf(409, 'verification_not_pending');
+    if (code.replace(/\s+/g, '') !== VERIFY_CODE) return errorOf(400, 'verification_code_invalid');
+    pendingCode.delete(id);
+    verifiedNow.add(id);
+    return HttpResponse.json({ verified: true });
+  }),
   http.put(p('accounts.setSyncedFolders'), async ({ request, params }) => {
     if (!createdMailAccounts().some((a) => a.id === params.id)) {
       return HttpResponse.json({ error: 'Account not found' }, { status: 404 });

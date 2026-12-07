@@ -157,6 +157,70 @@ describe('own keys', () => {
     expect((await jsonOf(list)).keys).toHaveLength(1);
   });
 
+  it('marks a key the web app generated (`auto: true`) apart from an imported one, and lists it so', async () => {
+    const { ann, asAnn } = await world();
+    const generated = await pair('ann@example.org', 'secret');
+    const imported = await pair('ann@example.net', 'secret');
+    const a = await jsonOf(
+      await asAnn('POST', '/api/pgp/keys', {
+        armoredPrivate: generated.privateKey,
+        protection: 'login',
+        auto: true,
+      }),
+    );
+    const b = await jsonOf(await asAnn('POST', '/api/pgp/keys', { armoredPrivate: imported.privateKey }));
+    expect(a.key.auto).toBe(true);
+    expect(b.key.auto).toBe(false);
+    const { keys } = await jsonOf(await asAnn('GET', '/api/pgp/keys'));
+    expect(keys.map((k: { emails: string[]; auto: boolean }) => [k.emails[0], k.auto])).toEqual([
+      ['ann@example.org', true],
+      ['ann@example.net', false],
+    ]);
+    // Stored where the old backend keeps it, so a rollback still knows the key for generated.
+    const { rows } = await t.pool.query(
+      'SELECT auto_email FROM pgp_keys WHERE user_id = $1 ORDER BY created_at',
+      [ann],
+    );
+    expect(rows).toEqual([{ auto_email: 'ann@example.org' }, { auto_email: null }]);
+  });
+
+  it('refuses a generated key that is not for one address under the Plimail password', async () => {
+    const { asAnn } = await world();
+    const k = await pair('ann@example.org', 'secret');
+    const res = await asAnn('POST', '/api/pgp/keys', { armoredPrivate: k.privateKey, auto: true });
+    expect(res.status).toBe(400);
+    expect(await jsonOf(res)).toMatchObject({ code: 'invalid_auto_key' });
+    const two = await generateKey({
+      type: 'ecc',
+      curve: 'curve25519Legacy',
+      userIDs: [{ email: 'ann@example.org' }, { email: 'ann@example.net' }],
+      passphrase: 'p',
+      format: 'armored',
+    });
+    const both = { armoredPrivate: two.privateKey, protection: 'login', auto: true };
+    expect((await asAnn('POST', '/api/pgp/keys', both)).status).toBe(400);
+  });
+
+  it('never generates a key over a usable one for the address, but replaces a stale generated one', async () => {
+    const { asAnn } = await world();
+    const mine = await pair('ann@example.org', 'secret');
+    const auto = (k: { privateKey: string }) =>
+      asAnn('POST', '/api/pgp/keys', { armoredPrivate: k.privateKey, protection: 'login', auto: true });
+    const first = await jsonOf(await auto(mine));
+    expect(first.key.auto).toBe(true);
+    const second = await auto(await pair('ann@example.org', 'secret'));
+    expect(second.status).toBe(409);
+    expect(await jsonOf(second)).toMatchObject({ code: 'exists' });
+    expect((await asAnn('PATCH', `/api/pgp/keys/${first.key.id}`, { stale: true })).status).toBe(200);
+    const third = await auto(await pair('ann@example.org', 'secret'));
+    expect(third.status).toBe(201);
+    const { keys } = await jsonOf(await asAnn('GET', '/api/pgp/keys'));
+    expect(keys.map((k: { auto: boolean; stale: boolean }) => [k.auto, k.stale])).toEqual([
+      [false, true],
+      [true, false],
+    ]);
+  });
+
   it('refuses a private key with no passphrase, and says why', async () => {
     const { asAnn } = await world();
     const k = await pair('ann@example.org');

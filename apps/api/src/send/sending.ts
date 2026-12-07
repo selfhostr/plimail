@@ -43,6 +43,7 @@ import {
 } from '@plimail/smtp';
 import { scrubEmails } from '../logging.ts';
 import { sendAccessToken } from '../oauth/sendToken.ts';
+import { autocryptHeaderFor } from '../pgp/autocrypt.ts';
 import { sanitizeSignatureHtml } from '../signatureHtml.ts';
 import type { EngineRef, SendMailbox } from './engineMailbox.ts';
 import { htmlTools, remoteOnly } from './html.ts';
@@ -540,7 +541,37 @@ export function draftDeps(svc: SendServices, push: Push, log: Logger): DraftDeps
 export const googleImap = (a: AccountRow & { imap_host?: string | null }) =>
   /(^|\.)(gmail|googlemail)\.com$/i.test(a.imap_host ?? '') || a.oauth_provider === 'google';
 
+/**
+ * The Autocrypt header (specs/api/mail-send.md#autocrypt) when the user has a usable key for the From address:
+ * on the message as sent and as filed in Sent, outside the encryption of an OpenPGP message. Folded already,
+ * so nodemailer takes it as it is. A key it cannot use leaves the header out, never the message.
+ */
+export async function addAutocrypt(svc: SendServices, userId: string, built: BuiltMessage): Promise<void> {
+  if (!svc.db) return;
+  const warn = (err: unknown, msg: string) => svc.deliver.log?.warn({ err: scrubEmails(String(err)) }, msg);
+  // Whatever goes wrong here (preferences, the key lookup, the header itself) leaves the header out, never
+  // the message.
+  try {
+    const prefs = await Promise.resolve()
+      .then(() => svc.store.preferences(userId))
+      .catch((err: unknown) => {
+        warn(err, 'autocrypt: preferences not read');
+        return { pgpAutoKeys: false };
+      });
+    const value = await autocryptHeaderFor(svc.db, userId, built.envelope.from, prefs ?? {}, {
+      onError: (err) => warn(err, 'autocrypt: header left out'),
+    });
+    if (value === null) return;
+    const headers = built.mail.headers;
+    if (headers !== undefined && (Array.isArray(headers) || typeof headers !== 'object')) return;
+    built.mail.headers = { ...headers, Autocrypt: { prepared: true, value } };
+  } catch (err) {
+    warn(err, 'autocrypt: header left out');
+  }
+}
+
 /** Builds the message for `input` from `identity` and opens the account's SMTP side. */
+
 export async function prepareDelivery(
   svc: SendServices,
   userId: string,
@@ -552,6 +583,7 @@ export async function prepareDelivery(
   const send = await svc.smtp(resolved.account);
   const ready = await inlineComposeImages(svc.store, userId, input, svc.deliver.log);
   const built = buildMessage(ready, resolved.identity, svc.html, extra, { mailer: MAILER, ...options });
+  await addAutocrypt(svc, userId, built);
   const text = typeof built.mail.text === 'string' ? built.mail.text : '';
   // An encrypted message: the headers are the message's own, the body is the browser's ciphertext, so the
   // text of this message (empty: it was never sent here) is not what the Sent row shows.

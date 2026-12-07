@@ -1,3 +1,4 @@
+import PlimailKit
 import SwiftUI
 
 /// docs/design/mobile/Main.dc.html: the server, then "Scanner un QR code" or "Identifiant et mot de passe".
@@ -338,7 +339,7 @@ struct RecoveryCodesView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Image(systemName: "checkmark.shield")
                         .font(.system(size: 34))
-                        .foregroundStyle(Color.signal)
+                        .foregroundStyle(Color.info)
                         .padding(.top, 40)
                     Text("Codes de secours")
                         .font(.system(size: 28, weight: .semibold))

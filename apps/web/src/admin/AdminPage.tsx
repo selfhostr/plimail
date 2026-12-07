@@ -7,6 +7,7 @@ import { Loading } from '../settings/kit/Kit.tsx';
 import page from '../settings/SettingsPage.module.css';
 import s from './Admin.module.css';
 import { AuditSection } from './AuditSection.tsx';
+import { EmailSection } from './EmailSection.tsx';
 import { HealthSection } from './HealthSection.tsx';
 import { SignupSection } from './SignupSection.tsx';
 import { type AdminSectionId, ad } from './strings.ts';
@@ -15,6 +16,7 @@ import { UsersSection } from './UsersSection.tsx';
 const content: Record<AdminSectionId, ComponentType<{ onForbidden: () => void }>> = {
   users: UsersSection,
   signup: SignupSection,
+  email: EmailSection,
   health: HealthSection,
   audit: AuditSection,
 };

@@ -1,0 +1,104 @@
+// The system email page. The server is the mock (msw): no SMTP server is ever contacted, so nothing is sent.
+import { screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { adminHandlers, adminMock, resetAdminMocks } from '../mocks/admin.ts';
+import { server } from '../mocks/server.ts';
+import { renderApp } from '../test/renderApp.tsx';
+
+beforeEach(() => {
+  resetAdminMocks();
+  server.use(...adminHandlers);
+});
+
+async function open() {
+  const user = userEvent.setup();
+  await renderApp('/admin/email');
+  await screen.findByRole('heading', { level: 1, name: 'E-mail système' });
+  await screen.findByRole('form', { name: 'Serveur SMTP' });
+  return user;
+}
+
+const stored = {
+  host: 'smtp.example.org',
+  port: 587,
+  tls: 'STARTTLS',
+  user: 'plimail@example.org',
+  pass: '••••••••',
+  fromName: 'Plimail',
+  fromEmail: 'plimail@example.org',
+};
+
+describe('admin: system email', () => {
+  it('says nothing is configured and offers no test until it is', async () => {
+    await open();
+    expect(screen.getByText(/Aucun mail système configuré/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Tester la connexion' })).toBeNull();
+  });
+
+  it('asks for the server and the user before saving', async () => {
+    const user = await open();
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(await screen.findAllByText('Obligatoire.')).toHaveLength(2);
+    expect(adminMock.systemEmailBodies).toHaveLength(0);
+  });
+
+  it('saves the settings, and a port that is not a number is refused', async () => {
+    const user = await open();
+    await user.type(screen.getByLabelText('Serveur SMTP', { selector: 'input' }), 'smtp.example.org');
+    await user.type(screen.getByLabelText("Nom d'utilisateur"), 'plimail@example.org');
+    await user.type(screen.getByLabelText('Mot de passe'), 's3cret-pass');
+    await user.clear(screen.getByLabelText('Port'));
+    await user.type(screen.getByLabelText('Port'), 'abc');
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(await screen.findByText('Un port de 1 à 65535.')).toBeTruthy();
+    expect(adminMock.systemEmailBodies).toHaveLength(0);
+    await user.clear(screen.getByLabelText('Port'));
+    await user.type(screen.getByLabelText('Port'), '465');
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(await screen.findByText('Réglages enregistrés.')).toBeTruthy();
+    expect(adminMock.systemEmailBodies[0]).toMatchObject({
+      host: 'smtp.example.org',
+      port: 465,
+      user: 'plimail@example.org',
+      pass: 's3cret-pass',
+    });
+    expect(await screen.findByRole('button', { name: 'Tester la connexion' })).toBeTruthy();
+  });
+
+  it('keeps the stored password when the field is left empty', async () => {
+    adminMock.systemEmail = { ...stored };
+    const user = await open();
+    expect(screen.getByLabelText('Mot de passe', { selector: 'input' })).toHaveProperty('value', '');
+    expect(screen.getByText(/laissez vide pour le conserver/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await screen.findByText('Réglages enregistrés.');
+    expect('pass' in (adminMock.systemEmailBodies[0] ?? {})).toBe(false);
+  });
+
+  it('tests the connection and says no mail was sent, or why it failed', async () => {
+    adminMock.systemEmail = { ...stored };
+    const user = await open();
+    await user.click(screen.getByRole('button', { name: 'Tester la connexion' }));
+    expect(await screen.findByText(/Connexion au serveur SMTP réussie/)).toBeTruthy();
+    expect(adminMock.systemEmailTests).toBe(1);
+    adminMock.systemEmailTestError = 'Invalid login: 535 Authentication failed';
+    await user.click(screen.getByRole('button', { name: 'Tester la connexion' }));
+    expect(await screen.findByText(/Le test a échoué : Invalid login: 535/)).toBeTruthy();
+  });
+
+  it('deletes the configuration only after a confirmation', async () => {
+    adminMock.systemEmail = { ...stored };
+    const user = await open();
+    await user.click(screen.getByRole('button', { name: 'Supprimer la configuration' }));
+    const d = await screen.findByRole('alertdialog');
+    await user.click(within(d).getByRole('button', { name: 'Annuler' }));
+    expect(adminMock.systemEmail).not.toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Supprimer la configuration' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Supprimer' }),
+    );
+    await waitFor(() => expect(adminMock.systemEmail).toBeNull());
+    expect(await screen.findByText(/Aucun mail système configuré/)).toBeTruthy();
+  });
+});

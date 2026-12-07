@@ -244,16 +244,32 @@ private struct SignatureEditor: View {
 
 // MARK: Notifications
 
-/// The quiet hours of the server's notifications. The push itself is switched on by the system permission.
+/// What this phone's pushes show, then the quiet hours of the server's notifications. The push itself is switched
+/// on by the system permission.
 struct NotificationsView: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
     @State private var hours = QuietHours()
     @State private var loaded = false
     @State private var failure: String?
+    @State private var previews = PushCenter.shared.previews
 
     var body: some View {
         SettingsPage(title: String(localized: "Notifications")) {
+            Card {
+                HStack {
+                    Text("Afficher l'expéditeur et l'objet").font(.system(size: 16)).foregroundStyle(Color.ink)
+                    Spacer()
+                    Toggle("Afficher l'expéditeur et l'objet", isOn: $previews).labelsHidden().tint(Color.info)
+                        .accessibilityIdentifier("pushPreviewsToggle")
+                }
+                .padding(.horizontal, 14)
+                .frame(minHeight: 50)
+            }
+            .onChange(of: previews) { _, on in
+                Task { await PushCenter.shared.setPreviews(on) }
+            }
+            Footnote(text: String(localized: "Sinon, les notifications de ce téléphone disent seulement « Nouveau message »."))
             Card {
                 HStack {
                     Text("Heures calmes").font(.system(size: 16)).foregroundStyle(Color.ink)

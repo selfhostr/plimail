@@ -3,7 +3,7 @@
 // coming back when a dialog closes) and reduced motion. docs/web-a11y.md has the audit this test came from.
 import { createRequire } from 'node:module';
 import { expect, type Page, test } from '@playwright/test';
-import { screens } from './deadButtons.screens.ts';
+import { CALENDAR_WEEK, screens } from './deadButtons.screens.ts';
 
 const require = createRequire(import.meta.url);
 
@@ -218,7 +218,7 @@ test.describe('lecteur d’écran', () => {
       },
       { url: '/calendar', trigger: (p) => p.getByRole('button', { name: 'Nouvel événement' }) },
       {
-        url: '/calendar',
+        url: CALENDAR_WEEK,
         trigger: (p) => p.locator('main section[tabindex="0"]').getByRole('button').first(),
       },
       {

@@ -343,7 +343,7 @@ private fun GroupLabel(text: String, first: Boolean) {
 }
 
 @Composable
-private fun Spinner() {
+internal fun Spinner() {
     Box(Modifier.fillMaxWidth().padding(Space.s10), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp, color = PlimailTheme.colors.ink2)
     }
@@ -351,7 +351,7 @@ private fun Spinner() {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageRow(row: MessageItem, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+internal fun MessageRow(row: MessageItem, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     val colors = PlimailTheme.colors
     val weight = if (row.unread) FontWeight.SemiBold else FontWeight.Normal
     val unreadLabel = stringResource(R.string.mail_unread)

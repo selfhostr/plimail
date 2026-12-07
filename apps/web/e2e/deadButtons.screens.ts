@@ -3,6 +3,8 @@
 import { expect, type Page } from '@playwright/test';
 import type { Screen } from './deadButtons.ts';
 
+/** The mock agenda only has events in the week of the mockup; a bare /calendar shows today's week, which has none. */
+export const CALENDAR_WEEK = '/calendar?week=2026-12-01';
 const SIDEBAR_TOP = 'aside > :first-child';
 const BOTTOM_BAR = 'aside > :last-child';
 const UPCOMING = 'aside section[aria-label="À venir"]';
@@ -71,12 +73,12 @@ export const screens: Screen[] = [
     scope: '[role="dialog"]',
   },
   { name: 'Colonne de gauche (Agenda)', url: '/calendar', scope: SIDEBAR_TOP },
-  { name: 'Agenda', url: '/calendar', scope: 'main', sample: 3 },
-  { name: 'Agenda, jour', url: '/calendar?view=day', scope: 'main', sample: 3 },
-  { name: 'Agenda, mois', url: '/calendar?view=month', scope: 'main', sample: 3 },
+  { name: 'Agenda', url: CALENDAR_WEEK, scope: 'main', sample: 3 },
+  { name: 'Agenda, jour', url: `${CALENDAR_WEEK}&view=day`, scope: 'main', sample: 3 },
+  { name: 'Agenda, mois', url: `${CALENDAR_WEEK}&view=month`, scope: 'main', sample: 3 },
   {
     name: 'Événement (agenda)',
-    url: '/calendar',
+    url: CALENDAR_WEEK,
     prepare: async (p) => {
       await p.locator('main section[tabindex="0"]').getByRole('button').first().click();
       await p.getByRole('dialog').first().waitFor({ timeout: 3000 });

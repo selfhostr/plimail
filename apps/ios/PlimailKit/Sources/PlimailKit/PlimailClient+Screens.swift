@@ -448,19 +448,27 @@ extension PlimailClient {
         }
     }
 
-    /// Saves the form over `original`. The form holds one address and one number: the others the contact has are
-    /// sent back as they are, because a present list replaces the stored one.
+    /// Saves the form over `original`. Only what the form changed is sent: a field left out keeps the server's
+    /// value, with its kinds (home, cell...). A list that did change goes back whole: the others the contact has
+    /// as they were, with their kinds, because a present list replaces the stored one.
     public func update(_ original: Contact, to edit: NewContact) async throws -> Contact {
+        let name = edit.name.trimmingCharacters(in: .whitespaces)
         let email = edit.email.trimmingCharacters(in: .whitespaces)
         let phone = edit.phone.trimmingCharacters(in: .whitespaces)
-        let emails = (email.isEmpty ? [] : [email]) + original.otherEmails
-        let phones = (phone.isEmpty ? [] : [phone]) + original.phones.dropFirst()
-        let input = Components.Schemas.ContactInput(
-            displayName: edit.name.trimmingCharacters(in: .whitespaces),
-            emails: emails.enumerated().map { .init(value: $0.element, primary: $0.offset == 0) },
-            phones: phones.map { .init(value: $0) },
-            organization: edit.organization.trimmingCharacters(in: .whitespaces)
-        )
+        let organization = edit.organization.trimmingCharacters(in: .whitespaces)
+        var input = Components.Schemas.ContactInput()
+        if name != original.name { input.displayName = name }
+        if email != (original.email ?? "") {
+            let emails = (email.isEmpty ? [] : [email]) + original.otherEmails
+            input.emails = emails.enumerated().map {
+                .init(value: $0.element, type: original.kinds["email:\($0.element)"], primary: $0.offset == 0)
+            }
+        }
+        if phone != (original.phones.first ?? "") {
+            let phones = (phone.isEmpty ? [] : [phone]) + original.phones.dropFirst()
+            input.phones = phones.map { .init(value: $0, type: original.kinds["phone:\($0)"]) }
+        }
+        if organization != (original.organization ?? "") { input.organization = organization }
         return try await signedIn {
             switch try await client.contactsUpdate(path: .init(id: original.id), body: .json(input)) {
             case .ok(let ok): return Contact(try ok.body.json)
@@ -553,7 +561,11 @@ extension Contact {
             ?? email ?? ""
         self.init(
             id: row.id, name: name, email: email, otherEmails: emails.filter { $0 != email },
-            phones: row.phones.map(\.value), organization: row.organization?.nilIfEmpty, isCollected: row.isAuto)
+            phones: row.phones.map(\.value), organization: row.organization?.nilIfEmpty, isCollected: row.isAuto,
+            kinds: Dictionary(
+                row.emails.compactMap { e in e.type.map { ("email:\(e.value)", $0) } }
+                    + row.phones.compactMap { p in p.type.map { ("phone:\(p.value)", $0) } },
+                uniquingKeysWith: { first, _ in first }))
     }
 
     init(_ row: Components.Schemas.Contact) {
@@ -564,7 +576,11 @@ extension Contact {
             ?? email ?? ""
         self.init(
             id: row.id, name: name, email: email, otherEmails: emails.filter { $0 != email },
-            phones: row.phones.map(\.value), organization: row.organization?.nilIfEmpty, isCollected: row.isAuto)
+            phones: row.phones.map(\.value), organization: row.organization?.nilIfEmpty, isCollected: row.isAuto,
+            kinds: Dictionary(
+                row.emails.compactMap { e in e.type.map { ("email:\(e.value)", $0) } }
+                    + row.phones.compactMap { p in p.type.map { ("phone:\(p.value)", $0) } },
+                uniquingKeysWith: { first, _ in first }))
     }
 }
 

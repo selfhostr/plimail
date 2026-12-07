@@ -315,12 +315,12 @@ final class AppModel {
     /// The app is back: the PIN when it was away long enough, then a token refresh when one is due.
     func didReturn() async {
         guard case .mail = screen else { return }
+        await loadLock()
         if let left = defaults.object(forKey: Self.leftKey) as? Date, !locked {
             locked = lockSettings?.locks(after: Date.now.timeIntervalSince(left)) ?? false
         }
         defaults.removeObject(forKey: Self.leftKey)
         await refreshIfDue()
-        await loadLock()
     }
 
     /// The account's PIN, checked by the server (five wrong ones sign this device out).

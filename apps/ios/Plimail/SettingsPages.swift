@@ -473,6 +473,8 @@ struct LockSettingsView: View {
         guard store.sample == nil else { return }
         do {
             try await store.client.setAutoLock(minutes: minutes)
+            // The lock reads its cached settings: refresh them now, not at the next launch.
+            await model.loadLock()
             failure = nil
         } catch {
             failure = model.failure(error)
@@ -485,6 +487,7 @@ struct LockSettingsView: View {
         do {
             if store.sample == nil {
                 try await store.client.setLockPin(newPin, currentPin: currentPin.nilIfEmpty)
+                await model.loadLock()
             }
             newPin = ""
             currentPin = ""
@@ -500,7 +503,10 @@ struct LockSettingsView: View {
         let store = self.store
         let model = self.model
         do {
-            if store.sample == nil { try await store.client.removeLockPin(currentPin: currentPin.nilIfEmpty) }
+            if store.sample == nil {
+                try await store.client.removeLockPin(currentPin: currentPin.nilIfEmpty)
+                await model.loadLock()
+            }
             currentPin = ""
             failure = nil
             done = String(localized: "Code supprimé.")

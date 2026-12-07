@@ -469,7 +469,7 @@ struct AttachmentRow: View {
 }
 
 /// The mailboxes of the message's account, to move it to one of them.
-private struct MoveSheet: View {
+struct MoveSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss

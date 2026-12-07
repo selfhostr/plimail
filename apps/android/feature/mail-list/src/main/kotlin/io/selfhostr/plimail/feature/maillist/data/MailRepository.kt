@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.maillist.data
 
+import android.util.Log
 import io.selfhostr.plimail.api.endpoints.AccountsApi
 import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.api.models.AccountWithAliases
@@ -10,7 +11,10 @@ import io.selfhostr.plimail.api.models.MailBulkStarRequest
 import io.selfhostr.plimail.api.models.MailFolder
 import io.selfhostr.plimail.api.models.MailSyncFolderRequest
 import io.selfhostr.plimail.api.models.MailSyncNowRequest
+import io.selfhostr.plimail.core.database.MailCache
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.NetworkMonitor
+import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -22,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.builtins.ListSerializer
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -33,23 +38,31 @@ data class MailPage(val rows: List<MailRow>, val nextCursor: String?, val total:
 
 enum class MailAction { Read, Unread, Star, Unstar, Archive, Delete, Junk }
 
-/** Why an action did not happen, worded by the screen (the web's `actionError`). */
-enum class FailReason { Network, NoArchiveFolder, NoTrash, NoJunkFolder, Changed, NotFound, Other }
+/**
+ * Why an action did not happen, worded by the screen (the web's `actionError`). [Offline]: the phone has no
+ * network, the action was not even tried.
+ */
+enum class FailReason { Network, Offline, NoArchiveFolder, NoTrash, NoJunkFolder, Changed, NotFound, Other }
 
 /** Something the user must be told about, after the screen already moved on (an action failed). */
 data class MailFailure(val action: MailAction, val reason: FailReason, val count: Int)
 
 /**
- * The mail lists, accounts and folders, kept in memory for the life of the app (the offline store comes
- * later). Every action is optimistic: the cache changes at once and a failure puts back what did not happen
- * and is reported on [failures]. Archive and trash hide their rows ([hidden]) until the server answered; the
- * « Annuler » window before them is the app's `UndoCenter`.
+ * The mail lists, accounts and folders, kept in memory for the life of the app and on the phone ([cache]) for
+ * the next start and for when there is no network. A list not in memory yet shows what the phone kept, then
+ * what the server answers replaces it. Every action is optimistic: the lists change at once and a failure puts
+ * back what did not happen and is reported on [failures]. Archive and trash hide their rows ([hidden]) until
+ * the server answered; the « Annuler » window before them is the app's `UndoCenter`.
  */
 @Singleton
 class MailRepository @Inject constructor(
     private val mail: MailApi,
     private val accountsApi: AccountsApi,
+    private val cache: MailCache,
+    network: NetworkMonitor,
 ) {
+    /** The phone has a network: without one, the screens refuse the actions rather than queue them. */
+    val online: StateFlow<Boolean> = network.online
 
     private val _current = MutableStateFlow<Mailbox>(Mailbox.Unified)
     val current: StateFlow<Mailbox> = _current.asStateFlow()
@@ -75,44 +88,96 @@ class MailRepository @Inject constructor(
     /** One page load at a time per list, so a scroll and a pull never append the same page twice. */
     private val loading = Mutex()
 
+    /**
+     * Writes to [cache] and [clear] one at a time; [clear] moves [generation] on, so an answer that arrives
+     * after a sign-out is not written for the next user.
+     */
+    private val caching = Mutex()
+
+    @Volatile
+    private var generation = 0
+
     fun select(mailbox: Mailbox) {
         _current.value = mailbox
     }
 
-    /** Forgets everything: on sign-out, so another user never sees this one's mail. */
-    fun clear() {
+    /** Forgets everything, on the phone too: on sign-out, so another user never sees this one's mail. */
+    suspend fun clear() {
         _current.value = Mailbox.Unified
         _pages.value = emptyMap()
         _hidden.value = emptySet()
         _accounts.value = null
         _folders.value = emptyMap()
         _unreadTotal.value = null
+        caching.withLock {
+            generation++
+            try {
+                cache.clear()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "the mail kept on the phone could not be deleted at sign-out", e)
+            }
+        }
     }
 
+    /** The accounts, and the folders of each, as kept, when nothing was read yet; then from the server. */
     suspend fun refreshAccounts() {
-        _accounts.value = accountsApi.accountsList().bodyOrThrow().filter { it.enabled != false }
+        if (_accounts.value == null) read { restoreAccounts() }
+        val gen = generation
+        val list = accountsApi.accountsList().bodyOrThrow().filter { it.enabled != false }
+        _accounts.value = list
+        keep(gen) {
+            cache.putValue(ACCOUNTS, null, PlimailHttp.json.encodeToString(ListSerializer(AccountWithAliases.serializer()), list))
+            // An account removed (or turned off) on the server: its mail leaves the phone.
+            cache.keepAccounts(list.mapTo(HashSet()) { it.id })
+        }
+    }
+
+    private suspend fun restoreAccounts() {
+        val kept = cache.value(ACCOUNTS)?.let { decodeOrNull { PlimailHttp.json.decodeFromString(ListSerializer(AccountWithAliases.serializer()), it) } } ?: return
+        val folders = kept.mapNotNull { a ->
+            cache.value(foldersKey(a.id))?.let { decodeOrNull { PlimailHttp.json.decodeFromString(ListSerializer(MailFolder.serializer()), it) } }?.let { a.id to it }
+        }
+        if (_accounts.value == null) _accounts.value = kept
+        _folders.update { known -> folders.toMap() + known }
     }
 
     suspend fun refreshFolders(accountId: String) {
+        val gen = generation
         val list = mail.mailListFolders(accountId).bodyOrThrow()
         _folders.update { it + (accountId to list) }
+        keep(gen) { cache.putValue(foldersKey(accountId), accountId, PlimailHttp.json.encodeToString(ListSerializer(MailFolder.serializer()), list)) }
     }
 
     suspend fun refreshUnread() {
         _unreadTotal.value = mail.mailUnreadCounts().bodyOrThrow().total
     }
 
-    /** Reads the first page again and replaces what was cached: new mail on top, removed mail gone. */
+    /**
+     * Reads the first page again and replaces what was cached: new mail on top, removed mail gone. A list not
+     * in memory shows what the phone kept of it meanwhile (without a next page: that waits for the server).
+     */
     suspend fun loadFirst(mailbox: Mailbox) = loading.withLock {
+        if (mailbox !in _pages.value) {
+            read { cache.list(mailbox.key) }?.let { kept ->
+                val page = MailPage(kept.rows.map { it.toRow() }, nextCursor = null, kept.total)
+                _pages.update { if (mailbox in it) it else it + (mailbox to page) }
+            }
+        }
+        val gen = generation
         val page = fetch(mailbox, cursor = null)
         _pages.update { it + (mailbox to page) }
+        keep(gen) { cache.replaceList(mailbox.key, mailbox.accountId, page.rows.map { it.toCached() }, page.total) }
     }
 
     /** Appends the next page, if there is one. */
     suspend fun loadMore(mailbox: Mailbox) = loading.withLock {
         val before = _pages.value[mailbox] ?: return@withLock
         val cursor = before.nextCursor ?: return@withLock
+        val gen = generation
         val next = fetch(mailbox, cursor)
+        keep(gen) { cache.appendList(mailbox.key, mailbox.accountId, next.rows.map { it.toCached() }, next.total) }
         _pages.update { pages ->
             val now = pages[mailbox] ?: return@update pages
             val known = now.rows.mapTo(HashSet()) { it.id }
@@ -145,6 +210,7 @@ class MailRepository @Inject constructor(
         editRows(ids) { it.withRead(read) }
         try {
             mail.mailBulkRead(MailBulkReadRequest(ids, read)).bodyOrThrow()
+            keepFlags(ids)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -158,6 +224,7 @@ class MailRepository @Inject constructor(
         editRows(ids) { it.copy(isStarred = starred) }
         try {
             mail.mailBulkStar(MailBulkStarRequest(ids, starred)).bodyOrThrow()
+            keepFlags(ids)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -271,8 +338,10 @@ class MailRepository @Inject constructor(
         }
     }
 
-    private fun dropRows(ids: Collection<String>) {
+    private suspend fun dropRows(ids: Collection<String>) {
         if (ids.isEmpty()) return
+        val gen = generation
+        keep(gen) { cache.remove(ids) }
         val gone = ids.toSet()
         _pages.update { pages ->
             pages.mapValues { (_, page) ->
@@ -282,7 +351,61 @@ class MailRepository @Inject constructor(
         }
     }
 
+    /** The flags the server just took, on the rows kept too. */
+    private suspend fun keepFlags(ids: List<String>) {
+        val gen = generation
+        val rows = snapshot(ids).values.map { it.toCached() }
+        keep(gen) { cache.updateFlags(rows) }
+    }
+
+    /**
+     * Writes to the phone, unless a sign-out came since [gen] was read. A failed write is dropped: the cache
+     * is a convenience, and the server still has the mail.
+     */
+    private suspend fun keep(gen: Int, write: suspend () -> Unit) = caching.withLock {
+        if (gen != generation) return@withLock
+        try {
+            write()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "mail cache write failed", e)
+        }
+    }
+
+    /** Reads from the phone; a failure is as if nothing was kept (the server is still asked). */
+    private suspend fun <T> read(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "mail cache read failed", e)
+        null
+    }
+
     companion object {
         const val PAGE_SIZE = 50
+        private const val TAG = "MailRepository"
+        private const val ACCOUNTS = "accounts"
+
+        private fun foldersKey(accountId: String) = "folders:$accountId"
     }
+}
+
+/** A list's name in the cache. */
+internal val Mailbox.key: String
+    get() = when (this) {
+        Mailbox.Unified -> "unified"
+        is Mailbox.Folder -> "folder:$accountId:$path"
+    }
+
+/** The account a list belongs to; null for the unified inbox, which mixes them. */
+internal val Mailbox.accountId: String?
+    get() = (this as? Mailbox.Folder)?.accountId
+
+/** A kept value written by an older version may not read anymore: then it is as if nothing was kept. */
+private inline fun <T> decodeOrNull(decode: () -> T): T? = try {
+    decode()
+} catch (_: IllegalArgumentException) {
+    null
 }

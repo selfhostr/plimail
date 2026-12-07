@@ -4,4 +4,5 @@ android { namespace = "io.selfhostr.plimail.feature.mailread" }
 dependencies {
     // FileProvider, to open a downloaded attachment in another app.
     implementation(libs.androidx.core.ktx)
+    implementation(project(":core:database"))
 }

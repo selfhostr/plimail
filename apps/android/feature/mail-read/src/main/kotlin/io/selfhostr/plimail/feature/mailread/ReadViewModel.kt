@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.mailread
 
+import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -9,7 +10,12 @@ import io.selfhostr.plimail.api.models.MailBulkDeleteRequest
 import io.selfhostr.plimail.api.models.MailBulkMoveRequest
 import io.selfhostr.plimail.api.models.MailSetReadRequest
 import io.selfhostr.plimail.api.models.MailSetStarRequest
+import io.selfhostr.plimail.api.models.MessageBody
+import io.selfhostr.plimail.api.models.MessageDetail
+import io.selfhostr.plimail.core.database.MailCache
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.NetworkMonitor
+import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.core.ui.ToastText
 import io.selfhostr.plimail.core.ui.UndoCenter
@@ -37,6 +43,9 @@ class ReadViewModel @Inject constructor(
     /** The loads a body may make (its image proxy), for the WebView. */
     val bodyResources: BodyResources,
     private val undo: UndoCenter,
+    /** The messages opened before, with their bodies: what the reader shows when the server cannot answer. */
+    private val cache: MailCache,
+    private val network: NetworkMonitor,
 ) : ViewModel() {
     // The fields of ReadDestination, as navigation stores them.
     private val messageId: String = checkNotNull(savedState.get<String>("messageId")) { "messageId is required" }
@@ -58,7 +67,7 @@ class ReadViewModel @Inject constructor(
         _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
             try {
-                val detail = mail.mailGetMessage(messageId).bodyOrThrow().toReader()
+                val detail = fetchMessage(messageId).toReader()
                 // The thread is a bonus: when it fails or lost the message, the message alone is shown.
                 val thread = threadId?.let { id ->
                     runCatchingApi { mail.mailGetThread(id).bodyOrThrow().messages.map { it.toReader() } }
@@ -101,7 +110,7 @@ class ReadViewModel @Inject constructor(
         if (previous !is BodyState.Ready) setBody(id, BodyState.Loading)
         viewModelScope.launch {
             try {
-                val body = mail.mailGetBody(id, remoteImages = if (remoteImages) "1" else null).bodyOrThrow().toReader(remoteImages)
+                val body = fetchBody(id, remoteImages).toReader(remoteImages)
                 setBody(id, BodyState.Ready(body))
                 body.attachments.filter { it.thumbnailable }.forEach { loadThumbnail(id, it) }
             } catch (e: CancellationException) {
@@ -110,6 +119,34 @@ class ReadViewModel @Inject constructor(
                 if (previous is BodyState.Ready) notice(ReadNotice.ActionFailed) else setBody(id, BodyState.Failed(e.toReadError()))
             }
         }
+    }
+
+    /**
+     * The server's message, kept on the phone for next time; when the server cannot be reached, the one kept.
+     * A message the server no longer has leaves the phone too.
+     */
+    private suspend fun fetchMessage(id: String): MessageDetail = try {
+        mail.mailGetMessage(id).bodyOrThrow().also { detail ->
+            quietly { cache.putMessage(id, detail.accountId, PlimailHttp.json.encodeToString(MessageDetail.serializer(), detail)) }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        if (e is ApiException && e.status == 404) quietly { cache.remove(listOf(id)) }
+        if (!e.unreachable()) throw e
+        quietly { cache.message(id)?.detail?.let { PlimailHttp.json.decodeFromString(MessageDetail.serializer(), it) } } ?: throw e
+    }
+
+    /** As [fetchMessage], for the body as first shown (the remote images, asked for later, are not kept). */
+    private suspend fun fetchBody(id: String, remoteImages: Boolean): MessageBody = try {
+        mail.mailGetBody(id, remoteImages = if (remoteImages) "1" else null).bodyOrThrow().also { body ->
+            if (!remoteImages) quietly { cache.putBody(id, PlimailHttp.json.encodeToString(MessageBody.serializer(), body)) }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        if (remoteImages || !e.unreachable()) throw e
+        quietly { cache.message(id)?.body?.let { PlimailHttp.json.decodeFromString(MessageBody.serializer(), it) } } ?: throw e
     }
 
     private fun setBody(id: String, body: BodyState) = _state.update { it.copy(bodies = it.bodies + (id to body)) }
@@ -138,6 +175,7 @@ class ReadViewModel @Inject constructor(
 
     fun toggleFlag() {
         val message = _state.value.message ?: return
+        if (refusedOffline()) return
         val starred = !message.isStarred
         updateMessage(messageId) { it.copy(isStarred = starred) }
         viewModelScope.launch {
@@ -195,6 +233,7 @@ class ReadViewModel @Inject constructor(
     /** "Déplacer": the folders of the message's account, but its own. */
     fun openMove() {
         val message = _state.value.message ?: return
+        if (refusedOffline()) return
         _state.update { it.copy(move = MoveSheet()) }
         viewModelScope.launch {
             val folders = runCatchingApi { mail.mailListFolders(message.accountId).bodyOrThrow() }
@@ -218,7 +257,7 @@ class ReadViewModel @Inject constructor(
 
     /** [send] answers null when done, else the string of why not; an exception is [failure]. */
     private fun hold(text: ToastText, failure: Int = R.string.read_notice_failed, send: suspend () -> Int?) {
-        if (_state.value.busy) return
+        if (_state.value.busy || refusedOffline()) return
         _state.update { it.copy(busy = true) }
         undo.hold(text, listOf(messageId)) {
             val problem = try {
@@ -295,9 +334,16 @@ class ReadViewModel @Inject constructor(
 
     private fun notice(notice: ReadNotice) = _state.update { it.copy(notice = notice) }
 
+    /** No network: a change to the message is refused at once rather than queued, and the snackbar says why. */
+    private fun refusedOffline(): Boolean {
+        if (network.online.value) return false
+        notice(ReadNotice.Offline)
+        return true
+    }
+
     /** Runs an action on the message; `true` from [block] means the message left the folder: close. */
     private fun act(failure: ReadNotice, block: suspend () -> Boolean) {
-        if (_state.value.busy) return
+        if (_state.value.busy || refusedOffline()) return
         _state.update { it.copy(busy = true) }
         viewModelScope.launch {
             val close = try {
@@ -320,6 +366,19 @@ private suspend fun <T> runCatchingApi(block: suspend () -> T): T? = try {
 } catch (e: CancellationException) {
     throw e
 } catch (_: Exception) {
+    null
+}
+
+/** The server could not be reached, or could not answer for now: what the phone kept is better than nothing. */
+private fun Throwable.unreachable(): Boolean = this is IOException || this is ApiException && status >= 500
+
+/** The cache is a convenience: a failure to read or write it is as if nothing was kept. */
+private suspend fun <T> quietly(block: suspend () -> T): T? = try {
+    block()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Log.w("ReadViewModel", "mail cache failed", e)
     null
 }
 

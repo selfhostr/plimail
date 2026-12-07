@@ -1,10 +1,13 @@
 package io.selfhostr.plimail.feature.maillist
 
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
+import io.selfhostr.plimail.core.testing.MemoryMailCache
 import io.selfhostr.plimail.core.testing.MockServer
+import io.selfhostr.plimail.core.testing.TestNetwork
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.maillist.data.FailReason
 import io.selfhostr.plimail.feature.maillist.data.MailAction
+import io.selfhostr.plimail.feature.maillist.data.MailFailure
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
 import kotlinx.coroutines.CoroutineScope
@@ -28,7 +31,8 @@ class InboxViewModelTest {
     private val mock = MockServer(token = "plmd_test")
     private val routes = Routes(mock)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val repo = MailRepository(mock.api(), mock.api())
+    private val network = TestNetwork()
+    private val repo = MailRepository(mock.api(), mock.api(), MemoryMailCache(), network)
     private val undo = UndoCenter(scope, windowMs = 300)
 
     private val today = row("11111111-0000-4000-8000-000000000001", "2026-12-03T09:42:00.000Z", count = 3, unread = 2, attachments = true)
@@ -238,5 +242,57 @@ class InboxViewModelTest {
         val again = vm()
         assertEquals(1, again.state.value.rows.size)
         assertEquals(Notice.Offline, again.state.await { it.notice != null }.notice)
+    }
+
+    @Test
+    fun `at start without the server, the list kept on the phone shows at once, without a next page`() = runBlocking<Unit> {
+        val cache = MemoryMailCache()
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday, next = "c1"))
+        routes.on("GET /api/mail/messages", 503, """{"error":"down"}""")
+        MailRepository(mock.api(), mock.api(), cache, network).loadFirst(Mailbox.Unified)
+
+        // The next start: a new repository (nothing in memory) on what the phone kept.
+        val restarted = MailRepository(mock.api(), mock.api(), cache, network)
+        val vm = InboxViewModel(restarted, { NOON }, undo)
+        val s = vm.state.await { it.rows.size == 2 && it.notice != null }
+        assertEquals(listOf("11111111-0000-4000-8000-000000000001", "22222222-0000-4000-8000-000000000002"), s.rows.map { it.id })
+        assertEquals("Camille Rochat", s.rows[0].sender)
+        assertFalse(s.loading)
+        assertTrue(s.endReached)
+        assertEquals(Notice.Offline, s.notice)
+    }
+
+    @Test
+    fun `offline, an action is refused at once, nothing hidden or sent, and the toast says why`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        val vm = vm()
+        val shown = vm.state.await { it.rows.size == 2 }
+        network.online.value = false
+
+        vm.archive(shown.rows[0].id)
+        val s = vm.state.await { it.notice != null }
+        assertEquals(Notice.Failed(MailFailure(MailAction.Archive, FailReason.Offline, 1)), s.notice)
+        assertEquals(2, s.rows.size)
+        assertTrue(undo.hidden.value.isEmpty())
+        assertNull(undo.toast.value)
+
+        vm.toggleRead(shown.rows[1].id)
+        assertEquals(Notice.Failed(MailFailure(MailAction.Unread, FailReason.Offline, 1)), vm.state.value.notice)
+        assertFalse(vm.state.value.rows[1].unread)
+
+        Thread.sleep(500) // past the undo window
+        assertEquals(0, routes.count("POST /api/mail/messages/bulk-archive"))
+        assertEquals(0, routes.count("POST /api/mail/messages/bulk-read"))
+    }
+
+    @Test
+    fun `the network back reads the list again`() = runBlocking<Unit> {
+        network.online.value = false
+        routes.on("GET /api/mail/messages", 200, list(yesterday))
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        val vm = vm()
+        vm.state.await { it.rows.size == 1 }
+        network.online.value = true
+        vm.state.await { it.rows.size == 2 }
     }
 }

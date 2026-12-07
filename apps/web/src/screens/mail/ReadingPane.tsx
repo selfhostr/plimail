@@ -322,7 +322,6 @@ function Toolbar({
     <>
       <MenuTrigger>
         <Button className={s.replyButton} icon={<IconReply />} aria-label={m.reply}>
-          {m.reply}
           <IconChevronDown size="sm" />
         </Button>
         <Popover placement="bottom end" className={p.popover}>

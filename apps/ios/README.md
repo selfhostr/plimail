@@ -37,9 +37,9 @@ Sans abonnement Apple, tout cela est compilé mais éteint : `PLIMAIL_PUSH = NO`
 entitlements, comme la build non signée de la CI. Une fois l'abonnement Apple Developer pris :
 
 1. **Identifiants** (developer.apple.com › Certificates, IDs & Profiles › Identifiers) : l'App ID de l'app avec les
-   capabilities *Push Notifications* et *App Groups*, l'App ID `<id de l'app>.notifications` de l'extension avec
-   *App Groups*, et le groupe `group.<id de l'app>` coché pour les deux.
-2. **Clé APNs** (Keys › +, *Apple Push Notifications service (APNs)*) : téléchargez le `.p8` (une seule fois
+   capabilities _Push Notifications_ et _App Groups_, l'App ID `<id de l'app>.notifications` de l'extension avec
+   _App Groups_, et le groupe `group.<id de l'app>` coché pour les deux.
+2. **Clé APNs** (Keys › +, _Apple Push Notifications service (APNs)_) : téléchargez le `.p8` (une seule fois
    possible) et notez son Key ID et le Team ID. Sur le relais : `APNS_KEY_FILE` (le `.p8`, en secret, jamais dans le
    dépôt), `APNS_KEY_ID`, `APNS_TEAM_ID` et `APNS_BUNDLE_ID` = l'id de l'app (c'est l'`apns-topic`), voir
    `apps/push-relay/relay.env.example`. Redémarrez le relais. Sur l'instance : `PUSH_RELAY_URL`, `PUSH_RELAY_TOKEN`

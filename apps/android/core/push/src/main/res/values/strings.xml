@@ -4,6 +4,7 @@
     <string name="push_channel_new_mail">Nouveaux messages</string>
     <string name="push_channel_new_mail_description">Un nouveau message arrive dans un compte qui vous notifie.</string>
     <string name="push_mark_read">Marquer comme lu</string>
+    <string name="push_archive">Archiver</string>
     <string name="push_new_message">Nouveau message</string>
     <!-- Two or more: one message is push_new_message. -->
     <plurals name="push_new_messages">

@@ -47,8 +47,10 @@ for (const theme of ['dark', 'light'] as const) {
       await expect(pane).toBeVisible();
       const want = await canvas(page);
       expect(await seen(page, 'section[aria-label="Nouveau message"]')).toBe(want);
-      for (const part of parts)
+      for (const part of parts) {
+        await expect(page.locator(`section[aria-label="Nouveau message"] ${part}`).first()).toBeAttached();
         expect(await seen(page, `section[aria-label="Nouveau message"] ${part}`)).toBe(want);
+      }
       mkdirSync(outDir, { recursive: true });
       await page.screenshot({ path: join(outDir, `window-${theme}.png`) });
     });
@@ -57,7 +59,11 @@ for (const theme of ['dark', 'light'] as const) {
       await page.goto('/compose?new');
       await expect(page.getByRole('region', { name: 'Nouveau message' })).toBeVisible();
       const want = await canvas(page);
-      for (const part of parts) expect(await seen(page, `main ${part}`)).toBe(want);
+      for (const part of parts) {
+        // The editor and the footer mount after the window itself: reading too early finds nothing ('none').
+        await expect(page.locator(`main ${part}`).first()).toBeAttached();
+        expect(await seen(page, `main ${part}`)).toBe(want);
+      }
       expect(await seen(page, 'main')).toBe(want);
       await page.screenshot({ path: join(outDir, `popup-${theme}.png`) });
     });

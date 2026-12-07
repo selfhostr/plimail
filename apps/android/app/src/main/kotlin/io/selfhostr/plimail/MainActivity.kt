@@ -9,9 +9,13 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +36,7 @@ import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.push.EXTRA_OPEN_MESSAGE_ID
 import io.selfhostr.plimail.core.ui.ActionToastHost
+import io.selfhostr.plimail.core.ui.OfflineBanner
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.lock.LockRoute
 import io.selfhostr.plimail.feature.settings.AppearanceStore
@@ -92,6 +97,7 @@ class MainActivity : FragmentActivity() {
 private fun PlimailApp(undo: UndoCenter, app: AppViewModel = hiltViewModel()) {
     val locked by app.locked.collectAsStateWithLifecycle()
     val auth by app.auth.collectAsStateWithLifecycle()
+    val online by app.online.collectAsStateWithLifecycle()
     if (auth is AuthState.Unavailable) {
         SessionUnavailableScreen(onRetry = app::retrySession, onSignOut = app::signOut)
         return
@@ -110,11 +116,17 @@ private fun PlimailApp(undo: UndoCenter, app: AppViewModel = hiltViewModel()) {
     } else {
         Modifier
     }
+    // Signed in only: the sign-in says on its own that the server cannot be reached.
+    val offline = !online && auth is AuthState.SignedIn
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().then(hidden)) {
-            PlimailNavHost(app)
-            // Over every screen, above the bottom bar and the Écrire button of the lists.
-            ActionToastHost(undo, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 136.dp))
+        Column(Modifier.fillMaxSize().then(hidden)) {
+            if (offline) OfflineBanner()
+            // Under the banner, the screens start below it: it took the status bar.
+            Box(Modifier.weight(1f).then(if (offline) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
+                PlimailNavHost(app)
+                // Over every screen, above the bottom bar and the Écrire button of the lists.
+                ActionToastHost(undo, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 136.dp))
+            }
         }
         if (showLock) LockRoute()
     }

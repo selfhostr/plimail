@@ -174,6 +174,7 @@ private fun ReadNotice.text() = when (this) {
     ReadNotice.ActionFailed -> R.string.read_notice_failed
     ReadNotice.DownloadFailed -> R.string.read_notice_download_failed
     ReadNotice.NoApp -> R.string.read_notice_no_app
+    ReadNotice.Offline -> R.string.read_notice_offline
 }
 
 private fun ReadError.text() = when (this) {

@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
     <string name="toast_undo">Annuler</string>
+    <string name="offline_banner">Hors ligne</string>
 </resources>

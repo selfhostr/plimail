@@ -8,6 +8,7 @@ import io.selfhostr.plimail.api.models.AuthLogoutRequest
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.SessionRepository
+import io.selfhostr.plimail.core.network.NetworkMonitor
 import io.selfhostr.plimail.core.push.PushRegistrar
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import kotlinx.coroutines.CancellationException
@@ -26,8 +27,12 @@ class AppViewModel @Inject constructor(
     private val mail: MailRepository,
     private val appLock: AppLock,
     private val push: PushRegistrar,
+    network: NetworkMonitor,
 ) : ViewModel() {
     val auth: StateFlow<AuthState> = sessions.state
+
+    /** No network: the « Hors ligne » banner over the app, the lists show what the phone kept. */
+    val online: StateFlow<Boolean> = network.online
 
     /** The lock screen covers the app (PlimailApplication locks it after `autoLockMinutes` away). */
     val locked: StateFlow<Boolean> = appLock.locked
@@ -39,6 +44,7 @@ class AppViewModel @Inject constructor(
             auth.collect {
                 // Not on Unavailable: the session is still there, only unreadable for now.
                 if (it is AuthState.SignedOut) {
+                    // The mail kept on the phone too (MailCache).
                     mail.clear()
                     appLock.reset()
                     // Signed out by a dead token too: this phone must not keep getting that user's pushes.

@@ -109,7 +109,8 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["showImagesButton"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.webViews.firstMatch.waitForHeight(above: 40), "the body is drawn, not collapsed")
         let greeting = NSPredicate(format: "label CONTAINS %@", "Bonjour Alex")
-        XCTAssertTrue(app.webViews.staticTexts.matching(greeting).firstMatch.exists, "the body's text")
+        XCTAssertTrue(
+            app.webViews.staticTexts.matching(greeting).firstMatch.waitForExistence(timeout: 15), "the body's text")
         screenshot("8-lecture")
         tap(app.buttons["showImagesButton"], in: app)
         XCTAssertTrue(app.buttons["showImagesButton"].waitForDisappearance())

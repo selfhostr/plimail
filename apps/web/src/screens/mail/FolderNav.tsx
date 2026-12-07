@@ -8,6 +8,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { type KeyboardEvent, type ReactNode, type RefObject, useRef, useState } from 'react';
 import { Menu, MenuItem, Popover } from 'react-aria-components';
+import { AccountDot } from '../../accounts/AccountDot.tsx';
 import { api, type Folder, useAccounts, useFolders, useUnreadCounts } from '../../app/api.ts';
 import { ot } from '../../offline/strings.ts';
 import { folderLabel, folderRole } from '../../shell/folders.ts';
@@ -306,8 +307,12 @@ function RenameField({
 export function FolderNavItem({
   folder,
   accountName,
+  accountColor,
   ...nav
-}: { folder: Folder; accountName?: string } & Omit<Extract<NavItemProps, { variant?: 'item' }>, 'children'>) {
+}: { folder: Folder; accountName?: string; accountColor?: string } & Omit<
+  Extract<NavItemProps, { variant?: 'item' }>,
+  'children'
+>) {
   const label = folderLabel(folder);
   const role = folderRole(folder);
   const { isOver, dropProps } = useFolderDrop(folder.account_id, folder.path, label);
@@ -411,7 +416,12 @@ export function FolderNavItem({
           ) : (
             <NavItem {...nav}>
               {label}
-              {accountName ? <span className={f.account}> · {accountName}</span> : null}
+              {accountName ? (
+                <span className={f.account}>
+                  {' '}
+                  {accountColor ? <AccountDot color={accountColor} /> : '·'} {accountName}
+                </span>
+              ) : null}
             </NavItem>
           )}
         </div>

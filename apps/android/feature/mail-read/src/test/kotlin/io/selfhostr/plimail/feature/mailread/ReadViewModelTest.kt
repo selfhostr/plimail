@@ -284,4 +284,20 @@ class ReadViewModelTest {
         }
         assertEquals(1, routes.calls("GET /api/mail/messages/$MESSAGE/attachments/2").size)
     }
+
+    @Test
+    fun `sharing an attachment downloads it once and asks for the share sheet, not the viewer`() = runTest {
+        basics()
+        routes["GET /api/mail/messages/$MESSAGE/attachments/2"] = okhttp3.mockwebserver.MockResponse().setResponseCode(200)
+            .setHeader("Content-Type", "application/octet-stream").setHeader("ETag", "\"abc\"").setBody("pdf")
+        val vm = vm()
+        val attachment = (vm.ready().bodies[MESSAGE] as BodyState.Ready).body.attachments.single()
+        vm.events.test {
+            vm.openAttachment(MESSAGE, attachment, share = true)
+            assertTrue((awaitItem() as ReadEvent.OpenFile).share)
+            vm.openAttachment(MESSAGE, attachment)
+            assertTrue(!(awaitItem() as ReadEvent.OpenFile).share)
+        }
+        assertEquals(1, routes.calls("GET /api/mail/messages/$MESSAGE/attachments/2").size)
+    }
 }

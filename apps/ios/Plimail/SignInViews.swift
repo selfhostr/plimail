@@ -1,3 +1,4 @@
+import PlimailKit
 import SwiftUI
 
 /// docs/design/mobile/Main.dc.html: the server, then "Scanner un QR code" or "Identifiant et mot de passe".

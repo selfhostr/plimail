@@ -3,7 +3,7 @@
 
 **A self-hosted webmail that brings your IMAP accounts, calendars and contacts into one browser tab.**
 
-[Self-hosting](docs/self-hosting.md) · [Configuration](docs/CONFIG.md) · [Security](docs/security.md) · [Validation gates](docs/GATES.md) · [Plan](docs/PLAN.md)
+[Documentation](docs/README.md) · [Self-hosting](docs/self-hosting.md) · [Configuration](docs/CONFIG.md) · [Security](docs/security.md) · [Validation gates](docs/GATES.md) · [Plan](docs/PLAN.md)
 
 [![CI](https://github.com/selfhostr/plimail/actions/workflows/ci.yml/badge.svg)](https://github.com/selfhostr/plimail/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 </div>

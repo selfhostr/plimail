@@ -78,8 +78,8 @@ sealed interface DownloadState {
 
 enum class ReadError { NotFound, Network, ServerBusy, Unknown }
 
-/** A short message in the snackbar. */
-enum class ReadNotice { ActionFailed, DownloadFailed, NoApp }
+/** A short message in the snackbar. [Offline]: an action refused because the phone has no network. */
+enum class ReadNotice { ActionFailed, DownloadFailed, NoApp, Offline }
 
 data class FolderChoice(val path: String, val name: String)
 

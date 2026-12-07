@@ -8,6 +8,7 @@ android {
 
 dependencies {
     api(project(":core:network"))
+    api(project(":core:database"))
     api(platform(libs.junit.bom))
     api(libs.junit.jupiter)
     api(libs.kotlinx.coroutines.test)

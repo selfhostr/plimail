@@ -3,6 +3,7 @@ package io.selfhostr.plimail.feature.maillist.data
 import io.selfhostr.plimail.api.models.MessageListItem
 import io.selfhostr.plimail.api.models.MessageListResponse
 import io.selfhostr.plimail.api.models.ThreadListItem
+import io.selfhostr.plimail.core.database.CachedRow
 
 /**
  * A row of `mail.listMessages`, flat (`MessageListItem`) or threaded (`ThreadListItem`): the fields the list
@@ -75,4 +76,18 @@ private fun MessageListItem.toRow() = MailRow(
     id = id, folder = folder, accountId = accountId, accountColor = accountColor, subject = subject,
     fromName = fromName, fromEmail = fromEmail, date = date, snippet = snippet, isRead = isRead,
     isStarred = isStarred, hasAttachments = hasAttachments,
+)
+
+internal fun MailRow.toCached() = CachedRow(
+    id = id, accountId = accountId, folder = folder, accountColor = accountColor, subject = subject,
+    fromName = fromName, fromEmail = fromEmail, date = date, snippet = snippet, isRead = isRead,
+    isStarred = isStarred, hasAttachments = hasAttachments, threadId = threadId, messageCount = messageCount,
+    unreadCount = unreadCount, othersStarred = othersStarred,
+)
+
+internal fun CachedRow.toRow() = MailRow(
+    id = id, accountId = accountId, folder = folder, accountColor = accountColor, subject = subject,
+    fromName = fromName, fromEmail = fromEmail, date = date, snippet = snippet, isRead = isRead,
+    isStarred = isStarred, hasAttachments = hasAttachments, threadId = threadId, messageCount = messageCount,
+    unreadCount = unreadCount, othersStarred = othersStarred,
 )

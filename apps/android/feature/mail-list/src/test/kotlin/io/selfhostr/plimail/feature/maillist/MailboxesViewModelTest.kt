@@ -1,7 +1,9 @@
 package io.selfhostr.plimail.feature.maillist
 
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
+import io.selfhostr.plimail.core.testing.MemoryMailCache
 import io.selfhostr.plimail.core.testing.MockServer
+import io.selfhostr.plimail.core.testing.TestNetwork
 import io.selfhostr.plimail.feature.maillist.data.FolderKind
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
@@ -20,7 +22,8 @@ class MailboxesViewModelTest {
 
     private val mock = MockServer(token = "plmd_test")
     private val routes = Routes(mock)
-    private val repo = MailRepository(mock.api(), mock.api())
+    private val network = TestNetwork()
+    private val repo = MailRepository(mock.api(), mock.api(), MemoryMailCache(), network)
 
     @AfterEach
     fun close() = mock.close()

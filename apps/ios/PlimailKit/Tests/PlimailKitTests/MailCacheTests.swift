@@ -1,5 +1,11 @@
 import Foundation
+import HTTPTypes
+import OpenAPIRuntime
 import Testing
+
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 @testable import PlimailKit
 
@@ -171,5 +177,28 @@ private func signedInCache(
         MailCache.saveSession(alex, root: root)
         try Data("{".utf8).write(to: root.appendingPathComponent("session.json"))
         #expect(MailCache.session(root: root) == nil)
+    }
+}
+
+/// A phone without a network: every request fails as URLSession fails then.
+private struct NoNetwork: ClientTransport {
+    func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String) async throws
+        -> (HTTPResponse, HTTPBody?)
+    {
+        throw URLError(.notConnectedToInternet)
+    }
+}
+
+@Suite struct NetworkErrors {
+    /// The app tells "offline" from "refused" by the URLError, which the generated client wraps.
+    @Test func theURLErrorBehindAFailedCallIsFound() async {
+        let client = PlimailClient(serverURL: server, store: InMemoryCredentialStore(), transport: NoNetwork())
+        do {
+            _ = try await client.accounts()
+            Issue.record("no network, no accounts")
+        } catch {
+            #expect(PlimailClient.networkError(error)?.code == .notConnectedToInternet)
+        }
+        #expect(PlimailClient.networkError(PlimailError.unauthorized(nil)) == nil)
     }
 }

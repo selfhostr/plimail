@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import Observation
+import PlimailKit
 
 /// Whether the phone has a network (`NWPathMonitor`). Offline, the mail shows what the phone kept (`MailCache`) and
 /// the actions that change mail say they need a connection; back online, the app checks the session and reads again.
@@ -39,9 +40,8 @@ final class Connectivity {
 
     /// A request that failed because there is no network, rather than because the server did not answer.
     static func isOffline(_ error: any Error) -> Bool {
-        guard let error = error as? URLError else { return false }
-        return !shared.isOnline
-            || [.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff]
-                .contains(error.code)
+        guard let error = PlimailClient.networkError(error) else { return false }
+        let offline: [URLError.Code] = [.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff]
+        return !shared.isOnline || offline.contains(error.code)
     }
 }

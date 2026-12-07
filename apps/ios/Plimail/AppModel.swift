@@ -417,18 +417,18 @@ final class AppModel {
     /// What a mail screen shows for a failed call, or nil: a refused session goes back to sign-in, and a
     /// cancelled call (the screen went away) says nothing.
     func failure(_ error: any Error) -> String? {
+        if let network = PlimailClient.networkError(error) {
+            if network.code == .cancelled { return nil }
+            return Connectivity.isOffline(network)
+                ? String(localized: "Vous êtes hors ligne. Réessayez une fois connecté.")
+                : String(localized: "Le serveur ne répond pas. Vérifiez la connexion.")
+        }
         switch error {
         case PlimailError.unauthorized:
             sessionEnded()
             return nil
         case is CancellationError:
             return nil
-        case let error as URLError where error.code == .cancelled:
-            return nil
-        case let error as URLError where Connectivity.isOffline(error):
-            return String(localized: "Vous êtes hors ligne. Réessayez une fois connecté.")
-        case is URLError:
-            return String(localized: "Le serveur ne répond pas. Vérifiez la connexion.")
         default:
             return String(localized: "Le serveur a refusé la demande.")
         }

@@ -67,6 +67,21 @@ function Floating() {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
+  // A window that grows (the assistant's column) must not push its right side out of a dragged window's view.
+  useEffect(() => {
+    const el = frame.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() =>
+      setPos((p) => {
+        if (!p) return p;
+        const left = Math.max(0, Math.min(p.left, window.innerWidth - el.offsetWidth));
+        return left === p.left ? p : { ...p, left };
+      }),
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   const onGripDown = (e: ReactPointerEvent<HTMLElement>) => {
     if (maximized || e.button !== 0) return;
     if ((e.target as Element).closest('button, a, input, select, textarea, [role="menu"]')) return;

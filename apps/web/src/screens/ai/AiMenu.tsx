@@ -1,7 +1,7 @@
 // The sparkle button and its menu, as `aiOpen` draws it in docs/design/Main.dc.html: a field to ask
 // anything, then the actions with a hint each. Reading and Écrire share it with their own items.
 import { IconButton, Skeleton } from '@plimail/ui';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Dialog, DialogTrigger, Link, Menu, MenuItem, Popover } from 'react-aria-components';
 import s from './Ai.module.css';
 import { IconSparkle } from './icons.tsx';
@@ -79,50 +79,8 @@ function Content({
     if (ready && !parent) input.current?.focus();
   }, [ready, parent]);
 
-  if (settings.isPending) {
-    return (
-      <div role="status" aria-label={ta.assistant} className={s.off}>
-        <Skeleton width="80%" />
-        <Skeleton width="60%" />
-      </div>
-    );
-  }
-  if (settings.isError) {
-    return (
-      <div className={s.off}>
-        <p role="alert">{ta.settingsError}</p>
-      </div>
-    );
-  }
-  const data = settings.data;
-  if (data.providers.length === 0) {
-    return (
-      <div className={s.off}>
-        <p>{ta.unavailable}</p>
-      </div>
-    );
-  }
-  if (!data.enabled) {
-    return (
-      <div className={s.off}>
-        <p>{ta.disabled}</p>
-        <Link href="/settings/ai" className={s.link} onPress={onLeave}>
-          {ta.enableIn}
-        </Link>
-      </div>
-    );
-  }
-
-  if (!providerOf(data) || !isConfigured(data)) {
-    return (
-      <div className={s.off}>
-        <p>{ta.errors.ai_not_configured}</p>
-        <Link href="/settings/ai" className={s.link} onPress={onLeave}>
-          {ta.openSettings}
-        </Link>
-      </div>
-    );
-  }
+  const blocked = aiBlocker(settings, onLeave);
+  if (blocked) return blocked;
   const shown = parent?.children ?? items;
   return (
     <>
@@ -180,4 +138,55 @@ function Content({
       </Menu>
     </>
   );
+}
+
+/**
+ * What stands between this user and the assistant, said where they would use it, with the way to the settings
+ * when it is theirs to fix; null when it can run. The menus and the panel of Écrire share it.
+ */
+export function aiBlocker(settings: ReturnType<typeof useAiSettings>, onLeave?: () => void): ReactNode {
+  if (settings.isPending) {
+    return (
+      <div role="status" aria-label={ta.assistant} className={s.off}>
+        <Skeleton width="80%" />
+        <Skeleton width="60%" />
+      </div>
+    );
+  }
+  if (settings.isError) {
+    return (
+      <div className={s.off}>
+        <p role="alert">{ta.settingsError}</p>
+      </div>
+    );
+  }
+  const data = settings.data;
+  if (data.providers.length === 0) {
+    return (
+      <div className={s.off}>
+        <p>{ta.unavailable}</p>
+      </div>
+    );
+  }
+  if (!data.enabled) {
+    return (
+      <div className={s.off}>
+        <p>{ta.disabled}</p>
+        <Link href="/settings/ai" className={s.link} onPress={onLeave}>
+          {ta.enableIn}
+        </Link>
+      </div>
+    );
+  }
+  if (!providerOf(data) || !isConfigured(data)) {
+    return (
+      <div className={s.off}>
+        <p>{ta.errors.ai_not_configured}</p>
+        <Link href="/settings/ai" className={s.link} onPress={onLeave}>
+          {ta.openSettings}
+        </Link>
+      </div>
+    );
+  }
+  return null;
 }

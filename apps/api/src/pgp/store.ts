@@ -185,11 +185,21 @@ export class PgpKeyStore {
 
   async addOwn(
     userId: string,
-    input: { armoredPrivate: string; accountId: string | null; protection: Protection },
+    input: { armoredPrivate: string; accountId: string | null; protection: Protection; auto?: boolean },
   ): Promise<OwnKey> {
     const pair = await parsed(parseOwnKey(input.armoredPrivate));
     if (!pair.emails.length) {
       throw new PgpRequestError(400, 'The key has no email address in its user IDs', 'no_email');
+    }
+    // A key the web app generated at the first Sign or Send encrypted: one address, unlocked with the
+    // Plimail password. Stored in `auto_email`, the column the old backend marks its own generated keys with.
+    const autoEmail = input.auto === true ? (pair.emails[0] as string) : null;
+    if (autoEmail !== null && (pair.emails.length !== 1 || input.protection !== 'login')) {
+      throw new PgpRequestError(
+        400,
+        'An automatic key is for one address and unlocks with the Plimail password',
+        'invalid_auto_key',
+      );
     }
     if (input.accountId !== null) {
       const account = isUuid(input.accountId)
@@ -209,6 +219,26 @@ export class PgpKeyStore {
         .where('user_id', '=', userId)
         .executeTakeFirstOrThrow();
       if (Number(count.n) >= MAX_OWN_KEYS) throw new PgpRequestError(400, 'Too many keys');
+      if (autoEmail !== null) {
+        // Never a generated key over a usable key the address already has. A stale generated key (the
+        // password no longer opens it) gives the address up; the unique index on (user_id, auto_email)
+        // settles two requests at once.
+        await trx
+          .updateTable('pgp_keys')
+          .set({ auto_email: null })
+          .where('user_id', '=', userId)
+          .where('auto_email', '=', autoEmail)
+          .where('stale_at', 'is not', null)
+          .execute();
+        const usable = await trx
+          .selectFrom('pgp_keys')
+          .select('id')
+          .where('user_id', '=', userId)
+          .where('stale_at', 'is', null)
+          .where(sql<boolean>`emails @> ${JSON.stringify([autoEmail])}::jsonb`)
+          .executeTakeFirst();
+        if (usable) throw new PgpRequestError(409, 'This address already has a key', 'exists');
+      }
       return trx
         .insertInto('pgp_keys')
         .values({
@@ -222,11 +252,14 @@ export class PgpKeyStore {
           armored_private: pair.armoredPrivate,
           key_created_at: pair.created,
           protection: input.protection,
+          auto_email: autoEmail,
         })
-        .onConflict((oc) => oc.columns(['user_id', 'fingerprint']).doNothing())
+        .onConflict((oc) => oc.doNothing())
         .returning(OWN_COLUMNS)
         .executeTakeFirst();
     });
+    if (!row && autoEmail !== null)
+      throw new PgpRequestError(409, 'This address already has a key', 'exists');
     if (!row) throw new PgpRequestError(409, 'This key is already in your keys', 'duplicate');
     return ownKey(row as OwnRow);
   }

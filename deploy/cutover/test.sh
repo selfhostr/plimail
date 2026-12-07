@@ -154,6 +154,19 @@ grep -q 'refuses this database' "$W/out" && grep -q 0106_calendar_invitations "$
   || fail "schema check refusal touched state"
 ok schema check runs --check-config=schema on the network, read only: a refused database stops it, nothing touched
 
+# run from a terminal (screen, tmux, ssh -t): the preflight and the schema check must behave as without one.
+# oldschema passes the preflight and is refused by the schema check, so reaching that message proves both ran.
+if command -v script >/dev/null; then
+  script -qec "$here/cutover.sh $F:oldschema" /dev/null >"$W/out" 2>&1 </dev/null || true
+  grep -q 'refuses this database' "$W/out" && ! grep -q 'refuses this configuration' "$W/out" \
+    || fail "cutover from a terminal: $(cat "$W/out")"
+  [ "$(pin)" = $F:good ] && [ ! -d backups ] && [ "$(docker compose ps -q plimail)" = "$app" ] \
+    || fail "cutover from a terminal touched state"
+  ok preflight and schema check behave the same with a controlling terminal
+else
+  echo "skip: no script(1), terminal case not run"
+fi
+
 # a data step that fails (here a broken SQL file) stops the cutover after the dump: the old backend runs again,
 # the pin and the preferences are unchanged
 docker tag $F:good $F:good2

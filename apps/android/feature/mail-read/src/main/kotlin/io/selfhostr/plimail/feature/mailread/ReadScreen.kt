@@ -34,6 +34,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.PlimailIcons
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
@@ -189,7 +191,7 @@ private fun TopBar(actions: ReadActions, showMore: Boolean, onMore: () -> Unit) 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            modifier = Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(Radius.control))
+            modifier = Modifier.heightIn(min = Size.touch).clip(RoundedCornerShape(Radius.control))
                 .clickable(role = Role.Button, onClick = actions::back).padding(horizontal = Space.s4),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.s1),
@@ -199,7 +201,7 @@ private fun TopBar(actions: ReadActions, showMore: Boolean, onMore: () -> Unit) 
         }
         Spacer(Modifier.weight(1f))
         if (showMore) {
-            IconButton(onClick = onMore, modifier = Modifier.size(44.dp)) {
+            IconButton(onClick = onMore, modifier = Modifier.size(Size.touch)) {
                 Icon(ReadIcons.More, contentDescription = stringResource(R.string.read_more), tint = colors.ink, modifier = Modifier.size(20.dp))
             }
         }
@@ -289,7 +291,8 @@ private fun MessageBlock(message: ReaderMessage, state: ReadUiState, actions: Re
                     Text(message.fromEmail, color = colors.ink2, style = TextStyle(fontSize = FontSize.md), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Row(
-                    modifier = Modifier.clip(RoundedCornerShape(Radius.chip)).clickable(role = Role.Button) { actions.toggleDetails(message.id) },
+                    modifier = Modifier.clip(RoundedCornerShape(Radius.chip)).clickable(role = Role.Button) { actions.toggleDetails(message.id) }
+                        .minimumInteractiveComponentSize(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Space.s1),
                 ) {
@@ -375,7 +378,7 @@ private fun ImagesBanner(blockedBySettings: Boolean, onShow: () -> Unit) {
         )
         if (!blockedBySettings) {
             Box(
-                modifier = Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClick = onShow),
+                modifier = Modifier.heightIn(min = Size.touch).clickable(role = Role.Button, onClick = onShow),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

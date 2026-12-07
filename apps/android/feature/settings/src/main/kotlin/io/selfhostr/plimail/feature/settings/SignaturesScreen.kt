@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.FootNote
 import io.selfhostr.plimail.core.designsystem.PlimailTextField
@@ -74,7 +75,7 @@ fun SignaturesScreen(state: SignaturesUiState, actions: SignaturesActions) {
         stringResource(R.string.settings_signatures),
         onBack = actions::back,
         action = {
-            IconButton(onClick = actions::create, modifier = Modifier.size(44.dp)) {
+            IconButton(onClick = actions::create, modifier = Modifier.size(Size.touch)) {
                 Icon(SettingsIcons.Add, contentDescription = stringResource(R.string.settings_signature_new), tint = PlimailTheme.colors.ink)
             }
         },
@@ -185,7 +186,7 @@ fun SignatureEditScreen(state: SignatureEditUiState, actions: SignatureEditActio
         stringResource(if (state.isNew) R.string.settings_signature_new else R.string.settings_signature_edit),
         onBack = actions::back,
         action = {
-            TextButton(onClick = actions::save, enabled = !state.saving && !state.loading, modifier = Modifier.heightIn(min = 44.dp)) {
+            TextButton(onClick = actions::save, enabled = !state.saving && !state.loading, modifier = Modifier.heightIn(min = Size.touch)) {
                 if (state.saving) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else {

@@ -79,12 +79,12 @@ private fun ButtonLabel(text: String, icon: ImageVector?, weight: FontWeight) {
     }
 }
 
-/** The round 44 dp button of a mobile top bar (close, back). */
+/** The round 48 dp button of a mobile top bar (close, back). */
 @Composable
 fun RoundIconButton(icon: ImageVector, contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     FilledIconButton(
         onClick = onClick,
-        modifier = modifier.size(44.dp),
+        modifier = modifier.size(Size.touch),
         shape = CircleShape,
         colors = IconButtonDefaults.filledIconButtonColors(containerColor = PlimailTheme.colors.surface2, contentColor = PlimailTheme.colors.ink),
     ) { Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(20.dp)) }

@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.FootNote
 import io.selfhostr.plimail.core.designsystem.MainTab
@@ -108,7 +109,7 @@ fun ContactsListScreen(state: ContactsListUiState, actions: ContactsListActions,
                         style = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.SemiBold),
                         color = colors.ink,
                     )
-                    IconButton(onClick = actions::create, modifier = Modifier.size(44.dp)) {
+                    IconButton(onClick = actions::create, modifier = Modifier.size(Size.touch)) {
                         Icon(ContactsIcons.Add, contentDescription = stringResource(R.string.contacts_new), modifier = Modifier.size(22.dp), tint = colors.ink)
                     }
                 }
@@ -135,7 +136,7 @@ private fun SearchField(state: ContactsListUiState, actions: ContactsListActions
     val colors = PlimailTheme.colors
     val label = stringResource(R.string.contacts_search)
     Row(
-        modifier = Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(Radius.field)).background(colors.surface2).padding(horizontal = Space.s6),
+        modifier = Modifier.fillMaxWidth().heightIn(min = Size.touch).clip(RoundedCornerShape(Radius.field)).background(colors.surface2).padding(horizontal = Space.s6),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s4),
     ) {
@@ -156,11 +157,11 @@ private fun SearchField(state: ContactsListUiState, actions: ContactsListActions
                 textStyle = TextStyle(fontSize = FontSize.lg, color = colors.ink),
                 cursorBrush = SolidColor(colors.ink),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+                modifier = Modifier.fillMaxWidth().heightIn(min = Size.touch).semantics { contentDescription = label },
             )
         }
         if (state.query.isNotEmpty()) {
-            IconButton(onClick = { actions.onQuery("") }, modifier = Modifier.size(40.dp)) {
+            IconButton(onClick = { actions.onQuery("") }, modifier = Modifier.size(Size.touch)) {
                 Icon(ContactsIcons.Remove, contentDescription = stringResource(R.string.contacts_search_clear), modifier = Modifier.size(16.dp), tint = colors.ink2)
             }
         }
@@ -189,7 +190,7 @@ private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = PlimailTheme.colors
     // 30 high as drawn, in a 44 touch target.
     Box(
-        modifier = Modifier.heightIn(min = 44.dp).clickable(role = Role.Tab, onClick = onClick).semantics { this.selected = selected },
+        modifier = Modifier.heightIn(min = Size.touch).clickable(role = Role.Tab, onClick = onClick).semantics { this.selected = selected },
         contentAlignment = Alignment.Center,
     ) {
         Box(

@@ -39,6 +39,8 @@ async function scenario(dest: string) {
     `INSERT INTO messages (account_id, folder, uid, message_id, subject, thread_id) VALUES ($1, $2, $3, $4, 'synced', NULL)`,
     [account, dest, n * 1000 + 3, `<m${n}.3@x>`],
   );
+  // The first moves to a new row, the third merges into the synced row: both keep their pin.
+  await t.pool.query('INSERT INTO message_pins (message_id) VALUES ($1), ($2)', [ids[0], ids[2]]);
   const rows = await ownedMessages(t.db, user, ids);
   const byId = new Map(rows.map((r) => [r.id, r]));
   const moves = ids.map((id, i) => ({ row: byId.get(id) as OwnedMessage, newUid: n * 1000 + i + 1 }));
@@ -49,7 +51,8 @@ async function scenario(dest: string) {
 const state = async (n: number) =>
   (
     await t.pool.query(
-      `SELECT folder, message_id, subject, category, thread_id, uid::int % 1000 AS slot FROM messages
+      `SELECT folder, message_id, subject, category, thread_id, uid::int % 1000 AS slot,
+              EXISTS (SELECT 1 FROM message_pins p WHERE p.message_id = messages.id) AS pinned FROM messages
        WHERE account_id = $1 AND message_id LIKE $2 ORDER BY message_id, folder`,
       [account, `<m${n}.%`],
     )
@@ -75,6 +78,8 @@ describe('relocateMany', () => {
     expect(b.filter((r) => r.folder === 'Dest')).toHaveLength(4);
     expect(b.filter((r) => r.folder === 'INBOX')).toHaveLength(0);
     expect(b.find((r) => r.subject === 'synced')).toMatchObject({ category: 'updates', thread_id: 'thn' });
+    // The pins of the first and the third moved rows are on their new rows, and only there.
+    expect(b.filter((r) => r.pinned).map((r) => r.slot)).toEqual([1, 3]);
   });
 
   it.runIf(process.env.PLIMAIL_TEST_DATABASE_URL)(

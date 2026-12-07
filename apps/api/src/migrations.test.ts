@@ -603,6 +603,7 @@ describe('applying to a database in each state', () => {
       'mail_attachment_uploads',
       'mail_autoreply_log',
       'mail_autoreply_settings',
+      'message_pins',
       'oauth_account_identities',
       'pending_flag_pushes',
       'push_devices',

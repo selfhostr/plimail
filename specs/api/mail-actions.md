@@ -586,6 +586,51 @@ stopped on shutdown before the pool closes). The old backend ran it in the IMAP 
 - The front changes the row at once and rolls it back on an error.
 - Source: `mail.js` l. 2570-2599.
 
+## mail.pinMessage
+
+`PATCH /api/mail/messages/:id/pin`, session. Pin or unpin a message (the pin icon of the list row, the
+"Épingler" menu entry). New: the old backend had no such route.
+
+- Params: `id` UUID. Body: `{ "pinned": boolean }`.
+- 200 `{ "ok": true, "pinned": boolean }`.
+- 400 `Invalid message id`, `pinned must be a boolean`. 404 `Message not found`: the message is not the
+  user's, or the sync deleted it (the row is `is_deleted`).
+- Effect: a row of `message_pins` for that one message. Plimail's own state, never an IMAP flag: nothing is sent to
+  the server, and another mail client sees nothing. The migration `0070_message_pins` adds the table
+  (the old backend's tables keep their shape and it ignores the new one). A move carries the pin with the row; when a sync
+  already created the row at the new UID, the pin is merged in (pinned if either was).
+- Reads: `is_pinned` is on every row of `mail.listMessages` (flat and threaded; a threaded row is the
+  thread's newest message, so it is that message's pin), `mail.getThread`, `mail.getMessage`,
+  `mail.resolveMessage` and the sync rows. The server does **not** sort pinned messages first; the list order
+  is the one asked (`sort`, `dir`, `starredFirst`), and the web only draws the pin.
+- The front changes the row at once and rolls it back on an error.
+
+## mail.muteThread
+
+`PATCH /api/mail/threads/:threadId/mute`, session. Mute or unmute a conversation. New.
+
+- Params: `threadId` the thread key (`thread_key`: the `thread_id` of the rows, or the row's own `id` when it
+  has none; 1 to 998 characters). Body: `{ "muted": boolean }`.
+- 200 `{ "ok": true, "muted": boolean }`. Muting an already muted thread, or unmuting one that is not, is a 200
+  that changes nothing.
+- 400 `Invalid thread id`, `muted must be a boolean`. 404 `Thread not found`: the user has no live message of
+  that thread. Exception: unmuting a thread already listed in the user's `mutedThreads` works even when its
+  mail is gone, so the entry can always be removed. 409 `Too many muted threads`: the list holds 1000 entries,
+  the cap of `mutedThreads` in the preferences.
+- **One source of truth.** A mute is an entry `{ id: threadKey, subject }` of `users.preferences.mutedThreads`,
+  the list Réglages > Notifications shows and edits (`auth.getPreferences`, `auth.updatePreferences`). The
+  subject is the opener's (the oldest live message of the thread), cut to 200 characters. A thread muted from
+  the mail appears in that list, and one muted there is muted here. There is no second store.
+- **It really silences.** The rules of the push notifier and of the WebSocket alert (`new_messages`
+  `alertMessages` / `alertCount`) read that same list, matching the message's thread key: a new mail of a
+  muted thread gets no push and no toast or sound; the list still refreshes (`messages` and `count` flow).
+  No other preference of the user is touched.
+- Concurrency: the user row is locked for the read-modify-write, so two mutes, or a mute and a preferences
+  save, do not overwrite each other.
+- Reads: `is_muted` is on every row of the list (flat and threaded), the thread, the message, resolve and the
+  sync rows: true when the row's thread key is in `mutedThreads`. All the messages of a muted thread read
+  `true`.
+
 ## mail.unsubscribe
 
 `POST /api/mail/messages/:id/unsubscribe`, session.

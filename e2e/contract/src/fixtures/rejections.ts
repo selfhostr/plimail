@@ -124,7 +124,12 @@ const more: Record<string, readonly Rejection[]> = {
   'mail.copyMessage': [unknown({ id: NO }, { folder: 'Archive' })],
   'mail.snooze': [unknown({ id: NO }, tomorrow)],
   'mail.changeSnooze': [unknown({ id: NO }, tomorrow)],
+  'mail.pinMessage': [unknown({ id: NO }, { pinned: true })],
   'mail.setCategory': [unknown({ id: NO }, { category: 'social' })],
+  'mail.muteThread': [
+    unknown({ threadId: NO }, { muted: true }),
+    { name: 'no muted', status: 400, params: { threadId: NO }, body: {} },
+  ],
   'accounts.createAlias': [unknown({ id: NO }, { name: 'Alias', email: 'alias@lab.test' })],
   'accounts.updateAlias': [unknown({ id: NO, aliasId: NO }, { name: 'Alias', email: 'alias@lab.test' })],
   'admin.updateUser': [unknown({ id: NO }, { isAdmin: false })],

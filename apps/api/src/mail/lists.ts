@@ -15,9 +15,19 @@ export const ROW_COLUMNS = sql`m.id, m.uid, m.folder, m.message_id, m.subject, m
   coalesce(m.has_attachments, false) AS has_attachments, m.account_id,
   a.name AS account_name, a.email_address AS account_email, a.color AS account_color, m.delivery_addresses`;
 
+/**
+ * Whether the row's thread is one the user muted: the same `mutedThreads` list as Réglages > Notifications
+ * (`users.preferences`), matched on the thread key. One containment test on a user row read once per statement.
+ */
+export const IS_MUTED = sql<boolean>`coalesce((SELECT u.preferences->'mutedThreads'
+  @> jsonb_build_array(jsonb_build_object('id', m.thread_key)) FROM users u WHERE u.id = a.user_id), false)`;
+
+/** Whether the user pinned this message (a row of `message_pins`). */
+export const IS_PINNED = sql<boolean>`EXISTS (SELECT 1 FROM message_pins pn WHERE pn.message_id = m.id)`;
+
 /** Fields of the list and thread rows beyond the common ones. `category` as stored (NULL is Primary). */
 export const LIST_EXTRA = sql`m.category, m.list_unsubscribe, m.list_unsubscribe_post, m.is_bulk,
-  m.reaction_emoji`;
+  m.reaction_emoji, ${IS_PINNED} AS is_pinned, ${IS_MUTED} AS is_muted`;
 
 export const CONTACT_PHOTO = sql<boolean>`EXISTS (SELECT 1 FROM contacts co WHERE co.user_id = a.user_id
   AND co.primary_email = lower(m.from_email) AND co.photo_data IS NOT NULL)`;
@@ -428,7 +438,7 @@ async function threadedPage(
            r.to_addresses, r.cc_addresses, r.reply_to, r.in_reply_to, r.thread_references, r.date, r.snippet,
            r.is_read, r.is_starred, r.has_attachments, r.account_id, r.account_name, r.account_email,
            r.account_color, r.delivery_addresses, r.category, r.list_unsubscribe, r.list_unsubscribe_post,
-           r.is_bulk, r.reaction_emoji, r.opener_photo AS has_contact_photo,
+           r.is_bulk, r.reaction_emoji, r.is_pinned, r.is_muted, r.opener_photo AS has_contact_photo,
            coalesce(t.n, 1) AS message_count, r.unread_count,
            (p.starred - CASE WHEN r.is_starred THEN 1 ELSE 0 END) > 0 AS others_starred, p.total AS list_total
            ${pageable ? sql`, ${cursorDate(sql`p.last_date`)} AS cursor_date, p.any_starred AS cursor_starred` : sql``}

@@ -1,6 +1,7 @@
 import { connect } from '@plimail/lab';
 import { type SeedKey, seedMessageId } from '../seed.ts';
 import { asInvited, listFolder, NO_ID, seeded, spendBudget, stored } from './helpers.ts';
+import { threadId } from './mail-read.ts';
 import { type Ctx, defineFixtures } from './types.ts';
 
 const id = (key: SeedKey) => async (ctx: Ctx) => ({ id: (await seeded(ctx, key)).id });
@@ -122,6 +123,35 @@ export default defineFixtures({
     body: (ctx) => ({ accountId: ctx.account.id, path: stored<string>(ctx, 'folder') }),
   },
   'mail.setCategory': { params: id('plain'), body: { category: 'newsletter' } },
+  // Plimail's own state: the old backend has neither route. Each pair ends back where it started.
+  'mail.pinMessage': [
+    {
+      name: 'pin',
+      params: id('plain'),
+      body: { pinned: true },
+      legacySkip: 'new route: the old backend has none',
+    },
+    {
+      name: 'unpin',
+      params: id('plain'),
+      body: { pinned: false },
+      legacySkip: 'new route: the old backend has none',
+    },
+  ],
+  'mail.muteThread': [
+    {
+      name: 'mute',
+      params: async (ctx) => ({ threadId: await threadId(ctx) }),
+      body: { muted: true },
+      legacySkip: 'new route: the old backend has none',
+    },
+    {
+      name: 'unmute',
+      params: async (ctx) => ({ threadId: await threadId(ctx) }),
+      body: { muted: false },
+      legacySkip: 'new route: the old backend has none',
+    },
+  ],
   // The html message has a mailto List-Unsubscribe: the backend only hands it back, nothing is sent.
   'mail.unsubscribe': [
     { name: 'html', params: id('html') },

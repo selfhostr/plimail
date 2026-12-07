@@ -36,6 +36,9 @@ Contract: `packages/contract/src/api/mail-read.ts` (`mailReadRoutes`).
 - **Category.** `category` is `messages.category` as stored: `null` (not chosen yet, shown as
   `primary`) or one of `primary`, `newsletter`, `promotion`, `automated`, `social`
   (`specs/api/categories.md`).
+- **Pinned and muted.** `is_pinned` is Plimail's pin of that message row (`mail.pinMessage`); `is_muted` says the
+  row's thread key is in the user's `mutedThreads` preference (`mail.muteThread`). Both are always sent by the
+  server and optional in the contract, so a client reads an absent one as false.
 - **PGP.** `pgp` is not empty: the body route fills it (see `mail.getBody`); the list rows carry no
   `pgp` field, an encrypted message is recognized there by its snippet.
 
@@ -45,36 +48,37 @@ The list, thread, single-message, resolve and search routes return message rows 
 columns. Each route returns a different subset; the table says which. `L` = flat list,
 `T` = threaded list, `Th` = thread, `M` = single message, `R` = resolve, `S` = search.
 
-| Field                                                  | Type                           | L                 | T          | Th  | M   | R   | S   |
-| ------------------------------------------------------ | ------------------------------ | ----------------- | ---------- | --- | --- | --- | --- |
-| `id`                                                   | uuid                           | x                 | x          | x   | x   | x   | x   |
-| `uid`                                                  | decimal string                 | x                 | x          | x   | x   | x   | x   |
-| `folder`                                               | string                         | x                 | x          | x   | x   | x   | x   |
-| `message_id`                                           | string or null                 | x                 | x          | x   | x   | x   | x   |
-| `thread_id`                                            | string (T: never null) or null |                   | x          | x   |     | x   | x   |
-| `subject`                                              | string or null                 | x                 | x (opener) | x   | x   | x   | x   |
-| `from_name`                                            | string or null                 | x                 | x (opener) | x   | x   | x   | x   |
-| `from_email`                                           | string or null                 | x                 | x (opener) | x   | x   | x   | x   |
-| `reply_from_name`, `reply_from_email`, `reply_subject` | string or null                 |                   | x          |     |     |     |     |
-| `to_addresses`, `cc_addresses`, `reply_to`             | address[] or null              | x                 | x          | x   | x   | x   | x   |
-| `in_reply_to`, `thread_references`                     | string or null                 | x                 | x          | x   | x   | x   | x   |
-| `date`                                                 | ISO string or null             | x                 | x          | x   | x   | x   | x   |
-| `snippet`                                              | string or null                 | x                 | x          | x   | x   | x   | x   |
-| `is_read`, `is_starred`, `has_attachments`             | boolean                        | x                 | x          | x   | x   | x   | x   |
-| `account_id`                                           | uuid                           | x                 | x          | x   | x   | x   | x   |
-| `account_name`, `account_email`, `account_color`       | string                         | x                 | x          | x   | x   | x   | x   |
-| `category`                                             | string or null                 | x                 | x          | x   | x   | x   |     |
-| `list_unsubscribe`, `list_unsubscribe_post`            | string or null                 | x                 | x          | x   | x   | x   |     |
-| `unsubscribed_at`                                      | ISO string or null             |                   |            | x   | x   | x   |     |
-| `delivery_addresses`                                   | string[] or null               | x                 | x          | x   | x   | x   | x   |
-| `is_bulk`                                              | boolean or null                | x                 | x          | x   |     |     |     |
-| `reaction_emoji`                                       | string or null                 | x                 | x          | x   |     |     |     |
-| `has_contact_photo`                                    | boolean                        | x                 | x          |     |     |     |     |
-| `message_count`, `unread_count`                        | number                         |                   | x          |     |     |     |     |
-| `others_starred`                                       | boolean                        |                   | x          |     |     |     |     |
-| `is_draft`, `in_trash`                                 | boolean                        |                   |            | x   |     |     |     |
-| `snooze_until`                                         | ISO string or null             | Snoozed view only |            |     |     |     |     |
-| `snoozed_folder`                                       | string or null                 | Snoozed view only |            |     |     |     |     |
+| Field                                                  | Type                               | L                 | T          | Th  | M   | R   | S   |
+| ------------------------------------------------------ | ---------------------------------- | ----------------- | ---------- | --- | --- | --- | --- |
+| `id`                                                   | uuid                               | x                 | x          | x   | x   | x   | x   |
+| `uid`                                                  | decimal string                     | x                 | x          | x   | x   | x   | x   |
+| `folder`                                               | string                             | x                 | x          | x   | x   | x   | x   |
+| `message_id`                                           | string or null                     | x                 | x          | x   | x   | x   | x   |
+| `thread_id`                                            | string (T: never null) or null     |                   | x          | x   |     | x   | x   |
+| `subject`                                              | string or null                     | x                 | x (opener) | x   | x   | x   | x   |
+| `from_name`                                            | string or null                     | x                 | x (opener) | x   | x   | x   | x   |
+| `from_email`                                           | string or null                     | x                 | x (opener) | x   | x   | x   | x   |
+| `reply_from_name`, `reply_from_email`, `reply_subject` | string or null                     |                   | x          |     |     |     |     |
+| `to_addresses`, `cc_addresses`, `reply_to`             | address[] or null                  | x                 | x          | x   | x   | x   | x   |
+| `in_reply_to`, `thread_references`                     | string or null                     | x                 | x          | x   | x   | x   | x   |
+| `date`                                                 | ISO string or null                 | x                 | x          | x   | x   | x   | x   |
+| `snippet`                                              | string or null                     | x                 | x          | x   | x   | x   | x   |
+| `is_read`, `is_starred`, `has_attachments`             | boolean                            | x                 | x          | x   | x   | x   | x   |
+| `account_id`                                           | uuid                               | x                 | x          | x   | x   | x   | x   |
+| `account_name`, `account_email`, `account_color`       | string                             | x                 | x          | x   | x   | x   | x   |
+| `category`                                             | string or null                     | x                 | x          | x   | x   | x   |     |
+| `list_unsubscribe`, `list_unsubscribe_post`            | string or null                     | x                 | x          | x   | x   | x   |     |
+| `unsubscribed_at`                                      | ISO string or null                 |                   |            | x   | x   | x   |     |
+| `is_pinned`, `is_muted`                                | boolean (optional, absent = false) | x                 | x          | x   | x   | x   |     |
+| `delivery_addresses`                                   | string[] or null                   | x                 | x          | x   | x   | x   | x   |
+| `is_bulk`                                              | boolean or null                    | x                 | x          | x   |     |     |     |
+| `reaction_emoji`                                       | string or null                     | x                 | x          | x   |     |     |     |
+| `has_contact_photo`                                    | boolean                            | x                 | x          |     |     |     |     |
+| `message_count`, `unread_count`                        | number                             |                   | x          |     |     |     |     |
+| `others_starred`                                       | boolean                            |                   | x          |     |     |     |     |
+| `is_draft`, `in_trash`                                 | boolean                            |                   |            | x   |     |     |     |
+| `snooze_until`                                         | ISO string or null                 | Snoozed view only |            |     |     |     |     |
+| `snoozed_folder`                                       | string or null                     | Snoozed view only |            |     |     |     |     |
 
 Sharp edges on these fields:
 

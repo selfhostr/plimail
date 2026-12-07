@@ -146,6 +146,10 @@ export async function relocate(
           bcc_addresses = coalesce(s.bcc_addresses, t.bcc_addresses),
           thread_id = coalesce(s.thread_id, t.thread_id)
         FROM messages s WHERE t.id = ${there.id} AND s.id = ${row.id}`.execute(trx);
+      // Pinned if either was.
+      await sql`INSERT INTO message_pins (message_id) SELECT ${there.id}::uuid
+        WHERE EXISTS (SELECT 1 FROM message_pins WHERE message_id = ${row.id})
+        ON CONFLICT (message_id) DO NOTHING`.execute(trx);
       await trx.deleteFrom('messages').where('id', '=', row.id).execute();
       return there.id;
     }
@@ -153,6 +157,12 @@ export async function relocate(
       INSERT INTO messages (account_id, folder, uid, ${carriedList})
       SELECT account_id, ${dest}, ${String(newUid)}, ${carriedList} FROM messages WHERE id = ${row.id}
       RETURNING id`.execute(trx);
+    // The new row keeps the pin of the old one, which the delete below takes away.
+    if (rows[0])
+      await sql`INSERT INTO message_pins (message_id)
+        SELECT ${rows[0].id}::uuid WHERE EXISTS (SELECT 1 FROM message_pins WHERE message_id = ${row.id})`.execute(
+        trx,
+      );
     await trx.deleteFrom('messages').where('id', '=', row.id).execute();
     return rows[0]?.id ?? null;
   });
@@ -194,6 +204,11 @@ export async function relocateMany(
         FROM unnest(${merge.map((m) => m.to)}::uuid[], ${merge.map((m) => m.from)}::uuid[]) AS v(target, source)
         JOIN messages s ON s.id = v.source
         WHERE t.id = v.target`.execute(trx);
+      // Pinned if either was.
+      await sql`INSERT INTO message_pins (message_id)
+        SELECT v.target FROM unnest(${merge.map((m) => m.to)}::uuid[], ${merge.map((m) => m.from)}::uuid[]) AS v(target, source)
+        WHERE EXISTS (SELECT 1 FROM message_pins p WHERE p.message_id = v.source)
+        ON CONFLICT (message_id) DO NOTHING`.execute(trx);
     }
     const fresh = moves.filter((m) => !synced.has(String(m.newUid)));
     if (fresh.length > 0) {
@@ -201,6 +216,14 @@ export async function relocateMany(
         SELECT account_id, ${dest}, v.new_uid, ${carriedList}
         FROM unnest(${fresh.map((m) => m.row.id)}::uuid[], ${fresh.map((m) => String(m.newUid))}::bigint[]) AS v(old_id, new_uid)
         JOIN messages ON messages.id = v.old_id`.execute(trx);
+      // The new rows keep the pin of the old ones, which the delete below takes away.
+      await sql`INSERT INTO message_pins (message_id)
+        SELECT n.id
+        FROM unnest(${fresh.map((m) => m.row.id)}::uuid[], ${fresh.map((m) => String(m.newUid))}::bigint[]) AS v(old_id, new_uid)
+        JOIN message_pins p ON p.message_id = v.old_id
+        JOIN messages n ON n.account_id = ${accountId} AND n.folder = ${dest} AND n.uid = v.new_uid`.execute(
+        trx,
+      );
     }
     await sql`DELETE FROM messages WHERE id = ANY(${ids}::uuid[])`.execute(trx);
   });

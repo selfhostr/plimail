@@ -212,7 +212,7 @@ async function legacyThreaded(o: ListOptions, accountId: string | null) {
            r.to_addresses, r.cc_addresses, r.reply_to, r.in_reply_to, r.thread_references, r.date, r.snippet,
            r.is_read, r.is_starred, r.has_attachments, r.account_id, r.account_name, r.account_email,
            r.account_color, r.delivery_addresses, r.category, r.list_unsubscribe, r.list_unsubscribe_post,
-           r.is_bulk, r.reaction_emoji, r.opener_photo AS has_contact_photo,
+           r.is_bulk, r.reaction_emoji, r.is_pinned, r.is_muted, r.opener_photo AS has_contact_photo,
            coalesce(t.n, 1) AS message_count, r.unread_count,
            (p.starred - CASE WHEN r.is_starred THEN 1 ELSE 0 END) > 0 AS others_starred
     FROM ranked r

@@ -332,24 +332,7 @@ class InboxViewModel @Inject constructor(
         }
     }
 
-    private fun MailRow.toItem(unified: Boolean): MessageItem {
-        val now = clock.now()
-        val date = parseDate(date, now.zone)
-        return MessageItem(
-            id = id,
-            threadId = threadId,
-            sender = fromName?.takeIf { it.isNotBlank() } ?: fromEmail.orEmpty(),
-            subject = subject?.takeIf { it.isNotBlank() },
-            preview = snippet?.takeIf { it.isNotBlank() }?.trim(),
-            time = listTime(date, now.toLocalDate()),
-            today = date != null && !date.toLocalDate().isBefore(now.toLocalDate()),
-            unread = unread,
-            starred = starred,
-            attachments = hasAttachments,
-            count = count,
-            accountColor = if (unified) parseColor(accountColor) else null,
-        )
-    }
+    private fun MailRow.toItem(unified: Boolean): MessageItem = toItem(clock.now(), unified)
 
     private companion object {
         const val NOTICE_MS = 4_000L
@@ -381,3 +364,22 @@ internal fun parseColor(hex: String?): Long? {
 }
 
 private const val DEFAULT_COLOR = 0xFF7DA9FFL
+
+/** A row ready to draw, at [now]; [unified] adds the account's colour (rows of several accounts mix). */
+internal fun MailRow.toItem(now: ZonedDateTime, unified: Boolean): MessageItem {
+    val date = parseDate(date, now.zone)
+    return MessageItem(
+        id = id,
+        threadId = threadId,
+        sender = fromName?.takeIf { it.isNotBlank() } ?: fromEmail.orEmpty(),
+        subject = subject?.takeIf { it.isNotBlank() },
+        preview = snippet?.takeIf { it.isNotBlank() }?.trim(),
+        time = listTime(date, now.toLocalDate()),
+        today = date != null && !date.toLocalDate().isBefore(now.toLocalDate()),
+        unread = unread,
+        starred = starred,
+        attachments = hasAttachments,
+        count = count,
+        accountColor = if (unified) parseColor(accountColor) else null,
+    )
+}

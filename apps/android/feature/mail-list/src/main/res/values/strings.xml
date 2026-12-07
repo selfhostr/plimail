@@ -82,4 +82,12 @@
     <string name="folder_trash">Corbeille</string>
 
     <!-- The bottom bar -->
+
+    <!-- Search -->
+    <string name="search_hint">Rechercher dans le courrier</string>
+    <string name="search_back">Retour</string>
+    <string name="search_clear">Effacer la recherche</string>
+    <string name="search_idle">Saisissez un nom, une adresse ou un mot du message.</string>
+    <string name="search_none">Aucun résultat pour cette recherche.</string>
+    <string name="search_failed">La recherche n\'a pas abouti. Vérifiez la connexion et réessayez.</string>
 </resources>

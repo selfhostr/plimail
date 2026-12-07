@@ -4,10 +4,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -71,6 +74,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.api.models.Calendar
 import io.selfhostr.plimail.api.models.Occurrence
+import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.FootNote
 import io.selfhostr.plimail.core.designsystem.MainTab
@@ -222,7 +226,7 @@ private fun Header(state: AgendaUiState, actions: AgendaActions) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 monthTitle(state.selected, state.today),
-                modifier = Modifier.weight(1f).heightIn(min = 44.dp).wrapContentHeight(Alignment.CenterVertically).semantics { heading() },
+                modifier = Modifier.weight(1f).heightIn(min = Size.touch).wrapContentHeight(Alignment.CenterVertically).semantics { heading() },
                 style = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.SemiBold),
                 color = colors.ink,
                 maxLines = 1,
@@ -231,7 +235,7 @@ private fun Header(state: AgendaUiState, actions: AgendaActions) {
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalAlignment = Alignment.CenterVertically) {
                 // 36 high as in the mockup, inside a 44 high touch target.
                 Box(
-                    modifier = Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { actions.today() },
+                    modifier = Modifier.heightIn(min = Size.touch).clickable(role = Role.Button) { actions.today() },
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
@@ -271,7 +275,7 @@ private fun ViewSwitch(view: AgendaView, onSelect: (AgendaView) -> Unit) {
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 44.dp)
+                    .heightIn(min = Size.touch)
                     .background(if (on) colors.surfaceRaised else Color.Transparent, RoundedCornerShape(9.dp))
                     .then(if (on) Modifier.border(1.dp, colors.line, RoundedCornerShape(9.dp)) else Modifier)
                     .selectable(selected = on, role = Role.Tab, onClick = { onSelect(v) }),
@@ -290,7 +294,7 @@ private fun ViewSwitch(view: AgendaView, onSelect: (AgendaView) -> Unit) {
 
 @Composable
 private fun HeaderIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(44.dp)) {
+    IconButton(onClick = onClick, modifier = Modifier.size(Size.touch)) {
         Icon(icon, contentDescription = label, tint = PlimailTheme.colors.ink2, modifier = Modifier.size(20.dp))
     }
 }
@@ -326,7 +330,7 @@ private fun DayCell(state: AgendaUiState, day: LocalDate, actions: AgendaActions
     // A touch target of at least 44 by 44, with or without the day letter (week strip or month grid).
     Column(
         modifier = Modifier
-            .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+            .sizeIn(minWidth = Size.touch, minHeight = Size.touch)
             .clickable(role = Role.Tab) { actions.select(day) }
             .semantics(mergeDescendants = true) {
                 contentDescription = description
@@ -485,10 +489,12 @@ private fun EventCard(state: AgendaUiState, event: Occurrence, actions: AgendaAc
 }
 
 /** Accepter (filled), Peut-être, Refuser (red): the invitation buttons of the mockup. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AnswerButtons(selected: Answer?, enabled: Boolean, modifier: Modifier = Modifier, onAnswer: (Answer) -> Unit) {
     val colors = PlimailTheme.colors
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
+    // Wraps at a large system font instead of squeezing the last button to a sliver.
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
         listOf(
             Answer.Accepted to R.string.agenda_accept,
             Answer.Tentative to R.string.agenda_maybe,
@@ -502,7 +508,7 @@ internal fun AnswerButtons(selected: Answer?, enabled: Boolean, modifier: Modifi
             }
             Box(
                 modifier = Modifier
-                    .heightIn(min = 44.dp)
+                    .heightIn(min = Size.touch)
                     .background(if (filled) colors.primary else Color.Transparent, RoundedCornerShape(8.dp))
                     .then(if (filled) Modifier else Modifier.border(1.dp, colors.lineStrong, RoundedCornerShape(8.dp)))
                     .clickable(enabled = enabled, role = Role.Button) { onAnswer(answer) }
@@ -560,7 +566,7 @@ private fun ErrorBanner(error: AgendaError, actions: AgendaActions) {
         if (error == AgendaError.Load || error == AgendaError.Network) {
             TextButton(onClick = actions::retry) { Text(stringResource(R.string.agenda_retry)) }
         } else {
-            IconButton(onClick = actions::dismissError, modifier = Modifier.size(44.dp)) {
+            IconButton(onClick = actions::dismissError, modifier = Modifier.size(Size.touch)) {
                 Icon(AgendaIcons.Close, contentDescription = stringResource(R.string.agenda_close), tint = colors.ink2, modifier = Modifier.size(18.dp))
             }
         }
@@ -588,7 +594,7 @@ fun CalendarsPanel(calendars: List<Calendar>, actions: AgendaActions) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .clickable(role = Role.Checkbox) { actions.toggleCalendar(calendar.id) },
+                        .toggleable(value = calendar.visible, role = Role.Checkbox) { actions.toggleCalendar(calendar.id) },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Space.s6),
                 ) {
@@ -674,7 +680,7 @@ private fun UndoBar(state: AgendaUiState, actions: AgendaActions, modifier: Modi
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text, modifier = Modifier.weight(1f).padding(vertical = Space.s5), fontSize = FontSize.md, color = colors.canvas)
-        TextButton(onClick = actions::undo, modifier = Modifier.heightIn(min = 44.dp)) {
+        TextButton(onClick = actions::undo, modifier = Modifier.heightIn(min = Size.touch)) {
             Text(stringResource(R.string.undo_action), color = colors.canvas, fontWeight = FontWeight.SemiBold)
         }
     }

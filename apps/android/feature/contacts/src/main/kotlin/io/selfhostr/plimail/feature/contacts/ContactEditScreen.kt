@@ -96,7 +96,7 @@ fun ContactEditScreen(state: ContactEditUiState, actions: ContactEditActions) {
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = Space.s4),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = actions::cancel, modifier = Modifier.heightIn(min = 44.dp)) {
+                TextButton(onClick = actions::cancel, modifier = Modifier.heightIn(min = Size.touch)) {
                     Text(stringResource(R.string.contacts_cancel), color = colors.ink2, style = TextStyle(fontSize = FontSize.input))
                 }
                 Text(
@@ -106,7 +106,7 @@ fun ContactEditScreen(state: ContactEditUiState, actions: ContactEditActions) {
                     color = colors.ink,
                 )
                 Box(contentAlignment = Alignment.Center) {
-                    TextButton(onClick = actions::save, enabled = !state.saving && !state.loading, modifier = Modifier.heightIn(min = 44.dp)) {
+                    TextButton(onClick = actions::save, enabled = !state.saving && !state.loading, modifier = Modifier.heightIn(min = Size.touch)) {
                         if (state.saving) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         } else {
@@ -218,7 +218,7 @@ private fun Removable(value: String, removable: Boolean, onRemove: () -> Unit, f
 @Composable
 private fun AddLink(label: String, onClick: () -> Unit) {
     Row(
-        modifier = Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClick = onClick),
+        modifier = Modifier.heightIn(min = Size.touch).clickable(role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s4),
     ) {
@@ -231,7 +231,7 @@ private fun AddLink(label: String, onClick: () -> Unit) {
 private fun TargetChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = PlimailTheme.colors
     Box(
-        modifier = Modifier.heightIn(min = 44.dp).clickable(role = Role.RadioButton, onClick = onClick).semantics { this.selected = selected },
+        modifier = Modifier.heightIn(min = Size.touch).clickable(role = Role.RadioButton, onClick = onClick).semantics { this.selected = selected },
         contentAlignment = Alignment.Center,
     ) {
         Box(

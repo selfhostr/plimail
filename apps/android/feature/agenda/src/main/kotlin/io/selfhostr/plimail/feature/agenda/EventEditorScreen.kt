@@ -3,6 +3,7 @@ package io.selfhostr.plimail.feature.agenda
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -95,7 +96,7 @@ fun EventEditorScreen(state: AgendaUiState, editor: EditorState, actions: Agenda
                 )
                 Box(
                     modifier = Modifier
-                        .heightIn(min = 44.dp)
+                        .heightIn(min = Size.touch)
                         .background(colors.primary, RoundedCornerShape(10.dp))
                         .clickable(enabled = !editor.saving && editor.calendarId.isNotEmpty(), role = Role.Button) { actions.save() }
                         .padding(horizontal = Space.s7, vertical = Space.s4),
@@ -222,7 +223,7 @@ private fun FieldBox(modifier: Modifier = Modifier, error: Boolean = false, onCl
 private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     val colors = PlimailTheme.colors
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Switch) { onChange(!checked) },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, modifier = Modifier.weight(1f), fontSize = FontSize.input, color = colors.ink)
@@ -314,13 +315,13 @@ private fun Attendees(editor: EditorState, actions: AgendaActions) {
         )
         editor.attendees.forEach { email ->
             Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = Size.touch),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.s4),
             ) {
                 Icon(AgendaIcons.People, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(20.dp))
                 Text(email, modifier = Modifier.weight(1f), fontSize = FontSize.base, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                IconButton(onClick = { actions.removeAttendee(email) }, modifier = Modifier.size(44.dp)) {
+                IconButton(onClick = { actions.removeAttendee(email) }, modifier = Modifier.size(Size.touch)) {
                     Icon(AgendaIcons.Close, contentDescription = stringResource(R.string.editor_remove_attendee, email), tint = colors.ink2, modifier = Modifier.size(18.dp))
                 }
             }

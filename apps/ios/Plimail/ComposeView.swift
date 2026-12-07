@@ -110,7 +110,7 @@ struct ComposeView: View {
             ) {
                 if !showsCopies {
                     Button("Cc, Cci") { showsCopies = true }
-                        .font(.system(size: 15))
+                        .plimailFont(15)
                         .foregroundStyle(Color.ink3)
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("showCopiesButton")
@@ -130,7 +130,7 @@ struct ComposeView: View {
             subjectRow
             if !files.isEmpty { fileList }
             TextField("", text: $text, prompt: Text("Votre message").foregroundStyle(Color.ink3), axis: .vertical)
-                .font(.system(size: 16))
+                .plimailFont(16)
                 .lineSpacing(5)
                 .foregroundStyle(Color.inkBody)
                 .lineLimit(10...)
@@ -140,7 +140,7 @@ struct ComposeView: View {
                 .accessibilityIdentifier("bodyField")
             if let quoted = draft.quotedBody {
                 Text(quoted)
-                    .font(.system(size: 14))
+                    .plimailFont(14)
                     .foregroundStyle(Color.ink2)
                     .lineSpacing(3)
                     .padding(.leading, 10)
@@ -159,7 +159,7 @@ struct ComposeView: View {
                 if hasContent { confirmingDiscard = true } else { dismiss() }
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 16, weight: .semibold))
+                    .plimailFont(16, weight: .semibold)
                     .foregroundStyle(Color.ink)
                     .frame(width: 36, height: 36)
                     .background(Color.surface2, in: Circle())
@@ -170,11 +170,11 @@ struct ComposeView: View {
             Spacer()
             VStack(spacing: 1) {
                 Text(draft.inReplyTo == nil ? "Nouveau message" : "Réponse")
-                    .font(.system(size: 17, weight: .semibold))
+                    .plimailFont(17, weight: .semibold)
                     .foregroundStyle(Color.ink)
                 if saving || (saved != nil && savedContent == content) {
                     Text(saving ? "Enregistrement…" : "Brouillon enregistré")
-                        .font(.system(size: 12))
+                        .plimailFont(12)
                         .foregroundStyle(Color.ink3)
                         .accessibilityIdentifier("draftStatus")
                 }
@@ -187,7 +187,7 @@ struct ComposeView: View {
                     if sending {
                         ProgressView().tint(Color.onPrimary)
                     } else {
-                        Image(systemName: "arrow.up").font(.system(size: 18, weight: .semibold))
+                        Image(systemName: "arrow.up").plimailFont(18, weight: .semibold)
                     }
                 }
                 .foregroundStyle(Color.onPrimary)
@@ -206,7 +206,7 @@ struct ComposeView: View {
 
     private var fromRow: some View {
         HStack(spacing: 10) {
-            Text("De").font(.system(size: 15)).foregroundStyle(Color.ink2).frame(width: 44, alignment: .leading)
+            Text("De").plimailFont(15).foregroundStyle(Color.ink2).frame(minWidth: 44, alignment: .leading)
             Menu {
                 ForEach(store.identities) { identity in
                     Button {
@@ -222,11 +222,11 @@ struct ComposeView: View {
             } label: {
                 HStack {
                     Text(sender?.email ?? "")
-                        .font(.system(size: 15))
+                        .plimailFont(15)
                         .foregroundStyle(Color.ink)
                         .lineLimit(1)
                     Spacer()
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 12)).foregroundStyle(Color.ink2)
+                    Image(systemName: "chevron.up.chevron.down").plimailFont(12).foregroundStyle(Color.ink2)
                 }
                 .frame(minHeight: 48)
                 .contentShape(Rectangle())
@@ -240,9 +240,9 @@ struct ComposeView: View {
 
     private var subjectRow: some View {
         HStack(spacing: 10) {
-            Text("Objet").font(.system(size: 15)).foregroundStyle(Color.ink2).frame(width: 44, alignment: .leading)
+            Text("Objet").plimailFont(15).foregroundStyle(Color.ink2).frame(minWidth: 44, alignment: .leading)
             TextField("", text: $subject)
-                .font(.system(size: 15))
+                .plimailFont(15)
                 .foregroundStyle(Color.ink)
                 .focused($focus, equals: .subject)
                 .submitLabel(.next)
@@ -263,8 +263,8 @@ struct ComposeView: View {
                     HStack(spacing: 12) {
                         InitialAvatar(initial: contact.initial, size: 32)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(contact.name).font(.system(size: 15)).foregroundStyle(Color.ink)
-                            Text(contact.email ?? "").font(.system(size: 13)).foregroundStyle(Color.ink2)
+                            Text(contact.name).plimailFont(15).foregroundStyle(Color.ink)
+                            Text(contact.email ?? "").plimailFont(13).foregroundStyle(Color.ink2)
                         }
                         Spacer()
                     }
@@ -283,14 +283,14 @@ struct ComposeView: View {
             HStack(spacing: 8) {
                 ForEach(files) { file in
                     HStack(spacing: 6) {
-                        Image(systemName: "doc").font(.system(size: 13))
-                        Text(file.filename).font(.system(size: 13)).lineLimit(1)
+                        Image(systemName: "doc").plimailFont(13)
+                        Text(file.filename).plimailFont(13).lineLimit(1)
                         Text(Int64(file.data.count).formatted(.byteCount(style: .file)))
-                            .font(.system(size: 12)).foregroundStyle(Color.ink2)
+                            .plimailFont(12).foregroundStyle(Color.ink2)
                         Button {
                             files.removeAll { $0.id == file.id }
                         } label: {
-                            Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
+                            Image(systemName: "xmark").plimailFont(11, weight: .semibold)
                                 .frame(width: 32, height: 44)
                                 .contentShape(Rectangle())
                         }
@@ -310,7 +310,7 @@ struct ComposeView: View {
         HStack(spacing: 2) {
             ToolButton(symbol: "paperclip", label: String(localized: "Joindre un fichier")) { importing = true }
             PhotosPicker(selection: $photos, maxSelectionCount: 10, matching: .images) {
-                Image(systemName: "camera").font(.system(size: 19))
+                Image(systemName: "camera").plimailFont(19)
                     .foregroundStyle(Color.inkSoft)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -321,7 +321,7 @@ struct ComposeView: View {
                 Toggle("Priorité haute", isOn: $highPriority)
                 Toggle("Demander un accusé de lecture", isOn: $readReceipt)
             } label: {
-                Image(systemName: "ellipsis").font(.system(size: 19))
+                Image(systemName: "ellipsis").plimailFont(19)
                     .foregroundStyle(Color.inkSoft)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -634,9 +634,9 @@ private struct RecipientField<Accessory: View>: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Text(label)
-                .font(.system(size: 15))
+                .plimailFont(15)
                 .foregroundStyle(Color.ink2)
-                .frame(width: 44, alignment: .leading)
+                .frame(minWidth: 44, alignment: .leading)
                 .frame(minHeight: 48)
             FlowLayout(spacing: 6) {
                 ForEach(addresses, id: \.self) { address in
@@ -644,12 +644,12 @@ private struct RecipientField<Accessory: View>: View {
                         addresses.removeAll { $0 == address }
                     } label: {
                         HStack(spacing: 4) {
-                            Text(address).font(.system(size: 14)).lineLimit(1)
-                            Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.ink2)
+                            Text(address).plimailFont(14).lineLimit(1)
+                            Image(systemName: "xmark").plimailFont(9, weight: .bold).foregroundStyle(Color.ink2)
                         }
                         .foregroundStyle(Color.ink)
                         .padding(.horizontal, 10)
-                        .frame(height: 30)
+                        .frame(minHeight: 30)
                         .background(Color.selected, in: Capsule())
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
@@ -659,7 +659,7 @@ private struct RecipientField<Accessory: View>: View {
                     .accessibilityHint("Retire ce destinataire")
                 }
                 TextField("", text: $text)
-                    .font(.system(size: 15))
+                    .plimailFont(15)
                     .foregroundStyle(Color.ink)
                     .keyboardType(.emailAddress)
                     .textContentType(.emailAddress)
@@ -753,7 +753,7 @@ private struct ToolButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 19))
+            Image(systemName: symbol).plimailFont(19)
                 .foregroundStyle(Color.inkSoft)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())

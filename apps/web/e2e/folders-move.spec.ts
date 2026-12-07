@@ -47,11 +47,16 @@ const row = (page: Page, name: RegExp) =>
 async function drag(page: Page, from: Locator, to: Locator) {
   await to.scrollIntoViewIfNeeded();
   const a = await from.boundingBox();
-  const b = await to.boundingBox();
-  if (!a || !b) throw new Error('rows not on screen');
+  if (!a) throw new Error('rows not on screen');
   await page.mouse.move(a.x + 60, a.y + a.height / 2);
   await page.mouse.down();
   await page.mouse.move(a.x + 70, a.y + a.height / 2 + 3, { steps: 3 });
+  // The Favoris drop target appears as soon as a folder is dragged and pushes the rows down: measure the
+  // target (and scroll to it again) now, not before the drag started.
+  await expect(page.locator('[data-favorites-drop]')).toBeVisible();
+  await to.scrollIntoViewIfNeeded();
+  const b = await to.boundingBox();
+  if (!b) throw new Error('rows not on screen');
   await page.mouse.move(b.x + 60, b.y + b.height / 2, { steps: 8 });
   await page.mouse.up();
 }

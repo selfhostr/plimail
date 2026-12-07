@@ -279,6 +279,7 @@ export class Session {
     this.loaded = JSON.stringify(data);
     this.destroyed = false;
     this.unlocking = false;
+    this.deviceId = null;
   }
 
   /** Leaves the current session without ending it (it stays in the store, for the bundle); no cookie for it. */

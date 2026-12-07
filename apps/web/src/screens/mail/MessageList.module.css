@@ -211,7 +211,7 @@
 .dot {
   position: absolute;
   top: calc(var(--space-6) + 12px);
-  left: var(--space-3);
+  left: 1px;
   width: 8px;
   height: 8px;
   border-radius: var(--radius-round);

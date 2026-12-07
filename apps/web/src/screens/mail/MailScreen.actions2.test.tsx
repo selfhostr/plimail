@@ -343,9 +343,8 @@ describe('reading pane reply button', () => {
     expect(within(reading).queryByRole('button', { name: 'Répondre à tous' })).toBeNull();
     expect(within(reading).queryByRole('button', { name: 'Transférer' })).toBeNull();
     const replyButton = await within(reading).findByRole('button', { name: 'Répondre' });
-    // Icon and chevron only: the name is the accessible name and the tooltip, not visible text.
+    // Icon and chevron only: the name is the accessible name, not visible text.
     expect(replyButton.textContent?.trim()).toBe('');
-    expect(replyButton.getAttribute('title')).toBe('Répondre');
     await user.click(replyButton);
     const menu = await screen.findByRole('menu', { name: 'Répondre' });
     expect(

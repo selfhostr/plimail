@@ -788,3 +788,47 @@ describe('StatusScheduler tick-mode cap (review of #437)', () => {
     for (const p of cut) expect(t.asked).toContain(p);
   });
 });
+
+describe('StatusScheduler.observeOn (counts after the user own change)', () => {
+  it('asks the changed folders on the given session at once, even tick-driven, and announces the counts', async () => {
+    const t = setup([mkFolder('INBOX'), mkFolder('A'), mkFolder('B')], () => goodAnswer, {
+      tickDriven: true,
+    });
+    await t.sched.observeOn('acc', t.client, ['A']);
+    expect(t.asked).toEqual(['A']);
+    expect(t.samples).toEqual(['A']);
+    expect(t.withClientCalls).not.toHaveBeenCalled();
+    expect(t.events).toEqual([{ type: 'folder_counts', accountId: 'acc' }]);
+  });
+
+  it('leaves the cycle state alone: the next tick still runs the regular cycle', async () => {
+    const t = setup([mkFolder('INBOX'), mkFolder('A')]);
+    await t.sched.observeOn('acc', t.client, ['INBOX']);
+    t.asked.length = 0;
+    await t.sched.tick();
+    expect(t.asked).toEqual(['INBOX', 'A']);
+  });
+
+  it('asks nothing for a folder that is not selectable or synced, nor for a stopped account', async () => {
+    const t = setup([mkFolder('INBOX')]);
+    await t.sched.observeOn('acc', t.client, ['Gone']);
+    const stopped = setup([mkFolder('INBOX')], () => goodAnswer, { active: () => false });
+    await stopped.sched.observeOn('acc', stopped.client, ['INBOX']);
+    expect([...t.asked, ...stopped.asked]).toEqual([]);
+    expect([...t.events, ...stopped.events]).toEqual([]);
+  });
+
+  it('never throws: a failed or timed out STATUS leaves the counts and the folder error to the cycles', async () => {
+    const failing = setup([mkFolder('INBOX')], () => new Error('NO'));
+    await expect(failing.sched.observeOn('acc', failing.client, ['INBOX'])).resolves.toBeUndefined();
+    expect(failing.errors).toEqual([]);
+    expect(failing.events).toEqual([]);
+
+    const hung = setup([mkFolder('INBOX')], () => new Promise(() => {}));
+    const done = hung.sched.observeOn('acc', hung.client, ['INBOX']);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(done).resolves.toBeUndefined();
+    expect(hung.closed).toHaveBeenCalled();
+    expect(hung.events).toEqual([]);
+  });
+});

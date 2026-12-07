@@ -444,7 +444,9 @@ export class ImapMailEngine implements MailEngine {
           }
           const flag = op.flag === 'read' ? '\\Seen' : '\\Flagged';
           // refused or gone: the row no longer names that message, the next sync settles it
-          const report = await setFlags(this.withClient, [ref], [flag], op.value ? 'add' : 'remove');
+          const report = await setFlags(this.withClient, [ref], [flag], op.value ? 'add' : 'remove', {
+            afterStore: this.countsAfterStore,
+          });
           return report.applied.length > 0;
         },
         bumpMarker: (op) => this.store.setFlagMarker(op.messageId, op.flag, new Date()),
@@ -892,7 +894,7 @@ export class ImapMailEngine implements MailEngine {
     if (refs.length === 0) return { applied: [], gone: [], refused: [] };
     let report: SetFlagsReport;
     try {
-      report = await setFlags(this.withClient, refs, flags, mode);
+      report = await setFlags(this.withClient, refs, flags, mode, { afterStore: this.countsAfterStore });
     } catch (err) {
       // The API has already applied the change locally: keep pushing it until it sticks. A queued push
       // checks the message again, so a ref that would have been refused is dropped there.
@@ -1213,7 +1215,14 @@ export class ImapMailEngine implements MailEngine {
     options: Pick<MarkAllReadOptions, 'retryDelaysMs' | 'chunkRetryDelayMs' | 'onProgress'>,
   ): Promise<MarkAllReadResult> {
     const { accountId, folder, uidCeiling } = op;
-    return markAllRead(this.withClient, accountId, folder, {
+    // the folder's server count is read again on the session that marked it, before it goes back
+    const withClient: WithClient = (id, fn) =>
+      this.withClient(id, async (client) => {
+        const out = await fn(client);
+        await this.scheduler.observeOn(id, client, [folder]);
+        return out;
+      });
+    return markAllRead(withClient, accountId, folder, {
       ...(options.retryDelaysMs ? { retryDelaysMs: options.retryDelaysMs } : {}),
       ...(options.chunkRetryDelayMs === undefined ? {} : { chunkRetryDelayMs: options.chunkRetryDelayMs }),
       ...(options.onProgress ? { onProgress: options.onProgress } : {}),
@@ -1640,6 +1649,15 @@ export class ImapMailEngine implements MailEngine {
       await this.store.setFlagMarker(cached.id, change.flag, new Date());
     return null;
   }
+
+  /**
+   * After a STORE of the user's, the folder's server count (what the sidebar shows, rule 70) is read
+   * again on the same session, before it goes back to the pool: the count follows the change in the time
+   * of one STATUS, whatever the connection mode, instead of after the prompt timer and a second lease
+   * (which waits behind a sync holding the pool) or, on a poll-only account, after the next tick.
+   */
+  private readonly countsAfterStore = (client: ImapFlow, accountId: string, folder: string): Promise<void> =>
+    this.scheduler.observeOn(accountId, client, [folder]);
 
   private refreshCounts(refs: MessageRef[]): void {
     for (const [accountId, group] of groupBy(refs, (r) => r.accountId))

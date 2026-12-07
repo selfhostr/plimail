@@ -31,7 +31,8 @@ JDK 17 and the Android SDK (platform 35). From this folder:
 | `core/auth` | `SessionRepository` (signed in or not), `KeystoreSessionStore` (device token sealed with a Keystore key), `DeviceSignIn`, `DeviceTokenRefresher`, `AppLock`, `QrPairing` and `QrApproval` (QR sign-in) |
 | `core/designsystem` | `PlimailTheme` (light and dark, colours of `packages/tokens`), `Space`, `Radius`, `FontSize`, buttons |
 | `core/push` | native push: `PushRegistrar` (relay and `push.register/unregisterDevice`), `WebPush` (aes128gcm decryption), `PlimailMessagingService` (FCM), `NewMailNotifier`, keys sealed by a Keystore key |
-| `core/testing` | `MainDispatcherExtension` (JUnit 5), `MockServer` (MockWebServer wired like the app) |
+| `core/database` | `MailCache` (Room): the last mail lists, accounts, folders and opened messages, for the start and without network |
+| `core/testing` | `MainDispatcherExtension` (JUnit 5), `MockServer` (MockWebServer wired like the app), `MemoryMailCache`, `TestNetwork` |
 | `feature/lock` | the lock screen (PIN pad, biometric prompt), drawn over the app by `MainActivity` while locked |
 | `feature/login` | sign-in with password and second factor (TOTP, recovery code, email code); the QR scan (CameraX and ZXing): pair this phone (flow A) or approve a browser (flow B) |
 
@@ -75,6 +76,21 @@ Every other property and request is unchanged.
   after `autoLockMinutes` (a server preference, shared with the web) in the background, when the user has a
   PIN. `auth.unlock` checks the PIN; its 5th failure signs the device out. Réglages > Verrouillage sets,
   changes and removes the PIN, the delay, and the biometric unlock (a convenience of the phone over the PIN).
+
+## Offline
+
+`MailCache` (`core/database`, Room) keeps what the server last sent: the first 500 rows of each list read, the
+accounts and their folders, and the last 200 messages opened with their bodies (as first shown, without the
+remote images). The server is the truth: a first page read replaces the list kept, a next page is appended,
+archived or deleted mail leaves it, and nothing kept is ever sent back. A list not yet read since the start
+shows what was kept, then the server's answer; the reader falls back on the kept message when the server
+cannot be reached (network, 5xx), and forgets one the server answers 404 for. An account gone from
+`accounts.list` takes its mail off the phone; sign-out (or a dead token) deletes the whole file. The file is
+in the app's private storage and never backed up.
+
+`NetworkMonitor` (`core/network`) follows the default network: without one, a thin « Hors ligne » banner sits
+over the app, actions that change mail (read, star, archive, delete, move) are refused at once with a toast
+rather than queued, and the list is read again when the network comes back.
 
 ## Tests
 

@@ -9,9 +9,11 @@ Commencez par regarder l'état, puis les logs.
   mail : mode (IDLE ou relevé périodique), dernière synchro, erreur.
 - **Pour un moniteur** : `GET /api/health` répond sans détail ; avec `HEALTH_TOKEN` (32 caractères au moins) et
   l'en-tête `Authorization: Bearer <jeton>`, il détaille chaque compte.
+
   ```bash
   curl -fsS http://127.0.0.1:3000/api/health
   ```
+
   Un compte est « dégradé » s'il n'est pas connecté, s'il porte une erreur, si IDLE manque, ou s'il n'a pas
   synchronisé depuis plus de 10 minutes. Une panne se voit, elle ne s'efface pas en silence.
 - **Pour un rapport à joindre à un ticket** : Réglages > Système > Rapport de diagnostic > « Générer le rapport ».

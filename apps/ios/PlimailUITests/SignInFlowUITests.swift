@@ -276,7 +276,7 @@ final class SignInFlowUITests: XCTestCase {
     }
 
     /// Signed in once, then started again with no network: the list and the message opened before are there, under
-    /// "Hors ligne", and an action that changes mail says it needs a connection.
+    /// "Hors ligne" and behind the PIN, and an action that changes mail says it needs a connection.
     @MainActor
     func testOfflineShowsTheKeptMail() throws {
         let app = launchAtCredentials()
@@ -295,9 +295,6 @@ final class SignInFlowUITests: XCTestCase {
         tap(app.staticTexts["Dîner samedi ?"], in: app)
         let greeting = NSPredicate(format: "label CONTAINS %@", "Bonjour Alex")
         XCTAssertTrue(app.webViews.staticTexts.matching(greeting).firstMatch.waitForExistence(timeout: 15))
-        // Left for a moment (under the PIN delay, so no lock), then closed.
-        XCUIDevice.shared.press(.home)
-        sleep(2)
         app.terminate()
 
         addTeardownBlock { [mockURL] in _ = SignInFlowUITests.mock("online", at: mockURL) }
@@ -308,6 +305,18 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(offline.descendants(matching: .any)["offlineBanner"].waitForExistence(timeout: 30))
         XCTAssertTrue(offline.staticTexts["Dîner samedi ?"].waitForExistence(timeout: 15), "the kept list")
         XCTAssertTrue(offline.buttons["chip-AL"].exists, "the kept accounts")
+        // Closed for longer than the account's delay: the kept mail opens behind the PIN, which only the server checks.
+        if offline.staticTexts["lockTitle"].waitForExistence(timeout: 5) {
+            screenshot("20-hors-ligne-verrou")
+            for digit in ["1", "2", "3", "4"] { offline.buttons["key-\(digit)"].tap() }
+            tap(offline.buttons["lockSubmit"], in: offline)
+            XCTAssertTrue(
+                offline.staticTexts["lockMessage"].waitForLabel("Vous êtes hors ligne. Réessayez une fois connecté."),
+                "no unlocking without the server")
+            XCTAssertTrue(SignInFlowUITests.mock("online", at: mockURL))
+            tap(offline.buttons["lockSubmit"], in: offline)
+            XCTAssertTrue(offline.staticTexts["lockTitle"].waitForDisappearance())
+        }
         screenshot("20-hors-ligne")
         tap(offline.staticTexts["Dîner samedi ?"], in: offline)
         XCTAssertTrue(

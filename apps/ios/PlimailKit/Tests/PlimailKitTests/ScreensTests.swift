@@ -267,6 +267,28 @@ private var utc: Calendar {
         #expect(try await client.cancelSend(pendingId: pendingId))
     }
 
+    @Test func snoozeSendsTheTimeAndUnsnoozeBringsItBack() async throws {
+        let (client, transport) = try await signedIn()
+        let until = Date(timeIntervalSinceNow: 3600)
+        try await client.snooze(messageId: "m-1", until: until)
+        #expect(transport.requests.last?.path == "/api/mail/messages/m-1/snooze")
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let sent = try #require(iso.date(from: try #require(transport.lastBody?["until"] as? String)))
+        #expect(abs(sent.timeIntervalSince(until)) < 1)
+        try await client.unsnooze(messageId: "m-1")
+        #expect(transport.requests.last?.path == "/api/mail/messages/m-1/unsnooze")
+    }
+
+    @Test func aMessageWithoutMessageIdCannotBeSnoozed() async throws {
+        let (client, _) = try await signedIn()
+        await #expect(
+            throws: PlimailError.rejected("badRequest", message: "Message has no Message-ID header — cannot snooze")
+        ) {
+            try await client.snooze(messageId: "m-nomid", until: Date(timeIntervalSinceNow: 3600))
+        }
+    }
+
     @Test func sendWithoutRecipientIsRefusedWithTheServerMessage() async throws {
         let (client, _) = try await signedIn()
         let from = SenderIdentity(accountId: "acc", name: "Alex", email: "alex@example.org")

@@ -21,6 +21,7 @@ struct ReadView: View {
     @State private var failure: String?
     @State private var showingImages = false
     @State private var moving = false
+    @State private var snoozing = false
     @State private var moveTarget: Mailbox?
     @State private var confirmingDelete = false
     @State private var preview: URL?
@@ -124,6 +125,9 @@ struct ReadView: View {
         }
         .quickLookPreview($preview)
         .sheet(item: $shared) { file in ActivitySheet(url: file.url).presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $snoozing) {
+            SnoozeSheet { date in remove(.snooze(date)) }
+        }
     }
 
     private var subject: String {
@@ -255,6 +259,15 @@ struct ReadView: View {
                     Label(
                         detail?.isStarred == true ? "Ne plus suivre" : "Suivre",
                         systemImage: detail?.isStarred == true ? "star.slash" : "star")
+                }
+                if detail?.folder.lowercased() == "snoozed" {
+                    Button { remove(.wake) } label: {
+                        Label("Remettre dans la boîte maintenant", systemImage: "tray.and.arrow.down")
+                    }
+                    .accessibilityIdentifier("wakeButton")
+                } else {
+                    Button { snoozing = true } label: { Label("Plus tard…", systemImage: "clock") }
+                        .accessibilityIdentifier("snoozeButton")
                 }
                 Button { Task { await markJunk() } } label: {
                     Label("Indésirable", systemImage: "xmark.bin")

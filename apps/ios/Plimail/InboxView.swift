@@ -590,6 +590,8 @@ struct InboxView: View {
     private func toggleStar(_ message: MessageSummary) {
         let id = message.id
         let starred = !message.isStarred
+        let store = self.store
+        let model = self.model
         update(id) { $0.isStarred = starred }
         guard store.sample == nil else { return }
         Task {

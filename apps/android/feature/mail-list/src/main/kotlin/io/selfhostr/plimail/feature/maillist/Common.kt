@@ -13,11 +13,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.feature.maillist.data.FolderKind
 
@@ -46,6 +48,8 @@ internal fun AccountBadge(chip: AccountChip, size: Dp, fontSize: TextUnit, modif
         contentAlignment = Alignment.Center,
     ) {
         // The mockup writes on the colour in canvas-dark ink, in both themes.
-        Text(chip.initials, style = TextStyle(fontSize = fontSize, fontWeight = FontWeight.SemiBold), color = Color(0xFF07080A))
+        // Initials in a fixed circle do not grow with the system font: the account's name is its description.
+        val fixed = (fontSize.value / LocalDensity.current.fontScale).sp
+        Text(chip.initials, style = TextStyle(fontSize = fixed, fontWeight = FontWeight.SemiBold), color = Color(0xFF07080A))
     }
 }

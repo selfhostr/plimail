@@ -145,7 +145,7 @@ fun QrApproveScreen(info: ApprovalInfo, state: QrUiState, now: Instant, actions:
             TextButton(
                 onClick = actions::notMe,
                 enabled = !state.busy,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = Size.touch),
             ) { Text(stringResource(R.string.qr_not_me), style = TextStyle(fontSize = FontSize.md), color = colors.ink2) }
         }
     }
@@ -214,7 +214,7 @@ private fun Details(userAgent: String) {
     val colors = PlimailTheme.colors
     var open by rememberSaveable { mutableStateOf(false) }
     Column {
-        TextButton(onClick = { open = !open }, modifier = Modifier.heightIn(min = 44.dp)) {
+        TextButton(onClick = { open = !open }, modifier = Modifier.heightIn(min = Size.touch)) {
             Text(
                 (if (open) "▾ " else "▸ ") + stringResource(R.string.qr_approve_details),
                 style = TextStyle(fontSize = FontSize.md),

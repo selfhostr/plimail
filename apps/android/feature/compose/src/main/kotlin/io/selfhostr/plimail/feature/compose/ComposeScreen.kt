@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.PlimailIcons
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
@@ -243,7 +244,7 @@ private fun TopBar(state: ComposeUiState, actions: ComposeActions) {
     Box(modifier = Modifier.fillMaxWidth().padding(start = Space.s4, end = Space.s4, top = Space.s4, bottom = Space.s3)) {
         // Always there, top left (retour 90): closes at once when nothing was written, else offers to keep the
         // draft.
-        IconButton(onClick = actions::cancel, modifier = Modifier.align(Alignment.CenterStart).size(44.dp)) {
+        IconButton(onClick = actions::cancel, modifier = Modifier.align(Alignment.CenterStart).size(Size.touch)) {
             Icon(PlimailIcons.Close, contentDescription = stringResource(R.string.compose_close), tint = colors.ink, modifier = Modifier.size(24.dp))
         }
         Text(
@@ -255,7 +256,7 @@ private fun TopBar(state: ComposeUiState, actions: ComposeActions) {
         val busy = state.phase != SendPhase.Editing
         val description = stringResource(R.string.compose_send)
         Box(
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = Space.s3).size(44.dp).background(colors.primary, CircleShape)
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = Space.s3).size(Size.touch).background(colors.primary, CircleShape)
                 .clickable(enabled = state.editable, onClick = actions::send)
                 .semantics { contentDescription = description },
             contentAlignment = Alignment.Center,
@@ -282,7 +283,7 @@ private fun ErrorBanner(error: ComposeError?, actions: ComposeActions) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(errorText(error), modifier = Modifier.weight(1f), color = colors.warningInk, style = TextStyle(fontSize = FontSize.base))
-        IconButton(onClick = actions::dismissError, modifier = Modifier.size(44.dp)) {
+        IconButton(onClick = actions::dismissError, modifier = Modifier.size(Size.touch)) {
             Icon(ComposeIcons.Close, contentDescription = stringResource(R.string.compose_dismiss), tint = colors.ink2, modifier = Modifier.size(16.dp))
         }
     }
@@ -372,7 +373,7 @@ private fun FromRow(state: ComposeUiState, actions: ComposeActions) {
     FieldRow(label = stringResource(R.string.compose_from)) {
         Box(modifier = Modifier.weight(1f)) {
             Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp)
+                modifier = Modifier.fillMaxWidth().heightIn(min = Size.touch)
                     .clickable(enabled = state.editable && state.identities.size > 1) { open = true }
                     .semantics { contentDescription = "$choose, ${state.from?.email.orEmpty()}" },
                 verticalAlignment = Alignment.CenterVertically,
@@ -435,7 +436,7 @@ private fun RecipientRow(field: RecipientField, label: String, state: ComposeUiS
             if (field == RecipientField.To && !state.showCcBcc) {
                 Text(
                     stringResource(R.string.compose_cc_bcc),
-                    modifier = Modifier.clickable(onClick = actions::showCcBcc).heightIn(min = 44.dp).padding(start = Space.s4, top = 12.dp),
+                    modifier = Modifier.clickable(onClick = actions::showCcBcc).heightIn(min = Size.touch).padding(start = Space.s4, top = 12.dp),
                     color = colors.ink3,
                     style = TextStyle(fontSize = FontSize.lg),
                 )
@@ -463,10 +464,10 @@ private fun Chip(recipient: Recipient, enabled: Boolean, onRemove: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = 220.dp),
         )
-        // A 26 dp slot in the 30 dp chip of the mockup, with a 44 dp touch target centred on it.
+        // A 26 dp slot in the 30 dp chip of the mockup, with a 48 dp touch target centred on it.
         Box(modifier = Modifier.size(26.dp), contentAlignment = Alignment.Center) {
             Box(
-                modifier = Modifier.requiredSize(44.dp).clickable(enabled = enabled, onClick = onRemove).semantics { contentDescription = remove },
+                modifier = Modifier.requiredSize(Size.touch).clickable(enabled = enabled, onClick = onRemove).semantics { contentDescription = remove },
                 contentAlignment = Alignment.Center,
             ) { Icon(ComposeIcons.Close, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(12.dp)) }
         }
@@ -537,8 +538,8 @@ private fun InlineField(
         cursorBrush = SolidColor(colors.ink),
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
-        modifier = modifier.heightIn(min = 36.dp).semantics { contentDescription = description },
-        decorationBox = { inner -> Box(contentAlignment = Alignment.CenterStart, modifier = Modifier.heightIn(min = 36.dp)) { inner() } },
+        modifier = modifier.heightIn(min = Size.touch).semantics { contentDescription = description },
+        decorationBox = { inner -> Box(contentAlignment = Alignment.CenterStart, modifier = Modifier.heightIn(min = Size.touch)) { inner() } },
     )
 }
 
@@ -591,7 +592,7 @@ private fun Body(state: ComposeUiState, actions: ComposeActions) {
 private fun SmallAction(text: String, onClick: () -> Unit) {
     Text(
         text,
-        modifier = Modifier.heightIn(min = 44.dp).clickable(onClick = onClick).padding(vertical = 12.dp),
+        modifier = Modifier.heightIn(min = Size.touch).clickable(onClick = onClick).padding(vertical = 12.dp),
         color = PlimailTheme.colors.info,
         style = TextStyle(fontSize = FontSize.base),
     )
@@ -631,7 +632,7 @@ private fun Attachments(state: ComposeUiState, actions: ComposeActions) {
                         }
                     }
                 }
-                IconButton(onClick = { actions.removeAttachment(a.key) }, enabled = state.editable, modifier = Modifier.size(44.dp)) {
+                IconButton(onClick = { actions.removeAttachment(a.key) }, enabled = state.editable, modifier = Modifier.size(Size.touch)) {
                     Icon(ComposeIcons.Close, contentDescription = remove, tint = colors.ink2, modifier = Modifier.size(16.dp))
                 }
             }
@@ -696,7 +697,7 @@ private fun HeldBar(text: String, onUndo: (() -> Unit)?) {
     ) {
         Text(text, modifier = Modifier.weight(1f), color = colors.ink, style = TextStyle(fontSize = FontSize.lg))
         if (onUndo != null) {
-            TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = 44.dp)) {
+            TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = Size.touch)) {
                 Text(stringResource(R.string.compose_undo), color = colors.info, style = TextStyle(fontSize = FontSize.input, fontWeight = FontWeight.SemiBold))
             }
         }
@@ -726,7 +727,7 @@ private fun ToolButton(icon: ImageVector, label: String, onClick: () -> Unit, en
     IconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.size(44.dp).background(if (selected) colors.selected else colors.surface, RoundedCornerShape(10.dp)),
+        modifier = Modifier.size(Size.touch).background(if (selected) colors.selected else colors.surface, RoundedCornerShape(10.dp)),
     ) { Icon(icon, contentDescription = label, tint = if (enabled) colors.inkSoft else colors.ink3, modifier = Modifier.size(20.dp)) }
 }
 
@@ -740,7 +741,7 @@ private fun EmojiButton(enabled: Boolean, actions: ComposeActions) {
                 Row {
                     row.forEach { e ->
                         Box(
-                            modifier = Modifier.size(44.dp).clickable {
+                            modifier = Modifier.size(Size.touch).clickable {
                                 open = false
                                 actions.insert(e)
                             },
@@ -816,7 +817,7 @@ private fun AiSheet(chat: AiChatState, actions: ComposeActions) {
                         color = colors.ink,
                         style = TextStyle(fontSize = FontSize.navTitle, fontWeight = FontWeight.SemiBold),
                     )
-                    IconButton(onClick = actions::closeAi, modifier = Modifier.size(44.dp)) {
+                    IconButton(onClick = actions::closeAi, modifier = Modifier.size(Size.touch)) {
                         Icon(ComposeIcons.Close, contentDescription = close, tint = colors.ink2, modifier = Modifier.size(16.dp))
                     }
                 }
@@ -848,7 +849,7 @@ private fun AiSheet(chat: AiChatState, actions: ComposeActions) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
                     val field = stringResource(R.string.compose_ai_field)
                     Box(
-                        modifier = Modifier.weight(1f).heightIn(min = 44.dp).border(1.dp, colors.lineStrong, RoundedCornerShape(Radius.field))
+                        modifier = Modifier.weight(1f).heightIn(min = Size.touch).border(1.dp, colors.lineStrong, RoundedCornerShape(Radius.field))
                             .padding(horizontal = Space.s6, vertical = Space.s4),
                         contentAlignment = Alignment.CenterStart,
                     ) {
@@ -868,7 +869,7 @@ private fun AiSheet(chat: AiChatState, actions: ComposeActions) {
                     val ask = stringResource(R.string.compose_ai_ask)
                     val canAsk = !chat.streaming && chat.input.isNotBlank()
                     Box(
-                        modifier = Modifier.size(44.dp).background(if (canAsk) colors.primary else colors.selected, CircleShape)
+                        modifier = Modifier.size(Size.touch).background(if (canAsk) colors.primary else colors.selected, CircleShape)
                             .clickable(enabled = canAsk, onClick = actions::askAi).semantics { contentDescription = ask },
                         contentAlignment = Alignment.Center,
                     ) {

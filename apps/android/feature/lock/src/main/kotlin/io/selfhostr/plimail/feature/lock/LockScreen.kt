@@ -52,6 +52,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.auth.BiometricSupport
+import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Space
@@ -153,7 +154,7 @@ fun LockScreen(state: LockUiState, actions: LockActions) {
                 }
             }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { confirm = true }, enabled = !state.signingOut, modifier = Modifier.heightIn(min = 44.dp)) {
+            TextButton(onClick = { confirm = true }, enabled = !state.signingOut, modifier = Modifier.heightIn(min = Size.touch)) {
                 Text(stringResource(R.string.lock_sign_out), fontSize = FontSize.base, color = colors.ink2)
             }
         }

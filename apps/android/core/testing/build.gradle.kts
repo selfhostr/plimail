@@ -1,5 +1,5 @@
 plugins {
-    id("plimail.android.library")
+    id("plimail.android.compose")
 }
 
 android {
@@ -13,4 +13,7 @@ dependencies {
     api(libs.kotlinx.coroutines.test)
     api(libs.turbine)
     api(libs.okhttp.mockwebserver)
+    api(platform(libs.compose.bom))
+    api(libs.compose.ui.test)
+    api(libs.compose.ui)
 }

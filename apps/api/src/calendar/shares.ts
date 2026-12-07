@@ -8,7 +8,8 @@
 // - A bound user sees the share only while they hold the proof; a binding to a user without one (the 0019
 //   backfill bound shares to holders of unproven addresses) gives way to the one user who proves the address,
 //   and the share is pending again for that user.
-import type { Database } from '@plimail/core';
+import { createHash } from 'node:crypto';
+import { type Database, decrypt, encrypt } from '@plimail/core';
 import { type ColumnType, type Generated, sql } from 'kysely';
 import {
   firstVerifiedAddressSql,
@@ -28,7 +29,16 @@ type SharesTable = {
   status: ColumnType<string, string | undefined, string>;
   created_at: Generated<Date>;
 };
-type LinksTable = { calendar_id: string; token: string; created_at: Generated<Date> };
+// `token` is the clear token of a link made before 0064 (or by the old backend): sealPublicLinkTokens moves it
+// into `token_hash` (SHA-256, hex: the lookup key) and `token_enc` (AES-GCM under the instance key: what the
+// share dialog shows again) and sets it to NULL.
+type LinksTable = {
+  calendar_id: string;
+  token: string | null;
+  token_hash: string | null;
+  token_enc: string | null;
+  created_at: Generated<Date>;
+};
 type RecipientsTable = { share_id: string; user_id: string };
 type Tables = {
   calendar_shares: SharesTable;
@@ -378,4 +388,47 @@ export async function mergeIcs(
     'END:VCALENDAR',
     '',
   ].join('\r\n');
+}
+
+/** What the lookup of a public link compares: SHA-256 of the token, hex. The token itself is never stored. */
+export const publicTokenHash = (token: string): string => createHash('sha256').update(token).digest('hex');
+
+/** The token of a stored link, to show it again: decrypted, or the clear one not yet sealed. Null if neither. */
+export function publicLinkToken(
+  row: { token: string | null; token_enc: string | null },
+  encryptionKey: string,
+): string | null {
+  if (row.token_enc) return decrypt(row.token_enc, encryptionKey, { error: () => {} });
+  return row.token;
+}
+
+/** The two stored forms of a new token: its hash (lookup) and its encrypted copy (display). */
+export const sealedToken = (token: string, encryptionKey: string) => ({
+  token: null,
+  token_hash: publicTokenHash(token),
+  token_enc: encrypt(token, encryptionKey),
+});
+
+/**
+ * Seals the links that still hold a clear token (made before 0064, or by the old backend after a rollback):
+ * hash and encrypted copy are written, the clear token is erased. Idempotent, safe with several replicas (each
+ * row is updated only while it still holds its clear token). Returns how many links it sealed.
+ */
+export async function sealPublicLinkTokens(db: Database, encryptionKey: string): Promise<number> {
+  const rows = await sharing(db)
+    .selectFrom('calendar_public_links')
+    .select(['calendar_id', 'token'])
+    .where('token', 'is not', null)
+    .execute();
+  let sealed = 0;
+  for (const r of rows) {
+    const done = await sharing(db)
+      .updateTable('calendar_public_links')
+      .set(sealedToken(r.token as string, encryptionKey))
+      .where('calendar_id', '=', r.calendar_id)
+      .where('token', '=', r.token as string)
+      .executeTakeFirst();
+    sealed += Number(done.numUpdatedRows);
+  }
+  return sealed;
 }

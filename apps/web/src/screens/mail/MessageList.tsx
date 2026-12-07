@@ -330,6 +330,7 @@ function MessageRow(
       onDragStart={(e) => props.onDragStart(e, entry)}
       onDragEnd={props.onDragEnd}
     >
+      {unread && <span className={s.dot} aria-hidden="true" />}
       <span className={s.toggleCell}>
         {thread && (
           <button

@@ -1,0 +1,382 @@
+import { ApiError } from '@plimail/client';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import {
+  Check,
+  ConfirmDialog,
+  ErrorText,
+  Field,
+  Grid,
+  Group,
+  kit,
+  List,
+  Loading,
+  Note,
+  PrimaryButton,
+  Row,
+  Status,
+  TextButton,
+} from '../settings/kit/Kit.tsx';
+import { k } from '../settings/kit/strings.ts';
+import s from './Admin.module.css';
+import { executeRestore, planRestore, type RestorePlan, type RestoreResult } from './backupApi.ts';
+import { errorText, isForbidden, useBackupConfirm, useBackupPrepare, useBackupReauth } from './queries.ts';
+import { ad, bytes, dayTime } from './strings.ts';
+
+const b = ad.backup;
+const PASSPHRASE_MIN = 12;
+
+/** The server's `code` in the page's words, else its own message, else the generic sentence. */
+export function backupError(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.code && b.errors[err.code]) return b.errors[err.code] as string;
+    return errorText(err);
+  }
+  return k.saveError;
+}
+
+const clock = (iso: string) =>
+  new Date(iso).toLocaleTimeString('fr-CH', { hour: '2-digit', minute: '2-digit' });
+
+// ── 1. Confirming who is asking ─────────────────────────────────────────────
+
+function Confirm({ kind, until }: { kind: string; until: string | null }) {
+  const confirm = useBackupConfirm();
+  const [secret, setSecret] = useState('');
+  const totp = kind === 'totp';
+  const submit = (ev: FormEvent) => {
+    ev.preventDefault();
+    if (!secret.trim()) return;
+    confirm.mutate(totp ? { totpCode: secret.trim() } : { password: secret }, {
+      onSuccess: () => setSecret(''),
+    });
+  };
+  if (kind === 'totpSetup') return <Note>{b.totpSetup}</Note>;
+  if (kind === 'oidc') return <Note>{b.oidc}</Note>;
+  return (
+    <form className={s.form} onSubmit={submit} aria-label={b.confirmTitle}>
+      {until && <Status tone="ok">{b.confirmedUntil(clock(until))}</Status>}
+      <Field
+        label={totp ? b.totp : b.password}
+        type={totp ? 'text' : 'password'}
+        value={secret}
+        onChange={setSecret}
+        autoComplete={totp ? 'one-time-code' : 'current-password'}
+        inputMode={totp ? 'numeric' : undefined}
+        hint={totp ? b.totpHint : undefined}
+      />
+      <div className={s.actions}>
+        <PrimaryButton type="submit" isDisabled={confirm.isPending || !secret.trim()}>
+          {confirm.isPending ? k.pending : b.confirm}
+        </PrimaryButton>
+      </div>
+      {confirm.error && <ErrorText>{backupError(confirm.error)}</ErrorText>}
+    </form>
+  );
+}
+
+// ── 2. Download ─────────────────────────────────────────────────────────────
+
+/** « Utilisateurs 3, Comptes mail 5 ». */
+function countsText(counts: Record<string, number>): string {
+  return Object.entries(counts)
+    .map(([kind, n]) => `${b.kinds[kind] ?? kind} ${n}`)
+    .join(', ');
+}
+
+function Warnings({ list }: { list: readonly { code: string; message: string }[] }) {
+  if (list.length === 0) return null;
+  return (
+    <ul className={s.warnings}>
+      {list.map((w) => (
+        <li key={w.code}>{b.warnings[w.code] ?? w.message}</li>
+      ))}
+    </ul>
+  );
+}
+
+function Export() {
+  const prepare = useBackupPrepare();
+  const [secrets, setSecrets] = useState(true);
+  const [pass, setPass] = useState('');
+  const [again, setAgain] = useState('');
+  const [tried, setTried] = useState(false);
+  const short = [...pass].length < PASSPHRASE_MIN;
+  const passError = tried && short ? b.tooShort : null;
+  const againError = tried && !short && again !== pass ? b.mismatch : null;
+  const submit = (ev: FormEvent) => {
+    ev.preventDefault();
+    setTried(true);
+    if (short || again !== pass) return;
+    prepare.mutate({ includeSecrets: secrets, passphrase: pass });
+  };
+  const ready = prepare.data;
+  return (
+    <>
+      <form className={s.form} onSubmit={submit} noValidate aria-label={b.exportTitle}>
+        <Check label={b.secrets} checked={secrets} onChange={setSecrets} />
+        {!secrets && <Note>{b.secretsHint}</Note>}
+        <Field
+          label={b.passphrase}
+          type="password"
+          value={pass}
+          onChange={setPass}
+          error={passError}
+          hint={b.passphraseHint}
+          autoComplete="new-password"
+        />
+        <Field
+          label={b.passphraseAgain}
+          type="password"
+          value={again}
+          onChange={setAgain}
+          error={againError}
+          autoComplete="new-password"
+        />
+        <div className={s.actions}>
+          <PrimaryButton type="submit" isDisabled={prepare.isPending}>
+            {prepare.isPending ? k.pending : b.prepare}
+          </PrimaryButton>
+        </div>
+        {prepare.error && <ErrorText>{backupError(prepare.error)}</ErrorText>}
+      </form>
+      {ready && (
+        <div className={s.form} role="status">
+          <Row
+            label={b.ready}
+            hint={`${b.readyHint(bytes(ready.size), 60)} ${ready.includesSecrets ? b.withSecrets : b.withoutSecrets}.`}
+          >
+            <a
+              className={kit.textBtn}
+              href={`/api/admin/backup?token=${encodeURIComponent(ready.token)}`}
+              download={ready.filename}
+            >
+              {b.download}
+            </a>
+          </Row>
+          <Note>{`${b.contents} : ${countsText(ready.counts)}`}</Note>
+          <Warnings list={ready.warnings} />
+        </div>
+      )}
+    </>
+  );
+}
+
+// ── 3. Restore ──────────────────────────────────────────────────────────────
+
+function Counts({ counts, empty }: { counts: Record<string, number>; empty: string }) {
+  const rows = Object.entries(counts).filter(([, n]) => n > 0);
+  if (rows.length === 0) return <Note>{empty}</Note>;
+  return (
+    <List label={b.toRestore}>
+      {rows.map(([kind, n]) => (
+        <li key={kind}>
+          <Row label={b.kinds[kind] ?? kind}>
+            <span>{n}</span>
+          </Row>
+        </li>
+      ))}
+    </List>
+  );
+}
+
+function Restore() {
+  const input = useRef<HTMLInputElement>(null);
+  const fileId = useId();
+  const [file, setFile] = useState<File | null>(null);
+  const [pass, setPass] = useState('');
+  const [analysing, setAnalysing] = useState(false);
+  const [plan, setPlan] = useState<RestorePlan | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState('');
+  const [result, setResult] = useState<RestoreResult | null>(null);
+  const [dialogError, setDialogError] = useState<string | null>(null);
+  const c = b.restoreConfirm;
+
+  // Another file or passphrase is another plan: the preview and the confirmation are dropped.
+  const reset = () => {
+    setPlan(null);
+    setError(null);
+    setResult(null);
+  };
+
+  const analyse = async (ev: FormEvent) => {
+    ev.preventDefault();
+    if (!file) return;
+    reset();
+    setAnalysing(true);
+    try {
+      setPlan(await planRestore(file, pass));
+    } catch (err) {
+      setError(backupError(err));
+    } finally {
+      setAnalysing(false);
+    }
+  };
+
+  const run = async () => {
+    if (!file || !plan) return;
+    setRunning(true);
+    setDialogError(null);
+    try {
+      const done = await executeRestore(file, pass, plan, (kind, rows) =>
+        setProgress(b.progress(b.kinds[kind] ?? kind, rows)),
+      );
+      setAsking(false);
+      setPlan(null);
+      setResult(done);
+    } catch (err) {
+      setDialogError(backupError(err));
+    } finally {
+      setRunning(false);
+      setTyped('');
+    }
+  };
+
+  const existing = plan ? Object.values(plan.existing).reduce((n, x) => n + x, 0) : 0;
+  const others = plan?.existing.users ?? 0;
+  return (
+    <>
+      <form className={s.form} onSubmit={analyse} aria-label={b.restoreTitle}>
+        <div className={s.fileLabel}>
+          <label htmlFor={fileId}>{b.file}</label>
+          <input
+            id={fileId}
+            ref={input}
+            type="file"
+            accept=".gz,.tgz,application/gzip,application/x-gzip"
+            aria-describedby={`${fileId}-hint`}
+            onChange={(e) => {
+              setFile(e.target.files?.[0] ?? null);
+              reset();
+            }}
+          />
+          <span id={`${fileId}-hint`} className={kit.hint}>
+            {b.fileHint}
+          </span>
+        </div>
+        <Field
+          label={b.restorePassphrase}
+          type="password"
+          value={pass}
+          onChange={(v) => {
+            setPass(v);
+            reset();
+          }}
+          autoComplete="off"
+        />
+        <div className={s.actions}>
+          <PrimaryButton type="submit" isDisabled={!file || analysing}>
+            {analysing ? b.analysing : b.analyse}
+          </PrimaryButton>
+        </div>
+        {error && <ErrorText>{error}</ErrorText>}
+      </form>
+
+      {plan && (
+        <div className={s.form}>
+          <h3 className={s.sub}>{b.previewTitle}</h3>
+          <Note>{b.previewHint}</Note>
+          <Row
+            label={b.createdAt}
+            hint={`${dayTime(plan.createdAt)} — ${plan.app.name} ${plan.app.version}`}
+          />
+          <Row label={b.includesSecrets}>
+            <Status tone={plan.includesSecrets ? 'ok' : 'warn'}>
+              {plan.includesSecrets ? b.withSecrets : b.withoutSecrets}
+            </Status>
+          </Row>
+          <h3 className={s.sub}>{b.toRestore}</h3>
+          <Counts counts={plan.counts} empty={b.nothingToRemove} />
+          <h3 className={s.sub}>{b.toRemove}</h3>
+          <Counts counts={plan.existing} empty={b.nothingToRemove} />
+          <Warnings list={plan.warnings} />
+          <Note>{plan.staysSignedIn ? b.staysSignedIn : b.signsOut}</Note>
+          {plan.alreadyRestored && <Note>{b.alreadyRestored}</Note>}
+          <div className={s.actions}>
+            <TextButton danger onPress={() => setAsking(true)} isDisabled={plan.alreadyRestored}>
+              {b.restore}
+            </TextButton>
+          </div>
+        </div>
+      )}
+
+      <p role="status" className={s.notice}>
+        {running ? `${b.running} ${progress}` : ''}
+        {result ? (result.alreadyRestored ? b.doneNothing : b.done(result.rows)) : ''}
+      </p>
+      {result && (
+        <div className={s.form}>
+          {result.signedOut && <Note>{b.doneSignedOut}</Note>}
+          <div className={s.actions}>
+            <PrimaryButton onPress={() => window.location.assign('/')}>
+              {result.signedOut ? b.signIn : b.reload}
+            </PrimaryButton>
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={asking}
+        title={c.title}
+        body={others > 0 ? c.bodyWipe(others) : c.body}
+        confirmLabel={c.action}
+        pending={running}
+        canConfirm={typed === c.word}
+        error={dialogError}
+        onCancel={() => {
+          setAsking(false);
+          setTyped('');
+          setDialogError(null);
+        }}
+        onConfirm={run}
+      >
+        <Field label={c.typeLabel} value={typed} onChange={setTyped} autoComplete="off" />
+      </ConfirmDialog>
+    </>
+  );
+}
+
+// ── The page ────────────────────────────────────────────────────────────────
+
+export function BackupSection({ onForbidden }: { onForbidden: () => void }) {
+  const reauth = useBackupReauth();
+  const { refetch } = reauth;
+  useEffect(() => {
+    if (isForbidden(reauth.error)) onForbidden();
+  }, [reauth.error, onForbidden]);
+
+  // The confirmation lapses after 5 minutes: ask the server again then, so the forms lock themselves.
+  const until = reauth.data?.confirmedUntil ?? null;
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!until) return;
+    const left = Date.parse(until) - Date.now();
+    if (left <= 0) return;
+    const timer = setTimeout(() => {
+      setNow(Date.now());
+      void refetch();
+    }, left + 500);
+    return () => clearTimeout(timer);
+  }, [until, refetch]);
+  const confirmed = !!until && Date.parse(until) > now;
+
+  if (reauth.isPending) return <Loading />;
+  if (reauth.isError) return isForbidden(reauth.error) ? null : <ErrorText>{k.loadError}</ErrorText>;
+  const locked = !confirmed;
+  return (
+    <Grid>
+      <Group title={b.confirmTitle} info={b.confirmInfo} wide>
+        <Confirm kind={reauth.data.reauth} until={confirmed ? until : null} />
+      </Group>
+      <Group title={b.exportTitle} info={b.exportInfo} wide>
+        {locked ? <Note>{b.needConfirm}</Note> : <Export />}
+      </Group>
+      <Group title={b.restoreTitle} info={b.restoreInfo} wide>
+        {locked ? <Note>{b.needConfirm}</Note> : <Restore />}
+      </Group>
+    </Grid>
+  );
+}

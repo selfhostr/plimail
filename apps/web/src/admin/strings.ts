@@ -12,12 +12,14 @@ export const ad = {
     users: 'Utilisateurs',
     signup: 'Inscriptions',
     email: 'E-mail système',
+    backup: 'Sauvegarde',
     health: 'Santé',
     audit: "Journal d'audit",
   } satisfies Record<AdminSectionId, string>,
   hints: {
     users: 'Les comptes de cette instance : rôles, double authentification, sessions et suppression.',
     signup: 'Qui peut créer un compte, et les invitations envoyées.',
+    backup: "Télécharger une sauvegarde de la configuration de l'instance, ou la restaurer.",
     email:
       "Le compte SMTP par lequel l'instance envoie ses propres mails : invitations et réinitialisations.",
     health:
@@ -210,6 +212,120 @@ export const ad = {
     removed: 'Configuration supprimée.',
     required: 'Obligatoire.',
     badPort: 'Un port de 1 à 65535.',
+  },
+
+  backup: {
+    confirmTitle: 'Confirmer votre identité',
+    confirmInfo:
+      "Une sauvegarde contient les identifiants de tous les comptes et une restauration remplace toute l'instance : confirmez que c'est bien vous. La confirmation vaut 5 minutes, dans cette session.",
+    confirmedUntil: (time: string) => `Identité confirmée jusqu'à ${time}.`,
+    password: 'Mot de passe',
+    totp: 'Code de double authentification',
+    totpHint: 'Le code à 6 chiffres de votre application. Chaque code ne sert qu’une fois.',
+    confirm: 'Confirmer',
+    totpSetup:
+      "L'instance exige la double authentification et vous ne l'avez pas encore activée. Activez-la dans Réglages, Sécurité, puis revenez ici.",
+    oidc: "Votre compte n'a pas de mot de passe (ou la connexion par mot de passe est coupée) : une sauvegarde ou une restauration n'est pas possible depuis ce compte.",
+    needConfirm: "Confirmez d'abord votre identité.",
+
+    exportTitle: 'Télécharger une sauvegarde',
+    exportInfo:
+      "Réglages, utilisateurs, comptes mail, règles, agendas et contacts. Le courrier n'est pas inclus : il se resynchronise depuis les serveurs IMAP.",
+    secrets: 'Inclure les mots de passe et les clés',
+    secretsHint:
+      'Sans eux, personne ne peut se reconnecter aux comptes mail après la restauration : chaque mot de passe est à ressaisir.',
+    passphrase: 'Phrase secrète',
+    passphraseHint:
+      '12 caractères au moins. Elle signe la sauvegarde et chiffre les secrets. Plimail ne la garde pas : perdue, la sauvegarde ne se restaure plus.',
+    passphraseAgain: 'Confirmer la phrase secrète',
+    tooShort: 'Au moins 12 caractères.',
+    mismatch: 'Les deux phrases ne correspondent pas.',
+    prepare: 'Préparer la sauvegarde',
+    ready: 'Sauvegarde prête',
+    readyHint: (size: string, secs: number) =>
+      `${size}. Le lien ne marche qu'une fois, pendant ${secs} secondes.`,
+    download: 'Télécharger la sauvegarde',
+    contents: 'Contenu',
+    withSecrets: 'Avec secrets',
+    withoutSecrets: 'Sans secrets',
+
+    restoreTitle: 'Restaurer une sauvegarde',
+    restoreInfo:
+      "La restauration remplace les utilisateurs, comptes, règles, agendas et réglages de cette instance par ceux de la sauvegarde. Rien n'est écrit avant votre dernière confirmation.",
+    file: 'Fichier de sauvegarde',
+    fileHint: '.tar.gz téléchargé depuis une instance Plimail.',
+    restorePassphrase: 'Phrase secrète de la sauvegarde',
+    analyse: 'Analyser',
+    analysing: 'Analyse…',
+    previewTitle: 'Ce que la restauration fera',
+    previewHint: 'Aucune écriture pour le moment.',
+    createdAt: 'Sauvegarde du',
+    version: 'Version',
+    includesSecrets: 'Secrets',
+    toRestore: 'Données restaurées',
+    toRemove: 'Données remplacées',
+    nothingToRemove: 'Rien',
+    alreadyRestored: "Cette sauvegarde est déjà celle de l'instance : la restaurer ne changerait rien.",
+    staysSignedIn: 'Vous restez connecté.',
+    signsOut: 'Vous serez déconnecté : aucun administrateur de même nom dans la sauvegarde.',
+    restore: 'Restaurer…',
+    restoreConfirm: {
+      title: "Remplacer toute l'instance ?",
+      body: 'Les utilisateurs, comptes, règles, agendas et réglages actuels sont supprimés puis remplacés par ceux de la sauvegarde. Cette opération est définitive.',
+      bodyWipe: (n: number) =>
+        `Les utilisateurs, comptes, règles, agendas et réglages actuels sont supprimés puis remplacés par ceux de la sauvegarde, dont ${n} autre${n > 1 ? 's' : ''} utilisateur${n > 1 ? 's' : ''} que vous. Cette opération est définitive.`,
+      word: 'RESTAURER',
+      typeLabel: 'Tapez « RESTAURER » pour confirmer',
+      action: 'Remplacer et restaurer',
+    },
+    running: 'Restauration en cours…',
+    progress: (kind: string, rows: number) => `${kind} : ${rows}`,
+    done: (rows: number) => `Restauration terminée : ${rows} enregistrement${rows > 1 ? 's' : ''}.`,
+    doneNothing: 'Rien à restaurer : la sauvegarde est déjà celle de l’instance.',
+    doneSignedOut: 'Vous avez été déconnecté.',
+    reload: "Recharger l'application",
+    signIn: 'Se reconnecter',
+
+    kinds: {
+      users: 'Utilisateurs',
+      system: 'Réglages',
+      signatures: 'Signatures',
+      accounts: 'Comptes mail',
+      rules: 'Règles',
+      calendars: 'Agendas',
+      contacts: 'Contacts',
+      pgp: 'Clés PGP',
+      scheduled: 'Envois programmés',
+      snoozed: 'Mails reportés',
+    } as Record<string, string>,
+    warnings: {
+      no_secrets:
+        'Sans secrets : les comptes mail demanderont leur mot de passe, la 2FA sera désactivée et la connexion SSO coupée.',
+      undecryptable_secrets:
+        'Des valeurs ne se déchiffrent pas avec la clé de cette instance : elles ont été laissées de côté.',
+      passkeys_excluded:
+        "Les clés d'accès ne sont jamais sauvegardées : chacun devra en enregistrer de nouvelles.",
+      signed_out: 'Vous serez déconnecté après la restauration.',
+      other_version: "Cette sauvegarde vient d'une autre version de Plimail.",
+    } as Record<string, string>,
+    errors: {
+      reauth_required: "Confirmez d'abord votre identité.",
+      job_running: 'Une sauvegarde ou une restauration est déjà en cours. Réessayez quand elle est finie.',
+      weak_passphrase: 'La phrase secrète est trop courte : 12 caractères au moins.',
+      backup_failed: "La sauvegarde a échoué. Rien n'a été modifié.",
+      unclassified:
+        "La sauvegarde est impossible tant qu'une mise à jour de la base n'est pas prise en compte (voir les journaux du serveur).",
+      invalid_backup: "Ce fichier n'est pas une sauvegarde Plimail valide. Rien n'a été modifié.",
+      unsupported_format:
+        "Cette sauvegarde vient d'une version plus récente de Plimail. Mettez l'instance à jour.",
+      tampered: 'Le fichier est altéré ou la phrase secrète est fausse. Rien n’a été modifié.',
+      passphrase_required: 'Cette sauvegarde contient des secrets : saisissez sa phrase secrète.',
+      wrong_passphrase: 'Phrase secrète incorrecte.',
+      too_large: 'Le fichier est trop gros pour cette instance.',
+      plan_changed: "Le fichier ou l'instance a changé depuis l'analyse. Analysez de nouveau.",
+      wipe_required: 'Confirmez le remplacement des autres utilisateurs.',
+      unsupported_type: 'Le fichier doit être une archive .tar.gz.',
+    } as Record<string, string>,
   },
 
   health: {

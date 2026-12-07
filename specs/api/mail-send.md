@@ -287,6 +287,31 @@ Secure (password-protected) messages are removed: the frontend's protected send 
 `/api/secure-messages` first, which fails, so it never reaches `/api/mail/send`.
 Source: `frontend/src/utils/secureSend.js` l. 93-128.
 
+### Autocrypt
+
+A send and a scheduled send (not a reaction, not a draft) carry an `Autocrypt:` header (Autocrypt Level 1)
+when the user has a usable key for the From address (account or alias), so correspondents' mail programs
+learn it. The header is on the message as sent and as filed in Sent, in the outer headers of an OpenPGP
+message.
+
+- The key: one of the user's own keys (`pgp_keys`) whose user IDs hold exactly that address, never a stale
+  one, a key the user imported before one Plimail generated, then the newest (as the web app chooses it).
+- `keydata`: the public key only, cut down to the primary key with its own direct-key signatures, the user ID
+  of the From address with its self-certifications, and the current encryption subkey with its binding
+  signatures. Other user IDs, third-party certifications and other subkeys stay out. A revoked or expired
+  key, one without a valid user ID for the address or nothing to encrypt to gives no header. The bytes are
+  read back and refused if any secret key packet is in them.
+- Left out above 12 KiB of keydata, when the user turned automatic keys off (`preferences.pgpAutoKeys:
+  false`), and for an address that cannot go in the header as is.
+- `prefer-encrypt=mutual` only with `preferences.pgpAutoEncrypt: true`; Level 1's default is no preference.
+- Folded: `addr=...; [prefer-encrypt=mutual;]`, then `keydata=` and the base64 over lines of 76 characters,
+  each continuation starting with a space (at most 78 characters a line). Read back by
+  `packages/mime/src/pgp/autocrypt.ts`.
+- Never fails a send: preferences that cannot be read, a key lookup that throws or a key that cannot be read
+  leave the header out and log a warning; the message still goes.
+
+Source: backend/src/services/autocrypt.js:1-170, backend/src/services/outgoingMail.js:25-27,326.
+
 ### WebSocket events emitted here
 
 - `{ "type": "drafts_changed", "accountId": string }` to the user, after a draft save or delete

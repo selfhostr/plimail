@@ -72,7 +72,7 @@ struct ScaledFont: ViewModifier {
     let design: Font.Design
     let digits: Bool
 
-    init(size: CGFloat, weight: Font.Weight, design: Font.Design, digits: Bool) {
+    nonisolated init(size: CGFloat, weight: Font.Weight, design: Font.Design, digits: Bool) {
         let style: Font.TextStyle =
             switch size {
             case ..<11.5: .caption2
@@ -100,7 +100,7 @@ struct ScaledFont: ViewModifier {
 
 extension View {
     /// `.font(.system(size:))` that follows Dynamic Type. Put Text-only modifiers (`kerning`) before it.
-    func plimailFont(
+    nonisolated func plimailFont(
         _ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default, digits: Bool = false
     ) -> some View {
         modifier(ScaledFont(size: size, weight: weight, design: design, digits: digits))

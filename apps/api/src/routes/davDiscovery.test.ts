@@ -3,9 +3,10 @@
 import { encrypt } from '@plimail/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fakeRemoteDav } from '../addressBooks/fakeRemoteDav.ts';
+import { backgroundIdle } from '../background.ts';
 import { createKit, type Kit } from '../calendar/testKit.ts';
 import type { DavDiscovery, DavDiscoveryInput } from '../davDiscovery/discover.ts';
-import { CONFIRMATIONS_PER_MINUTE } from '../davDiscovery/mailPassword.ts';
+import { CONFIRMATION_FAILURES_PER_DAY, CONFIRMATIONS_PER_MINUTE } from '../davDiscovery/mailPassword.ts';
 import { FoundOrigins } from '../davDiscovery/services.ts';
 import { addressBookRuntime } from './addressBooks.ts';
 import { DISCOVERIES_PER_MINUTE } from './davDiscovery.ts';
@@ -308,6 +309,31 @@ describe('an SRV target outside the domain needs the mail password typed again',
     const body = { accountId: id, serverUrl: 'https://dav.example.org/dav/', confirmPassword: 'guess' };
     for (let i = 0; i < CONFIRMATIONS_PER_MINUTE; i++) {
       expect((await kit.call('POST', '/api/calendar/accounts/from-mail', body)).status).toBe(400);
+    }
+    const res = await kit.call('POST', '/api/calendar/accounts/from-mail', {
+      ...body,
+      confirmPassword: 'mailpw',
+    });
+    expect(res.status).toBe(429);
+    expect(kit.deps.calendar.seen).toHaveLength(0);
+  });
+
+  it('logs a wrong confirmation, and stops guesses after a day of them', async () => {
+    const { mail } = await setup(SUGGESTED);
+    const id = await mail();
+    await kit.call('POST', '/api/dav-discovery', { accountId: id });
+    const body = { accountId: id, serverUrl: 'https://dav.example.org/dav/', confirmPassword: 'guess' };
+    expect((await kit.call('POST', '/api/calendar/accounts/from-mail', body)).status).toBe(400);
+    await backgroundIdle();
+    const logged = await kit.pg.db
+      .selectFrom('auth_events')
+      .select('success')
+      .where('event_type', '=', 'mail_password_confirm_failed')
+      .execute();
+    expect(logged).toEqual([{ success: false }]);
+    const limiter = kit.deps.mailAccounts.rateLimiter;
+    for (let i = 0; i < CONFIRMATION_FAILURES_PER_DAY; i++) {
+      limiter.consume(`mail-password-confirm-day:${kit.userId}`, CONFIRMATION_FAILURES_PER_DAY, 86_400_000);
     }
     const res = await kit.call('POST', '/api/calendar/accounts/from-mail', {
       ...body,

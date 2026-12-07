@@ -701,7 +701,7 @@ export function registerAuthRoutes(api: Api): void {
     const session = c.get('session');
     // The screen lock holds a browser session; a native app locks itself (its token is never stored locked).
     if (session.deviceId) {
-      return c.json({ error: 'The screen lock is for browser sessions', code: 'device_session' }, 400);
+      return c.json({ error: 'The screen lock is for browser sessions', code: 'device_session' }, 403);
     }
     session.data.locked = true;
     // Whoever unlocks has typed the PIN, not signed in: the 10-minute grace of `requireReauth` ends here.

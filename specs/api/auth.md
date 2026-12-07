@@ -350,8 +350,8 @@ New (native apps, Android and iOS): a long-lived, revocable credential per devic
   it. Each closes the device's sockets.
 - **Pruning.** Every hour, with the `auth_events` retention, rows revoked more than 90 days ago or idle for
   more than 90 days (they can never sign in again) are deleted.
-- **Screen lock.** It holds browser sessions only: [auth.lock](#authlock) with a token answers 400, the app
-  locks itself.
+- **Screen lock.** It holds browser sessions only: [auth.lock](#authlock) and the browser-session routes
+  (add, switch, logout, logout-all) with a token answer 403 `device_session`, the app locks itself.
 - **Not counted.** A bad bearer token is not counted against the sign-in budget (256 random bits cannot be
   guessed; counting would lock out an app that retries with a revoked token).
 
@@ -1056,7 +1056,7 @@ Source: new.
 Sets `locked = true`, drops `reauthAt` (whoever unlocks types the PIN, which is not a sign-in: a sensitive
 change after the unlock asks for the password, or the PIN, again), saves the session, then closes the sockets
 of this session with reason `Locked`.
-New: with a [device token](#device-tokens), `400 { "error": "The screen lock is for browser sessions",
+New: with a [device token](#device-tokens), `403 { "error": "The screen lock is for browser sessions",
 "code": "device_session" }` (a device session is never stored, so it could not stay locked).
 A request of this session already in flight keeps the lock when it saves later (see
 [Storage in Postgres](#storage-in-postgres)).

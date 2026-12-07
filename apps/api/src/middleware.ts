@@ -191,7 +191,8 @@ const NO_EXPECTED_USER =
 export const expectedUserGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
   const expected = c.req.header(EXPECTED_USER_HEADER);
   const session = c.get('session');
-  const userId = session.userId;
+  // A device token names its own user; the header is for browsers.
+  const userId = session.deviceId ? undefined : session.userId;
   if (expected && userId && expected !== userId) {
     return c.json({ error: 'Another user is active in this browser', code: USER_SWITCHED }, 409);
   }

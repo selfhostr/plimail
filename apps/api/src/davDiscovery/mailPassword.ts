@@ -7,6 +7,7 @@
 // - `no`: anywhere else. Else a session alone could send the password anywhere.
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { splitAddress } from '../accounts/autodiscover.ts';
+import { logAuthEvent } from '../auth/events.ts';
 import type { OwnedMailAccount } from '../calendar/store.ts';
 import type { AppDeps } from '../env.ts';
 import { davDiscoveryOf } from './services.ts';
@@ -15,6 +16,10 @@ export type MailPasswordVerdict = 'yes' | 'confirm' | 'no';
 
 /** Typed confirmations a user may send per minute (each one is a guess at the mail password). */
 export const CONFIRMATIONS_PER_MINUTE = 5;
+
+/** Wrong typed confirmations a user may make per day, on top of the per-minute limit. */
+export const CONFIRMATION_FAILURES_PER_DAY = 20;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const norm = (h: string) => h.trim().toLowerCase().replace(/\.+$/, '');
 
@@ -81,7 +86,13 @@ export function confirmationRefusal(
     60_000,
   );
   if (rate.limited) return { error: 'Too many attempts, try again in a minute', status: 429 };
+  const dayKey = `mail-password-confirm-day:${userId}`;
+  if (deps.mailAccounts.rateLimiter.full(dayKey, CONFIRMATION_FAILURES_PER_DAY)) {
+    return { error: 'Too many attempts, try again tomorrow', status: 429 };
+  }
   if (!samePassword(storedPassword, confirmPassword)) {
+    deps.mailAccounts.rateLimiter.consume(dayKey, CONFIRMATION_FAILURES_PER_DAY, DAY_MS);
+    void logAuthEvent(deps.db, deps.log, 'mail_password_confirm_failed', { userId, success: false });
     return { error: "This is not the mail account's password", code: 'mail_password_confirm' };
   }
   return null;

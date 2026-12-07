@@ -215,6 +215,9 @@ Notes:
   settings). Without it, or when it fails, nothing is sent (the answer to the user stays the same and the
   log says `system email not configured`): configure it, or password reset by email does not work. Only
   admin invites still fall back to the admin's own account with SMTP.
+- While the system email is down or not configured, users whose only second factor is the email code cannot
+  sign in: the login answers 503 instead of letting a password alone through. Such users should enrol an
+  authenticator app (TOTP) in their security settings, which does not depend on the system email.
 - Each of `IMAP_READ_ONLY`, `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `CARDDAV_READ_ONLY`, `OAUTH_REFRESH_DISABLED` and
   `PUSH_DISABLED` (or `IMAP_READ_ONLY`, which implies it) that is on logs one warn line at boot
   (`IMAP_READ_ONLY_BOOT_LINE`, `SMTP_DISABLED_BOOT_LINE`, `CALDAV_READ_ONLY_BOOT_LINE`, `CARDDAV_READ_ONLY_BOOT_LINE`,

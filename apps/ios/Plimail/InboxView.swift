@@ -133,7 +133,14 @@ struct InboxView: View {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("listTitle")
                 Spacer(minLength: 0)
-                if selection != nil {
+                if let chosen = selection {
+                    Button(chosen.count == displayed.count ? "Aucun" : "Tout sélectionner") {
+                        selection = chosen.count == displayed.count ? [] : Set(displayed.map(\.id))
+                    }
+                    .font(.system(size: 15))
+                    .foregroundStyle(Color.info)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("selectAllButton")
                     Button("Terminé") { selection = nil }
                         .font(.system(size: 15))
                         .foregroundStyle(Color.info)
@@ -260,8 +267,20 @@ struct InboxView: View {
                     Label("Archiver", systemImage: "archivebox")
                 }
                 .tint(Color.connector)
+                Button { Task { await markJunk(message) } } label: {
+                    Label("Indésirable", systemImage: "xmark.bin")
+                }
+                .tint(Color.ink3)
                 }
             }
+    }
+
+    private func markJunk(_ message: MessageSummary) async {
+        guard let junk = await store.junkMailbox(accountId: message.accountId) else {
+            store.show(String(localized: "Ce compte n'a pas de dossier Indésirables."), isError: true)
+            return
+        }
+        remove(message, .move(junk))
     }
 
     // MARK: Selection
@@ -303,11 +322,55 @@ struct InboxView: View {
             SelectionButton(symbol: "trash", title: String(localized: "Corbeille"), id: "selectionTrash") {
                 removeSelection(.trash)
             }
+            Menu {
+                let allStarred = messages.allSatisfy(\.isStarred)
+                Button { starSelection(!allStarred) } label: {
+                    Label(allStarred ? "Ne plus suivre" : "Suivre", systemImage: allStarred ? "star.slash" : "star")
+                }
+                .accessibilityIdentifier("selectionStar")
+                Button { Task { await junkSelection() } } label: {
+                    Label("Indésirable", systemImage: "xmark.bin")
+                }
+                .disabled(!oneAccount)
+                .accessibilityIdentifier("selectionJunk")
+            } label: {
+                SelectionLabel(symbol: "ellipsis", title: String(localized: "Plus"))
+            }
+            .accessibilityIdentifier("selectionMore")
         }
         .disabled(none)
         .opacity(none ? 0.4 : 1)
         .background(Color.canvas.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { RowDivider() }
+    }
+
+    private func starSelection(_ starred: Bool) {
+        let chosen = selectedMessages.filter { $0.isStarred != starred }
+        let store = self.store
+        let model = self.model
+        selection = nil
+        for message in chosen {
+            let id = message.id
+            update(id) { $0.isStarred = starred }
+            guard store.sample == nil else { continue }
+            Task {
+                do {
+                    try await store.client.setStarred(messageId: id, starred)
+                } catch {
+                    update(id) { $0.isStarred = !starred }
+                    if let text = model.failure(error) { store.show(text, isError: true) }
+                }
+            }
+        }
+    }
+
+    private func junkSelection() async {
+        guard let first = selectedMessages.first else { return }
+        guard let junk = await store.junkMailbox(accountId: first.accountId) else {
+            store.show(String(localized: "Ce compte n'a pas de dossier Indésirables."), isError: true)
+            return
+        }
+        removeSelection(.move(junk))
     }
 
     private func markSelection(read: Bool) {
@@ -790,6 +853,20 @@ extension [Mailbox] {
 }
 
 /// An icon over its label in the selection bar.
+private struct SelectionLabel: View {
+    let symbol: String
+    let title: String
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Image(systemName: symbol).font(.system(size: 19)).foregroundStyle(Color.ink).frame(height: 24)
+            Text(title).font(.system(size: 11)).foregroundStyle(Color.ink2)
+        }
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .contentShape(Rectangle())
+    }
+}
+
 private struct SelectionButton: View {
     let symbol: String
     let title: String
@@ -797,15 +874,8 @@ private struct SelectionButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            VStack(spacing: 3) {
-                Image(systemName: symbol).font(.system(size: 19)).foregroundStyle(Color.ink).frame(height: 24)
-                Text(title).font(.system(size: 11)).foregroundStyle(Color.ink2)
-            }
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(id)
+        Button(action: action) { SelectionLabel(symbol: symbol, title: title) }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(id)
     }
 }

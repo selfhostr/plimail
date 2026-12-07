@@ -461,12 +461,12 @@ extension PlimailClient {
         if email != (original.email ?? "") {
             let emails = (email.isEmpty ? [] : [email]) + original.otherEmails
             input.emails = emails.enumerated().map {
-                .init(value: $0.element, type: original.kinds["email:\($0.element)"], primary: $0.offset == 0)
+                .init(value: $0.element, _type: original.kinds["email:\($0.element)"], primary: $0.offset == 0)
             }
         }
         if phone != (original.phones.first ?? "") {
             let phones = (phone.isEmpty ? [] : [phone]) + original.phones.dropFirst()
-            input.phones = phones.map { .init(value: $0, type: original.kinds["phone:\($0)"]) }
+            input.phones = phones.map { .init(value: $0, _type: original.kinds["phone:\($0)"]) }
         }
         if organization != (original.organization ?? "") { input.organization = organization }
         return try await signedIn {
@@ -563,8 +563,8 @@ extension Contact {
             id: row.id, name: name, email: email, otherEmails: emails.filter { $0 != email },
             phones: row.phones.map(\.value), organization: row.organization?.nilIfEmpty, isCollected: row.isAuto,
             kinds: Dictionary(
-                row.emails.compactMap { e in e.type.map { ("email:\(e.value)", $0) } }
-                    + row.phones.compactMap { p in p.type.map { ("phone:\(p.value)", $0) } },
+                row.emails.compactMap { e in e._type.map { ("email:\(e.value)", $0) } }
+                    + row.phones.compactMap { p in p._type.map { ("phone:\(p.value)", $0) } },
                 uniquingKeysWith: { first, _ in first }))
     }
 
@@ -578,8 +578,8 @@ extension Contact {
             id: row.id, name: name, email: email, otherEmails: emails.filter { $0 != email },
             phones: row.phones.map(\.value), organization: row.organization?.nilIfEmpty, isCollected: row.isAuto,
             kinds: Dictionary(
-                row.emails.compactMap { e in e.type.map { ("email:\(e.value)", $0) } }
-                    + row.phones.compactMap { p in p.type.map { ("phone:\(p.value)", $0) } },
+                row.emails.compactMap { e in e._type.map { ("email:\(e.value)", $0) } }
+                    + row.phones.compactMap { p in p._type.map { ("phone:\(p.value)", $0) } },
                 uniquingKeysWith: { first, _ in first }))
     }
 }

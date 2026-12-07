@@ -323,19 +323,40 @@
   display: flex;
   flex-shrink: 0;
   flex-direction: column;
-  border: 1px solid var(--c-line);
-  border-radius: var(--radius-block);
+  width: 360px;
+  min-height: 0;
+  border-left: 1px solid var(--c-line);
   background: var(--c-surface);
+}
+
+@media (max-width: 760px) {
+  .chat {
+    width: auto;
+    height: 45%;
+    border-top: 1px solid var(--c-line);
+    border-left: 0;
+  }
+}
+
+.chat .panelHead {
+  min-height: 44px;
+  border-bottom: 1px solid var(--c-line);
 }
 
 .chatLog {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: var(--space-5);
-  max-height: 260px;
-  padding: 0 var(--space-6) var(--space-5);
+  min-height: 0;
+  padding: var(--space-5) var(--space-6);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.chatOff {
+  flex: 1;
+  overflow-y: auto;
 }
 
 .chatHint {
@@ -407,6 +428,7 @@
 
 .turnActions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-3);
 }
 
@@ -435,4 +457,37 @@
 
 .chatInput::placeholder {
   color: var(--c-ink-3);
+}
+
+/* The Assistant button of Écrire: a labelled button, filled while its conversation is open. */
+.assistantToggle {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-3);
+  height: var(--size-icon-button);
+  padding: 0 var(--space-5);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  cursor: pointer;
+  outline: none;
+  white-space: nowrap;
+}
+
+.assistantToggle[data-hovered] {
+  background: var(--c-line);
+}
+
+.assistantToggle[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.assistantToggle[aria-expanded="true"] {
+  border-color: var(--c-primary);
+  background: var(--c-primary);
+  color: var(--c-on-primary);
 }

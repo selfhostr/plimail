@@ -448,6 +448,42 @@ extension PlimailClient {
         }
     }
 
+    /// Saves the form over `original`. The form holds one address and one number: the others the contact has are
+    /// sent back as they are, because a present list replaces the stored one.
+    public func update(_ original: Contact, to edit: NewContact) async throws -> Contact {
+        let email = edit.email.trimmingCharacters(in: .whitespaces)
+        let phone = edit.phone.trimmingCharacters(in: .whitespaces)
+        let emails = (email.isEmpty ? [] : [email]) + original.otherEmails
+        let phones = (phone.isEmpty ? [] : [phone]) + original.phones.dropFirst()
+        let input = Components.Schemas.ContactInput(
+            displayName: edit.name.trimmingCharacters(in: .whitespaces),
+            emails: emails.enumerated().map { .init(value: $0.element, primary: $0.offset == 0) },
+            phones: phones.map { .init(value: $0) },
+            organization: edit.organization.trimmingCharacters(in: .whitespaces)
+        )
+        return try await signedIn {
+            switch try await client.contactsUpdate(path: .init(id: original.id), body: .json(input)) {
+            case .ok(let ok): return Contact(try ok.body.json)
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case .notFound(let r): throw PlimailError.rejected("notFound", message: try? r.body.json.error)
+            case .conflict(let r): throw PlimailError.rejected("conflict", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    public func deleteContact(id: String) async throws {
+        try await signedIn {
+            switch try await client.contactsDelete(path: .init(id: id)) {
+            case .ok: return
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .notFound: return  // already gone
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
     // MARK: Settings
 
     public func sessions() async throws -> [DeviceSession] {

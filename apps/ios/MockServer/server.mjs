@@ -359,6 +359,20 @@ createServer(async (req, res) => {
       organization: input.organization ?? null,
     });
   }
+  if (route === 'PATCH /api/contacts/c0000000-0000-4000-8000-000000000001') {
+    const input = await readJson(req);
+    const { has_contact_photo, ...base } = contacts[0];
+    return send(res, 200, {
+      ...base,
+      display_name: input.displayName ?? null,
+      primary_email: input.emails?.[0]?.value ?? null,
+      emails: input.emails ?? [],
+      phones: input.phones ?? [],
+      organization: input.organization ?? null,
+      is_auto: false,
+    });
+  }
+  if (route === 'DELETE /api/contacts/c0000000-0000-4000-8000-000000000001') return send(res, 200, { ok: true });
   if (route === 'GET /api/auth/sessions') return send(res, 200, sessions);
   send(res, 404, { error: 'Not found' });
 }).listen(Number(process.env.PORT ?? 8787), () => console.log('mock API ready'));

@@ -373,6 +373,28 @@ private var utc: Calendar {
         #expect(transport.lastBody?["phones"] == nil)
     }
 
+    @Test func editedContactKeepsItsOtherAddressesAndNumbers() async throws {
+        let (client, transport) = try await signedIn()
+        let original = Contact(
+            id: "c0000000-0000-4000-8000-000000000001", name: "Camille Durand", email: "camille@example.net",
+            otherEmails: ["c.durand@example.org"], phones: ["+41 79 123 45 67", "+41 21 555 00 00"])
+        let contact = try await client.update(
+            original, to: NewContact(name: " Camille D. ", email: "camille@example.com", phone: "+41 79 000 00 00"))
+        #expect(contact.name == "Camille D.")
+        #expect(contact.email == "camille@example.com")
+        #expect(contact.otherEmails == ["c.durand@example.org"])
+        #expect(contact.phones == ["+41 79 000 00 00", "+41 21 555 00 00"])
+        #expect(transport.requests.last?.method == .patch)
+        #expect(contact.organization == nil)
+    }
+
+    @Test func deletedContactIsDeletedOnTheServer() async throws {
+        let (client, transport) = try await signedIn()
+        try await client.deleteContact(id: "c0000000-0000-4000-8000-000000000001")
+        #expect(transport.requests.last?.method == .delete)
+        #expect(transport.requests.last?.path == "/api/contacts/c0000000-0000-4000-8000-000000000001")
+    }
+
     @Test func sessionsNameTheirDevice() async throws {
         let (client, _) = try await signedIn()
         let sessions = try await client.sessions()

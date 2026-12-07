@@ -51,6 +51,8 @@ filter:
     - calendar_replyEvent
     - contacts_list
     - contacts_create
+    - contacts_update
+    - contacts_delete
     - auth_sessions
     - signatures_list
     - signatures_create

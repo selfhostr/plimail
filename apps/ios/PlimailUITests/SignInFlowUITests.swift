@@ -206,6 +206,30 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Camille Durand"].waitForDisappearance())
         XCTAssertTrue(app.staticTexts["Jonas Weber"].exists)
 
+        // Editing a contact (the creation form, filled in), then deleting it with "Annuler" in the toast.
+        tap(app.buttons["filter-saved"], in: app)
+        XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 15))
+        tap(app.staticTexts["Camille Durand"], in: app)
+        XCTAssertTrue(tap(app.buttons["contactMenu"], in: app, until: app.buttons["editContactButton"]))
+        tap(app.buttons["editContactButton"], in: app)
+        let organization = app.textFields["contactOrganizationField"]
+        XCTAssertTrue(organization.waitForExistence(timeout: 15))
+        tap(organization, in: app)
+        organization.typeText("Atelier Durand")
+        tap(app.buttons["saveContactButton"], in: app)
+        XCTAssertTrue(app.staticTexts["Atelier Durand"].waitForExistence(timeout: 15), "the detail shows the edit")
+        XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Contact modifié"))
+        screenshot("12b-contact-modifie")
+        XCTAssertTrue(tap(app.buttons["contactMenu"], in: app, until: app.buttons["deleteContactButton"]))
+        tap(app.buttons["deleteContactButton"], in: app)
+        XCTAssertTrue(app.buttons["confirmDeleteContact"].waitForExistence(timeout: 15))
+        tap(app.buttons["confirmDeleteContact"], in: app)
+        XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Contact supprimé"))
+        XCTAssertTrue(app.staticTexts["Claire Dubois"].waitForExistence(timeout: 15), "back on the list")
+        XCTAssertFalse(app.staticTexts["Camille Durand"].exists, "gone from the list at once")
+        tap(app.buttons["toastUndo"], in: app)
+        XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 15), "\"Annuler\" puts it back")
+
         // Settings: the user, the accounts, the signed-in devices.
         tap(app.tabBars.buttons["Réglages"], in: app)
         XCTAssertTrue(app.buttons["devicesRow"].waitForExistence(timeout: 15))

@@ -253,6 +253,10 @@ struct ReadView: View {
                         detail?.isStarred == true ? "Ne plus suivre" : "Suivre",
                         systemImage: detail?.isStarred == true ? "star.slash" : "star")
                 }
+                Button { Task { await markJunk() } } label: {
+                    Label("Indésirable", systemImage: "xmark.bin")
+                }
+                .accessibilityIdentifier("junkButton")
             } label: {
                 ActionLabel(symbol: "ellipsis", title: String(localized: "Plus"))
             }
@@ -368,6 +372,15 @@ struct ReadView: View {
         } catch {
             if let message = model.failure(error) { store.show(message, isError: true) }
         }
+    }
+
+    private func markJunk() async {
+        guard let detail else { return }
+        guard let junk = await store.junkMailbox(accountId: detail.accountId) else {
+            store.show(String(localized: "Ce compte n'a pas de dossier Indésirables."), isError: true)
+            return
+        }
+        remove(.move(junk))
     }
 
     private func remove(_ removal: Removal) {

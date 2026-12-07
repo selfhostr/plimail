@@ -41,7 +41,7 @@ class PinException(val error: PinError) : Exception(error.name)
 
 /**
  * The app's own screen lock. The server lock (`auth.lock`) is for browser sessions: with a device token it
- * answers `400 device_session`, so the app locks itself after `autoLockMinutes` in the background, and checks
+ * answers `403 device_session`, so the app locks itself after `autoLockMinutes` in the background, and checks
  * the PIN with `auth.unlock` (specs/api/auth.md#authunlock): the 5th wrong PIN in 15 minutes signs the device
  * out on the server, and here. Without a PIN nothing locks (the web clears the delay when the PIN goes).
  */

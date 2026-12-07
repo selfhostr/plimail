@@ -235,9 +235,33 @@ const justified: readonly Exemption[] = [
   },
   {
     route: 'auth.lock',
-    want: 400,
+    want: 403,
     reason:
-      'refused only to a device token (bearer); the run signs in with cookies, apps/api route tests cover it',
+      'refused only to a device token (bearer); the run signs in with cookies, apps/api authDevices.test.ts covers it',
+  },
+  {
+    route: 'auth.addBrowserSession',
+    want: 403,
+    reason:
+      'refused only to a device token (bearer); the run signs in with cookies, apps/api authDevices.test.ts covers it',
+  },
+  {
+    route: 'auth.switchBrowserSession',
+    want: 403,
+    reason:
+      'refused only to a device token (bearer); the run signs in with cookies, apps/api authDevices.test.ts covers it',
+  },
+  {
+    route: 'auth.logoutBrowserSession',
+    want: 403,
+    reason:
+      'refused only to a device token (bearer); the run signs in with cookies, apps/api authDevices.test.ts covers it',
+  },
+  {
+    route: 'auth.logoutAllBrowserSessions',
+    want: 403,
+    reason:
+      'refused only to a device token (bearer); the run signs in with cookies, apps/api authDevices.test.ts covers it',
   },
   {
     route: 'auth.pushVapidKey',

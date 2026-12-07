@@ -48,6 +48,7 @@ fun ReadRoute(onBack: () -> Unit, onCompose: (ComposeMode, String) -> Unit, view
             override fun compose(mode: ComposeMode) = viewModel.compose(mode)
             override fun toggleFlag() = viewModel.toggleFlag()
             override fun markUnread() = viewModel.markUnread()
+            override fun markSpam() = viewModel.markSpam()
             override fun confirmLink() = viewModel.confirmLink()
             override fun dismissLink() = viewModel.dismissLink()
             override fun dismissNotice() = viewModel.dismissNotice()

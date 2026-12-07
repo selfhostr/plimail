@@ -16,6 +16,7 @@ internal object ReadIcons {
     val Image: ImageVector get() = Symbols.Image
     val Flag: ImageVector get() = Symbols.Flag
     val Unread: ImageVector get() = Symbols.MarkEmailUnread
+    val Junk: ImageVector get() = Symbols.Warning
     val Download: ImageVector get() = Symbols.Download
     val Folder: ImageVector get() = Symbols.Folder
     val ChevronDown: ImageVector get() = Symbols.ExpandMore

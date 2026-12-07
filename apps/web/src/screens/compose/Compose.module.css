@@ -55,9 +55,16 @@
   color: var(--c-ink);
 }
 
+.split {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
 .form {
   display: flex;
   flex: 1;
+  min-width: 0;
   flex-direction: column;
   min-height: 0;
   max-width: 820px;
@@ -974,6 +981,11 @@
   height: 48px;
 }
 
+/* With the assistant open the window grows to its left, so that the draft keeps its width beside the conversation. */
+.window[data-minimized="false"][data-maximized="false"]:has(.split[data-assistant="open"]) {
+  width: min(1000px, calc(100vw - 32px));
+}
+
 .window[data-maximized="true"] {
   inset: 32px;
   width: auto;
@@ -1113,4 +1125,11 @@
 
 .iconBtn[data-active] {
   color: var(--c-primary);
+}
+
+/* Too narrow for two columns: the conversation goes under the draft. */
+@media (max-width: 760px) {
+  .split[data-assistant="open"] {
+    flex-direction: column;
+  }
 }

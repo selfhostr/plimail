@@ -8,6 +8,9 @@ let package = Package(
         .library(name: "PlimailKit", targets: ["PlimailKit"]),
         // An in-process stand-in for the API that answers from MockServer/fixtures, for the tests.
         .library(name: "PlimailKitTesting", targets: ["PlimailKitTesting"]),
+        // What the Notification Service Extension needs, and nothing else (it runs in 24 MB): the Web Push decryption,
+        // the push keys in the shared Keychain and the notification's wording.
+        .library(name: "PlimailPush", targets: ["PlimailPush"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-openapi-generator", from: "1.14.4"),
@@ -33,6 +36,8 @@ let package = Package(
                 .product(name: "HTTPTypes", package: "swift-http-types"),
             ]
         ),
+        .target(name: "PlimailPush"),
+        .testTarget(name: "PlimailPushTests", dependencies: ["PlimailPush"]),
         .testTarget(
             name: "PlimailKitTests",
             dependencies: [

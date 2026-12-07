@@ -348,11 +348,12 @@
   font-size: var(--fs-md);
 }
 
-/* Dialogs: the confirm of the mail screen, wider for forms. */
+/* Dialogs: the confirm of the mail screen, wider for forms. Most of them open from inside the settings
+   window (z-index 60, SettingsPage.module.css), so they sit above it; below it they were drawn behind. */
 .overlay {
   position: fixed;
   inset: 0;
-  z-index: 20;
+  z-index: 70;
   display: flex;
   align-items: center;
   justify-content: center;

@@ -104,6 +104,7 @@ fun InboxRoute(
         override fun starSelection() = viewModel.starSelection()
         override fun archiveSelection() = viewModel.archiveSelection()
         override fun trashSelection() = viewModel.trashSelection()
+        override fun junkSelection() = viewModel.junkSelection()
         override fun undo() = viewModel.undo()
         override fun dismissNotice() = viewModel.dismissNotice()
         override fun compose() = onCompose()
@@ -260,6 +261,7 @@ private fun SelectionBar(state: InboxUiState, actions: InboxActions) {
             actions::starSelection,
         )
         BarAction(PlimailIcons.Archive, stringResource(R.string.mail_archive), actions::archiveSelection)
+        BarAction(PlimailIcons.Warning, stringResource(R.string.mail_junk), actions::junkSelection)
         BarAction(PlimailIcons.Trash, stringResource(R.string.mail_trash), actions::trashSelection)
     }
     HorizontalDivider(color = colors.line)
@@ -501,6 +503,7 @@ private fun noticeText(notice: Notice): String = when (notice) {
             FailReason.Network -> R.string.mail_error_network
             FailReason.NoArchiveFolder -> R.string.mail_error_no_archive_folder
             FailReason.NoTrash -> R.string.mail_error_no_trash
+            FailReason.NoJunkFolder -> R.string.mail_error_no_junk
             FailReason.Changed -> R.string.mail_error_changed
             FailReason.NotFound -> R.string.mail_error_not_found
             FailReason.Other -> when (notice.failure.action) {
@@ -510,6 +513,7 @@ private fun noticeText(notice: Notice): String = when (notice) {
                 MailAction.Unstar -> R.string.mail_error_unstar
                 MailAction.Archive -> R.string.mail_error_archive
                 MailAction.Delete -> R.string.mail_error_delete
+                MailAction.Junk -> R.string.mail_error_junk
             }
         },
     )

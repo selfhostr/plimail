@@ -28,3 +28,15 @@ export function nextFreeColor(taken: readonly string[]): string {
     '#4f8cff'
   );
 }
+
+/**
+ * The colour an account is drawn in, everywhere: its own when valid, else one picked from the palette by its id
+ * (the same account always gets the same colour, in the sidebar and in the lists).
+ */
+export function accountColor(account: { id: string; color?: string | null }): string {
+  const c = account.color?.trim();
+  if (c && HEX.test(c)) return c;
+  let h = 0;
+  for (const ch of account.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return ACCOUNT_COLORS[h % ACCOUNT_COLORS.length] ?? '#8a919c';
+}

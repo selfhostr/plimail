@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Account } from '../app/api.ts';
 import s from './Accounts.module.css';
-import { safeColor } from './palette.ts';
+import { accountColor, safeColor } from './palette.ts';
 
 export function AccountDot({ color, className }: { color: string; className?: string }) {
   return (
@@ -19,12 +19,12 @@ export function AccountTag({
   account,
   children,
 }: {
-  account: Pick<Account, 'name' | 'color'>;
+  account: Pick<Account, 'name' | 'color'> & { id?: string };
   children?: ReactNode;
 }) {
   return (
     <span className={s.tag} data-account-tag>
-      <AccountDot color={account.color} />
+      <AccountDot color={accountColor({ id: account.id ?? account.name, color: account.color })} />
       {children ?? account.name}
     </span>
   );
@@ -35,5 +35,5 @@ export type AccountMark = { name: string; color: string };
 /** Id to mark, only when there is more than one account (a single mailbox needs no telling apart). */
 export function accountMarks(accounts: readonly Pick<Account, 'id' | 'name' | 'color'>[] | undefined) {
   if (!accounts || accounts.length < 2) return undefined;
-  return new Map<string, AccountMark>(accounts.map((a) => [a.id, { name: a.name, color: a.color }]));
+  return new Map<string, AccountMark>(accounts.map((a) => [a.id, { name: a.name, color: accountColor(a) }]));
 }

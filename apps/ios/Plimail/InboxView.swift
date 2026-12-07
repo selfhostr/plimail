@@ -344,6 +344,8 @@ struct InboxView: View {
 
     private func starSelection(_ starred: Bool) {
         let chosen = selectedMessages.filter { $0.isStarred != starred }
+        let store = self.store
+        let model = self.model
         selection = nil
         for message in chosen {
             let id = message.id

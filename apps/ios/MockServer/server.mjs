@@ -115,6 +115,8 @@ const LOCK_PIN = '1234';
 const tokens = new Set();
 const pairings = new Map();
 let unlockFailures = 0;
+// The UI test's network cut (`GET /__mock/offline`, then `/__mock/online`): every other request loses its connection.
+let offline = false;
 const device = {
   id: 'd0000000-0000-4000-8000-000000000001',
   name: 'iPhone',
@@ -137,6 +139,11 @@ createServer(async (req, res) => {
   const session = /(?:^|;\s*)connect\.sid=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
   const route = `${req.method} ${url.pathname}`;
   console.log(route, session ?? '-');
+  if (route === 'GET /__mock/offline' || route === 'GET /__mock/online') {
+    offline = route.endsWith('offline');
+    return send(res, 200, { offline });
+  }
+  if (offline) return req.socket.destroy();
   if (req.method !== 'GET' && !req.headers['x-requested-with']) {
     return send(res, 403, { error: 'Missing required X-Requested-With header' });
   }

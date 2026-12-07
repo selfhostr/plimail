@@ -98,7 +98,7 @@ class ComposeScreenshotTest {
     )
 
     @Test
-    fun `a recipient's remove cross is a 44 dp target`() {
+    fun `a recipient's remove cross is a 48 dp target`() {
         var removed: Recipient? = null
         compose.setContent {
             PlimailTheme {
@@ -113,9 +113,9 @@ class ComposeScreenshotTest {
             }
         }
         val cross = compose.onNodeWithContentDescription("Retirer Camille Rochat")
-        cross.assertWidthIsAtLeast(44.dp).assertHeightIsAtLeast(44.dp)
+        cross.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
         // A tap 3 dp inside the target's top left corner: outside the 12 dp icon, the 26 dp slot and the 30 dp chip,
-        // so it only lands if the whole 44 dp square really takes touches.
+        // so it only lands if the whole 48 dp square really takes touches.
         cross.performTouchInput { click(Offset(3.dp.toPx(), 3.dp.toPx())) }
         org.junit.Assert.assertEquals(Recipient("camille@exemple.ch", "Camille Rochat"), removed)
         removed = null

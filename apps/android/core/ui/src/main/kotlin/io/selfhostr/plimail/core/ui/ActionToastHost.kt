@@ -35,6 +35,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Space
@@ -94,7 +95,7 @@ fun ActionToastView(toast: ActionToast, onUndo: () -> Unit, onTimeout: () -> Uni
                     modifier = Modifier.weight(1f).padding(vertical = Space.s4),
                 )
                 if (toast.undoable) {
-                    TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = 44.dp)) {
+                    TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = Size.touch)) {
                         Text(
                             stringResource(R.string.toast_undo),
                             style = TextStyle(fontSize = FontSize.md, fontWeight = FontWeight.SemiBold),

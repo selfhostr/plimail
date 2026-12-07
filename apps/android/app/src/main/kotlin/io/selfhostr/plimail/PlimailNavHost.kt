@@ -88,9 +88,7 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
         mailListGraph(
             navController,
             onOpenMessage = { navController.navigateToRead(it.id, it.threadId) },
-            // Search lands with its own module.
             onCompose = { navController.navigateToCompose() },
-            onSearch = {},
             onTab = onTab,
         )
         agendaGraph(onTab = onTab)

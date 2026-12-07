@@ -68,7 +68,7 @@ struct AgendaView: View {
                             failed
                                 ? "Impossible de charger l'agenda."
                                 : mode == .list ? "Aucun événement à venir." : "Aucun événement ce jour.")
-                            .font(.system(size: 15))
+                            .plimailFont(15)
                             .foregroundStyle(Color.ink2)
                             .padding(.top, 24)
                             .frame(maxWidth: .infinity)
@@ -115,7 +115,7 @@ struct AgendaView: View {
                 ScreenTitle(text: selected.formatted(.dateTime.month(.wide)).capitalizedFirst, identifier: "agendaTitle")
                 Spacer()
                 Button("Aujourd'hui") { selected = Calendar.current.startOfDay(for: .now) }
-                    .font(.system(size: 14, weight: .medium))
+                    .plimailFont(14, weight: .medium)
                     .foregroundStyle(Color.ink)
                     .padding(.horizontal, 12)
                     .frame(height: 36)
@@ -152,10 +152,10 @@ struct AgendaView: View {
                 Button { selected = day } label: {
                     VStack(spacing: 6) {
                         Text(day.formatted(.dateTime.weekday(.narrow)))
-                            .font(.system(size: 12))
+                            .plimailFont(12)
                             .foregroundStyle(Color.ink2)
                         Text(day.formatted(.dateTime.day()))
-                            .font(.system(size: 16, weight: .medium))
+                            .plimailFont(16, weight: .medium)
                             .foregroundStyle(isSelected ? Color.onPrimary : Color.ink)
                             .frame(width: 36, height: 36)
                             .background(isSelected ? Color.primaryFill : Color.clear, in: Circle())
@@ -191,7 +191,7 @@ struct AgendaView: View {
             HStack(spacing: 0) {
                 ForEach(Week.days(around: selected), id: \.self) { day in
                     Text(day.formatted(.dateTime.weekday(.narrow)))
-                        .font(.system(size: 12))
+                        .plimailFont(12)
                         .foregroundStyle(Color.ink2)
                         .frame(maxWidth: .infinity)
                 }
@@ -205,7 +205,7 @@ struct AgendaView: View {
                         Button { selected = day } label: {
                             VStack(spacing: 2) {
                                 Text(day.formatted(.dateTime.day()))
-                                    .font(.system(size: 15, weight: .medium))
+                                    .plimailFont(15, weight: .medium)
                                     .foregroundStyle(isSelected ? Color.onPrimary : inMonth ? Color.ink : Color.ink3)
                                     .frame(width: 32, height: 32)
                                     .background(isSelected ? Color.primaryFill : Color.clear, in: Circle())
@@ -237,7 +237,7 @@ struct AgendaView: View {
 
     private func dayHeading(_ day: Date) -> some View {
         Text(day.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalizedFirst)
-            .font(.system(size: 13, weight: .medium))
+            .plimailFont(13, weight: .medium)
             .foregroundStyle(Color.ink2)
             .padding(.top, mode == .list ? 6 : 0)
             .accessibilityAddTraits(.isHeader)
@@ -395,10 +395,10 @@ private struct EventCard: View {
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4)
             VStack(alignment: .leading, spacing: 3) {
                 Text(event.summary.isEmpty ? String(localized: "(sans titre)") : event.summary)
-                    .font(.system(size: 15, weight: .medium))
+                    .plimailFont(15, weight: .medium)
                     .foregroundStyle(Color.ink)
                 Text(event.timeLabel())
-                    .font(.system(size: 13))
+                    .plimailFont(13)
                     .foregroundStyle(Color.ink2)
                 if event.awaitsAnswer {
                     HStack(spacing: 8) {
@@ -430,7 +430,7 @@ private struct AnswerButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 13, weight: .medium))
+                .plimailFont(13, weight: .medium)
                 .foregroundStyle(tint)
                 .padding(.horizontal, 12)
                 .frame(height: 32)
@@ -572,31 +572,31 @@ private struct EventDetailSheet: View {
                 RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(event.summary.isEmpty ? String(localized: "(sans titre)") : event.summary)
-                        .font(.system(size: 20, weight: .semibold)).foregroundStyle(Color.ink)
+                        .plimailFont(20, weight: .semibold).foregroundStyle(Color.ink)
                     Text(event.start.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalizedFirst)
-                        .font(.system(size: 14)).foregroundStyle(Color.ink2)
-                    Text(event.timeLabel()).font(.system(size: 14)).foregroundStyle(Color.ink2)
+                        .plimailFont(14).foregroundStyle(Color.ink2)
+                    Text(event.timeLabel()).plimailFont(14).foregroundStyle(Color.ink2)
                 }
                 Spacer(minLength: 0)
             }
             .fixedSize(horizontal: false, vertical: true)
             if canEdit {
                 Button(action: edit) {
-                    Text("Modifier").font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.onPrimary)
+                    Text("Modifier").plimailFont(16, weight: .semibold).foregroundStyle(Color.onPrimary)
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .background(Color.primaryFill, in: RoundedRectangle(cornerRadius: 14))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("editEventButton")
                 Button { confirming = true } label: {
-                    Text("Supprimer").font(.system(size: 16, weight: .medium)).foregroundStyle(Color.warningInk)
+                    Text("Supprimer").plimailFont(16, weight: .medium).foregroundStyle(Color.warningInk)
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("deleteEventButton")
             } else {
-                Text("Cet agenda est en lecture seule.").font(.system(size: 14)).foregroundStyle(Color.ink2)
+                Text("Cet agenda est en lecture seule.").plimailFont(14).foregroundStyle(Color.ink2)
             }
             Spacer(minLength: 0)
         }

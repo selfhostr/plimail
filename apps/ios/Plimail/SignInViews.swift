@@ -13,10 +13,10 @@ struct ServerView: View {
             VStack(spacing: 16) {
                 PlimailMark()
                 Text("Plimail")
-                    .font(.system(size: 28, weight: .semibold))
                     .kerning(-0.28)
+                    .plimailFont(28, weight: .semibold)
                 Text("Connectez-vous à votre serveur Plimail.")
-                    .font(.system(size: 15))
+                    .plimailFont(15)
                     .foregroundStyle(Color.ink2)
                     .multilineTextAlignment(.center)
             }
@@ -58,7 +58,7 @@ struct ServerView: View {
                 .accessibilityIdentifier("credentialsButton")
 
                 Text("Le QR code s'affiche dans Plimail sur ordinateur :\nRéglages › Sécurité › Appareils.")
-                    .font(.system(size: 13))
+                    .plimailFont(13)
                     .lineSpacing(3)
                     .foregroundStyle(Color.ink2)
                     .multilineTextAlignment(.center)
@@ -140,7 +140,7 @@ struct TOTPView: View {
                 TextField("", text: $code)
                     .keyboardType(.numberPad)
                     .textContentType(.oneTimeCode)
-                    .font(.system(size: 20, weight: .medium).monospacedDigit())
+                    .plimailFont(20, weight: .medium, digits: true)
                     .accessibilityIdentifier("totpField")
             }
         } action: {
@@ -169,17 +169,17 @@ private struct StepScreen<Fields: View, Action: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: backAction) {
-                Label(back, systemImage: "chevron.left").font(.system(size: 16))
+                Label(back, systemImage: "chevron.left").plimailFont(16)
             }
             .foregroundStyle(Color.info)
             .frame(minHeight: 44)
             .padding(.leading, -4)
 
             Text(title)
-                .font(.system(size: 28, weight: .semibold))
+                .plimailFont(28, weight: .semibold)
                 .padding(.top, 16)
             Text(subtitle)
-                .font(.system(size: 15))
+                .plimailFont(15)
                 .foregroundStyle(Color.ink2)
                 .padding(.top, 6)
 
@@ -209,7 +209,7 @@ struct EnrollmentView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: model.cancelEnrollment) {
-                Label("Annuler", systemImage: "chevron.left").font(.system(size: 16))
+                Label("Annuler", systemImage: "chevron.left").plimailFont(16)
             }
             .foregroundStyle(Color.info)
             .frame(minHeight: 44)
@@ -219,11 +219,11 @@ struct EnrollmentView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Activer la double authentification")
-                        .font(.system(size: 28, weight: .semibold))
+                        .plimailFont(28, weight: .semibold)
                     Text(
                         "Ce serveur l'exige pour tous les comptes. Ajoutez Plimail à une application d'authentification, puis entrez le code à 6 chiffres qu'elle affiche."
                     )
-                    .font(.system(size: 15))
+                    .plimailFont(15)
                     .foregroundStyle(Color.ink2)
                     .padding(.top, 6)
 
@@ -277,11 +277,11 @@ struct EnrollmentView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Ou saisissez cette clé dans l'application")
-                    .font(.system(size: 13))
+                    .plimailFont(13)
                     .foregroundStyle(Color.ink2)
                 HStack(spacing: 12) {
                     Text(setup.groupedSecret)
-                        .font(.system(size: 17, weight: .medium, design: .monospaced))
+                        .plimailFont(17, weight: .medium, design: .monospaced)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("enrollmentSecret")
@@ -290,7 +290,7 @@ struct EnrollmentView: View {
                         copied = true
                     } label: {
                         Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 18))
+                            .plimailFont(18)
                             .frame(width: 44, height: 44)
                     }
                     .foregroundStyle(Color.info)
@@ -317,7 +317,7 @@ struct EnrollmentView: View {
                 TextField("", text: $code)
                     .keyboardType(.numberPad)
                     .textContentType(.oneTimeCode)
-                    .font(.system(size: 20, weight: .medium).monospacedDigit())
+                    .plimailFont(20, weight: .medium, digits: true)
                     .accessibilityIdentifier("enrollmentCodeField")
             }
         }
@@ -338,23 +338,23 @@ struct RecoveryCodesView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Image(systemName: "checkmark.shield")
-                        .font(.system(size: 34))
+                        .plimailFont(34)
                         .foregroundStyle(Color.info)
                         .padding(.top, 40)
                     Text("Codes de secours")
-                        .font(.system(size: 28, weight: .semibold))
+                        .plimailFont(28, weight: .semibold)
                         .padding(.top, 16)
                     Text(
                         "La double authentification est activée. Gardez ces codes en lieu sûr : chacun sert une fois si vous perdez l'accès à votre application d'authentification. Ils ne seront plus affichés."
                     )
-                    .font(.system(size: 15))
+                    .plimailFont(15)
                     .foregroundStyle(Color.ink2)
                     .padding(.top, 6)
 
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(model.recoveryCodes, id: \.self) { code in
                             Text(code)
-                                .font(.system(size: 17, weight: .medium, design: .monospaced))
+                                .plimailFont(17, weight: .medium, design: .monospaced)
                                 .textSelection(.enabled)
                         }
                     }

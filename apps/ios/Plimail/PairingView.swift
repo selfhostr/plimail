@@ -11,16 +11,16 @@ struct PairingView: View {
             Spacer()
             VStack(spacing: 16) {
                 Image(systemName: "laptopcomputer.and.iphone")
-                    .font(.system(size: 30))
+                    .plimailFont(30)
                     .frame(width: 64, height: 64)
                     .background(Color.surface2, in: RoundedRectangle(cornerRadius: 20))
                     .accessibilityHidden(true)
                 Text("Confirmez sur votre ordinateur")
-                    .font(.system(size: 22, weight: .semibold))
+                    .plimailFont(22, weight: .semibold)
                     .multilineTextAlignment(.center)
                     .accessibilityIdentifier("pairingTitle")
                 Text("Plimail affiche ce téléphone sur l'ordinateur. Vérifiez son nom, puis approuvez la connexion.")
-                    .font(.system(size: 15))
+                    .plimailFont(15)
                     .lineSpacing(3)
                     .foregroundStyle(Color.ink2)
                     .multilineTextAlignment(.center)
@@ -49,9 +49,9 @@ private struct PairingRow: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            Text(label).font(.system(size: 14)).foregroundStyle(Color.ink2)
+            Text(label).plimailFont(14).foregroundStyle(Color.ink2)
             Spacer()
-            Text(value).font(.system(size: 14)).lineLimit(1).truncationMode(.middle)
+            Text(value).plimailFont(14).lineLimit(1).truncationMode(.middle)
         }
         .padding(.horizontal, 16)
         .frame(minHeight: 48)

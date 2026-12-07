@@ -16,7 +16,7 @@ struct MailboxesSheet: View {
                 ScreenTitle(text: String(localized: "Boîtes"))
                 Spacer()
                 Button("Terminé") { dismiss() }
-                    .font(.system(size: 15))
+                    .plimailFont(15)
                     .foregroundStyle(Color.info)
                     .frame(minWidth: 44, minHeight: 44)
                     .accessibilityIdentifier("doneButton")
@@ -53,7 +53,7 @@ struct MailboxesSheet: View {
             HStack(spacing: 10) {
                 AccountChip(account: account, size: 24)
                 Text(account.email)
-                    .font(.system(size: 13, weight: .medium))
+                    .plimailFont(13, weight: .medium)
                     .foregroundStyle(Color.ink2)
                     .lineLimit(1)
                 Spacer()
@@ -86,7 +86,7 @@ struct MailboxesSheet: View {
                                     : String(localized: "Dossiers masqués (\(hidden.count))"))
                             Spacer()
                         }
-                        .font(.system(size: 14))
+                        .plimailFont(14)
                         .foregroundStyle(Color.ink2)
                         .padding(.horizontal, 14)
                         .frame(minHeight: 44)
@@ -139,11 +139,11 @@ private struct MailboxRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                if let symbol { Image(systemName: symbol).font(.system(size: 18)).foregroundStyle(Color.ink2) }
-                Text(title).font(.system(size: 16, weight: selected ? .semibold : .regular))
+                if let symbol { Image(systemName: symbol).plimailFont(18).foregroundStyle(Color.ink2) }
+                Text(title).plimailFont(16, weight: selected ? .semibold : .regular)
                 Spacer()
                 if let count, count > 0 {
-                    Text("\(count)").font(.system(size: 14)).foregroundStyle(Color.ink2)
+                    Text("\(count)").plimailFont(14).foregroundStyle(Color.ink2)
                 }
             }
             .padding(.horizontal, 14)

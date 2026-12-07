@@ -112,7 +112,7 @@ sealed interface ReadEvent {
     data object Close : ReadEvent
     data class Compose(val mode: ComposeMode, val messageId: String) : ReadEvent
     data class OpenLink(val url: String) : ReadEvent
-    data class OpenFile(val file: File, val type: String) : ReadEvent
+    data class OpenFile(val file: File, val type: String, val share: Boolean = false) : ReadEvent
 }
 
 private fun List<MailAddress>?.addresses() = orEmpty().map { Address(it.name, it.email) }

@@ -132,6 +132,35 @@ class InboxViewModelTest {
     }
 
     @Test
+    fun `junk moves the selection to each account's junk folder after the undo window`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        routes.on("GET /api/accounts/$ACCOUNT_A/folders", 200, "[${folder(ACCOUNT_A, "INBOX", "INBOX")},${folder(ACCOUNT_A, "Junk", "Junk", special = "Junk")}]")
+        routes.on("POST /api/mail/messages/bulk-move", 200, """{"ok":true,"moved":["11111111-0000-4000-8000-000000000001"]}""")
+        val vm = vm()
+        val s = vm.state.await { it.rows.size == 2 }
+        vm.select(s.rows[0].id)
+        vm.junkSelection()
+        val request = routes.take("POST /api/mail/messages/bulk-move").body.readUtf8()
+        assertTrue(request.contains("\"folder\":\"Junk\""))
+        assertTrue(request.contains(s.rows[0].id))
+        assertEquals(listOf(s.rows[1].id), vm.state.await { it.rows.size == 1 }.rows.map { it.id })
+    }
+
+    @Test
+    fun `an account without a junk folder keeps the mail and says why`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        routes.on("GET /api/accounts/$ACCOUNT_A/folders", 200, "[${folder(ACCOUNT_A, "INBOX", "INBOX")}]")
+        val vm = vm()
+        val s = vm.state.await { it.rows.size == 2 }
+        vm.select(s.rows[0].id)
+        vm.junkSelection()
+        val failed = vm.state.await { it.notice is Notice.Failed }
+        assertEquals(FailReason.NoJunkFolder, (failed.notice as Notice.Failed).failure.reason)
+        assertEquals(0, routes.count("POST /api/mail/messages/bulk-move"))
+        assertEquals(2, vm.state.await { it.rows.size == 2 }.rows.size)
+    }
+
+    @Test
     fun `Annuler after a swipe to read sends the opposite`() = runBlocking<Unit> {
         routes.on("GET /api/mail/messages", 200, list(yesterday, today))
         routes.on("POST /api/mail/messages/bulk-read", 200, """{"ok":true,"updated":[]}""")

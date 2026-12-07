@@ -118,6 +118,7 @@ interface InboxActions {
     fun starSelection() {}
     fun archiveSelection() {}
     fun trashSelection() {}
+    fun junkSelection() {}
     fun undo() {}
     fun dismissNotice() {}
     fun compose() {}
@@ -289,6 +290,10 @@ class InboxViewModel @Inject constructor(
         trash(takeSelection() ?: return)
     }
 
+    fun junkSelection() {
+        junk(takeSelection() ?: return)
+    }
+
     /** « Annuler »: the held archive or trash does not happen, a flag change is sent back. */
     fun undo() {
         undoCenter.undo()
@@ -304,6 +309,11 @@ class InboxViewModel @Inject constructor(
     private fun archive(ids: List<String>) {
         if (refusedOffline(MailAction.Archive, ids.size)) return
         undoCenter.hold(ToastText(R.string.mail_done_archived_one, R.string.mail_done_archived_many, ids.size), ids) { repo.archive(ids) }
+    }
+
+    private fun junk(ids: List<String>) {
+        if (refusedOffline(MailAction.Junk, ids.size)) return
+        undoCenter.hold(ToastText(R.string.mail_done_junk_one, R.string.mail_done_junk_many, ids.size), ids) { repo.junk(ids) }
     }
 
     private fun trash(ids: List<String>) {
@@ -357,24 +367,7 @@ class InboxViewModel @Inject constructor(
         }
     }
 
-    private fun MailRow.toItem(unified: Boolean): MessageItem {
-        val now = clock.now()
-        val date = parseDate(date, now.zone)
-        return MessageItem(
-            id = id,
-            threadId = threadId,
-            sender = fromName?.takeIf { it.isNotBlank() } ?: fromEmail.orEmpty(),
-            subject = subject?.takeIf { it.isNotBlank() },
-            preview = snippet?.takeIf { it.isNotBlank() }?.trim(),
-            time = listTime(date, now.toLocalDate()),
-            today = date != null && !date.toLocalDate().isBefore(now.toLocalDate()),
-            unread = unread,
-            starred = starred,
-            attachments = hasAttachments,
-            count = count,
-            accountColor = if (unified) parseColor(accountColor) else null,
-        )
-    }
+    private fun MailRow.toItem(unified: Boolean): MessageItem = toItem(clock.now(), unified)
 
     private companion object {
         const val NOTICE_MS = 4_000L
@@ -406,3 +399,22 @@ internal fun parseColor(hex: String?): Long? {
 }
 
 private const val DEFAULT_COLOR = 0xFF7DA9FFL
+
+/** A row ready to draw, at [now]; [unified] adds the account's colour (rows of several accounts mix). */
+internal fun MailRow.toItem(now: ZonedDateTime, unified: Boolean): MessageItem {
+    val date = parseDate(date, now.zone)
+    return MessageItem(
+        id = id,
+        threadId = threadId,
+        sender = fromName?.takeIf { it.isNotBlank() } ?: fromEmail.orEmpty(),
+        subject = subject?.takeIf { it.isNotBlank() },
+        preview = snippet?.takeIf { it.isNotBlank() }?.trim(),
+        time = listTime(date, now.toLocalDate()),
+        today = date != null && !date.toLocalDate().isBefore(now.toLocalDate()),
+        unread = unread,
+        starred = starred,
+        attachments = hasAttachments,
+        count = count,
+        accountColor = if (unified) parseColor(accountColor) else null,
+    )
+}

@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.PlimailIcons
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
@@ -87,7 +88,7 @@ fun MailboxesScreen(state: MailboxesUiState, actions: MailboxesActions) {
                 color = colors.ink,
                 modifier = Modifier.weight(1f).semantics { heading() },
             )
-            TextButton(onClick = actions::done, modifier = Modifier.heightIn(min = 44.dp)) {
+            TextButton(onClick = actions::done, modifier = Modifier.heightIn(min = Size.touch)) {
                 Text(stringResource(R.string.mailboxes_done), style = TextStyle(fontSize = FontSize.lg), color = colors.info)
             }
         }
@@ -159,7 +160,7 @@ private fun AccountBlock(section: AccountSection, current: Mailbox, actions: Mai
             }
             if (hasHidden) {
                 Box(
-                    Modifier.fillMaxWidth().height(44.dp).clickable(role = Role.Button) { actions.toggleHidden(accountId) }
+                    Modifier.fillMaxWidth().height(Size.touch).clickable(role = Role.Button) { actions.toggleHidden(accountId) }
                         .padding(horizontal = Space.s7),
                     contentAlignment = Alignment.CenterStart,
                 ) {

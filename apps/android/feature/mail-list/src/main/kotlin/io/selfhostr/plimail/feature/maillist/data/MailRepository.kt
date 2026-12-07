@@ -5,6 +5,7 @@ import io.selfhostr.plimail.api.endpoints.AccountsApi
 import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.api.models.AccountWithAliases
 import io.selfhostr.plimail.api.models.MailBulkDeleteRequest
+import io.selfhostr.plimail.api.models.MailBulkMoveRequest
 import io.selfhostr.plimail.api.models.MailBulkReadRequest
 import io.selfhostr.plimail.api.models.MailBulkStarRequest
 import io.selfhostr.plimail.api.models.MailFolder
@@ -35,13 +36,13 @@ data class MailPage(val rows: List<MailRow>, val nextCursor: String?, val total:
     val endReached: Boolean get() = nextCursor == null
 }
 
-enum class MailAction { Read, Unread, Star, Unstar, Archive, Delete }
+enum class MailAction { Read, Unread, Star, Unstar, Archive, Delete, Junk }
 
 /**
  * Why an action did not happen, worded by the screen (the web's `actionError`). [Offline]: the phone has no
  * network, the action was not even tried.
  */
-enum class FailReason { Network, Offline, NoArchiveFolder, NoTrash, Changed, NotFound, Other }
+enum class FailReason { Network, Offline, NoArchiveFolder, NoTrash, NoJunkFolder, Changed, NotFound, Other }
 
 /** Something the user must be told about, after the screen already moved on (an action failed). */
 data class MailFailure(val action: MailAction, val reason: FailReason, val count: Int)
@@ -274,6 +275,40 @@ class MailRepository @Inject constructor(
             throw e
         } catch (e: Exception) {
             fail(MailAction.Delete, e, ids.size)
+        } finally {
+            _hidden.update { it - ids.toSet() }
+        }
+    }
+
+    /**
+     * Moves the rows to the junk folder of their account (`mail.bulkMove`, one call per account: a folder is
+     * an account's). Like archive, the rows stay hidden until the server answered; an account without a junk
+     * folder leaves its rows where they were and says so.
+     */
+    suspend fun junk(ids: List<String>) {
+        _hidden.update { it + ids }
+        try {
+            val byAccount = snapshot(ids).values.groupBy { it.accountId }
+            val moved = HashSet<String>()
+            var noFolder = 0
+            for ((account, rows) in byAccount) {
+                if (_folders.value[account] == null) refreshFolders(account)
+                val junk = _folders.value[account]?.firstOrNull { it.kind() == FolderKind.Junk }
+                if (junk == null) {
+                    noFolder += rows.size
+                    continue
+                }
+                moved += mail.mailBulkMove(MailBulkMoveRequest(ids = rows.map { it.id }, folder = junk.path)).bodyOrThrow().moved
+            }
+            dropRows(moved)
+            val failed = ids.size - moved.size
+            if (failed > 0) {
+                _failures.emit(MailFailure(MailAction.Junk, if (noFolder > 0) FailReason.NoJunkFolder else FailReason.Other, failed))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            fail(MailAction.Junk, e, ids.size)
         } finally {
             _hidden.update { it - ids.toSet() }
         }

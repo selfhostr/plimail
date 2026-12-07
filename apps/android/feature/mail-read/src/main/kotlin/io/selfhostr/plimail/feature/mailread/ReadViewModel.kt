@@ -181,6 +181,17 @@ class ReadViewModel @Inject constructor(
         }
     }
 
+    /** « Indésirable »: the server moves the message to the account's junk folder, after the undo window. */
+    fun markSpam() = hold(ToastText(R.string.read_done_spam)) {
+        try {
+            mail.mailMarkSpam(messageId).bodyOrThrow()
+            null
+        } catch (e: ApiException) {
+            if (e.status != 422) throw e
+            R.string.read_notice_no_junk
+        }
+    }
+
     /** "Déplacer": the folders of the message's account, but its own. */
     fun openMove() {
         val message = _state.value.message ?: return

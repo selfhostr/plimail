@@ -85,6 +85,7 @@ interface ReadActions {
     fun compose(mode: ComposeMode) {}
     fun toggleFlag() {}
     fun markUnread() {}
+    fun markSpam() {}
     fun confirmLink() {}
     fun dismissLink() {}
     fun dismissNotice() {}
@@ -533,6 +534,7 @@ private fun MoreSheet(message: ReaderMessage, onDismiss: () -> Unit, actions: Re
         Column(modifier = Modifier.navigationBarsPadding().padding(bottom = Space.s8)) {
             SheetItem(ReadIcons.Flag, stringResource(if (message.isStarred) R.string.read_action_unflag else R.string.read_action_flag)) { onDismiss(); actions.toggleFlag() }
             SheetItem(ReadIcons.Unread, stringResource(R.string.read_action_unread)) { onDismiss(); actions.markUnread() }
+            SheetItem(ReadIcons.Junk, stringResource(R.string.read_action_spam)) { onDismiss(); actions.markSpam() }
         }
     }
 }

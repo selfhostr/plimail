@@ -93,13 +93,29 @@ public enum WebPush {
             throw WebPushError.doesNotDecrypt
         }
         // RFC 8291 §3.4: the auth secret and both public keys go into the input keying material.
-        let prkKey = hmac(keys.authSecret, shared)
-        let ikm = hmac(prkKey, Data("WebPush: info".utf8) + [0] + keys.publicKey + senderKey + [1])
+        let ikm = hmac(hmac(keys.authSecret, shared), info(keys.publicKey, senderKey))
         // RFC 8188 §2.2 and §2.3, with that IKM.
         let prk = hmac(salt, ikm)
-        let cek = hmac(prk, Data("Content-Encoding: aes128gcm".utf8) + [0, 1]).prefix(16)
-        let nonce = hmac(prk, Data("Content-Encoding: nonce".utf8) + [0, 1]).prefix(12)
+        let cek = hmac(prk, label("Content-Encoding: aes128gcm")).prefix(16)
+        let nonce = hmac(prk, label("Content-Encoding: nonce")).prefix(12)
         return try records(ciphertext, rs: rs, key: SymmetricKey(data: cek), nonce: [UInt8](nonce))
+    }
+
+    /// `"WebPush: info" || 0x00 || ua_public || as_public || 0x01`: HKDF-Expand to 32 bytes is one HMAC.
+    static func info(_ receiver: Data, _ sender: Data) -> Data {
+        var info = Data("WebPush: info".utf8)
+        info.append(0)
+        info.append(receiver)
+        info.append(sender)
+        info.append(1)
+        return info
+    }
+
+    /// `label || 0x00 || 0x01`, for an HKDF-Expand of at most 32 bytes.
+    static func label(_ text: String) -> Data {
+        var label = Data(text.utf8)
+        label.append(contentsOf: [0, 1])
+        return label
     }
 
     private static func records(_ ciphertext: [UInt8], rs: Int, key: SymmetricKey, nonce: [UInt8]) throws -> Data {

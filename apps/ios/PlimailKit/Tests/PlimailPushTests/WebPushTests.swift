@@ -124,11 +124,10 @@ enum Sender {
         let receiver = try P256.KeyAgreement.PublicKey(x963Representation: keys.publicKey)
         let shared = try sender.sharedSecretFromKeyAgreement(with: receiver).withUnsafeBytes { Data($0) }
         let salt = Data((0..<16).map { UInt8($0) })
-        let ikm = WebPush.hmac(
-            WebPush.hmac(keys.authSecret, shared), Data("WebPush: info".utf8) + [0] + keys.publicKey + senderPublic + [1])
+        let ikm = WebPush.hmac(WebPush.hmac(keys.authSecret, shared), WebPush.info(keys.publicKey, senderPublic))
         let prk = WebPush.hmac(salt, ikm)
-        let cek = SymmetricKey(data: WebPush.hmac(prk, Data("Content-Encoding: aes128gcm".utf8) + [0, 1]).prefix(16))
-        let nonce = [UInt8](WebPush.hmac(prk, Data("Content-Encoding: nonce".utf8) + [0, 1]).prefix(12))
+        let cek = SymmetricKey(data: WebPush.hmac(prk, WebPush.label("Content-Encoding: aes128gcm")).prefix(16))
+        let nonce = [UInt8](WebPush.hmac(prk, WebPush.label("Content-Encoding: nonce")).prefix(12))
         // Records of rs bytes of ciphertext: rs - 16 of plaintext, of which one is the delimiter.
         let chunk = rs - 17
         let bytes = [UInt8](plain)
@@ -140,7 +139,9 @@ enum Sender {
         out.append(senderPublic)
         for (seq, piece) in pieces.enumerated() {
             let last = seq == pieces.count - 1
-            let record = piece + [last ? lastDelimiter : 1] + [UInt8](repeating: 0, count: last ? min(padding, chunk - piece.count) : 0)
+            var record = piece
+            record.append(last ? lastDelimiter : 1)
+            if last { record.append(contentsOf: [UInt8](repeating: 0, count: min(padding, chunk - piece.count))) }
             let box = try AES.GCM.seal(
                 record, using: cek, nonce: AES.GCM.Nonce(data: WebPush.recordNonce(nonce, UInt64(seq))))
             out.append(box.ciphertext)

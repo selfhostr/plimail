@@ -267,6 +267,29 @@ private var utc: Calendar {
         #expect(try await client.cancelSend(pendingId: pendingId))
     }
 
+    @Test func snoozeSendsTheTimeAndUnsnoozeBringsItBack() async throws {
+        let (client, transport) = try await signedIn()
+        let until = Date(timeIntervalSinceNow: 3600)
+        try await client.snooze(messageId: "m-1", until: until)
+        #expect(transport.requests.last?.path == "/api/mail/messages/m-1/snooze")
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let untilText = try #require(transport.lastBody?["until"] as? String)
+        let sent = try #require(iso.date(from: untilText))
+        #expect(abs(sent.timeIntervalSince(until)) < 1)
+        try await client.unsnooze(messageId: "m-1")
+        #expect(transport.requests.last?.path == "/api/mail/messages/m-1/unsnooze")
+    }
+
+    @Test func aMessageWithoutMessageIdCannotBeSnoozed() async throws {
+        let (client, _) = try await signedIn()
+        await #expect(
+            throws: PlimailError.rejected("badRequest", message: "Message has no Message-ID header — cannot snooze")
+        ) {
+            try await client.snooze(messageId: "m-nomid", until: Date(timeIntervalSinceNow: 3600))
+        }
+    }
+
     @Test func folderCallsCarryTheirFieldsAndAnswerThePath() async throws {
         let (client, transport) = try await signedIn()
         let created = try await client.createFolder(accountId: "acc", name: "2027", parentPath: "Projets")

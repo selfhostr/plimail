@@ -251,6 +251,15 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
                 ])
             }
             return try reply(200, ["ok": true, "sentCopySaved": true, "rejected": [], "sentFolder": "Sent"])
+        case "POST /api/mail/messages/m-nomid/snooze":
+            return try reply(400, ["error": "Message has no Message-ID header — cannot snooze"])
+        case "POST /api/mail/messages/m-1/snooze":
+            guard let until = json["until"] as? String, !until.isEmpty else {
+                return try reply(400, ["error": "until is required"])
+            }
+            return try reply(200, ["ok": true])
+        case "POST /api/mail/messages/m-1/unsnooze":
+            return try reply(200, ["ok": true, "restored": 1])
         case "POST /api/mail/folders":
             guard let name = json["name"] as? String, !name.isEmpty else { return try reply(400, ["error": "Invalid folder name"]) }
             let parent = (json["parentPath"] as? String).map { $0 + "/" } ?? ""

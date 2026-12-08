@@ -31,6 +31,15 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
         .deletingLastPathComponent()  // ios
         .appendingPathComponent("MockServer/fixtures")
 
+    /// `apps/ios/PGPCore/testdata`: the OpenPGP test keys and messages, made by OpenPGP.js.
+    public static let pgpTestdata = fixturesDirectory
+        .deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("PGPCore/testdata")
+
+    public static func pgpTestdata(_ name: String) throws -> Data {
+        try Data(contentsOf: pgpTestdata.appendingPathComponent(name))
+    }
+
     private let lock = NSLock()
     private var recorded: [HTTPRequest] = []
     private var recordedBodies: [Data] = []
@@ -40,6 +49,8 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
     /// Pairing id: the S256 challenge of its claim, and the exchanges made.
     private var pairings: [String: (challenge: String, exchanges: Int)] = [:]
     private var unlockFailures = 0
+    /// The keyring of `pgp.json`, as the keyring routes change it.
+    private var keyring: [[String: Any]]?
     public var requests: [HTTPRequest] { lock.withLock { recorded } }
     /// The JSON body of the last request that had one.
     public var lastBody: [String: Any]? {
@@ -338,10 +349,57 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
             return try reply(200, ["ok": true])
         case "GET /api/auth/sessions":
             return try reply(200, try Self.fixture("sessions"))
+        case "GET /api/pgp/kdf":
+            return try reply(200, ["salt": try Self.pgp()["salt"] ?? ""])
+        case "GET /api/pgp/keys":
+            let keys = try (Self.pgp()["ownKeys"] as? [[String: Any]] ?? []).map { row in
+                var key = row
+                key["armoredPublic"] = String(decoding: try Self.pgpTestdata(row["publicFile"] as? String ?? ""), as: UTF8.self)
+                key["armoredPrivate"] = String(decoding: try Self.pgpTestdata(row["privateFile"] as? String ?? ""), as: UTF8.self)
+                key.removeValue(forKey: "publicFile")
+                key.removeValue(forKey: "privateFile")
+                return key
+            }
+            return try reply(200, ["keys": keys])
+        case "GET /api/pgp/keyring":
+            return try reply(200, ["keys": try currentKeyring()])
+        case "POST /api/pgp/keyring":
+            let armored = (json["armored"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let importable = try Self.ring(Self.pgp()["importable"])
+            guard let row = importable.first(where: {
+                ($0["armored"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) == armored
+            }) else {
+                return try reply(400, ["error": "Not an OpenPGP public key", "code": "invalid_key"])
+            }
+            let ring = try currentKeyring().filter { $0["fingerprint"] as? String != row["fingerprint"] as? String }
+            lock.withLock { keyring = ring + [row] }
+            return try reply(201, ["added": [row]])
+        case "POST /api/pgp/lookup":
+            let emails = (json["emails"] as? [String] ?? []).map { $0.lowercased() }
+            let ring = try currentKeyring()
+            var results: [String: Any] = [:]
+            for email in emails {
+                let keys = ring.filter { $0["email"] as? String == email }.map { k in
+                    ["fingerprint": k["fingerprint"] ?? "", "armored": k["armored"] ?? "", "source": k["source"] ?? "",
+                     "verified": k["verified"] ?? false]
+                }
+                results[email] = ["source": keys.isEmpty ? NSNull() : "keyring" as Any, "keys": keys]
+            }
+            return try reply(200, ["results": results])
         default:
             break
         }
         let parts = components.path.split(separator: "/").map(String.init)
+        if parts.count == 4, parts[1] == "pgp", parts[2] == "keyring", request.method == .patch || request.method == .delete {
+            let fingerprint = parts[3].lowercased()
+            var ring = try currentKeyring()
+            guard let index = ring.firstIndex(where: { $0["fingerprint"] as? String == fingerprint }) else {
+                return try reply(404, ["error": "Not found"])
+            }
+            if request.method == .delete { ring.remove(at: index) } else { ring[index]["verified"] = json["verified"] as? Bool ?? false }
+            lock.withLock { keyring = ring }
+            return try reply(200, ["ok": true])
+        }
         if request.method == .get, parts.count == 4, parts[1] == "accounts", parts[3] == "folders" {
             let folders = try Self.fixture("folders") as? [String: Any] ?? [:]
             return try reply(200, folders[parts[2]] ?? [])
@@ -383,6 +441,13 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
             return try reply(200, ["ok": true, "is_read": json["read"] as? Bool ?? false])
         case (.patch, "star"):
             return try reply(200, ["ok": true, "is_starred": json["starred"] as? Bool ?? false])
+        case (.get, "raw.eml"):
+            guard let file = (try Self.pgp()["raw"] as? [String: String])?[id] else {
+                return try reply(404, ["error": "Message not found"])
+            }
+            var fields = HTTPFields()
+            fields[.contentType] = "message/rfc822"
+            return (HTTPResponse(status: .ok, headerFields: fields), HTTPBody(try Self.pgpTestdata(file)))
         case (.get, "image"), (.get, _) where action.hasPrefix("attachments/"):
             var fields = HTTPFields()
             fields[.contentType] = "application/octet-stream"
@@ -395,6 +460,27 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
     /// A 1×1 PNG, the answer of the image proxy and of an attachment download.
     public static let pixel = Data(
         base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=")!
+
+    private static func pgp() throws -> [String: Any] {
+        try fixture("pgp") as? [String: Any] ?? [:]
+    }
+
+    /// Keyring rows of `pgp.json`, the armored key read from its `file`.
+    private static func ring(_ rows: Any?) throws -> [[String: Any]] {
+        try (rows as? [[String: Any]] ?? []).map { row in
+            var key = row
+            key["armored"] = String(decoding: try pgpTestdata(row["file"] as? String ?? ""), as: UTF8.self)
+            key.removeValue(forKey: "file")
+            return key
+        }
+    }
+
+    private func currentKeyring() throws -> [[String: Any]] {
+        if let ring = lock.withLock({ keyring }) { return ring }
+        let ring = try Self.ring(Self.pgp()["keyring"])
+        lock.withLock { keyring = ring }
+        return ring
+    }
 
     private static func calendar(_ key: String) throws -> Any {
         (try fixture("calendar") as? [String: Any])?[key] ?? []

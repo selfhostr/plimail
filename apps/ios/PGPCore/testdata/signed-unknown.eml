@@ -1,0 +1,34 @@
+From: Alice Test <alice@example.test>
+To: Bob Test <bob@example.test>
+Subject: ...
+Date: Mon, 07 Dec 2026 10:00:00 +0000
+Message-ID: <3kk5gkc5yel@example.test>
+MIME-Version: 1.0
+Content-Type: multipart/signed; micalg=pgp-sha256; protocol="application/pgp-signature"; boundary="sig-boundary-1"
+
+This is an OpenPGP/MIME signed message (RFC 4880 and 3156)
+--sig-boundary-1
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Bonjour Bob,
+
+Le rendez-vous est confirm=C3=A9 =C3=A0 14 h.
+
+Alice
+
+--sig-boundary-1
+Content-Type: application/pgp-signature; name="signature.asc"
+Content-Disposition: attachment; filename="signature.asc"
+
+-----BEGIN PGP SIGNATURE-----
+
+wrsEABYKAG0FgmsWz3oJEEs0ygoL5LO0RRQAAAAAABwAIHNhbHRAbm90YXRp
+b25zLm9wZW5wZ3Bqcy5vcmfZQuOYWIWCQ9qdOQFfjEdkvdrJZBp6Jk7HFUo2
+5UHJ4RYhBMVI5xJtTM6016z4mks0ygoL5LO0AADXXQD+Ic35Qw/i4k++ovBo
+pDAs+CGOLX0NI2A+2pF8O4ZUAsEA/RLI4Yj6ZaCuBUbfeqwCTOUNn4wOBu9M
+xkBo6YQ0meUO
+=aMOY
+-----END PGP SIGNATURE-----
+
+--sig-boundary-1--

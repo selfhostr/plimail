@@ -1,0 +1,50 @@
+{
+  "salt": "q83vEjRWeJq83vEjRWeJqw==",
+  "ownKeys": [
+    {
+      "id": "e1000000-0000-4000-8000-000000000001",
+      "accountId": null,
+      "fingerprint": "cf48c7a8429081fca99412415d0dfb6a4479b031",
+      "emails": ["bob@example.test"],
+      "userIds": ["Bob Test <bob@example.test>"],
+      "algorithm": 22,
+      "keyCreatedAt": "2026-12-07T15:23:36.000Z",
+      "createdAt": "2026-12-07T15:30:00.000Z",
+      "publicFile": "bob.pub.asc",
+      "privateFile": "bob.sec.asc",
+      "protection": "passphrase",
+      "auto": false,
+      "stale": false
+    }
+  ],
+  "keyring": [
+    {
+      "id": "e2000000-0000-4000-8000-000000000001",
+      "email": "alice@example.test",
+      "fingerprint": "07246bc8f78db933d4c0ffe263257f6d0f8aee8e",
+      "file": "alice.pub.asc",
+      "source": "manual",
+      "verified": true,
+      "firstSeen": "2026-12-07T15:30:00.000Z",
+      "lastSeen": "2026-12-07T15:30:00.000Z",
+      "auto": false
+    }
+  ],
+  "importable": [
+    {
+      "id": "e2000000-0000-4000-8000-000000000002",
+      "email": "mallory@example.test",
+      "fingerprint": "c548e7126d4cceb4d7acf89a4b34ca0a0be4b3b4",
+      "file": "mallory.pub.asc",
+      "source": "manual",
+      "verified": false,
+      "firstSeen": "2026-12-07T15:31:00.000Z",
+      "lastSeen": "2026-12-07T15:31:00.000Z",
+      "auto": false
+    }
+  ],
+  "raw": {
+    "c1a2000a-3b4c-4d5e-9f6a-7b8c9d0e1f2a": "signed.eml",
+    "c1a2000b-3b4c-4d5e-9f6a-7b8c9d0e1f2a": "encrypted-signed.eml"
+  }
+}

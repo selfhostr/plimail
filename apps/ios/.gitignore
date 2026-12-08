@@ -3,3 +3,4 @@ build/
 PlimailKit/.build/
 PlimailKit/.swiftpm/
 Local.xcconfig
+Vendor/

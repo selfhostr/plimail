@@ -69,5 +69,52 @@
         "email": "lea.rossi@example.net"
       }
     ]
+  },
+  "c1a2000a-3b4c-4d5e-9f6a-7b8c9d0e1f2a": {
+    "html": null,
+    "darkCss": null,
+    "lightOnly": false,
+    "inlineImagesFitted": false,
+    "text": "Bonjour Bob,\n\nLe rendez-vous est confirmé à 14 h.\n\nAlice\n",
+    "attachments": [],
+    "pgp": "signed",
+    "hasBlockedRemoteImages": false,
+    "remoteImagesBlocked": false,
+    "remoteImagesProxied": false,
+    "trackersBlocked": 0,
+    "senderEmail": null,
+    "senderName": null,
+    "forwardedFromEmail": null,
+    "forwardedFromName": null,
+    "forwardedVia": null,
+    "bccAddresses": []
+  },
+  "c1a2000b-3b4c-4d5e-9f6a-7b8c9d0e1f2a": {
+    "html": null,
+    "darkCss": null,
+    "lightOnly": false,
+    "inlineImagesFitted": false,
+    "text": "This is an OpenPGP/MIME encrypted message (RFC 4880 and 3156)",
+    "attachments": [
+      {
+        "part": "2",
+        "filename": "encrypted.asc",
+        "type": "application/octet-stream",
+        "size": 2048,
+        "encoding": "7bit",
+        "disposition": "inline"
+      }
+    ],
+    "pgp": "encrypted",
+    "hasBlockedRemoteImages": false,
+    "remoteImagesBlocked": false,
+    "remoteImagesProxied": false,
+    "trackersBlocked": 0,
+    "senderEmail": null,
+    "senderName": null,
+    "forwardedFromEmail": null,
+    "forwardedFromName": null,
+    "forwardedVia": null,
+    "bccAddresses": []
   }
 }

@@ -1,0 +1,28 @@
+From: Alice Test <alice@example.test>
+To: Bob Test <bob@example.test>
+Subject: ...
+Date: Mon, 07 Dec 2026 10:00:00 +0000
+Message-ID: <cksc3cju6lt@example.test>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Voici ce qu'il m'a envoyé :
+
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Texte signé en clair.
+Deuxième ligne.
+-----BEGIN PGP SIGNATURE-----
+
+wrsEARYKAG0FgmsWz3oJEGMlf20Piu6ORRQAAAAAABwAIHNhbHRAbm90YXRp
+b25zLm9wZW5wZ3Bqcy5vcmeGY8K7G4bTmFWpXNF9oceYGL6txL5lLgq1573E
+RTGfMhYhBAcka8j3jbkz1MD/4mMlf20Piu6OAAAKCwD/b9DrJXRgmp82WDbW
+lD3bp1cNw6+2q5DdkJEF8HaOMMwA/j3mUULTvvHEl/GLvSPJfecO0YnLUvXP
+y7k5TADUzQkB
+=kvFJ
+-----END PGP SIGNATURE-----
+
+
+À bientôt

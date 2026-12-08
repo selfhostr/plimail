@@ -77,7 +77,7 @@ struct SettingsView: View {
                         confirmingSignOut = true
                     } label: {
                         Text("Se déconnecter")
-                            .font(.system(size: 16, weight: .medium))
+                            .plimailFont(16, weight: .medium)
                             .foregroundStyle(Color.warningInk)
                             .frame(maxWidth: .infinity, minHeight: 50)
                             .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 16))
@@ -107,8 +107,8 @@ struct SettingsView: View {
         HStack(spacing: 14) {
             InitialAvatar(initial: String(store.user.name.prefix(1)).uppercased(), size: 48, background: .lineStrong)
             VStack(alignment: .leading, spacing: 2) {
-                Text(store.user.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.ink)
-                Text(serverLine).font(.system(size: 13)).foregroundStyle(Color.ink2)
+                Text(store.user.name).plimailFont(16, weight: .semibold).foregroundStyle(Color.ink)
+                Text(serverLine).plimailFont(13).foregroundStyle(Color.ink2)
             }
             Spacer()
         }
@@ -166,16 +166,16 @@ struct SettingsRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
+                .plimailFont(15, weight: .semibold)
                 .symbolRenderingMode(.monochrome)
                 .foregroundStyle(Color.ink)
                 .frame(width: 30, height: 30)
                 .background(Color.surface2, in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityHidden(true)
-            Text(title).font(.system(size: 16)).foregroundStyle(Color.ink)
+            Text(title).plimailFont(16).foregroundStyle(Color.ink)
             Spacer()
-            if let value { Text(value).font(.system(size: 14)).foregroundStyle(Color.ink2) }
-            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.ink3)
+            if let value { Text(value).plimailFont(14).foregroundStyle(Color.ink2) }
+            Image(systemName: "chevron.right").plimailFont(13, weight: .semibold).foregroundStyle(Color.ink3)
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 52)
@@ -196,11 +196,11 @@ private struct AccountsView: View {
                     HStack(spacing: 12) {
                         AccountChip(account: account, size: 32)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(account.name).font(.system(size: 16)).foregroundStyle(Color.ink)
-                            Text(account.email).font(.system(size: 13)).foregroundStyle(Color.ink2)
+                            Text(account.name).plimailFont(16).foregroundStyle(Color.ink)
+                            Text(account.email).plimailFont(13).foregroundStyle(Color.ink2)
                             if account.hasError {
                                 Text("La dernière synchronisation a échoué.")
-                                    .font(.system(size: 13))
+                                    .plimailFont(13)
                                     .foregroundStyle(Color.warningInk)
                             }
                         }
@@ -214,7 +214,7 @@ private struct AccountsView: View {
             }
             .padding(16)
             Text("Ajoutez ou modifiez un compte dans Plimail sur ordinateur.")
-                .font(.system(size: 13))
+                .plimailFont(13)
                 .foregroundStyle(Color.ink2)
                 .padding(.horizontal, 20)
         }
@@ -237,10 +237,10 @@ private struct AppearanceView: View {
                         appearance = option
                     } label: {
                         HStack {
-                            Text(option.title).font(.system(size: 16)).foregroundStyle(Color.ink)
+                            Text(option.title).plimailFont(16).foregroundStyle(Color.ink)
                             Spacer()
                             if option == appearance {
-                                Image(systemName: "checkmark").font(.system(size: 15, weight: .semibold))
+                                Image(systemName: "checkmark").plimailFont(15, weight: .semibold)
                                     .foregroundStyle(Color.info)
                             }
                         }
@@ -274,12 +274,12 @@ private struct DevicesView: View {
                         HStack(spacing: 12) {
                             Image(systemName: session.label.contains("iPhone") || session.label.contains("Android")
                                 ? "iphone" : "laptopcomputer")
-                                .font(.system(size: 18))
+                                .plimailFont(18)
                                 .foregroundStyle(Color.ink2)
                                 .frame(width: 28)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(session.label).font(.system(size: 16)).foregroundStyle(Color.ink)
-                                Text(detail(session)).font(.system(size: 13)).foregroundStyle(Color.ink2)
+                                Text(session.label).plimailFont(16).foregroundStyle(Color.ink)
+                                Text(detail(session)).plimailFont(13).foregroundStyle(Color.ink2)
                             }
                             Spacer()
                         }
@@ -290,7 +290,7 @@ private struct DevicesView: View {
                 }
                 .padding(16)
                 Text("Déconnectez un appareil dans Plimail sur ordinateur : Réglages › Sécurité.")
-                    .font(.system(size: 13))
+                    .plimailFont(13)
                     .foregroundStyle(Color.ink2)
                     .padding(.horizontal, 20)
             } else {

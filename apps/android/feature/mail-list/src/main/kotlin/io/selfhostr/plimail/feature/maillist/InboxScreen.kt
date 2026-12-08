@@ -31,6 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -104,6 +105,7 @@ fun InboxRoute(
         override fun starSelection() = viewModel.starSelection()
         override fun archiveSelection() = viewModel.archiveSelection()
         override fun trashSelection() = viewModel.trashSelection()
+        override fun junkSelection() = viewModel.junkSelection()
         override fun undo() = viewModel.undo()
         override fun dismissNotice() = viewModel.dismissNotice()
         override fun compose() = onCompose()
@@ -159,7 +161,7 @@ private fun Header(state: InboxUiState, actions: InboxActions) {
         // The title shares the top line with the mailboxes button (retour 86): no sync button, a pull on the
         // list syncs.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = actions::openMailboxes, modifier = Modifier.offset(x = (-10).dp).size(44.dp)) {
+            IconButton(onClick = actions::openMailboxes, modifier = Modifier.offset(x = (-10).dp).size(Size.touch)) {
                 Icon(PlimailIcons.Menu, stringResource(R.string.mail_mailboxes), tint = colors.ink, modifier = Modifier.size(24.dp))
             }
             val title = when (val t = state.title) {
@@ -187,10 +189,13 @@ private fun AccountPills(state: InboxUiState, actions: InboxActions) {
         item {
             val all = state.selectedAccount == null
             Box(
-                Modifier.height(32.dp).clip(RoundedCornerShape(16.dp))
-                    .background(if (all) colors.ink else colors.surface2)
+                Modifier.clip(RoundedCornerShape(24.dp))
                     .clickable(role = Role.Tab, onClick = actions::showAll)
                     .semantics { selected = all }
+                    // The pill stays 32 dp tall; its touch target is the 48 dp around it.
+                    .minimumInteractiveComponentSize()
+                    .height(32.dp).clip(RoundedCornerShape(16.dp))
+                    .background(if (all) colors.ink else colors.surface2)
                     .padding(horizontal = Space.s6),
                 contentAlignment = Alignment.Center,
             ) {
@@ -213,7 +218,8 @@ private fun AccountPills(state: InboxUiState, actions: InboxActions) {
                     .semantics {
                         selected = current
                         contentDescription = label
-                    },
+                    }
+                    .minimumInteractiveComponentSize(),
             )
         }
     }
@@ -223,7 +229,7 @@ private fun AccountPills(state: InboxUiState, actions: InboxActions) {
 private fun SearchField(onClick: () -> Unit) {
     val colors = PlimailTheme.colors
     Row(
-        Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(Radius.field)).background(colors.surface2)
+        Modifier.fillMaxWidth().heightIn(min = Size.touch).clip(RoundedCornerShape(Radius.field)).background(colors.surface2)
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = Space.s6),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s4),
@@ -240,7 +246,7 @@ private fun SelectionBar(state: InboxUiState, actions: InboxActions) {
         Modifier.fillMaxWidth().padding(horizontal = Space.s4, vertical = Space.s4),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = actions::clearSelection, modifier = Modifier.size(44.dp)) {
+        IconButton(onClick = actions::clearSelection, modifier = Modifier.size(Size.touch)) {
             Icon(PlimailIcons.Close, stringResource(R.string.mail_cancel_selection), tint = colors.ink, modifier = Modifier.size(20.dp))
         }
         Text(
@@ -260,6 +266,7 @@ private fun SelectionBar(state: InboxUiState, actions: InboxActions) {
             actions::starSelection,
         )
         BarAction(PlimailIcons.Archive, stringResource(R.string.mail_archive), actions::archiveSelection)
+        BarAction(PlimailIcons.Warning, stringResource(R.string.mail_junk), actions::junkSelection)
         BarAction(PlimailIcons.Trash, stringResource(R.string.mail_trash), actions::trashSelection)
     }
     HorizontalDivider(color = colors.line)
@@ -343,7 +350,7 @@ private fun GroupLabel(text: String, first: Boolean) {
 }
 
 @Composable
-private fun Spinner() {
+internal fun Spinner() {
     Box(Modifier.fillMaxWidth().padding(Space.s10), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp, color = PlimailTheme.colors.ink2)
     }
@@ -351,7 +358,7 @@ private fun Spinner() {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageRow(row: MessageItem, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+internal fun MessageRow(row: MessageItem, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     val colors = PlimailTheme.colors
     val weight = if (row.unread) FontWeight.SemiBold else FontWeight.Normal
     val unreadLabel = stringResource(R.string.mail_unread)
@@ -499,8 +506,10 @@ private fun noticeText(notice: Notice): String = when (notice) {
     is Notice.Failed -> stringResource(
         when (notice.failure.reason) {
             FailReason.Network -> R.string.mail_error_network
+            FailReason.Offline -> R.string.mail_error_offline
             FailReason.NoArchiveFolder -> R.string.mail_error_no_archive_folder
             FailReason.NoTrash -> R.string.mail_error_no_trash
+            FailReason.NoJunkFolder -> R.string.mail_error_no_junk
             FailReason.Changed -> R.string.mail_error_changed
             FailReason.NotFound -> R.string.mail_error_not_found
             FailReason.Other -> when (notice.failure.action) {
@@ -510,6 +519,7 @@ private fun noticeText(notice: Notice): String = when (notice) {
                 MailAction.Unstar -> R.string.mail_error_unstar
                 MailAction.Archive -> R.string.mail_error_archive
                 MailAction.Delete -> R.string.mail_error_delete
+                MailAction.Junk -> R.string.mail_error_junk
             }
         },
     )

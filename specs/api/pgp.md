@@ -25,6 +25,13 @@ accepted and ignored: the public key is derived from the private one). `201 { ke
 - `404`: `accountId` is not one of the user's accounts.
 - `409 duplicate`: the same fingerprint is already stored.
 - At most 50 keys per user (`400 Too many keys`).
+- `auto: true`: a key the web app generated itself at the first Sign or Send encrypted. It must hold one
+  address and be protected with the Plimail password (`protection: 'login'`), else `400 invalid_auto_key`.
+  Stored in `pgp_keys.auto_email` (the address), the column the old backend marks its generated keys with,
+  so no migration is needed and a rollback reads them the same way. A stale generated key for the address
+  gives it up first; any other key for the address that is not stale answers `409 exists` (two requests at
+  once are settled by the unique index on `(user_id, auto_email)`). `PgpOwnKey.auto` is true for these keys.
+  Source: backend/src/services/pgpKeyring.js:84-115.
 
 ## pgp.setProtection
 

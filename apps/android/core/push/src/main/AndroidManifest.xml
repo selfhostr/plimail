@@ -12,5 +12,11 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+        <receiver
+            android:name=".MarkReadReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".ArchiveReceiver"
+            android:exported="false" />
     </application>
 </manifest>

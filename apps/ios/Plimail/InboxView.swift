@@ -133,9 +133,9 @@ struct InboxView: View {
                 .padding(.leading, -10)
                 .accessibilityIdentifier("mailboxesButton")
                 Text(selection.map { String(localized: "\($0.count) sélectionné(s)") } ?? title)
-                    .font(.system(size: 22, weight: .semibold))
+                    .plimailFont(22, weight: .semibold)
                     .foregroundStyle(Color.ink)
-                    .lineLimit(1)
+                    .lineLimit(2)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("listTitle")
                 Spacer(minLength: 0)
@@ -143,12 +143,12 @@ struct InboxView: View {
                     Button(chosen.count == displayed.count ? "Aucun" : "Tout sélectionner") {
                         selection = chosen.count == displayed.count ? [] : Set(displayed.map(\.id))
                     }
-                    .font(.system(size: 15))
+                    .plimailFont(15)
                     .foregroundStyle(Color.info)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("selectAllButton")
                     Button("Terminé") { selection = nil }
-                        .font(.system(size: 15))
+                        .plimailFont(15)
                         .foregroundStyle(Color.info)
                         .frame(minWidth: 44, minHeight: 44)
                         .accessibilityIdentifier("selectionDoneButton")
@@ -239,7 +239,7 @@ struct InboxView: View {
             .overlay(alignment: .trailing) {
                 if selection != nil {
                     Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 22))
+                        .plimailFont(22)
                         .foregroundStyle(chosen ? Color.info : Color.ink2)
                         .padding(.trailing, 16)
                         .accessibilityHidden(true)
@@ -804,6 +804,10 @@ struct MessageRow: View {
     let message: MessageSummary
     let index: Int
     let showsPreview: Bool
+    /// At the accessibility text sizes a row takes several lines instead of cutting its text at one.
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var lines: Int { typeSize.isAccessibilitySize ? 3 : 1 }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -819,31 +823,31 @@ struct MessageRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(message.sender)
-                        .font(.system(size: 15, weight: weight))
+                        .plimailFont(15, weight: weight)
                         .foregroundStyle(Color.ink)
-                        .lineLimit(1)
+                        .lineLimit(lines)
                     Spacer(minLength: 0)
                     if message.isStarred {
-                        Image(systemName: "star.fill").font(.system(size: 11)).foregroundStyle(Color.ink2)
+                        Image(systemName: "star.fill").plimailFont(11).foregroundStyle(Color.ink2)
                             .accessibilityLabel("Suivi")
                     }
                     if message.hasAttachments {
-                        Image(systemName: "paperclip").font(.system(size: 12)).foregroundStyle(Color.ink2)
+                        Image(systemName: "paperclip").plimailFont(12).foregroundStyle(Color.ink2)
                             .accessibilityLabel("Pièce jointe")
                     }
                     if let date = message.date {
-                        Text(date.listLabel).font(.system(size: 13)).foregroundStyle(Color.ink2)
+                        Text(date.listLabel).plimailFont(13).foregroundStyle(Color.ink2)
                     }
                 }
                 Text(message.subject?.isEmpty == false ? message.subject! : String(localized: "(sans objet)"))
-                    .font(.system(size: 14, weight: weight))
+                    .plimailFont(14, weight: weight)
                     .foregroundStyle(Color.inkBody)
-                    .lineLimit(1)
+                    .lineLimit(lines)
                 if showsPreview, let snippet = message.snippet, !snippet.isEmpty {
                     Text(snippet)
-                        .font(.system(size: 13))
+                        .plimailFont(13)
                         .foregroundStyle(Color.ink2)
-                        .lineLimit(1)
+                        .lineLimit(lines)
                 }
             }
         }
@@ -925,8 +929,8 @@ private struct SelectionLabel: View {
 
     var body: some View {
         VStack(spacing: 3) {
-            Image(systemName: symbol).font(.system(size: 19)).foregroundStyle(Color.ink).frame(height: 24)
-            Text(title).font(.system(size: 11)).foregroundStyle(Color.ink2)
+            Image(systemName: symbol).plimailFont(19).foregroundStyle(Color.ink).frame(height: 24)
+            Text(title).plimailFont(11).foregroundStyle(Color.ink2).lineLimit(1).minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity, minHeight: 52)
         .contentShape(Rectangle())

@@ -64,7 +64,7 @@ class AgendaScreenshotTest {
     @Test
     fun viewSwitchIsVisible() {
         compose.setContent { PlimailTheme { AgendaScreen(base, actions) } }
-        listOf("Mois", "Semaine", "Liste").forEach { compose.onNodeWithText(it).assertHeightIsAtLeast(44.dp).assertHasClickAction() }
+        listOf("Mois", "Semaine", "Liste").forEach { compose.onNodeWithText(it).assertHeightIsAtLeast(48.dp).assertHasClickAction() }
         compose.onNodeWithText("Décembre").assertExists()
     }
 
@@ -83,7 +83,7 @@ class AgendaScreenshotTest {
     @Test
     fun detailButtonsAreReachable() {
         compose.setContent { PlimailTheme { AgendaScreen(base.copy(detail = Fixtures.event("e-sport")), actions) } }
-        listOf("Modifier", "Supprimer").forEach { compose.onNodeWithContentDescription(it).assertHeightIsAtLeast(44.dp).assertHasClickAction() }
+        listOf("Modifier", "Supprimer").forEach { compose.onNodeWithContentDescription(it).assertHeightIsAtLeast(48.dp).assertHasClickAction() }
     }
 
     @Test
@@ -130,16 +130,16 @@ class AgendaScreenshotTest {
     fun touchTargetsAreAtLeast44() {
         compose.setContent { PlimailTheme { AgendaScreen(base.copy(view = AgendaView.Month), actions) } }
         listOf("Accepter", "Peut-être", "Refuser", "Aujourd'hui").forEach {
-            compose.onNodeWithText(it).assertHeightIsAtLeast(44.dp).assertHasClickAction()
+            compose.onNodeWithText(it).assertHeightIsAtLeast(48.dp).assertHasClickAction()
         }
         // A day of the month grid (no letter above) and of the week strip.
-        compose.onNodeWithContentDescription("Mercredi 16 décembre").assertHeightIsAtLeast(44.dp).assertWidthIsAtLeast(44.dp)
+        compose.onNodeWithContentDescription("Mercredi 16 décembre").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
     }
 
     @Test
     fun weekDayTouchTarget() {
         compose.setContent { PlimailTheme { AgendaScreen(base, actions) } }
-        compose.onNodeWithContentDescription("Vendredi 4 décembre").assertHeightIsAtLeast(44.dp).assertWidthIsAtLeast(44.dp)
+        compose.onNodeWithContentDescription("Vendredi 4 décembre").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
     }
 
     @Test

@@ -22,6 +22,22 @@ public struct PushConfig: Sendable, Equatable {
     public var isAvailable: Bool { vapidPublicKey != nil && relayURL != nil }
 }
 
+extension PlimailClient {
+    /// The unread INBOX count over the enabled accounts, as the push badge counts it. Nil when any account's count
+    /// is not known yet or a request fails: the caller then keeps a safe estimate rather than a wrong number.
+    public func unreadInboxTotal() async -> Int? {
+        guard let accounts = try? await accounts() else { return nil }
+        var total = 0
+        for account in accounts {
+            guard let boxes = try? await mailboxes(accountId: account.id),
+                let unread = boxes.first(where: { $0.role == .inbox })?.unreadCount
+            else { return nil }
+            total += unread
+        }
+        return total
+    }
+}
+
 /// What the relay answered for this phone, kept to unregister later.
 public struct RelayRegistration: Sendable, Codable, Equatable {
     public var endpoint: String

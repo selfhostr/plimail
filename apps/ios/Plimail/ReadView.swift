@@ -3,7 +3,8 @@ import QuickLook
 import SwiftUI
 
 /// docs/design/mobile/Read.dc.html: the subject, the sender with their address always visible, the banner of
-/// the hidden images, the body, the attachments, and the action bar (archive, delete, move, reply, more).
+/// the hidden images, the body, the attachments, and the action bar (archive, delete, move, reply, more). Offline,
+/// a message opened before shows as this phone kept it.
 struct ReadView: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
@@ -228,10 +229,10 @@ struct ReadView: View {
             ActionButton(symbol: "archivebox", title: String(localized: "Archiver")) { remove(.archive) }
                 .accessibilityIdentifier("archiveButton")
             ActionButton(symbol: "trash", title: String(localized: "Supprimer")) {
-                if scope.deletesPermanently { confirmingDelete = true } else { remove(.trash) }
+                if !scope.deletesPermanently { remove(.trash) } else if store.requireOnline() { confirmingDelete = true }
             }
             .accessibilityIdentifier("deleteButton")
-            ActionButton(symbol: "folder", title: String(localized: "Déplacer")) { moving = true }
+            ActionButton(symbol: "folder", title: String(localized: "Déplacer")) { if store.requireOnline() { moving = true } }
                 .accessibilityIdentifier("moveButton")
             // One "Répondre" that offers the three answers, as Apple Mail does.
             Menu {
@@ -298,12 +299,18 @@ struct ReadView: View {
         }
         let client = store.client
         let id = current.id
+        if store.isOffline, let kept = await store.keptMessage(id: id) {
+            detail = kept.detail
+            content = kept.body
+            return
+        }
         do {
             async let headers = client.message(id: id)
             async let body = client.body(messageId: id)
             let (loadedDetail, loadedBody) = try await (headers, body)
             detail = loadedDetail
             content = loadedBody
+            store.remember(loadedDetail, body: loadedBody)
             if !loadedDetail.isRead {
                 try await client.setRead(messageId: id, true)
                 detail?.isRead = true
@@ -313,7 +320,13 @@ struct ReadView: View {
         } catch {
             guard let message = model.failure(error) else { return }
             if detail == nil || content == nil {
-                failure = String(localized: "Impossible d'afficher ce message.") + " " + message
+                // The server out of reach: the copy this phone kept, if it was opened before.
+                if let kept = await store.keptMessage(id: id), current.id == id {
+                    detail = kept.detail
+                    content = kept.body
+                } else {
+                    failure = String(localized: "Impossible d'afficher ce message.") + " " + message
+                }
             }
         }
     }
@@ -333,6 +346,7 @@ struct ReadView: View {
 
     /// Read or unread at once, with "Annuler" in the toast to put it back.
     private func setRead(_ read: Bool) async {
+        guard store.requireOnline() else { return }
         let store = self.store
         let model = self.model
         guard let id = detail?.id else { return }
@@ -358,6 +372,7 @@ struct ReadView: View {
     }
 
     private func toggleStar() async {
+        guard store.requireOnline() else { return }
         let store = self.store
         let model = self.model
         guard let detail else { return }
@@ -382,7 +397,7 @@ struct ReadView: View {
     }
 
     private func markJunk() async {
-        guard let detail else { return }
+        guard store.requireOnline(), let detail else { return }
         guard let junk = await store.junkMailbox(accountId: detail.accountId) else {
             store.show(String(localized: "Ce compte n'a pas de dossier Indésirables."), isError: true)
             return
@@ -391,6 +406,7 @@ struct ReadView: View {
     }
 
     private func remove(_ removal: Removal) {
+        guard store.requireOnline() else { return }
         onRemove(current, removal)
         dismiss()
     }

@@ -11,9 +11,31 @@ joue le test UI contre `MockServer/`.
 3. Changez `PLIMAIL_BUNDLE_ID` pour un identifiant à vous, un par équipe Apple (un `Local.xcconfig` d'avant les
    notifications qui change `PRODUCT_BUNDLE_IDENTIFIER` doit passer à `PLIMAIL_BUNDLE_ID` : l'extension de
    notification prend `<PLIMAIL_BUNDLE_ID>.notifications`, et Xcode refuse une extension hors de l'identifiant de l'app).
-4. `brew install xcodegen && xcodegen generate`, puis ouvrez `Plimail.xcodeproj` et choisissez votre iPhone.
+4. `brew install go xcodegen && scripts/build-pgpcore.sh && xcodegen generate`, puis ouvrez `Plimail.xcodeproj` et
+   choisissez votre iPhone (`scripts/build-pgpcore.sh` construit l'OpenPGP de l'app, voir plus bas ; à relancer
+   après un changement dans `PGPCore/`).
 5. Sur l'iPhone, la première fois : Réglages › Général › VPN et gestion de l'appareil › faire confiance au développeur.
 6. Avec une Personal Team, l'app expire au bout de 7 jours : relancez-la depuis Xcode.
+
+## OpenPGP
+
+L'app lit les messages signés et chiffrés comme le web (`apps/web/src/pgp`) : toute la cryptographie se fait sur le
+téléphone, le serveur ne voit jamais une phrase de passe, une clé ouverte ni un message déchiffré.
+
+- `PGPCore/` : un petit paquet Go sur [GopenPGP](https://github.com/ProtonMail/gopenpgp) v3 (MIT, maintenu par
+  Proton, qui l'utilise dans ses apps), lié à Swift par gomobile (`scripts/build-pgpcore.sh` écrit
+  `Vendor/Pgpcore.xcframework`, non commité). Il trouve le contenu OpenPGP de la source (PGP/MIME RFC 3156, en
+  ligne, signature partielle), vérifie, déchiffre et lit le clair (texte seulement, jamais de HTML). Ses tests
+  (`go test ./...`, job `pgpcore` de la CI) utilisent des vecteurs faits par OpenPGP.js, la bibliothèque du web
+  (`PGPCore/testdata/generate.mjs`), clés de test uniquement.
+- La clé privée arrive du serveur chiffrée par sa phrase de passe (ou, protection `login`, par une phrase dérivée
+  du mot de passe du compte, comme `secret.ts`). Ouverte, elle reste dans la mémoire de l'app (`PGPSession`),
+  jamais sur disque ni dans le trousseau, et elle est effacée au verrouillage et à la déconnexion.
+- La clé de l'expéditeur est cherchée dans les clés de l'utilisateur et son trousseau seulement (`pgp.lookup` avec
+  `local: true`), jamais dans un annuaire : le demander au domaine de l'expéditeur lui dirait que le message est lu.
+- Réglages › Clés PGP : vos clés et le trousseau avec leurs empreintes, l'import d'une clé publique (lue sur le
+  téléphone avant l'envoi ; une clé privée est refusée et jamais envoyée), « vérifiée » et le retrait.
+- Pas encore : chiffrer et signer à l'écriture, créer une clé sur le téléphone.
 
 ## Notifications
 

@@ -100,6 +100,7 @@ final class AppModel {
             // Coming back to a closed app counts as coming back: the time away is the time it was closed.
             let away = (defaults.object(forKey: Self.leftKey) as? Date).map { Date.now.timeIntervalSince($0) } ?? .infinity
             locked = lockSettings?.locks(after: away) ?? false
+            forgetKeysIfLocked()
             screen = .mail(user)
             rememberSession()
             await refreshIfDue()
@@ -367,9 +368,15 @@ final class AppModel {
         await loadLock()
         if let left = defaults.object(forKey: Self.leftKey) as? Date, !locked {
             locked = lockSettings?.locks(after: Date.now.timeIntervalSince(left)) ?? false
+            forgetKeysIfLocked()
         }
         defaults.removeObject(forKey: Self.leftKey)
         await refreshIfDue()
+    }
+
+    /// The OpenPGP keys opened on this phone do not outlive the lock.
+    private func forgetKeysIfLocked() {
+        if locked { PGPSession.shared.forgetAll() }
     }
 
     /// The account's PIN, checked by the server (five wrong ones sign this device out).
@@ -395,6 +402,7 @@ final class AppModel {
     }
 
     func signOut() async {
+        PGPSession.shared.forgetAll()
         await PushCenter.shared.disable(client: client)
         await client?.logout()
         MailCache.purge(root: MailCache.root)
@@ -406,6 +414,7 @@ final class AppModel {
     /// A refused session sends the user back to sign in. The instance drops the push install with the sign-in;
     /// the relay and the keys are this phone's to forget.
     func sessionEnded() {
+        PGPSession.shared.forgetAll()
         Task { await PushCenter.shared.disable(client: nil) }
         store.save(nil)
         MailCache.purge(root: MailCache.root)

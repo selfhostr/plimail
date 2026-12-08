@@ -68,7 +68,8 @@ MIME-Version: 1.0
 ${extra}`);
 
 const text = crlf('Bonjour Bob,\n\nLe rendez-vous est confirm=C3=A9 =C3=A0 14 h.\n\nAlice\n');
-const textPart = crlf(`Content-Type: text/plain; charset=utf-8
+const textPart =
+  crlf(`Content-Type: text/plain; charset=utf-8
 Content-Transfer-Encoding: quoted-printable
 
 `) + text;
@@ -86,22 +87,29 @@ async function signDetached(bytes, signer) {
 
 async function signedEntity(entity, signer, boundary = 'sig-boundary-1') {
   const sig = await signDetached(new TextEncoder().encode(entity), signer);
-  return crlf(`Content-Type: multipart/signed; micalg=pgp-sha256; protocol="application/pgp-signature"; boundary="${boundary}"
+  return (
+    crlf(`Content-Type: multipart/signed; micalg=pgp-sha256; protocol="application/pgp-signature"; boundary="${boundary}"
 
 This is an OpenPGP/MIME signed message (RFC 4880 and 3156)
 --${boundary}
-`) + entity + crlf(`
+`) +
+    entity +
+    crlf(`
 --${boundary}
 Content-Type: application/pgp-signature; name="signature.asc"
 Content-Disposition: attachment; filename="signature.asc"
 
-`) + crlf(sig) + crlf(`
+`) +
+    crlf(sig) +
+    crlf(`
 --${boundary}--
-`);
+`)
+  );
 }
 
 function encryptedMime(armored, boundary = 'enc-boundary-1') {
-  return crlf(`Content-Type: multipart/encrypted; protocol="application/pgp-encrypted"; boundary="${boundary}"
+  return (
+    crlf(`Content-Type: multipart/encrypted; protocol="application/pgp-encrypted"; boundary="${boundary}"
 
 This is an OpenPGP/MIME encrypted message (RFC 4880 and 3156)
 --${boundary}
@@ -115,9 +123,12 @@ Content-Type: application/octet-stream; name="encrypted.asc"
 Content-Description: OpenPGP encrypted message
 Content-Disposition: inline; filename="encrypted.asc"
 
-`) + crlf(armored) + crlf(`
+`) +
+    crlf(armored) +
+    crlf(`
 --${boundary}--
-`);
+`)
+  );
 }
 
 async function encrypt(bytes, { to, signer, wildcard }) {
@@ -135,11 +146,14 @@ const enc = (s) => new TextEncoder().encode(s);
 
 // 1. multipart/signed over a text part, by Alice.
 const signed = await signedEntity(textPart, alice.privateKey);
-write('signed.eml', head('') .replace(/\r\n$/, '') + CRLF + signed);
+write('signed.eml', head('').replace(/\r\n$/, '') + CRLF + signed);
 // 2. The same with one byte of the signed text changed.
 write('signed-tampered.eml', (head('').replace(/\r\n$/, '') + CRLF + signed).replace('14 h', '16 h'));
 // 3. Signed by Mallory, whose key the user does not have.
-write('signed-unknown.eml', head('').replace(/\r\n$/, '') + CRLF + (await signedEntity(textPart, mallory.privateKey)));
+write(
+  'signed-unknown.eml',
+  head('').replace(/\r\n$/, '') + CRLF + (await signedEntity(textPart, mallory.privateKey)),
+);
 // 4. A list footer after the signed part: only part of the message is signed.
 write(
   'partly-signed.eml',
@@ -150,11 +164,14 @@ write(
 );
 
 // 5. PGP/MIME encrypted to Bob, signed by Alice, with an attachment and a protected Subject.
-const inner = crlf(`Content-Type: multipart/mixed; boundary="inner-1"; protected-headers="v1"
+const inner =
+  crlf(`Content-Type: multipart/mixed; boundary="inner-1"; protected-headers="v1"
 Subject: =?UTF-8?B?UsOpdW5pb24gc2VjcsOodGU=?=
 
 --inner-1
-`) + textPart + crlf(`
+`) +
+  textPart +
+  crlf(`
 --inner-1
 Content-Type: application/pdf; name="plan.pdf"
 Content-Disposition: attachment; filename="plan.pdf"
@@ -165,12 +182,25 @@ JVBERi0xLjQKJcOkw7zDtsOfCg==
 `);
 write(
   'encrypted-signed.eml',
-  head(encryptedMime(await encrypt(enc(inner), { to: [bob.privateKey.toPublic(), alice.privateKey.toPublic()], signer: alice.privateKey }))),
+  head(
+    encryptedMime(
+      await encrypt(enc(inner), {
+        to: [bob.privateKey.toPublic(), alice.privateKey.toPublic()],
+        signer: alice.privateKey,
+      }),
+    ),
+  ),
 );
 // 6. Signed, then encrypted (RFC 3156 6.1): the plaintext is itself multipart/signed.
 write(
   'encrypted-inner-signed.eml',
-  head(encryptedMime(await encrypt(enc(await signedEntity(textPart, alice.privateKey, 'inner-sig')), { to: [bob.privateKey.toPublic()] }))),
+  head(
+    encryptedMime(
+      await encrypt(enc(await signedEntity(textPart, alice.privateKey, 'inner-sig')), {
+        to: [bob.privateKey.toPublic()],
+      }),
+    ),
+  ),
 );
 // 7. Encrypted, not signed, to a hidden recipient (wildcard key ID), HTML only, in ISO-8859-1.
 const html = crlf(`Content-Type: text/html; charset=iso-8859-1
@@ -179,9 +209,15 @@ Content-Transfer-Encoding: quoted-printable
 <html><head><style>p{color:red}</style><script>alert(1)</script></head><body><p>Caf=E9 =E0 10&nbsp;h</p><p>=
 Second &amp; dernier<br>paragraphe</p></body></html>
 `);
-write('encrypted-hidden-html.eml', head(encryptedMime(await encrypt(enc(html), { to: [bob.privateKey.toPublic()], wildcard: true }))));
+write(
+  'encrypted-hidden-html.eml',
+  head(encryptedMime(await encrypt(enc(html), { to: [bob.privateKey.toPublic()], wildcard: true }))),
+);
 // 8. Encrypted to Mallory only: none of Bob's keys opens it.
-write('encrypted-other.eml', head(encryptedMime(await encrypt(enc(inner), { to: [mallory.privateKey.toPublic()] }))));
+write(
+  'encrypted-other.eml',
+  head(encryptedMime(await encrypt(enc(inner), { to: [mallory.privateKey.toPublic()] }))),
+);
 // 9. Inline: the whole text body is one armored message, encrypted to Bob, signed by Alice.
 const inlineEnc = await openpgp.encrypt({
   message: await openpgp.createMessage({ text: 'Message en ligne chiffré.\n' }),
@@ -196,7 +232,10 @@ const clear = await openpgp.sign({
   signingKeys: alice.privateKey,
   format: 'armored',
 });
-write('inline-signed.eml', head(crlf('Content-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: 8bit\n\n')) + crlf(clear));
+write(
+  'inline-signed.eml',
+  head(crlf('Content-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: 8bit\n\n')) + crlf(clear),
+);
 // 11. A cleartext-signed block quoted in the middle of an ordinary reply: the reply is not signed.
 write(
   'inline-quoted.eml',

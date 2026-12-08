@@ -390,7 +390,9 @@ createServer(async (req, res) => {
     if (ring[1] === 'DELETE') keyring = keyring.filter((k) => k.fingerprint !== fingerprint);
     else {
       const { verified } = await readJson(req);
-      keyring = keyring.map((k) => (k.fingerprint === fingerprint ? { ...k, verified: verified === true } : k));
+      keyring = keyring.map((k) =>
+        k.fingerprint === fingerprint ? { ...k, verified: verified === true } : k,
+      );
     }
     return send(res, 200, { ok: true });
   }

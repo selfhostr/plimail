@@ -126,6 +126,19 @@ extension PlimailClient {
         }
     }
 
+    /// Sets the message (and its reply chain) aside in the Snoozed folder until `date`; the server brings it back then.
+    public func snooze(messageId: String, until date: Date) async throws {
+        let until = date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+        try await signedIn {
+            switch try await client.mailSnooze(path: .init(id: messageId), body: .json(.init(until: until))) {
+            case .ok: return
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
     // MARK: Folders
 
     /// Creates `name` under `parentPath` (the top of the account when nil); answers the server's real path.
@@ -177,6 +190,17 @@ extension PlimailClient {
             case .ok: return
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// Brings a snoozed message back to where it was, now.
+    public func unsnooze(messageId: String) async throws {
+        try await signedIn {
+            switch try await client.mailUnsnooze(path: .init(id: messageId)) {
+            case .ok: return
+            case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)
             }
         }

@@ -210,6 +210,33 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Camille Durand"].waitForDisappearance())
         XCTAssertTrue(app.staticTexts["Jonas Weber"].exists)
 
+        // Editing a contact (the creation form, filled in), then deleting it with "Annuler" in the toast.
+        tap(app.buttons["filter-saved"], in: app)
+        XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 15))
+        tap(app.staticTexts["Camille Durand"], in: app)
+        XCTAssertTrue(tap(app.buttons["contactMenu"], in: app, until: app.buttons["editContactButton"]))
+        tap(app.buttons["editContactButton"], in: app)
+        let organization = app.textFields["contactOrganizationField"]
+        XCTAssertTrue(organization.waitForExistence(timeout: 15))
+        tap(organization, in: app)
+        organization.typeText("Atelier Durand")
+        tap(app.buttons["saveContactButton"], in: app)
+        XCTAssertTrue(app.staticTexts["Atelier Durand"].waitForExistence(timeout: 15), "the detail shows the edit")
+        XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Contact modifié"))
+        screenshot("12b-contact-modifie")
+        XCTAssertTrue(tap(app.buttons["contactMenu"], in: app, until: app.buttons["deleteContactButton"]))
+        tap(app.buttons["deleteContactButton"], in: app)
+        // The dialog's button is found by its label: an action sheet does not keep the identifier.
+        let confirm = app.sheets.buttons["Supprimer"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 15))
+        tap(confirm, in: app)
+        // Quickly, as for the archive above: the toast goes after a few seconds and the server is then told.
+        let undoDelete = app.buttons["toastUndo"]
+        XCTAssertTrue(undoDelete.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["Camille Durand"].exists, "gone from the list at once")
+        undoDelete.tap()
+        XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 30), "\"Annuler\" puts it back")
+
         // Settings: the user, the accounts, the signed-in devices.
         tap(app.tabBars.buttons["Réglages"], in: app)
         XCTAssertTrue(app.buttons["devicesRow"].waitForExistence(timeout: 15))

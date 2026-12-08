@@ -322,6 +322,20 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
                 "organization": json["organization"] ?? NSNull(),
             ]) { _, new in new }
             return try reply(201, contact)
+        case "PATCH /api/contacts/c0000000-0000-4000-8000-000000000001":
+            var contact = (try Self.fixture("contacts") as? [[String: Any]])?.first ?? [:]
+            contact.removeValue(forKey: "has_contact_photo")
+            // A partial update, as the API's: a field that is absent keeps its value.
+            let emails = json["emails"] as? [[String: Any]] ?? contact["emails"] as? [[String: Any]] ?? []
+            contact["emails"] = emails
+            contact["primary_email"] = emails.first?["value"] ?? NSNull()
+            for (field, key) in [("displayName", "display_name"), ("phones", "phones"), ("organization", "organization")] {
+                if let value = json[field] { contact[key] = value }
+            }
+            contact["is_auto"] = false
+            return try reply(200, contact)
+        case "DELETE /api/contacts/c0000000-0000-4000-8000-000000000001":
+            return try reply(200, ["ok": true])
         case "GET /api/auth/sessions":
             return try reply(200, try Self.fixture("sessions"))
         default:

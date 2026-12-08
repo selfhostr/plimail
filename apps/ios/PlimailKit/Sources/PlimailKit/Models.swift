@@ -69,11 +69,14 @@ public struct Mailbox: Sendable, Hashable, Identifiable {
     public var totalCount: Int?
     /// Left out of sync by the user: listed under "Dossiers masqués".
     public var isHidden: Bool
+    /// What separates the levels of `path` on the server (`/`, `.`); nil when it has no sub-folders.
+    public var delimiter: String?
 
     public init(
         id: String, accountId: String, path: String, name: String, role: Role, unreadCount: Int? = nil,
-        totalCount: Int? = nil, isHidden: Bool = false
+        totalCount: Int? = nil, isHidden: Bool = false, delimiter: String? = "/"
     ) {
+        self.delimiter = delimiter
         self.isHidden = isHidden
         self.id = id
         self.accountId = accountId

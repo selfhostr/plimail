@@ -126,6 +126,62 @@ extension PlimailClient {
         }
     }
 
+    // MARK: Folders
+
+    /// Creates `name` under `parentPath` (the top of the account when nil); answers the server's real path.
+    public func createFolder(accountId: String, name: String, parentPath: String?) async throws -> String {
+        try await signedIn {
+            switch try await client.mailCreateFolder(body: .json(.init(accountId: accountId, name: name, parentPath: parentPath))) {
+            case .ok(let ok): return try ok.body.json.path
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// Renames the folder's last level to `newName`; answers its new path.
+    public func renameFolder(accountId: String, path: String, newName: String) async throws -> String {
+        try await signedIn {
+            switch try await client.mailRenameFolder(body: .json(.init(accountId: accountId, oldPath: path, newName: newName))) {
+            case .ok(let ok): return try ok.body.json.newPath
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// Moves the folder (and its subfolders) under `parentPath`, to the top when nil; answers its new path. A refusal
+    /// carries the server's `code`: `protected`, `into_itself`, `no_hierarchy`, `exists`, `not_found`.
+    public func moveFolder(accountId: String, path: String, parentPath: String?) async throws -> String {
+        try await signedIn {
+            switch try await client.mailMoveFolder(body: .json(.init(accountId: accountId, path: path, parentPath: parentPath))) {
+            case .ok(let ok): return try ok.body.json.newPath
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .badRequest(let r):
+                let body = try? r.body.json
+                throw PlimailError.rejected(
+                    body?.value1?.code.rawValue ?? "badRequest", message: body?.value1?.error ?? body?.value2?.error)
+            case .conflict: throw PlimailError.rejected("exists", message: nil)
+            case .notFound: throw PlimailError.rejected("not_found", message: nil)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// Deletes the folder and its mail from the server; its subfolders stay.
+    public func deleteFolder(accountId: String, path: String) async throws {
+        try await signedIn {
+            switch try await client.mailDeleteFolder(body: .json(.init(accountId: accountId, path: path))) {
+            case .ok: return
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
     /// The ids that were archived; an account without an archive folder leaves its messages where they are.
     @discardableResult
     public func archive(messageIds: [String]) async throws -> [String] {

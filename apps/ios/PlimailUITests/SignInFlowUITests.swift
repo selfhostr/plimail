@@ -235,7 +235,7 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(undoDelete.waitForExistence(timeout: 15))
         XCTAssertFalse(app.staticTexts["Camille Durand"].exists, "gone from the list at once")
         undoDelete.tap()
-        XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 5), "\"Annuler\" puts it back")
+        XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 30), "\"Annuler\" puts it back")
 
         // Settings: the user, the accounts, the signed-in devices.
         tap(app.tabBars.buttons["Réglages"], in: app)

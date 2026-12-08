@@ -45,6 +45,8 @@ final class AppModel {
     /// The PIN screen covers the app.
     private(set) var locked = false
     private(set) var lockSettings: LockSettings?
+    /// The mail opened on the kept session because the server could not be reached: it is checked once it can.
+    private var unconfirmed = false
 
     private let defaults: UserDefaults
     private let store: any CredentialStore
@@ -55,6 +57,11 @@ final class AppModel {
         if ProcessInfo.processInfo.arguments.contains("-reset") {
             for key in [Self.serverKey, Self.refreshedKey, Self.leftKey] { defaults.removeObject(forKey: key) }
             store.save(nil)
+            MailCache.purge(root: MailCache.root)
+        }
+        Connectivity.shared.onReconnect { [weak self] in
+            guard let self else { return }
+            Task { await self.confirmSession() }
         }
         guard let saved = defaults.url(forKey: Self.serverKey) else { return }
         let client = PlimailClient(serverURL: saved, store: store)
@@ -94,11 +101,47 @@ final class AppModel {
             let away = (defaults.object(forKey: Self.leftKey) as? Date).map { Date.now.timeIntervalSince($0) } ?? .infinity
             locked = lockSettings?.locks(after: away) ?? false
             screen = .mail(user)
+            rememberSession()
             await refreshIfDue()
             Task { await PushCenter.shared.enable(client: client) }
-        } catch {
+        } catch PlimailError.unauthorized {
+            MailCache.purge(root: MailCache.root)
             screen = .server
+        } catch {
+            // No network, or no answer: the mail this phone kept, behind the lock the account had last.
+            guard let kept = MailCache.session(root: MailCache.root), kept.serverURL == client.serverURL else {
+                screen = .server
+                return
+            }
+            lockSettings = kept.lock
+            let away = (defaults.object(forKey: Self.leftKey) as? Date).map { Date.now.timeIntervalSince($0) } ?? .infinity
+            locked = kept.lock.locks(after: away)
+            unconfirmed = true
+            screen = .mail(kept.user)
         }
+    }
+
+    /// Back online after opening on the kept session: the server checks it as a launch would.
+    private func confirmSession() async {
+        guard unconfirmed, let client, case .mail = screen else { return }
+        do {
+            _ = try await client.currentUser()
+            unconfirmed = false
+            await loadLock()
+            await refreshIfDue()
+            Task { await PushCenter.shared.enable(client: client) }
+        } catch PlimailError.unauthorized {
+            sessionEnded()
+        } catch {
+            // Still out of reach: the next reconnection or return tries again.
+        }
+    }
+
+    /// Who is signed in where, with the lock to apply: what a launch without a network opens on. Not kept until
+    /// the lock is known, so that the kept mail never opens without the account's PIN.
+    private func rememberSession() {
+        guard case .mail(let user) = screen, let client, let lockSettings else { return }
+        MailCache.saveSession(MailCache.Session(serverURL: client.serverURL, user: user, lock: lockSettings), root: MailCache.root)
     }
 
     func connect(to address: String) async {
@@ -271,6 +314,10 @@ final class AppModel {
     // MARK: Signed in
 
     private func signedIn(_ user: User) async {
+        // Someone else's kept mail, or another server's, goes before this user's is kept.
+        if let kept = MailCache.session(root: MailCache.root), kept.user.id != user.id || kept.serverURL != client?.serverURL {
+            MailCache.purge(root: MailCache.root)
+        }
         challenge = nil
         codeHint = nil
         defaults.set(Date.now, forKey: Self.refreshedKey)
@@ -304,6 +351,7 @@ final class AppModel {
     func loadLock() async {
         guard let client, let settings = try? await client.lockSettings() else { return }
         lockSettings = settings
+        rememberSession()
     }
 
     /// The app leaves the screen.
@@ -315,6 +363,7 @@ final class AppModel {
     /// The app is back: the PIN when it was away long enough, then a token refresh when one is due.
     func didReturn() async {
         guard case .mail = screen else { return }
+        await confirmSession()
         await loadLock()
         if let left = defaults.object(forKey: Self.leftKey) as? Date, !locked {
             locked = lockSettings?.locks(after: Date.now.timeIntervalSince(left)) ?? false
@@ -348,6 +397,8 @@ final class AppModel {
     func signOut() async {
         await PushCenter.shared.disable(client: client)
         await client?.logout()
+        MailCache.purge(root: MailCache.root)
+        unconfirmed = false
         locked = false
         screen = .server
     }
@@ -357,6 +408,8 @@ final class AppModel {
     func sessionEnded() {
         Task { await PushCenter.shared.disable(client: nil) }
         store.save(nil)
+        MailCache.purge(root: MailCache.root)
+        unconfirmed = false
         locked = false
         screen = .server
     }
@@ -364,16 +417,18 @@ final class AppModel {
     /// What a mail screen shows for a failed call, or nil: a refused session goes back to sign-in, and a
     /// cancelled call (the screen went away) says nothing.
     func failure(_ error: any Error) -> String? {
+        if let network = PlimailClient.networkError(error) {
+            if network.code == .cancelled { return nil }
+            return Connectivity.isOffline(network)
+                ? String(localized: "Vous êtes hors ligne. Réessayez une fois connecté.")
+                : String(localized: "Le serveur ne répond pas. Vérifiez la connexion.")
+        }
         switch error {
         case PlimailError.unauthorized:
             sessionEnded()
             return nil
         case is CancellationError:
             return nil
-        case let error as URLError where error.code == .cancelled:
-            return nil
-        case is URLError:
-            return String(localized: "Le serveur ne répond pas. Vérifiez la connexion.")
         default:
             return String(localized: "Le serveur a refusé la demande.")
         }

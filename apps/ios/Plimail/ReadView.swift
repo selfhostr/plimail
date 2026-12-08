@@ -315,6 +315,7 @@ struct ReadView: View {
                 try await client.setRead(messageId: id, true)
                 detail?.isRead = true
                 onRead(id, true)
+                await PushCenter.shared.refreshBadge(client: client)
             }
         } catch {
             guard let message = model.failure(error) else { return }
@@ -350,7 +351,10 @@ struct ReadView: View {
         let model = self.model
         guard let id = detail?.id else { return }
         do {
-            if store.sample == nil { try await store.client.setRead(messageId: id, read) }
+            if store.sample == nil {
+                try await store.client.setRead(messageId: id, read)
+                await PushCenter.shared.refreshBadge(client: store.client)
+            }
             detail?.isRead = read
             onRead(id, read)
             let shown = $detail

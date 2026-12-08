@@ -573,6 +573,50 @@ extension PlimailClient {
         }
     }
 
+    /// Saves the form over `original`. Only what the form changed is sent: a field left out keeps the server's
+    /// value, with its kinds (home, cell...). A list that did change goes back whole: the others the contact has
+    /// as they were, with their kinds, because a present list replaces the stored one.
+    public func update(_ original: Contact, to edit: NewContact) async throws -> Contact {
+        let name = edit.name.trimmingCharacters(in: .whitespaces)
+        let email = edit.email.trimmingCharacters(in: .whitespaces)
+        let phone = edit.phone.trimmingCharacters(in: .whitespaces)
+        let organization = edit.organization.trimmingCharacters(in: .whitespaces)
+        var input = Components.Schemas.ContactInput()
+        if name != original.name { input.displayName = name }
+        if email != (original.email ?? "") {
+            let emails = (email.isEmpty ? [] : [email]) + original.otherEmails
+            input.emails = emails.enumerated().map {
+                .init(value: $0.element, _type: original.kinds["email:\($0.element)"], primary: $0.offset == 0)
+            }
+        }
+        if phone != (original.phones.first ?? "") {
+            let phones = (phone.isEmpty ? [] : [phone]) + original.phones.dropFirst()
+            input.phones = phones.map { .init(value: $0, _type: original.kinds["phone:\($0)"]) }
+        }
+        if organization != (original.organization ?? "") { input.organization = organization }
+        return try await signedIn {
+            switch try await client.contactsUpdate(path: .init(id: original.id), body: .json(input)) {
+            case .ok(let ok): return Contact(try ok.body.json)
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case .notFound(let r): throw PlimailError.rejected("notFound", message: try? r.body.json.error)
+            case .conflict(let r): throw PlimailError.rejected("conflict", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    public func deleteContact(id: String) async throws {
+        try await signedIn {
+            switch try await client.contactsDelete(path: .init(id: id)) {
+            case .ok: return
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .notFound: return  // already gone
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
     // MARK: Settings
 
     public func sessions() async throws -> [DeviceSession] {
@@ -642,7 +686,11 @@ extension Contact {
             ?? email ?? ""
         self.init(
             id: row.id, name: name, email: email, otherEmails: emails.filter { $0 != email },
-            phones: row.phones.map(\.value), organization: row.organization?.nilIfEmpty, isCollected: row.isAuto)
+            phones: row.phones.map(\.value), organization: row.organization?.nilIfEmpty, isCollected: row.isAuto,
+            kinds: Dictionary(
+                row.emails.compactMap { e in e._type.map { ("email:\(e.value)", $0) } }
+                    + row.phones.compactMap { p in p._type.map { ("phone:\(p.value)", $0) } },
+                uniquingKeysWith: { first, _ in first }))
     }
 
     init(_ row: Components.Schemas.Contact) {
@@ -653,7 +701,11 @@ extension Contact {
             ?? email ?? ""
         self.init(
             id: row.id, name: name, email: email, otherEmails: emails.filter { $0 != email },
-            phones: row.phones.map(\.value), organization: row.organization?.nilIfEmpty, isCollected: row.isAuto)
+            phones: row.phones.map(\.value), organization: row.organization?.nilIfEmpty, isCollected: row.isAuto,
+            kinds: Dictionary(
+                row.emails.compactMap { e in e._type.map { ("email:\(e.value)", $0) } }
+                    + row.phones.compactMap { p in p._type.map { ("phone:\(p.value)", $0) } },
+                uniquingKeysWith: { first, _ in first }))
     }
 }
 

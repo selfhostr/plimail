@@ -286,9 +286,79 @@
         "is_bulk": false,
         "reaction_emoji": null,
         "has_contact_photo": false
+      },
+      {
+        "id": "c1a2000a-3b4c-4d5e-9f6a-7b8c9d0e1f2a",
+        "uid": "311",
+        "folder": "INBOX",
+        "message_id": "<pgp-signed@example.test>",
+        "subject": "Rendez-vous signé",
+        "from_name": "Alice Test",
+        "from_email": "alice@example.test",
+        "to_addresses": [
+          {
+            "name": "Alex Martin",
+            "email": "contact@example.com"
+          }
+        ],
+        "cc_addresses": null,
+        "reply_to": null,
+        "in_reply_to": null,
+        "thread_references": null,
+        "date": "2026-11-28T09:30:00.000Z",
+        "snippet": "Bonjour Bob, le rendez-vous est confirmé à 14 h.",
+        "is_read": true,
+        "is_starred": false,
+        "has_attachments": false,
+        "account_id": "7a1d9c34-2e5f-4b8a-a3c6-0f9e8d7c6b52",
+        "account_name": "Travail",
+        "account_email": "contact@example.com",
+        "account_color": "#2fd17c",
+        "delivery_addresses": null,
+        "category": null,
+        "list_unsubscribe": null,
+        "list_unsubscribe_post": null,
+        "is_bulk": false,
+        "reaction_emoji": null,
+        "has_contact_photo": false
+      },
+      {
+        "id": "c1a2000b-3b4c-4d5e-9f6a-7b8c9d0e1f2a",
+        "uid": "312",
+        "folder": "INBOX",
+        "message_id": "<pgp-encrypted@example.test>",
+        "subject": "Message chiffré",
+        "from_name": "Alice Test",
+        "from_email": "alice@example.test",
+        "to_addresses": [
+          {
+            "name": "Alex Martin",
+            "email": "contact@example.com"
+          }
+        ],
+        "cc_addresses": null,
+        "reply_to": null,
+        "in_reply_to": null,
+        "thread_references": null,
+        "date": "2026-11-27T18:05:00.000Z",
+        "snippet": "",
+        "is_read": true,
+        "is_starred": false,
+        "has_attachments": true,
+        "account_id": "7a1d9c34-2e5f-4b8a-a3c6-0f9e8d7c6b52",
+        "account_name": "Travail",
+        "account_email": "contact@example.com",
+        "account_color": "#2fd17c",
+        "delivery_addresses": null,
+        "category": null,
+        "list_unsubscribe": null,
+        "list_unsubscribe_post": null,
+        "is_bulk": false,
+        "reaction_emoji": null,
+        "has_contact_photo": false
       }
     ],
-    "total": 2,
+    "total": 4,
     "nextCursor": null
   },
   "3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11/Drafts": {

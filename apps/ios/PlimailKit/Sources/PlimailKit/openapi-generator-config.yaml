@@ -65,3 +65,9 @@ filter:
     - auth_unlock
     - calendar_updateEvent
     - calendar_deleteEvent
+    - pgp_listKeys
+    - pgp_listKeyring
+    - pgp_addToKeyring
+    - pgp_setVerified
+    - pgp_removeFromKeyring
+    - pgp_lookup

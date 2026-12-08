@@ -139,12 +139,15 @@ public struct MessageBody: Sendable, Hashable {
     public var remoteImagesBlocked: Bool
     /// The Bcc of a message the user sent or drafted.
     public var bcc: [MailAddress]
+    /// An OpenPGP message: the server cannot read it, the app does (PGPCore).
+    public var pgp: PGPKind?
 
     public init(
         html: String?, text: String?, darkCss: String? = nil, lightOnly: Bool = false, attachments: [Attachment] = [],
-        remoteImagesBlocked: Bool = false, bcc: [MailAddress] = []
+        remoteImagesBlocked: Bool = false, bcc: [MailAddress] = [], pgp: PGPKind? = nil
     ) {
         self.bcc = bcc
+        self.pgp = pgp
         self.html = html
         self.text = text
         self.darkCss = darkCss

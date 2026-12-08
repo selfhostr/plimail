@@ -492,7 +492,8 @@ extension MessageBody {
                 Attachment(part: $0.part, filename: $0.filename, type: $0._type, size: Int($0.size))
             },
             remoteImagesBlocked: body.hasBlockedRemoteImages && body.remoteImagesBlocked,
-            bcc: body.bccAddresses.map { MailAddress(name: $0.name, email: $0.email) })
+            bcc: body.bccAddresses.map { MailAddress(name: $0.name, email: $0.email) },
+            pgp: body.pgp.flatMap { PGPKind(rawValue: $0.rawValue) })
     }
 }
 

@@ -26,6 +26,8 @@ struct ReadView: View {
     @State private var preview: URL?
     @State private var shared: SharedFile?
     @State private var downloading: String?
+    /// The OpenPGP reading of a signed or encrypted message.
+    @State private var pgp: PGPReader?
 
     init(
         summary: MessageSummary, neighbours: [MessageSummary], scope: MailScope,
@@ -51,9 +53,16 @@ struct ReadView: View {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("readSubject")
                 sender
+                if let pgp {
+                    PGPBanner(reader: pgp) {
+                        let client = store.client
+                        Task { await pgp.decrypt(client: client, interactive: true) }
+                    }
+                }
                 if content?.remoteImagesBlocked == true { imagesBanner }
                 bodyArea
-                if let attachments = content?.attachments, !attachments.isEmpty {
+                // An encrypted message's parts on the server are its ciphertext: the decrypted files show instead.
+                if pgp?.isEncrypted != true, let attachments = content?.attachments, !attachments.isEmpty {
                     VStack(spacing: 8) {
                         ForEach(attachments) { attachment in
                             AttachmentRow(
@@ -124,10 +133,21 @@ struct ReadView: View {
         }
         .quickLookPreview($preview)
         .sheet(item: $shared) { file in ActivitySheet(url: file.url).presentationDetents([.medium, .large]) }
+        .sheet(isPresented: unlocking) {
+            if let pgp { PGPUnlockSheet(reader: pgp, client: store.client) }
+        }
+    }
+
+    /// The prompt for a key's passphrase is open while the reader asks for one; closing it cancels.
+    private var unlocking: Binding<Bool> {
+        Binding(
+            get: { pgp?.asking != nil },
+            set: { open in if !open { pgp?.cancelUnlock() } })
     }
 
     private var subject: String {
-        let text = detail?.subject ?? current.subject ?? ""
+        let protected = pgp?.plain?.subject ?? ""
+        let text = protected.isEmpty ? detail?.subject ?? current.subject ?? "" : protected
         return text.isEmpty ? String(localized: "(sans objet)") : text
     }
 
@@ -201,7 +221,10 @@ struct ReadView: View {
     }
 
     @ViewBuilder private var bodyArea: some View {
-        if let content {
+        if let pgp, pgp.isEncrypted {
+            // Never the server's body of an encrypted message: it is the ciphertext's wrapper.
+            if let plain = pgp.plain { PGPPlainView(plain: plain) }
+        } else if let content {
             MessageBodyView(
                 messageId: current.id, content: content, client: store.sample == nil ? store.client : nil,
                 height: $bodyHeight,
@@ -290,6 +313,8 @@ struct ReadView: View {
         detail = nil
         content = nil
         failure = nil
+        pgp?.cancelUnlock()
+        pgp = nil
         bodyHeight = 1
         if let sample = store.sample {
             detail = sample.detail
@@ -308,6 +333,11 @@ struct ReadView: View {
                 try await client.setRead(messageId: id, true)
                 detail?.isRead = true
                 onRead(id, true)
+            }
+            if let kind = loadedBody.pgp {
+                let reader = PGPReader(messageId: id, kind: kind, sender: loadedDetail.from?.email)
+                pgp = reader
+                await reader.start(client: client)
             }
         } catch {
             guard let message = model.failure(error) else { return }

@@ -274,7 +274,8 @@ private var utc: Calendar {
         #expect(transport.requests.last?.path == "/api/mail/messages/m-1/snooze")
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let sent = try #require(iso.date(from: try #require(transport.lastBody?["until"] as? String)))
+        let untilText = try #require(transport.lastBody?["until"] as? String)
+        let sent = try #require(iso.date(from: untilText))
         #expect(abs(sent.timeIntervalSince(until)) < 1)
         try await client.unsnooze(messageId: "m-1")
         #expect(transport.requests.last?.path == "/api/mail/messages/m-1/unsnooze")

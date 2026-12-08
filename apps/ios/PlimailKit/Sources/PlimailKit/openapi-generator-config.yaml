@@ -38,6 +38,7 @@ filter:
     - mail_unsnooze
     - mail_snooze
     - mailSend_send
+    - mailSend_createScheduled
     - mailSend_cancelSend
     - mailSend_saveDraft
     - mailSend_deleteDraft

@@ -46,6 +46,12 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
         lock.withLock { recordedBodies.last }.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
     }
 
+    private static var iso: ISO8601DateFormatter {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }
+
     public init() {}
 
     public static func fixture(_ name: String) throws -> Any {
@@ -254,6 +260,18 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
             return try reply(200, ["ok": true])
         case "POST /api/mail/messages/m-1/unsnooze":
             return try reply(200, ["ok": true, "restored": 1])
+        case "POST /api/mail/scheduled":
+            guard let to = json["to"] as? [String], !to.isEmpty else {
+                return try reply(400, ["error": "accountId and to required"])
+            }
+            guard let sendAt = json["sendAt"] as? String, let at = Self.iso.date(from: sendAt),
+                at.timeIntervalSinceNow > 60
+            else {
+                return try reply(400, [
+                    "error": "The scheduled time must be at least a minute from now.", "code": "too_soon",
+                ])
+            }
+            return try reply(201, ["id": "5f0f4b2a-1b7e-4c3d-8a55-0c9d6a1e7b10", "sendAt": sendAt, "status": "scheduled"])
         case "GET /api/calendar/accounts":
             return try reply(200, try Self.calendar("accounts"))
         case "GET /api/calendar/calendars":

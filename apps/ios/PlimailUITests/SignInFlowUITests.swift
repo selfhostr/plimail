@@ -351,6 +351,77 @@ final class SignInFlowUITests: XCTestCase {
         screenshot("7-erreur-connexion")
     }
 
+    /// Signed in once, then started again with no network: the list and the message opened before are there, under
+    /// "Hors ligne" and behind the PIN, and an action that changes mail says it needs a connection.
+    @MainActor
+    func testOfflineShowsTheKeptMail() throws {
+        let app = launchAtCredentials()
+        let username = app.textFields["usernameField"]
+        tap(username, in: app)
+        username.typeText("alex")
+        let password = app.secureTextFields["passwordField"]
+        tap(password, in: app)
+        password.typeText("demo-password")
+        let code = app.textFields["totpField"]
+        XCTAssertTrue(tap(app.buttons["signInButton"], in: app, until: code))
+        tap(code, in: app)
+        code.typeText("123456")
+        _ = tap(app.buttons["verifyButton"], in: app, until: app.staticTexts["Dîner samedi ?"])
+        XCTAssertTrue(waitPastSavePasswordPrompt(app, until: app.staticTexts["Dîner samedi ?"]))
+        tap(app.staticTexts["Dîner samedi ?"], in: app)
+        let greeting = NSPredicate(format: "label CONTAINS %@", "Bonjour Alex")
+        XCTAssertTrue(app.webViews.staticTexts.matching(greeting).firstMatch.waitForExistence(timeout: 15))
+        app.terminate()
+
+        addTeardownBlock { [mockURL] in _ = SignInFlowUITests.mock("online", at: mockURL) }
+        XCTAssertTrue(SignInFlowUITests.mock("offline", at: mockURL))
+        let offline = XCUIApplication()
+        offline.launchArguments += ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-offline", "YES", "-toastSeconds", "10"]
+        offline.launch()
+        XCTAssertTrue(offline.descendants(matching: .any)["offlineBanner"].waitForExistence(timeout: 30))
+        XCTAssertTrue(offline.staticTexts["Dîner samedi ?"].waitForExistence(timeout: 15), "the kept list")
+        XCTAssertTrue(offline.buttons["chip-AL"].exists, "the kept accounts")
+        // Closed for longer than the account's delay: the kept mail opens behind the PIN, which only the server checks.
+        if offline.staticTexts["lockTitle"].waitForExistence(timeout: 5) {
+            screenshot("20-hors-ligne-verrou")
+            for digit in ["1", "2", "3", "4"] { offline.buttons["key-\(digit)"].tap() }
+            tap(offline.buttons["lockSubmit"], in: offline)
+            XCTAssertTrue(
+                offline.staticTexts["lockMessage"].waitForLabel("Vous êtes hors ligne. Réessayez une fois connecté."),
+                "no unlocking without the server")
+            XCTAssertTrue(SignInFlowUITests.mock("online", at: mockURL))
+            tap(offline.buttons["lockSubmit"], in: offline)
+            XCTAssertTrue(offline.staticTexts["lockTitle"].waitForDisappearance())
+        }
+        screenshot("20-hors-ligne")
+        tap(offline.staticTexts["Dîner samedi ?"], in: offline)
+        XCTAssertTrue(
+            offline.webViews.staticTexts.matching(greeting).firstMatch.waitForExistence(timeout: 15), "the kept body")
+        XCTAssertEqual(offline.staticTexts["senderEmail"].label, "camille@example.net")
+        screenshot("21-lecture-hors-ligne")
+        tap(offline.buttons["archiveButton"], in: offline)
+        let toast = offline.staticTexts["toastText"]
+        XCTAssertTrue(toast.waitForExistence(timeout: 5))
+        XCTAssertEqual(toast.label, "Hors ligne : cette action demande une connexion.")
+        XCTAssertTrue(offline.staticTexts["readSubject"].exists, "the message stays open")
+    }
+
+    /// Cuts (or restores) the mock server's network: every request but this switch loses its connection.
+    private static func mock(_ state: String, at server: String) -> Bool {
+        guard let url = URL(string: "\(server)/__mock/\(state)") else { return false }
+        let done = DispatchSemaphore(value: 0)
+        let answer = Answer()
+        URLSession.shared.dataTask(with: url) { _, response, _ in
+            answer.ok = (response as? HTTPURLResponse)?.statusCode == 200
+            done.signal()
+        }.resume()
+        return done.wait(timeout: .now() + 10) == .success && answer.ok
+    }
+
+    private final class Answer: @unchecked Sendable {
+        var ok = false
+    }
+
     /// Taps `element`, first closing the offer to save the password that iOS may show over the screen at any
     /// moment after the sign-in, long after the first screen of mail.
     @MainActor

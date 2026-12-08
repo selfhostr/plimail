@@ -454,6 +454,54 @@ private var utc: Calendar {
         #expect(transport.lastBody?["phones"] == nil)
     }
 
+    @Test func editedContactSendsOnlyWhatChanged() async throws {
+        let (client, transport) = try await signedIn()
+        let original = try #require(try await client.contacts().contacts.first { $0.name == "Camille Durand" })
+        #expect(original.kinds["email:camille@example.net"] == "home")
+        #expect(original.kinds["phone:+41 79 123 45 67"] == "cell")
+        let contact = try await client.update(
+            original,
+            to: NewContact(
+                name: original.name, email: original.email ?? "", phone: original.phones[0], organization: " Atelier "))
+        #expect(contact.organization == "Atelier")
+        #expect(transport.requests.last?.method == .patch)
+        let body = try #require(transport.lastBody)
+        #expect(body["organization"] as? String == "Atelier")
+        #expect(body["emails"] == nil, "an untouched list is not sent: the server keeps it with its kinds")
+        #expect(body["phones"] == nil)
+        #expect(body["displayName"] == nil)
+    }
+
+    @Test func editedListKeepsTheKindsAndTheOtherValues() async throws {
+        let (client, transport) = try await signedIn()
+        let original = Contact(
+            id: "c0000000-0000-4000-8000-000000000001", name: "Camille Durand", email: "camille@example.net",
+            otherEmails: ["c.durand@example.org"], phones: ["+41 79 123 45 67", "+41 21 555 00 00"],
+            kinds: ["email:c.durand@example.org": "work", "phone:+41 21 555 00 00": "work"])
+        _ = try await client.update(
+            original,
+            to: NewContact(name: "Camille Durand", email: "camille@example.net", phone: "+41 79 000 00 00"))
+        let body = try #require(transport.lastBody)
+        #expect(body["emails"] == nil)
+        let phones = try #require(body["phones"] as? [[String: Any]])
+        #expect(phones.map { $0["value"] as? String } == ["+41 79 000 00 00", "+41 21 555 00 00"])
+        #expect(phones.map { $0["type"] as? String } == [nil, "work"])
+
+        _ = try await client.update(
+            original, to: NewContact(name: "Camille Durand", email: "camille@example.com", phone: "+41 79 123 45 67"))
+        let emails = try #require(transport.lastBody?["emails"] as? [[String: Any]])
+        #expect(emails.map { $0["value"] as? String } == ["camille@example.com", "c.durand@example.org"])
+        #expect(emails.map { $0["type"] as? String } == [nil, "work"])
+        #expect(transport.lastBody?["phones"] == nil)
+    }
+
+    @Test func deletedContactIsDeletedOnTheServer() async throws {
+        let (client, transport) = try await signedIn()
+        try await client.deleteContact(id: "c0000000-0000-4000-8000-000000000001")
+        #expect(transport.requests.last?.method == .delete)
+        #expect(transport.requests.last?.path == "/api/contacts/c0000000-0000-4000-8000-000000000001")
+    }
+
     @Test func sessionsNameTheirDevice() async throws {
         let (client, _) = try await signedIn()
         let sessions = try await client.sessions()

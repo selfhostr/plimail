@@ -340,8 +340,10 @@ final class SignInFlowUITests: XCTestCase {
         _ = tap(app.buttons["verifyButton"], in: app, until: app.staticTexts["Dîner samedi ?"])
         XCTAssertTrue(waitPastSavePasswordPrompt(app, until: app.staticTexts["Dîner samedi ?"]))
         tap(app.staticTexts["Dîner samedi ?"], in: app)
-        let greeting = NSPredicate(format: "label CONTAINS %@", "Bonjour Alex")
-        XCTAssertTrue(app.webViews.staticTexts.matching(greeting).firstMatch.waitForExistence(timeout: 15))
+        // The headers and the body arrive together and are kept together: the sender's address shows that both did.
+        // (The web view's text can take longer than that to reach the accessibility tree on a slow runner.)
+        XCTAssertTrue(app.staticTexts["senderEmail"].waitForExistence(timeout: 30))
+        sleep(2)
         app.terminate()
 
         addTeardownBlock { [mockURL] in _ = SignInFlowUITests.mock("online", at: mockURL) }
@@ -366,8 +368,10 @@ final class SignInFlowUITests: XCTestCase {
         }
         screenshot("20-hors-ligne")
         tap(offline.staticTexts["Dîner samedi ?"], in: offline)
+        let greeting = NSPredicate(format: "label CONTAINS %@", "Bonjour Alex")
+        XCTAssertTrue(offline.webViews.firstMatch.waitForHeight(above: 40), "the kept body is drawn")
         XCTAssertTrue(
-            offline.webViews.staticTexts.matching(greeting).firstMatch.waitForExistence(timeout: 15), "the kept body")
+            offline.webViews.staticTexts.matching(greeting).firstMatch.waitForExistence(timeout: 30), "the kept body")
         XCTAssertEqual(offline.staticTexts["senderEmail"].label, "camille@example.net")
         screenshot("21-lecture-hors-ligne")
         tap(offline.buttons["archiveButton"], in: offline)

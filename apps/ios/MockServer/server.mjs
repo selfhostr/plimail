@@ -372,7 +372,8 @@ createServer(async (req, res) => {
       is_auto: false,
     });
   }
-  if (route === 'DELETE /api/contacts/c0000000-0000-4000-8000-000000000001') return send(res, 200, { ok: true });
+  if (route === 'DELETE /api/contacts/c0000000-0000-4000-8000-000000000001')
+    return send(res, 200, { ok: true });
   if (route === 'GET /api/auth/sessions') return send(res, 200, sessions);
   send(res, 404, { error: 'Not found' });
 }).listen(Number(process.env.PORT ?? 8787), () => console.log('mock API ready'));

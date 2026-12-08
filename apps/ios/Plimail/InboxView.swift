@@ -20,6 +20,10 @@ enum Removal: Equatable {
     case archive
     case trash
     case move(Mailbox)
+    /// Set aside in the Snoozed folder until then (`mail.snooze`).
+    case snooze(Date)
+    /// Brought back from the Snoozed folder now (`mail.unsnooze`).
+    case wake
 }
 
 /// docs/design/mobile/Inbox.dc.html: the account chips, the search over the loaded list, the messages split
@@ -425,6 +429,8 @@ struct InboxView: View {
                     ? String(localized: "\(count) messages supprimés définitivement")
                     : String(localized: "\(count) messages placés dans la corbeille")
             case .move(let mailbox): String(localized: "\(count) messages déplacés vers \(mailbox.title)")
+            case .snooze: String(localized: "\(count) messages mis de côté")
+            case .wake: String(localized: "\(count) messages remis dans la boîte")
             }
         let store = self.store
         let model = self.model
@@ -474,6 +480,25 @@ struct InboxView: View {
                         if moved != ids {
                             putBack(ids.subtracting(moved))
                             store.show(String(localized: "Certains messages n'ont pas été déplacés."), isError: true)
+                        }
+                    case .snooze, .wake:
+                        var failed = Set<String>()
+                        var lastError: (any Error)?
+                        for id in ids {
+                            do {
+                                if case .snooze(let date) = removal {
+                                    try await store.client.snooze(messageId: id, until: date)
+                                } else {
+                                    try await store.client.unsnooze(messageId: id)
+                                }
+                            } catch {
+                                failed.insert(id)
+                                lastError = error
+                            }
+                        }
+                        if !failed.isEmpty {
+                            putBack(failed)
+                            if let lastError, let text = model.failure(lastError) { store.show(text, isError: true) }
                         }
                     }
                 } catch {
@@ -767,6 +792,8 @@ struct InboxView: View {
             case .trash:
                 permanent ? String(localized: "Message supprimé définitivement") : String(localized: "Message placé dans la corbeille")
             case .move(let mailbox): String(localized: "Déplacé vers \(mailbox.title)")
+            case .snooze: String(localized: "Message mis de côté")
+            case .wake: String(localized: "Message remis dans la boîte")
             }
         // The commit runs after the toast, maybe once this view is gone: it holds the store and the model, not
         // the environment. A failure puts the message back in the list.
@@ -800,7 +827,16 @@ struct InboxView: View {
                             putBack()
                             store.show(String(localized: "Le message n'a pas été déplacé."), isError: true)
                         }
+                    case .snooze(let date):
+                        try await store.client.snooze(messageId: message.id, until: date)
+                    case .wake:
+                        try await store.client.unsnooze(messageId: message.id)
                     }
+                } catch PlimailError.rejected("badRequest", let reason?) where reason.contains("Message-ID") {
+                    putBack()
+                    store.show(
+                        String(localized: "Ce message n'a pas d'identifiant (Message-ID) : il ne peut pas être mis de côté."),
+                        isError: true)
                 } catch {
                     putBack()
                     if let text = model.failure(error) { store.show(text, isError: true) }

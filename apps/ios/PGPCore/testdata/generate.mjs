@@ -55,7 +55,7 @@ write('bob-login.sec.asc', bobLogin.armoredPrivate);
 write('mallory.pub.asc', mallory.armoredPublic);
 write(
   'login.json',
-  JSON.stringify({ password: 'bob login password', salt, passphrase: loginPassphrase }, null, 2),
+  `${JSON.stringify({ password: 'bob login password', salt, passphrase: loginPassphrase }, null, 2)}\n`,
 );
 
 const head = (extra) =>

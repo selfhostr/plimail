@@ -36,6 +36,7 @@ filter:
     - mail_bulkArchive
     - mail_bulkMove
     - mailSend_send
+    - mailSend_createScheduled
     - mailSend_cancelSend
     - mailSend_saveDraft
     - mailSend_deleteDraft

@@ -1,0 +1,47 @@
+From: Alice Test <alice@example.test>
+To: Bob Test <bob@example.test>
+Subject: ...
+Date: Mon, 07 Dec 2026 10:00:00 +0000
+Message-ID: <189kbo4mzbo@example.test>
+MIME-Version: 1.0
+Content-Type: multipart/encrypted; protocol="application/pgp-encrypted"; boundary="enc-boundary-1"
+
+This is an OpenPGP/MIME encrypted message (RFC 4880 and 3156)
+--enc-boundary-1
+Content-Type: application/pgp-encrypted
+Content-Description: PGP/MIME version identification
+
+Version: 1
+
+--enc-boundary-1
+Content-Type: application/octet-stream; name="encrypted.asc"
+Content-Description: OpenPGP encrypted message
+Content-Disposition: inline; filename="encrypted.asc"
+
+-----BEGIN PGP MESSAGE-----
+
+wV4DbtNdAKi7LsYSAQdAbH9pAJYD1dQ2r7GVR1UixilfmETO6ThdxnQkRtuQ
+MHswlJdBB2USpAxEj8o/3R9fx/i0NJMwkFFjyT1DTs/kTHhbX8TZEDKL+adk
+F7v97D2CwV4DUdMA1/wfLAcSAQdA4Z4m+GC/KX18EHJq/2v3HXvEBfXZm9hJ
+nKpplrZepC8wtYOR0a/4uxL9JUJ2UIYnbZocUBXOHIHVs/i1U3V04ruX1VPm
+tmEFsBrY1SGs01fn0sIoAQDdjqphQAbUsvfqHvw+V++N8RcjQ7Hcg7F/oPyp
+KREFE5rYVb2JEtLHXZNxeD7hhdFOI/qziiQPSbq78HUAK81ADYS1z97rhqvK
+J8DZu2IeStcNaUhbEl+X2ZWdVfHQRp6DnY2QdxWI86+Ztopo+4I8v2HzgpRO
+CIxJig5eUwTnX6FGcxTFCaRdtELf+kUbAq4S91AALT/l5XsqJj4LAvebGymw
+Eu5RjErYmsrPqVoXPIgj21Pntnr+JDe8KUYxtMK34uB4yCAS9sxqmZt0Vb+y
+Jz2H2RtVhr4DceqjIiyZPsZpeGLoe3Le9IqkWtXVItOUVlgSzxJIxCA+aPeD
+hdyeUD9bmipe7030TcBuuYwGs7oNVKQ6UaFQeHJvPnJ/ZV6WUXnY+h9W0WM4
+AT9U163PepPypGM6pq4MHaDmXGEWWL9LJJtD5+80C4WRgfgUN63Hf8QgTykf
+kFSS3/QqC89cdjGYo27fhu9BRolz9cBJZqntKMh+hFwDoqpunlVKx4txE+iT
+xxn7i5vVvyFJIOJV5beIi+L2a3G46T8EuqVDxEkoGosYd3SBMTNMevHkl537
+3fcw04aWPR/y3Q/k/ZRKYhQVWfPHxD1Rs5YQRo3c0zObNK1rZaRy9tbsVpKo
+htvpIMur6rUpQysqKpdVSg/P1eMGc0V0xHIzc+SLBHHJzLLEY6AJ8EDLU8gA
+CWT1S12L9AjyF/qmis4R8pwB/UVpkqhAlwsRytPessjoZYZYRe8/bYHem8zN
+APYtX1YkwZ+bzUjqEuGtaE3xgVs/6AGeY80a3ue5yexLZdX2KRM+eUwunfQV
+Oa5/zmTH1Ao5rPx7yUhXuEoYW0V9ZiNhcjRijRMB5mJ2okpkFtLXx+3XyIkk
+v6qUIAK4BsdfNpVKcVGEvTYwYxEanxaBX/gqGpqeRYeLMS1fVHdveenok1gS
+UiUlZaQ+iG8sgILGA4e09vX69X49o67CCCu0BaTbs4MvA8b/3eVe
+=VGTI
+-----END PGP MESSAGE-----
+
+--enc-boundary-1--

@@ -29,6 +29,7 @@ enum Removal: Equatable {
 struct InboxView: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
     @State private var scope = MailScope.all
     @State private var feed = MessageFeed(sources: [])
     @State private var query = ""
@@ -98,6 +99,13 @@ struct InboxView: View {
         .task(id: LoadKey(scope: scope, revision: store.revision)) { await load() }
         .task(id: SearchKey(query: query, scope: scope)) { await search() }
         .task(id: PushCenter.shared.opening) { await openPushed() }
+        // "Marquer comme lu" from a notification: the row follows at once, and everything is read again on return.
+        .onReceive(NotificationCenter.default.publisher(for: MailReadEvent.name)) { note in
+            if let id = MailReadEvent.messageId(note) { update(id) { $0.isRead = true } }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, store.sample == nil { store.mailChanged() }
+        }
         .sheet(isPresented: $showingMailboxes) {
             MailboxesSheet(scope: $scope)
         }
@@ -710,6 +718,7 @@ struct InboxView: View {
         Task {
             do {
                 try await store.client.setRead(messageId: id, read)
+                await PushCenter.shared.refreshBadge(client: store.client)
             } catch {
                 update(id) { $0.isRead = !read }
                 if let message = model.failure(error) { store.show(message, isError: true) }

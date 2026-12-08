@@ -128,7 +128,7 @@ struct ContactsView: View {
         List {
             ForEach(Contact.grouped(contacts)) { group in
                 Text(group.letter)
-                    .font(.system(size: 13, weight: .semibold))
+                    .plimailFont(13, weight: .semibold)
                     .foregroundStyle(Color.ink2)
                     .padding(.horizontal, 16)
                     .padding(.top, 10)
@@ -196,9 +196,9 @@ private struct ContactRow: View {
         HStack(spacing: 12) {
             InitialAvatar(initial: contact.initial)
             VStack(alignment: .leading, spacing: 2) {
-                Text(contact.name).font(.system(size: 15)).foregroundStyle(Color.ink).lineLimit(1)
+                Text(contact.name).plimailFont(15).foregroundStyle(Color.ink).lineLimit(1)
                 if let email = contact.email {
-                    Text(email).font(.system(size: 13)).foregroundStyle(Color.ink2).lineLimit(1)
+                    Text(email).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -237,14 +237,14 @@ struct ContactDetailView: View {
                 VStack(spacing: 8) {
                     InitialAvatar(initial: contact.initial, size: 72)
                     Text(contact.name)
-                        .font(.system(size: 22, weight: .semibold))
+                        .plimailFont(22, weight: .semibold)
                         .foregroundStyle(Color.ink)
                         .multilineTextAlignment(.center)
                     if let organization = contact.organization {
-                        Text(organization).font(.system(size: 15)).foregroundStyle(Color.ink2)
+                        Text(organization).plimailFont(15).foregroundStyle(Color.ink2)
                     }
                     if contact.isCollected {
-                        Text("Collecté depuis vos envois").font(.system(size: 13)).foregroundStyle(Color.ink3)
+                        Text("Collecté depuis vos envois").plimailFont(13).foregroundStyle(Color.ink3)
                     }
                 }
                 .padding(.top, 12)
@@ -312,11 +312,11 @@ private struct DetailRow: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(label).font(.system(size: 13)).foregroundStyle(Color.ink2)
-                    Text(value).font(.system(size: 16)).foregroundStyle(Color.info).lineLimit(1)
+                    Text(label).plimailFont(13).foregroundStyle(Color.ink2)
+                    Text(value).plimailFont(16).foregroundStyle(Color.info).lineLimit(1)
                 }
                 Spacer()
-                Image(systemName: symbol).font(.system(size: 16)).foregroundStyle(Color.ink2)
+                Image(systemName: symbol).plimailFont(16).foregroundStyle(Color.ink2)
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 56)

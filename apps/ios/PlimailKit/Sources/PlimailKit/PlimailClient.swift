@@ -218,7 +218,8 @@ extension Mailbox {
             role: Role(specialUse: folder.specialUse, path: folder.path),
             unreadCount: folder.unreadCount,
             totalCount: folder.totalCount,
-            isHidden: folder.synced == false
+            isHidden: folder.synced == false,
+            delimiter: folder.delimiter
         )
     }
 }

@@ -267,6 +267,29 @@ private var utc: Calendar {
         #expect(try await client.cancelSend(pendingId: pendingId))
     }
 
+    @Test func folderCallsCarryTheirFieldsAndAnswerThePath() async throws {
+        let (client, transport) = try await signedIn()
+        let created = try await client.createFolder(accountId: "acc", name: "2027", parentPath: "Projets")
+        #expect(created == "Projets/2027")
+        #expect(transport.lastBody?["parentPath"] as? String == "Projets")
+        let renamed = try await client.renameFolder(accountId: "acc", path: "Projets/2027", newName: "2028")
+        #expect(renamed == "Projets/2028")
+        #expect(transport.lastBody?["oldPath"] as? String == "Projets/2027")
+        let moved = try await client.moveFolder(accountId: "acc", path: "Projets/2028", parentPath: nil)
+        #expect(moved == "2028")
+        #expect(transport.requests.last?.path == "/api/mail/folders/move")
+        try await client.deleteFolder(accountId: "acc", path: "2028")
+        #expect(transport.requests.last?.path == "/api/mail/folders/delete")
+        #expect(transport.lastBody?["path"] as? String == "2028")
+    }
+
+    @Test func aRefusedMoveCarriesTheServerCode() async throws {
+        let (client, _) = try await signedIn()
+        await #expect(throws: PlimailError.rejected("protected", message: "Special folders cannot be moved.")) {
+            _ = try await client.moveFolder(accountId: "acc", path: "Sent", parentPath: "Projets")
+        }
+    }
+
     @Test func aScheduledSendCarriesTheTimeAndTheKey() async throws {
         let (client, transport) = try await signedIn()
         let from = SenderIdentity(accountId: "acc", name: "Alex", email: "alex@example.org")

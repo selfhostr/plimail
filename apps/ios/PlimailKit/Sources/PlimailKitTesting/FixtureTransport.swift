@@ -260,6 +260,28 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
             return try reply(200, ["ok": true])
         case "POST /api/mail/messages/m-1/unsnooze":
             return try reply(200, ["ok": true, "restored": 1])
+        case "POST /api/mail/folders":
+            guard let name = json["name"] as? String, !name.isEmpty else { return try reply(400, ["error": "Invalid folder name"]) }
+            let parent = (json["parentPath"] as? String).map { $0 + "/" } ?? ""
+            return try reply(200, ["ok": true, "path": parent + name])
+        case "POST /api/mail/folders/rename":
+            guard let old = json["oldPath"] as? String, let name = json["newName"] as? String else {
+                return try reply(400, ["error": "Missing required fields"])
+            }
+            let parent = old.split(separator: "/").dropLast().joined(separator: "/")
+            return try reply(200, ["ok": true, "newPath": parent.isEmpty ? name : parent + "/" + name])
+        case "POST /api/mail/folders/move":
+            guard let path = json["path"] as? String else { return try reply(400, ["error": "Invalid folder path"]) }
+            if path == "Sent" {
+                return try reply(400, [
+                    "error": "Special folders cannot be moved.", "code": "protected",
+                ])
+            }
+            let leaf = path.split(separator: "/").last.map(String.init) ?? path
+            let parent = (json["parentPath"] as? String).map { $0 + "/" } ?? ""
+            return try reply(200, ["ok": true, "newPath": parent + leaf])
+        case "POST /api/mail/folders/delete":
+            return try reply(200, ["ok": true])
         case "POST /api/mail/scheduled":
             guard let to = json["to"] as? [String], !to.isEmpty else {
                 return try reply(400, ["error": "accountId and to required"])

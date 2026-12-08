@@ -197,6 +197,51 @@ extension PlimailClient {
         }
     }
 
+    /// Hands `message` to the server to leave at `date` (`mailSend.createScheduled`). `clientKey` is drawn once per
+    /// message: a retry after a lost answer gets the first answer instead of a second scheduled copy. The server
+    /// deletes the saved draft once the message is stored.
+    public func schedule(_ message: OutgoingMessage, at date: Date, timeZone: String, clientKey: String) async throws {
+        let files = message.files.map {
+            Components.Schemas.UploadedAttachment(
+                filename: $0.filename, content: $0.data.base64EncodedString(), contentType: $0.contentType,
+                encoding: "base64")
+        }
+        let body = Components.Schemas.CreateScheduledBody(
+            accountId: message.from.accountId,
+            aliasId: message.from.aliasId,
+            to: message.to,
+            cc: message.cc.isEmpty ? nil : message.cc,
+            bcc: message.bcc.isEmpty ? nil : message.bcc,
+            subject: message.subject,
+            body: message.body,
+            bodyIsHtml: false,
+            quotedBody: message.quotedBody,
+            editedSignature: message.bodyHasSignature ? "" : nil,
+            inReplyTo: message.inReplyTo,
+            references: message.references,
+            priority: message.priority == .normal ? nil : .init(rawValue: message.priority.rawValue),
+            readReceipt: message.readReceipt ? true : nil,
+            attachments: files.isEmpty ? nil : files,
+            sendAt: .init(date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))),
+            timeZone: timeZone,
+            clientKey: clientKey,
+            draft: message.draft.map { .init(uid: Double($0.uid), folder: $0.folder, accountId: $0.accountId) }
+        )
+        try await signedIn {
+            switch try await client.mailSendCreateScheduled(body: .json(body)) {
+            case .ok, .created: return
+            case .badRequest(let r):
+                throw PlimailError.rejected(
+                    (try? r.body.json.code) ?? "badRequest", message: try? r.body.json.error)
+            case .unprocessableContent(let r):
+                throw PlimailError.rejected(
+                    (try? r.body.json.code) ?? "unprocessableContent", message: try? r.body.json.error)
+            case .tooManyRequests(let r): throw PlimailError.rejected("tooManyRequests", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
     /// Stops a held send. False when it had already left.
     public func cancelSend(pendingId: String) async throws -> Bool {
         try await signedIn {

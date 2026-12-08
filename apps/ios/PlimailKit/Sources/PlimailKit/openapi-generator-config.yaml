@@ -35,6 +35,8 @@ filter:
     - mail_deleteMessage
     - mail_bulkArchive
     - mail_bulkMove
+    - mail_unsnooze
+    - mail_snooze
     - mail_deleteFolder
     - mail_moveFolder
     - mail_renameFolder

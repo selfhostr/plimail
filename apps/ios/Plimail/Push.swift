@@ -160,10 +160,31 @@ final class PushCenter {
         case MailNotification.markReadAction:
             // The app may have been launched in the background for this: the saved server and credential then.
             guard let client = client ?? AppModel.savedClient(), client.hasCredential else { return }
-            try? await client.setRead(messageId: link.messageId, true)
+            do { try await client.setRead(messageId: link.messageId, true) } catch { return }
+            // The notification's own action only dismisses that one: its twins go too, the list follows, the badge drops.
+            let center = UNUserNotificationCenter.current()
+            let delivered = await center.deliveredNotifications()
+            center.removeDeliveredNotifications(
+                withIdentifiers: MailLink.identifiers(
+                    of: link.messageId,
+                    in: delivered.map { ($0.request.identifier, $0.request.content.userInfo) }))
+            MailReadEvent.post(messageId: link.messageId)
+            await refreshBadge(client: client, markedRead: 1)
         default:
             break
         }
+    }
+
+    /// The icon's badge after a read: the unread INBOX count of the API, else one less than shown, never below 0.
+    /// Called after a read in the app too, and when the app comes back to the screen.
+    func refreshBadge(client: PlimailClient? = nil, markedRead: Int = 0) async {
+        guard let client = client ?? self.client ?? AppModel.savedClient(), client.hasCredential else { return }
+        let total = await client.unreadInboxTotal()
+        let current = UIApplication.shared.applicationIconBadgeNumber
+        // Nothing read and no answer: leave the badge as it is rather than guess.
+        guard total != nil || markedRead > 0 else { return }
+        try? await UNUserNotificationCenter.current().setBadgeCount(
+            MailBadge.value(serverTotal: total, current: current, markedRead: markedRead))
     }
 
     private func apnsToken() async -> Data? {

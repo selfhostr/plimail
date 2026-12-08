@@ -70,6 +70,11 @@ private func signedInClient() async throws -> (PlimailClient, FixtureTransport, 
 }
 
 @Suite struct Mail {
+    @Test func theBadgeCountsTheUnreadInboxesOfEveryAccount() async throws {
+        let (client, _, _) = try await signedInClient()
+        #expect(await client.unreadInboxTotal() == 4)
+    }
+
     @Test func accountsMailboxesAndMessagesDecodeFromTheFixtures() async throws {
         let (client, _, _) = try await signedInClient()
 

@@ -222,7 +222,7 @@ extension PlimailClient {
             priority: message.priority == .normal ? nil : .init(rawValue: message.priority.rawValue),
             readReceipt: message.readReceipt ? true : nil,
             attachments: files.isEmpty ? nil : files,
-            sendAt: .init(value1: date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))),
+            sendAt: .init(date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))),
             timeZone: timeZone,
             clientKey: clientKey,
             draft: message.draft.map { .init(uid: Double($0.uid), folder: $0.folder, accountId: $0.accountId) }

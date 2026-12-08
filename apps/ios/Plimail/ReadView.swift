@@ -327,6 +327,7 @@ struct ReadView: View {
         if store.isOffline, let kept = await store.keptMessage(id: id) {
             detail = kept.detail
             content = kept.body
+            await readPGP(kept.detail, kept.body, client: client)
             return
         }
         do {
@@ -336,16 +337,13 @@ struct ReadView: View {
             detail = loadedDetail
             content = loadedBody
             store.remember(loadedDetail, body: loadedBody)
+            // Not awaited: the verdict or the decryption must not hold up marking the message read.
+            Task { await readPGP(loadedDetail, loadedBody, client: client) }
             if !loadedDetail.isRead {
                 try await client.setRead(messageId: id, true)
                 detail?.isRead = true
                 onRead(id, true)
                 await PushCenter.shared.refreshBadge(client: client)
-            }
-            if let kind = loadedBody.pgp {
-                let reader = PGPReader(messageId: id, kind: kind, sender: loadedDetail.from?.email)
-                pgp = reader
-                await reader.start(client: client)
             }
         } catch {
             guard let message = model.failure(error) else { return }
@@ -354,11 +352,21 @@ struct ReadView: View {
                 if let kept = await store.keptMessage(id: id), current.id == id {
                     detail = kept.detail
                     content = kept.body
+                    await readPGP(kept.detail, kept.body, client: client)
                 } else {
                     failure = String(localized: "Impossible d'afficher ce message.") + " " + message
                 }
             }
         }
+    }
+
+    /// A signed or encrypted message: its OpenPGP reading, for this message only. Offline, the source cannot be
+    /// fetched and the banner says so; the phone keeps no plaintext to show instead.
+    private func readPGP(_ detail: MessageDetail, _ body: MessageBody, client: PlimailClient) async {
+        guard let kind = body.pgp, current.id == detail.id, pgp == nil else { return }
+        let reader = PGPReader(messageId: detail.id, kind: kind, sender: detail.from?.email)
+        pgp = reader
+        await reader.start(client: client)
     }
 
     private func showImages() async {

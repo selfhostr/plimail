@@ -7,7 +7,7 @@ internal import OpenAPIRuntime
 // never sees a passphrase, an unlocked key or a decrypted message, and nothing here does either.
 
 /// What the server says a message is (`pgp` of its body).
-public enum PGPKind: String, Sendable, Hashable {
+public enum PGPKind: String, Sendable, Hashable, Codable {
     case encrypted, signed
 }
 

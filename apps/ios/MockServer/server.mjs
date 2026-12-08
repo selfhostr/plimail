@@ -362,13 +362,15 @@ createServer(async (req, res) => {
   if (route === 'PATCH /api/contacts/c0000000-0000-4000-8000-000000000001') {
     const input = await readJson(req);
     const { has_contact_photo, ...base } = contacts[0];
+    // A partial update, as the API's: a field that is absent keeps its value.
+    const emails = input.emails ?? base.emails;
     return send(res, 200, {
       ...base,
-      display_name: input.displayName ?? null,
-      primary_email: input.emails?.[0]?.value ?? null,
-      emails: input.emails ?? [],
-      phones: input.phones ?? [],
-      organization: input.organization ?? null,
+      display_name: input.displayName ?? base.display_name,
+      primary_email: emails[0]?.value ?? null,
+      emails,
+      phones: input.phones ?? base.phones,
+      organization: input.organization ?? base.organization,
       is_auto: false,
     });
   }

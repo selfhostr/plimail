@@ -316,12 +316,14 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
         case "PATCH /api/contacts/c0000000-0000-4000-8000-000000000001":
             var contact = (try Self.fixture("contacts") as? [[String: Any]])?.first ?? [:]
             contact.removeValue(forKey: "has_contact_photo")
-            let emails = json["emails"] as? [[String: Any]] ?? []
-            contact.merge([
-                "display_name": json["displayName"] ?? NSNull(), "primary_email": emails.first?["value"] ?? NSNull(),
-                "emails": emails, "phones": json["phones"] ?? [], "organization": json["organization"] ?? NSNull(),
-                "is_auto": false,
-            ]) { _, new in new }
+            // A partial update, as the API's: a field that is absent keeps its value.
+            let emails = json["emails"] as? [[String: Any]] ?? contact["emails"] as? [[String: Any]] ?? []
+            contact["emails"] = emails
+            contact["primary_email"] = emails.first?["value"] ?? NSNull()
+            for (field, key) in [("displayName", "display_name"), ("phones", "phones"), ("organization", "organization")] {
+                if let value = json[field] { contact[key] = value }
+            }
+            contact["is_auto"] = false
             return try reply(200, contact)
         case "DELETE /api/contacts/c0000000-0000-4000-8000-000000000001":
             return try reply(200, ["ok": true])

@@ -25,6 +25,9 @@ targets:
       - package: PlimailKit
         product: PlimailPush
       - target: NotificationService
+      # OpenPGP (PGPCore/ on GopenPGP), built by scripts/build-pgpcore.sh: a static framework, linked, not embedded.
+      - framework: Vendor/Pgpcore.xcframework
+        embed: false
     # The bundle identifier and the team: a placeholder until the app is signed for TestFlight, overridden by
     # an optional, uncommitted Local.xcconfig to run on one's own iPhone.
     configFiles:

@@ -305,6 +305,62 @@ final class SignInFlowUITests: XCTestCase {
         screenshot("21-grande-taille-lecture")
     }
 
+    /// OpenPGP on the phone: a signed message's verdict, an encrypted one opened with the key's passphrase (the
+    /// vectors of PGPCore/testdata, made by OpenPGP.js), then the keys page.
+    @MainActor
+    func testOpenPGPReading() throws {
+        let app = launch(scanning: qr("pair", pairingCode))
+        let scan = app.buttons["scanQRButton"]
+        XCTAssertTrue(scan.waitForExistence(timeout: 15))
+        tap(scan, in: app)
+        XCTAssertTrue(waitPastSavePasswordPrompt(app, until: app.staticTexts["Dîner samedi ?"]))
+        let work = app.staticTexts.matching(NSPredicate(format: "identifier == 'listTitle' AND label == 'Travail'"))
+            .firstMatch
+        XCTAssertTrue(tap(app.buttons["chip-CO"], in: app, until: work))
+
+        // Signed by Alice, whose key the keyring holds and the user verified.
+        let signed = app.staticTexts["Rendez-vous signé"]
+        for _ in 0..<4 where !signed.exists { app.swipeUp() }
+        XCTAssertTrue(signed.waitForExistence(timeout: 15))
+        tap(signed, in: app)
+        let title = app.staticTexts["pgpTitle"]
+        XCTAssertTrue(title.waitForLabel("Signature valide, clé vérifiée", timeout: 30))
+        screenshot("22-pgp-signe")
+        tap(app.navigationBars.buttons.element(boundBy: 0), in: app)
+
+        // Encrypted to the user's key and signed: locked until its passphrase is given, then read as text.
+        let encrypted = app.staticTexts["Message chiffré"]
+        for _ in 0..<4 where !encrypted.exists { app.swipeUp() }
+        XCTAssertTrue(encrypted.waitForExistence(timeout: 15))
+        tap(encrypted, in: app)
+        let unlock = app.buttons["pgpUnlockButton"]
+        XCTAssertTrue(unlock.waitForExistence(timeout: 30))
+        screenshot("23-pgp-chiffre")
+        let passphrase = app.secureTextFields["pgpPassphraseField"]
+        XCTAssertTrue(tap(unlock, in: app, until: passphrase))
+        tap(passphrase, in: app)
+        passphrase.typeText("bob passphrase")
+        tap(app.buttons["pgpUnlockSubmit"], in: app)
+        let plain = app.staticTexts["pgpPlainText"]
+        XCTAssertTrue(plain.waitForExistence(timeout: 30))
+        XCTAssertTrue(plain.label.contains("Le rendez-vous est confirmé à 14 h."))
+        XCTAssertTrue(title.waitForLabel("Chiffré et signé"))
+        XCTAssertTrue(app.staticTexts["readSubject"].waitForLabel("Réunion secrète"), "the protected subject")
+        XCTAssertTrue(app.descendants(matching: .any)["pgpAttachments"].exists, "the decrypted file")
+        screenshot("24-pgp-dechiffre")
+        tap(app.navigationBars.buttons.element(boundBy: 0), in: app)
+
+        // The keys: the user's own with its fingerprint, the keyring.
+        tap(app.tabBars.buttons["Réglages"], in: app)
+        let keys = app.buttons["pgpRow"]
+        XCTAssertTrue(keys.waitForExistence(timeout: 15))
+        tap(keys, in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["pgpOwnKey"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["pgpRingKey-alice@example.test"].exists)
+        XCTAssertTrue(app.buttons["pgpImportRow"].exists)
+        screenshot("25-cles-pgp")
+    }
+
     @MainActor
     func testWrongPasswordShowsAnError() throws {
         let app = launchAtCredentials()

@@ -1,4 +1,5 @@
 import PlimailKit
+import PlimailPush
 import SwiftUI
 
 /// What the mail list shows: every account's inbox, one account's inbox, or one mailbox.
@@ -96,6 +97,7 @@ struct InboxView: View {
         .tint(Color.info)
         .task(id: LoadKey(scope: scope, revision: store.revision)) { await load() }
         .task(id: SearchKey(query: query, scope: scope)) { await search() }
+        .task(id: PushCenter.shared.opening) { await openPushed() }
         .sheet(isPresented: $showingMailboxes) {
             MailboxesSheet(scope: $scope)
         }
@@ -125,15 +127,22 @@ struct InboxView: View {
                 .padding(.leading, -10)
                 .accessibilityIdentifier("mailboxesButton")
                 Text(selection.map { String(localized: "\($0.count) sélectionné(s)") } ?? title)
-                    .font(.system(size: 22, weight: .semibold))
+                    .plimailFont(22, weight: .semibold)
                     .foregroundStyle(Color.ink)
-                    .lineLimit(1)
+                    .lineLimit(2)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("listTitle")
                 Spacer(minLength: 0)
-                if selection != nil {
+                if let chosen = selection {
+                    Button(chosen.count == displayed.count ? "Aucun" : "Tout sélectionner") {
+                        selection = chosen.count == displayed.count ? [] : Set(displayed.map(\.id))
+                    }
+                    .plimailFont(15)
+                    .foregroundStyle(Color.info)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("selectAllButton")
                     Button("Terminé") { selection = nil }
-                        .font(.system(size: 15))
+                        .plimailFont(15)
                         .foregroundStyle(Color.info)
                         .frame(minWidth: 44, minHeight: 44)
                         .accessibilityIdentifier("selectionDoneButton")
@@ -223,7 +232,7 @@ struct InboxView: View {
             .overlay(alignment: .trailing) {
                 if selection != nil {
                     Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 22))
+                        .plimailFont(22)
                         .foregroundStyle(chosen ? Color.info : Color.ink2)
                         .padding(.trailing, 16)
                         .accessibilityHidden(true)
@@ -237,6 +246,12 @@ struct InboxView: View {
             .onTapGesture { if selection != nil { toggle(message.id) } else { open(message) } }
             .onLongPressGesture { if selection == nil { selection = [message.id] } }
             .accessibilityAction(named: Text("Ouvrir")) { open(message) }
+            .accessibilityAction(named: Text(message.isRead ? "Marquer comme non lu" : "Marquer comme lu")) {
+                setRead(message.id, !message.isRead, sendToServer: true, offerUndo: true)
+            }
+            .accessibilityAction(named: Text(message.isStarred ? "Ne plus suivre" : "Suivre")) { toggleStar(message) }
+            .accessibilityAction(named: Text("Archiver")) { remove(message, .archive) }
+            .accessibilityAction(named: Text("Corbeille")) { remove(message, .trash) }
             .accessibilityAction(named: Text("Sélectionner")) { selection = [message.id] }
             .listRowStyle()
             .swipeActions(edge: .leading, allowsFullSwipe: selection == nil) {
@@ -258,8 +273,20 @@ struct InboxView: View {
                     Label("Archiver", systemImage: "archivebox")
                 }
                 .tint(Color.connector)
+                Button { Task { await markJunk(message) } } label: {
+                    Label("Indésirable", systemImage: "xmark.bin")
+                }
+                .tint(Color.ink3)
                 }
             }
+    }
+
+    private func markJunk(_ message: MessageSummary) async {
+        guard let junk = await store.junkMailbox(accountId: message.accountId) else {
+            store.show(String(localized: "Ce compte n'a pas de dossier Indésirables."), isError: true)
+            return
+        }
+        remove(message, .move(junk))
     }
 
     // MARK: Selection
@@ -301,11 +328,55 @@ struct InboxView: View {
             SelectionButton(symbol: "trash", title: String(localized: "Corbeille"), id: "selectionTrash") {
                 removeSelection(.trash)
             }
+            Menu {
+                let allStarred = messages.allSatisfy(\.isStarred)
+                Button { starSelection(!allStarred) } label: {
+                    Label(allStarred ? "Ne plus suivre" : "Suivre", systemImage: allStarred ? "star.slash" : "star")
+                }
+                .accessibilityIdentifier("selectionStar")
+                Button { Task { await junkSelection() } } label: {
+                    Label("Indésirable", systemImage: "xmark.bin")
+                }
+                .disabled(!oneAccount)
+                .accessibilityIdentifier("selectionJunk")
+            } label: {
+                SelectionLabel(symbol: "ellipsis", title: String(localized: "Plus"))
+            }
+            .accessibilityIdentifier("selectionMore")
         }
         .disabled(none)
         .opacity(none ? 0.4 : 1)
         .background(Color.canvas.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { RowDivider() }
+    }
+
+    private func starSelection(_ starred: Bool) {
+        let chosen = selectedMessages.filter { $0.isStarred != starred }
+        let store = self.store
+        let model = self.model
+        selection = nil
+        for message in chosen {
+            let id = message.id
+            update(id) { $0.isStarred = starred }
+            guard store.sample == nil else { continue }
+            Task {
+                do {
+                    try await store.client.setStarred(messageId: id, starred)
+                } catch {
+                    update(id) { $0.isStarred = !starred }
+                    if let text = model.failure(error) { store.show(text, isError: true) }
+                }
+            }
+        }
+    }
+
+    private func junkSelection() async {
+        guard let first = selectedMessages.first else { return }
+        guard let junk = await store.junkMailbox(accountId: first.accountId) else {
+            store.show(String(localized: "Ce compte n'a pas de dossier Indésirables."), isError: true)
+            return
+        }
+        removeSelection(.move(junk))
     }
 
     private func markSelection(read: Bool) {
@@ -557,6 +628,29 @@ struct InboxView: View {
         }
     }
 
+    /// A tapped notification: its message in the reader, over whatever was open. Read from the server, as it
+    /// may not be loaded yet (or ever, in this scope).
+    private func openPushed() async {
+        guard let link = PushCenter.shared.opening, store.sample == nil else { return }
+        let store = self.store
+        let model = self.model
+        do {
+            let detail = try await store.client.message(id: link.messageId)
+            path = [
+                MessageSummary(
+                    id: detail.id, accountId: detail.accountId, subject: detail.subject, fromName: detail.from?.name,
+                    fromEmail: detail.from?.email, date: detail.date, snippet: nil, isRead: detail.isRead,
+                    isStarred: detail.isStarred)
+            ]
+        } catch is CancellationError {
+            return
+        } catch {
+            if let text = model.failure(error) { store.show(text, isError: true) }
+        }
+        // Last: it changes this task's id, which would cancel the read above.
+        if PushCenter.shared.opening == link { PushCenter.shared.opening = nil }
+    }
+
     /// Asks the server to sync, then reads the list again.
     private func sync() async {
         let store = self.store
@@ -579,6 +673,23 @@ struct InboxView: View {
     private func update(_ id: String, _ change: (inout MessageSummary) -> Void) {
         if let index = messages.firstIndex(where: { $0.id == id }) { change(&messages[index]) }
         if let index = results?.firstIndex(where: { $0.id == id }) { change(&results![index]) }
+    }
+
+    private func toggleStar(_ message: MessageSummary) {
+        let id = message.id
+        let starred = !message.isStarred
+        let store = self.store
+        let model = self.model
+        update(id) { $0.isStarred = starred }
+        guard store.sample == nil else { return }
+        Task {
+            do {
+                try await store.client.setStarred(messageId: id, starred)
+            } catch {
+                update(id) { $0.isStarred = !starred }
+                if let text = model.failure(error) { store.show(text, isError: true) }
+            }
+        }
     }
 
     private func drop(_ id: String) {
@@ -665,6 +776,10 @@ struct MessageRow: View {
     let message: MessageSummary
     let index: Int
     let showsPreview: Bool
+    /// At the accessibility text sizes a row takes several lines instead of cutting its text at one.
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var lines: Int { typeSize.isAccessibilitySize ? 3 : 1 }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -680,31 +795,31 @@ struct MessageRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(message.sender)
-                        .font(.system(size: 15, weight: weight))
+                        .plimailFont(15, weight: weight)
                         .foregroundStyle(Color.ink)
-                        .lineLimit(1)
+                        .lineLimit(lines)
                     Spacer(minLength: 0)
                     if message.isStarred {
-                        Image(systemName: "star.fill").font(.system(size: 11)).foregroundStyle(Color.ink2)
+                        Image(systemName: "star.fill").plimailFont(11).foregroundStyle(Color.ink2)
                             .accessibilityLabel("Suivi")
                     }
                     if message.hasAttachments {
-                        Image(systemName: "paperclip").font(.system(size: 12)).foregroundStyle(Color.ink2)
+                        Image(systemName: "paperclip").plimailFont(12).foregroundStyle(Color.ink2)
                             .accessibilityLabel("Pièce jointe")
                     }
                     if let date = message.date {
-                        Text(date.listLabel).font(.system(size: 13)).foregroundStyle(Color.ink2)
+                        Text(date.listLabel).plimailFont(13).foregroundStyle(Color.ink2)
                     }
                 }
                 Text(message.subject?.isEmpty == false ? message.subject! : String(localized: "(sans objet)"))
-                    .font(.system(size: 14, weight: weight))
+                    .plimailFont(14, weight: weight)
                     .foregroundStyle(Color.inkBody)
-                    .lineLimit(1)
+                    .lineLimit(lines)
                 if showsPreview, let snippet = message.snippet, !snippet.isEmpty {
                     Text(snippet)
-                        .font(.system(size: 13))
+                        .plimailFont(13)
                         .foregroundStyle(Color.ink2)
-                        .lineLimit(1)
+                        .lineLimit(lines)
                 }
             }
         }
@@ -765,6 +880,20 @@ extension [Mailbox] {
 }
 
 /// An icon over its label in the selection bar.
+private struct SelectionLabel: View {
+    let symbol: String
+    let title: String
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Image(systemName: symbol).plimailFont(19).foregroundStyle(Color.ink).frame(height: 24)
+            Text(title).plimailFont(11).foregroundStyle(Color.ink2).lineLimit(1).minimumScaleFactor(0.6)
+        }
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .contentShape(Rectangle())
+    }
+}
+
 private struct SelectionButton: View {
     let symbol: String
     let title: String
@@ -772,15 +901,8 @@ private struct SelectionButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            VStack(spacing: 3) {
-                Image(systemName: symbol).font(.system(size: 19)).foregroundStyle(Color.ink).frame(height: 24)
-                Text(title).font(.system(size: 11)).foregroundStyle(Color.ink2)
-            }
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(id)
+        Button(action: action) { SelectionLabel(symbol: symbol, title: title) }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(id)
     }
 }

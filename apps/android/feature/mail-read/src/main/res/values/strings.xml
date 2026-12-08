@@ -30,6 +30,7 @@
     <string name="read_size_kilo">%1$s ko</string>
     <string name="read_size_mega">%1$s Mo</string>
     <string name="read_attachment_download">Télécharger %1$s</string>
+    <string name="read_attachment_share">Partager</string>
     <string name="read_attachment_open">Ouvrir %1$s</string>
     <string name="read_attachment_downloading">Téléchargement de %1$s</string>
     <string name="read_attachment_retry">Le téléchargement a échoué. Touchez pour reprendre.</string>
@@ -42,6 +43,7 @@
     <string name="read_action_forward">Transférer</string>
     <string name="read_action_flag">Suivre</string>
     <string name="read_action_unflag">Ne plus suivre</string>
+    <string name="read_action_spam">Signaler comme indésirable</string>
     <string name="read_action_unread">Marquer comme non lu</string>
     <string name="read_move_title">Déplacer vers</string>
     <string name="read_move_empty">Aucun autre dossier dans ce compte.</string>
@@ -57,13 +59,16 @@
     <string name="read_error_unknown">Ce message n\'a pas pu être chargé.</string>
     <string name="read_notice_no_archive">Ce compte n\'a pas de dossier d\'archives.</string>
     <string name="read_notice_no_trash">Ce compte n\'a pas de corbeille.</string>
+    <string name="read_notice_no_junk">Ce compte n\'a pas de dossier d\'indésirables.</string>
     <string name="read_notice_failed">L\'action a échoué. Réessayez.</string>
     <string name="read_notice_move_failed">Le message n\'a pas pu être déplacé.</string>
     <string name="read_notice_download_failed">Le téléchargement a échoué. Réessayez.</string>
     <string name="read_notice_no_app">Aucune application ne peut ouvrir ce fichier.</string>
+    <string name="read_notice_offline">Vous êtes hors ligne. Rien n\'a été modifié.</string>
     <string name="read_loading">Chargement du message</string>
     <string name="read_done_archived">Mail archivé.</string>
     <string name="read_done_trashed">Mail mis à la corbeille.</string>
+    <string name="read_done_spam">Mail signalé comme indésirable.</string>
     <string name="read_done_moved">Mail déplacé.</string>
     <string name="read_done_unread">Mail marqué comme non lu.</string>
 </resources>

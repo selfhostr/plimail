@@ -78,8 +78,8 @@ sealed interface DownloadState {
 
 enum class ReadError { NotFound, Network, ServerBusy, Unknown }
 
-/** A short message in the snackbar. */
-enum class ReadNotice { ActionFailed, DownloadFailed, NoApp }
+/** A short message in the snackbar. [Offline]: an action refused because the phone has no network. */
+enum class ReadNotice { ActionFailed, DownloadFailed, NoApp, Offline }
 
 data class FolderChoice(val path: String, val name: String)
 
@@ -112,7 +112,7 @@ sealed interface ReadEvent {
     data object Close : ReadEvent
     data class Compose(val mode: ComposeMode, val messageId: String) : ReadEvent
     data class OpenLink(val url: String) : ReadEvent
-    data class OpenFile(val file: File, val type: String) : ReadEvent
+    data class OpenFile(val file: File, val type: String, val share: Boolean = false) : ReadEvent
 }
 
 private fun List<MailAddress>?.addresses() = orEmpty().map { Address(it.name, it.email) }

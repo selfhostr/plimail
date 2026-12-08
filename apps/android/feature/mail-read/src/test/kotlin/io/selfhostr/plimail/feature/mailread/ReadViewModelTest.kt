@@ -5,7 +5,9 @@ import app.cash.turbine.test
 import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
+import io.selfhostr.plimail.core.testing.MemoryMailCache
 import io.selfhostr.plimail.core.testing.MockServer
+import io.selfhostr.plimail.core.testing.TestNetwork
 import io.selfhostr.plimail.core.ui.ToastText
 import io.selfhostr.plimail.core.ui.UndoCenter
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +18,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -40,6 +44,8 @@ class ReadViewModelTest {
     /** Holds for 300 ms, on its own scope: the reader is closed by the time the server is asked. */
     private val undoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val undo = UndoCenter(undoScope, windowMs = 300)
+    private val cache = MemoryMailCache()
+    private val network = TestNetwork()
 
     @AfterEach
     fun close() {
@@ -56,6 +62,8 @@ class ReadViewModelTest {
             ThumbnailDecoder { null },
             BodyResources(client),
             undo,
+            cache,
+            network,
         )
     }
 
@@ -199,6 +207,33 @@ class ReadViewModelTest {
     }
 
     @Test
+    fun `junk is sent once the undo window is over, and Annuler keeps the mail`() = runTest {
+        basics()
+        val vm = vm()
+        vm.ready()
+        vm.events.test {
+            routes["POST /api/mail/messages/$MESSAGE/spam"] = json(200, """{"ok":true,"folder":"Junk","newUid":7}""")
+            vm.markSpam()
+            assertEquals(ReadEvent.Close, awaitItem())
+            until { routes.calls("POST /api/mail/messages/$MESSAGE/spam").isNotEmpty() }
+        }
+    }
+
+    @Test
+    fun `no junk folder is a toast`() = runTest {
+        basics()
+        val vm = vm()
+        vm.ready()
+        vm.events.test {
+            routes["POST /api/mail/messages/$MESSAGE/spam"] = json(422, """{"error":"No Junk folder configured for this account"}""")
+            vm.markSpam()
+            assertEquals(ReadEvent.Close, awaitItem())
+            until { undo.toast.value?.undoable == false }
+            assertEquals(ToastText(R.string.read_notice_no_junk), undo.toast.value!!.text)
+        }
+    }
+
+    @Test
     fun `move lists the other folders of the account and moves there`() = runTest {
         basics()
         routes["GET /api/accounts/$ACCOUNT/folders"] = json(
@@ -281,6 +316,87 @@ class ReadViewModelTest {
             assertTrue(vm.state.value.downloads[AttachmentKey(MESSAGE, "2")] is DownloadState.Done)
             vm.openAttachment(MESSAGE, attachment)
             assertEquals(open, awaitItem())
+        }
+        assertEquals(1, routes.calls("GET /api/mail/messages/$MESSAGE/attachments/2").size)
+    }
+
+    /** The server cannot be reached: the connection drops without an answer. */
+    private fun unreachable() {
+        val drop = MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+        listOf("GET /api/mail/messages/$MESSAGE", "GET /api/mail/messages/$MESSAGE/body").forEach { routes[it] = drop }
+    }
+
+    @Test
+    fun `without the server, a message opened before is shown from the phone, body included`() = runTest {
+        basics()
+        vm().ready()
+        unreachable()
+
+        val s = vm().ready()
+        assertNull(s.error)
+        assertEquals("Réunion de jeudi", s.message!!.subject)
+        val body = (s.bodies[MESSAGE] as BodyState.Ready).body
+        assertEquals("<p>Bonjour,</p>", body.html)
+        assertEquals("Plan-salle-2.pdf", body.attachments.single().filename)
+    }
+
+    @Test
+    fun `without the server, a message never opened is a network error`() = runTest {
+        unreachable()
+        val vm = vm()
+        until { !vm.state.value.loading }
+        assertEquals(ReadError.Network, vm.state.value.error)
+    }
+
+    @Test
+    fun `a message the server no longer has leaves the phone`() = runTest {
+        basics()
+        vm().ready()
+        routes["GET /api/mail/messages/$MESSAGE"] = json(404, """{"error":"Not found"}""")
+        val gone = vm()
+        until { !gone.state.value.loading }
+        assertEquals(ReadError.NotFound, gone.state.value.error)
+
+        unreachable()
+        val vm = vm()
+        until { !vm.state.value.loading }
+        assertEquals(ReadError.Network, vm.state.value.error)
+    }
+
+    @Test
+    fun `offline, a change to the message is refused at once and nothing is sent`() = runTest {
+        basics()
+        val vm = vm()
+        vm.ready()
+        network.online.value = false
+
+        vm.events.test {
+            vm.archive()
+            assertEquals(ReadNotice.Offline, vm.state.value.notice)
+            vm.toggleFlag()
+            assertFalse(vm.state.value.message!!.isStarred)
+            vm.markUnread()
+            vm.openMove()
+            assertNull(vm.state.value.move)
+            expectNoEvents()
+        }
+        assertTrue(undo.hidden.value.isEmpty())
+        assertNull(undo.toast.value)
+        assertTrue(routes.requests.none { it.method != "GET" && it.path != "/api/mail/messages/$MESSAGE/read" })
+    }
+
+    @Test
+    fun `sharing an attachment downloads it once and asks for the share sheet, not the viewer`() = runTest {
+        basics()
+        routes["GET /api/mail/messages/$MESSAGE/attachments/2"] = okhttp3.mockwebserver.MockResponse().setResponseCode(200)
+            .setHeader("Content-Type", "application/octet-stream").setHeader("ETag", "\"abc\"").setBody("pdf")
+        val vm = vm()
+        val attachment = (vm.ready().bodies[MESSAGE] as BodyState.Ready).body.attachments.single()
+        vm.events.test {
+            vm.openAttachment(MESSAGE, attachment, share = true)
+            assertTrue((awaitItem() as ReadEvent.OpenFile).share)
+            vm.openAttachment(MESSAGE, attachment)
+            assertTrue(!(awaitItem() as ReadEvent.OpenFile).share)
         }
         assertEquals(1, routes.calls("GET /api/mail/messages/$MESSAGE/attachments/2").size)
     }

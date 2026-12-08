@@ -47,6 +47,16 @@ class NewMailNotifier(private val context: Context) {
             .setGroup(group)
             .setAutoCancel(true)
             .setContentIntent(open)
+            .addAction(
+                0,
+                res.getString(R.string.push_mark_read),
+                markReadIntent(payload.messageId),
+            )
+            .addAction(
+                0,
+                res.getString(R.string.push_archive),
+                archiveIntent(payload.messageId),
+            )
             .apply { payload.unreadCount?.let(::setNumber) }
             .build()
         val summary = NotificationCompat.Builder(context, CHANNEL_ID)
@@ -88,6 +98,26 @@ class NewMailNotifier(private val context: Context) {
         )
     }
 
+    private fun markReadIntent(messageId: String): PendingIntent {
+        val intent = Intent(context, MarkReadReceiver::class.java).putExtra(MarkReadReceiver.EXTRA_MESSAGE_ID, messageId)
+        return PendingIntent.getBroadcast(
+            context,
+            messageId.hashCode(),
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
+
+    private fun archiveIntent(messageId: String): PendingIntent {
+        val intent = Intent(context, ArchiveReceiver::class.java).putExtra(ArchiveReceiver.EXTRA_MESSAGE_ID, messageId)
+        return PendingIntent.getBroadcast(
+            context,
+            messageId.hashCode(),
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
+
     private fun ensureChannel() {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val channel = NotificationChannel(CHANNEL_ID, context.getString(R.string.push_channel_new_mail), NotificationManager.IMPORTANCE_DEFAULT)
@@ -96,9 +126,12 @@ class NewMailNotifier(private val context: Context) {
         manager.createNotificationChannel(channel)
     }
 
-    private companion object {
-        const val CHANNEL_ID = "new_mail"
-        const val ID_MESSAGE = 1
-        const val ID_SUMMARY = 2
+    companion object {
+        private const val CHANNEL_ID = "new_mail"
+        private const val ID_MESSAGE = 1
+        private const val ID_SUMMARY = 2
+
+        /** The notification of one message (its summary stays: it goes with the group's last child). */
+        fun cancel(manager: NotificationManagerCompat, messageId: String) = manager.cancel("mail:$messageId", ID_MESSAGE)
     }
 }

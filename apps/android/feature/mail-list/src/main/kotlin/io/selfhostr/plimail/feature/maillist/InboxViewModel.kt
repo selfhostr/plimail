@@ -8,6 +8,7 @@ import io.selfhostr.plimail.api.models.MailFolder
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.ui.ToastText
 import io.selfhostr.plimail.core.ui.UndoCenter
+import io.selfhostr.plimail.feature.maillist.data.FailReason
 import io.selfhostr.plimail.feature.maillist.data.FolderKind
 import io.selfhostr.plimail.feature.maillist.data.MailAction
 import io.selfhostr.plimail.feature.maillist.data.MailFailure
@@ -23,6 +24,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -115,6 +118,7 @@ interface InboxActions {
     fun starSelection() {}
     fun archiveSelection() {}
     fun trashSelection() {}
+    fun junkSelection() {}
     fun undo() {}
     fun dismissNotice() {}
     fun compose() {}
@@ -172,6 +176,14 @@ class InboxViewModel @Inject constructor(
         }
         viewModelScope.launch { repo.failures.collect { show(Notice.Failed(it)) } }
         viewModelScope.launch { quietly { repo.refreshAccounts() } }
+        // The network is back: the list shown (maybe the one kept on the phone) is read again from the server.
+        viewModelScope.launch {
+            repo.online.drop(1).filter { it }.collect {
+                val mailbox = repo.current.value
+                load { repo.loadFirst(mailbox) }
+                quietly { repo.refreshAccounts() }
+            }
+        }
     }
 
     fun showAll() = repo.select(Mailbox.Unified)
@@ -234,6 +246,7 @@ class InboxViewModel @Inject constructor(
 
     /** Sent at once; « Annuler » sends the opposite. */
     private fun setRead(ids: List<String>, read: Boolean) {
+        if (refusedOffline(if (read) MailAction.Read else MailAction.Unread, ids.size)) return
         viewModelScope.launch { repo.setRead(ids, read) }
         val text = if (read) ToastText(R.string.mail_done_read_one, R.string.mail_done_read_many, ids.size)
         else ToastText(R.string.mail_done_unread_one, R.string.mail_done_unread_many, ids.size)
@@ -259,6 +272,7 @@ class InboxViewModel @Inject constructor(
     fun starSelection() {
         val ids = takeSelection() ?: return
         val starred = !state.value.rows.filter { it.id in ids }.all { it.starred }
+        if (refusedOffline(if (starred) MailAction.Star else MailAction.Unstar, ids.size)) return
         val before = state.value.rows.filter { it.id in ids }.associate { it.id to it.starred }
         viewModelScope.launch { repo.setStarred(ids, starred) }
         val text = if (starred) ToastText(R.string.mail_done_starred_one, R.string.mail_done_starred_many, ids.size)
@@ -276,6 +290,10 @@ class InboxViewModel @Inject constructor(
         trash(takeSelection() ?: return)
     }
 
+    fun junkSelection() {
+        junk(takeSelection() ?: return)
+    }
+
     /** « Annuler »: the held archive or trash does not happen, a flag change is sent back. */
     fun undo() {
         undoCenter.undo()
@@ -288,11 +306,27 @@ class InboxViewModel @Inject constructor(
 
     // Held for the undo window, then sent by the UndoCenter on the app's scope (leaving the list or the app
     // does not cancel them); a failure comes back on repo.failures.
-    private fun archive(ids: List<String>) =
+    private fun archive(ids: List<String>) {
+        if (refusedOffline(MailAction.Archive, ids.size)) return
         undoCenter.hold(ToastText(R.string.mail_done_archived_one, R.string.mail_done_archived_many, ids.size), ids) { repo.archive(ids) }
+    }
 
-    private fun trash(ids: List<String>) =
+    private fun junk(ids: List<String>) {
+        if (refusedOffline(MailAction.Junk, ids.size)) return
+        undoCenter.hold(ToastText(R.string.mail_done_junk_one, R.string.mail_done_junk_many, ids.size), ids) { repo.junk(ids) }
+    }
+
+    private fun trash(ids: List<String>) {
+        if (refusedOffline(MailAction.Delete, ids.size)) return
         undoCenter.hold(ToastText(R.string.mail_done_trashed_one, R.string.mail_done_trashed_many, ids.size), ids) { repo.trash(ids) }
+    }
+
+    /** No network: nothing is queued for later, the action is refused at once and the toast says why. */
+    private fun refusedOffline(action: MailAction, count: Int): Boolean {
+        if (repo.online.value) return false
+        show(Notice.Failed(MailFailure(action, FailReason.Offline, count)))
+        return true
+    }
 
     /** The selected ids in list order, and the selection cleared; null when nothing was selected. */
     private fun takeSelection(): List<String>? {
@@ -318,7 +352,8 @@ class InboxViewModel @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            show(Notice.Offline)
+            // Without network the banner already says so.
+            if (repo.online.value) show(Notice.Offline)
         }
     }
 
@@ -332,24 +367,7 @@ class InboxViewModel @Inject constructor(
         }
     }
 
-    private fun MailRow.toItem(unified: Boolean): MessageItem {
-        val now = clock.now()
-        val date = parseDate(date, now.zone)
-        return MessageItem(
-            id = id,
-            threadId = threadId,
-            sender = fromName?.takeIf { it.isNotBlank() } ?: fromEmail.orEmpty(),
-            subject = subject?.takeIf { it.isNotBlank() },
-            preview = snippet?.takeIf { it.isNotBlank() }?.trim(),
-            time = listTime(date, now.toLocalDate()),
-            today = date != null && !date.toLocalDate().isBefore(now.toLocalDate()),
-            unread = unread,
-            starred = starred,
-            attachments = hasAttachments,
-            count = count,
-            accountColor = if (unified) parseColor(accountColor) else null,
-        )
-    }
+    private fun MailRow.toItem(unified: Boolean): MessageItem = toItem(clock.now(), unified)
 
     private companion object {
         const val NOTICE_MS = 4_000L
@@ -381,3 +399,22 @@ internal fun parseColor(hex: String?): Long? {
 }
 
 private const val DEFAULT_COLOR = 0xFF7DA9FFL
+
+/** A row ready to draw, at [now]; [unified] adds the account's colour (rows of several accounts mix). */
+internal fun MailRow.toItem(now: ZonedDateTime, unified: Boolean): MessageItem {
+    val date = parseDate(date, now.zone)
+    return MessageItem(
+        id = id,
+        threadId = threadId,
+        sender = fromName?.takeIf { it.isNotBlank() } ?: fromEmail.orEmpty(),
+        subject = subject?.takeIf { it.isNotBlank() },
+        preview = snippet?.takeIf { it.isNotBlank() }?.trim(),
+        time = listTime(date, now.toLocalDate()),
+        today = date != null && !date.toLocalDate().isBefore(now.toLocalDate()),
+        unread = unread,
+        starred = starred,
+        attachments = hasAttachments,
+        count = count,
+        accountColor = if (unified) parseColor(accountColor) else null,
+    )
+}

@@ -351,10 +351,9 @@ struct MailboxesSheet: View {
             return
         }
         // Every account at once: one slow server does not hold back the others.
-        let client = store.client
         await withTaskGroup(of: (String, [Mailbox]?).self) { group in
             for account in store.accounts {
-                group.addTask { (account.id, try? await client.mailboxes(accountId: account.id)) }
+                group.addTask { (account.id, try? await store.mailboxes(accountId: account.id)) }
             }
             for await (id, list) in group {
                 if let list { mailboxes[id] = list.sortedForDisplay() }

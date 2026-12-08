@@ -42,11 +42,16 @@ final class MailStore {
     private(set) var toast: Toast?
     /// Sample data instead of the server, for the previews.
     let sample: SampleData?
+    /// What this phone keeps of the mail, to show it offline; nil in the previews.
+    let cache: MailCache?
+    /// The last write to the cache: each one waits for the one before, so that the newest list is the one kept.
+    @ObservationIgnored private var saving: Task<Void, Never>?
 
     init(client: PlimailClient, user: User, sample: SampleData? = nil) {
         self.client = client
         self.user = user
         self.sample = sample
+        cache = sample == nil ? MailCache(root: MailCache.root, serverURL: client.serverURL, userId: user.id) : nil
         if let sample { accounts = sample.accounts }
     }
 
@@ -59,7 +64,70 @@ final class MailStore {
 
     func loadAccounts() async throws {
         guard sample == nil else { return }
-        accounts = try await client.accounts()
+        do {
+            let loaded = try await client.accounts()
+            accounts = loaded
+            remember { await $0.save(accounts: loaded) }
+        } catch {
+            await restoreAccounts()
+            throw error
+        }
+    }
+
+    /// The accounts this phone kept, while the server has not given them.
+    func restoreAccounts() async {
+        guard accounts.isEmpty, let kept = await cache?.accounts(), accounts.isEmpty else { return }
+        accounts = kept
+    }
+
+    /// The account's mailboxes from the server, else (offline) those this phone kept.
+    func mailboxes(accountId: String) async throws -> [Mailbox] {
+        do {
+            let boxes = try await client.mailboxes(accountId: accountId)
+            remember { await $0.save(mailboxes: boxes, accountId: accountId) }
+            return boxes
+        } catch {
+            if let kept = await cache?.mailboxes(accountId: accountId) { return kept }
+            throw error
+        }
+    }
+
+    // MARK: Offline
+
+    var isOffline: Bool { !Connectivity.shared.isOnline }
+
+    /// Offline, an action that changes mail says so at once rather than seem done and come undone later: nothing
+    /// waits to be sent.
+    func requireOnline() -> Bool {
+        guard sample == nil, isOffline else { return true }
+        show(String(localized: "Hors ligne : cette action demande une connexion."), isError: true)
+        return false
+    }
+
+    /// Keeps the list as the server gave it (a list read from the cache is not written back).
+    func remember(_ feed: MessageFeed) {
+        remember { await $0.save(feed) }
+    }
+
+    func remember(_ detail: MessageDetail, body: MessageBody) {
+        remember { await $0.save(detail, body: body) }
+    }
+
+    func keptFeed(_ sources: [MessageFeed.Source]) async -> MessageFeed? {
+        await cache?.feed(for: sources)
+    }
+
+    func keptMessage(id: String) async -> MailCache.OpenedMessage? {
+        await cache?.message(id: id)
+    }
+
+    private func remember(_ write: @escaping @Sendable (MailCache) async -> Void) {
+        guard let cache else { return }
+        let previous = saving
+        saving = Task {
+            await previous?.value
+            await write(cache)
+        }
     }
 
     /// The account's Junk folder; nil when it has none.
@@ -101,5 +169,12 @@ final class MailStore {
         guard let current = toast else { return }
         toast = nil
         current.undo?()
+    }
+}
+
+extension MailCache {
+    /// Application Support/MailCache: one folder per user and server, and the last session.
+    static var root: URL {
+        URL.applicationSupportDirectory.appending(path: "MailCache", directoryHint: .isDirectory)
     }
 }

@@ -18,7 +18,7 @@ public struct MessagePage: Sendable, Hashable {
 /// a newer one: below the oldest date reached by such a mailbox (the frontier), the merge waits for its next
 /// page rather than show an older message above a newer one that is not loaded yet.
 public struct MessageFeed: Sendable {
-    public struct Source: Sendable, Hashable {
+    public struct Source: Sendable, Hashable, Codable {
         public var accountId: String
         public var path: String
 

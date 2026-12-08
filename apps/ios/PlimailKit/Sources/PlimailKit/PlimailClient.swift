@@ -186,6 +186,14 @@ public final class PlimailClient: Sendable {
         let mirror = Mirror(reflecting: output)
         return .rejected(mirror.children.first?.label ?? String(describing: output), message: nil)
     }
+
+    /// The network error behind a failed call, if any: the generated client hands what URLSession throws over
+    /// inside a `ClientError`, where `error as? URLError` does not see it.
+    public static func networkError(_ error: any Error) -> URLError? {
+        if let error = error as? URLError { return error }
+        if let error = error as? ClientError { return networkError(error.underlyingError) }
+        return nil
+    }
 }
 
 /// The API writes `toISOString()` (`2026-12-02T08:14:00.000Z`); some values come without the fraction.

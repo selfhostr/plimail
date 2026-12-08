@@ -34,6 +34,9 @@ struct ComposeView: View {
     @State private var highPriority = false
     @State private var readReceipt = false
     @State private var sending = false
+    @State private var choosingTime = false
+    /// One per message, the same on a retry: a lost answer does not schedule it twice.
+    @State private var scheduleKey = UUID().uuidString
     @State private var failure: String?
     @State private var importing = false
     @State private var photos: [PhotosPickerItem] = []
@@ -89,6 +92,9 @@ struct ComposeView: View {
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             addFiles(result)
+        }
+        .sheet(isPresented: $choosingTime) {
+            SendLaterSheet { date in Task { await schedule(at: date) } }
         }
         .confirmationDialog("Fermer ce message ?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
             Button("Enregistrer le brouillon") { Task { await saveAndClose() } }
@@ -320,6 +326,8 @@ struct ComposeView: View {
             Menu {
                 Toggle("Priorité haute", isOn: $highPriority)
                 Toggle("Demander un accusé de lecture", isOn: $readReceipt)
+                Button("Envoyer plus tard") { choosingTime = true }
+                    .disabled(sending || !hasRecipient)
             } label: {
                 Image(systemName: "ellipsis").plimailFont(19)
                     .foregroundStyle(Color.inkSoft)
@@ -544,9 +552,8 @@ struct ComposeView: View {
         store.show(String(localized: "Brouillon supprimé"))
     }
 
-    private func send() async {
-        let store = self.store
-        let model = self.model
+    /// The message as it stands, or nil (with `failure` set) when it cannot go yet.
+    private func readyMessage() -> OutgoingMessage? {
         commit(.to)
         commit(.cc)
         commit(.bcc)
@@ -554,21 +561,27 @@ struct ComposeView: View {
         let all = to + cc + bcc
         guard !all.isEmpty else {
             failure = String(localized: "Ajoutez au moins un destinataire.")
-            return
+            return nil
         }
         let invalid = all.filter { !Recipients.isValid($0) }
         guard invalid.isEmpty else {
             failure = String(localized: "Adresse non valide : \(invalid.joined(separator: ", "))")
-            return
+            return nil
         }
         guard let sender else {
             failure = String(localized: "Aucun compte ne peut envoyer ce message.")
-            return
+            return nil
         }
-        var message = OutgoingMessage(
+        return OutgoingMessage(
             from: sender, to: to, cc: cc, bcc: bcc, subject: subject, body: text, quotedBody: draft.quotedBody,
             inReplyTo: draft.inReplyTo, references: draft.references, priority: highPriority ? .high : .normal, readReceipt: readReceipt,
             files: files)
+    }
+
+    private func send() async {
+        let store = self.store
+        let model = self.model
+        guard var message = readyMessage() else { return }
         if store.sample != nil {
             dismiss()
             return
@@ -602,6 +615,37 @@ struct ComposeView: View {
             }
         } catch PlimailError.rejected(_, let reason?) {
             failure = String(localized: "L'envoi a échoué : \(reason)")
+        } catch {
+            failure = model.failure(error)
+        }
+    }
+
+    /// "Envoyer plus tard": the server keeps the message and sends it at `date`.
+    private func schedule(at date: Date) async {
+        let store = self.store
+        let model = self.model
+        guard var message = readyMessage() else { return }
+        if store.sample != nil {
+            dismiss()
+            return
+        }
+        sending = true
+        defer { sending = false }
+        while saving, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
+        message.draft = saved
+        message.bodyHasSignature = draft.bodyHasSignature
+        do {
+            try await store.client.schedule(
+                message, at: date, timeZone: TimeZone.current.identifier, clientKey: scheduleKey)
+            dismiss()
+            store.mailChanged()
+            store.show(String(localized: "Envoi programmé \(SendLaterLabel.text(for: date))"))
+        } catch PlimailError.rejected("too_soon", _) {
+            failure = String(localized: "Choisissez une heure au moins une minute plus tard.")
+        } catch PlimailError.rejected("too_far", _) {
+            failure = String(localized: "Choisissez une date dans l'année qui vient.")
+        } catch PlimailError.rejected("too_many", _) {
+            failure = String(localized: "Vous avez déjà 100 envois programmés. Annulez-en avant d'en programmer un autre.")
         } catch {
             failure = model.failure(error)
         }

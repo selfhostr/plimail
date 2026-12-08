@@ -126,6 +126,62 @@ extension PlimailClient {
         }
     }
 
+    // MARK: Folders
+
+    /// Creates `name` under `parentPath` (the top of the account when nil); answers the server's real path.
+    public func createFolder(accountId: String, name: String, parentPath: String?) async throws -> String {
+        try await signedIn {
+            switch try await client.mailCreateFolder(body: .json(.init(accountId: accountId, name: name, parentPath: parentPath))) {
+            case .ok(let ok): return try ok.body.json.path
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// Renames the folder's last level to `newName`; answers its new path.
+    public func renameFolder(accountId: String, path: String, newName: String) async throws -> String {
+        try await signedIn {
+            switch try await client.mailRenameFolder(body: .json(.init(accountId: accountId, oldPath: path, newName: newName))) {
+            case .ok(let ok): return try ok.body.json.newPath
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// Moves the folder (and its subfolders) under `parentPath`, to the top when nil; answers its new path. A refusal
+    /// carries the server's `code`: `protected`, `into_itself`, `no_hierarchy`, `exists`, `not_found`.
+    public func moveFolder(accountId: String, path: String, parentPath: String?) async throws -> String {
+        try await signedIn {
+            switch try await client.mailMoveFolder(body: .json(.init(accountId: accountId, path: path, parentPath: parentPath))) {
+            case .ok(let ok): return try ok.body.json.newPath
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .badRequest(let r):
+                let body = try? r.body.json
+                throw PlimailError.rejected(
+                    body?.value1?.code.rawValue ?? "badRequest", message: body?.value1?.error ?? body?.value2?.error)
+            case .conflict: throw PlimailError.rejected("exists", message: nil)
+            case .notFound: throw PlimailError.rejected("not_found", message: nil)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// Deletes the folder and its mail from the server; its subfolders stay.
+    public func deleteFolder(accountId: String, path: String) async throws {
+        try await signedIn {
+            switch try await client.mailDeleteFolder(body: .json(.init(accountId: accountId, path: path))) {
+            case .ok: return
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
     /// The ids that were archived; an account without an archive folder leaves its messages where they are.
     @discardableResult
     public func archive(messageIds: [String]) async throws -> [String] {
@@ -192,6 +248,51 @@ extension PlimailClient {
             case .badGateway(let r): throw PlimailError.rejected("badGateway", message: try? r.body.json.error)
             case .serviceUnavailable(let r):
                 throw PlimailError.rejected("serviceUnavailable", message: try? r.body.json.error)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// Hands `message` to the server to leave at `date` (`mailSend.createScheduled`). `clientKey` is drawn once per
+    /// message: a retry after a lost answer gets the first answer instead of a second scheduled copy. The server
+    /// deletes the saved draft once the message is stored.
+    public func schedule(_ message: OutgoingMessage, at date: Date, timeZone: String, clientKey: String) async throws {
+        let files = message.files.map {
+            Components.Schemas.UploadedAttachment(
+                filename: $0.filename, content: $0.data.base64EncodedString(), contentType: $0.contentType,
+                encoding: "base64")
+        }
+        let body = Components.Schemas.CreateScheduledBody(
+            accountId: message.from.accountId,
+            aliasId: message.from.aliasId,
+            to: message.to,
+            cc: message.cc.isEmpty ? nil : message.cc,
+            bcc: message.bcc.isEmpty ? nil : message.bcc,
+            subject: message.subject,
+            body: message.body,
+            bodyIsHtml: false,
+            quotedBody: message.quotedBody,
+            editedSignature: message.bodyHasSignature ? "" : nil,
+            inReplyTo: message.inReplyTo,
+            references: message.references,
+            priority: message.priority == .normal ? nil : .init(rawValue: message.priority.rawValue),
+            readReceipt: message.readReceipt ? true : nil,
+            attachments: files.isEmpty ? nil : files,
+            sendAt: .init(date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))),
+            timeZone: timeZone,
+            clientKey: clientKey,
+            draft: message.draft.map { .init(uid: Double($0.uid), folder: $0.folder, accountId: $0.accountId) }
+        )
+        try await signedIn {
+            switch try await client.mailSendCreateScheduled(body: .json(body)) {
+            case .ok, .created: return
+            case .badRequest(let r):
+                throw PlimailError.rejected(
+                    (try? r.body.json.code) ?? "badRequest", message: try? r.body.json.error)
+            case .unprocessableContent(let r):
+                throw PlimailError.rejected(
+                    (try? r.body.json.code) ?? "unprocessableContent", message: try? r.body.json.error)
+            case .tooManyRequests(let r): throw PlimailError.rejected("tooManyRequests", message: try? r.body.json.error)
             case let other: throw Self.rejection(other)
             }
         }

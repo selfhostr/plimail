@@ -267,6 +267,64 @@ private var utc: Calendar {
         #expect(try await client.cancelSend(pendingId: pendingId))
     }
 
+    @Test func folderCallsCarryTheirFieldsAndAnswerThePath() async throws {
+        let (client, transport) = try await signedIn()
+        let created = try await client.createFolder(accountId: "acc", name: "2027", parentPath: "Projets")
+        #expect(created == "Projets/2027")
+        #expect(transport.lastBody?["parentPath"] as? String == "Projets")
+        let renamed = try await client.renameFolder(accountId: "acc", path: "Projets/2027", newName: "2028")
+        #expect(renamed == "Projets/2028")
+        #expect(transport.lastBody?["oldPath"] as? String == "Projets/2027")
+        let moved = try await client.moveFolder(accountId: "acc", path: "Projets/2028", parentPath: nil)
+        #expect(moved == "2028")
+        #expect(transport.requests.last?.path == "/api/mail/folders/move")
+        try await client.deleteFolder(accountId: "acc", path: "2028")
+        #expect(transport.requests.last?.path == "/api/mail/folders/delete")
+        #expect(transport.lastBody?["path"] as? String == "2028")
+    }
+
+    @Test func aRefusedMoveCarriesTheServerCode() async throws {
+        let (client, _) = try await signedIn()
+        await #expect(throws: PlimailError.rejected("protected", message: "Special folders cannot be moved.")) {
+            _ = try await client.moveFolder(accountId: "acc", path: "Sent", parentPath: "Projets")
+        }
+    }
+
+    @Test func aScheduledSendCarriesTheTimeAndTheKey() async throws {
+        let (client, transport) = try await signedIn()
+        let from = SenderIdentity(accountId: "acc", name: "Alex", email: "alex@example.org")
+        let message = OutgoingMessage(
+            from: from, to: ["camille@example.net"], subject: "Plus tard", body: "Bonjour",
+            draft: DraftPointer(uid: 7, folder: "Drafts", accountId: "acc"))
+        let at = Date(timeIntervalSinceNow: 3600)
+        try await client.schedule(message, at: at, timeZone: "Europe/Zurich", clientKey: "5f0f4b2a-1b7e-4c3d-8a55-0c9d6a1e7b10")
+        let body = try #require(transport.lastBody)
+        #expect(transport.requests.last?.path == "/api/mail/scheduled")
+        #expect(body["clientKey"] as? String == "5f0f4b2a-1b7e-4c3d-8a55-0c9d6a1e7b10")
+        #expect(body["timeZone"] as? String == "Europe/Zurich")
+        #expect(body["to"] as? [String] == ["camille@example.net"])
+        #expect(body["undoSeconds"] == nil)
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let sendAt = try #require(body["sendAt"] as? String)
+        let sent = try #require(iso.date(from: sendAt))
+        #expect(abs(sent.timeIntervalSince(at)) < 1)
+        let draft = try #require(body["draft"] as? [String: Any])
+        #expect(draft["uid"] as? Int == 7)
+    }
+
+    @Test func aScheduledSendTooSoonIsRefusedWithItsCode() async throws {
+        let (client, _) = try await signedIn()
+        let from = SenderIdentity(accountId: "acc", name: "Alex", email: "alex@example.org")
+        await #expect(
+            throws: PlimailError.rejected("too_soon", message: "The scheduled time must be at least a minute from now.")
+        ) {
+            try await client.schedule(
+                OutgoingMessage(from: from, to: ["camille@example.net"], subject: "A", body: "B"), at: .now,
+                timeZone: "Europe/Zurich", clientKey: "5f0f4b2a-1b7e-4c3d-8a55-0c9d6a1e7b10")
+        }
+    }
+
     @Test func sendWithoutRecipientIsRefusedWithTheServerMessage() async throws {
         let (client, _) = try await signedIn()
         let from = SenderIdentity(accountId: "acc", name: "Alex", email: "alex@example.org")

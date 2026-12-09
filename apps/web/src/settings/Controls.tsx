@@ -1,8 +1,8 @@
 import { type ReactNode, useId } from 'react';
 import s from './Fields.module.css';
-import { InfoLabel } from './kit/InfoTip.tsx';
+import { Row as KitRow } from './kit/Kit.tsx';
 
-/** A label (with an optional hint) on the left, its control on the right. */
+/** A label (with an optional hint) on the left, its control on the right: the kit's row, which brings the aria props. */
 export function Row({
   label,
   hint,
@@ -17,17 +17,9 @@ export function Row({
 }) {
   const hintId = useId();
   return (
-    <div className={s.row}>
-      <span className={s.lbl}>
-        <InfoLabel label={label} info={info} />
-        {hint && (
-          <span id={hintId} className={s.hint}>
-            {hint}
-          </span>
-        )}
-      </span>
+    <KitRow label={label} hint={hint} info={info} hintId={hintId}>
       {children({ 'aria-label': label, 'aria-describedby': hint ? hintId : undefined })}
-    </div>
+    </KitRow>
   );
 }
 

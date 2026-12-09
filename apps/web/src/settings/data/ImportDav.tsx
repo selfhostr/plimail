@@ -54,7 +54,7 @@ function DavImport({
   const r = run.data;
   return (
     <>
-      <Row label={label} info={info}>
+      <Row label={label} info={info} stacked>
         <Controls>
           <Select label={destLabel} value={id} onChange={setDest} options={destinations} />
         </Controls>

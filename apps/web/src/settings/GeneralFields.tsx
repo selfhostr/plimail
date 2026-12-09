@@ -3,8 +3,8 @@ import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
 import type { Density, TextSize } from './appearance.ts';
 import { Row, Segmented, Select, Toggle } from './Controls.tsx';
-import s from './Fields.module.css';
 import { ImageWhitelist } from './ImageWhitelist.tsx';
+import { ErrorText, Grid, Group } from './kit/Kit.tsx';
 import {
   type ImagesMode,
   imagesPatch,
@@ -14,14 +14,14 @@ import {
   useGeneral,
 } from './prefs.ts';
 
-type Group = 'display' | 'reading' | 'sending';
+type GroupId = 'display' | 'reading' | 'sending';
 
 const g = t.general;
 
 const undoValues = [10, 5, 30, 0] as const;
 
 /** The Général settings of docs/design/Reglages.dc.html, group by group. */
-const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
+const groups: Record<GroupId, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
   display: (h) => (
     <>
       <Row label={g.theme}>
@@ -150,27 +150,22 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
   ),
 };
 
-/** The Général settings: the three groups side by side, as many on a line as the width allows. */
+/** The Général settings: the three groups, one under the other. */
 export function GeneralFields() {
   const h = useGeneral();
   return (
-    <div className={s.page}>
-      <div className={s.grid}>
+    <>
+      <Grid>
         {(['display', 'reading', 'sending'] as const).map((k) => (
-          <section key={k} className={s.section}>
-            <h2 className={s.group}>{t.groups[k]}</h2>
-            <div className={s.card}>{groups[k](h)}</div>
-          </section>
+          <Group key={k} title={t.groups[k]}>
+            {groups[k](h)}
+          </Group>
         ))}
-      </div>
+      </Grid>
       {h.query.isError && (
         <LoadError message={t.settingsPage.prefsError} onRetry={() => void h.query.refetch()} />
       )}
-      {h.patch.isError && (
-        <p role="alert" className={s.error}>
-          {t.settingsPage.saveError}
-        </p>
-      )}
-    </div>
+      {h.patch.isError && <ErrorText>{t.settingsPage.saveError}</ErrorText>}
+    </>
   );
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { attachmentRisk, plainName } from './attachments.ts';
-import { authSummary, impersonation, isExternal, nameKey, searchWord } from './sender.ts';
+import { authSummary, impersonation, isExternal, nameKey, ownDomains, searchWord } from './sender.ts';
 
 const self = { names: ['Noé Lauper'], addresses: new Set(['noe@selfhostr.test', 'noe@perso.test']) };
 const contacts = [
@@ -34,14 +34,21 @@ describe('authentication', () => {
 });
 
 describe('external sender', () => {
-  it('is said for another domain than the account own one', () => {
-    expect(isExternal('ship@vercel.com', 'noe@selfhostr.test')).toBe(true);
-    expect(isExternal('mathieu@selfhostr.test', 'noe@selfhostr.test')).toBe(false);
-    expect(isExternal('ci@build.selfhostr.test', 'noe@selfhostr.test')).toBe(false);
+  const own = ownDomains(['noe@selfhostr.test', 'noe@gmail.com', 'contact@kxn.ch']);
+
+  it('is said for a domain none of the accounts or aliases is on', () => {
+    expect(isExternal('ship@vercel.com', own)).toBe(true);
+    expect(isExternal('mathieu@selfhostr.test', own)).toBe(false);
+    expect(isExternal('ci@build.selfhostr.test', own)).toBe(false);
+    expect(isExternal('mathieu@kxn.ch', own)).toBe(false);
   });
 
-  it('is never said for an account on a mail provider', () => {
-    expect(isExternal('ann@example.org', 'noe@gmail.com')).toBe(false);
+  it('counts a mail provider as outside, even when an account is on it', () => {
+    expect(isExternal('ann@gmail.com', own)).toBe(true);
+  });
+
+  it('is never said when every account is on a mail provider', () => {
+    expect(isExternal('ann@example.org', ownDomains(['noe@gmail.com', 'noe@outlook.com']))).toBe(false);
   });
 });
 

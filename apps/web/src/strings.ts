@@ -676,7 +676,7 @@ export const t = {
       `Le contrôle de ${domain} échoue, mais un relais (liste de diffusion, transfert) dit l'avoir vérifié avant de le modifier.`,
     firstContactText:
       "C'est le premier mail que vous recevez de cette adresse, et vous ne lui avez jamais écrit.",
-    externalText: (domain: string) => `Ce mail vient de l'extérieur de ${domain}.`,
+    externalText: (domains: string) => `L'expéditeur n'est sur aucun de vos domaines (${domains}).`,
     pgpEncrypted: 'Chiffré avec OpenPGP. Le déchiffrement dans Plimail viendra plus tard.',
     pgpSigned: 'Signé avec OpenPGP. Plimail ne vérifie pas encore la signature : elle ne prouve rien ici.',
     smimeEncrypted: 'Chiffré avec S/MIME. Plimail ne sait pas encore le déchiffrer.',

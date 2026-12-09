@@ -21,7 +21,20 @@
   outline-offset: 2px;
 }
 
-.signs > span:not(.srOnly) {
+/* "Externe": a tag, not a control (kMail). */
+.external {
+  display: inline-flex;
+  margin-left: var(--space-4);
+  vertical-align: middle;
+  cursor: default;
+}
+
+.external + .signs {
+  margin-left: var(--space-2);
+}
+
+.signs > span:not(.srOnly),
+.external > span {
   min-height: 20px;
   padding: 0 var(--space-3);
   font-weight: var(--fw-medium);

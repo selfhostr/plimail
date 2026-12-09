@@ -11,6 +11,7 @@ import calendar from './calendar.ts';
 import categories from './categories.ts';
 import contacts from './contacts.ts';
 import dav from './dav.ts';
+import junkFilter from './junk-filter.ts';
 import mailActions from './mail-actions.ts';
 import mailRead from './mail-read.ts';
 import mailSend from './mail-send.ts';
@@ -39,6 +40,7 @@ const domainFiles: readonly DomainFixtures[] = [
   categories,
   contacts,
   dav,
+  junkFilter,
   mailActions,
   mailRead,
   mailSend,

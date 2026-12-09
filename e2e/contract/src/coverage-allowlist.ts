@@ -13,6 +13,11 @@ import { baseline } from './coverage-baseline.ts';
  */
 const justified: readonly Exemption[] = [
   {
+    route: 'junkFilter.learnFromFolders',
+    want: 409,
+    reason: 'two learning runs of the same user at once: the contract run sends one request at a time',
+  },
+  {
     route: 'oauth.result',
     want: 423,
     reason:

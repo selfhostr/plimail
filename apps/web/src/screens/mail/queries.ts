@@ -136,7 +136,7 @@ export function useThread(threadId: string | null, unified: boolean) {
 }
 
 /**
- * Remote images: `ask` shows the "Images masquées pour protéger votre vie privée" bar, `always` lets the server load them,
+ * Remote images: `ask` shows the "Pour votre sécurité, nous avons bloqué certains contenus" bar, `always` lets the server load them,
  * `never` blocks them with no way to show them. `remoteImages` is the new preference key (asked on #49);
  * until the contract has it, `blockRemoteImages` says the same, without `never`.
  */

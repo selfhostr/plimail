@@ -122,10 +122,12 @@ test('the whole thread, one message unfolded', async ({ page }) => {
 test('remote images bar, original and unsubscribe', async ({ page }) => {
   await open(page, `/mail?m=${RECRAFT}`);
   const reading = page.getByRole('region', { name: 'Lecture' });
-  await expect(reading.getByText('Images masquées pour protéger votre vie privée')).toBeVisible();
+  await expect(
+    reading.getByText('Pour votre sécurité, nous avons bloqué certains contenus de ce message.'),
+  ).toBeVisible();
   await axe(page);
   await shot(page, 'remote-images');
-  await reading.getByRole('button', { name: 'Afficher les images' }).click();
+  await reading.getByRole('button', { name: 'Afficher le contenu' }).click();
   await expect(
     page.frameLocator('iframe[title="Contenu du mail"]').getByText('[image distante chargée]'),
   ).toBeVisible();

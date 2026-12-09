@@ -42,3 +42,28 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(box.getByText(/Aucun expéditeur de confiance/)).toBeVisible();
   });
 }
+
+test('Réglages: unknown senders blocked by default, every sender or none on request', async ({ page }) => {
+  await page.clock.setFixedTime(NOW);
+  await page.goto('/settings/general');
+  const images = page.getByRole('combobox', { name: 'Images distantes' });
+  await expect(images).toHaveValue('unknown');
+  await expect(images.locator('option:checked')).toHaveText('Bloquer les expéditeurs inconnus');
+  await expect(images.locator('option')).toHaveText([
+    'Bloquer les expéditeurs inconnus',
+    'Toujours bloquer',
+    'Toujours afficher',
+    'Bloquer sans possibilité de les afficher',
+  ]);
+  const saved = page.waitForRequest((r) => r.url().endsWith('/api/auth/preferences') && r.method() !== 'GET');
+  await images.selectOption('block');
+  expect((await saved).postDataJSON()).toEqual({ remoteImages: 'ask', remoteImagesKnown: false });
+  // Back in the mail, the bar still offers this mail's content: "Toujours bloquer" is not "never".
+  await goTo(page, `/mail?m=${RECRAFT}`);
+  await expect(
+    page.getByRole('region', { name: 'Lecture' }).getByText(/certains contenus|Images masquées/),
+  ).toBeVisible();
+  await goTo(page, '/settings/general');
+  await expect(images).toHaveValue('block');
+  await page.screenshot({ path: join(outDir, 'settings-modes.png') });
+});

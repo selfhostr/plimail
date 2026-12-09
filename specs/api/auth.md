@@ -1188,6 +1188,7 @@ filled with the old frontend's defaults when absent, so the new frontend never h
 | `undoSend`          | boolean                                  | `true`                                                 | same key              |
 | `remoteImages`      | `ask`, `always`, `never`                 | `ask`, or `always` when `blockRemoteImages` is `false` | `blockRemoteImages`   |
 | `blockRemoteImages` | boolean                                  | `true`                                                 | same key              |
+| `remoteImagesKnown` | boolean                                  | `true`                                                 | none (new)            |
 
 Pairs kept in step: `blockRemoteImages` is `false` exactly when `remoteImages` is `always`, and
 `undoSend` is `false` exactly when `undoSendDelay` is `0`. The new backend writes both keys of a pair
@@ -1237,6 +1238,9 @@ New keys (new backend only; the old backend ignores them and keeps them in the J
   Also writes `undoSend` (`false` for `0`, else `true`), overriding an `undoSend` sent in the same body.
   The frontend passes it as `undoSeconds` on send (`mail-send.md`).
 - `shortcutsEnabled`: boolean, else `400 "shortcutsEnabled must be a boolean"`. `shortcuts` untouched.
+- `remoteImagesKnown`: boolean, else `400 "remoteImagesKnown must be a boolean"`. With `remoteImages`
+  `ask`, `true` lets a known sender's remote images through (`mail.getBody`); `false` blocks every
+  sender not in `imageWhitelist`. No effect with `always` or `never`.
 - `calendarTimezone`: an IANA time zone name the server knows (`Europe/Zurich`, `UTC`; no offsets such
   as `+01:00`), else `400 "calendarTimezone must be an IANA time zone name"`. Absent: the frontend uses
   the browser's zone. Requested by the new frontend (#49), no old key.

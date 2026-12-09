@@ -56,6 +56,26 @@ describe('settings saving', () => {
     expect(screen.getByRole('combobox', { name: 'Images distantes' })).toHaveProperty('value', 'never');
   });
 
+  it('offers to block unknown senders (the default), every sender, none, or with no way to show them', async () => {
+    const bodies = preferencePatches;
+    const { user } = await openGeneral();
+    const images = screen.getByRole('combobox', { name: 'Images distantes' });
+    expect(images).toHaveProperty('value', 'unknown');
+    expect([...(images as HTMLSelectElement).options].map((o) => o.textContent)).toEqual([
+      'Bloquer les expéditeurs inconnus',
+      'Toujours bloquer',
+      'Toujours afficher',
+      'Bloquer sans possibilité de les afficher',
+    ]);
+    await user.selectOptions(images, 'block');
+    await user.selectOptions(images, 'unknown');
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies).toEqual([
+      { remoteImages: 'ask', remoteImagesKnown: false },
+      { remoteImages: 'ask', remoteImagesKnown: true },
+    ]);
+  });
+
   it('writes the text size and the list density, and puts them on the page', async () => {
     const bodies = preferencePatches;
     const { user } = await openGeneral();

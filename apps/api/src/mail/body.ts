@@ -160,8 +160,16 @@ function addressesOf(value: unknown): Address[] {
 /**
  * `never`: `remoteImages` is `never` (and `blockRemoteImages` agrees, as `effectivePreferences` reads
  * the pair): nothing lets remote images through, neither the whitelist nor `?remoteImages=1`.
+ * `known`: `remoteImagesKnown` is not `false`: a sender the user knows (knownSender) is let through like a
+ * trusted one.
  */
-export type ImagePrefs = { block: boolean; never?: boolean; addresses: string[]; domains: string[] };
+export type ImagePrefs = {
+  block: boolean;
+  never?: boolean;
+  known?: boolean;
+  addresses: string[];
+  domains: string[];
+};
 
 export async function imagePrefs(db: Database, userId: string): Promise<ImagePrefs> {
   const row = await db.selectFrom('users').select('preferences').where('id', '=', userId).executeTakeFirst();
@@ -184,15 +192,25 @@ export async function imagePrefs(db: Database, userId: string): Promise<ImagePre
   return {
     block: p.blockRemoteImages !== false,
     never: p.remoteImages === 'never' && p.blockRemoteImages !== false,
+    known: p.remoteImagesKnown !== false,
     addresses: strings(list.addresses),
     domains: strings(list.domains, true),
   };
 }
 
-/** Remote images stay blocked unless the preference, the sender or its domain (or a parent) allows them. */
-export function imagesBlocked(prefs: ImagePrefs, sender: string | null, forceShow: boolean): boolean {
+/**
+ * Remote images stay blocked unless the preference, the sender or its domain (or a parent) allows them, or
+ * the sender is one the user knows (`senderKnown`, from knownSender) and `remoteImagesKnown` is on.
+ */
+export function imagesBlocked(
+  prefs: ImagePrefs,
+  sender: string | null,
+  forceShow: boolean,
+  senderKnown = false,
+): boolean {
   if (prefs.never) return true;
   if (forceShow || !prefs.block) return false;
+  if (senderKnown && prefs.known !== false) return false;
   const from = (sender ?? '').toLowerCase();
   if (from && prefs.addresses.includes(from)) return false;
   const domain = from.split('@')[1] ?? '';
@@ -203,8 +221,60 @@ export function imagesBlocked(prefs: ImagePrefs, sender: string | null, forceSho
   return true;
 }
 
-/** `sign`: the user's signer of proxy references (imageSigner). */
-export type BodyOptions = { remoteImages: boolean; original: boolean; sign: ImageSigner };
+/**
+ * A sender the user knows: one of their contacts (a card of theirs, or someone they wrote to; not one only
+ * collected from received mail, `is_auto`), or one of their own addresses. The From address is what is
+ * compared, as the trusted senders list does.
+ */
+export async function knownSender(db: Database, userId: string, email: string | null): Promise<boolean> {
+  const e = (email ?? '').trim().toLowerCase();
+  if (!e.includes('@')) return false;
+  const { rows } = await sql<{ known: boolean }>`
+    SELECT (
+      EXISTS (
+        SELECT 1 FROM contacts c
+         WHERE c.user_id = ${userId} AND (c.is_auto = false OR c.send_count > 0)
+           AND (lower(c.primary_email) = ${e}
+                OR EXISTS (
+                  SELECT 1
+                    FROM jsonb_array_elements(
+                           CASE WHEN jsonb_typeof(c.emails) = 'array' THEN c.emails ELSE '[]'::jsonb END) x
+                   WHERE lower(x->>'value') = ${e}))
+      )
+      OR EXISTS (SELECT 1 FROM email_accounts a WHERE a.user_id = ${userId} AND lower(a.email_address) = ${e})
+      OR EXISTS (
+        SELECT 1 FROM account_aliases al JOIN email_accounts a ON a.id = al.account_id
+         WHERE a.user_id = ${userId} AND lower(al.email) = ${e}
+      )
+    ) AS known`.execute(db);
+  return rows[0]?.known === true;
+}
+
+/**
+ * The image preferences of one body: `senderKnown` is looked up only when it can change the answer (images
+ * blocked by the preference, `remoteImagesKnown` on, the sender not already trusted).
+ */
+export async function bodyImagePrefs(
+  db: Database,
+  userId: string,
+  sender: string | null,
+  forceShow: boolean,
+): Promise<{ prefs: ImagePrefs; senderKnown: boolean }> {
+  const prefs = await imagePrefs(db, userId);
+  const asks = prefs.known !== false && imagesBlocked(prefs, sender, forceShow);
+  return { prefs, senderKnown: asks && !prefs.never ? await knownSender(db, userId, sender) : false };
+}
+
+/**
+ * `sign`: the user's signer of proxy references (imageSigner). `senderKnown`: the sender is one the user
+ * knows (bodyImagePrefs).
+ */
+export type BodyOptions = {
+  remoteImages: boolean;
+  original: boolean;
+  sign: ImageSigner;
+  senderKnown?: boolean;
+};
 
 export const BODY_REPAIR_TIMEOUT_MS = 8_000;
 export const REPAIR_RETRY_MS = 10 * 60_000;
@@ -450,7 +520,7 @@ export function pgpOf(
 
 /** The served body: dark CSS split out, remote images blocked or proxied for this response only. */
 export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
-  const blocked = imagesBlocked(prefs, row.from_email, opts.remoteImages);
+  const blocked = imagesBlocked(prefs, row.from_email, opts.remoteImages, opts.senderKnown === true);
   let html: string | null = null;
   let darkCss: string | null = null;
   let lightOnly = false;

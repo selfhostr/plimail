@@ -1,7 +1,7 @@
 // The administration's mock server: users, invites, settings, audit log and status, held in memory so a
 // change shows on the next read. Routes not in the contract yet come from `admin/proposedRoutes.ts`.
 import { route } from '@plimail/client';
-import type { AuthEvent } from '@plimail/contract';
+import type { AuthEvent, SystemEmailConfig } from '@plimail/contract';
 import type { RequestHandler } from 'msw';
 import type { z } from 'zod';
 import {
@@ -21,6 +21,7 @@ import * as fx from './fixtures.ts';
 import { body, fail, mockRoute } from './settings/route.ts';
 
 type Event = z.infer<typeof AuthEvent>;
+type SystemEmail = z.infer<typeof SystemEmailConfig>;
 
 // Relative to the time of the seed, so pending invites stay pending (Playwright fixes the clock).
 const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
@@ -250,6 +251,13 @@ export const adminMock = {
   revoked: [] as string[],
   /** The `createInvite` bodies received. */
   inviteBodies: [] as unknown[],
+  /** The system email as the server shows it (password masked), or null. */
+  systemEmail: null as SystemEmail | null,
+  /** The bodies `saveSystemEmail` received, to check what leaves the browser. */
+  systemEmailBodies: [] as Record<string, unknown>[],
+  /** What `testSystemEmail` answers: null for success, else the error text. No SMTP is ever contacted. */
+  systemEmailTestError: null as string | null,
+  systemEmailTests: 0,
 };
 
 export function resetAdminMocks() {
@@ -260,6 +268,10 @@ export function resetAdminMocks() {
   adminMock.status = seedStatus();
   adminMock.revoked = [];
   adminMock.inviteBodies = [];
+  adminMock.systemEmail = null;
+  adminMock.systemEmailBodies = [];
+  adminMock.systemEmailTestError = null;
+  adminMock.systemEmailTests = 0;
 }
 
 function log(type: string, username: string | null) {
@@ -392,6 +404,31 @@ export const adminHandlers: RequestHandler[] = [
   }),
   mockRoute(route('admin.deleteInvite'), ({ params }) => {
     adminMock.invites = adminMock.invites.filter((i) => i.id !== params.id);
+    return { ok: true };
+  }),
+  mockRoute(route('admin.getSystemEmail'), () => ({ config: adminMock.systemEmail })),
+  mockRoute(route('admin.saveSystemEmail'), async ({ request }) => {
+    const b = await body<Record<string, unknown>>(request);
+    adminMock.systemEmailBodies.push(b);
+    if (!b.host || !b.user) return fail(400, 'SMTP host and username are required');
+    const user = String(b.user);
+    adminMock.systemEmail = {
+      host: String(b.host),
+      port: Number(b.port) || 587,
+      tls: 'STARTTLS',
+      user,
+      pass: b.pass || adminMock.systemEmail?.pass ? '••••••••' : '',
+      fromName: String(b.fromName || 'Plimail'),
+      fromEmail: String(b.fromEmail || user),
+    };
+    return { ok: true };
+  }),
+  mockRoute(route('admin.testSystemEmail'), () => {
+    adminMock.systemEmailTests += 1;
+    return adminMock.systemEmailTestError ? fail(400, adminMock.systemEmailTestError) : { ok: true };
+  }),
+  mockRoute(route('admin.deleteSystemEmail'), () => {
+    adminMock.systemEmail = null;
     return { ok: true };
   }),
   mockRoute(route('admin.getAuthEvents'), ({ request }) => {

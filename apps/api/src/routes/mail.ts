@@ -24,6 +24,7 @@ import {
   BODY_FETCH_TIMEOUT_MS,
   BODY_REPAIR_TIMEOUT_MS,
   bccFromHeaders,
+  bodyImagePrefs,
   bodyRow,
   buildZip,
   contentDisposition,
@@ -486,11 +487,14 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
       if ('decline' in loaded)
         return c.body(null, 204, { 'X-Prefetch': loaded.decline }) as unknown as Response;
       if (!('row' in loaded)) return fail(c, loaded.status, loaded.error, loaded.flag);
+      const forceShow = query.remoteImages === '1';
+      const images = await bodyImagePrefs(db, userId, loaded.row.from_email, forceShow);
       return c.json(
-        serveBody(loaded.row, await imagePrefs(db, userId), {
-          remoteImages: query.remoteImages === '1',
+        serveBody(loaded.row, images.prefs, {
+          remoteImages: forceShow,
           original: query.original === '1',
           sign: imageSigner(api.deps.config.encryptionKey, userId),
+          senderKnown: images.senderKnown,
         }),
       );
     },
@@ -506,10 +510,13 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
       const loaded = await loadBody(row, false);
       if ('decline' in loaded) throw new Error('renderBody: a body load without prefetch declined');
       if (!('row' in loaded)) return fail(c, loaded.status, loaded.error, loaded.flag);
-      const served = serveBody(loaded.row, await imagePrefs(db, userId), {
-        remoteImages: query.remoteImages === '1',
+      const forceShow = query.remoteImages === '1';
+      const images = await bodyImagePrefs(db, userId, loaded.row.from_email, forceShow);
+      const served = serveBody(loaded.row, images.prefs, {
+        remoteImages: forceShow,
         original: false,
         sign: imageSigner(api.deps.config.encryptionKey, userId),
+        senderKnown: images.senderKnown,
       });
       return c.body(renderDocument(served, query.theme ?? 'dark'), 200, RENDER_HEADERS);
     },

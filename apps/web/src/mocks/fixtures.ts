@@ -246,6 +246,7 @@ export const preferences = {
   threadedView: true,
   blockRemoteImages: true,
   remoteImages: 'ask',
+  remoteImagesKnown: true,
   markReadBehavior: 'immediate',
   markReadDelay: '1',
   replyDefault: 'reply',

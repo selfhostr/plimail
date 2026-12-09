@@ -236,6 +236,15 @@ describe('small rules', () => {
     expect(bccFromHeaders(headerText(block))).toEqual([{ name: 'André', email: 'a@x' }]);
   });
 
+  it('lets a known sender through unless remoteImagesKnown is off or remoteImages is never', () => {
+    const prefs = { block: true, addresses: [], domains: [] };
+    expect(imagesBlocked(prefs, 'c@x.org', false, true)).toBe(false);
+    expect(imagesBlocked({ ...prefs, known: true }, 'c@x.org', false, true)).toBe(false);
+    expect(imagesBlocked({ ...prefs, known: false }, 'c@x.org', false, true)).toBe(true);
+    expect(imagesBlocked({ ...prefs, never: true }, 'c@x.org', false, true)).toBe(true);
+    expect(imagesBlocked(prefs, 'c@x.org', false, false)).toBe(true);
+  });
+
   it("remoteImages 'never' blocks whatever the whitelist or ?remoteImages=1 say", () => {
     const never = { block: true, never: true, addresses: ['a@x.org'], domains: ['example.com'] };
     expect(imagesBlocked(never, 'a@x.org', false)).toBe(true);

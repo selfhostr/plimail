@@ -5,7 +5,14 @@ import type { Density, TextSize } from './appearance.ts';
 import { Row, Segmented, Select, Toggle } from './Controls.tsx';
 import s from './Fields.module.css';
 import { ImageWhitelist } from './ImageWhitelist.tsx';
-import { type ImagesMode, type MarkRead, type ReceiptMode, type Theme, useGeneral } from './prefs.ts';
+import {
+  type ImagesMode,
+  imagesPatch,
+  type MarkRead,
+  type ReceiptMode,
+  type Theme,
+  useGeneral,
+} from './prefs.ts';
 
 type Group = 'display' | 'reading' | 'sending';
 
@@ -91,9 +98,10 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
           <Select<ImagesMode>
             {...aria}
             value={h.general.images}
-            onChange={(remoteImages) => h.patch.mutate({ remoteImages })}
+            onChange={(mode) => h.patch.mutate(imagesPatch(mode))}
             options={[
-              { value: 'ask', label: g.imagesAsk },
+              { value: 'unknown', label: g.imagesUnknown },
+              { value: 'block', label: g.imagesBlock },
               { value: 'always', label: g.imagesAlways },
               { value: 'never', label: g.imagesNever },
             ]}

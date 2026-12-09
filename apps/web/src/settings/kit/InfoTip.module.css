@@ -37,7 +37,7 @@
 
 .pop {
   max-width: 300px;
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-4);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-card);
   background: var(--c-surface-2);

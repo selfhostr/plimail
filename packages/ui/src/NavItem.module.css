@@ -1,12 +1,12 @@
 .item {
   display: flex;
   align-items: center;
-  gap: var(--space-5);
+  gap: var(--space-6);
   height: var(--size-nav-item);
-  padding: 0 var(--space-5);
+  padding: 0 var(--space-6);
   border-radius: var(--radius-item);
   color: var(--c-ink-2);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
   text-decoration: none;
   cursor: pointer;
   outline: none;

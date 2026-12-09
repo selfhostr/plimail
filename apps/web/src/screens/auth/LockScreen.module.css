@@ -33,7 +33,7 @@
   display: flex;
   flex: 0 0 260px;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   padding: 24px 16px;
   border-right: 1px solid var(--c-line);
   background: var(--c-surface);
@@ -43,7 +43,7 @@
   display: flex;
   flex: 0 0 420px;
   flex-direction: column;
-  gap: 22px;
+  gap: 20px;
   padding: 24px 20px;
   border-right: 1px solid var(--c-line);
 }
@@ -185,7 +185,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-5);
+  gap: var(--space-4);
   cursor: text;
 }
 
@@ -204,7 +204,7 @@
   padding: 0;
   border: 0;
   opacity: 0;
-  font-size: 16px;
+  font-size: var(--fs-xl);
   cursor: text;
 }
 

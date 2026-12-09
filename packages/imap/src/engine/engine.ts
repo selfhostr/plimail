@@ -53,7 +53,6 @@ import {
   setFlags,
 } from '../actions/index.ts';
 import { type ActionLogger, fetchIdentities, groupBy, KeyedMutex } from '../actions/types.ts';
-import { filterJunk } from '../antispam/screen.ts';
 import {
   type BodyService,
   BodyUidValidityError,
@@ -1361,45 +1360,12 @@ export class ImapMailEngine implements MailEngine {
   ): Promise<FolderSyncResult> {
     const options = { ...this.folderOptions(accountId), ...extra };
     if (folder === 'INBOX')
-      options.screenNewMail = (ids) => this.screenInbox(deps.rulesWithClient, accountId, ids);
+      options.screenNewMail = (ids) => this.applyRules(deps.rulesWithClient, accountId, ids);
     const result = await this.sync.syncFolder(deps, accountId, folder, options);
     // rule 20: a poll-only account warms no bodies, it would open pool connections past its budget
     if (folder === 'INBOX' && result.inserted > 0 && !this.pollOnly(accountId)) this.prefetch(accountId);
     if (result.mode === 'initial' && result.inserted > 0) this.kickSnippets(accountId);
     return result;
-  }
-
-  /**
-   * New INBOX mail: the block list and the inbox rules first, then the junk filter on what they left in INBOX
-   * and did not match (a rule the user wrote wins over a guess). Mail the filter moves to Junk is not announced.
-   */
-  private async screenInbox(withClient: WithClient, accountId: string, ids: string[]): Promise<RulesOutcome> {
-    const ruled = await this.applyRules(withClient, accountId, ids);
-    const unruled = ruled.remaining.filter((id) => !ruled.plans?.get(id)?.matched.length);
-    if (unruled.length === 0) return ruled;
-    const { junked } = await filterJunk(
-      {
-        db: this.db,
-        withClient,
-        log: this.log,
-        readOnly: this.readOnly,
-        moveGuard: this.moveGuards,
-        carry: this.carry,
-        onFoldersChanged: (id, folders) => {
-          this.scheduler.scheduleCountRefresh(id, folders);
-          for (const f of folders) if (f !== 'INBOX') this.requestSync(id, f);
-        },
-      },
-      accountId,
-      unruled,
-    );
-    if (junked.length === 0) return ruled;
-    const gone = new Set(junked);
-    return {
-      ...ruled,
-      remaining: ruled.remaining.filter((id) => !gone.has(id)),
-      muted: ruled.muted.filter((id) => !gone.has(id)),
-    };
   }
 
   /**

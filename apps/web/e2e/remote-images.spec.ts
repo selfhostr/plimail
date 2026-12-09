@@ -42,7 +42,7 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(box.getByText('hello@recraft.ai')).toBeVisible();
     await page.screenshot({ path: join(outDir, `settings-${theme}.png`) });
     await box.getByRole('button', { name: 'Retirer hello@recraft.ai' }).click();
-    await expect(box.getByText(/Aucun expéditeur de confiance/)).toBeVisible();
+    await expect(box).toHaveCount(0);
   });
 }
 

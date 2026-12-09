@@ -96,7 +96,9 @@ export const RENDER_HEADERS: Record<string, string> = {
   'Content-Type': 'text/html; charset=utf-8',
   'Content-Security-Policy': RENDER_BODY_CSP,
   'X-Content-Type-Options': 'nosniff',
-  'Cache-Control': 'private, no-store',
+  // no-transform: a proxy in front (Cloudflare's email obfuscation) must not rewrite the addresses of the mail into
+  // "[email protected]"; its decoding script cannot run under this CSP, so the reader would only see the placeholder.
+  'Cache-Control': 'private, no-store, no-transform',
   // The app's default is DENY; the reading pane frames this page from the same origin.
   'X-Frame-Options': 'SAMEORIGIN',
 };

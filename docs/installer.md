@@ -7,7 +7,8 @@ PostgreSQL, espace disque, PgBouncer) est dans [`self-hosting.md`](self-hosting.
 
 - Docker avec le plugin Compose.
 - Un nom de domaine, par exemple `mail.exemple.org`, et un reverse proxy qui termine le TLS (Caddy, nginx,
-  Traefik, Cloudflare Tunnel). Plimail ne sert que du HTTP.
+  Traefik, Cloudflare Tunnel). Plimail ne sert que du HTTP. Avec Cloudflare, coupez _Email Address Obfuscation_
+  (voir [Dépannage](depannage.md)).
 - PostgreSQL 14 ou plus (16 est la version testée ; le fichier compose fourni la lance pour vous).
 - Un accès sortant vers les serveurs IMAP et SMTP de vos fournisseurs.
 

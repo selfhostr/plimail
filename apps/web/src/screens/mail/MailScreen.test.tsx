@@ -1,7 +1,9 @@
+import { route } from '@plimail/client';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api } from '../../app/api.ts';
 import { accounts, id, preferences } from '../../mocks/fixtures.ts';
 import { preferencePatches, resetPreferences } from '../../mocks/handlers.ts';
 import * as mail from '../../mocks/mailFixtures.ts';
@@ -139,18 +141,32 @@ describe('message list', () => {
     expect(calls).not.toContain('GET /api/mail/thread');
   });
 
-  it('shows the display name alone, and the address on hover and on keyboard focus', async () => {
+  it('shows the sender address beside the display name, in the list and in the reading pane', async () => {
     await renderApp(`/mail?m=${thread}`);
-    const name = await within(reading()).findByText('Mathieu', { selector: '[data-sender-name]' });
-    expect(name.closest('[class*="name"]')?.textContent).not.toMatch(/@/);
-    expect(document.querySelector('[data-sender-address]')).toBeNull();
-    await userEvent.hover(name);
-    expect((await screen.findByRole('tooltip')).textContent).toMatch(/^\S+@\S+$/);
-    await userEvent.unhover(name);
-    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
-    await userEvent.tab();
-    name.focus();
-    expect((await screen.findByRole('tooltip')).textContent).toMatch(/^\S+@\S+$/);
+    const address = await within(reading()).findByText(/^\S+@\S+$/, { selector: '[data-sender-address]' });
+    expect(address.getAttribute('title')).toBe(address.textContent);
+    expect(
+      within(list()).getAllByText(/^\S+@\S+$/, { selector: '[data-sender-address]' }).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('shows the display name alone, and the address on hover and on keyboard focus, when the setting is off', async () => {
+    await api.call(route('auth.patchPreferences'), { body: { showSenderAddress: false } });
+    try {
+      await renderApp(`/mail?m=${thread}`);
+      const name = await within(reading()).findByText('Mathieu', { selector: '[data-sender-name]' });
+      expect(name.closest('[class*="name"]')?.textContent).not.toMatch(/@/);
+      expect(document.querySelector('[data-sender-address]')).toBeNull();
+      await userEvent.hover(name);
+      expect((await screen.findByRole('tooltip')).textContent).toMatch(/^\S+@\S+$/);
+      await userEvent.unhover(name);
+      await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+      await userEvent.tab();
+      name.focus();
+      expect((await screen.findByRole('tooltip')).textContent).toMatch(/^\S+@\S+$/);
+    } finally {
+      await api.call(route('auth.patchPreferences'), { body: { showSenderAddress: true } });
+    }
   });
 
   it('says when the list cannot be loaded, and loads it again on demand', async () => {

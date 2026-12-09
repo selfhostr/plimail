@@ -13,7 +13,7 @@ import { xt } from './actions/strings.ts';
 import { type Target, targetOf } from './actions/target.ts';
 import type { Row, ThreadMsg } from './cache.ts';
 import { Favicon } from './Favicon.tsx';
-import { fullDate, rowLabel, rowTime, threadTime } from './format.ts';
+import { fullDate, rowLabel, rowTime, senderLabel, threadTime } from './format.ts';
 import { IconCheck, IconThreadChevron, ThreadConnector } from './icons.tsx';
 import type { Entry, Item } from './items.ts';
 import { isListKey } from './keyboard.ts';
@@ -246,11 +246,7 @@ function ItemView({ item, ...props }: ViewProps & { item: Item }) {
             {...props}
             entry={item.entry}
             target={targetOf(item.msg, item.entry, item.msg.thread_id)}
-            from={rowLabel(
-              { name: item.msg.from_name, email: item.msg.from_email },
-              item.msg.to_addresses,
-              props.ownAddresses,
-            )}
+            from={senderLabel({ name: item.msg.from_name, email: item.msg.from_email }, props.ownAddresses)}
             countSuffix=""
             subject={msgSubject(item.msg)}
             date={item.msg.date}

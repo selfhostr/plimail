@@ -481,6 +481,11 @@
   color: var(--c-ink);
 }
 
+.imagesText > svg {
+  flex: none;
+  color: var(--c-ink-2);
+}
+
 .imagesActions {
   display: flex;
   flex-wrap: wrap;

@@ -1,4 +1,4 @@
-// Remote images: the band above the open mail with its three choices, then the trusted senders it fills in
+// Remote images: the band above the open mail (« Pour votre sécurité… ») with its two choices, then the trusted senders it fills in
 // Réglages > Général, in dark and light. Captures for the PR.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,17 +28,20 @@ for (const theme of ['dark', 'light'] as const) {
     }
     await goTo(page, `/mail?m=${RECRAFT}`);
     const reading = page.getByRole('region', { name: 'Lecture' });
-    const band = reading.getByRole('region', { name: 'Images masquées pour protéger votre vie privée' });
+    const band = reading.getByRole('region', { name: 'Contenu bloqué' });
     await expect(band).toBeVisible();
     await page.mouse.move(1430, 890);
     await page.screenshot({ path: join(outDir, `band-${theme}.png`) });
-    await band.getByRole('button', { name: 'Toujours pour recraft.ai' }).click();
+    await expect(band).toContainText(
+      'Pour votre sécurité, nous avons bloqué certains contenus de ce message.',
+    );
+    await band.getByRole('button', { name: 'Toujours afficher pour cet expéditeur' }).click();
     await expect(band).toBeHidden();
     await goTo(page, '/settings/general');
     const box = page.getByRole('region', { name: 'Expéditeurs de confiance' });
-    await expect(box.getByText('recraft.ai')).toBeVisible();
+    await expect(box.getByText('hello@recraft.ai')).toBeVisible();
     await page.screenshot({ path: join(outDir, `settings-${theme}.png`) });
-    await box.getByRole('button', { name: 'Retirer recraft.ai' }).click();
+    await box.getByRole('button', { name: 'Retirer hello@recraft.ai' }).click();
     await expect(box.getByText(/Aucun expéditeur de confiance/)).toBeVisible();
   });
 }

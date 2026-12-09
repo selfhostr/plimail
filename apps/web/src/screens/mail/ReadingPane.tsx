@@ -66,7 +66,7 @@ import {
   senderLabel,
   threadTime,
 } from './format.ts';
-import { IconAt, IconContrast, IconGlobe, IconImage, IconMore, IconReply } from './icons.tsx';
+import { IconContrast, IconMore, IconReply } from './icons.tsx';
 import type { Entry } from './items.ts';
 import { useShortcuts } from './keyboard.ts';
 import { MovePopover } from './MoveMenu.tsx';
@@ -87,7 +87,7 @@ import s from './ReadingPane.module.css';
 import { ReadReceipt } from './Receipt.tsx';
 import { appBodyTheme, readReadingTheme, saveReadingTheme } from './readingTheme.ts';
 import { attachmentRisk, plainName, saveFile } from './safety/attachments.ts';
-import { IconAlert } from './safety/icons.tsx';
+import { IconAlert, IconShieldCheck } from './safety/icons.tsx';
 import type { LinkInfo } from './safety/links.ts';
 import safety from './safety/Safety.module.css';
 import {
@@ -664,10 +664,10 @@ function MessageContent({
     setImages(true);
   });
 
-  const domain = sender?.includes('@') ? (sender.split('@')[1] ?? '').toLowerCase() : '';
-  const always = async (type: 'address' | 'domain', value: string) => {
+  /** The sender's address joins the trusted senders (Réglages > Général), and this view shows the content. */
+  const always = async (value: string) => {
     try {
-      await api.call(route('auth.whitelistAdd'), { body: { type, value } });
+      await api.call(route('auth.whitelistAdd'), { body: { type: 'address', value } });
       setImages(true);
       notify(t.images.allowed(value), 'info');
       void qc.invalidateQueries({ queryKey: ['auth.getPreferences'] });
@@ -800,31 +800,18 @@ function MessageContent({
       <SenderNotice notice={safe.notice} />
       <ReadReceipt messageId={m.id} />
       {askImages ? (
-        <section className={s.images} aria-label={t.images.blocked}>
+        <section className={s.images} aria-label={t.images.region}>
           <span className={s.imagesText}>
-            <IconImage size="sm" />
+            <IconShieldCheck />
             {t.images.blocked}
           </span>
           <span className={s.imagesActions}>
-            <Button className={s.imagesAction} icon={<IconImage size="sm" />} onPress={() => setImages(true)}>
+            <Button className={s.imagesAction} onPress={() => setImages(true)}>
               {t.images.show}
             </Button>
             {sender ? (
-              <Button
-                className={s.imagesAction}
-                icon={<IconAt size="sm" />}
-                onPress={() => void always('address', sender)}
-              >
-                {t.images.always(sender)}
-              </Button>
-            ) : null}
-            {domain.includes('.') ? (
-              <Button
-                className={s.imagesAction}
-                icon={<IconGlobe size="sm" />}
-                onPress={() => void always('domain', domain)}
-              >
-                {t.images.alwaysDomain(domain)}
+              <Button className={s.imagesAction} onPress={() => void always(sender)}>
+                {t.images.always}
               </Button>
             ) : null}
           </span>

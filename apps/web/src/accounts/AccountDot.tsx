@@ -19,21 +19,29 @@ export function AccountTag({
   account,
   children,
 }: {
-  account: Pick<Account, 'name' | 'color'> & { id?: string };
+  account: Pick<Account, 'name'> & { color: string | null; id?: string };
   children?: ReactNode;
 }) {
   return (
     <span className={s.tag} data-account-tag>
-      <AccountDot color={accountColor({ id: account.id ?? account.name, color: account.color })} />
+      {account.color === null ? null : (
+        <AccountDot color={accountColor({ id: account.id ?? account.name, color: account.color })} />
+      )}
       {children ?? account.name}
     </span>
   );
 }
 
-export type AccountMark = { name: string; color: string };
+/** `color` is null where the user turned the account colours off (Réglages > Général): the name stays. */
+export type AccountMark = { name: string; color: string | null };
 
 /** Id to mark, only when there is more than one account (a single mailbox needs no telling apart). */
-export function accountMarks(accounts: readonly Pick<Account, 'id' | 'name' | 'color'>[] | undefined) {
+export function accountMarks(
+  accounts: readonly Pick<Account, 'id' | 'name' | 'color'>[] | undefined,
+  colors = true,
+) {
   if (!accounts || accounts.length < 2) return undefined;
-  return new Map<string, AccountMark>(accounts.map((a) => [a.id, { name: a.name, color: accountColor(a) }]));
+  return new Map<string, AccountMark>(
+    accounts.map((a) => [a.id, { name: a.name, color: colors ? accountColor(a) : null }]),
+  );
 }

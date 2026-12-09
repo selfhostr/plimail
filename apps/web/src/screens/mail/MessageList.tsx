@@ -13,7 +13,7 @@ import { xt } from './actions/strings.ts';
 import { type Target, targetOf } from './actions/target.ts';
 import type { Row, ThreadMsg } from './cache.ts';
 import { Favicon } from './Favicon.tsx';
-import { fullDate, rowTime, senderLabel, threadTime } from './format.ts';
+import { fullDate, rowLabel, rowTime, senderLabel, threadTime } from './format.ts';
 import { IconCheck, IconThreadChevron, ThreadConnector } from './icons.tsx';
 import type { Entry, Item } from './items.ts';
 import { isListKey } from './keyboard.ts';
@@ -262,10 +262,13 @@ function ItemView({ item, ...props }: ViewProps & { item: Item }) {
 
 /** A thread row shows its newest message: the reply's sender and subject when there is one. */
 function rowSender(row: Row, own: ReadonlySet<string>): string {
+  const root = rowLabel({ name: row.from_name, email: row.from_email }, row.to_addresses, own);
   if ('reply_from_email' in row && (row.reply_from_email || row.reply_from_name)) {
-    return senderLabel({ name: row.reply_from_name, email: row.reply_from_email }, own);
+    // the user's own reply names the other side of the thread, as the root row does
+    if (row.reply_from_email && own.has(row.reply_from_email.trim().toLowerCase())) return root;
+    return rowLabel({ name: row.reply_from_name, email: row.reply_from_email }, null, own);
   }
-  return senderLabel({ name: row.from_name, email: row.from_email }, own);
+  return root;
 }
 
 function rowThreadId(row: Row): string | null {

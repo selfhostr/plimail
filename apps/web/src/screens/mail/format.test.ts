@@ -8,6 +8,7 @@ import {
   initial,
   readingDate,
   recipients,
+  rowLabel,
   rowTime,
   senderLabel,
   threadTime,
@@ -51,6 +52,16 @@ describe('people', () => {
     expect(senderLabel({ name: ' Mathieu ', email: 'm@x.test' }, own)).toBe('Mathieu');
     expect(senderLabel({ name: '', email: 'm@x.test' }, own)).toBe('m@x.test');
     expect(senderLabel({ name: null, email: null }, own)).toBe('(sans expéditeur)');
+  });
+
+  it('names who sent mail went to in the list, not "Moi"', () => {
+    const me = { name: 'Noé', email: 'noe@selfhostr.test' };
+    const mathieu = { name: 'Mathieu', email: 'm@x.test' };
+    expect(rowLabel(me, [mathieu], own)).toBe('Mathieu');
+    expect(rowLabel(me, [mathieu, { name: '', email: 's@x.test' }], own)).toBe('Mathieu, s@x.test');
+    expect(rowLabel(me, [{ name: 'Noé', email: 'NOE@selfhostr.test' }], own)).toBe('Moi');
+    expect(rowLabel(me, null, own)).toBe('Moi');
+    expect(rowLabel(mathieu, [me], own)).toBe('Mathieu');
   });
 
   it('lists recipients by name when known', () => {

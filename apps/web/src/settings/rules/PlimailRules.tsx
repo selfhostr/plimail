@@ -5,7 +5,6 @@ import { useEffect, useState } from 'react';
 import { type Account, api, useAccounts, useFolders } from '../../app/api.ts';
 import { takeRuleSeed } from '../../screens/mail/actions/ruleSeed.ts';
 import { Select, Toggle } from '../Controls.tsx';
-import f from '../Fields.module.css';
 import {
   Check,
   ConfirmDialog,
@@ -314,7 +313,7 @@ function RuleForm({
       onSubmit={submit}
       onClose={onClose}
     >
-      <div className={`${f.page} ${s.dialogBody}`}>
+      <div className={s.dialogBody}>
         <Field
           label={rt.name}
           value={d.name}

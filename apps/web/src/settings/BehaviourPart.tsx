@@ -1,13 +1,13 @@
 import { t } from '../strings.ts';
 import { Row, Select, Toggle } from './Controls.tsx';
-import s from './Fields.module.css';
+import { kit } from './kit/Kit.tsx';
 import { type AfterRemove, useGeneral } from './prefs.ts';
 
 /** Courrier > Comportement: how the mail screen answers an action. */
 export function BehaviourPart() {
   const h = useGeneral();
   return (
-    <div className={`${s.page} ${s.card}`}>
+    <div className={kit.card}>
       <Row label={t.general.undoNotices} info={t.general.undoNoticesHint}>
         {(aria) => (
           <Toggle

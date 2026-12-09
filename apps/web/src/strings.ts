@@ -999,7 +999,7 @@ export const t = {
     accounts: 'Comptes et identités',
     mail: 'Courrier',
     calendar: 'Agenda et contacts',
-    security: 'Sécurité et confidentialité',
+    security: 'Sécurité',
     ai: 'Assistant IA',
     system: 'Système',
   },

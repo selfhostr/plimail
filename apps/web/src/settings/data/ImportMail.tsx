@@ -159,7 +159,7 @@ export function ImportMail() {
 
   return (
     <>
-      <Row label={d.mailImport}>
+      <Row label={d.mailImport} stacked>
         <Controls>
           <Select
             label={d.destAccount}

@@ -1,17 +1,21 @@
-// The assistant in Écrire: rewrite what is written (Améliorer, Raccourcir, Corriger, Changer le ton) or write
-// from a few words. Nothing replaces the user's text until they press Remplacer or Insérer.
+// The assistant in Écrire: the Assistant button opens a conversation beside the draft, and the sparkle menu
+// rewrites what is written (Améliorer, Raccourcir, Corriger, Changer le ton) or writes from a few words.
+// Nothing replaces the user's text until they press Remplacer or Insérer.
 import type { AiRunInput, Tone, WriteAction } from '@plimail/contract';
 import { Button } from '@plimail/ui';
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Button as AriaButton } from 'react-aria-components';
+import s from './Ai.module.css';
 import { AiMenu, type AiMenuItem } from './AiMenu.tsx';
 import { ChatPanel } from './ChatPanel.tsx';
 import type { ChatContext } from './chat.ts';
-import { useAiRun } from './queries.ts';
+import { IconSparkle } from './icons.tsx';
+import { useAiRun, useAiSettings } from './queries.ts';
 import { ResultPanel } from './ResultPanel.tsx';
 import { ta } from './strings.ts';
+import { useChat } from './useChat.ts';
 
 export const writeItems: readonly AiMenuItem[] = [
-  { id: 'chat', glyph: '…', ...ta.write.chat },
   { id: 'improve', glyph: '✦', ...ta.write.improve },
   { id: 'shorten', glyph: '−', ...ta.write.shorten },
   { id: 'fix', glyph: '✓', ...ta.write.fix },
@@ -47,7 +51,7 @@ export type ComposeText = {
   replace: (text: string) => void;
   /** Puts this text at the caret. */
   insert: (text: string) => void;
-  /** What "Discuter" gives the assistant to read: the draft as it is now and the message being answered. */
+  /** What the Assistant panel gives the assistant to read: the draft as it is now and the message being answered. */
   chatContext: () => ChatContext;
 };
 
@@ -56,16 +60,39 @@ export function useComposeAssistant(
   { triggerClassName }: { triggerClassName?: string } = {},
 ) {
   const { state, run, stop, reset } = useAiRun();
-  const [chat, setChat] = useState(false);
+  const settings = useAiSettings();
+  const [chatOpen, setChatOpen] = useState(false);
   const latest = useRef(body);
   useLayoutEffect(() => {
     latest.current = body;
   });
+  // The conversation outlives its panel: closing and reopening it while writing finds it where it was.
+  const chat = useChat(() => latest.current.chatContext());
+  const chatId = useId();
+  const toggleRef = useRef<HTMLButtonElement>(null);
 
   const act = (action: WriteAction, options?: AiRunInput['options']) => {
-    setChat(false);
     void run({ action, text: latest.current.getText(), options });
   };
+  const closeChat = () => {
+    setChatOpen(false);
+    toggleRef.current?.focus();
+  };
+
+  // Hidden where the server offers no assistant at all; switched off or unset, the panel says how to fix it.
+  const toggle =
+    !settings.data || settings.data.providers.length === 0 ? null : (
+      <AriaButton
+        ref={toggleRef}
+        className={s.assistantToggle}
+        aria-expanded={chatOpen}
+        aria-controls={chatOpen ? chatId : undefined}
+        onPress={() => (chatOpen ? closeChat() : setChatOpen(true))}
+      >
+        <IconSparkle size="sm" />
+        {ta.chat.button}
+      </AriaButton>
+    );
 
   const menu = (
     <AiMenu
@@ -75,25 +102,24 @@ export function useComposeAssistant(
       items={writeItems}
       onAsk={(prompt) => act('draft', { prompt })}
       onAction={(key) => {
-        if (key === 'chat') {
-          reset();
-          setChat(true);
-        } else if (key.startsWith('tone:')) act('tone', { tone: key.slice(5) as Tone });
+        if (key.startsWith('tone:')) act('tone', { tone: key.slice(5) as Tone });
         else if (key === 'improve' || key === 'shorten' || key === 'fix') act(key);
       }}
     />
   );
 
+  const aside = chatOpen ? (
+    <ChatPanel
+      id={chatId}
+      chat={chat}
+      onReplace={(text) => latest.current.replace(text)}
+      onInsert={(text) => latest.current.insert(text)}
+      onClose={closeChat}
+    />
+  ) : null;
+
   let panel: ReactNode = null;
-  if (chat) {
-    panel = (
-      <ChatPanel
-        context={() => latest.current.chatContext()}
-        onInsert={(text) => latest.current.insert(text)}
-        onClose={() => setChat(false)}
-      />
-    );
-  } else if (state.status !== 'idle') {
+  if (state.status !== 'idle') {
     const action = state.input.action as WriteAction;
     const done = state.status === 'done' ? state.result : null;
     const hasText = latest.current.getText().trim() !== '';
@@ -133,5 +159,5 @@ export function useComposeAssistant(
     );
   }
 
-  return { menu, panel };
+  return { menu, panel, toggle, aside };
 }

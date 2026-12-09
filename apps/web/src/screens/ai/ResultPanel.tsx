@@ -85,7 +85,7 @@ export function ResultPanel({
  * A failed run. A quota (429) counts down to `retryAfter`: the sentence announced is the first one, the
  * ticking time is only drawn, and Réessayer waits for the end. Any other code is said once, as it is.
  */
-function RunFailure({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+export function RunFailure({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   const wait = error instanceof AiRunError && error.code === 'ai_quota' ? error.retryAfter : null;
   const [left, setLeft] = useState(wait ?? 0);
   useEffect(() => {

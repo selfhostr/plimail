@@ -129,6 +129,13 @@
   gap: var(--space-4);
 }
 
+.address {
+  margin-left: var(--space-4);
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-regular);
+}
+
 /* The sender is the row's link; it covers the whole row, under the thread toggle and the star. */
 .link {
   flex: 1;

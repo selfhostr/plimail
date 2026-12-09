@@ -208,17 +208,13 @@ export function ReadingPane(props: Props) {
             <Button onPress={() => void message.refetch()}>{t.retry}</Button>
           </div>
         ) : !detail ? (
-          <div role="status" aria-label={t.loading} className={s.article}>
-            <Skeleton width="60%" height={24} />
-            <Skeleton width="40%" />
-            <Skeleton width="90%" />
-          </div>
+          <LoadingArticle />
         ) : (
           // "Rédiger une réponse" opens Écrire on a reply that starts with the assistant's text. The assistant is
-          // loaded with the first message opened; until then the pane is shown without it.
-          <Suspense
-            fallback={<Conversation key={detail.id} detail={detail} ai={null} aiMenu={null} {...props} />}
-          >
+          // a lazy chunk: until it is there the pane shows the skeleton, not the message. A message shown meanwhile
+          // would be unmounted and mounted again when the chunk arrives (a Suspense fallback and its content are
+          // different places in the tree), which closes a menu opened in that gap and reloads the body frame.
+          <Suspense fallback={<LoadingArticle />}>
             <ReadAssistantHost
               key={detail.id}
               message={{ id: detail.id, messageId: detail.message_id }}
@@ -244,6 +240,16 @@ export function ReadingPane(props: Props) {
         )}
       </SchemeSetter>
     </section>
+  );
+}
+
+function LoadingArticle() {
+  return (
+    <div role="status" aria-label={t.loading} className={s.article}>
+      <Skeleton width="60%" height={24} />
+      <Skeleton width="40%" />
+      <Skeleton width="90%" />
+    </div>
   );
 }
 

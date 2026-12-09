@@ -19,6 +19,17 @@ Tests that need PostgreSQL or the lab run with `pnpm lab:testdb` and `PLIMAIL_TE
 
 `pnpm biome ci .`, then type checks and tests of every package (`pnpm turbo run typecheck typecheck:test test`), and, when packages, apps or the lab change, the lab tests against Dovecot, Mailpit and PostgreSQL. Every push to `main` also builds and publishes the `edge` image.
 
+## Local CI (when GitHub Actions is down)
+
+`scripts/ci-local/` runs the workflows of `.github/workflows/` on the build VM and posts the results as commit statuses: one `local/<step>` per step (`lint`, `typecheck`, `unit`, `contract`, `lab`, `e2e`, `e2e-real`) and a global `check`, which is the status the `main` ruleset requires. `lab` and `e2e-real` are reported as skipped when no changed path concerns them, as the workflows do.
+
+- `run.sh pr <number>` or `run.sh main` runs once. `--dry-run` posts nothing, `--only lint,unit` limits the steps (a partial run never makes `check` green).
+- `watch.sh` loops every 2 minutes, takes the open PRs whose head has no `local/*` status, one at a time, then main.
+- Security: PR code runs on the VM, so only PRs whose head branch is in this repository (never a fork) and whose author is in `CI_LOCAL_AUTHORS` (default `laupernoe Theroxat`) are run; the rest is written to `watch.log` and skipped. The runner is copied to `~/plimail-ci/bin` from main by `install.sh`, so a PR never supplies the code that tests it, and the token is never passed into a container.
+- Setup on the VM: a fine-grained token limited to this repository (Commit statuses: write, Pull requests: read, Contents: read) in `~/.config/plimail-ci/token` (mode 600), then `scripts/ci-local/install.sh --service`.
+- Logs: `~/plimail-ci/logs/runs/<sha>-<time>/<step>.log` (the last 60 runs, at most 14 days) and `~/plimail-ci/logs/watch.log` (rotated at 5 MB). Set `CI_LOCAL_LOG_URL` to a URL serving that folder to get a link on each status.
+- One run at a time (a lock file): the labs bind fixed host ports and wait up to 10 minutes for them to be free.
+
 ## Branches and pull requests
 
 - Work on a short branch, never on `main`.

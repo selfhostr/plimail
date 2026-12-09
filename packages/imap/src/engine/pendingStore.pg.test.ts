@@ -44,8 +44,6 @@ describe.skipIf(!url)('pending flag push store without its table (postgres)', ()
     await admin.pool.query(
       `CREATE TABLE ${schema}.email_accounts (id UUID PRIMARY KEY DEFAULT gen_random_uuid())`,
     );
-    // the other core tables name users too (0065_antispam)
-    await admin.pool.query(`CREATE TABLE ${schema}.users (id UUID PRIMARY KEY DEFAULT gen_random_uuid())`);
     const a = await admin.pool.query(`INSERT INTO ${schema}.email_accounts DEFAULT VALUES RETURNING id`);
     accountId = a.rows[0].id;
     write.accountId = accountId;

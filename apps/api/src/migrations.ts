@@ -707,7 +707,7 @@ const APP_MIGRATIONS: Migration[] = [
     // specs/api/mail-actions.md#mailpinmessage: a pinned message is Plimail's own state (no IMAP flag), one row per
     // pinned message. A table of its own, not a column of `messages`: the old backend's tables keep their shape (the
     // old backend never reads it and keeps running after a rollback). A pin goes with its message (ON DELETE CASCADE).
-    name: '0070_message_pins',
+    name: '0065_message_pins',
     statements: [
       `CREATE TABLE IF NOT EXISTS message_pins (
         message_id UUID PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,

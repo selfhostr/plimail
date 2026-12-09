@@ -596,7 +596,7 @@ stopped on shutdown before the pool closes). The old backend ran it in the IMAP 
 - 400 `Invalid message id`, `pinned must be a boolean`. 404 `Message not found`: the message is not the
   user's, or the sync deleted it (the row is `is_deleted`).
 - Effect: a row of `message_pins` for that one message. Plimail's own state, never an IMAP flag: nothing is sent to
-  the server, and another mail client sees nothing. The migration `0070_message_pins` adds the table
+  the server, and another mail client sees nothing. The migration `0065_message_pins` adds the table
   (the old backend's tables keep their shape and it ignores the new one). A move carries the pin with the row; when a sync
   already created the row at the new UID, the pin is merged in (pinned if either was).
 - Reads: `is_pinned` is on every row of `mail.listMessages` (flat and threaded; a threaded row is the

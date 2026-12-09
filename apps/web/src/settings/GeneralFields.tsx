@@ -75,6 +75,15 @@ const groups: Record<GroupId, (h: ReturnType<typeof useGeneral>) => ReactNode> =
           />
         )}
       </Row>
+      <Row label={g.accountColors} info={g.accountColorsHint}>
+        {(aria) => (
+          <Toggle
+            {...aria}
+            checked={h.general.accountColors}
+            onChange={(showAccountColors) => h.patch.mutate({ showAccountColors })}
+          />
+        )}
+      </Row>
     </>
   ),
   reading: (h) => (

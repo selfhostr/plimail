@@ -107,6 +107,23 @@ export function senderLabel(sender: Sender, ownAddresses: ReadonlySet<string>): 
   return cleanName(sender.name) || sender.email?.trim() || t.messages.noSender;
 }
 
+/**
+ * The name a list row shows. Mail the user sent shows who it went to ("Mathieu, Sophie"), not "Moi": in Envoyés
+ * every row would otherwise read the same. Mail sent only to the user's own addresses stays "Moi".
+ */
+export function rowLabel(
+  sender: Sender,
+  to: { name: string; email: string }[] | null | undefined,
+  ownAddresses: ReadonlySet<string>,
+): string {
+  const email = sender.email?.trim().toLowerCase() ?? '';
+  if (email && ownAddresses.has(email)) {
+    const others = (to ?? []).filter((a) => !ownAddresses.has(a.email.trim().toLowerCase()));
+    if (others.length > 0) return recipientList([others], ownAddresses).join(', ');
+  }
+  return senderLabel(sender, ownAddresses);
+}
+
 /** The letter of the reading pane's avatar. */
 export function initial(label: string): string {
   const letter = [...label.trim()][0];

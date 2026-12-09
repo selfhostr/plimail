@@ -93,6 +93,15 @@ const groups: Record<GroupId, (h: ReturnType<typeof useGeneral>) => ReactNode> =
           />
         )}
       </Row>
+      <Row label={g.senderAddress} info={g.senderAddressHint}>
+        {(aria) => (
+          <Toggle
+            {...aria}
+            checked={h.general.senderAddress}
+            onChange={(showSenderAddress) => h.patch.mutate({ showSenderAddress })}
+          />
+        )}
+      </Row>
       <Row label={g.images} info={g.imagesHint}>
         {(aria) => (
           <Select<ImagesMode>

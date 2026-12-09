@@ -1037,6 +1037,8 @@ export const t = {
     densityNormal: 'Normale',
     densityAiry: 'Aérée',
     threads: 'Regrouper en fils de discussion',
+    senderAddress: 'Adresse de l’expéditeur',
+    senderAddressHint: 'Affichée à côté du nom, dans la liste et à la lecture, pour repérer une usurpation.',
     markRead: 'Marquer comme lu',
     markReadOptions: {
       immediate: "À l'ouverture",

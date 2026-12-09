@@ -1,5 +1,6 @@
 import PlimailKit
 import SwiftUI
+import UIKit
 
 // The settings pages the API lets a phone manage: signatures, notifications (the quiet hours), the lock and the
 // PGP keys. docs/design/mobile/Settings.dc.html.
@@ -523,22 +524,266 @@ private extension String {
 
 // MARK: PGP
 
-/// The PGP keys. Plimail keeps them in the browser or the app and never on the server, and the API has no route
-/// to list, import or remove one yet (reported to the backend lot): this page says what the phone does today.
+/// The OpenPGP keys: the user's own (made or imported in Plimail on a computer; their private part reaches the
+/// phone encrypted and opens only here, with its passphrase) and the keyring of correspondents' public keys, with
+/// their fingerprints, an import of a public key, the "verified" mark and removal.
 struct PGPKeysView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MailStore.self) private var store
+    @State private var own: [PGPOwnKey]?
+    @State private var ring: [PGPRingKey]?
+    @State private var failure: String?
+    @State private var importing = false
+
     var body: some View {
         SettingsPage(title: String(localized: "Clés PGP")) {
-            Card {
-                VStack(alignment: .leading, spacing: 10) {
-                    Label("Messages chiffrés", systemImage: "lock.shield")
-                        .plimailFont(16, weight: .medium)
-                        .foregroundStyle(Color.ink)
-                    Text("Les messages chiffrés ou signés sont signalés dans la lecture. Le serveur ne garde jamais vos clés privées : la gestion des clés sur le téléphone arrive avec les routes de clés du serveur.")
+            SectionLabel(text: String(localized: "Vos clés"), top: 0)
+            if let own {
+                if own.isEmpty {
+                    Footnote(text: String(localized: "Vous n'avez pas encore de clé. Créez-en une dans Plimail sur ordinateur : elle servira aussi ici."))
+                } else {
+                    Card { ForEach(own) { key in ownRow(key) } }
+                    Footnote(text: String(localized: "La clé privée arrive chiffrée par sa phrase de passe et ne s'ouvre que sur ce téléphone, en mémoire, jusqu'au verrouillage de l'app."))
+                }
+            }
+            SectionLabel(text: String(localized: "Trousseau"), top: 8)
+            if let ring {
+                Card {
+                    ForEach(ring) { key in ringRow(key) }
+                    Button { importing = true } label: {
+                        SettingsRow(symbol: "plus", title: String(localized: "Importer une clé publique"), value: nil)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("pgpImportRow")
+                }
+                Footnote(text: String(localized: "Comparez l'empreinte avec celle que votre correspondant vous donne de vive voix, puis marquez la clé comme vérifiée."))
+            }
+            if own == nil || ring == nil, failure == nil {
+                ProgressView().tint(Color.ink2).frame(maxWidth: .infinity, minHeight: 80)
+            }
+            if let failure { ErrorText(message: failure) }
+        }
+        .task { await load() }
+        .sheet(isPresented: $importing) {
+            PGPImportSheet { await load() }
+        }
+    }
+
+    private func ownRow(_ key: PGPOwnKey) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(key.emails.joined(separator: ", ")).plimailFont(16).foregroundStyle(Color.ink)
+            FingerprintText(fingerprint: key.fingerprint)
+            Text(key.protection == .login
+                ? String(localized: "Protégée par le mot de passe du compte")
+                : String(localized: "Protégée par sa phrase de passe"))
+                .plimailFont(12)
+                .foregroundStyle(Color.ink2)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .bottom) { RowDivider() }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("pgpOwnKey")
+    }
+
+    private func ringRow(_ key: PGPRingKey) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(key.email).plimailFont(16).foregroundStyle(Color.ink).lineLimit(1).truncationMode(.middle)
+                    if key.verified {
+                        Image(systemName: "checkmark.seal.fill").plimailFont(13).foregroundStyle(Color.info)
+                            .accessibilityLabel("Vérifiée")
+                    }
+                }
+                FingerprintText(fingerprint: key.fingerprint)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Menu {
+                Button {
+                    Task { await setVerified(key, !key.verified) }
+                } label: {
+                    Label(
+                        key.verified ? "Marquer comme non vérifiée" : "Marquer comme vérifiée",
+                        systemImage: key.verified ? "xmark.seal" : "checkmark.seal")
+                }
+                Button(role: .destructive) {
+                    Task { await remove(key) }
+                } label: {
+                    Label("Retirer du trousseau", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis").plimailFont(16).foregroundStyle(Color.ink2)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Actions pour \(key.email)")
+            .accessibilityIdentifier("pgpRingMenu-\(key.email)")
+        }
+        .padding(.leading, 14)
+        .padding(.vertical, 6)
+        .overlay(alignment: .bottom) { RowDivider() }
+        .accessibilityIdentifier("pgpRingKey-\(key.email)")
+    }
+
+    private func load() async {
+        let store = self.store
+        let model = self.model
+        guard store.sample == nil else {
+            own = []
+            ring = []
+            return
+        }
+        do {
+            async let keys = store.client.pgpOwnKeys()
+            async let keyring = store.client.pgpKeyring()
+            let (loadedOwn, loadedRing) = try await (keys, keyring)
+            own = loadedOwn
+            ring = loadedRing
+            failure = nil
+        } catch {
+            failure = model.failure(error)
+        }
+    }
+
+    private func setVerified(_ key: PGPRingKey, _ verified: Bool) async {
+        do {
+            try await store.client.setPgpKeyVerified(fingerprint: key.fingerprint, verified)
+            await load()
+        } catch {
+            failure = model.failure(error)
+        }
+    }
+
+    private func remove(_ key: PGPRingKey) async {
+        do {
+            try await store.client.removeFromPgpKeyring(fingerprint: key.fingerprint)
+            await load()
+        } catch {
+            failure = model.failure(error)
+        }
+    }
+}
+
+/// A fingerprint in groups of four, monospaced and selectable, to compare with its owner's.
+struct FingerprintText: View {
+    let fingerprint: String
+
+    var body: some View {
+        Text(formatFingerprint(fingerprint))
+            .font(.system(size: 12, design: .monospaced))
+            .foregroundStyle(Color.ink2)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel("Empreinte \(formatFingerprint(fingerprint))")
+    }
+}
+
+/// Pasting a correspondent's public key: read on the phone first (what it is, its fingerprint), then sent to the
+/// keyring. A private key is refused here and never sent.
+private struct PGPImportSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MailStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let done: () async -> Void
+    @State private var text = ""
+    @State private var keys: [PGPKeyInfo] = []
+    @State private var problem: String?
+    @State private var saving = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Collez la clé publique (« -----BEGIN PGP PUBLIC KEY BLOCK----- »).")
                         .plimailFont(14)
                         .foregroundStyle(Color.ink2)
+                    TextEditor(text: $text)
+                        .font(.system(size: 12, design: .monospaced))
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .scrollContentBackground(.hidden)
+                        .padding(8)
+                        .frame(minHeight: 160)
+                        .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.line, lineWidth: 1))
+                        .accessibilityIdentifier("pgpImportField")
+                    Button {
+                        if let pasted = UIPasteboard.general.string { text = pasted }
+                    } label: {
+                        Label("Coller", systemImage: "doc.on.clipboard").plimailFont(14, weight: .medium)
+                    }
+                    .foregroundStyle(Color.info)
+                    ForEach(keys, id: \.fingerprint) { key in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(key.emails.joined(separator: ", ")).plimailFont(15, weight: .medium)
+                                .foregroundStyle(Color.ink)
+                            FingerprintText(fingerprint: key.fingerprint)
+                            if key.expired || key.revoked || !key.canEncrypt {
+                                Text(key.revoked ? String(localized: "Clé révoquée") : key.expired
+                                    ? String(localized: "Clé expirée") : String(localized: "Cette clé ne peut pas chiffrer"))
+                                    .plimailFont(12)
+                                    .foregroundStyle(Color.warningInk)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(Color.surface2, in: RoundedRectangle(cornerRadius: 12))
+                        .accessibilityIdentifier("pgpImportPreview")
+                    }
+                    ErrorText(message: problem)
+                    Button(action: save) {
+                        if saving { ProgressView().tint(Color.onPrimary) } else { Text("Importer") }
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(keys.isEmpty || saving)
+                    .accessibilityIdentifier("pgpImportSubmit")
                 }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+            }
+            .background(Color.canvas.ignoresSafeArea())
+            .navigationTitle("Importer une clé")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Annuler") { dismiss() }.foregroundStyle(Color.info)
+                }
+            }
+        }
+        .presentationBackground(Color.canvas)
+        .onChange(of: text) { _, value in inspect(value) }
+    }
+
+    private func inspect(_ value: String) {
+        keys = []
+        problem = nil
+        guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard let found = try? PGPEngine.inspect(value) else {
+            problem = String(localized: "Ce texte n'est pas une clé OpenPGP.")
+            return
+        }
+        if found.contains(where: \.isPrivate) {
+            problem = String(localized: "C'est une clé privée : seule la clé publique de votre correspondant s'importe ici.")
+            return
+        }
+        keys = found
+    }
+
+    private func save() {
+        guard !keys.isEmpty, !saving else { return }
+        let armored = text
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                try await store.client.addToPgpKeyring(armored: armored)
+                await done()
+                dismiss()
+            } catch PlimailError.rejected(_, let message) {
+                problem = message ?? String(localized: "Le serveur a refusé cette clé.")
+            } catch {
+                problem = model.failure(error)
             }
         }
     }

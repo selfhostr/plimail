@@ -3,7 +3,7 @@ public import Foundation
 // What the app shows, mapped from the generated `Components.Schemas`: the screens do not depend on how the
 // generator names things, and a field the contract adds does not ripple into the UI.
 
-public struct User: Sendable, Hashable {
+public struct User: Sendable, Hashable, Codable {
     public var id: String
     public var username: String
     public var displayName: String?
@@ -17,7 +17,7 @@ public struct User: Sendable, Hashable {
     }
 }
 
-public struct MailAccount: Sendable, Hashable, Identifiable {
+public struct MailAccount: Sendable, Hashable, Codable, Identifiable {
     public var id: String
     public var name: String
     public var email: String
@@ -53,8 +53,8 @@ public struct MailAccount: Sendable, Hashable, Identifiable {
     }
 }
 
-public struct Mailbox: Sendable, Hashable, Identifiable {
-    public enum Role: Sendable, Hashable {
+public struct Mailbox: Sendable, Hashable, Codable, Identifiable {
+    public enum Role: String, Sendable, Hashable, Codable {
         case inbox, sent, drafts, archive, junk, trash, other
     }
 
@@ -69,11 +69,14 @@ public struct Mailbox: Sendable, Hashable, Identifiable {
     public var totalCount: Int?
     /// Left out of sync by the user: listed under "Dossiers masqués".
     public var isHidden: Bool
+    /// What separates the levels of `path` on the server (`/`, `.`); nil when it has no sub-folders.
+    public var delimiter: String?
 
     public init(
         id: String, accountId: String, path: String, name: String, role: Role, unreadCount: Int? = nil,
-        totalCount: Int? = nil, isHidden: Bool = false
+        totalCount: Int? = nil, isHidden: Bool = false, delimiter: String? = "/"
     ) {
+        self.delimiter = delimiter
         self.isHidden = isHidden
         self.id = id
         self.accountId = accountId
@@ -85,7 +88,7 @@ public struct Mailbox: Sendable, Hashable, Identifiable {
     }
 }
 
-public struct MessageSummary: Sendable, Hashable, Identifiable {
+public struct MessageSummary: Sendable, Hashable, Codable, Identifiable {
     public var id: String
     public var accountId: String
     public var subject: String?

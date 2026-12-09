@@ -9,6 +9,27 @@ struct MailboxesSheet: View {
     @Binding var scope: MailScope
     @State private var mailboxes: [String: [Mailbox]] = [:]
     @State private var showingHidden: Set<String> = []
+    @State private var naming: NameRequest?
+    @State private var nameText = ""
+    @State private var deleting: Mailbox?
+    @State private var moving: Mailbox?
+    /// What the last folder change says: the toast of the app is behind this sheet.
+    @State private var notice: Notice?
+
+    /// « Nouveau dossier » / « Nouveau sous-dossier » (`parent`) or « Renommer » (`rename`).
+    struct NameRequest: Identifiable {
+        let id = UUID()
+        var accountId: String
+        var parent: Mailbox?
+        var rename: Mailbox?
+    }
+
+    struct Notice: Identifiable {
+        let id = UUID()
+        var text: String
+        var isError = false
+        var undo: (@MainActor () -> Void)?
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -43,6 +64,78 @@ struct MailboxesSheet: View {
         .foregroundStyle(Color.ink)
         .presentationBackground(Color.canvas)
         .task { await load() }
+        .safeAreaInset(edge: .bottom) { noticeBar }
+        .alert(
+            nameTitle, isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })
+        ) {
+            TextField("Nom", text: $nameText)
+                .textInputAutocapitalization(.sentences)
+            Button(naming?.rename == nil ? "Créer" : "Renommer") { Task { await submitName() } }
+            Button("Annuler", role: .cancel) {}
+        } message: {
+            if naming?.rename == nil { Text("Pour créer plusieurs niveaux d'un coup, séparez-les par une barre oblique : Projets/2027.") }
+        }
+        .confirmationDialog(
+            deleteTitle, isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Supprimer le dossier", role: .destructive) { Task { await confirmDelete() } }
+            Button("Annuler", role: .cancel) {}
+        } message: {
+            Text(deleteMessage)
+        }
+        .sheet(item: $moving) { folder in
+            MoveFolderSheet(folder: folder, list: mailboxes[folder.accountId] ?? [], email: store.account(folder.accountId)?.email ?? "") {
+                target in
+                Task { await move(folder, to: target) }
+            }
+        }
+    }
+
+    @ViewBuilder private var noticeBar: some View {
+        if let notice {
+            HStack {
+                Text(notice.text)
+                    .plimailFont(14)
+                    .foregroundStyle(notice.isError ? Color.warningInk : Color.ink)
+                    .accessibilityIdentifier("folderNotice")
+                Spacer()
+                if let undo = notice.undo {
+                    Button("Annuler") {
+                        self.notice = nil
+                        undo()
+                    }
+                    .plimailFont(15, weight: .medium)
+                    .foregroundStyle(Color.info)
+                    .frame(minHeight: 44)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(Color.surface)
+            .overlay(alignment: .top) { RowDivider() }
+            .task(id: notice.id) {
+                try? await Task.sleep(for: .seconds(notice.undo == nil ? 4 : 8))
+                if self.notice?.id == notice.id { self.notice = nil }
+            }
+        }
+    }
+
+    private var nameTitle: String {
+        if let rename = naming?.rename { return String(localized: "Renommer « \(rename.title) »") }
+        if let parent = naming?.parent { return String(localized: "Nouveau sous-dossier de « \(parent.title) »") }
+        return String(localized: "Nouveau dossier")
+    }
+
+    private var deleteTitle: String {
+        String(localized: "Supprimer le dossier « \(deleting?.title ?? "") » ?")
+    }
+
+    private var deleteMessage: String {
+        guard let deleting else { return "" }
+        let subfolders = FolderRules.subfolders(mailboxes[deleting.accountId] ?? [], of: deleting)
+        let base = String(localized: "Le dossier et ses mails sont effacés du serveur, sans retour possible.")
+        return subfolders > 0 ? base + " " + String(localized: "Ses \(subfolders) sous-dossiers restent.") : base
     }
 
     private func accountSection(_ account: MailAccount) -> some View {
@@ -62,6 +155,12 @@ struct MailboxesSheet: View {
                         .accessibilityLabel("Erreur de connexion")
                         .accessibilityIdentifier("accountError-\(account.initials)")
                 }
+                Button { ask(NameRequest(accountId: account.id)) } label: {
+                    Image(systemName: "plus").plimailFont(16).foregroundStyle(Color.ink2).frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Nouveau dossier")
+                .accessibilityIdentifier("newFolder-\(account.initials)")
             }
             .padding(.horizontal, 4)
             Card {
@@ -70,6 +169,21 @@ struct MailboxesSheet: View {
                         title: mailbox.title, symbol: nil, count: mailbox.unreadCount, selected: scope == .mailbox(mailbox),
                         identifier: "mailbox-\(account.name)-\(mailbox.path)"
                     ) { choose(.mailbox(mailbox)) }
+                    .contextMenu {
+                        Button { ask(NameRequest(accountId: account.id, parent: mailbox)) } label: {
+                            Label("Nouveau sous-dossier", systemImage: "folder.badge.plus")
+                        }
+                        // INBOX and the special folders keep their place and their name: only the others can change.
+                        if FolderRules.isOwn(mailbox) {
+                            Button { ask(NameRequest(accountId: account.id, rename: mailbox)) } label: {
+                                Label("Renommer", systemImage: "pencil")
+                            }
+                            Button { moving = mailbox } label: { Label("Déplacer vers…", systemImage: "folder") }
+                            Button(role: .destructive) { deleting = mailbox } label: {
+                                Label("Supprimer le dossier…", systemImage: "trash")
+                            }
+                        }
+                    }
                 }
                 if !hidden.isEmpty {
                     Button {
@@ -109,6 +223,127 @@ struct MailboxesSheet: View {
         dismiss()
     }
 
+    // MARK: Folders
+
+    private func ask(_ request: NameRequest) {
+        nameText = request.rename.map(FolderRules.leaf) ?? ""
+        naming = request
+    }
+
+    private func submitName() async {
+        guard let request = naming else { return }
+        let store = self.store
+        if let error = FolderRules.nameError(nameText) {
+            let text: String =
+                switch error {
+                case .empty: String(localized: "Donnez un nom au dossier.")
+                case .tooLong: String(localized: "Le nom ne doit pas dépasser 255 caractères.")
+                case .invalid: String(localized: "Le nom contient un caractère invisible.")
+                }
+            notice = Notice(text: text, isError: true)
+            return
+        }
+        let name = nameText.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            if let folder = request.rename {
+                let newPath = try await store.client.renameFolder(accountId: request.accountId, path: folder.path, newName: name)
+                follow(folder, to: newPath, name: name)
+            } else {
+                _ = try await store.client.createFolder(accountId: request.accountId, name: name, parentPath: request.parent?.path)
+                notice = Notice(text: String(localized: "Dossier « \(name) » créé."))
+            }
+            await reload(request.accountId)
+        } catch {
+            notice = Notice(
+                text: failureText(
+                    error, fallback: request.rename == nil
+                        ? String(localized: "Le dossier n'a pas pu être créé.") : String(localized: "Le dossier n'a pas pu être renommé.")),
+                isError: true)
+        }
+    }
+
+    private func confirmDelete() async {
+        guard let folder = deleting else { return }
+        let store = self.store
+        do {
+            try await store.client.deleteFolder(accountId: folder.accountId, path: folder.path)
+            if case .mailbox(let shown) = scope, shown.accountId == folder.accountId, shown.path == folder.path {
+                scope = .all
+            }
+            notice = Notice(text: String(localized: "Dossier « \(folder.title) » supprimé."))
+            await reload(folder.accountId)
+        } catch {
+            notice = Notice(text: failureText(error, fallback: String(localized: "Le dossier n'a pas pu être supprimé.")), isError: true)
+        }
+    }
+
+    private func move(_ folder: Mailbox, to target: String?) async {
+        let store = self.store
+        let before = mailboxes[folder.accountId] ?? []
+        do {
+            let newPath = try await store.client.moveFolder(accountId: folder.accountId, path: folder.path, parentPath: target)
+            follow(folder, to: newPath, name: folder.name)
+            if newPath != folder.path {
+                let back = FolderRules.currentParent(before, folder)
+                let moved = Mailbox(
+                    id: folder.id, accountId: folder.accountId, path: newPath, name: folder.name, role: folder.role,
+                    delimiter: folder.delimiter)
+                notice = Notice(
+                    text: String(localized: "« \(folder.title) » déplacé."),
+                    undo: { Task { await self.moveBack(moved, to: back, original: folder) } })
+            }
+            await reload(folder.accountId)
+        } catch {
+            await reload(folder.accountId)
+            notice = Notice(text: failureText(error, fallback: String(localized: "Le dossier n'a pas pu être déplacé.")), isError: true)
+        }
+    }
+
+    private func moveBack(_ moved: Mailbox, to parent: String?, original: Mailbox) async {
+        do {
+            let path = try await store.client.moveFolder(accountId: moved.accountId, path: moved.path, parentPath: parent)
+            follow(moved, to: path, name: original.name)
+            await reload(moved.accountId)
+        } catch {
+            notice = Notice(text: failureText(error, fallback: String(localized: "Le dossier n'a pas pu être déplacé.")), isError: true)
+        }
+    }
+
+    /// The list shows the folder where it is now when it was the one open.
+    private func follow(_ folder: Mailbox, to newPath: String, name: String) {
+        guard case .mailbox(let shown) = scope, shown.accountId == folder.accountId else { return }
+        if shown.path == folder.path {
+            var next = shown
+            next.path = newPath
+            next.name = name
+            scope = .mailbox(next)
+        }
+    }
+
+    private func reload(_ accountId: String) async {
+        if let list = try? await store.client.mailboxes(accountId: accountId) { mailboxes[accountId] = list.sortedForDisplay() }
+    }
+
+    /// The server's reason in words (`code` of `mail.moveFolder`), else `fallback`.
+    private func failureText(_ error: any Error, fallback: String) -> String {
+        switch error {
+        case PlimailError.rejected("protected", _):
+            return String(localized: "Les dossiers spéciaux (Réception, Envoyés, Brouillons, Corbeille, Indésirables, Archives) restent à leur place.")
+        case PlimailError.rejected("into_itself", _):
+            return String(localized: "Un dossier ne peut pas aller dans lui-même ni dans un de ses sous-dossiers.")
+        case PlimailError.rejected("exists", _):
+            return String(localized: "Un dossier de ce nom existe déjà à cet endroit.")
+        case PlimailError.rejected("no_hierarchy", _):
+            return String(localized: "Ce serveur ne gère pas les sous-dossiers.")
+        case PlimailError.rejected("not_found", _):
+            return String(localized: "Ce dossier n'existe plus. La liste a été rechargée.")
+        case is URLError:
+            return String(localized: "Le serveur ne répond pas. Rien n'a été modifié.")
+        default:
+            return fallback
+        }
+    }
+
     private func load() async {
         let store = self.store
         if let sample = store.sample {
@@ -116,10 +351,9 @@ struct MailboxesSheet: View {
             return
         }
         // Every account at once: one slow server does not hold back the others.
-        let client = store.client
         await withTaskGroup(of: (String, [Mailbox]?).self) { group in
             for account in store.accounts {
-                group.addTask { (account.id, try? await client.mailboxes(accountId: account.id)) }
+                group.addTask { (account.id, try? await store.mailboxes(accountId: account.id)) }
             }
             for await (id, list) in group {
                 if let list { mailboxes[id] = list.sortedForDisplay() }
@@ -154,6 +388,46 @@ private struct MailboxRow: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier(identifier)
         .overlay(alignment: .bottom) { RowDivider() }
+    }
+}
+
+/// Where a folder can go: the top of its account, or under a folder the server would accept.
+private struct MoveFolderSheet: View {
+    let folder: Mailbox
+    let list: [Mailbox]
+    let email: String
+    let onPick: (String?) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    private var targets: [Mailbox] { list.filter { FolderRules.check(list, folder, to: $0.path) == .ok } }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if FolderRules.check(list, folder, to: nil) == .ok {
+                    Button { pick(nil) } label: { Text("Racine de \(email)").frame(minHeight: 44, alignment: .leading) }
+                        .accessibilityIdentifier("moveToRoot")
+                }
+                ForEach(targets) { target in
+                    Button { pick(target.path) } label: { Text(target.title).frame(minHeight: 44, alignment: .leading) }
+                        .accessibilityIdentifier("moveTo-\(target.path)")
+                }
+                if targets.isEmpty, FolderRules.check(list, folder, to: nil) != .ok {
+                    Text("Aucun autre dossier ne peut le recevoir.").foregroundStyle(Color.ink2)
+                }
+            }
+            .navigationTitle("Déplacer « \(folder.title) » vers")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Annuler") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func pick(_ path: String?) {
+        dismiss()
+        onPick(path)
     }
 }
 

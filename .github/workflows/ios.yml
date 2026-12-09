@@ -1,5 +1,6 @@
 name: iOS
-# apps/ios: PlimailKit's tests under Linux, then on macOS the app build, PlimailKit's tests on the simulator
+# apps/ios: PlimailKit's tests under Linux, PGPCore's Go tests, then on macOS the OpenPGP framework, the app
+# build, PlimailKit's tests on the simulator
 # and the UI test against MockServer (fixtures), with its screenshots as the `ios-screenshots` artifact.
 on:
   push:
@@ -33,6 +34,22 @@ jobs:
       - run: swift test
         working-directory: apps/ios/PlimailKit
 
+  # The OpenPGP of the app (apps/ios/PGPCore, on GopenPGP): its tests against the OpenPGP.js vectors.
+  pgpcore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/ios/PGPCore
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/ios/PGPCore/go.mod
+          cache-dependency-path: apps/ios/PGPCore/go.sum
+      - run: go vet ./...
+      - run: go test ./...
+
   app:
     # The arm64 pool behind macos-latest refused this job four times on 2026-12-03 ("not acquired ... capacity
     # constraints"); the Intel image has the same Xcode and simulators. Back to macos-latest once it is reliable.
@@ -50,6 +67,20 @@ jobs:
           xcode=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
           sudo xcode-select -s "$xcode"
           xcodebuild -version && swift --version && node --version
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/ios/PGPCore/go.mod
+          cache-dependency-path: apps/ios/PGPCore/go.sum
+      # The framework only changes with PGPCore (its code, go.mod, go.sum) and the build script.
+      - name: Cache the OpenPGP framework
+        id: pgpcore
+        uses: actions/cache@v4
+        with:
+          path: apps/ios/Vendor/Pgpcore.xcframework
+          key: pgpcore-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/ios/PGPCore/**', 'apps/ios/scripts/build-pgpcore.sh') }}
+      - name: Build the OpenPGP framework
+        if: steps.pgpcore.outputs.cache-hit != 'true'
+        run: scripts/build-pgpcore.sh
       - run: brew install xcodegen
       - run: xcodegen generate
       - name: Pick the newest iPhone simulator

@@ -31,6 +31,15 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
         .deletingLastPathComponent()  // ios
         .appendingPathComponent("MockServer/fixtures")
 
+    /// `apps/ios/PGPCore/testdata`: the OpenPGP test keys and messages, made by OpenPGP.js.
+    public static let pgpTestdata = fixturesDirectory
+        .deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("PGPCore/testdata")
+
+    public static func pgpTestdata(_ name: String) throws -> Data {
+        try Data(contentsOf: pgpTestdata.appendingPathComponent(name))
+    }
+
     private let lock = NSLock()
     private var recorded: [HTTPRequest] = []
     private var recordedBodies: [Data] = []
@@ -40,10 +49,18 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
     /// Pairing id: the S256 challenge of its claim, and the exchanges made.
     private var pairings: [String: (challenge: String, exchanges: Int)] = [:]
     private var unlockFailures = 0
+    /// The keyring of `pgp.json`, as the keyring routes change it.
+    private var keyring: [[String: Any]]?
     public var requests: [HTTPRequest] { lock.withLock { recorded } }
     /// The JSON body of the last request that had one.
     public var lastBody: [String: Any]? {
         lock.withLock { recordedBodies.last }.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+    }
+
+    private static var iso: ISO8601DateFormatter {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
     }
 
     public init() {}
@@ -245,6 +262,49 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
                 ])
             }
             return try reply(200, ["ok": true, "sentCopySaved": true, "rejected": [], "sentFolder": "Sent"])
+        case "POST /api/mail/messages/m-nomid/snooze":
+            return try reply(400, ["error": "Message has no Message-ID header — cannot snooze"])
+        case "POST /api/mail/messages/m-1/snooze":
+            guard let until = json["until"] as? String, !until.isEmpty else {
+                return try reply(400, ["error": "until is required"])
+            }
+            return try reply(200, ["ok": true])
+        case "POST /api/mail/messages/m-1/unsnooze":
+            return try reply(200, ["ok": true, "restored": 1])
+        case "POST /api/mail/folders":
+            guard let name = json["name"] as? String, !name.isEmpty else { return try reply(400, ["error": "Invalid folder name"]) }
+            let parent = (json["parentPath"] as? String).map { $0 + "/" } ?? ""
+            return try reply(200, ["ok": true, "path": parent + name])
+        case "POST /api/mail/folders/rename":
+            guard let old = json["oldPath"] as? String, let name = json["newName"] as? String else {
+                return try reply(400, ["error": "Missing required fields"])
+            }
+            let parent = old.split(separator: "/").dropLast().joined(separator: "/")
+            return try reply(200, ["ok": true, "newPath": parent.isEmpty ? name : parent + "/" + name])
+        case "POST /api/mail/folders/move":
+            guard let path = json["path"] as? String else { return try reply(400, ["error": "Invalid folder path"]) }
+            if path == "Sent" {
+                return try reply(400, [
+                    "error": "Special folders cannot be moved.", "code": "protected",
+                ])
+            }
+            let leaf = path.split(separator: "/").last.map(String.init) ?? path
+            let parent = (json["parentPath"] as? String).map { $0 + "/" } ?? ""
+            return try reply(200, ["ok": true, "newPath": parent + leaf])
+        case "POST /api/mail/folders/delete":
+            return try reply(200, ["ok": true])
+        case "POST /api/mail/scheduled":
+            guard let to = json["to"] as? [String], !to.isEmpty else {
+                return try reply(400, ["error": "accountId and to required"])
+            }
+            guard let sendAt = json["sendAt"] as? String, let at = Self.iso.date(from: sendAt),
+                at.timeIntervalSinceNow > 60
+            else {
+                return try reply(400, [
+                    "error": "The scheduled time must be at least a minute from now.", "code": "too_soon",
+                ])
+            }
+            return try reply(201, ["id": "5f0f4b2a-1b7e-4c3d-8a55-0c9d6a1e7b10", "sendAt": sendAt, "status": "scheduled"])
         case "GET /api/calendar/accounts":
             return try reply(200, try Self.calendar("accounts"))
         case "GET /api/calendar/calendars":
@@ -273,12 +333,73 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
                 "organization": json["organization"] ?? NSNull(),
             ]) { _, new in new }
             return try reply(201, contact)
+        case "PATCH /api/contacts/c0000000-0000-4000-8000-000000000001":
+            var contact = (try Self.fixture("contacts") as? [[String: Any]])?.first ?? [:]
+            contact.removeValue(forKey: "has_contact_photo")
+            // A partial update, as the API's: a field that is absent keeps its value.
+            let emails = json["emails"] as? [[String: Any]] ?? contact["emails"] as? [[String: Any]] ?? []
+            contact["emails"] = emails
+            contact["primary_email"] = emails.first?["value"] ?? NSNull()
+            for (field, key) in [("displayName", "display_name"), ("phones", "phones"), ("organization", "organization")] {
+                if let value = json[field] { contact[key] = value }
+            }
+            contact["is_auto"] = false
+            return try reply(200, contact)
+        case "DELETE /api/contacts/c0000000-0000-4000-8000-000000000001":
+            return try reply(200, ["ok": true])
         case "GET /api/auth/sessions":
             return try reply(200, try Self.fixture("sessions"))
+        case "GET /api/pgp/kdf":
+            return try reply(200, ["salt": try Self.pgp()["salt"] ?? ""])
+        case "GET /api/pgp/keys":
+            let keys = try (Self.pgp()["ownKeys"] as? [[String: Any]] ?? []).map { row in
+                var key = row
+                key["armoredPublic"] = String(decoding: try Self.pgpTestdata(row["publicFile"] as? String ?? ""), as: UTF8.self)
+                key["armoredPrivate"] = String(decoding: try Self.pgpTestdata(row["privateFile"] as? String ?? ""), as: UTF8.self)
+                key.removeValue(forKey: "publicFile")
+                key.removeValue(forKey: "privateFile")
+                return key
+            }
+            return try reply(200, ["keys": keys])
+        case "GET /api/pgp/keyring":
+            return try reply(200, ["keys": try currentKeyring()])
+        case "POST /api/pgp/keyring":
+            let armored = (json["armored"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let importable = try Self.ring(Self.pgp()["importable"])
+            guard let row = importable.first(where: {
+                ($0["armored"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) == armored
+            }) else {
+                return try reply(400, ["error": "Not an OpenPGP public key", "code": "invalid_key"])
+            }
+            let ring = try currentKeyring().filter { $0["fingerprint"] as? String != row["fingerprint"] as? String }
+            lock.withLock { keyring = ring + [row] }
+            return try reply(201, ["added": [row]])
+        case "POST /api/pgp/lookup":
+            let emails = (json["emails"] as? [String] ?? []).map { $0.lowercased() }
+            let ring = try currentKeyring()
+            var results: [String: Any] = [:]
+            for email in emails {
+                let keys = ring.filter { $0["email"] as? String == email }.map { k in
+                    ["fingerprint": k["fingerprint"] ?? "", "armored": k["armored"] ?? "", "source": k["source"] ?? "",
+                     "verified": k["verified"] ?? false]
+                }
+                results[email] = ["source": keys.isEmpty ? NSNull() : "keyring" as Any, "keys": keys]
+            }
+            return try reply(200, ["results": results])
         default:
             break
         }
         let parts = components.path.split(separator: "/").map(String.init)
+        if parts.count == 4, parts[1] == "pgp", parts[2] == "keyring", request.method == .patch || request.method == .delete {
+            let fingerprint = parts[3].lowercased()
+            var ring = try currentKeyring()
+            guard let index = ring.firstIndex(where: { $0["fingerprint"] as? String == fingerprint }) else {
+                return try reply(404, ["error": "Not found"])
+            }
+            if request.method == .delete { ring.remove(at: index) } else { ring[index]["verified"] = json["verified"] as? Bool ?? false }
+            lock.withLock { keyring = ring }
+            return try reply(200, ["ok": true])
+        }
         if request.method == .get, parts.count == 4, parts[1] == "accounts", parts[3] == "folders" {
             let folders = try Self.fixture("folders") as? [String: Any] ?? [:]
             return try reply(200, folders[parts[2]] ?? [])
@@ -320,6 +441,13 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
             return try reply(200, ["ok": true, "is_read": json["read"] as? Bool ?? false])
         case (.patch, "star"):
             return try reply(200, ["ok": true, "is_starred": json["starred"] as? Bool ?? false])
+        case (.get, "raw.eml"):
+            guard let file = (try Self.pgp()["raw"] as? [String: String])?[id] else {
+                return try reply(404, ["error": "Message not found"])
+            }
+            var fields = HTTPFields()
+            fields[.contentType] = "message/rfc822"
+            return (HTTPResponse(status: .ok, headerFields: fields), HTTPBody(try Self.pgpTestdata(file)))
         case (.get, "image"), (.get, _) where action.hasPrefix("attachments/"):
             var fields = HTTPFields()
             fields[.contentType] = "application/octet-stream"
@@ -332,6 +460,27 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
     /// A 1×1 PNG, the answer of the image proxy and of an attachment download.
     public static let pixel = Data(
         base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=")!
+
+    private static func pgp() throws -> [String: Any] {
+        try fixture("pgp") as? [String: Any] ?? [:]
+    }
+
+    /// Keyring rows of `pgp.json`, the armored key read from its `file`.
+    private static func ring(_ rows: Any?) throws -> [[String: Any]] {
+        try (rows as? [[String: Any]] ?? []).map { row in
+            var key = row
+            key["armored"] = String(decoding: try pgpTestdata(row["file"] as? String ?? ""), as: UTF8.self)
+            key.removeValue(forKey: "file")
+            return key
+        }
+    }
+
+    private func currentKeyring() throws -> [[String: Any]] {
+        if let ring = lock.withLock({ keyring }) { return ring }
+        let ring = try Self.ring(Self.pgp()["keyring"])
+        lock.withLock { keyring = ring }
+        return ring
+    }
 
     private static func calendar(_ key: String) throws -> Any {
         (try fixture("calendar") as? [String: Any])?[key] ?? []

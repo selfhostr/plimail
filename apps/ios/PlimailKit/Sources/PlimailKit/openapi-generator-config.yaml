@@ -35,7 +35,14 @@ filter:
     - mail_deleteMessage
     - mail_bulkArchive
     - mail_bulkMove
+    - mail_unsnooze
+    - mail_snooze
+    - mail_deleteFolder
+    - mail_moveFolder
+    - mail_renameFolder
+    - mail_createFolder
     - mailSend_send
+    - mailSend_createScheduled
     - mailSend_cancelSend
     - mailSend_saveDraft
     - mailSend_deleteDraft
@@ -51,6 +58,8 @@ filter:
     - calendar_replyEvent
     - contacts_list
     - contacts_create
+    - contacts_update
+    - contacts_delete
     - auth_sessions
     - signatures_list
     - signatures_create
@@ -65,3 +74,9 @@ filter:
     - auth_unlock
     - calendar_updateEvent
     - calendar_deleteEvent
+    - pgp_listKeys
+    - pgp_listKeyring
+    - pgp_addToKeyring
+    - pgp_setVerified
+    - pgp_removeFromKeyring
+    - pgp_lookup

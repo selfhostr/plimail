@@ -18,6 +18,16 @@ for (const list of Object.values(messages)) {
   for (const m of list.messages) m.date = new Date(Date.parse(m.date) + shift).toISOString();
 }
 const bodies = fixture('bodies');
+// OpenPGP: the user's key (Bob's test key, passphrase "bob passphrase"), the keyring (Alice, verified) and the raw
+// source of the two OpenPGP messages, all from PGPCore/testdata (made by OpenPGP.js, as the web app writes them).
+const pgp = fixture('pgp');
+const testdata = (name) => readFileSync(new URL(`../PGPCore/testdata/${name}`, import.meta.url));
+const ownKeys = pgp.ownKeys.map(({ publicFile, privateFile, ...key }) => ({
+  ...key,
+  armoredPublic: testdata(publicFile).toString('utf8'),
+  armoredPrivate: testdata(privateFile).toString('utf8'),
+}));
+let keyring = pgp.keyring.map(({ file, ...row }) => ({ ...row, armored: testdata(file).toString('utf8') }));
 const contacts = fixture('contacts');
 const sessions = fixture('sessions');
 const calendar = fixture('calendar');
@@ -115,6 +125,8 @@ const LOCK_PIN = '1234';
 const tokens = new Set();
 const pairings = new Map();
 let unlockFailures = 0;
+// The UI test's network cut (`GET /__mock/offline`, then `/__mock/online`): every other request loses its connection.
+let offline = false;
 const device = {
   id: 'd0000000-0000-4000-8000-000000000001',
   name: 'iPhone',
@@ -137,6 +149,11 @@ createServer(async (req, res) => {
   const session = /(?:^|;\s*)connect\.sid=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
   const route = `${req.method} ${url.pathname}`;
   console.log(route, session ?? '-');
+  if (route === 'GET /__mock/offline' || route === 'GET /__mock/online') {
+    offline = route.endsWith('offline');
+    return send(res, 200, { offline });
+  }
+  if (offline) return req.socket.destroy();
   if (req.method !== 'GET' && !req.headers['x-requested-with']) {
     return send(res, 403, { error: 'Missing required X-Requested-With header' });
   }
@@ -359,6 +376,68 @@ createServer(async (req, res) => {
       organization: input.organization ?? null,
     });
   }
+  if (route === 'PATCH /api/contacts/c0000000-0000-4000-8000-000000000001') {
+    const input = await readJson(req);
+    const { has_contact_photo, ...base } = contacts[0];
+    // A partial update, as the API's: a field that is absent keeps its value.
+    const emails = input.emails ?? base.emails;
+    return send(res, 200, {
+      ...base,
+      display_name: input.displayName ?? base.display_name,
+      primary_email: emails[0]?.value ?? null,
+      emails,
+      phones: input.phones ?? base.phones,
+      organization: input.organization ?? base.organization,
+      is_auto: false,
+    });
+  }
+  if (route === 'DELETE /api/contacts/c0000000-0000-4000-8000-000000000001')
+    return send(res, 200, { ok: true });
   if (route === 'GET /api/auth/sessions') return send(res, 200, sessions);
+  if (route === 'GET /api/pgp/kdf') return send(res, 200, { salt: pgp.salt });
+  if (route === 'GET /api/pgp/keys') return send(res, 200, { keys: ownKeys });
+  if (route === 'GET /api/pgp/keyring') return send(res, 200, { keys: keyring });
+  if (route === 'POST /api/pgp/keyring') {
+    // The server reads the key; here, a known test key is recognized by its armor.
+    const { armored = '' } = await readJson(req);
+    const known = pgp.importable.find((k) => testdata(k.file).toString('utf8').trim() === armored.trim());
+    if (!known) return send(res, 400, { error: 'Not an OpenPGP public key', code: 'invalid_key' });
+    const { file, ...row } = known;
+    const added = { ...row, armored };
+    keyring = [...keyring.filter((k) => k.fingerprint !== row.fingerprint), added];
+    return send(res, 201, { added: [added] });
+  }
+  const ring = /^(PATCH|DELETE) \/api\/pgp\/keyring\/([0-9a-fA-F]+)$/.exec(route);
+  if (ring) {
+    const fingerprint = ring[2].toLowerCase();
+    if (!keyring.some((k) => k.fingerprint === fingerprint)) return send(res, 404, { error: 'Not found' });
+    if (ring[1] === 'DELETE') keyring = keyring.filter((k) => k.fingerprint !== fingerprint);
+    else {
+      const { verified } = await readJson(req);
+      keyring = keyring.map((k) =>
+        k.fingerprint === fingerprint ? { ...k, verified: verified === true } : k,
+      );
+    }
+    return send(res, 200, { ok: true });
+  }
+  if (route === 'POST /api/pgp/lookup') {
+    const { emails = [] } = await readJson(req);
+    const results = {};
+    for (const email of emails) {
+      const address = String(email).toLowerCase();
+      const keys = keyring
+        .filter((k) => k.email === address)
+        .map(({ fingerprint, armored, source, verified }) => ({ fingerprint, armored, source, verified }));
+      results[address] = { source: keys.length ? 'keyring' : null, keys };
+    }
+    return send(res, 200, { results });
+  }
+  const raw = /^GET \/api\/mail\/messages\/([0-9a-f-]{36})\/raw\.eml$/.exec(route);
+  if (raw) {
+    const file = pgp.raw[raw[1]];
+    if (!file) return send(res, 404, { error: 'Message not found' });
+    res.writeHead(200, { 'Content-Type': 'message/rfc822' });
+    return res.end(testdata(file));
+  }
   send(res, 404, { error: 'Not found' });
 }).listen(Number(process.env.PORT ?? 8787), () => console.log('mock API ready'));

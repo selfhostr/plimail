@@ -210,6 +210,33 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Camille Durand"].waitForDisappearance())
         XCTAssertTrue(app.staticTexts["Jonas Weber"].exists)
 
+        // Editing a contact (the creation form, filled in), then deleting it with "Annuler" in the toast.
+        tap(app.buttons["filter-saved"], in: app)
+        XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 15))
+        tap(app.staticTexts["Camille Durand"], in: app)
+        XCTAssertTrue(tap(app.buttons["contactMenu"], in: app, until: app.buttons["editContactButton"]))
+        tap(app.buttons["editContactButton"], in: app)
+        let organization = app.textFields["contactOrganizationField"]
+        XCTAssertTrue(organization.waitForExistence(timeout: 15))
+        tap(organization, in: app)
+        organization.typeText("Atelier Durand")
+        tap(app.buttons["saveContactButton"], in: app)
+        XCTAssertTrue(app.staticTexts["Atelier Durand"].waitForExistence(timeout: 15), "the detail shows the edit")
+        XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Contact modifié"))
+        screenshot("12b-contact-modifie")
+        XCTAssertTrue(tap(app.buttons["contactMenu"], in: app, until: app.buttons["deleteContactButton"]))
+        tap(app.buttons["deleteContactButton"], in: app)
+        // The dialog's button is found by its label: an action sheet does not keep the identifier.
+        let confirm = app.sheets.buttons["Supprimer"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 15))
+        tap(confirm, in: app)
+        // Quickly, as for the archive above: the toast goes after a few seconds and the server is then told.
+        let undoDelete = app.buttons["toastUndo"]
+        XCTAssertTrue(undoDelete.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["Camille Durand"].exists, "gone from the list at once")
+        undoDelete.tap()
+        XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 30), "\"Annuler\" puts it back")
+
         // Settings: the user, the accounts, the signed-in devices.
         tap(app.tabBars.buttons["Réglages"], in: app)
         XCTAssertTrue(app.buttons["devicesRow"].waitForExistence(timeout: 15))
@@ -278,6 +305,62 @@ final class SignInFlowUITests: XCTestCase {
         screenshot("21-grande-taille-lecture")
     }
 
+    /// OpenPGP on the phone: a signed message's verdict, an encrypted one opened with the key's passphrase (the
+    /// vectors of PGPCore/testdata, made by OpenPGP.js), then the keys page.
+    @MainActor
+    func testOpenPGPReading() throws {
+        let app = launch(scanning: qr("pair", pairingCode))
+        let scan = app.buttons["scanQRButton"]
+        XCTAssertTrue(scan.waitForExistence(timeout: 15))
+        tap(scan, in: app)
+        XCTAssertTrue(waitPastSavePasswordPrompt(app, until: app.staticTexts["Dîner samedi ?"]))
+        let work = app.staticTexts.matching(NSPredicate(format: "identifier == 'listTitle' AND label == 'Travail'"))
+            .firstMatch
+        XCTAssertTrue(tap(app.buttons["chip-CO"], in: app, until: work))
+
+        // Signed by Alice, whose key the keyring holds and the user verified.
+        let signed = app.staticTexts["Rendez-vous signé"]
+        for _ in 0..<4 where !signed.exists { app.swipeUp() }
+        XCTAssertTrue(signed.waitForExistence(timeout: 15))
+        tap(signed, in: app)
+        let title = app.staticTexts["pgpTitle"]
+        XCTAssertTrue(title.waitForLabel("Signature valide, clé vérifiée", timeout: 30))
+        screenshot("22-pgp-signe")
+        tap(app.navigationBars.buttons.element(boundBy: 0), in: app)
+
+        // Encrypted to the user's key and signed: locked until its passphrase is given, then read as text.
+        let encrypted = app.staticTexts["Message chiffré"]
+        for _ in 0..<4 where !encrypted.exists { app.swipeUp() }
+        XCTAssertTrue(encrypted.waitForExistence(timeout: 15))
+        tap(encrypted, in: app)
+        let unlock = app.buttons["pgpUnlockButton"]
+        XCTAssertTrue(unlock.waitForExistence(timeout: 30))
+        screenshot("23-pgp-chiffre")
+        let passphrase = app.secureTextFields["pgpPassphraseField"]
+        XCTAssertTrue(tap(unlock, in: app, until: passphrase))
+        tap(passphrase, in: app)
+        passphrase.typeText("bob passphrase")
+        tap(app.buttons["pgpUnlockSubmit"], in: app)
+        let plain = app.staticTexts["pgpPlainText"]
+        XCTAssertTrue(plain.waitForExistence(timeout: 30))
+        XCTAssertTrue(plain.label.contains("Le rendez-vous est confirmé à 14 h."))
+        XCTAssertTrue(title.waitForLabel("Chiffré et signé"))
+        XCTAssertTrue(app.staticTexts["readSubject"].waitForLabel("Réunion secrète"), "the protected subject")
+        XCTAssertTrue(app.descendants(matching: .any)["pgpAttachments"].exists, "the decrypted file")
+        screenshot("24-pgp-dechiffre")
+        tap(app.navigationBars.buttons.element(boundBy: 0), in: app)
+
+        // The keys: the user's own with its fingerprint, the keyring.
+        tap(app.tabBars.buttons["Réglages"], in: app)
+        let keys = app.buttons["pgpRow"]
+        XCTAssertTrue(keys.waitForExistence(timeout: 15))
+        tap(keys, in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["pgpOwnKey"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["pgpRingKey-alice@example.test"].exists)
+        XCTAssertTrue(app.buttons["pgpImportRow"].exists)
+        screenshot("25-cles-pgp")
+    }
+
     @MainActor
     func testWrongPasswordShowsAnError() throws {
         let app = launchAtCredentials()
@@ -293,6 +376,81 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(error.waitForExistence(timeout: 15))
         XCTAssertEqual(error.label, "Identifiant ou mot de passe incorrect.")
         screenshot("7-erreur-connexion")
+    }
+
+    /// Signed in once, then started again with no network: the list and the message opened before are there, under
+    /// "Hors ligne" and behind the PIN, and an action that changes mail says it needs a connection.
+    @MainActor
+    func testOfflineShowsTheKeptMail() throws {
+        let app = launchAtCredentials()
+        let username = app.textFields["usernameField"]
+        tap(username, in: app)
+        username.typeText("alex")
+        let password = app.secureTextFields["passwordField"]
+        tap(password, in: app)
+        password.typeText("demo-password")
+        let code = app.textFields["totpField"]
+        XCTAssertTrue(tap(app.buttons["signInButton"], in: app, until: code))
+        tap(code, in: app)
+        code.typeText("123456")
+        _ = tap(app.buttons["verifyButton"], in: app, until: app.staticTexts["Dîner samedi ?"])
+        XCTAssertTrue(waitPastSavePasswordPrompt(app, until: app.staticTexts["Dîner samedi ?"]))
+        tap(app.staticTexts["Dîner samedi ?"], in: app)
+        // The headers and the body arrive together and are kept together: the sender's address shows that both did.
+        // (The web view's text can take longer than that to reach the accessibility tree on a slow runner.)
+        XCTAssertTrue(app.staticTexts["senderEmail"].waitForExistence(timeout: 30))
+        sleep(2)
+        app.terminate()
+
+        addTeardownBlock { [mockURL] in _ = SignInFlowUITests.mock("online", at: mockURL) }
+        XCTAssertTrue(SignInFlowUITests.mock("offline", at: mockURL))
+        let offline = XCUIApplication()
+        offline.launchArguments += ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-offline", "YES", "-toastSeconds", "10"]
+        offline.launch()
+        XCTAssertTrue(offline.descendants(matching: .any)["offlineBanner"].waitForExistence(timeout: 30))
+        XCTAssertTrue(offline.staticTexts["Dîner samedi ?"].waitForExistence(timeout: 15), "the kept list")
+        XCTAssertTrue(offline.buttons["chip-AL"].exists, "the kept accounts")
+        // Closed for longer than the account's delay: the kept mail opens behind the PIN, which only the server checks.
+        if offline.staticTexts["lockTitle"].waitForExistence(timeout: 5) {
+            screenshot("20-hors-ligne-verrou")
+            for digit in ["1", "2", "3", "4"] { offline.buttons["key-\(digit)"].tap() }
+            tap(offline.buttons["lockSubmit"], in: offline)
+            XCTAssertTrue(
+                offline.staticTexts["lockMessage"].waitForLabel("Vous êtes hors ligne. Réessayez une fois connecté."),
+                "no unlocking without the server")
+            XCTAssertTrue(SignInFlowUITests.mock("online", at: mockURL))
+            tap(offline.buttons["lockSubmit"], in: offline)
+            XCTAssertTrue(offline.staticTexts["lockTitle"].waitForDisappearance())
+        }
+        screenshot("20-hors-ligne")
+        tap(offline.staticTexts["Dîner samedi ?"], in: offline)
+        let greeting = NSPredicate(format: "label CONTAINS %@", "Bonjour Alex")
+        XCTAssertTrue(offline.webViews.firstMatch.waitForHeight(above: 40), "the kept body is drawn")
+        XCTAssertTrue(
+            offline.webViews.staticTexts.matching(greeting).firstMatch.waitForExistence(timeout: 30), "the kept body")
+        XCTAssertEqual(offline.staticTexts["senderEmail"].label, "camille@example.net")
+        screenshot("21-lecture-hors-ligne")
+        tap(offline.buttons["archiveButton"], in: offline)
+        let toast = offline.staticTexts["toastText"]
+        XCTAssertTrue(toast.waitForExistence(timeout: 5))
+        XCTAssertEqual(toast.label, "Hors ligne : cette action demande une connexion.")
+        XCTAssertTrue(offline.staticTexts["readSubject"].exists, "the message stays open")
+    }
+
+    /// Cuts (or restores) the mock server's network: every request but this switch loses its connection.
+    private static func mock(_ state: String, at server: String) -> Bool {
+        guard let url = URL(string: "\(server)/__mock/\(state)") else { return false }
+        let done = DispatchSemaphore(value: 0)
+        let answer = Answer()
+        URLSession.shared.dataTask(with: url) { _, response, _ in
+            answer.ok = (response as? HTTPURLResponse)?.statusCode == 200
+            done.signal()
+        }.resume()
+        return done.wait(timeout: .now() + 10) == .success && answer.ok
+    }
+
+    private final class Answer: @unchecked Sendable {
+        var ok = false
     }
 
     /// Taps `element`, first closing the offer to save the password that iOS may show over the screen at any

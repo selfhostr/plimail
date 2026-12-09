@@ -3,7 +3,8 @@ import SwiftUI
 
 /// docs/design/mobile/Contacts.dc.html: the search over every contact, the filters "Tous", "Contacts" (entered by
 /// the user) and "Collectés" (from sent mail), and the list by letter. A contact opens on its addresses and
-/// numbers; an address starts a message.
+/// numbers; an address starts a message. Its "…" menu edits it (the creation form, filled in) or deletes it, with
+/// "Annuler" in the toast.
 struct ContactsView: View {
     enum Filter: Hashable {
         case all, saved, collected
@@ -38,17 +39,54 @@ struct ContactsView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Contacts")
             .navigationDestination(for: Contact.self) { contact in
-                ContactDetailView(contact: contact)
+                ContactDetailView(contact: contact, onSaved: replace, onDelete: remove)
             }
         }
         .tint(Color.info)
         .task(id: Key(query: query, filter: filter)) { await load() }
         .sheet(isPresented: $creating) {
-            NewContactSheet { contact in
+            ContactFormSheet { contact in
                 contacts.append(contact)
                 total = total.map { $0 + 1 }
             }
         }
+    }
+
+    private func replace(_ contact: Contact) {
+        guard let index = contacts.firstIndex(where: { $0.id == contact.id }) else { return }
+        contacts[index] = contact
+    }
+
+    /// The contact leaves the list now; the server hears of it once the toast has gone, so "Annuler" has nothing
+    /// to put back on the server.
+    private func remove(_ contact: Contact) {
+        path.removeAll()
+        let index = contacts.firstIndex(where: { $0.id == contact.id })
+        if index != nil {
+            contacts.removeAll { $0.id == contact.id }
+            total = total.map { max(0, $0 - 1) }
+        }
+        let store = self.store
+        let model = self.model
+        let list = $contacts
+        let count = $total
+        let putBack: @MainActor () -> Void = {
+            guard !list.wrappedValue.contains(where: { $0.id == contact.id }) else { return }
+            list.wrappedValue.insert(contact, at: min(index ?? 0, list.wrappedValue.count))
+            count.wrappedValue = count.wrappedValue.map { $0 + 1 }
+        }
+        store.show(
+            String(localized: "Contact supprimé"),
+            undo: putBack,
+            commit: {
+                guard store.sample == nil else { return }
+                do {
+                    try await store.client.deleteContact(id: contact.id)
+                } catch {
+                    putBack()
+                    if let text = model.failure(error) { store.show(text, isError: true) }
+                }
+            })
     }
 
     private struct Key: Equatable {
@@ -90,7 +128,7 @@ struct ContactsView: View {
         List {
             ForEach(Contact.grouped(contacts)) { group in
                 Text(group.letter)
-                    .font(.system(size: 13, weight: .semibold))
+                    .plimailFont(13, weight: .semibold)
                     .foregroundStyle(Color.ink2)
                     .padding(.horizontal, 16)
                     .padding(.top, 10)
@@ -158,9 +196,9 @@ private struct ContactRow: View {
         HStack(spacing: 12) {
             InitialAvatar(initial: contact.initial)
             VStack(alignment: .leading, spacing: 2) {
-                Text(contact.name).font(.system(size: 15)).foregroundStyle(Color.ink).lineLimit(1)
+                Text(contact.name).plimailFont(15).foregroundStyle(Color.ink).lineLimit(1)
                 if let email = contact.email {
-                    Text(email).font(.system(size: 13)).foregroundStyle(Color.ink2).lineLimit(1)
+                    Text(email).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -178,7 +216,20 @@ private struct ContactRow: View {
 struct ContactDetailView: View {
     @Environment(MailStore.self) private var store
     @Environment(\.openURL) private var openURL
-    let contact: Contact
+    @State private var contact: Contact
+    @State private var editing = false
+    @State private var confirmingDelete = false
+    private let onSaved: (Contact) -> Void
+    private let onDelete: (Contact) -> Void
+
+    init(
+        contact: Contact, onSaved: @escaping (Contact) -> Void = { _ in },
+        onDelete: @escaping (Contact) -> Void = { _ in }
+    ) {
+        _contact = State(initialValue: contact)
+        self.onSaved = onSaved
+        self.onDelete = onDelete
+    }
 
     var body: some View {
         ScrollView {
@@ -186,14 +237,14 @@ struct ContactDetailView: View {
                 VStack(spacing: 8) {
                     InitialAvatar(initial: contact.initial, size: 72)
                     Text(contact.name)
-                        .font(.system(size: 22, weight: .semibold))
+                        .plimailFont(22, weight: .semibold)
                         .foregroundStyle(Color.ink)
                         .multilineTextAlignment(.center)
                     if let organization = contact.organization {
-                        Text(organization).font(.system(size: 15)).foregroundStyle(Color.ink2)
+                        Text(organization).plimailFont(15).foregroundStyle(Color.ink2)
                     }
                     if contact.isCollected {
-                        Text("Collecté depuis vos envois").font(.system(size: 13)).foregroundStyle(Color.ink3)
+                        Text("Collecté depuis vos envois").plimailFont(13).foregroundStyle(Color.ink3)
                     }
                 }
                 .padding(.top, 12)
@@ -225,6 +276,29 @@ struct ContactDetailView: View {
         .background(Color.canvas.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.canvas, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button("Modifier", systemImage: "pencil") { editing = true }
+                        .accessibilityIdentifier("editContactButton")
+                    Button("Supprimer", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                        .accessibilityIdentifier("deleteContactButton")
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .accessibilityLabel("Actions du contact")
+                .accessibilityIdentifier("contactMenu")
+            }
+        }
+        .sheet(isPresented: $editing) {
+            ContactFormSheet(editing: contact) { saved in
+                contact = saved
+                onSaved(saved)
+            }
+        }
+        .confirmationDialog("Supprimer ce contact ?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button("Supprimer", role: .destructive) { onDelete(contact) }
+        }
     }
 }
 
@@ -238,11 +312,11 @@ private struct DetailRow: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(label).font(.system(size: 13)).foregroundStyle(Color.ink2)
-                    Text(value).font(.system(size: 16)).foregroundStyle(Color.info).lineLimit(1)
+                    Text(label).plimailFont(13).foregroundStyle(Color.ink2)
+                    Text(value).plimailFont(16).foregroundStyle(Color.info).lineLimit(1)
                 }
                 Spacer()
-                Image(systemName: symbol).font(.system(size: 16)).foregroundStyle(Color.ink2)
+                Image(systemName: symbol).plimailFont(16).foregroundStyle(Color.ink2)
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 56)
@@ -253,18 +327,28 @@ private struct DetailRow: View {
     }
 }
 
-/// "Nouveau contact": a name, an address, a number, an organisation.
-private struct NewContactSheet: View {
+/// "Nouveau contact", or "Modifier" when `editing` is given: a name, an address, a number, an organisation.
+private struct ContactFormSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    let created: (Contact) -> Void
-    @State private var name = ""
-    @State private var email = ""
-    @State private var phone = ""
-    @State private var organization = ""
+    private let editing: Contact?
+    private let done: (Contact) -> Void
+    @State private var name: String
+    @State private var email: String
+    @State private var phone: String
+    @State private var organization: String
     @State private var saving = false
     @State private var failure: String?
+
+    init(editing: Contact? = nil, done: @escaping (Contact) -> Void) {
+        self.editing = editing
+        self.done = done
+        _name = State(initialValue: editing?.name ?? "")
+        _email = State(initialValue: editing?.email ?? "")
+        _phone = State(initialValue: editing?.phones.first ?? "")
+        _organization = State(initialValue: editing?.organization ?? "")
+    }
 
     var body: some View {
         NavigationStack {
@@ -275,6 +359,7 @@ private struct NewContactSheet: View {
                         .accessibilityIdentifier("contactNameField")
                     TextField("Organisation", text: $organization)
                         .textContentType(.organizationName)
+                        .accessibilityIdentifier("contactOrganizationField")
                 }
                 Section {
                     TextField("Adresse e-mail", text: $email)
@@ -293,14 +378,14 @@ private struct NewContactSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(Color.canvas)
-            .navigationTitle("Nouveau contact")
+            .navigationTitle(editing == nil ? "Nouveau contact" : "Modifier le contact")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Annuler") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Ajouter") { Task { await save() } }
+                    Button(editing == nil ? "Ajouter" : "Enregistrer") { Task { await save() } }
                         .disabled(saving || !canSave)
                         .accessibilityIdentifier("saveContactButton")
                 }
@@ -324,13 +409,24 @@ private struct NewContactSheet: View {
         let input = NewContact(name: name, email: email, phone: phone, organization: organization)
         do {
             let contact: Contact
-            if store.sample == nil {
+            if let editing {
+                if store.sample == nil {
+                    contact = try await store.client.update(editing, to: input)
+                } else {
+                    var edited = editing
+                    edited.name = name
+                    edited.email = email.isEmpty ? nil : email
+                    edited.phones = phone.isEmpty ? Array(editing.phones.dropFirst()) : [phone] + editing.phones.dropFirst()
+                    edited.organization = organization.isEmpty ? nil : organization
+                    contact = edited
+                }
+            } else if store.sample == nil {
                 contact = try await store.client.create(input)
             } else {
                 contact = Contact(id: UUID().uuidString, name: name, email: email.isEmpty ? nil : email)
             }
-            created(contact)
-            store.show(String(localized: "Contact ajouté"))
+            done(contact)
+            store.show(editing == nil ? String(localized: "Contact ajouté") : String(localized: "Contact modifié"))
             dismiss()
         } catch {
             failure = model.failure(error)

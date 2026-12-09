@@ -1,0 +1,48 @@
+From: Alice Test <alice@example.test>
+To: Bob Test <bob@example.test>
+Subject: ...
+Date: Mon, 07 Dec 2026 10:00:00 +0000
+Message-ID: <12yjcqqwbs7@example.test>
+MIME-Version: 1.0
+Content-Type: multipart/encrypted; protocol="application/pgp-encrypted"; boundary="enc-boundary-1"
+
+This is an OpenPGP/MIME encrypted message (RFC 4880 and 3156)
+--enc-boundary-1
+Content-Type: application/pgp-encrypted
+Content-Description: PGP/MIME version identification
+
+Version: 1
+
+--enc-boundary-1
+Content-Type: application/octet-stream; name="encrypted.asc"
+Content-Description: OpenPGP encrypted message
+Content-Disposition: inline; filename="encrypted.asc"
+
+-----BEGIN PGP MESSAGE-----
+
+wV4DbtNdAKi7LsYSAQdAn05cTYBeZ0x4nxQy7rFb8amLZBqu/AiKFvDFOFMa
+00IwMdPgZd3DDMO268hmwahCOsv16NoKKYYVpyj5wCDocZ8UdjHnDuwthROt
+7kvHc12M0sKzAT1HYZVWtMG0mfgekvHRq4++qFChyH+8cfvjy+BtA2L19HJE
+nzgOFzsU4CLBYXIQB881a6EVKnkfeTw3Dy1zYnxwNx13mdCgtk+b+sd8BJsj
+jR4Q452qBWKhHE3mRgCHhtGf2eHFHgqeEoCWJ5CvxrOnOphrFzGsS0h2SgYM
+1EcM+rhzEl6rkrXbAJ+B1PrnyU8dBD+GVgRHt+oUR75GrQDmxyxSOKtM+nzV
+ejU6/XHAautPVs70tIXBI1pE8Gt3Yby9NBzHTTyywpP6vzdX3+7pbHA3lNTN
+GB4DhYHnrJkIR66ggQWo/okrvti4KRitPkrKjcMfJ/KQbaW4ZruQQK5I7O1M
+cNAmQ1ypRqrrK5jwxhxDEfIuuok/cm2mjAAXE0IrBmeNWe3K4FPy9g7JpGxG
+l58iCJ4u683rJ9/++mlZY0G3zCJuhGdqYLrE9A5vM23XOe7h/Fm5PgTYU3/U
+g6ZE0iB67fAKl/5aQtniwsuk5Udy3C2F9lbhbIBICjE+8GLM6MYuSsEELnR+
+LtBHQxRPcapfACT15cn+4pjM8eyCJPUp5djRioQvDCZk7wzKGhf7JYXQlZ6O
+cGT3ud3dIDnjL72Zs/lpHQGldZcZrJYM+fD2bFp04wzNCQQIKH/Ctu7DX4aS
+azzMFTpr56oyV70Sv6He5MAKf3FzEyu80a3nuZh70Va6qMvAbPng1odIybzl
+D2g3GenJNvQZ/2wTBv5nPnHzwSk1bEzhQ+7/fewNaE9hX8nzhfgMr3ctMOXq
+VOtGdIXEkyebIElkWYYjqRO3BWapnVbzvvO4r9yQjyAh7yLqjJeXMfiS3SHQ
+MwIP1DqV2rVNOE0sPPGt93ELseZnzx3/dJnmnk/C5DoVu/PMU+ZuIjbiqgzm
+HKGDE1rR46crXqM6e1hQLqHSrmrFHxQF0MsIveIftzr4KyFWKOxoMnr5/jhc
+7mrb3fmVc9dBbpWoyi3OTiJs+aLf16NS3F3QHwMlLBJBic0uPa6unyMCYqtH
+aj22awUtykhvtnenUTLLkj8qcumducLGd7sELXH3BBPLhCDsvyPzQ1HsPDTV
+lvzqS62HHXv/ivJBdj0LfEX00W24/pSj+ngvAcWCM7ODgSfcMrYTduceyYZH
+AfWN0OZLC02lotRe5MKr7Sa9kgFr+fl+iKNkHhw9xzjrPIHqEQ==
+=7UGv
+-----END PGP MESSAGE-----
+
+--enc-boundary-1--

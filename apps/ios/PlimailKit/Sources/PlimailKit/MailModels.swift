@@ -2,7 +2,7 @@ public import Foundation
 
 // The reading and writing side of mail: one message, its body, and what the composer sends.
 
-public struct MailAddress: Sendable, Hashable {
+public struct MailAddress: Sendable, Hashable, Codable {
     public var name: String
     public var email: String
 
@@ -16,7 +16,7 @@ public struct MailAddress: Sendable, Hashable {
 }
 
 /// Another address of a mail account (`AccountAlias`).
-public struct SenderAlias: Sendable, Hashable, Identifiable {
+public struct SenderAlias: Sendable, Hashable, Codable, Identifiable {
     public var id: String
     public var name: String
     public var email: String
@@ -56,7 +56,7 @@ public struct SenderIdentity: Sendable, Hashable, Identifiable {
 }
 
 /// The headers of one message (`MessageDetail`).
-public struct MessageDetail: Sendable, Hashable, Identifiable {
+public struct MessageDetail: Sendable, Hashable, Codable, Identifiable {
     public var id: String
     public var accountId: String
     public var accountEmail: String
@@ -102,7 +102,7 @@ public struct MessageDetail: Sendable, Hashable, Identifiable {
     }
 }
 
-public struct Attachment: Sendable, Hashable, Identifiable {
+public struct Attachment: Sendable, Hashable, Codable, Identifiable {
     /// The MIME part number, which the download takes.
     public var part: String
     public var filename: String
@@ -127,7 +127,7 @@ public struct Attachment: Sendable, Hashable, Identifiable {
 }
 
 /// The sanitized body (`MessageBody`): the server has already removed scripts and, unless asked, remote images.
-public struct MessageBody: Sendable, Hashable {
+public struct MessageBody: Sendable, Hashable, Codable {
     public var html: String?
     public var text: String?
     /// The email's own dark-scheme CSS, split out of the HTML.
@@ -139,12 +139,15 @@ public struct MessageBody: Sendable, Hashable {
     public var remoteImagesBlocked: Bool
     /// The Bcc of a message the user sent or drafted.
     public var bcc: [MailAddress]
+    /// An OpenPGP message: the server cannot read it, the app does (PGPCore).
+    public var pgp: PGPKind?
 
     public init(
         html: String?, text: String?, darkCss: String? = nil, lightOnly: Bool = false, attachments: [Attachment] = [],
-        remoteImagesBlocked: Bool = false, bcc: [MailAddress] = []
+        remoteImagesBlocked: Bool = false, bcc: [MailAddress] = [], pgp: PGPKind? = nil
     ) {
         self.bcc = bcc
+        self.pgp = pgp
         self.html = html
         self.text = text
         self.darkCss = darkCss

@@ -146,11 +146,14 @@ public struct Contact: Sendable, Hashable, Identifiable {
     public var organization: String?
     /// Collected from sent mail, not entered by the user.
     public var isCollected: Bool
+    /// The kind the server gave an address or a number (home, cell...), by value: sent back when a list is edited.
+    public var kinds: [String: String]
 
     public init(
         id: String, name: String, email: String?, otherEmails: [String] = [], phones: [String] = [],
-        organization: String? = nil, isCollected: Bool = false
+        organization: String? = nil, isCollected: Bool = false, kinds: [String: String] = [:]
     ) {
+        self.kinds = kinds
         self.id = id
         self.name = name
         self.email = email

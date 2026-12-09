@@ -267,6 +267,87 @@ private var utc: Calendar {
         #expect(try await client.cancelSend(pendingId: pendingId))
     }
 
+    @Test func snoozeSendsTheTimeAndUnsnoozeBringsItBack() async throws {
+        let (client, transport) = try await signedIn()
+        let until = Date(timeIntervalSinceNow: 3600)
+        try await client.snooze(messageId: "m-1", until: until)
+        #expect(transport.requests.last?.path == "/api/mail/messages/m-1/snooze")
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let untilText = try #require(transport.lastBody?["until"] as? String)
+        let sent = try #require(iso.date(from: untilText))
+        #expect(abs(sent.timeIntervalSince(until)) < 1)
+        try await client.unsnooze(messageId: "m-1")
+        #expect(transport.requests.last?.path == "/api/mail/messages/m-1/unsnooze")
+    }
+
+    @Test func aMessageWithoutMessageIdCannotBeSnoozed() async throws {
+        let (client, _) = try await signedIn()
+        await #expect(
+            throws: PlimailError.rejected("badRequest", message: "Message has no Message-ID header — cannot snooze")
+        ) {
+            try await client.snooze(messageId: "m-nomid", until: Date(timeIntervalSinceNow: 3600))
+        }
+    }
+
+    @Test func folderCallsCarryTheirFieldsAndAnswerThePath() async throws {
+        let (client, transport) = try await signedIn()
+        let created = try await client.createFolder(accountId: "acc", name: "2027", parentPath: "Projets")
+        #expect(created == "Projets/2027")
+        #expect(transport.lastBody?["parentPath"] as? String == "Projets")
+        let renamed = try await client.renameFolder(accountId: "acc", path: "Projets/2027", newName: "2028")
+        #expect(renamed == "Projets/2028")
+        #expect(transport.lastBody?["oldPath"] as? String == "Projets/2027")
+        let moved = try await client.moveFolder(accountId: "acc", path: "Projets/2028", parentPath: nil)
+        #expect(moved == "2028")
+        #expect(transport.requests.last?.path == "/api/mail/folders/move")
+        try await client.deleteFolder(accountId: "acc", path: "2028")
+        #expect(transport.requests.last?.path == "/api/mail/folders/delete")
+        #expect(transport.lastBody?["path"] as? String == "2028")
+    }
+
+    @Test func aRefusedMoveCarriesTheServerCode() async throws {
+        let (client, _) = try await signedIn()
+        await #expect(throws: PlimailError.rejected("protected", message: "Special folders cannot be moved.")) {
+            _ = try await client.moveFolder(accountId: "acc", path: "Sent", parentPath: "Projets")
+        }
+    }
+
+    @Test func aScheduledSendCarriesTheTimeAndTheKey() async throws {
+        let (client, transport) = try await signedIn()
+        let from = SenderIdentity(accountId: "acc", name: "Alex", email: "alex@example.org")
+        let message = OutgoingMessage(
+            from: from, to: ["camille@example.net"], subject: "Plus tard", body: "Bonjour",
+            draft: DraftPointer(uid: 7, folder: "Drafts", accountId: "acc"))
+        let at = Date(timeIntervalSinceNow: 3600)
+        try await client.schedule(message, at: at, timeZone: "Europe/Zurich", clientKey: "5f0f4b2a-1b7e-4c3d-8a55-0c9d6a1e7b10")
+        let body = try #require(transport.lastBody)
+        #expect(transport.requests.last?.path == "/api/mail/scheduled")
+        #expect(body["clientKey"] as? String == "5f0f4b2a-1b7e-4c3d-8a55-0c9d6a1e7b10")
+        #expect(body["timeZone"] as? String == "Europe/Zurich")
+        #expect(body["to"] as? [String] == ["camille@example.net"])
+        #expect(body["undoSeconds"] == nil)
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let sendAt = try #require(body["sendAt"] as? String)
+        let sent = try #require(iso.date(from: sendAt))
+        #expect(abs(sent.timeIntervalSince(at)) < 1)
+        let draft = try #require(body["draft"] as? [String: Any])
+        #expect(draft["uid"] as? Int == 7)
+    }
+
+    @Test func aScheduledSendTooSoonIsRefusedWithItsCode() async throws {
+        let (client, _) = try await signedIn()
+        let from = SenderIdentity(accountId: "acc", name: "Alex", email: "alex@example.org")
+        await #expect(
+            throws: PlimailError.rejected("too_soon", message: "The scheduled time must be at least a minute from now.")
+        ) {
+            try await client.schedule(
+                OutgoingMessage(from: from, to: ["camille@example.net"], subject: "A", body: "B"), at: .now,
+                timeZone: "Europe/Zurich", clientKey: "5f0f4b2a-1b7e-4c3d-8a55-0c9d6a1e7b10")
+        }
+    }
+
     @Test func sendWithoutRecipientIsRefusedWithTheServerMessage() async throws {
         let (client, _) = try await signedIn()
         let from = SenderIdentity(accountId: "acc", name: "Alex", email: "alex@example.org")
@@ -371,6 +452,54 @@ private var utc: Calendar {
         #expect(contact.email == "zoe@example.net")
         #expect(transport.lastBody?["displayName"] as? String == "Zoé")
         #expect(transport.lastBody?["phones"] == nil)
+    }
+
+    @Test func editedContactSendsOnlyWhatChanged() async throws {
+        let (client, transport) = try await signedIn()
+        let original = try #require(try await client.contacts().contacts.first { $0.name == "Camille Durand" })
+        #expect(original.kinds["email:camille@example.net"] == "home")
+        #expect(original.kinds["phone:+41 79 123 45 67"] == "cell")
+        let contact = try await client.update(
+            original,
+            to: NewContact(
+                name: original.name, email: original.email ?? "", phone: original.phones[0], organization: " Atelier "))
+        #expect(contact.organization == "Atelier")
+        #expect(transport.requests.last?.method == .patch)
+        let body = try #require(transport.lastBody)
+        #expect(body["organization"] as? String == "Atelier")
+        #expect(body["emails"] == nil, "an untouched list is not sent: the server keeps it with its kinds")
+        #expect(body["phones"] == nil)
+        #expect(body["displayName"] == nil)
+    }
+
+    @Test func editedListKeepsTheKindsAndTheOtherValues() async throws {
+        let (client, transport) = try await signedIn()
+        let original = Contact(
+            id: "c0000000-0000-4000-8000-000000000001", name: "Camille Durand", email: "camille@example.net",
+            otherEmails: ["c.durand@example.org"], phones: ["+41 79 123 45 67", "+41 21 555 00 00"],
+            kinds: ["email:c.durand@example.org": "work", "phone:+41 21 555 00 00": "work"])
+        _ = try await client.update(
+            original,
+            to: NewContact(name: "Camille Durand", email: "camille@example.net", phone: "+41 79 000 00 00"))
+        let body = try #require(transport.lastBody)
+        #expect(body["emails"] == nil)
+        let phones = try #require(body["phones"] as? [[String: Any]])
+        #expect(phones.map { $0["value"] as? String } == ["+41 79 000 00 00", "+41 21 555 00 00"])
+        #expect(phones.map { $0["type"] as? String } == [nil, "work"])
+
+        _ = try await client.update(
+            original, to: NewContact(name: "Camille Durand", email: "camille@example.com", phone: "+41 79 123 45 67"))
+        let emails = try #require(transport.lastBody?["emails"] as? [[String: Any]])
+        #expect(emails.map { $0["value"] as? String } == ["camille@example.com", "c.durand@example.org"])
+        #expect(emails.map { $0["type"] as? String } == [nil, "work"])
+        #expect(transport.lastBody?["phones"] == nil)
+    }
+
+    @Test func deletedContactIsDeletedOnTheServer() async throws {
+        let (client, transport) = try await signedIn()
+        try await client.deleteContact(id: "c0000000-0000-4000-8000-000000000001")
+        #expect(transport.requests.last?.method == .delete)
+        #expect(transport.requests.last?.path == "/api/contacts/c0000000-0000-4000-8000-000000000001")
     }
 
     @Test func sessionsNameTheirDevice() async throws {

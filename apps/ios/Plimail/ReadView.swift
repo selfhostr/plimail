@@ -3,7 +3,8 @@ import QuickLook
 import SwiftUI
 
 /// docs/design/mobile/Read.dc.html: the subject, the sender with their address always visible, the banner of
-/// the hidden images, the body, the attachments, and the action bar (archive, delete, move, reply, more).
+/// the hidden images, the body, the attachments, and the action bar (archive, delete, move, reply, more). Offline,
+/// a message opened before shows as this phone kept it.
 struct ReadView: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
@@ -21,11 +22,14 @@ struct ReadView: View {
     @State private var failure: String?
     @State private var showingImages = false
     @State private var moving = false
+    @State private var snoozing = false
     @State private var moveTarget: Mailbox?
     @State private var confirmingDelete = false
     @State private var preview: URL?
     @State private var shared: SharedFile?
     @State private var downloading: String?
+    /// The OpenPGP reading of a signed or encrypted message.
+    @State private var pgp: PGPReader?
 
     init(
         summary: MessageSummary, neighbours: [MessageSummary], scope: MailScope,
@@ -51,9 +55,16 @@ struct ReadView: View {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("readSubject")
                 sender
+                if let pgp {
+                    PGPBanner(reader: pgp) {
+                        let client = store.client
+                        Task { await pgp.decrypt(client: client, interactive: true) }
+                    }
+                }
                 if content?.remoteImagesBlocked == true { imagesBanner }
                 bodyArea
-                if let attachments = content?.attachments, !attachments.isEmpty {
+                // An encrypted message's parts on the server are its ciphertext: the decrypted files show instead.
+                if pgp?.isEncrypted != true, let attachments = content?.attachments, !attachments.isEmpty {
                     VStack(spacing: 8) {
                         ForEach(attachments) { attachment in
                             AttachmentRow(
@@ -124,10 +135,24 @@ struct ReadView: View {
         }
         .quickLookPreview($preview)
         .sheet(item: $shared) { file in ActivitySheet(url: file.url).presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $snoozing) {
+            SnoozeSheet { date in remove(.snooze(date)) }
+        }
+        .sheet(isPresented: unlocking) {
+            if let pgp { PGPUnlockSheet(reader: pgp, client: store.client) }
+        }
+    }
+
+    /// The prompt for a key's passphrase is open while the reader asks for one; closing it cancels.
+    private var unlocking: Binding<Bool> {
+        Binding(
+            get: { pgp?.asking != nil },
+            set: { open in if !open { pgp?.cancelUnlock() } })
     }
 
     private var subject: String {
-        let text = detail?.subject ?? current.subject ?? ""
+        let protected = pgp?.plain?.subject ?? ""
+        let text = protected.isEmpty ? detail?.subject ?? current.subject ?? "" : protected
         return text.isEmpty ? String(localized: "(sans objet)") : text
     }
 
@@ -201,7 +226,10 @@ struct ReadView: View {
     }
 
     @ViewBuilder private var bodyArea: some View {
-        if let content {
+        if let pgp, pgp.isEncrypted {
+            // Never the server's body of an encrypted message: it is the ciphertext's wrapper.
+            if let plain = pgp.plain { PGPPlainView(plain: plain) }
+        } else if let content {
             MessageBodyView(
                 messageId: current.id, content: content, client: store.sample == nil ? store.client : nil,
                 height: $bodyHeight,
@@ -228,10 +256,10 @@ struct ReadView: View {
             ActionButton(symbol: "archivebox", title: String(localized: "Archiver")) { remove(.archive) }
                 .accessibilityIdentifier("archiveButton")
             ActionButton(symbol: "trash", title: String(localized: "Supprimer")) {
-                if scope.deletesPermanently { confirmingDelete = true } else { remove(.trash) }
+                if !scope.deletesPermanently { remove(.trash) } else if store.requireOnline() { confirmingDelete = true }
             }
             .accessibilityIdentifier("deleteButton")
-            ActionButton(symbol: "folder", title: String(localized: "Déplacer")) { moving = true }
+            ActionButton(symbol: "folder", title: String(localized: "Déplacer")) { if store.requireOnline() { moving = true } }
                 .accessibilityIdentifier("moveButton")
             // One "Répondre" that offers the three answers, as Apple Mail does.
             Menu {
@@ -255,6 +283,15 @@ struct ReadView: View {
                     Label(
                         detail?.isStarred == true ? "Ne plus suivre" : "Suivre",
                         systemImage: detail?.isStarred == true ? "star.slash" : "star")
+                }
+                if detail?.folder.lowercased() == "snoozed" {
+                    Button { remove(.wake) } label: {
+                        Label("Remettre dans la boîte maintenant", systemImage: "tray.and.arrow.down")
+                    }
+                    .accessibilityIdentifier("wakeButton")
+                } else {
+                    Button { snoozing = true } label: { Label("Plus tard…", systemImage: "clock") }
+                        .accessibilityIdentifier("snoozeButton")
                 }
                 Button { Task { await markJunk() } } label: {
                     Label("Indésirable", systemImage: "xmark.bin")
@@ -290,6 +327,8 @@ struct ReadView: View {
         detail = nil
         content = nil
         failure = nil
+        pgp?.cancelUnlock()
+        pgp = nil
         bodyHeight = 1
         if let sample = store.sample {
             detail = sample.detail
@@ -298,23 +337,49 @@ struct ReadView: View {
         }
         let client = store.client
         let id = current.id
+        if store.isOffline, let kept = await store.keptMessage(id: id) {
+            detail = kept.detail
+            content = kept.body
+            await readPGP(kept.detail, kept.body, client: client)
+            return
+        }
         do {
             async let headers = client.message(id: id)
             async let body = client.body(messageId: id)
             let (loadedDetail, loadedBody) = try await (headers, body)
             detail = loadedDetail
             content = loadedBody
+            store.remember(loadedDetail, body: loadedBody)
+            // Not awaited: the verdict or the decryption must not hold up marking the message read.
+            Task { await readPGP(loadedDetail, loadedBody, client: client) }
             if !loadedDetail.isRead {
                 try await client.setRead(messageId: id, true)
                 detail?.isRead = true
                 onRead(id, true)
+                await PushCenter.shared.refreshBadge(client: client)
             }
         } catch {
             guard let message = model.failure(error) else { return }
             if detail == nil || content == nil {
-                failure = String(localized: "Impossible d'afficher ce message.") + " " + message
+                // The server out of reach: the copy this phone kept, if it was opened before.
+                if let kept = await store.keptMessage(id: id), current.id == id {
+                    detail = kept.detail
+                    content = kept.body
+                    await readPGP(kept.detail, kept.body, client: client)
+                } else {
+                    failure = String(localized: "Impossible d'afficher ce message.") + " " + message
+                }
             }
         }
+    }
+
+    /// A signed or encrypted message: its OpenPGP reading, for this message only. Offline, the source cannot be
+    /// fetched and the banner says so; the phone keeps no plaintext to show instead.
+    private func readPGP(_ detail: MessageDetail, _ body: MessageBody, client: PlimailClient) async {
+        guard let kind = body.pgp, current.id == detail.id, pgp == nil else { return }
+        let reader = PGPReader(messageId: detail.id, kind: kind, sender: detail.from?.email)
+        pgp = reader
+        await reader.start(client: client)
     }
 
     private func showImages() async {
@@ -332,11 +397,15 @@ struct ReadView: View {
 
     /// Read or unread at once, with "Annuler" in the toast to put it back.
     private func setRead(_ read: Bool) async {
+        guard store.requireOnline() else { return }
         let store = self.store
         let model = self.model
         guard let id = detail?.id else { return }
         do {
-            if store.sample == nil { try await store.client.setRead(messageId: id, read) }
+            if store.sample == nil {
+                try await store.client.setRead(messageId: id, read)
+                await PushCenter.shared.refreshBadge(client: store.client)
+            }
             detail?.isRead = read
             onRead(id, read)
             let shown = $detail
@@ -354,6 +423,7 @@ struct ReadView: View {
     }
 
     private func toggleStar() async {
+        guard store.requireOnline() else { return }
         let store = self.store
         let model = self.model
         guard let detail else { return }
@@ -378,7 +448,7 @@ struct ReadView: View {
     }
 
     private func markJunk() async {
-        guard let detail else { return }
+        guard store.requireOnline(), let detail else { return }
         guard let junk = await store.junkMailbox(accountId: detail.accountId) else {
             store.show(String(localized: "Ce compte n'a pas de dossier Indésirables."), isError: true)
             return
@@ -387,6 +457,7 @@ struct ReadView: View {
     }
 
     private func remove(_ removal: Removal) {
+        guard store.requireOnline() else { return }
         onRemove(current, removal)
         dismiss()
     }

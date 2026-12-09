@@ -137,7 +137,7 @@ public enum UnlockResult: Sendable, Equatable {
 
 /// The app's own lock (`auth.lock` holds browser sessions only): the account's PIN, asked when the app comes
 /// back after `minutes` away (`autoLockMinutes`, as the web sets it; 0: the lock is off, as on the web).
-public struct LockSettings: Sendable, Hashable {
+public struct LockSettings: Sendable, Hashable, Codable {
     public var hasPin: Bool
     public var minutes: Int
 

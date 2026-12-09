@@ -20,15 +20,22 @@ enum Removal: Equatable {
     case archive
     case trash
     case move(Mailbox)
+    /// Set aside in the Snoozed folder until then (`mail.snooze`).
+    case snooze(Date)
+    /// Brought back from the Snoozed folder now (`mail.unsnooze`).
+    case wake
 }
 
 /// docs/design/mobile/Inbox.dc.html: the account chips, the search over the loaded list, the messages split
 /// into "Aujourd'hui" and "Plus anciens", "Écrire". Swipe right: read or unread; left: archive, and all the way:
 /// trash, both with "Annuler" in the toast. Pull down: sync. The list reads page after page as it scrolls; the
 /// search asks the server (the loaded list filters at once while it answers). A draft opens in the composer.
+/// Offline, the list is the one this phone kept (`MailCache`), under a "Hors ligne" line, and is read again once
+/// the network is back.
 struct InboxView: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
     @State private var scope = MailScope.all
     @State private var feed = MessageFeed(sources: [])
     @State private var query = ""
@@ -98,6 +105,17 @@ struct InboxView: View {
         .task(id: LoadKey(scope: scope, revision: store.revision)) { await load() }
         .task(id: SearchKey(query: query, scope: scope)) { await search() }
         .task(id: PushCenter.shared.opening) { await openPushed() }
+        .onChange(of: feed.messages) { store.remember(feed) }
+        .onChange(of: Connectivity.shared.isOnline) { _, online in
+            if online { store.mailChanged() }
+        }
+        // "Marquer comme lu" from a notification: the row follows at once, and everything is read again on return.
+        .onReceive(NotificationCenter.default.publisher(for: MailReadEvent.name)) { note in
+            if let id = MailReadEvent.messageId(note) { update(id) { $0.isRead = true } }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, store.sample == nil { store.mailChanged() }
+        }
         .sheet(isPresented: $showingMailboxes) {
             MailboxesSheet(scope: $scope)
         }
@@ -148,6 +166,7 @@ struct InboxView: View {
                         .accessibilityIdentifier("selectionDoneButton")
                 }
             }
+            if store.isOffline && store.sample == nil { OfflineBanner() }
             chips
             SearchField(text: $query, prompt: String(localized: "Rechercher"))
         }
@@ -282,6 +301,7 @@ struct InboxView: View {
     }
 
     private func markJunk(_ message: MessageSummary) async {
+        guard store.requireOnline() else { return }
         guard let junk = await store.junkMailbox(accountId: message.accountId) else {
             store.show(String(localized: "Ce compte n'a pas de dossier Indésirables."), isError: true)
             return
@@ -322,7 +342,7 @@ struct InboxView: View {
                 removeSelection(.archive)
             }
             SelectionButton(symbol: "folder", title: String(localized: "Déplacer"), id: "selectionMove") {
-                movingSelection = true
+                if store.requireOnline() { movingSelection = true }
             }
             .disabled(!oneAccount)
             SelectionButton(symbol: "trash", title: String(localized: "Corbeille"), id: "selectionTrash") {
@@ -351,6 +371,7 @@ struct InboxView: View {
     }
 
     private func starSelection(_ starred: Bool) {
+        guard store.requireOnline() else { return }
         let chosen = selectedMessages.filter { $0.isStarred != starred }
         let store = self.store
         let model = self.model
@@ -371,6 +392,7 @@ struct InboxView: View {
     }
 
     private func junkSelection() async {
+        guard store.requireOnline() else { return }
         guard let first = selectedMessages.first else { return }
         guard let junk = await store.junkMailbox(accountId: first.accountId) else {
             store.show(String(localized: "Ce compte n'a pas de dossier Indésirables."), isError: true)
@@ -380,6 +402,7 @@ struct InboxView: View {
     }
 
     private func markSelection(read: Bool) {
+        guard store.requireOnline() else { return }
         let ids = selectedMessages.filter { $0.isRead != read }.map(\.id)
         selection = nil
         for id in ids { setRead(id, read, sendToServer: true) }
@@ -388,6 +411,7 @@ struct InboxView: View {
     /// One toast for the whole selection: "Annuler" puts every message back, a failure puts back those the
     /// server did not take.
     private func removeSelection(_ removal: Removal) {
+        guard store.requireOnline() else { return }
         let chosen = selectedMessages
         selection = nil
         guard !chosen.isEmpty else { return }
@@ -405,6 +429,8 @@ struct InboxView: View {
                     ? String(localized: "\(count) messages supprimés définitivement")
                     : String(localized: "\(count) messages placés dans la corbeille")
             case .move(let mailbox): String(localized: "\(count) messages déplacés vers \(mailbox.title)")
+            case .snooze: String(localized: "\(count) messages mis de côté")
+            case .wake: String(localized: "\(count) messages remis dans la boîte")
             }
         let store = self.store
         let model = self.model
@@ -454,6 +480,25 @@ struct InboxView: View {
                         if moved != ids {
                             putBack(ids.subtracting(moved))
                             store.show(String(localized: "Certains messages n'ont pas été déplacés."), isError: true)
+                        }
+                    case .snooze, .wake:
+                        var failed = Set<String>()
+                        var lastError: (any Error)?
+                        for id in ids {
+                            do {
+                                if case .snooze(let date) = removal {
+                                    try await store.client.snooze(messageId: id, until: date)
+                                } else {
+                                    try await store.client.unsnooze(messageId: id)
+                                }
+                            } catch {
+                                failed.insert(id)
+                                lastError = error
+                            }
+                        }
+                        if !failed.isEmpty {
+                            putBack(failed)
+                            if let lastError, let text = model.failure(lastError) { store.show(text, isError: true) }
                         }
                     }
                 } catch {
@@ -510,14 +555,16 @@ struct InboxView: View {
             loaded = true
             return
         }
+        // What this phone kept of the list, at once: offline it is all there is, online the server's answer replaces it.
+        await store.restoreAccounts()
+        let kept = sources
+        if feed.sources != kept, let cached = await store.keptFeed(kept), !Task.isCancelled {
+            feed = cached
+            loaded = true
+        }
         do {
             try await store.loadAccounts()
-            let sources: [MessageFeed.Source] =
-                switch scope {
-                case .all: store.accounts.map { MessageFeed.Source(accountId: $0.id, path: "INBOX") }
-                case .account(let id): [MessageFeed.Source(accountId: id, path: "INBOX")]
-                case .mailbox(let mailbox): [MessageFeed.Source(accountId: mailbox.accountId, path: mailbox.path)]
-                }
+            let sources = self.sources
             let client = store.client
             let size = Self.pageSize
             var next = MessageFeed(sources: sources)
@@ -536,9 +583,20 @@ struct InboxView: View {
             return
         } catch {
             guard model.failure(error) != nil else { return }
+            // Nothing kept for this list: not the previous list's messages under this one's title.
+            if feed.sources != sources { feed = MessageFeed(sources: sources) }
             failed = true
         }
         loaded = true
+    }
+
+    /// The mailboxes the list reads.
+    private var sources: [MessageFeed.Source] {
+        switch scope {
+        case .all: store.accounts.map { MessageFeed.Source(accountId: $0.id, path: "INBOX") }
+        case .account(let id): [MessageFeed.Source(accountId: id, path: "INBOX")]
+        case .mailbox(let mailbox): [MessageFeed.Source(accountId: mailbox.accountId, path: mailbox.path)]
+        }
     }
 
     /// The next page of each mailbox the list waits for.
@@ -676,6 +734,7 @@ struct InboxView: View {
     }
 
     private func toggleStar(_ message: MessageSummary) {
+        guard store.requireOnline() else { return }
         let id = message.id
         let starred = !message.isStarred
         let store = self.store
@@ -698,6 +757,7 @@ struct InboxView: View {
     }
 
     private func setRead(_ id: String, _ read: Bool, sendToServer: Bool = false, offerUndo: Bool = false) {
+        if sendToServer, !store.requireOnline() { return }
         let store = self.store
         let model = self.model
         update(id) { $0.isRead = read }
@@ -710,6 +770,7 @@ struct InboxView: View {
         Task {
             do {
                 try await store.client.setRead(messageId: id, read)
+                await PushCenter.shared.refreshBadge(client: store.client)
             } catch {
                 update(id) { $0.isRead = !read }
                 if let message = model.failure(error) { store.show(message, isError: true) }
@@ -719,6 +780,7 @@ struct InboxView: View {
 
     /// Takes the message out of the list at once; the server gets the archive or delete when the toast goes.
     private func remove(_ message: MessageSummary, _ removal: Removal) {
+        guard store.requireOnline() else { return }
         let index = messages.firstIndex { $0.id == message.id }
         let resultIndex = results?.firstIndex { $0.id == message.id }
         guard index != nil || resultIndex != nil else { return }
@@ -730,6 +792,8 @@ struct InboxView: View {
             case .trash:
                 permanent ? String(localized: "Message supprimé définitivement") : String(localized: "Message placé dans la corbeille")
             case .move(let mailbox): String(localized: "Déplacé vers \(mailbox.title)")
+            case .snooze: String(localized: "Message mis de côté")
+            case .wake: String(localized: "Message remis dans la boîte")
             }
         // The commit runs after the toast, maybe once this view is gone: it holds the store and the model, not
         // the environment. A failure puts the message back in the list.
@@ -763,7 +827,16 @@ struct InboxView: View {
                             putBack()
                             store.show(String(localized: "Le message n'a pas été déplacé."), isError: true)
                         }
+                    case .snooze(let date):
+                        try await store.client.snooze(messageId: message.id, until: date)
+                    case .wake:
+                        try await store.client.unsnooze(messageId: message.id)
                     }
+                } catch PlimailError.rejected("badRequest", let reason?) where reason.contains("Message-ID") {
+                    putBack()
+                    store.show(
+                        String(localized: "Ce message n'a pas d'identifiant (Message-ID) : il ne peut pas être mis de côté."),
+                        isError: true)
                 } catch {
                     putBack()
                     if let text = model.failure(error) { store.show(text, isError: true) }
@@ -877,6 +950,21 @@ extension [Mailbox] {
         }
     }
     .background(Color.canvas)
+}
+
+/// The discreet line over the list while the phone has no network.
+private struct OfflineBanner: View {
+    var body: some View {
+        Label("Hors ligne · courrier enregistré sur ce téléphone", systemImage: "wifi.slash")
+            .font(.footnote)
+            .foregroundStyle(Color.ink2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color.surface2, in: RoundedRectangle(cornerRadius: 10))
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("offlineBanner")
+    }
 }
 
 /// An icon over its label in the selection bar.

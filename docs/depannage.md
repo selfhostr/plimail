@@ -59,6 +59,18 @@ un message `IDLE missed new mail` (`"signal":"idle_deaf"`) est journalisé et le
 Avec Dovecot, la cause usuelle est la limite inotify de l'hôte qui l'exécute ; la commande `sysctl` à employer
 est dans [`self-hosting.md`](self-hosting.md#new-mail-shows-up-late-although-the-account-is-idle).
 
+## Les adresses s'affichent en « [email protected] » (Cloudflare)
+
+Derrière Cloudflare (proxy orange ou Cloudflare Tunnel), l'option *Email Address Obfuscation* remplace les
+adresses des pages HTML par « [email protected] ». Plimail l'empêche depuis la version qui envoie
+`Cache-Control: no-transform` sur le corps des mails ; mettez-la à jour. Pour la couper aussi côté Cloudflare :
+
+- tableau de bord Cloudflare, votre domaine, puis tapez « Email Address Obfuscation » dans la barre de recherche
+  du haut, et mettez-la sur **Off** (selon la version du tableau de bord, le réglage est sous *Scrape Shield* ou
+  sous *Security › Settings*) ;
+- ou, pour ne viser que Plimail : *Rules › Configuration Rules*, une règle « Hostname égal à
+  `mail.exemple.org` », réglage **Email Obfuscation : Off**.
+
 ## Connexions IMAP limitées
 
 Beaucoup d'hébergeurs plafonnent les connexions IMAP simultanées par boîte ou par adresse IP. Plimail garde une

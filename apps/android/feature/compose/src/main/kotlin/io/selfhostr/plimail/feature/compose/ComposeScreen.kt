@@ -109,6 +109,8 @@ interface ComposeActions {
     fun toggleSignature() {}
     fun toggleHighPriority() {}
     fun toggleReadReceipt() {}
+    fun openSchedule() {}
+    fun schedule(at: java.time.Instant, zone: java.time.ZoneId) {}
     fun attachFiles() {}
     fun attachPhotos() {}
     fun removeAttachment(key: String) {}
@@ -160,6 +162,8 @@ fun ComposeRoute(mode: ComposeMode, sourceId: String?, onClose: () -> Unit, view
             override fun toggleSignature() = viewModel.toggleSignature()
             override fun toggleHighPriority() = viewModel.toggleHighPriority()
             override fun toggleReadReceipt() = viewModel.toggleReadReceipt()
+            override fun openSchedule() = viewModel.openSchedule()
+            override fun schedule(at: java.time.Instant, zone: java.time.ZoneId) = viewModel.schedule(at, zone)
             override fun attachFiles() = files.launch(arrayOf("*/*"))
             override fun attachPhotos() =
                 photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
@@ -228,6 +232,10 @@ fun ComposeScreen(state: ComposeUiState, actions: ComposeActions) {
                     TextButton(onClick = actions::dismissDialog) { Text(stringResource(R.string.compose_keep_writing)) }
                 }
             },
+        )
+        ComposeDialog.Schedule -> ScheduleDialog(
+            onPick = { actions.schedule(it.toInstant(), it.zone) },
+            onDismiss = actions::dismissDialog,
         )
         null -> Unit
     }
@@ -306,6 +314,10 @@ internal fun errorText(error: ComposeError): String = when (error) {
         error.detail?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.compose_error_send_detail, it) }
             ?: stringResource(R.string.compose_error_send)
     ComposeError.SendUnknown -> stringResource(R.string.compose_error_unknown)
+    ComposeError.ScheduleFailed -> stringResource(R.string.compose_error_schedule)
+    ComposeError.ScheduleTooSoon -> stringResource(R.string.compose_error_schedule_soon)
+    ComposeError.ScheduleTooFar -> stringResource(R.string.compose_error_schedule_far)
+    ComposeError.ScheduleTooMany -> stringResource(R.string.compose_error_schedule_many)
     ComposeError.UndoTooLate -> stringResource(R.string.compose_error_undo_late)
     ComposeError.UndoFailed -> stringResource(R.string.compose_error_undo_failed)
     ComposeError.SaveFailed -> stringResource(R.string.compose_save_failed)
@@ -667,6 +679,7 @@ private fun BottomBar(state: ComposeUiState, actions: ComposeActions) {
         HorizontalDivider(color = colors.line)
         when (val phase = state.phase) {
             is SendPhase.Held -> HeldBar(stringResource(R.string.compose_held, phase.secondsLeft), actions::undo)
+            is SendPhase.Scheduled -> HeldBar(stringResource(R.string.compose_scheduled, scheduleLabel(phase.at)), null)
             SendPhase.Sending, SendPhase.Delivering, SendPhase.Sent -> HeldBar(stringResource(R.string.compose_sending), null)
             else -> Row(
                 modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 10.dp, end = 10.dp, top = Space.s4, bottom = Space.s4),
@@ -775,6 +788,13 @@ private fun OptionsButton(state: ComposeUiState, actions: ComposeActions) {
                 onClick = {
                     open = false
                     actions.toggleReadReceipt()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.compose_send_later)) },
+                onClick = {
+                    open = false
+                    actions.openSchedule()
                 },
             )
             DropdownMenuItem(

@@ -8,6 +8,8 @@ import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.api.endpoints.MailSendApi
 import io.selfhostr.plimail.api.models.AccountWithAliases
 import io.selfhostr.plimail.api.models.CancelSendResult
+import io.selfhostr.plimail.api.models.CreateScheduledBody
+import io.selfhostr.plimail.api.models.ScheduledAccepted
 import io.selfhostr.plimail.api.models.HeldSendStatus
 import io.selfhostr.plimail.api.models.MailSendGetReplyDraft200Response
 import io.selfhostr.plimail.api.models.MessageBody
@@ -74,6 +76,9 @@ class ComposeRepository @Inject constructor(
      */
     suspend fun send(body: SendBody, idempotencyKey: String): SendOutcome =
         send.mailSendSend(body, xIdempotencyKey = idempotencyKey).bodyOrThrow()
+
+    /** Schedules [body] (`mailSend.createScheduled`); `body.clientKey` makes a retry harmless. */
+    suspend fun schedule(body: CreateScheduledBody): ScheduledAccepted = send.mailSendCreateScheduled(body).bodyOrThrow()
 
     /** The saved reply draft of message [id] with its body (`getReplyDraft?open=true`); `draft` is null when none. */
     suspend fun replyDraft(id: String): MailSendGetReplyDraft200Response =

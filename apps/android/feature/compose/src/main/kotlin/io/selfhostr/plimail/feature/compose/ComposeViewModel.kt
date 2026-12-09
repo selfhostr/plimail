@@ -4,6 +4,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.selfhostr.plimail.api.models.CreateScheduledBody
 import io.selfhostr.plimail.api.models.AiChatBody
 import io.selfhostr.plimail.api.models.AiChatContext
 import io.selfhostr.plimail.api.models.AiChatContextDraft
@@ -33,7 +34,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import java.math.BigDecimal
+import java.time.Instant
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
@@ -81,6 +84,9 @@ class ComposeViewModel @Inject constructor(
      * fails or is undone, so a retry sends again; after a lost answer, the retry gets the first answer back.
      */
     private val sendKey: String = UUID.randomUUID().toString()
+
+    /** The `clientKey` of a scheduled send: one per message, the same on every retry. */
+    private val scheduleKey: String = UUID.randomUUID().toString()
 
     /** Opens the composer once for its destination; later calls (recomposition, rotation) do nothing. */
     fun start(mode: ComposeMode, sourceId: String?) {
@@ -477,21 +483,26 @@ class ComposeViewModel @Inject constructor(
 
     // ---- Sending ------------------------------------------------------------------------------------------
 
-    fun send() {
-        if (!_state.value.editable) return
+    /** Why the message cannot go yet (no sender, no recipient, a bad address, files still uploading), else null. */
+    private fun notReady(): ComposeError? {
         RecipientField.entries.forEach(::commitInput)
         val s = _state.value
-        val error = when {
+        return when {
             s.from == null -> ComposeError.NoAccount
             s.to.isEmpty() && s.cc.isEmpty() && s.bcc.isEmpty() -> ComposeError.NoRecipient
             else -> (s.to + s.cc + s.bcc).firstOrNull { !it.valid }?.let { ComposeError.BadRecipient(it.email) }
                 ?: if (s.uploading) ComposeError.WaitFiles else null
         }
+    }
+
+    fun send() {
+        if (!_state.value.editable) return
+        val error = notReady()
         if (error != null) {
             _state.update { it.copy(error = error) }
             return
         }
-        if (s.subject.isBlank() && !noSubjectConfirmed) {
+        if (_state.value.subject.isBlank() && !noSubjectConfirmed) {
             _state.update { it.copy(dialog = ComposeDialog.NoSubject) }
             return
         }
@@ -503,6 +514,42 @@ class ComposeViewModel @Inject constructor(
         noSubjectConfirmed = true
         _state.update { it.copy(dialog = null) }
         send()
+    }
+
+    /** "Envoyer plus tard" in the options: asks for the time (`ComposeDialog.Schedule`). */
+    fun openSchedule() {
+        if (!_state.value.editable) return
+        _state.update { it.copy(dialog = ComposeDialog.Schedule) }
+    }
+
+    /**
+     * Hands the message to the server for [at] (`mailSend.createScheduled`, same key on a retry so a lost answer
+     * does not schedule it twice). The server deletes the draft once it is sent. The screen shows the time for a
+     * moment, then closes.
+     */
+    fun schedule(at: Instant, zone: ZoneId) {
+        _state.update { it.copy(dialog = null) }
+        if (!_state.value.editable) return
+        val error = notReady()
+        if (error != null) {
+            _state.update { it.copy(error = error) }
+            return
+        }
+        autosaveJob?.cancel()
+        _state.update { it.copy(phase = SendPhase.Sending, error = null, suggestions = emptyList()) }
+        viewModelScope.launch {
+            try {
+                val s = saveLock.withLock { _state.value }
+                repo.schedule(s.scheduledBody(at, zone, scheduleKey))
+                _state.update { it.copy(phase = SendPhase.Scheduled(at)) }
+                delay(SCHEDULED_SHOWN_MS)
+                _state.update { it.copy(closed = true) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(phase = SendPhase.Editing, error = e.toScheduleError()) }
+            }
+        }
     }
 
     private fun deliver() {
@@ -705,6 +752,43 @@ class ComposeViewModel @Inject constructor(
         )
     }
 
+    private fun ComposeUiState.scheduledBody(at: Instant, zone: ZoneId, key: String): CreateScheduledBody {
+        val b = sendBody(0)
+        return CreateScheduledBody(
+            accountId = b.accountId,
+            to = b.to,
+            sendAt = MailSendRescheduleScheduledRequestSendAt.StringValue(at.toString()),
+            clientKey = key,
+            aliasId = b.aliasId,
+            cc = b.cc,
+            bcc = b.bcc,
+            subject = b.subject,
+            body = b.body,
+            bodyIsHtml = b.bodyIsHtml,
+            quotedBody = b.quotedBody,
+            quotedBodyHtml = b.quotedBodyHtml,
+            editedSignature = b.editedSignature,
+            inReplyTo = b.inReplyTo,
+            references = b.references,
+            priority = if (highPriority) CreateScheduledBody.Priority.HIGH else null,
+            readReceipt = b.readReceipt,
+            uploadedAttachments = b.uploadedAttachments,
+            forwardedAttachments = b.forwardedAttachments,
+            timeZone = zone.id,
+            draft = b.draft,
+        )
+    }
+
+    private fun Throwable.toScheduleError(): ComposeError = when {
+        this is ApiException && payload?.code == "too_far" -> ComposeError.ScheduleTooFar
+        this is ApiException && payload?.code == "too_soon" -> ComposeError.ScheduleTooSoon
+        this is ApiException && payload?.code == "too_many" -> ComposeError.ScheduleTooMany
+        this is ApiException && (payload?.code == "rate_limited" || status == 429) -> ComposeError.RateLimited
+        this is ApiException -> ComposeError.ScheduleFailed
+        this is IOException -> ComposeError.Network
+        else -> ComposeError.ScheduleFailed
+    }
+
     private fun Throwable.toSendError(): ComposeError = when {
         this is ApiException && (payload?.code == "rate_limited" || status == 429) -> ComposeError.RateLimited
         this is ApiException && payload?.code == "smtp_disabled" -> ComposeError.SmtpDisabled
@@ -724,6 +808,9 @@ class ComposeViewModel @Inject constructor(
     }
 
     private companion object {
+        /** How long "Envoi programmé …" stays on screen before the composer closes. */
+        const val SCHEDULED_SHOWN_MS = 1_500L
+
         val HHMM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
         // The limits of `AiChatBody` (AI_CHAT_MAX_MESSAGES, AI_CHAT_MAX_CONTENT, AI_MAX_TEXT).

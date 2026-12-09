@@ -20,7 +20,9 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
+import java.time.Instant
 import java.time.LocalTime
+import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
@@ -194,6 +196,50 @@ class ComposeViewModelTest {
         advance(1_000)
         until("sent") { it.closed }
         assertEquals(SendPhase.Sent, vm.state.value.phase)
+    }
+
+    @Test
+    fun `send later schedules the message once and shows the time before closing`() {
+        baseRoutes()
+        on("POST /api/mail/scheduled", 201, """{"id":"44444444-4444-4444-8444-444444444444","sendAt":"2026-12-08T07:00:00.000Z","status":"scheduled"}""")
+        vm.start(ComposeMode.New, null)
+        until("accounts") { !it.loading }
+        vm.openSchedule()
+        assertEquals(ComposeDialog.Schedule, vm.state.value.dialog)
+
+        // No recipient yet: refused, nothing sent to the server.
+        vm.schedule(Instant.parse("2026-12-08T07:00:00Z"), ZoneId.of("Europe/Zurich"))
+        assertEquals(ComposeError.NoRecipient, vm.state.value.error)
+        assertTrue(sent("POST /api/mail/scheduled").isEmpty())
+
+        vm.onRecipientInput(RecipientField.To, "luc@exemple.ch ")
+        vm.onSubject("Plus tard")
+        vm.schedule(Instant.parse("2026-12-08T07:00:00Z"), ZoneId.of("Europe/Zurich"))
+        until("scheduled") { it.phase is SendPhase.Scheduled }
+        assertFalse(vm.state.value.closed)
+        val body = json(sent("POST /api/mail/scheduled").single())
+        assertEquals("2026-12-08T07:00:00Z", body["sendAt"]!!.jsonPrimitive.content)
+        assertEquals("Europe/Zurich", body["timeZone"]!!.jsonPrimitive.content)
+        assertEquals("a1", body["accountId"]!!.jsonPrimitive.content)
+        assertEquals("luc@exemple.ch", body["to"]!!.jsonArray.single().jsonPrimitive.content)
+        assertTrue(body["clientKey"]!!.jsonPrimitive.content.length == 36)
+        assertTrue(sent("POST /api/mail/send").isEmpty())
+        advance(1_500)
+        until("closed") { it.closed }
+    }
+
+    @Test
+    fun `a refused schedule keeps the message and says why`() {
+        baseRoutes()
+        on("POST /api/mail/scheduled", 400, """{"error":"The scheduled time must be at least a minute from now.","code":"too_soon"}""")
+        vm.start(ComposeMode.New, null)
+        until("accounts") { !it.loading }
+        vm.onRecipientInput(RecipientField.To, "luc@exemple.ch ")
+        vm.schedule(Instant.parse("2026-12-08T07:00:00Z"), ZoneId.of("Europe/Zurich"))
+        until("refused") { it.error != null }
+        assertEquals(ComposeError.ScheduleTooSoon, vm.state.value.error)
+        assertEquals(SendPhase.Editing, vm.state.value.phase)
+        assertFalse(vm.state.value.closed)
     }
 
     @Test

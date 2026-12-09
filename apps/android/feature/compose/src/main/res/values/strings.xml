@@ -37,6 +37,15 @@
     <string name="compose_ai_failed">L\'assistant n\'a pas pu répondre.</string>
     <string name="compose_high_priority">Priorité haute</string>
     <string name="compose_read_receipt">Demander un accusé de lecture</string>
+    <string name="compose_send_later">Envoyer plus tard</string>
+    <string name="compose_schedule_title">Programmer l\'envoi</string>
+    <string name="compose_in_one_hour">Dans 1 heure</string>
+    <string name="compose_tomorrow_morning">Demain matin</string>
+    <string name="compose_monday_morning">Lundi matin</string>
+    <string name="compose_pick_date">Choisir une date et une heure</string>
+    <string name="compose_pick_time">Date et heure</string>
+    <string name="compose_schedule">Programmer</string>
+    <string name="compose_scheduled">Envoi programmé %1$s</string>
     <string name="compose_delete_draft">Supprimer le brouillon</string>
     <string name="compose_show_quote">Afficher le message d\'origine</string>
     <string name="compose_hide_quote">Masquer le message d\'origine</string>
@@ -77,6 +86,10 @@
     <string name="compose_error_smtp_disabled">L\'envoi est désactivé sur ce serveur.</string>
     <string name="compose_error_send">L\'envoi a échoué.</string>
     <string name="compose_error_send_detail">L\'envoi a échoué. %1$s</string>
+    <string name="compose_error_schedule">L\'envoi n\'a pas pu être programmé.</string>
+    <string name="compose_error_schedule_soon">Choisissez une heure au moins une minute plus tard.</string>
+    <string name="compose_error_schedule_far">Choisissez une date dans l\'année qui vient.</string>
+    <string name="compose_error_schedule_many">Vous avez déjà 100 envois programmés. Annulez-en avant d\'en programmer un autre.</string>
     <string name="compose_error_unknown">Le message est peut-être parti : vérifiez Envoyés.</string>
     <string name="compose_error_undo_late">Trop tard : le message est parti.</string>
     <string name="compose_error_undo_failed">L\'annulation a échoué : vérifiez Envoyés.</string>

@@ -67,6 +67,16 @@ export const MessageRowBase = z.object({
   delivery_addresses: z.array(z.string()).nullable(),
 });
 
+/**
+ * Plimail's own state of a row, sent by the server on the list, thread and message rows. Optional so a row from a
+ * server that predates them still parses: absent reads as false. `is_muted` is the user's muted thread
+ * (`mutedThreads` of the notification preferences) the row belongs to.
+ */
+const Flags = {
+  is_pinned: z.boolean().optional(),
+  is_muted: z.boolean().optional(),
+};
+
 const Unsubscribe = {
   list_unsubscribe: z.string().nullable(),
   list_unsubscribe_post: z.string().nullable(),
@@ -76,6 +86,7 @@ const Unsubscribe = {
 export const MessageListItem = MessageRowBase.extend({
   category: StoredCategory,
   ...Unsubscribe,
+  ...Flags,
   is_bulk: z.boolean().nullable(),
   reaction_emoji: z.string().nullable(),
   has_contact_photo: z.boolean(),
@@ -94,6 +105,7 @@ export const ThreadListItem = MessageRowBase.extend({
   reply_subject: z.string().nullable(),
   category: StoredCategory,
   ...Unsubscribe,
+  ...Flags,
   is_bulk: z.boolean().nullable(),
   reaction_emoji: z.string().nullable(),
   has_contact_photo: z.boolean(),
@@ -107,6 +119,7 @@ export const ThreadMessage = MessageRowBase.extend({
   thread_id: z.string().nullable(),
   category: StoredCategory,
   ...Unsubscribe,
+  ...Flags,
   unsubscribed_at: IsoDateTime.nullable(),
   is_bulk: z.boolean().nullable(),
   reaction_emoji: z.string().nullable(),
@@ -118,6 +131,7 @@ export const ThreadMessage = MessageRowBase.extend({
 export const MessageDetail = MessageRowBase.extend({
   category: StoredCategory,
   ...Unsubscribe,
+  ...Flags,
   unsubscribed_at: IsoDateTime.nullable(),
 });
 

@@ -74,6 +74,7 @@ import {
 import { categoryCounts, cursorPageable, decodeCursor, listMessages, pageOf } from '../mail/lists.ts';
 import { type Outbound, systemOutbound } from '../mail/outbound.ts';
 import { PartSizes } from '../mail/partStream.ts';
+import { setMessagePinned, setThreadMuted } from '../mail/pinMute.ts';
 import {
   cadenceOf,
   getMessage,
@@ -1160,6 +1161,35 @@ function registerActions(api: Api, ctx: MailContext) {
       return c.json({ ok: true as const, category: body.category });
     },
     { onInvalid: invalidWith((part) => (part === 'params' ? 'Invalid message id' : 'Invalid category')) },
+  );
+
+  api.route(
+    actionRoute('mail.pinMessage'),
+    async (c, { params, body }) => {
+      // Plimail's own state, no IMAP flag; a message of another user, or one the sync deleted, is 404.
+      if (!(await setMessagePinned(db, c.get('userId'), params.id, body.pinned))) {
+        return fail(c, 404, 'Message not found');
+      }
+      return c.json({ ok: true as const, pinned: body.pinned });
+    },
+    {
+      onInvalid: invalidWith((part) =>
+        part === 'params' ? 'Invalid message id' : 'pinned must be a boolean',
+      ),
+    },
+  );
+
+  api.route(
+    actionRoute('mail.muteThread'),
+    async (c, { params, body }) => {
+      const result = await setThreadMuted(db, c.get('userId'), params.threadId, body.muted);
+      if (result === 'not_found') return fail(c, 404, 'Thread not found');
+      if (result === 'full') return fail(c, 409, 'Too many muted threads');
+      return c.json({ ok: true as const, muted: body.muted });
+    },
+    {
+      onInvalid: invalidWith((part) => (part === 'params' ? 'Invalid thread id' : 'muted must be a boolean')),
+    },
   );
 
   api.route(

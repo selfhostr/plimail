@@ -19,6 +19,12 @@ const justified: readonly Exemption[] = [
       'a screen-locked session: the run never locks its own session (apps/api routes/oauth.test.ts covers it)',
   },
   {
+    route: 'mail.muteThread',
+    want: 409,
+    reason:
+      'needs 1000 muted threads, which would flood the run user preferences (apps/api routes/mailPinMute.test.ts covers it)',
+  },
+  {
     route: 'autoreply.update',
     want: 409,
     reason:

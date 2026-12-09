@@ -55,7 +55,11 @@ async function world(preferences: Row = {}) {
   deps.engine.addFolder(accountId, 'INBOX');
 
   /** A message; with `stored` its body is in the row, otherwise only on the fake server. */
-  async function message(body: { html?: string | null; text?: string | null }, stored = true) {
+  async function message(
+    body: { html?: string | null; text?: string | null },
+    stored = true,
+    from = 'news@sender.example',
+  ) {
     const messageId = `m-${tag}-${++n}@example.org`;
     const uid = deps.engine.seed(accountId, 'INBOX', {
       messageId,
@@ -67,14 +71,20 @@ async function world(preferences: Row = {}) {
       uid,
       message_id: messageId,
       subject: 'hi',
-      from_email: 'news@sender.example',
+      from_email: from,
       date: new Date(),
       ...(stored ? { body_html: body.html ?? null, body_text: body.text ?? null } : {}),
     });
   }
 
   const get = (path: string, as = cookie) => app.request(path, { headers: { cookie: as, ...XRW } });
-  return { deps, app, cookie, message, get };
+  /** A contact of this user, in a book of its own. */
+  async function contact(row: Row) {
+    const book = await insert('address_books', { user_id: userId, name: `b-${++n}` });
+    await insert('contacts', { address_book_id: book, user_id: userId, uid: `c-${++n}`, ...row });
+  }
+
+  return { deps, app, cookie, message, get, contact, userId, accountId, address: `${tag}@example.org` };
 }
 
 describe('mail.renderBody', () => {
@@ -201,6 +211,43 @@ describe('mail.renderBody', () => {
     });
     const sid = await listed.message({ html });
     expect(await (await listed.get(`/api/mail/messages/${sid}/render`)).text()).toContain('/image?u=');
+  });
+
+  it("shows a known sender's remote images: a contact or someone written to, an own address, not one only collected", async () => {
+    const html = '<p><img src="https://cdn.example/a.png"></p>';
+    const shows = async (w: Awaited<ReturnType<typeof world>>, from: string) => {
+      const id = await w.message({ html }, true, from);
+      const page = await (await w.get(`/api/mail/messages/${id}/render`)).text();
+      const body = await jsonOf(await w.get(`/api/mail/messages/${id}/body`));
+      expect(body.hasBlockedRemoteImages, from).toBe(!page.includes('/image?u='));
+      return page.includes('/image?u=');
+    };
+
+    const w = await world();
+    expect(await shows(w, 'ann@known.example')).toBe(false);
+    // A card with the address among its emails, in another case.
+    await w.contact({ display_name: 'Ann', emails: JSON.stringify([{ value: 'Ann@Known.example' }]) });
+    expect(await shows(w, 'ann@known.example')).toBe(true);
+    // Someone written to: the send path's card, primary_email and send_count.
+    await w.contact({ display_name: 'Bob', primary_email: 'bob@known.example', send_count: 2 });
+    expect(await shows(w, 'BOB@known.example')).toBe(true);
+    // Collected from received mail only: not known.
+    await w.contact({ display_name: 'Eve', primary_email: 'eve@x.example', is_auto: true });
+    expect(await shows(w, 'eve@x.example')).toBe(false);
+    // The user's own address, and an alias of theirs.
+    expect(await shows(w, w.address)).toBe(true);
+    await insert('account_aliases', { account_id: w.accountId, email: 'me@alias.example', name: 'Me' });
+    expect(await shows(w, 'me@alias.example')).toBe(true);
+
+    // « Toujours bloquer »: remoteImagesKnown false; « never »: nothing.
+    for (const preferences of [
+      { remoteImages: 'ask', blockRemoteImages: true, remoteImagesKnown: false },
+      { remoteImages: 'never', blockRemoteImages: true },
+    ]) {
+      const off = await world(preferences);
+      await off.contact({ display_name: 'Ann', primary_email: 'ann@known.example' });
+      expect(await shows(off, 'ann@known.example'), JSON.stringify(preferences)).toBe(false);
+    }
   });
 
   it('drops relative references of a body stored before, dark-scheme CSS included, in both routes', async () => {

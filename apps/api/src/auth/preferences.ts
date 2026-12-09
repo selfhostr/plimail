@@ -300,6 +300,9 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   if (body.shortcutsEnabled != null && typeof body.shortcutsEnabled !== 'boolean') {
     return { error: 'shortcutsEnabled must be a boolean' };
   }
+  if (body.remoteImagesKnown != null && typeof body.remoteImagesKnown !== 'boolean') {
+    return { error: 'remoteImagesKnown must be a boolean' };
+  }
   if (body.undoNotices != null && typeof body.undoNotices !== 'boolean') {
     return { error: 'undoNotices must be a boolean' };
   }
@@ -413,6 +416,7 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
     set.undoSend = (body.undoSendDelay as number) > 0;
   }
   if (body.shortcutsEnabled != null) set.shortcutsEnabled = body.shortcutsEnabled as boolean;
+  if (body.remoteImagesKnown != null) set.remoteImagesKnown = body.remoteImagesKnown as boolean;
   if (body.undoNotices != null) set.undoNotices = body.undoNotices as boolean;
   if (body.readingTheme != null) set.readingTheme = body.readingTheme as string;
   return { set };
@@ -430,6 +434,7 @@ export function effectivePreferences(stored: Record<string, unknown>): Record<st
   const mode = oneOf(stored.remoteImages, REMOTE_IMAGE_MODES);
   out.blockRemoteImages = block;
   out.remoteImages = mode !== undefined && (mode !== 'always') === block ? mode : block ? 'ask' : 'always';
+  out.remoteImagesKnown = stored.remoteImagesKnown !== false;
 
   const undo = stored.undoSend !== false;
   const delay = (UNDO_SEND_DELAYS as readonly unknown[]).includes(stored.undoSendDelay)

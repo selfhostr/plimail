@@ -136,3 +136,24 @@
   padding-top: var(--space-5);
   border-top: 1px solid var(--c-line);
 }
+
+/* A form held in a group's card: fields stacked with the padding of a row. */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-6);
+}
+
+.formRow {
+  display: grid;
+  grid-template-columns: 1fr 140px;
+  gap: var(--space-6);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-4);
+}

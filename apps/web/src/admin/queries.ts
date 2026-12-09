@@ -205,3 +205,51 @@ export function useDeleteInvite() {
     onSettled: () => qc.invalidateQueries({ queryKey: ['admin.listInvites'] }),
   });
 }
+
+export function useSystemEmail() {
+  return useQuery({
+    queryKey: ['admin.getSystemEmail'],
+    queryFn: ({ signal }) => api.call(route('admin.getSystemEmail'), {}, { signal }),
+  });
+}
+
+export type SystemEmailForm = {
+  host: string;
+  port: number;
+  user: string;
+  pass: string;
+  fromName: string;
+  fromEmail: string;
+};
+
+export function useSaveSystemEmail() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (f: SystemEmailForm) =>
+      api.call(route('admin.saveSystemEmail'), {
+        body: {
+          host: f.host,
+          port: f.port,
+          user: f.user,
+          fromName: f.fromName,
+          fromEmail: f.fromEmail,
+          // Empty keeps the stored password.
+          ...(f.pass ? { pass: f.pass } : {}),
+        },
+      }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['admin.getSystemEmail'] }),
+  });
+}
+
+/** Checks the stored configuration against the SMTP server: connection and sign-in, no mail is sent. */
+export function useTestSystemEmail() {
+  return useMutation({ mutationFn: () => api.call(route('admin.testSystemEmail'), {}) });
+}
+
+export function useDeleteSystemEmail() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.call(route('admin.deleteSystemEmail'), {}),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['admin.getSystemEmail'] }),
+  });
+}

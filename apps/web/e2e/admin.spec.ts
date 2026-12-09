@@ -13,6 +13,7 @@ const NOW = new Date('2026-12-01T09:00:00+01:00');
 const sections = [
   ['users', 'Utilisateurs'],
   ['signup', 'Inscriptions'],
+  ['email', 'E-mail système'],
   ['health', 'Santé'],
   ['audit', "Journal d'audit"],
 ] as const;

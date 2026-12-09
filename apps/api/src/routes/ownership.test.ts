@@ -664,6 +664,10 @@ const CASES: Record<string, Case> = {
     req: (v) => post(`/api/mail/messages/${v.messageId}/copy`, { folder: 'Projects' }),
   },
   'mail.markSpam': { error: MESSAGE, req: (v) => post(`/api/mail/messages/${v.messageId}/spam`) },
+  'junkFilter.messageVerdict': {
+    error: MESSAGE,
+    req: (v) => get(`/api/junk-filter/messages/${v.messageId}`),
+  },
   'mail.markHam': {
     error: MESSAGE,
     noControl: 'the message is not in Junk',

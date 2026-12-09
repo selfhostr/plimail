@@ -22,7 +22,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-5);
+  gap: var(--space-4);
   text-align: center;
 }
 
@@ -54,15 +54,15 @@
 
 .actions {
   display: flex;
-  gap: var(--space-3);
+  gap: var(--space-4);
 }
 
 .action {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: var(--size-control);
+  height: var(--size-control);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-item);
   background: transparent;
@@ -76,14 +76,14 @@
 .fields {
   display: flex;
   flex-direction: column;
-  gap: var(--space-7);
+  gap: var(--space-6);
 }
 
 .field {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
 }
 
 .label {
@@ -94,18 +94,18 @@
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3);
+  gap: var(--space-4);
   margin-top: var(--space-2);
 }
 
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-3);
-  height: 26px;
-  padding: 0 var(--space-5);
+  gap: var(--space-4);
+  height: var(--size-chip);
+  padding: 0 var(--space-4);
   border: 0;
-  border-radius: 13px;
+  border-radius: 12px;
   background: var(--c-line);
   color: var(--c-ink);
   font: var(--fs-sm) var(--font-ui);

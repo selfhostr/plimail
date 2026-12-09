@@ -87,13 +87,19 @@ export const font = {
   code: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
 } as const;
 
+/**
+ * The one type scale. Every text in the app takes one of these five sizes, by role:
+ * xs counts, keycaps and the tiniest meta; sm secondary lines, times, captions and group labels;
+ * md the interface itself (navigation, rows, buttons, fields, menus); lg reading text and the titles of
+ * dialogs and panes; xl the title of a page or of a mail. Réglages > Taille du texte moves it as a whole.
+ * Avatar initials, emoji and file-type plates are drawn to the size of their glyph, not taken from it.
+ */
 export const fontSize = {
   xs: '11px',
   sm: '12px',
   md: '13px',
-  base: '14px',
-  lg: '15px',
-  xl: '20px',
+  lg: '14px',
+  xl: '18px',
 } as const;
 
 export const fontWeight = {
@@ -113,26 +119,30 @@ export const radius = {
 } as const;
 
 export const space = {
+  /** A nudge inside a small control; everything else sits on the 4 px grid. */
   '1': '2px',
   '2': '4px',
-  '3': '6px',
   '4': '8px',
-  '5': '10px',
   '6': '12px',
-  '7': '14px',
   '8': '16px',
   '10': '20px',
   '12': '24px',
+  '16': '32px',
 } as const;
 
 export const size = {
   sidebar: '260px',
   bottomBar: '56px',
   navItem: '32px',
-  accountRow: '34px',
-  appButton: '34px',
-  iconButton: '36px',
-  primaryButton: '40px',
+  accountRow: '32px',
+  appButton: '32px',
+  iconButton: '32px',
+  primaryButton: '36px',
+  /** Fields, selects, search fields and buttons: one height for every control. */
+  control: '32px',
+  controlSm: '28px',
+  /** Chips, attachment plates, small toggles in a row. */
+  chip: '24px',
   avatar: '28px',
   icon: '18px',
   iconSmall: '14px',

@@ -3,7 +3,7 @@
   flex-shrink: 0;
   align-items: center;
   gap: var(--space-4);
-  height: 30px;
+  height: var(--size-control-sm);
   padding: 0 var(--space-8);
   border-bottom: 1px solid var(--c-line);
   font-size: var(--fs-sm);

@@ -17,11 +17,11 @@
 .item {
   display: flex;
   align-items: center;
-  gap: var(--space-5);
-  padding: var(--space-5) var(--space-6);
+  gap: var(--space-6);
+  padding: var(--space-4) var(--space-6);
   border-radius: var(--radius-control);
   color: var(--c-ink);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
   cursor: pointer;
   outline: none;
 }
@@ -40,7 +40,7 @@
 
 .separator {
   height: 1px;
-  margin: var(--space-2) var(--space-3);
+  margin: var(--space-2) var(--space-4);
   background: var(--c-line);
 }
 

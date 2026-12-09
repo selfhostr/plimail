@@ -26,12 +26,12 @@
   align-items: center;
   gap: var(--space-4);
   max-width: 520px;
-  height: 38px;
+  height: var(--size-control);
   padding: 0 var(--space-6);
   border-radius: var(--radius-block);
   background: var(--c-surface-2);
   color: var(--c-ink-3);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
 }
 
 .search:focus-within {
@@ -45,7 +45,7 @@
   border: 0;
   background: transparent;
   color: var(--c-ink);
-  font: var(--fs-base) var(--font-ui);
+  font: var(--fs-md) var(--font-ui);
   outline: none;
 }
 
@@ -54,11 +54,11 @@
   grid-template-columns: 36px minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
   gap: var(--space-8);
-  height: 56px;
+  height: 48px;
   padding: 0 var(--space-8);
   border-radius: var(--radius-block);
   color: var(--c-ink-2);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
   text-decoration: none;
   outline: none;
 }
@@ -136,11 +136,11 @@ a.row[data-selected] {
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-3);
-  height: 26px;
-  padding: 0 var(--space-5);
+  gap: var(--space-4);
+  height: var(--size-chip);
+  padding: 0 var(--space-4);
   flex-shrink: 0;
-  border-radius: 13px;
+  border-radius: 12px;
   background: var(--c-line);
   color: var(--c-ink);
   font-size: var(--fs-sm);

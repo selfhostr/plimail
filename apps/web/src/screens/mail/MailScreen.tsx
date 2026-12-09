@@ -104,7 +104,8 @@ export function MailScreen({
   useUndoKeys();
   usePendingOverlay();
 
-  const afterRemove = usePreferences().data?.afterRemove ?? 'list';
+  const preferences = usePreferences().data;
+  const afterRemove = preferences?.afterRemove ?? 'list';
   const accounts = useAccounts();
   const ownAddresses = new Set(
     (accounts.data ?? []).flatMap((a) => [a.email_address, ...a.aliases.map((al) => al.email)].map(lower)),
@@ -479,7 +480,9 @@ export function MailScreen({
                 endDrag();
               }}
               ownAddresses={ownAddresses}
-              accountMarks={unified ? accountMarks(accounts.data) : undefined}
+              accountMarks={
+                unified ? accountMarks(accounts.data, preferences?.showAccountColors !== false) : undefined
+              }
               now={now}
             />
           </section>

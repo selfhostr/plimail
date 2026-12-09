@@ -612,7 +612,7 @@ function MessageContent({
   const reactions = useReactions(m.id);
   const prefs = usePreferences();
   const qc = useQueryClient();
-  const mark = accountMarks(useAccounts().data)?.get(m.account_id);
+  const mark = accountMarks(useAccounts().data, prefs.data?.showAccountColors !== false)?.get(m.account_id);
   const [chosenTheme, setTheme] = useState<BodyTheme | null>(null);
   const [images, setImages] = useState(false);
   const [preview, setPreview] = useState<Attachment | null>(null);

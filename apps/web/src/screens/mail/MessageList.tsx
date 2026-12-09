@@ -427,7 +427,7 @@ function MessageRow(
               <Marked text={subject} />
             </span>
             <span className={s.account} data-account-mark>
-              <AccountDot color={mark.color} />
+              {mark.color ? <AccountDot color={mark.color} /> : null}
               {mark.name}
             </span>
           </span>

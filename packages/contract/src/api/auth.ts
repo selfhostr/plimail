@@ -159,6 +159,8 @@ export const Preferences = z.object({
   mutedThreads: z.array(MutedThread).max(1000).optional(),
   /** New key: when push stays silent (the unread counts and the open app still update). Absent: never. */
   quietHours: QuietHours.optional(),
+  /** New key, default `true`: the colour of each account in the message lists that gather several mailboxes. `false`: the name alone. */
+  showAccountColors: z.boolean().optional(),
 });
 
 /** `PATCH /api/auth/preferences`: any subset; the server checks and normalizes each key. */

@@ -47,6 +47,7 @@ const BOOLEAN_KEYS = [
   'gravatarAvatars',
   'tasksEnabled',
   'showMessagePreviews',
+  'showAccountColors',
   ...STRICT_BOOLEANS,
 ];
 

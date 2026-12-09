@@ -32,6 +32,7 @@ const TEXT_KEYS = [
   'syncInterval',
   'language',
   'defaultCalendarId',
+  'upcomingCalendarId',
 ];
 
 /** Booleans the old backend cast with `::boolean`. */

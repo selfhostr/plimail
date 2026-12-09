@@ -1,7 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Select } from '../Controls.tsx';
-import f from '../Fields.module.css';
 import { Empty, ErrorText, Grid, Group, Loading, Note, Row } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
 import { BlockList } from './BlockList.tsx';
@@ -30,7 +29,7 @@ export function RulesSection() {
   ) : null;
 
   return (
-    <div className={f.page}>
+    <>
       <Grid>
         <PlimailRules />
         <BlockList />
@@ -58,6 +57,6 @@ export function RulesSection() {
           </Note>
         </Group>
       </Grid>
-    </div>
+    </>
   );
 }

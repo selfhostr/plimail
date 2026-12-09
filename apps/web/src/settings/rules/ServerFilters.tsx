@@ -4,7 +4,6 @@ import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, useFolders } from '../../app/api.ts';
 import { Select } from '../Controls.tsx';
-import f from '../Fields.module.css';
 import {
   AreaField,
   ConfirmDialog,
@@ -200,7 +199,7 @@ function FilterForm({
       onSubmit={submit}
       onClose={onClose}
     >
-      <div className={`${f.page} ${s.dialogBody}`}>
+      <div className={s.dialogBody}>
         <div className={s.plain}>
           <span className={kit.fieldLabel}>{rt.filterField}</span>
           <Select

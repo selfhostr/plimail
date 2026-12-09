@@ -73,7 +73,7 @@ describe('Réglages › Assistant IA', () => {
     const { main, user } = await open();
     const model = within(main).getByRole('textbox', { name: 'Modèle' }) as HTMLInputElement;
     expect(model.value).toBe('mistral-small-latest');
-    const tip = within(model.parentElement as HTMLElement).getByRole('button', {
+    const tip = within(model.closest('div') as HTMLElement).getByRole('button', {
       name: 'Plus d’informations',
     });
     await user.hover(tip);
@@ -95,7 +95,7 @@ describe('Réglages › Assistant IA', () => {
     expect(model.value).toBe('');
     expect(model.getAttribute('placeholder')).toBe('Nom du modèle');
     await user.hover(
-      within(model.parentElement as HTMLElement).getByRole('button', { name: 'Plus d’informations' }),
+      within(model.closest('div') as HTMLElement).getByRole('button', { name: 'Plus d’informations' }),
     );
     expect((await screen.findByRole('note')).textContent).toMatch(/Obligatoire/);
   });

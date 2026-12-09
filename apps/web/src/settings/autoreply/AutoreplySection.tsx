@@ -5,7 +5,6 @@ import { useMemo, useState } from 'react';
 import { announce } from '../../a11y/announce.ts';
 import { api, useAccounts } from '../../app/api.ts';
 import { Segmented, Select, Toggle } from '../Controls.tsx';
-import f from '../Fields.module.css';
 import { InfoLabel } from '../kit/InfoTip.tsx';
 import {
   AreaField,
@@ -93,7 +92,7 @@ export function AutoreplySection() {
   );
 
   return (
-    <div className={f.page}>
+    <>
       <Grid>
         <Group title={at.reply} info={at.replyHint} wide>
           {list.length > 1 && (
@@ -109,7 +108,7 @@ export function AutoreplySection() {
           {body}
         </Group>
       </Grid>
-    </div>
+    </>
   );
 }
 

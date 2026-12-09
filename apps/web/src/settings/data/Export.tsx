@@ -44,7 +44,7 @@ function ExportRow({
   const { state, run } = useExport(what);
   return (
     <>
-      <Row label={label}>
+      <Row label={label} stacked={controls !== undefined}>
         <Controls>
           {controls}
           {state.kind === 'done' && (

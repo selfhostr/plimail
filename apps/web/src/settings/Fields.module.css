@@ -1,78 +1,4 @@
-/* The rows of a settings list, from docs/design/Reglages.dc.html. */
-.page {
-  --row-gap: 16px;
-  --row-min: 56px;
-  --row-pad: 10px;
-  --lbl-fs: var(--fs-base);
-  --lbl-gap: 3px;
-  --hint-lh: 1.45;
-  --ctl-bg: var(--c-surface-2);
-  --seg-h: 28px;
-  --seg-pad: 12px;
-  --seg-fs: var(--fs-md);
-  --sel-h: 32px;
-  --sel-pad: 10px;
-}
-
-.row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--row-gap);
-  min-height: var(--row-min);
-  padding: var(--row-pad) 16px;
-}
-
-.page .row {
-  border-bottom: 1px solid var(--c-line);
-}
-
-/* The rounded card of a group (Réglages en fenêtre): its rows are separated by a line, the last has none. */
-.card {
-  border: 1px solid var(--c-line);
-  border-radius: var(--radius-card);
-  background: var(--c-surface-raised);
-  overflow: hidden;
-}
-
-.card > .row:last-child {
-  border-bottom: 0;
-}
-
-/* The groups one under the other (side by side they left gaps). */
-.grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-12);
-  align-items: start;
-}
-
-.section {
-  display: flex;
-  flex-direction: column;
-}
-
-.lbl {
-  display: flex;
-  flex-direction: column;
-  gap: var(--lbl-gap);
-  color: var(--c-ink);
-  font-size: var(--lbl-fs);
-}
-
-.hint {
-  color: var(--c-ink-2);
-  font-size: var(--fs-sm);
-  line-height: var(--hint-lh);
-}
-
-.group {
-  margin: 0 0 var(--space-4) var(--space-2);
-  color: var(--c-ink-2);
-  font-size: var(--fs-md);
-  font-weight: var(--fw-medium);
-}
-
+/* The controls of the settings rows (segmented choice, select, switch, key). The row itself is the kit's. */
 .seg {
   display: inline-flex;
   gap: 2px;
@@ -80,7 +6,7 @@
   padding: 3px;
   border: 0;
   border-radius: var(--radius-control);
-  background: var(--ctl-bg);
+  background: var(--c-surface-2);
 }
 
 .seg legend {
@@ -94,11 +20,11 @@
   position: relative;
   display: flex;
   align-items: center;
-  height: var(--seg-h);
-  padding: 0 var(--seg-pad);
+  height: 28px;
+  padding: 0 var(--space-6);
   border-radius: var(--radius-chip);
   color: var(--c-ink-2);
-  font-size: var(--seg-fs);
+  font-size: var(--fs-md);
   cursor: pointer;
 }
 
@@ -127,11 +53,11 @@
 }
 
 .sel {
-  height: var(--sel-h, 34px);
-  padding: 0 var(--sel-pad, 10px);
+  height: var(--size-app-button);
+  padding: 0 var(--space-5);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-control);
-  background: var(--ctl-bg, var(--c-surface-2));
+  background: var(--c-surface-2);
   color: var(--c-ink);
   font: var(--fs-md) var(--font-ui);
 }
@@ -201,11 +127,11 @@
 
 .keyBtn {
   min-width: 72px;
-  height: var(--sel-h, 34px);
-  padding: 0 var(--sel-pad, 10px);
+  height: var(--size-app-button);
+  padding: 0 var(--space-5);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-item);
-  background: var(--ctl-bg, var(--c-surface-2));
+  background: var(--c-surface-2);
   color: var(--c-ink);
   font: var(--fs-md) var(--font-ui);
   cursor: pointer;

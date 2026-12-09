@@ -83,6 +83,8 @@ export function Row({
   hint,
   info,
   lead,
+  hintId,
+  stacked = false,
   children,
 }: {
   label: ReactNode;
@@ -91,15 +93,23 @@ export function Row({
   /** An explanation worth keeping: an (i) next to the label. */
   info?: ReactNode;
   lead?: ReactNode;
+  /** The id of the hint, for the control's `aria-describedby`. */
+  hintId?: string;
+  /** The controls go under the label, for a row whose controls would not fit beside it (a file, two pickers). */
+  stacked?: boolean;
   children?: ReactNode;
 }) {
   return (
-    <div className={s.row}>
+    <div className={cx(s.row, stacked && s.stacked)}>
       <span className={s.lead}>
         {lead}
         <span className={s.lbl}>
           <InfoLabel label={label} info={info} />
-          {hint && <span className={s.hint}>{hint}</span>}
+          {hint && (
+            <span id={hintId} className={s.hint}>
+              {hint}
+            </span>
+          )}
         </span>
       </span>
       {children !== undefined && <span className={s.trail}>{children}</span>}

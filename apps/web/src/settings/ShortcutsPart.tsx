@@ -3,6 +3,7 @@ import { customizable, keyOf, refusal } from '../shortcuts/custom.ts';
 import { t } from '../strings.ts';
 import { Row } from './Controls.tsx';
 import s from './Fields.module.css';
+import { kit } from './kit/Kit.tsx';
 import { usePatchPreferences, usePreferencesQuery } from './prefs.ts';
 
 const c = t.keyChoice;
@@ -32,7 +33,7 @@ export function ShortcutsPart() {
   const changed = customizable.filter((x) => x.id in stored);
 
   return (
-    <div className={`${s.page} ${s.card}`}>
+    <div className={kit.card}>
       {customizable.map((x) => {
         const label = c.actions[x.id] ?? x.id;
         const key = keyOf(x.id);

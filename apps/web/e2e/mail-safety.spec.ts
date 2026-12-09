@@ -85,6 +85,16 @@ for (const theme of ['dark', 'light'] as const) {
 
     // Hover: the real domain at the foot of the pane.
     const body = reading(page).frameLocator('iframe').first();
+    // In the body, the lying link is marked and its tooltip names the real domain; an honest one shows its URL.
+    const lying = body.getByRole('link', { name: 'https://www.paypal.com/signin' });
+    await expect(lying).toHaveAttribute('data-plimail-link', 'suspect');
+    await expect(lying).toHaveAttribute('title', 'Ce lien mène vers paypa1-secure.test');
+    const mark = await lying.evaluate((a) => getComputedStyle(a, '::after').backgroundImage);
+    expect(mark).toContain('data:image/svg+xml');
+    // The keyboard focus shows the real destination too, as the pointer does.
+    await lying.focus();
+    await expect(reading(page).locator('[data-suspicious]')).toContainText('paypa1-secure.test');
+    await lying.blur();
     await body.getByRole('link', { name: 'https://www.paypal.com/signin' }).hover();
     await expect(reading(page).locator('[data-suspicious]')).toContainText('paypa1-secure.test');
     await shot(page, `${theme}-hover`, false);

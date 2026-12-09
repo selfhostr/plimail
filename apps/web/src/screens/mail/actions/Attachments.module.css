@@ -32,12 +32,12 @@
 
 .select {
   height: 32px;
-  padding: 0 var(--space-5);
+  padding: 0 var(--space-6);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-control);
   background: var(--c-surface-2);
   color: var(--c-ink);
-  font: var(--fs-base) var(--font-ui);
+  font: var(--fs-md) var(--font-ui);
 }
 
 .types {
@@ -55,7 +55,7 @@
   border-radius: var(--radius-chip);
   background: transparent;
   color: var(--c-ink-2);
-  font: var(--fs-base) var(--font-ui);
+  font: var(--fs-md) var(--font-ui);
   cursor: pointer;
 }
 
@@ -88,7 +88,7 @@
   align-items: center;
   gap: var(--space-8);
   min-height: 61px;
-  padding: var(--space-6) var(--space-7);
+  padding: var(--space-6) var(--space-8);
   border-radius: var(--radius-block);
   color: var(--c-ink-2);
 }
@@ -113,7 +113,7 @@
 .text {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
 }
 
@@ -129,7 +129,7 @@
   border: 0;
   background: none;
   color: var(--c-ink);
-  font: var(--fs-base) var(--font-ui);
+  font: var(--fs-md) var(--font-ui);
   text-align: left;
   text-decoration: none;
 }

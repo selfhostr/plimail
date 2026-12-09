@@ -30,11 +30,11 @@
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-3);
-  height: 26px;
-  padding: 0 var(--space-5);
+  gap: var(--space-4);
+  height: var(--size-chip);
+  padding: 0 var(--space-4);
   border: 1px solid var(--c-line);
-  border-radius: 13px;
+  border-radius: 12px;
   background: transparent;
   color: var(--c-ink-2);
   font: var(--fw-regular) var(--fs-md) var(--font-ui);
@@ -69,7 +69,7 @@
 .swatches {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3);
+  gap: var(--space-4);
   margin: 0;
   padding: 0;
   border: 0;

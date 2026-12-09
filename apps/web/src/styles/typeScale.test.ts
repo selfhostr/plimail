@@ -1,0 +1,133 @@
+// One type scale and one spacing grid for the whole app. A font size typed in pixels, a token that does not
+// exist, or a padding of 10 or 14 px is how the screens drifted into a dozen sizes and uneven gaps: every
+// stylesheet of apps/web and packages/ui takes its sizes from packages/tokens.
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fontSize, size, space } from '@plimail/tokens';
+import { describe, expect, it } from 'vitest';
+
+const src = join(import.meta.dirname, '..');
+const ui = join(src, '..', '..', '..', 'packages', 'ui', 'src');
+
+/** Font sizes drawn to the size of a glyph rather than read as text: avatar initials, emoji, file-type plates. */
+const GLYPHS: Record<string, string[]> = {
+  'screens/auth/LockScreen.module.css': ['28px'],
+  'screens/contacts/Detail.module.css': ['24px'],
+  'screens/mail/ReadingPane.module.css': ['16px'],
+  'reactions/Reactions.module.css': ['22px'],
+  'screens/compose/Compose.module.css': ['9px', '9px'],
+  'screens/mail/actions/Attachments.module.css': ['9px'],
+  // Collapsed sidebar: the label of a button is hidden by a zero size.
+  'shell/Shell.module.css': ['0'],
+  // The printed sheet of a mail, measured in points like paper.
+  'screens/mail/actions/Extra.module.css': ['16pt', '10pt'],
+};
+
+function stylesheets(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? stylesheets(join(dir, e.name)) : e.name.endsWith('.css') ? [join(dir, e.name)] : [],
+  );
+}
+
+const files = [...stylesheets(src), ...stylesheets(ui)]
+  // Paper is measured in points.
+  .filter((f) => !f.endsWith('print.css'))
+  .map((f) => ({ rel: relative(f.startsWith(ui) ? join(ui, '..', '..') : src, f), css: strip(f) }));
+
+function strip(file: string) {
+  return readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+/** The size in each `font-size` and `font` declaration that is not a `var(--fs-*)`. */
+function literalFontSizes(css: string): string[] {
+  const out: string[] = [];
+  for (const m of css.matchAll(/(?<![\w-])font-size\s*:\s*([^;}]+)/g)) {
+    const v = (m[1] ?? '').trim();
+    if (!/^var\(--fs-[a-z]+\)$/.test(v) && v !== 'inherit' && !v.startsWith('var(--')) out.push(v);
+  }
+  for (const m of css.matchAll(/(?<![\w-])font\s*:\s*([^;}]+)/g)) {
+    const px = (m[1] ?? '').match(/(?<![\w.-])\d+(?:\.\d+)?px\b/);
+    if (px) out.push(px[0]);
+  }
+  return out;
+}
+
+/** Padding, margin and gap lengths off the 4 px grid (0, 1 and 2 px nudges are fine). */
+function offGrid(css: string): string[] {
+  const out: string[] = [];
+  const decl = /(?<![\w-])((?:padding|margin)(?:-[a-z-]+)?|gap|row-gap|column-gap)\s*:\s*([^;}]+)/g;
+  for (const m of css.matchAll(decl)) {
+    const v = m[2] ?? '';
+    for (const px of v.matchAll(/(?<![\w.-])(\d+(?:\.\d+)?)px/g)) {
+      const n = Number(px[1]);
+      if (n > 2 && n % 4 !== 0) out.push(`${m[1]}: ${v.trim()}`);
+    }
+    for (const t of v.matchAll(/--space-(\d+)/g)) {
+      const px = Number.parseInt(space[t[1] as keyof typeof space] ?? 'NaN', 10);
+      if (px > 2 && px % 4 !== 0) out.push(`${m[1]}: ${v.trim()}`);
+    }
+  }
+  return out;
+}
+
+describe('the type scale', () => {
+  it('has five sizes, one step apart, and no in-between base', () => {
+    expect(Object.entries(fontSize)).toEqual([
+      ['xs', '11px'],
+      ['sm', '12px'],
+      ['md', '13px'],
+      ['lg', '14px'],
+      ['xl', '18px'],
+    ]);
+  });
+
+  it('finds a pixel size in font-size and in the font shorthand, not a token', () => {
+    expect(
+      literalFontSizes('a{font-size:24px}b{font:600 12px var(--font-ui)}c{font-size:var(--fs-md)}'),
+    ).toEqual(['24px', '12px']);
+  });
+
+  it('is the only source of font sizes in the stylesheets', () => {
+    const found = files.flatMap(({ rel, css }) => {
+      const allowed = [...(GLYPHS[rel] ?? [])];
+      return literalFontSizes(css)
+        .filter((v) => {
+          const i = allowed.indexOf(v);
+          if (i < 0) return true;
+          allowed.splice(i, 1);
+          return false;
+        })
+        .map((v) => `${rel}: ${v}`);
+    });
+    expect(found).toEqual([]);
+  });
+});
+
+describe('the spacing grid', () => {
+  it('flags 10 and 14 px and the old 6 px token, not 8, 2 or a calc of the grid', () => {
+    expect(offGrid('a{padding:10px 14px;gap:8px;margin:2px}')).toEqual([
+      'padding: 10px 14px',
+      'padding: 10px 14px',
+    ]);
+    expect(offGrid('a{gap:var(--space-4);margin:calc(-1 * var(--space-2))}')).toEqual([]);
+  });
+
+  it('keeps every padding, margin and gap on 4 px', () => {
+    expect(files.flatMap(({ rel, css }) => offGrid(css).map((d) => `${rel}: ${d}`))).toEqual([]);
+  });
+
+  it('only names tokens that exist', () => {
+    const known = new Set([
+      ...Object.keys(fontSize).map((k) => `--fs-${k}`),
+      ...Object.keys(space).map((k) => `--space-${k}`),
+      ...Object.keys(size).map((k) => `--size-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`),
+    ]);
+    const found = files.flatMap(({ rel, css }) =>
+      [...css.matchAll(/var\((--(?:fs|space|size)-[\w-]+)/g)]
+        .map((m) => m[1] ?? '')
+        .filter((name) => !known.has(name))
+        .map((name) => `${rel}: ${name}`),
+    );
+    expect(found).toEqual([]);
+  });
+});

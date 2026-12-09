@@ -3,7 +3,7 @@
 .disclose {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-4);
   max-width: 220px;
   padding: var(--space-2) var(--space-4);
   border: 0;

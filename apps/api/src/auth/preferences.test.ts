@@ -315,6 +315,14 @@ describe('default calendar', () => {
   });
 });
 
+describe('sender address', () => {
+  it('keeps showSenderAddress as a boolean', () => {
+    expect(normalizePreferencesPatch({ showSenderAddress: false })).toEqual({
+      set: { showSenderAddress: false },
+    });
+  });
+});
+
 describe('saved searches', () => {
   const id = '5B0D3C3E-2F43-4F6B-9A8E-0C1D2E3F4A5B';
   const ERROR = { error: 'savedSearches must be an array of { id, name, q }' };

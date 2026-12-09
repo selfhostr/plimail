@@ -711,10 +711,18 @@ function MessageContent({
   })();
 
   const address = m.from_email && from !== m.from_email ? m.from_email : null;
-  // The display name alone; its address is one hover (or focus) away. Inside the fold button it is a title,
-  // since a focusable child of a button would nest two controls.
+  // The address beside the name, unless the user turned it off: then the name alone, the address one hover (or
+  // focus) away. Inside the fold button it is a title, since a focusable child of a button would nest two controls.
+  const showAddress = prefs.data?.showSenderAddress !== false;
   const nameLabel = !address ? (
     from
+  ) : showAddress ? (
+    <>
+      {from}
+      <span className={s.senderAddress} data-sender-address title={address}>
+        {address}
+      </span>
+    </>
   ) : onFold ? (
     <span title={address}>{from}</span>
   ) : (

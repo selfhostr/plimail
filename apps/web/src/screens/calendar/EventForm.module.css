@@ -93,7 +93,7 @@
 .input,
 .row > select.input {
   min-width: 0;
-  height: 32px;
+  height: var(--size-control);
   padding: 0 var(--space-4);
   border: 1px solid transparent;
   border-radius: var(--radius-item);
@@ -241,7 +241,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
-  height: 28px;
+  height: var(--size-control-sm);
   padding: 0 var(--space-4) 0 var(--space-2);
   border-radius: 14px;
   background: var(--c-line);
@@ -281,7 +281,7 @@
 .guestInput {
   flex: 1;
   min-width: 140px;
-  height: 28px;
+  height: var(--size-control-sm);
   border: 0;
   background: transparent;
   color: var(--c-ink);

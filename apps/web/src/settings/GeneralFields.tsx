@@ -52,7 +52,7 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
           />
         )}
       </Row>
-      <Row label={g.density}>
+      <Row label={g.density} hint={g.densityHint}>
         {() => (
           <Segmented<Density>
             legend={g.density}

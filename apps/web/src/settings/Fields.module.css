@@ -1,8 +1,8 @@
 /* The rows of a settings list, from docs/design/Reglages.dc.html. */
 .page {
   --row-gap: 16px;
-  --row-min: 32px;
-  --row-pad: 8px;
+  --row-min: var(--size-control);
+  --row-pad: var(--density-row);
   --lbl-fs: var(--fs-md);
   --lbl-gap: 2px;
   --hint-lh: 1.45;

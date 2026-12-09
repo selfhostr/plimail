@@ -107,7 +107,7 @@
   align-items: center;
   gap: var(--space-4);
   min-width: 0;
-  height: 32px;
+  height: var(--size-control);
   padding: 0;
   border: 0;
   background: transparent;
@@ -152,7 +152,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
-  height: 28px;
+  height: var(--size-control-sm);
   padding: 0 var(--space-4) 0 var(--space-2);
   border-radius: 14px;
   background: var(--c-line);
@@ -202,7 +202,7 @@
 .recipientInput {
   flex: 1;
   min-width: 120px;
-  height: 28px;
+  height: var(--size-control-sm);
   border: 0;
   background: transparent;
   color: var(--c-ink);
@@ -224,7 +224,7 @@
 
 .subject {
   flex: 1;
-  height: 32px;
+  height: var(--size-control);
   border: 0;
   background: transparent;
   color: var(--c-ink);
@@ -643,7 +643,7 @@
 }
 
 .modal .dialog {
-  padding: var(--space-10);
+  padding: calc(var(--density-pane) - 4px);
 }
 
 .dialogTitle {
@@ -726,7 +726,7 @@
 }
 
 .toastAction {
-  height: 28px;
+  height: var(--size-control-sm);
   padding: 0 var(--space-4);
   border: 0;
   border-radius: var(--radius-item);

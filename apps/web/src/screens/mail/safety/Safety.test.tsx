@@ -161,6 +161,26 @@ describe('links', () => {
     expect(opened).toHaveBeenCalledWith('https://paypa1-secure.test/login', '_blank', 'noopener,noreferrer');
   });
 
+  it('marks a lying link in the body and gives every link its real destination as tooltip', async () => {
+    await open(PHISHING);
+    const doc = await bodyFrame(
+      '<a id="bad" href="https://paypa1-secure.test/login" title="https://www.paypal.com">https://www.paypal.com/signin</a>' +
+        '<a id="ok" href="https://www.paypal.com/fr/help" data-plimail-link="suspect">Aide</a>' +
+        '<a id="top" href="#top">Haut</a><img name="querySelectorAll" src="cid:x">',
+    );
+    const bad = doc.getElementById('bad') as HTMLAnchorElement;
+    const ok = doc.getElementById('ok') as HTMLAnchorElement;
+    await waitFor(() => expect(bad.getAttribute('data-plimail-link')).toBe('suspect'));
+    // The mail's own title said paypal.com: the tooltip says where it goes.
+    expect(bad.getAttribute('title')).toBe('Ce lien mène vers paypa1-secure.test');
+    expect(ok.getAttribute('data-plimail-link')).toBeNull();
+    expect(ok.getAttribute('title')).toBe('https://www.paypal.com/fr/help');
+    expect(doc.getElementById('top')?.getAttribute('title')).toBeNull();
+    // The body's <img name="querySelectorAll"> shadows the document's own method: through the prototype.
+    const styles = [...Document.prototype.querySelectorAll.call(doc, 'style')];
+    expect(styles.some((x) => x.textContent?.includes('data-plimail-link'))).toBe(true);
+  });
+
   it('names a look-alike domain in both forms', async () => {
     vi.spyOn(window, 'open').mockReturnValue(null);
     await open(PHISHING);

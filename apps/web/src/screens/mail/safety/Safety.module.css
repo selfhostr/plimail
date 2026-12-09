@@ -21,6 +21,27 @@
   outline-offset: 2px;
 }
 
+/* "Externe": a quiet word in a frame, not a control (kMail): no icon that would read as a link. */
+.external {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  margin-left: var(--space-4);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--c-line-strong);
+  border-radius: 6px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  line-height: 1;
+  vertical-align: middle;
+  cursor: default;
+}
+
+.external + .signs {
+  margin-left: var(--space-2);
+}
+
 .signs > span:not(.srOnly) {
   min-height: 20px;
   padding: 0 var(--space-3);

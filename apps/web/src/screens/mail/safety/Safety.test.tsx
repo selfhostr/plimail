@@ -2,11 +2,9 @@ import '../../../test/pgpRealm.ts';
 // The safety signs in the reading pane, against the MSW mailbox's "Exemples" folder (safetyFixtures.ts).
 import { configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { accounts, id } from '../../../mocks/fixtures.ts';
 import { ENCRYPTED, NAMESAKE, PHISHING, SAFETY_FOLDER, SIGNED } from '../../../mocks/safetyFixtures.ts';
-import { server } from '../../../mocks/server.ts';
 import { renderApp } from '../../../test/renderApp.tsx';
 
 const selfhostr = accounts[1]?.id as string;
@@ -59,7 +57,7 @@ describe('sender', () => {
   it('says a failed authentication loudly, and a first contact', async () => {
     await open(PHISHING);
     const signs = await within(reading()).findByRole('button', {
-      name: signsName('Non authentifié', 'Premier contact', 'Externe'),
+      name: signsName('Non authentifié', 'Premier contact'),
     });
     expect(
       within(reading()).getByText(
@@ -75,7 +73,7 @@ describe('sender', () => {
   it("warns when a contact's name comes from another address, even when that address passes", async () => {
     await open(NAMESAKE);
     await within(reading()).findByRole('button', {
-      name: signsName('Vérifié', 'Premier contact', 'Externe'),
+      name: signsName('Vérifié', 'Premier contact'),
     });
     expect(
       await within(reading()).findByText(
@@ -91,7 +89,7 @@ describe('sender', () => {
     // OpenPGP.js loads on first use, and the signature is checked in the browser.
     const signs = await within(reading()).findByRole(
       'button',
-      { name: signsName('Vérifié', 'Externe', 'Signature valide') },
+      { name: signsName('Vérifié', 'Signature valide') },
       { timeout: 15_000 },
     );
     await userEvent.click(signs);
@@ -100,7 +98,7 @@ describe('sender', () => {
 
   it('shows an encrypted message, relayed by a list', async () => {
     await open(ENCRYPTED);
-    await within(reading()).findByRole('button', { name: signsName('Via un relais', 'Externe', 'Chiffré') });
+    await within(reading()).findByRole('button', { name: signsName('Via un relais', 'Chiffré') });
   });
 
   it('shows no sign when the API sends no safety field', async () => {
@@ -111,10 +109,19 @@ describe('sender', () => {
     expect(within(reading()).queryByRole('button', { name: /Sécurité de l'expéditeur/ })).toBeNull();
   });
 
-  it('shows nothing for "Externe" on a personal domain: no one else in the contacts there', async () => {
-    server.use(http.get('*/api/contacts', () => HttpResponse.json({ contacts: [], total: 0 })));
+  it('tags a sender outside the user\'s domains "Externe", beside the name and outside the signs button', async () => {
     await open(PHISHING);
-    await within(reading()).findByRole('button', { name: signsName('Non authentifié', 'Premier contact') });
+    const tag = await within(reading()).findByText('Externe');
+    const wrap = tag.closest('[data-external]') as HTMLElement;
+    expect(wrap).toBeTruthy();
+    expect(wrap.closest('button')).toBeNull();
+    expect(wrap.getAttribute('title')).toContain('selfhostr.test');
+  });
+
+  it("does not tag a sender on one of the user's domains", async () => {
+    await renderApp(`/mail/${selfhostr}/INBOX?m=${id(7001)}`);
+    await within(reading()).findByRole('heading', { name: /shadow run G3/ });
+    expect(within(reading()).queryByText('Externe')).toBeNull();
   });
 });
 

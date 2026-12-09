@@ -68,9 +68,12 @@ for (const theme of ['dark', 'light'] as const) {
     const signs = reading(page).getByRole('button', { name: /^Sécurité de l'expéditeur/ });
     // Chromium puts a space around each plate in the name: commas are what matters.
     await expect(signs).toHaveAccessibleName(
-      /^Sécurité de l'expéditeur : Non authentifié ?, Premier contact ?, Externe$/,
+      /^Sécurité de l'expéditeur : Non authentifié ?, Premier contact$/,
     );
     await expect(reading(page).getByText(/n'a pas pu être authentifié/)).toBeVisible();
+    // "Externe" is a tag beside the name (kMail), not a button.
+    await expect(reading(page).locator('[data-external]')).toHaveText('Externe');
+    await expect(reading(page).getByRole('button', { name: /Externe/ })).toHaveCount(0);
     await axe(page);
     await shot(page, `${theme}-phishing`);
 
@@ -118,9 +121,7 @@ for (const theme of ['dark', 'light'] as const) {
     await shot(page, `${theme}-namesake`);
 
     await go(page, `/mail/${SELFHOSTR}/Exemples?m=${SIGNED}`);
-    await expect(
-      reading(page).getByRole('button', { name: /Vérifié ?, Externe ?, Signature valide/ }),
-    ).toBeVisible();
+    await expect(reading(page).getByRole('button', { name: /Vérifié ?, Signature valide/ })).toBeVisible();
     await axe(page);
     await shot(page, `${theme}-signed`);
   });

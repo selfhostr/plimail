@@ -810,9 +810,9 @@ function MessageContent({
               {t.images.show}
             </Button>
             {sender ? (
-              <Button className={s.imagesAction} onPress={() => void always(sender)}>
+              <button type="button" className={s.imagesQuiet} onClick={() => void always(sender)}>
                 {t.images.always}
-              </Button>
+              </button>
             ) : null}
           </span>
         </section>

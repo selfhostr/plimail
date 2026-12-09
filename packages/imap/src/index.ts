@@ -1,4 +1,5 @@
 export * from './actions/index.ts';
+export * from './antispam/index.ts';
 export * from './body/index.ts';
 export * from './categories/index.ts';
 export * from './conn/index.ts';

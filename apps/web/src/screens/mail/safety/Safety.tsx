@@ -256,9 +256,7 @@ export function ExternalTag({
   if (!fromEmail || ownAddresses.has(fromEmail.toLowerCase()) || !isExternal(fromEmail, domains)) return null;
   return (
     <span className={s.external} title={st.externalText([...domains].join(', '))} data-external>
-      <Badge kind="plate" tone="neutral" icon={<IconExternal />}>
-        {st.external}
-      </Badge>
+      {st.external}
     </span>
   );
 }

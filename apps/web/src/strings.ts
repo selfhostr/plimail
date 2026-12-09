@@ -1037,6 +1037,8 @@ export const t = {
     densityNormal: 'Normale',
     densityAiry: 'Aérée',
     threads: 'Regrouper en fils de discussion',
+    accountColors: 'Couleur des comptes',
+    accountColorsHint: 'Un repère de couleur par compte dans les listes qui réunissent plusieurs boîtes.',
     markRead: 'Marquer comme lu',
     markReadOptions: {
       immediate: "À l'ouverture",

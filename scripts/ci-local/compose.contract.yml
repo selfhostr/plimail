@@ -1,0 +1,37 @@
+# The services the Contract workflow gets from GitHub `services:` plus Dovecot, as one compose project so that
+# run.sh (which runs it from the trusted bin directory, not from the PR) can start and remove them together (the project name is set by run.sh, never by this file).
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: plimail
+      POSTGRES_PASSWORD: plimail
+      POSTGRES_DB: plimail_contract
+    ports: ["5433:5432"]
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U plimail"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  radicale:
+    image: tomsquest/docker-radicale:latest
+    ports: ["15232:5232"]
+  mailpit:
+    image: axllent/mailpit:latest
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+    ports: ["1025:1025"]
+  dovecot:
+    image: dovecot/dovecot:latest
+    ports: ["127.0.0.1:1143:143", "127.0.0.1:2424:24"]
+    volumes:
+      - ${PLIMAIL_CI_WORK}/lab/dovecot/dovecot.conf:/etc/dovecot/dovecot.conf:ro
+      - ${PLIMAIL_CI_WORK}/lab/dovecot/users:/etc/dovecot/users:ro
+    tmpfs: ["/srv/vmail:uid=1000,gid=1000,mode=0770"]
+    healthcheck:
+      test: ["CMD-SHELL", "doveadm service status >/dev/null 2>&1 || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

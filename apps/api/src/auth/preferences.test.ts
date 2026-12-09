@@ -315,6 +315,17 @@ describe('default calendar', () => {
   });
 });
 
+describe('upcoming calendar', () => {
+  it('stores the id of the calendar the « À venir » tile lists, and an empty one for all of them', () => {
+    expect(normalizePreferencesPatch({ upcomingCalendarId: 'cal-1' })).toEqual({
+      set: { upcomingCalendarId: 'cal-1' },
+    });
+    expect(normalizePreferencesPatch({ upcomingCalendarId: '' })).toEqual({
+      set: { upcomingCalendarId: '' },
+    });
+  });
+});
+
 describe('saved searches', () => {
   const id = '5B0D3C3E-2F43-4F6B-9A8E-0C1D2E3F4A5B';
   const ERROR = { error: 'savedSearches must be an array of { id, name, q }' };

@@ -10,6 +10,7 @@ import { CalendarSection } from './calendar/CalendarSection.tsx';
 import { ContactsSection } from './contacts/ContactsSection.tsx';
 import { DataSection } from './data/DataSection.tsx';
 import { GeneralFields } from './GeneralFields.tsx';
+import { JunkSection } from './junk/JunkSection.tsx';
 import { NotificationsSection } from './notifications/NotificationsSection.tsx';
 import { RulesSection } from './rules/RulesSection.tsx';
 import { ShortcutsPart } from './ShortcutsPart.tsx';
@@ -33,6 +34,7 @@ export const sectionContent: Record<SectionId, ComponentType | Part[]> = {
     { id: 'behaviour', Content: BehaviourPart },
     { id: 'shortcuts', Content: ShortcutsPart },
     { id: 'rules', Content: RulesSection },
+    { id: 'junk', Content: JunkSection },
     { id: 'autoreply', Content: AutoreplySection },
     { id: 'signatures', Content: SignaturesSection },
     { id: 'notifications', Content: NotificationsSection },

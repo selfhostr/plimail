@@ -34,6 +34,7 @@ export const k = {
     data: 'Exporter, importer, retirer un compte ou supprimer votre compte Plimail.',
     signatures: 'Une bibliothèque de signatures, puis laquelle va avec chaque compte et chaque identité.',
     rules: 'Ce qui arrive au courrier entrant : règles de Plimail et filtres du serveur.',
+    junk: 'Le courrier indésirable rangé automatiquement, et ce que le filtre a appris de vos choix.',
     autoreply: 'Une réponse automatique pendant votre absence, compte par compte, une fois par expéditeur.',
     notifications: 'Les notifications de ce navigateur, et les comptes qui en envoient.',
     calendar: 'Les agendas affichés, le fuseau horaire et le premier jour de la semaine.',

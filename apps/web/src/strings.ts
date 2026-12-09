@@ -654,6 +654,9 @@ export const t = {
     failed: 'Non authentifié',
     relayed: 'Via un relais',
     firstContact: 'Premier contact',
+    autoJunk: 'Classé indésirable automatiquement',
+    autoJunkText: (percent: number) =>
+      `Le filtre automatique l’a déplacé dans Indésirables (certitude ${percent} %). S’il ne l’est pas, choisissez « Pas indésirable » : il revient dans la boîte de réception et le filtre en tient compte.`,
     external: 'Externe',
     encrypted: 'Chiffré',
     signed: 'Signé',
@@ -1010,6 +1013,7 @@ export const t = {
     data: 'Données et confidentialité',
     signatures: 'Signatures',
     rules: 'Règles et filtres',
+    junk: 'Courrier indésirable',
     autoreply: 'Répondeur',
     notifications: 'Notifications',
     calendar: 'Agenda',

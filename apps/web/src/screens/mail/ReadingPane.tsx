@@ -87,6 +87,7 @@ import s from './ReadingPane.module.css';
 import { ReadReceipt } from './Receipt.tsx';
 import { appBodyTheme, readReadingTheme, saveReadingTheme } from './readingTheme.ts';
 import { attachmentRisk, plainName, saveFile } from './safety/attachments.ts';
+import { useAutoJunkSign } from './safety/autoJunk.tsx';
 import { IconAlert } from './safety/icons.tsx';
 import type { LinkInfo } from './safety/links.ts';
 import safety from './safety/Safety.module.css';
@@ -649,7 +650,9 @@ function MessageContent({
     body: loaded,
     ownAddresses,
   });
+  const autoJunk = useAutoJunkSign(m.id, useIsJunk(m.account_id, m.folder));
   const signs = [
+    ...(autoJunk ? [autoJunk] : []),
     ...(loaded?.pgp ? safe.signs.filter((x) => x.key !== 'encrypted' && x.key !== 'signed') : safe.signs),
     ...pgp.signs,
   ];

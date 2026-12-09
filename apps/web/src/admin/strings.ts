@@ -11,12 +11,15 @@ export const ad = {
   sections: {
     users: 'Utilisateurs',
     signup: 'Inscriptions',
+    email: 'E-mail système',
     health: 'Santé',
     audit: "Journal d'audit",
   } satisfies Record<AdminSectionId, string>,
   hints: {
     users: 'Les comptes de cette instance : rôles, double authentification, sessions et suppression.',
     signup: 'Qui peut créer un compte, et les invitations envoyées.',
+    email:
+      "Le compte SMTP par lequel l'instance envoie ses propres mails : invitations et réinitialisations.",
     health:
       "L'état de chaque service et des comptes mail. Un compte en échec s'affiche ici, jamais en silence.",
     audit: 'Les connexions et les actions des administrateurs, les plus récentes en premier.',
@@ -175,6 +178,38 @@ export const ad = {
         : "Aucun mail système n'est configuré : copiez le lien et transmettez-le vous-même.",
     link: "Lien d'inscription",
     close: 'Fermer',
+  },
+
+  email: {
+    title: 'Serveur SMTP',
+    info: "Ce compte n'envoie que les mails de l'instance. Le courrier des utilisateurs part par leurs propres comptes.",
+    host: 'Serveur SMTP',
+    port: 'Port',
+    portHint: '465 : TLS implicite. Tout autre port : STARTTLS, avec certificat vérifié.',
+    user: "Nom d'utilisateur",
+    pass: 'Mot de passe',
+    passKept: 'Mot de passe enregistré : laissez vide pour le conserver.',
+    passNone: 'Aucun mot de passe enregistré.',
+    fromName: "Nom de l'expéditeur",
+    fromEmail: "Adresse de l'expéditeur",
+    fromEmailHint: "Par défaut, le nom d'utilisateur.",
+    save: 'Enregistrer',
+    saved: 'Réglages enregistrés.',
+    test: 'Tester la connexion',
+    testOk: 'Connexion au serveur SMTP réussie : identifiants acceptés. Aucun mail envoyé.',
+    testFailed: (why: string) => `Le test a échoué : ${why}`,
+    smtpOff: "L'envoi de mail est désactivé sur ce serveur (SMTP_DISABLED).",
+    notConfigured: 'Aucun mail système configuré : invitations et réinitialisations ne partent pas.',
+    configured: (host: string) => `Configuré : ${host}`,
+    remove: 'Supprimer la configuration',
+    removeConfirm: {
+      title: 'Supprimer la configuration du mail système ?',
+      body: "Les invitations et les réinitialisations de mot de passe ne partiront plus tant qu'un autre serveur n'est pas configuré.",
+      action: 'Supprimer',
+    },
+    removed: 'Configuration supprimée.',
+    required: 'Obligatoire.',
+    badPort: 'Un port de 1 à 65535.',
   },
 
   health: {

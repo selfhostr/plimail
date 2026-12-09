@@ -689,6 +689,7 @@ export const t = {
       `Ce mail porte votre nom, ${name}, mais vient de ${real}, qui n'est pas une de vos adresses.`,
     // Links
     linkTo: 'Mène à',
+    linkLeadsTo: (host: string) => `Ce lien mène vers ${host}`,
     linkWarning: 'Lien suspect',
     linkTitle: 'Ce lien ne mène peut-être pas où vous croyez',
     mismatch: (shown: string, real: string) => `Le texte du lien affiche ${shown}, mais il mène à ${real}.`,

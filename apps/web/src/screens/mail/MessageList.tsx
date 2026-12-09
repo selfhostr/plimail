@@ -16,6 +16,7 @@ import { Favicon } from './Favicon.tsx';
 import { fullDate, rowTime, senderLabel, threadTime } from './format.ts';
 import { IconCheck, IconThreadChevron, ThreadConnector } from './icons.tsx';
 import type { Entry, Item } from './items.ts';
+import { isListKey } from './keyboard.ts';
 import s from './MessageList.module.css';
 import { snoozeWhen } from './snooze.tsx';
 
@@ -40,6 +41,8 @@ export type ListProps = {
   onOpen: (id: string) => void;
   hrefFor: (id: string) => string;
   onCursor: (id: string) => void;
+  /** ↑ ↓ Début Fin Page↑ Page↓ in the list: `from` is the row the key was pressed on, `page` how many rows fit. */
+  onListKey: (key: string, from: string | undefined, page: number) => void;
   onStar: (entry: Entry) => void;
   /** Messages picked for a bulk action. */
   checked: ReadonlySet<string>;
@@ -136,7 +139,23 @@ export function MessageList(props: ListProps) {
   }
 
   return (
-    <div ref={scrollRef} className={s.scroll}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: the rows are the focusable elements; this only hears their arrow keys
+    <div
+      ref={scrollRef}
+      className={s.scroll}
+      onKeyDown={(e) => {
+        if (e.defaultPrevented || !isListKey(e) || !(e.target instanceof HTMLElement)) return;
+        // A menu or a field inside a row keeps its own arrows.
+        if (e.target.closest('input, textarea, select, [role="menu"], [role="listbox"]')) return;
+        e.preventDefault();
+        const from = e.target.closest<HTMLElement>('[data-row]')?.dataset.row;
+        props.onListKey(
+          e.key,
+          from,
+          Math.max(Math.floor((scrollRef.current?.clientHeight ?? 0) / 61) - 1, 1),
+        );
+      }}
+    >
       <div className={s.inner} style={{ height: virtualizer.getTotalSize() }}>
         {virtualItems.map((v) => {
           const item = items[v.index];

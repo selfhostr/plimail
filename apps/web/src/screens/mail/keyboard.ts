@@ -170,3 +170,31 @@ export function useShortcuts(handler: (shortcut: Shortcut) => boolean | undefine
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 }
+
+/** The keys that walk the list with the focus on it, and open each mail they stop at. */
+const LIST_KEYS: ReadonlySet<string> = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End', 'PageDown', 'PageUp']);
+
+export function isListKey(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>) {
+  return LIST_KEYS.has(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+}
+
+/** Where a list key lands: the index of the row to go to, which stays put at either end. `from` -1 is no row yet. */
+export function listTarget(key: string, from: number, count: number, page: number): number | null {
+  if (count <= 0 || !LIST_KEYS.has(key)) return null;
+  const last = count - 1;
+  const clamp = (n: number) => Math.min(Math.max(n, 0), last);
+  switch (key) {
+    case 'ArrowDown':
+      return from < 0 ? 0 : clamp(from + 1);
+    case 'ArrowUp':
+      return from < 0 ? last : clamp(from - 1);
+    case 'PageDown':
+      return clamp((from < 0 ? 0 : from) + Math.max(page, 1));
+    case 'PageUp':
+      return clamp((from < 0 ? 0 : from) - Math.max(page, 1));
+    case 'Home':
+      return 0;
+    default:
+      return last;
+  }
+}

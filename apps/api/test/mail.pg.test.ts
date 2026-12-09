@@ -1863,6 +1863,27 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       });
     });
 
+    it("teaches the junk filter: spam, then ham moves the example over and undoes the filter's move", async () => {
+      const a = await msg('INBOX');
+      // the filter had moved it before (specs/api/junk-filter.md): the journal says so until "not spam"
+      await q(
+        `INSERT INTO spam_log (user_id, account_id, message_row_id, message_id, score, outcome, folder)
+         SELECT $1, account_id, id, message_id, 0.97, 'moved', 'Junk' FROM messages WHERE id = $2`,
+        [userId, a.id],
+      );
+      const training = () =>
+        q('SELECT label, source FROM spam_training WHERE user_id = $1', [userId]) as Promise<Row[]>;
+      await call('POST', `/api/mail/messages/${a.id}/spam`);
+      expect(await training()).toEqual([{ label: 'spam', source: 'mark' }]);
+      // already in Junk: still the user's word, learned once
+      await call('POST', `/api/mail/messages/${a.id}/spam`);
+      expect(await training()).toEqual([{ label: 'spam', source: 'mark' }]);
+      await call('POST', `/api/mail/messages/${a.id}/ham`);
+      expect(await training()).toEqual([{ label: 'ham', source: 'mark' }]);
+      const [log] = await q('SELECT overturned_at FROM spam_log WHERE user_id = $1', [userId]);
+      expect(log?.overturned_at).not.toBeNull();
+    });
+
     it('moves a message in a secondary spam-like folder to the resolved spam folder', async () => {
       await folder('Bulk Mail');
       const b = await msg('Bulk Mail');

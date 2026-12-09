@@ -9,6 +9,7 @@ export * from './api/calendar.ts';
 export * from './api/categories.ts';
 export * from './api/contacts.ts';
 export * from './api/dav-discovery.ts';
+export * from './api/junk-filter.ts';
 export * from './api/mail-actions.ts';
 export * from './api/mail-read.ts';
 export * from './api/mail-send.ts';

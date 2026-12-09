@@ -6,6 +6,7 @@
 // - One delete per message at a time (INV-03).
 import type { MessageRef } from '@plimail/contract';
 import type { Database } from '@plimail/core';
+import { learnFromMark, markedMessage, type SpamRow } from '@plimail/imap';
 import { sql } from 'kysely';
 import type { MailContext } from './context.ts';
 import type { FlagName, MovedRef } from './engine.ts';
@@ -676,11 +677,17 @@ export async function moveSpam(
   const mappings = mappingsOf(account?.folder_mappings);
   const spamPaths = await rolePaths(ctx.db, row.account_id, mappings, 'spam');
   let dest: string;
+  // Read before the move: a move whose new UID is unknown drops the row.
+  const sample = await markedMessage(ctx.db, userId, row.id).catch(() => null);
+  const learn = () => learnMark(ctx, userId, sample, spam);
   if (spam) {
     const [first] = spamPaths;
     if (!first) return { status: 422, error: 'No spam folder configured for this account' };
     // Only the resolved spam folder is "already there": a message in a secondary spam-like folder moves.
-    if (row.folder === first) return { ok: true, alreadyInFolder: true, folder: first };
+    if (row.folder === first) {
+      await learn();
+      return { ok: true, alreadyInFolder: true, folder: first };
+    }
     dest = first;
   } else {
     if (!spamPaths.has(row.folder)) return { status: 400, error: 'Message is not in the spam folder' };
@@ -708,8 +715,22 @@ export async function moveSpam(
       .execute(ctx.db)
       .catch(() => {});
   }
+  await learn();
   ctx.notify(userId, { type: 'folder_updated', accountId: row.account_id, folder: dest });
   return { ok: true, folder: dest, newUid: done.newUid };
+}
+
+/**
+ * A spam or "not spam" mark teaches the junk filter (specs/api/junk-filter.md). The mark itself is done: a
+ * failure here is logged and the answer stays a success.
+ */
+async function learnMark(ctx: MailContext, userId: string, sample: SpamRow | null, spam: boolean) {
+  if (!sample) return;
+  try {
+    await learnFromMark(ctx.db, userId, sample, spam ? 'spam' : 'ham');
+  } catch (err) {
+    ctx.log.warn({ err, messageRowId: sample.id }, 'junk filter: mark not learned');
+  }
 }
 
 const SYSTEM_SPECIAL_USE = new Set([

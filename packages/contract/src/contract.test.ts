@@ -8,6 +8,7 @@ import * as auth from './api/auth.ts';
 import * as calendar from './api/calendar.ts';
 import * as categories from './api/categories.ts';
 import * as contacts from './api/contacts.ts';
+import * as junkFilter from './api/junk-filter.ts';
 import * as mailActions from './api/mail-actions.ts';
 import * as mailRead from './api/mail-read.ts';
 import * as mailSend from './api/mail-send.ts';
@@ -33,6 +34,7 @@ const apiModules = {
   calendar,
   categories,
   contacts,
+  junkFilter,
   mailActions,
   mailRead,
   mailSend,

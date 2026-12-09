@@ -36,17 +36,27 @@ function domainOf(email: string | null | undefined): string | null {
 }
 
 /**
- * From outside the organization the account belongs to. Only said for an account on its own domain: on a
- * mail provider (gmail.com, outlook.com…), every sender is "outside", and a badge on every mail says nothing.
+ * The domains the user writes from: those of their accounts and aliases, a mail provider's (gmail.com,
+ * outlook.com…) left out, since everyone else on it is not the user's organization.
  */
-export function isExternal(
-  fromEmail: string | null | undefined,
-  accountEmail: string | null | undefined,
-): boolean {
+export function ownDomains(ownAddresses: Iterable<string>): Set<string> {
+  const out = new Set<string>();
+  for (const address of ownAddresses) {
+    const domain = domainOf(address);
+    if (domain && !personalProviders.has(domain)) out.add(registrable(domain));
+  }
+  return out;
+}
+
+/**
+ * From outside the user's own domains, as kMail's "Externe": the sender's domain is none of the domains of
+ * their accounts and aliases. Never said when every account is on a mail provider: a tag on every mail says
+ * nothing.
+ */
+export function isExternal(fromEmail: string | null | undefined, domains: ReadonlySet<string>): boolean {
   const from = domainOf(fromEmail);
-  const own = domainOf(accountEmail);
-  if (!from || !own || personalProviders.has(own)) return false;
-  return registrable(from) !== registrable(own);
+  if (!from || domains.size === 0) return false;
+  return !domains.has(registrable(from));
 }
 
 // ── Display names ───────────────────────────────────────────────────────────

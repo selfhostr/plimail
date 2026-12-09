@@ -93,6 +93,7 @@ import safety from './safety/Safety.module.css';
 import {
   type DownloadAsk,
   DownloadDialog,
+  ExternalTag,
   LinkDialog,
   LinkStatus,
   SenderNotice,
@@ -645,7 +646,6 @@ function MessageContent({
   const safe = useSenderSafety({
     fromName: m.from_name,
     fromEmail: m.from_email,
-    accountEmail: m.account_email,
     body: loaded,
     ownAddresses,
   });
@@ -766,6 +766,7 @@ function MessageContent({
               {t.messages.replyTo(replyTo)}
             </span>
           ) : null}
+          <ExternalTag fromEmail={m.from_email} ownAddresses={ownAddresses} />
           {onFold ? null : <SenderSigns signs={signs} authentication={safe.authentication} />}
         </span>
         <span className={s.metaLine}>

@@ -562,7 +562,8 @@ allow-popups-to-escape-sandbox">`). The frontend never renders the HTML itself.
     default-src 'none'; script-src 'none'; img-src 'self' data:; style-src 'unsafe-inline';
     font-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'` (exactly, `RENDER_BODY_CSP`).
     The `sandbox` directive keeps the page inert when the URL is opened directly in a tab.
-  - `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`,
+  - `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store, no-transform` (`no-transform` keeps a
+    proxy such as Cloudflare's email obfuscation from rewriting addresses into `[email protected]`),
     `X-Frame-Options: SAMEORIGIN` (instead of the app's `DENY`, so the app can frame it).
 - **400.** `{ "error": "Invalid message id" }` for a bad id; `{ "error": "Invalid query: ..." }` for a bad
   `theme` or `remoteImages`.

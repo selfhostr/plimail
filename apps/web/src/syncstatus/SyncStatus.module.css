@@ -490,7 +490,7 @@
 }
 
 .textButton {
-  height: 28px;
+  height: var(--size-control-sm);
   padding: 0 var(--space-4);
   border: 0;
   border-radius: var(--radius-item);

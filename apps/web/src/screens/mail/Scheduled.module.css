@@ -45,7 +45,7 @@
   align-items: center;
   gap: var(--space-8);
   min-height: 61px;
-  padding: var(--space-6) var(--space-7);
+  padding: var(--space-6) var(--space-8);
   border-radius: var(--radius-block);
   color: var(--c-ink-2);
 }
@@ -57,7 +57,7 @@
 .text {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
 }
 
@@ -71,7 +71,7 @@
 
 .to {
   color: var(--c-ink);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
 }
 
 .account {
@@ -80,7 +80,7 @@
 
 .subject {
   color: var(--c-ink-soft);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
 }
 
 .status {
@@ -98,7 +98,7 @@
 
 .actions {
   display: flex;
-  gap: var(--space-3);
+  gap: var(--space-4);
 }
 
 .state {

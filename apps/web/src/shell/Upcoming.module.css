@@ -1,6 +1,6 @@
 .upcoming {
   flex-shrink: 0;
-  margin: 0 var(--space-6) var(--space-5);
+  margin: 0 var(--space-6) var(--space-4);
 }
 
 .header {
@@ -44,7 +44,7 @@
 
 .event {
   display: flex;
-  gap: var(--space-5);
+  gap: var(--space-6);
   font-size: var(--fs-md);
 }
 

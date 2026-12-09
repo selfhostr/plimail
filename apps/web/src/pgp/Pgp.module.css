@@ -19,7 +19,7 @@
 .meta {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-5);
+  gap: var(--space-2) var(--space-6);
   color: var(--c-ink-2);
   font-size: var(--fs-sm);
 }
@@ -98,7 +98,7 @@
   margin: 0;
   color: var(--c-ink);
   font: inherit;
-  font-size: var(--fs-lg, 15px);
+  font-size: var(--fs-lg);
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -107,7 +107,7 @@
 .files {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3);
+  gap: var(--space-4);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -116,9 +116,9 @@
 .file {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  height: 26px;
-  padding: 0 var(--space-5);
+  gap: var(--space-4);
+  height: var(--size-chip);
+  padding: 0 var(--space-6);
   border-radius: var(--radius-chip);
   background: var(--c-surface-2);
   color: var(--c-ink);

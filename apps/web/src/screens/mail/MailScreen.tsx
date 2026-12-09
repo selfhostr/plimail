@@ -24,7 +24,7 @@ import type { ListPage, Row, ThreadResult } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
 import { endDrag, setRowDragImage, startDrag, useDropHandler } from './dnd.ts';
 import { buildItems, type Entry, entries, type ThreadState } from './items.ts';
-import { typingIn, useShortcuts } from './keyboard.ts';
+import { listTarget, typingIn, useShortcuts } from './keyboard.ts';
 import { ListResizer } from './ListResizer.tsx';
 import { sortable } from './listSort.ts';
 import { useListWidth } from './listWidth.ts';
@@ -50,6 +50,11 @@ import { entryOfDetail, ReadingPane } from './ReadingPane.tsx';
 import { SortMenu } from './SortMenu.tsx';
 import { emptySelection, extend, prune, type Selection, toggle } from './selection.ts';
 import { useHiddenIds, useUndoKeys } from './undo.ts';
+
+/** How long the cursor rests on a row, moved with the arrows, before its message opens. */
+const LIST_OPEN_MS = 150;
+/** How long the row chosen by the last arrow counts as the cursor, before the focus has reached it. */
+const LIST_KEY_AHEAD_MS = 400;
 
 /** The current time, moved on every minute so that "Aujourd'hui" and "Hier" stay right. */
 function useNow(): Date {
@@ -214,7 +219,11 @@ export function MailScreen({
   const hrefFor = (id: string) => `${pathname}?${new URLSearchParams({ ...withQ, m: id })}`;
   // A draft opens in Écrire, where it goes on being written, instead of the reading pane.
   const inDrafts = folder ? folderRole(folder) === 'drafts' : false;
+  const lastListKey = useRef<{ id: string; at: number } | undefined>(undefined);
+  const openTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(openTimer.current), []);
   const openMessage = (id: string) => {
+    clearTimeout(openTimer.current);
     if (inDrafts) return openCompose({ mode: 'draft', messageId: id });
     void navigate({ to: pathname, search: { ...withQ, m: id } } as never);
   };
@@ -235,6 +244,24 @@ export function MailScreen({
     if (!entry) return;
     setCursorId(entry.id);
     setFocusRequest((n) => n + 1);
+  };
+
+  /**
+   * ↑ ↓ Début Fin Page↑ Page↓: the cursor moves and the message under it opens once the key rests, so that a
+   * held key does not load every body on the way. Opening is what marks it read, after the user's delay.
+   * A draft opens in Écrire, so there the cursor only moves.
+   */
+  const onListKey = (key: string, from: string | undefined, page: number) => {
+    // A key that repeats faster than the focus lands on the last row it chose starts from that row.
+    const ahead = lastListKey.current;
+    const here = ahead && Date.now() - ahead.at < LIST_KEY_AHEAD_MS ? ahead.id : (from ?? cursorId ?? openId);
+    const to =
+      order[listTarget(key, here ? order.findIndex((e) => e.id === here) : -1, order.length, page) ?? -1];
+    if (!to) return;
+    moveCursor(to);
+    lastListKey.current = { id: to.id, at: Date.now() };
+    clearTimeout(openTimer.current);
+    if (!inDrafts && to.id !== openId) openTimer.current = setTimeout(() => openMessage(to.id), LIST_OPEN_MS);
   };
 
   /** Before messages leave the list: the cursor goes to the next one left, the pane closes if it was open. */
@@ -341,8 +368,17 @@ export function MailScreen({
         return;
       }
       case 'clear':
-        // Escape with nothing selected is left to whoever else listens.
-        if (selected.length === 0) return false;
+        if (selected.length === 0) {
+          // From the message, Escape goes back to its row in the list; the message stays open beside it.
+          const inList = document.activeElement && listPaneRef.current?.contains(document.activeElement);
+          const row = byId(openId) ?? byId(cursorId);
+          if (openId && row && !inList) {
+            moveCursor(row);
+            return;
+          }
+          // Otherwise it is left to whoever else listens.
+          return false;
+        }
         setSelection(emptySelection);
         return;
       case 'archive': {
@@ -468,6 +504,7 @@ export function MailScreen({
               onOpen={openMessage}
               hrefFor={hrefFor}
               onCursor={setCursorId}
+              onListKey={onListKey}
               onStar={(entry) => actions.setStar([entry], !entry.isStarred)}
               checked={selection.ids}
               onPick={pick}

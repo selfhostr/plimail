@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shortcutOf } from './keyboard.ts';
+import { isListKey, listTarget, shortcutOf } from './keyboard.ts';
 
 function key(k: string, target: EventTarget | null = document.body, extra: Partial<KeyboardEvent> = {}) {
   return shortcutOf({
@@ -105,5 +105,36 @@ describe('shortcutOf', () => {
     expect(key('Enter', element('<a href="/x">x</a>', 'a'))).toBeNull();
     expect(key('Enter', element('<button>x</button>', 'button'))).toBeNull();
     expect(key('j', element('<a href="/x">x</a>', 'a'))).toBe('next');
+  });
+});
+
+describe('listTarget, the arrows of the list', () => {
+  it('moves one row, and stays put at either end', () => {
+    expect(listTarget('ArrowDown', 2, 10, 5)).toBe(3);
+    expect(listTarget('ArrowUp', 2, 10, 5)).toBe(1);
+    expect(listTarget('ArrowDown', 9, 10, 5)).toBe(9);
+    expect(listTarget('ArrowUp', 0, 10, 5)).toBe(0);
+  });
+  it('starts from the top with ↓ and from the bottom with ↑ when no row has the cursor', () => {
+    expect(listTarget('ArrowDown', -1, 10, 5)).toBe(0);
+    expect(listTarget('ArrowUp', -1, 10, 5)).toBe(9);
+  });
+  it('jumps a page, to the start or to the end', () => {
+    expect(listTarget('PageDown', 2, 20, 6)).toBe(8);
+    expect(listTarget('PageDown', 18, 20, 6)).toBe(19);
+    expect(listTarget('PageUp', 2, 20, 6)).toBe(0);
+    expect(listTarget('Home', 7, 20, 6)).toBe(0);
+    expect(listTarget('End', 7, 20, 6)).toBe(19);
+  });
+  it('has nowhere to go in an empty list or on another key', () => {
+    expect(listTarget('ArrowDown', -1, 0, 5)).toBeNull();
+    expect(listTarget('x', 1, 10, 5)).toBeNull();
+  });
+  it('leaves the arrows with a modifier to the browser', () => {
+    const k = { key: 'ArrowDown', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false };
+    expect(isListKey(k)).toBe(true);
+    expect(isListKey({ ...k, altKey: true })).toBe(false);
+    expect(isListKey({ ...k, shiftKey: true })).toBe(false);
+    expect(isListKey({ ...k, key: 'j' })).toBe(false);
   });
 });

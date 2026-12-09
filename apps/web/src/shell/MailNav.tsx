@@ -577,6 +577,19 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
         onLinger={folded ? () => toggle(key(f.path)) : undefined}
         className={s.folderRow}
         style={{ paddingLeft: depth * 14 }}
+        onKeyDown={
+          expandable && !f.no_select
+            ? (e) => {
+                // → opens a folded folder, ← folds an open one, as in a tree (the one being read stays open).
+                if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || open.has(f.path)) return;
+                if (!(e.target instanceof HTMLElement) || e.target.closest('input, [role="menu"]')) return;
+                if ((e.key === 'ArrowRight' && folded) || (e.key === 'ArrowLeft' && !folded)) {
+                  e.preventDefault();
+                  toggle(key(f.path));
+                }
+              }
+            : undefined
+        }
       >
         {expandable ? (
           <AriaButton
@@ -664,6 +677,7 @@ function FolderDropZone(props: {
   onLinger?: (() => void) | undefined;
   className?: string;
   style?: CSSProperties;
+  onKeyDown?: ((e: KeyboardEvent) => void) | undefined;
   children: ReactNode;
 }) {
   const { accountId, target, label, source, onLinger } = props;
@@ -694,6 +708,7 @@ function FolderDropZone(props: {
       )}
       style={props.style}
       data-folder-drop={target ?? ''}
+      onKeyDown={props.onKeyDown}
       data-drop-refused={(drag && check !== 'ok') || undefined}
       draggable={source ? true : undefined}
       onDragStart={

@@ -165,6 +165,7 @@ describe('frontend preference keys (#49)', () => {
     expect(effectivePreferences({})).toEqual({
       blockRemoteImages: true,
       remoteImages: 'ask',
+      remoteImagesKnown: true,
       undoSend: true,
       undoSendDelay: 10,
       shortcutsEnabled: true,
@@ -179,6 +180,7 @@ describe('frontend preference keys (#49)', () => {
     expect(effectivePreferences(legacy)).toEqual({
       ...legacy,
       remoteImages: 'always',
+      remoteImagesKnown: true,
       undoSendDelay: 0,
       shortcutsEnabled: true,
       undoNotices: true,
@@ -248,6 +250,13 @@ describe('frontend preference keys (#49)', () => {
       error: 'undoNotices must be a boolean',
     });
     expect(normalizePreferencesPatch({ undoNotices: false })).toEqual({ set: { undoNotices: false } });
+    expect(normalizePreferencesPatch({ remoteImagesKnown: 'no' })).toEqual({
+      error: 'remoteImagesKnown must be a boolean',
+    });
+    expect(normalizePreferencesPatch({ remoteImagesKnown: false })).toEqual({
+      set: { remoteImagesKnown: false },
+    });
+    expect(effectivePreferences({ remoteImagesKnown: false }).remoteImagesKnown).toBe(false);
     expect(normalizePreferencesPatch({ readingTheme: 'light' })).toEqual({ set: { readingTheme: 'light' } });
     expect(normalizePreferencesPatch({ readingTheme: 'sepia' })).toEqual({
       error: 'readingTheme must be light or dark',

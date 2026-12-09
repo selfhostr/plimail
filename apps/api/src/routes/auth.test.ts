@@ -180,6 +180,7 @@ describe('session routes', () => {
     expect(await res.json()).toEqual({
       blockRemoteImages: true,
       remoteImages: 'ask',
+      remoteImagesKnown: true,
       undoSend: true,
       undoSendDelay: 10,
       shortcutsEnabled: true,

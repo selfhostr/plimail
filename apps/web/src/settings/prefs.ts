@@ -14,7 +14,12 @@ import { type Density, densityOf, layoutValue, type TextSize, textSizeOf } from 
 
 export type { Theme };
 export type Language = 'fr' | 'en' | 'de';
-export type ImagesMode = 'ask' | 'always' | 'never';
+/**
+ * The remote images setting as Réglages shows it: `unknown` blocks the senders the user does not know
+ * (`remoteImages: ask`, `remoteImagesKnown: true`, the default), `block` blocks every sender (`ask`,
+ * `remoteImagesKnown: false`), `always` loads them, `never` refuses them even when asked.
+ */
+export type ImagesMode = 'unknown' | 'block' | 'always' | 'never';
 /** The contract's `markReadBehavior`: on opening, after `markReadDelay` seconds, or never by itself. */
 export type MarkRead = 'immediate' | 'delay' | 'manual';
 export type ReceiptMode = 'ask' | 'always' | 'never';
@@ -97,9 +102,18 @@ export type General = {
   density: Density;
 };
 
-/** The effective value of `remoteImages`: the new key, or the old `blockRemoteImages` when only that is stored. */
+/** The effective value of `remoteImages` (or the old `blockRemoteImages` when only that is stored) and `remoteImagesKnown`. */
 function imagesOf(p: Prefs | undefined): ImagesMode {
-  return p?.remoteImages ?? (p?.blockRemoteImages === false ? 'always' : 'ask');
+  const mode = p?.remoteImages ?? (p?.blockRemoteImages === false ? 'always' : 'ask');
+  if (mode !== 'ask') return mode;
+  return p?.remoteImagesKnown === false ? 'block' : 'unknown';
+}
+
+/** The preference keys of each choice of `ImagesMode`. */
+export function imagesPatch(mode: ImagesMode): Prefs {
+  if (mode === 'unknown') return { remoteImages: 'ask', remoteImagesKnown: true };
+  if (mode === 'block') return { remoteImages: 'ask', remoteImagesKnown: false };
+  return { remoteImages: mode };
 }
 
 /** `markReadDelay` is stored as a string of 1 to 10 seconds; the API's default is 1. */

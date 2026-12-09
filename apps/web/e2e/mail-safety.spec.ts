@@ -68,9 +68,12 @@ for (const theme of ['dark', 'light'] as const) {
     const signs = reading(page).getByRole('button', { name: /^Sécurité de l'expéditeur/ });
     // Chromium puts a space around each plate in the name: commas are what matters.
     await expect(signs).toHaveAccessibleName(
-      /^Sécurité de l'expéditeur : Non authentifié ?, Premier contact ?, Externe$/,
+      /^Sécurité de l'expéditeur : Non authentifié ?, Premier contact$/,
     );
     await expect(reading(page).getByText(/n'a pas pu être authentifié/)).toBeVisible();
+    // "Externe" is a tag beside the name (kMail), not a button.
+    await expect(reading(page).locator('[data-external]')).toHaveText('Externe');
+    await expect(reading(page).getByRole('button', { name: /Externe/ })).toHaveCount(0);
     await axe(page);
     await shot(page, `${theme}-phishing`);
 
@@ -82,6 +85,16 @@ for (const theme of ['dark', 'light'] as const) {
 
     // Hover: the real domain at the foot of the pane.
     const body = reading(page).frameLocator('iframe').first();
+    // In the body, the lying link is marked and its tooltip names the real domain; an honest one shows its URL.
+    const lying = body.getByRole('link', { name: 'https://www.paypal.com/signin' });
+    await expect(lying).toHaveAttribute('data-plimail-link', 'suspect');
+    await expect(lying).toHaveAttribute('title', 'Ce lien mène vers paypa1-secure.test');
+    const mark = await lying.evaluate((a) => getComputedStyle(a, '::after').backgroundImage);
+    expect(mark).toContain('data:image/svg+xml');
+    // The keyboard focus shows the real destination too, as the pointer does.
+    await lying.focus();
+    await expect(reading(page).locator('[data-suspicious]')).toContainText('paypa1-secure.test');
+    await lying.blur();
     await body.getByRole('link', { name: 'https://www.paypal.com/signin' }).hover();
     await expect(reading(page).locator('[data-suspicious]')).toContainText('paypa1-secure.test');
     await shot(page, `${theme}-hover`, false);
@@ -118,9 +131,7 @@ for (const theme of ['dark', 'light'] as const) {
     await shot(page, `${theme}-namesake`);
 
     await go(page, `/mail/${SELFHOSTR}/Exemples?m=${SIGNED}`);
-    await expect(
-      reading(page).getByRole('button', { name: /Vérifié ?, Externe ?, Signature valide/ }),
-    ).toBeVisible();
+    await expect(reading(page).getByRole('button', { name: /Vérifié ?, Signature valide/ })).toBeVisible();
     await axe(page);
     await shot(page, `${theme}-signed`);
   });

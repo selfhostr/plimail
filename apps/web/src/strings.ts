@@ -676,7 +676,7 @@ export const t = {
       `Le contrôle de ${domain} échoue, mais un relais (liste de diffusion, transfert) dit l'avoir vérifié avant de le modifier.`,
     firstContactText:
       "C'est le premier mail que vous recevez de cette adresse, et vous ne lui avez jamais écrit.",
-    externalText: (domain: string) => `Ce mail vient de l'extérieur de ${domain}.`,
+    externalText: (domains: string) => `L'expéditeur n'est sur aucun de vos domaines (${domains}).`,
     pgpEncrypted: 'Chiffré avec OpenPGP. Le déchiffrement dans Plimail viendra plus tard.',
     pgpSigned: 'Signé avec OpenPGP. Plimail ne vérifie pas encore la signature : elle ne prouve rien ici.',
     smimeEncrypted: 'Chiffré avec S/MIME. Plimail ne sait pas encore le déchiffrer.',
@@ -689,6 +689,7 @@ export const t = {
       `Ce mail porte votre nom, ${name}, mais vient de ${real}, qui n'est pas une de vos adresses.`,
     // Links
     linkTo: 'Mène à',
+    linkLeadsTo: (host: string) => `Ce lien mène vers ${host}`,
     linkWarning: 'Lien suspect',
     linkTitle: 'Ce lien ne mène peut-être pas où vous croyez',
     mismatch: (shown: string, real: string) => `Le texte du lien affiche ${shown}, mais il mène à ${real}.`,

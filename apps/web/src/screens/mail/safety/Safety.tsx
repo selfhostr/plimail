@@ -40,6 +40,7 @@ import {
   isExternal,
   type KnownPerson,
   nameKey,
+  ownDomains,
   searchWord,
 } from './sender.ts';
 
@@ -52,7 +53,6 @@ export type Sign = { key: string; tone: Tone; icon: ReactNode; label: string; te
 type SenderInput = {
   fromName: string | null;
   fromEmail: string | null;
-  accountEmail: string | null;
   body: Pick<SafeMessageBody, 'authentication' | 'firstContact' | 'pgp' | 'smime'> | null;
   ownAddresses: ReadonlySet<string>;
 };
@@ -73,32 +73,6 @@ function useNamesakes(fromName: string | null, enabled: boolean): KnownPerson[] 
   }));
 }
 
-/**
- * Whether the account's domain is an organization's: someone else in the contacts has an address there. On
- * a personal domain every sender is "outside", and a sign on every mail would say nothing.
- */
-function useOrgDomain(
-  accountEmail: string | null,
-  ownAddresses: ReadonlySet<string>,
-  enabled: boolean,
-): boolean {
-  const domain = domainOf(accountEmail);
-  const q = useQuery({
-    queryKey: ['contacts.list', { q: `@${domain}`, limit: '20' }],
-    queryFn: ({ signal }) =>
-      api.call(route('contacts.list'), { query: { q: `@${domain}`, limit: '20' } }, { signal }),
-    enabled: enabled && !!domain,
-    // The account's domain does not change from one message to the next.
-    staleTime: 30 * 60_000,
-  });
-  return (q.data?.contacts ?? []).some((c) =>
-    [c.primary_email ?? '', ...c.emails.map((e) => e.value)].some((e) => {
-      const email = e.trim().toLowerCase();
-      return domainOf(email) === domain && !ownAddresses.has(email);
-    }),
-  );
-}
-
 function domainOf(email: string | null): string {
   const at = email?.lastIndexOf('@') ?? -1;
   return email && at > 0
@@ -110,12 +84,11 @@ function domainOf(email: string | null): string {
 }
 
 /** The signs beside the sender, and the warning line under it when there is one. */
-export function useSenderSafety({ fromName, fromEmail, accountEmail, body, ownAddresses }: SenderInput) {
+export function useSenderSafety({ fromName, fromEmail, body, ownAddresses }: SenderInput) {
   const own = !!fromEmail && ownAddresses.has(fromEmail.toLowerCase());
   const accounts = useAccounts();
   const me = useMe();
   const contacts = useNamesakes(fromName, !own);
-  const org = useOrgDomain(accountEmail, ownAddresses, !own && isExternal(fromEmail, accountEmail));
   const signs: Sign[] = [];
   let notice: { tone: 'advisory' | 'warning'; text: string } | null = null;
   const domain = domainOf(fromEmail);
@@ -155,14 +128,6 @@ export function useSenderSafety({ fromName, fromEmail, accountEmail, body, ownAd
         icon: <IconNewSender />,
         label: st.firstContact,
         text: st.firstContactText,
-      });
-    if (org && isExternal(fromEmail, accountEmail))
-      signs.push({
-        key: 'external',
-        tone: 'neutral',
-        icon: <IconExternal />,
-        label: st.external,
-        text: st.externalText(domainOf(accountEmail)),
       });
     const names = [
       ...(accounts.data ?? []).flatMap((a) => [a.sender_name ?? '', ...a.aliases.map((al) => al.name)]),
@@ -273,6 +238,26 @@ export function SenderNotice({ notice }: { notice: { tone: 'advisory' | 'warning
       {notice.tone === 'warning' ? <IconShieldAlert /> : <IconAlert />}
       <span>{notice.text}</span>
     </p>
+  );
+}
+
+/**
+ * "Externe" beside the sender, as kMail: the sender's domain is none of the user's own. A tag, not a control;
+ * its title says which domains are the user's.
+ */
+export function ExternalTag({
+  fromEmail,
+  ownAddresses,
+}: {
+  fromEmail: string | null;
+  ownAddresses: ReadonlySet<string>;
+}) {
+  const domains = ownDomains(ownAddresses);
+  if (!fromEmail || ownAddresses.has(fromEmail.toLowerCase()) || !isExternal(fromEmail, domains)) return null;
+  return (
+    <span className={s.external} title={st.externalText([...domains].join(', '))} data-external>
+      {st.external}
+    </span>
   );
 }
 

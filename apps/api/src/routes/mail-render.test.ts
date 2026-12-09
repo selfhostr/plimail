@@ -97,7 +97,7 @@ describe('mail.renderBody', () => {
     expect(res.headers.get('content-security-policy')).toBe(CSP);
     expect(RENDER_BODY_CSP).toBe(CSP);
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
-    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect(res.headers.get('cache-control')).toBe('private, no-store, no-transform');
     expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN');
     const html = await res.text();
     expect(html).toMatch(/^<!doctype html><html><head><meta charset="utf-8">/);

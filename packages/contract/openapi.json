@@ -36636,6 +36636,9 @@
               "never"
             ]
           },
+          "remoteImagesKnown": {
+            "type": "boolean"
+          },
           "replyDefault": {
             "type": "string",
             "enum": [

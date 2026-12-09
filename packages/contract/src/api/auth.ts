@@ -104,6 +104,11 @@ export const Preferences = z.object({
   blockRemoteImages: z.boolean().optional(),
   /** New key. `ask` (default) and `never` block (`blockRemoteImages: true`), `always` loads. */
   remoteImages: z.enum(['ask', 'always', 'never']).optional(),
+  /**
+   * New key, default `true`: with `ask`, the remote images of a sender the user knows (a contact, someone they
+   * wrote to, one of their own addresses) show as a trusted sender's do. `false`: `ask` blocks every sender.
+   */
+  remoteImagesKnown: z.boolean().optional(),
   /** Old key, default `reply`. */
   replyDefault: z.enum(['reply', 'replyAll']).optional(),
   /** Old key, default `immediate`; `markReadDelay` (seconds 1-10, stored as a string, default `"1"`) applies to `delay`. */

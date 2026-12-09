@@ -17,6 +17,7 @@ import { fullDate, rowTime, senderLabel, threadTime } from './format.ts';
 import { IconCheck, IconThreadChevron, ThreadConnector } from './icons.tsx';
 import type { Entry, Item } from './items.ts';
 import s from './MessageList.module.css';
+import { usePreferences } from './queries.ts';
 import { snoozeWhen } from './snooze.tsx';
 
 export type ListProps = {
@@ -290,6 +291,10 @@ function MessageRow(
   const selected = props.selectedId === entry.id;
   const checked = props.checked.has(entry.id);
   const mark = props.accountMarks?.get(entry.accountId);
+  // The address beside the name, so a display name cannot pass for someone else's.
+  const showAddress = usePreferences().data?.showSenderAddress !== false;
+  const address =
+    showAddress && props.email && props.email.toLowerCase() !== from.toLowerCase() ? props.email : null;
   const label = [
     `${from}${countSuffix}`,
     subject,
@@ -386,6 +391,11 @@ function MessageRow(
           >
             <Marked text={from} />
             {countSuffix}
+            {address ? (
+              <span className={s.address} data-sender-address>
+                {address}
+              </span>
+            ) : null}
           </a>
           <button
             type="button"

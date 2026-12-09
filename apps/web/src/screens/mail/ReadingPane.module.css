@@ -80,6 +80,19 @@
   font-weight: var(--fw-semibold);
 }
 
+.senderAddress {
+  display: inline-block;
+  max-width: 100%;
+  margin-left: var(--space-4);
+  overflow: hidden;
+  color: var(--c-ink-3);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-regular, 400);
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
 .address {
   color: var(--c-ink-2);
   font-size: var(--fs-md);

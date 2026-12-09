@@ -36846,6 +36846,9 @@
           },
           "quietHours": {
             "$ref": "#/components/schemas/QuietHours"
+          },
+          "showSenderAddress": {
+            "type": "boolean"
           }
         }
       },

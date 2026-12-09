@@ -28,7 +28,7 @@
 .number,
 .date,
 .time {
-  height: 32px;
+  height: var(--size-control);
   padding: 0 var(--space-4);
   border: 1px solid var(--c-line);
   border-radius: var(--radius-item);
@@ -64,8 +64,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: var(--size-chip);
+  height: var(--size-chip);
   padding: 0;
   border-radius: var(--radius-item);
 }

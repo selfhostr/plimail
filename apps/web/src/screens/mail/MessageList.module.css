@@ -52,7 +52,7 @@
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr);
   gap: var(--space-6);
-  padding: var(--space-4) var(--space-8);
+  padding: var(--density-row) var(--space-8);
   border-radius: var(--radius-block);
   color: var(--c-ink-2);
 }
@@ -355,13 +355,4 @@
 
 .row[draggable="true"] {
   -webkit-user-drag: element;
-}
-
-/* Réglages > Général > Densité de la liste. */
-:global(html[data-density="compact"]) .row {
-  padding-block: var(--space-2);
-}
-
-:global(html[data-density="airy"]) .row {
-  padding-block: var(--space-8);
 }

@@ -16,7 +16,7 @@
 
 .title {
   margin: 0 0 var(--space-2);
-  font-size: 24px;
+  font-size: var(--fs-xl);
   font-weight: var(--fw-semibold);
 }
 
@@ -43,7 +43,7 @@
 .text {
   margin: 0;
   color: var(--c-ink-2);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
   line-height: 1.5;
 }
 
@@ -77,11 +77,11 @@
 .opText {
   margin: 0;
   color: var(--c-ink);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
 }
 
 .code {
-  padding: 2px var(--space-3);
+  padding: 2px var(--space-4);
   border-radius: var(--radius-chip);
   background: var(--c-line);
   color: var(--c-ink);
@@ -101,7 +101,7 @@
   border: 0;
   background: none;
   color: var(--c-ink);
-  font: var(--fw-medium) var(--fs-base) var(--font-ui);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
   text-align: left;
   cursor: pointer;
 }
@@ -114,7 +114,7 @@
 .answer {
   margin: 0 0 var(--space-6);
   color: var(--c-ink-2);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
   line-height: 1.5;
 }
 
@@ -156,13 +156,13 @@
 .linkButton {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-4);
   height: var(--size-primary-button, 36px);
   padding: 0 var(--space-6);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-control);
   color: var(--c-ink);
-  font: var(--fw-medium) var(--fs-base) var(--font-ui);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
   text-decoration: none;
   outline: none;
 }
@@ -197,7 +197,7 @@
 }
 
 .summary {
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-4) var(--space-6);
   color: var(--c-ink);
   font-weight: var(--fw-medium);
   cursor: pointer;
@@ -212,7 +212,7 @@
 
 .report {
   margin: 0;
-  padding: var(--space-4) var(--space-5);
+  padding: var(--space-4) var(--space-6);
   border-radius: var(--radius-control);
   background: var(--c-line);
   color: var(--c-ink);

@@ -3,7 +3,7 @@
   display: flex;
   flex-shrink: 0;
   height: var(--size-primary-button);
-  margin-bottom: var(--space-5);
+  margin-bottom: var(--space-4);
   border-radius: var(--radius-block);
   background: var(--c-primary);
   color: var(--c-on-primary);

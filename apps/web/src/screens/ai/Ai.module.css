@@ -7,7 +7,7 @@
 
 .popover {
   width: 300px;
-  padding: var(--space-3);
+  padding: var(--space-2) var(--space-4);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-card);
   background: var(--c-surface-2);
@@ -25,12 +25,12 @@
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  height: 38px;
+  height: var(--size-control);
   margin: 0 0 var(--space-2);
-  padding: 0 var(--space-5);
+  padding: 0 var(--space-6);
   border-radius: var(--radius-control);
   background: var(--c-canvas);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
 }
 
 .ask:focus-within {
@@ -44,7 +44,7 @@
   border: 0;
   background: transparent;
   color: var(--c-ink);
-  font: var(--fs-base) var(--font-ui);
+  font: var(--fs-md) var(--font-ui);
   outline: none;
 }
 
@@ -64,10 +64,10 @@
   grid-template-columns: 18px minmax(0, 1fr);
   align-items: start;
   gap: var(--space-6);
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-4) var(--space-6);
   border-radius: var(--radius-control);
   color: var(--c-ink);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
   cursor: pointer;
   outline: none;
 }
@@ -98,7 +98,7 @@
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-4);
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-4) var(--space-6);
   color: var(--c-ink-2);
   font-size: var(--fs-md);
   line-height: 1.5;
@@ -129,7 +129,7 @@
   align-items: center;
   gap: var(--space-4);
   min-height: 36px;
-  padding: 0 var(--space-3) 0 var(--space-6);
+  padding: 0 var(--space-4) 0 var(--space-6);
   color: var(--c-ink);
   font-size: var(--fs-md);
   font-weight: var(--fw-medium);
@@ -159,7 +159,7 @@
 .text {
   margin: 0;
   color: var(--c-ink-body);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -220,9 +220,9 @@
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr);
   align-items: start;
-  gap: var(--space-5);
-  padding: var(--space-3) 0;
-  font-size: var(--fs-base);
+  gap: var(--space-6);
+  padding: var(--space-2) 0;
+  font-size: var(--fs-md);
   cursor: pointer;
 }
 
@@ -248,7 +248,7 @@
 .fields {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: var(--space-5) var(--space-6);
+  gap: var(--space-4) var(--space-6);
   margin: 0;
   padding: 0;
   border: 0;
@@ -268,12 +268,12 @@
 
 .input {
   height: 32px;
-  padding: 0 var(--space-5);
+  padding: 0 var(--space-6);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-item);
   background: var(--c-surface-2);
   color: var(--c-ink);
-  font: var(--fs-base) var(--font-ui);
+  font: var(--fs-md) var(--font-ui);
   color-scheme: inherit;
 }
 
@@ -295,8 +295,8 @@
 /* Réglages › Assistant IA: a text field drawn like the settings' selects. */
 .settingInput {
   width: 240px;
-  height: 34px;
-  padding: 0 var(--space-5);
+  height: var(--size-control);
+  padding: 0 var(--space-6);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-item);
   background: var(--c-surface-2);
@@ -331,9 +331,9 @@
 .chatLog {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-4);
   max-height: 260px;
-  padding: 0 var(--space-6) var(--space-5);
+  padding: 0 var(--space-6) var(--space-4);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -348,12 +348,12 @@
 .suggestions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3);
+  gap: var(--space-4);
 }
 
 .suggestion {
   height: 28px;
-  padding: 0 var(--space-5);
+  padding: 0 var(--space-6);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-chip);
   background: transparent;
@@ -394,7 +394,7 @@
   border-radius: var(--radius-block);
   background: var(--c-line);
   color: var(--c-ink-body);
-  font-size: var(--fs-base);
+  font-size: var(--fs-lg);
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -407,7 +407,7 @@
 
 .turnActions {
   display: flex;
-  gap: var(--space-3);
+  gap: var(--space-4);
 }
 
 .chatForm {
@@ -422,11 +422,11 @@
   flex: 1;
   min-width: 0;
   max-height: 96px;
-  padding: var(--space-3) 0;
+  padding: var(--space-2) 0;
   border: 0;
   background: transparent;
   color: var(--c-ink);
-  font: var(--fs-base) var(--font-ui);
+  font: var(--fs-md) var(--font-ui);
   line-height: 1.45;
   resize: none;
   outline: none;

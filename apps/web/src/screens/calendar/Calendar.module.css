@@ -17,7 +17,7 @@
 
 .title {
   margin: 0 var(--space-4) 0 0;
-  font-size: 18px;
+  font-size: var(--fs-xl);
   font-weight: var(--fw-semibold);
 }
 
@@ -86,7 +86,7 @@
 }
 
 .view {
-  padding: 5px var(--space-6);
+  padding: 4px var(--space-6);
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -112,7 +112,7 @@
 .search {
   width: 240px;
   height: 32px;
-  padding: 0 var(--space-5);
+  padding: 0 var(--space-6);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-item);
   background: transparent;

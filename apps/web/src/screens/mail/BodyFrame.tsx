@@ -32,6 +32,47 @@ function linkAt(target: EventTarget | null): { a: HTMLAnchorElement; info: LinkI
   return { a, info: analyzeLink(a.href, text) };
 }
 
+// The warning drawn after a link whose text or domain can fool someone: an amber triangle, as an image of the
+// page's own stylesheet (the frame's CSP allows inline style and data: images, and nothing runs in it).
+const WARNING_ICON = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#c27a00" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>',
+)}`;
+export const LINK_MARK_CSS = `a[data-plimail-link="suspect"]::after{content:""!important;display:inline-block!important;width:.95em;height:.95em;margin-left:.2em;vertical-align:-.12em;background:url("${WARNING_ICON}") no-repeat center/contain!important}`;
+
+/**
+ * Every link of the body says where it really goes in its tooltip (its title, whatever the mail wrote there),
+ * and one whose text or domain can fool someone is marked with a warning sign. Done from this side on the
+ * frame's document, through the prototypes: a name in the body (`<img name="querySelectorAll">`) cannot
+ * stand in for them. Nothing is added to the frame but attributes and one stylesheet.
+ */
+export function markLinks(doc: Document) {
+  const all = Document.prototype.querySelectorAll.call(doc, 'a[href]');
+  const set = Element.prototype.setAttribute;
+  for (const a of Array.from(all) as HTMLAnchorElement[]) {
+    if (Element.prototype.getAttribute.call(a, 'href')?.startsWith('#')) continue;
+    const info = linkAt(a)?.info;
+    if (!info) continue;
+    if (info.reasons.length > 0) {
+      set.call(a, 'data-plimail-link', 'suspect');
+      set.call(a, 'title', t.safety.linkLeadsTo(info.displayHost));
+    } else {
+      Element.prototype.removeAttribute.call(a, 'data-plimail-link');
+      set.call(a, 'title', info.href);
+    }
+  }
+  const root =
+    Document.prototype.querySelector.call(doc, 'head') ??
+    Object.getOwnPropertyDescriptor(Document.prototype, 'documentElement')?.get?.call(doc);
+  // Once per document, last in it: a stylesheet of the mail's own cannot stand in for this one.
+  if (!root || styled.has(doc)) return;
+  styled.add(doc);
+  const style = Document.prototype.createElement.call(doc, 'style');
+  style.textContent = LINK_MARK_CSS;
+  Node.prototype.appendChild.call(root, style);
+}
+
+const styled = new WeakSet<Document>();
+
 /** Keyed by message, theme and images by its parent, so that a new body starts from a fresh frame. */
 export function BodyFrame({
   id,
@@ -157,6 +198,7 @@ export function BodyFrame({
     // Again on load: a document reopened since (document.open) has lost what was put on it.
     armedDoc.current = null;
     arm(doc);
+    markLinks(doc);
     setArmed(true);
     measureRef.current?.();
     onReady?.();

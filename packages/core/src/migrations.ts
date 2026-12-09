@@ -40,61 +40,6 @@ export type FolderSyncExclusionsTable = {
   created_at: ColumnType<Date, Date | undefined, Date>;
 };
 
-/**
- * Automatic junk filtering (packages/imap/src/antispam). `spam_settings`: one row per user who changed the
- * defaults (no row: off, threshold 0.95). `spam_tokens`: the learned model, per user and token, in how many
- * spam and ham examples the token appeared. `spam_training`: one row per example, keyed by the message's
- * Message-ID (or its row id), with the tokens it added, so a later mark the other way takes them back exactly.
- * `spam_log`: what the filter did with new mail (moved to Junk, or why not), kept 90 days, and when a move was
- * undone by a "not spam" mark. Nothing here ever deletes mail. Read them through `db.withTables<SpamTables>()`.
- */
-export type SpamSettingsTable = {
-  user_id: string;
-  enabled: ColumnType<boolean, boolean | undefined, boolean>;
-  threshold: ColumnType<number, number | undefined, number>;
-  updated_at: ColumnType<Date, Date | undefined, Date>;
-};
-
-export type SpamTokensTable = {
-  user_id: string;
-  token: string;
-  spam: ColumnType<number, number | undefined, number>;
-  ham: ColumnType<number, number | undefined, number>;
-};
-
-export type SpamTrainingTable = {
-  user_id: string;
-  key: string;
-  label: 'spam' | 'ham';
-  source: 'mark' | 'folder';
-  tokens: ColumnType<string[], string[], string[]>;
-  from_email: string | null;
-  created_at: ColumnType<Date, Date | undefined, Date>;
-  updated_at: ColumnType<Date, Date | undefined, Date>;
-};
-
-export type SpamLogTable = {
-  id: Generated<string>;
-  user_id: string;
-  account_id: string;
-  message_row_id: string | null;
-  message_id: string | null;
-  from_email: string | null;
-  subject: string | null;
-  score: number;
-  outcome: 'moved' | 'move_failed' | 'read_only';
-  folder: string | null;
-  created_at: ColumnType<Date, Date | undefined, Date>;
-  overturned_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
-};
-
-export type SpamTables = {
-  spam_settings: SpamSettingsTable;
-  spam_tokens: SpamTokensTable;
-  spam_training: SpamTrainingTable;
-  spam_log: SpamLogTable;
-};
-
 export const CORE_MIGRATIONS: Migration[] = [
   {
     // 0003 and 0004 are taken by apps/api (#110), 0005 too (#153).
@@ -198,55 +143,6 @@ export const CORE_MIGRATIONS: Migration[] = [
           FROM jsonb_array_elements(
             CASE WHEN jsonb_typeof(to_addresses) = 'array' THEN to_addresses ELSE '[]'::jsonb END
             || CASE WHEN jsonb_typeof(cc_addresses) = 'array' THEN cc_addresses ELSE '[]'::jsonb END) e $$`,
-    ],
-  },
-  {
-    // Automatic junk filtering (see SpamTables). New tables only, each dropped with its user or account; the
-    // old backend ignores them after a rollback. Numbered after the last migration of main when it landed.
-    name: '0065_antispam',
-    statements: [
-      `CREATE TABLE IF NOT EXISTS spam_settings (
-        user_id     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-        enabled     BOOLEAN NOT NULL DEFAULT false,
-        threshold   REAL NOT NULL DEFAULT 0.95 CHECK (threshold >= 0.7 AND threshold <= 0.99),
-        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )`,
-      `CREATE TABLE IF NOT EXISTS spam_tokens (
-        user_id  UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        token    TEXT NOT NULL,
-        spam     INTEGER NOT NULL DEFAULT 0 CHECK (spam >= 0),
-        ham      INTEGER NOT NULL DEFAULT 0 CHECK (ham >= 0),
-        PRIMARY KEY (user_id, token)
-      )`,
-      `CREATE TABLE IF NOT EXISTS spam_training (
-        user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        key         TEXT NOT NULL,
-        label       TEXT NOT NULL CHECK (label IN ('spam', 'ham')),
-        source      TEXT NOT NULL CHECK (source IN ('mark', 'folder')),
-        tokens      TEXT[] NOT NULL,
-        from_email  TEXT,
-        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        PRIMARY KEY (user_id, key)
-      )`,
-      'CREATE INDEX IF NOT EXISTS spam_training_sender_idx ON spam_training (user_id, from_email)',
-      `CREATE TABLE IF NOT EXISTS spam_log (
-        id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-        user_id         UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        account_id      UUID NOT NULL REFERENCES email_accounts(id) ON DELETE CASCADE,
-        message_row_id  UUID,
-        message_id      TEXT,
-        from_email      TEXT,
-        subject         TEXT,
-        score           REAL NOT NULL,
-        outcome         TEXT NOT NULL CHECK (outcome IN ('moved', 'move_failed', 'read_only')),
-        folder          TEXT,
-        created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        overturned_at   TIMESTAMPTZ
-      )`,
-      'CREATE INDEX IF NOT EXISTS spam_log_user_idx ON spam_log (user_id, created_at DESC)',
-      'CREATE INDEX IF NOT EXISTS spam_log_message_idx ON spam_log (account_id, message_id)',
-      'CREATE INDEX IF NOT EXISTS spam_log_row_idx ON spam_log (message_row_id)',
     ],
   },
 ];

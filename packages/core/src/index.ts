@@ -14,11 +14,6 @@ export {
   type PendingFlagPushesTable,
   SEARCH_EXTENSIONS,
   SEARCH_INDEXES,
-  type SpamLogTable,
-  type SpamSettingsTable,
-  type SpamTables,
-  type SpamTokensTable,
-  type SpamTrainingTable,
   searchSetupGaps,
 } from './migrations.ts';
 export { isBlockedAddress } from './net/blockedRanges.ts';

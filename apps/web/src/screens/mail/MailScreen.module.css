@@ -49,7 +49,7 @@
 .searchRow {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-4);
 }
 
 .searchRow > :first-child {
@@ -62,12 +62,12 @@
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  height: 38px;
+  height: var(--size-control);
   padding: 0 var(--space-6);
   border-radius: var(--radius-block);
   background: var(--c-surface-2);
   color: var(--c-ink-3);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
 }
 
 .search:focus-within {
@@ -81,7 +81,7 @@
   border: 0;
   background: transparent;
   color: var(--c-ink);
-  font: var(--fs-base) var(--font-ui);
+  font: var(--fs-md) var(--font-ui);
   outline: none;
 }
 
@@ -134,7 +134,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-7);
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-8);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-card);
   background: var(--c-surface-2);
@@ -222,7 +222,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-  padding: var(--space-10);
+  padding: calc(var(--density-pane) - 4px);
   outline: none;
 }
 
@@ -250,21 +250,21 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  height: 38px;
+  height: var(--size-control);
   padding: 0 var(--space-1);
   border-radius: var(--radius-block);
   background: var(--c-surface-2);
 }
 
 .bulk button {
-  width: 34px;
-  height: 34px;
+  width: var(--size-control);
+  height: var(--size-control);
 }
 
 .bulkCount {
   padding-left: var(--space-1);
   color: var(--c-ink);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
   font-weight: var(--fw-medium);
   white-space: nowrap;
 }
@@ -282,7 +282,7 @@
 }
 
 .undo {
-  height: 26px;
+  height: var(--size-chip);
   padding: 0 var(--space-4);
   border: 0;
   border-radius: var(--radius-item);
@@ -304,7 +304,7 @@
 .field {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 
 .fieldLabel {
@@ -313,13 +313,13 @@
 }
 
 .input {
-  height: 38px;
+  height: var(--size-control);
   padding: 0 var(--space-6);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-control);
   background: var(--c-canvas);
   color: var(--c-ink);
-  font: var(--fs-base) var(--font-ui);
+  font: var(--fs-md) var(--font-ui);
   outline: none;
 }
 

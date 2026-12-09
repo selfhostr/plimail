@@ -50,7 +50,7 @@
    links stay as icon buttons and every one still has its name for assistive technology. */
 .sidebar[data-compact] .top {
   align-items: center;
-  padding-inline: var(--space-3);
+  padding-inline: var(--space-4);
 }
 
 .sidebar[data-compact] .top > div,
@@ -90,7 +90,7 @@
   flex-direction: column;
   gap: var(--space-1);
   min-height: 0;
-  padding: var(--space-8) var(--space-6);
+  padding: calc(var(--density-pane) - 8px) var(--space-6);
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -103,12 +103,12 @@
 
 .primary {
   flex-shrink: 0;
-  margin-bottom: var(--space-5);
+  margin-bottom: var(--space-4);
 }
 
 .spacer {
   flex-shrink: 0;
-  height: var(--space-5);
+  height: var(--space-4);
 }
 
 .main {
@@ -122,7 +122,7 @@
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-4);
   width: 100%;
   height: var(--size-account-row);
   padding: 0 var(--space-2) 0 var(--space-4);
@@ -130,7 +130,7 @@
   border-radius: var(--radius-item);
   background: transparent;
   color: var(--c-ink);
-  font: var(--fw-medium) var(--fs-base) var(--font-ui);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
   text-align: left;
   cursor: pointer;
   outline: none;
@@ -170,7 +170,7 @@
   align-items: center;
   gap: var(--space-2);
   margin: 0;
-  padding: var(--space-2) var(--space-5);
+  padding: var(--space-2) var(--space-6);
   border: 0;
   background: none;
   color: var(--c-ink-3);
@@ -193,7 +193,7 @@
 
 .favHint {
   margin: 0;
-  padding: var(--space-2) var(--space-5) var(--space-3);
+  padding: var(--space-2) var(--space-6) var(--space-2);
   color: var(--c-ink-3);
   font: var(--fs-sm) var(--font-ui);
 }
@@ -222,12 +222,12 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-2);
   padding-left: var(--space-12);
 }
 
 .note {
-  margin: var(--space-2) var(--space-5);
+  margin: var(--space-2) var(--space-6);
   color: var(--c-ink-2);
   font-size: var(--fs-md);
 }
@@ -236,12 +236,12 @@
   display: flex;
   align-items: center;
   height: var(--size-account-row);
-  padding: 0 var(--space-5);
+  padding: 0 var(--space-6);
 }
 
 .back {
   height: var(--size-primary-button);
-  margin-bottom: var(--space-5);
+  margin-bottom: var(--space-4);
   color: var(--c-ink);
 }
 
@@ -312,15 +312,15 @@
   display: flex;
   flex: 1;
   align-items: center;
-  gap: var(--space-5);
+  gap: var(--space-6);
   min-width: 0;
   height: var(--size-nav-item);
-  padding: 0 var(--space-5);
+  padding: 0 var(--space-6);
   border: 0;
   border-radius: var(--radius-item);
   background: transparent;
   color: var(--c-ink-3);
-  font: var(--fw-regular) var(--fs-base) var(--font-ui);
+  font: var(--fw-regular) var(--fs-md) var(--font-ui);
   text-align: left;
   cursor: pointer;
   outline: none;
@@ -348,7 +348,7 @@
   gap: var(--space-2);
   width: 100%;
   height: var(--size-nav-item);
-  padding: 0 var(--space-5);
+  padding: 0 var(--space-6);
   border: 0;
   border-radius: var(--radius-item);
   background: transparent;

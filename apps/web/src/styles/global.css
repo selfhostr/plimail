@@ -16,6 +16,7 @@ body {
   background: var(--c-canvas);
   color: var(--c-ink);
   font-family: var(--font-ui);
+  font-size: var(--fs-md);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -208,16 +209,48 @@ html[data-text-size="small"] {
   --fs-xs: 10px;
   --fs-sm: 11px;
   --fs-md: 12px;
-  --fs-base: 13px;
-  --fs-lg: 14px;
-  --fs-xl: 18px;
+  --fs-lg: 13px;
+  --fs-xl: 16px;
 }
 
 html[data-text-size="large"] {
   --fs-xs: 12px;
   --fs-sm: 13px;
-  --fs-md: 15px;
-  --fs-base: 16px;
-  --fs-lg: 17px;
-  --fs-xl: 22px;
+  --fs-md: 14px;
+  --fs-lg: 15px;
+  --fs-xl: 20px;
+}
+
+/* Réglages > Général > Densité, for the whole app. Controls, navigation rows and chips take their height from
+   the --size-* tokens, which move one 4 px step; list rows (mail, tasks, contacts, agenda list, settings rows,
+   menus) take their block padding from --density-row; panes, pages and dialogs their padding from
+   --density-pane. */
+:root {
+  --density-row: 8px;
+  --density-pane: 24px;
+}
+
+html[data-density="compact"] {
+  --density-row: 4px;
+  --density-pane: 16px;
+  --size-nav-item: 28px;
+  --size-account-row: 28px;
+  --size-app-button: 28px;
+  --size-icon-button: 28px;
+  --size-primary-button: 32px;
+  --size-control: 28px;
+  --size-control-sm: 24px;
+  --size-chip: 20px;
+}
+
+html[data-density="airy"] {
+  --density-row: 12px;
+  --density-pane: 32px;
+  --size-nav-item: 36px;
+  --size-account-row: 36px;
+  --size-icon-button: 36px;
+  --size-primary-button: 40px;
+  --size-control: 36px;
+  --size-control-sm: 32px;
+  --size-chip: 28px;
 }

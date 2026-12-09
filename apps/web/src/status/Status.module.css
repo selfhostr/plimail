@@ -3,7 +3,7 @@
   flex-shrink: 0;
   align-items: center;
   gap: var(--space-4);
-  height: 30px;
+  height: var(--size-control-sm);
   padding: 0 var(--space-8);
   border-bottom: 1px solid var(--c-line);
   font-size: var(--fs-sm);
@@ -60,14 +60,14 @@
 .lines {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 
 .failure {
   display: flex;
   align-items: center;
   gap: var(--space-6);
-  padding: var(--space-5) var(--space-8);
+  padding: var(--space-4) var(--space-8);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-block);
   background: var(--c-surface-2);
@@ -109,15 +109,15 @@
 .issues {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
   padding: var(--space-4) var(--space-8) 0;
 }
 
 .link {
   display: inline-flex;
   align-items: center;
-  height: 34px;
-  padding: 0 var(--space-7);
+  height: var(--size-control);
+  padding: 0 var(--space-8);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-control);
   color: var(--c-ink);

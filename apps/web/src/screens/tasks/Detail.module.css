@@ -53,8 +53,8 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 30px;
-  height: 30px;
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
   border: 0;
   border-radius: var(--radius-item);
   background: transparent;
@@ -75,7 +75,7 @@
 .title {
   width: 100%;
   min-width: 0;
-  padding: var(--space-3) 0;
+  padding: var(--space-2) 0;
   border: 0;
   border-bottom: 1px solid transparent;
   background: transparent;
@@ -95,7 +95,7 @@
 .fields {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-4);
 }
 
 .row {
@@ -113,7 +113,7 @@
 .control {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-4);
   min-width: 0;
 }
 
@@ -126,8 +126,8 @@
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  height: 34px;
-  padding: 0 var(--space-5);
+  height: var(--size-control);
+  padding: 0 var(--space-6);
   border: 0;
   border-radius: var(--radius-control);
   background: var(--c-surface-2);
@@ -178,8 +178,8 @@
 }
 
 .day {
-  width: 30px;
-  height: 30px;
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
   padding: 0;
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-round);
@@ -230,7 +230,7 @@
   box-sizing: border-box;
   width: 100%;
   min-height: 96px;
-  padding: var(--space-5);
+  padding: var(--space-4) var(--space-6);
   border: 0;
   border-radius: var(--radius-control);
   background: var(--c-surface-2);
@@ -253,11 +253,11 @@
 .mailLink {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-4);
   align-self: flex-start;
   max-width: 100%;
-  min-height: 34px;
-  padding: 0 var(--space-5);
+  min-height: var(--size-control);
+  padding: 0 var(--space-6);
   border-radius: var(--radius-control);
   background: var(--c-surface-2);
   color: var(--c-ink);
@@ -288,8 +288,8 @@
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--space-5);
-  min-height: 34px;
+  gap: var(--space-6);
+  min-height: var(--size-control);
   font-size: var(--fs-md);
 }
 

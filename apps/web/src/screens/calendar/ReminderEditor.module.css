@@ -3,21 +3,21 @@
   flex: 1;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-3);
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .row {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 
 .line,
 .extra {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-4);
 }
 
 .extra:empty {
@@ -28,13 +28,13 @@
 .number,
 .date,
 .time {
-  height: 32px;
+  height: var(--size-control);
   padding: 0 var(--space-4);
   border: 1px solid var(--c-line);
   border-radius: var(--radius-item);
   background: transparent;
   color: var(--c-ink);
-  font: var(--fs-base) var(--font-ui);
+  font: var(--fs-md) var(--font-ui);
   color-scheme: inherit;
   outline: none;
 }
@@ -64,8 +64,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: var(--size-chip);
+  height: var(--size-chip);
   padding: 0;
   border-radius: var(--radius-item);
 }

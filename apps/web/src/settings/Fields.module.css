@@ -1,17 +1,17 @@
 /* The rows of a settings list, from docs/design/Reglages.dc.html. */
 .page {
   --row-gap: 16px;
-  --row-min: 56px;
-  --row-pad: 10px;
-  --lbl-fs: var(--fs-base);
-  --lbl-gap: 3px;
+  --row-min: var(--size-control);
+  --row-pad: var(--density-row);
+  --lbl-fs: var(--fs-md);
+  --lbl-gap: 2px;
   --hint-lh: 1.45;
   --ctl-bg: var(--c-surface-2);
-  --seg-h: 28px;
+  --seg-h: var(--size-control-sm);
   --seg-pad: 12px;
   --seg-fs: var(--fs-md);
-  --sel-h: 32px;
-  --sel-pad: 10px;
+  --sel-h: var(--size-control);
+  --sel-pad: 12px;
 }
 
 .row {
@@ -77,7 +77,7 @@
   display: inline-flex;
   gap: 2px;
   margin: 0;
-  padding: 3px;
+  padding: 2px 4px;
   border: 0;
   border-radius: var(--radius-control);
   background: var(--ctl-bg);
@@ -128,7 +128,7 @@
 
 .sel {
   height: var(--sel-h, 34px);
-  padding: 0 var(--sel-pad, 10px);
+  padding: 0 var(--sel-pad, 12px);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-control);
   background: var(--ctl-bg, var(--c-surface-2));
@@ -202,7 +202,7 @@
 .keyBtn {
   min-width: 72px;
   height: var(--sel-h, 34px);
-  padding: 0 var(--sel-pad, 10px);
+  padding: 0 var(--sel-pad, 12px);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-item);
   background: var(--ctl-bg, var(--c-surface-2));

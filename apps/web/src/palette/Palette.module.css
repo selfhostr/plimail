@@ -24,7 +24,7 @@
   flex-direction: column;
   gap: var(--space-1);
   max-height: min(520px, 70vh);
-  padding: var(--space-3);
+  padding: var(--space-2) var(--space-4);
   outline: none;
 }
 
@@ -33,13 +33,13 @@
   flex-shrink: 0;
   align-items: center;
   gap: var(--space-4);
-  height: 38px;
+  height: var(--size-control);
   margin-bottom: var(--space-2);
-  padding: 0 var(--space-5);
+  padding: 0 var(--space-6);
   border-radius: var(--radius-control);
   background: var(--c-canvas);
   color: var(--c-ink-3);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
 }
 
 .input {
@@ -48,7 +48,7 @@
   border: 0;
   background: transparent;
   color: var(--c-ink);
-  font: var(--fs-base) var(--font-ui);
+  font: var(--fs-md) var(--font-ui);
   outline: none;
 }
 
@@ -106,10 +106,10 @@
   grid-template-columns: 18px minmax(0, 1fr);
   gap: var(--space-6);
   align-items: center;
-  padding: var(--space-5) var(--space-6);
+  padding: var(--density-row) var(--space-6);
   border-radius: var(--radius-control);
   color: var(--c-ink);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
   cursor: pointer;
   outline: none;
 }
@@ -145,7 +145,7 @@
 
 .note {
   margin: 0;
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-4) var(--space-6);
   color: var(--c-ink-2);
   font-size: var(--fs-md);
 }

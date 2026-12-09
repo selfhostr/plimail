@@ -20,7 +20,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-  padding: var(--space-10);
+  padding: calc(var(--density-pane) - 4px);
   outline: none;
 }
 
@@ -46,13 +46,13 @@
 }
 
 .input {
-  height: 38px;
+  height: var(--size-control);
   padding: 0 var(--space-6);
   border: 0;
   border-radius: var(--radius-control);
   background: var(--c-canvas);
   color: var(--c-ink);
-  font: var(--fs-base) var(--font-ui);
+  font: var(--fs-md) var(--font-ui);
   outline: none;
 }
 
@@ -77,8 +77,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: var(--size-control);
+  height: var(--size-control);
   border: 0;
   border-radius: var(--radius-item);
   background: transparent;
@@ -113,8 +113,8 @@
 .menuItem {
   display: flex;
   align-items: center;
-  height: 34px;
-  padding: 0 var(--space-5);
+  height: var(--size-control);
+  padding: 0 var(--space-6);
   border-radius: var(--radius-item);
   color: var(--c-ink);
   font-size: var(--fs-md);

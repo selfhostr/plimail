@@ -83,7 +83,7 @@ export function DiagnosticsGroup() {
             aria-label={y.diagTitle}
             value={report}
             rows={14}
-            style={{ width: '100%', font: '12px/1.5 var(--font-mono, monospace)' }}
+            style={{ width: '100%', font: 'var(--fs-sm)/1.5 var(--font-code)' }}
             onFocus={(e) => e.currentTarget.select()}
           />
           <div>

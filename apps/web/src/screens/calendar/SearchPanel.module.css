@@ -8,7 +8,7 @@
 .hint {
   margin: var(--space-8) 0;
   color: var(--c-ink-2);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
 }
 
 .list {
@@ -22,12 +22,12 @@
   width: 100%;
   align-items: center;
   gap: var(--space-6);
-  padding: var(--space-5) var(--space-4);
+  padding: var(--space-4) var(--space-4);
   border: 0;
   border-bottom: 1px solid var(--c-line);
   background: transparent;
   color: var(--c-ink);
-  font: var(--fs-base) var(--font-ui);
+  font: var(--fs-md) var(--font-ui);
   text-align: left;
   cursor: pointer;
   outline: none;

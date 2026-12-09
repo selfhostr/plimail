@@ -27,7 +27,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-6);
-  padding: var(--space-4) var(--space-6);
+  padding: var(--density-row) var(--space-6);
   border-radius: var(--radius-control);
   color: var(--c-ink);
   font-size: var(--fs-md);

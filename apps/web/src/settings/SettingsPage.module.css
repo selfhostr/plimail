@@ -198,7 +198,7 @@
 .scroll {
   flex: 1;
   min-height: 0;
-  padding: 24px 32px 32px;
+  padding: var(--density-pane) calc(var(--density-pane) + 8px) calc(var(--density-pane) + 8px);
   overflow: auto;
 }
 

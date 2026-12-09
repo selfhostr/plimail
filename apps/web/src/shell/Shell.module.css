@@ -90,7 +90,7 @@
   flex-direction: column;
   gap: var(--space-1);
   min-height: 0;
-  padding: var(--space-8) var(--space-6);
+  padding: calc(var(--density-pane) - 8px) var(--space-6);
   overflow-y: auto;
   scrollbar-width: none;
 }

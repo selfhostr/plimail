@@ -91,5 +91,5 @@
 }
 
 .choice {
-  height: var(--sel-h);
+  height: var(--size-control);
 }

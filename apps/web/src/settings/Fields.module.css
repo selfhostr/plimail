@@ -20,7 +20,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  height: 28px;
+  height: var(--size-control-sm);
   padding: 0 var(--space-6);
   border-radius: var(--radius-chip);
   color: var(--c-ink-2);
@@ -28,7 +28,7 @@
   cursor: pointer;
 }
 
-/* The label is 28 px as drawn; its hit area reaches the 32 px a finger or a pointer needs. */
+/* The label is drawn at --size-control-sm (28 px at normal density); its hit area reaches 4 px more. */
 .seg label::before {
   content: "";
   position: absolute;

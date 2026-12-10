@@ -9,7 +9,8 @@ import { api, useAccounts } from '../../../app/api.ts';
 import { t } from '../../../strings.ts';
 import { AttachmentPreview } from '../AttachmentPreviewLazy.tsx';
 import { type Attachment, attachmentUrl, previewKind } from '../attachmentFiles.ts';
-import { extLabel, fileSize, rowTime, senderLabel } from '../format.ts';
+import { FileIcon } from '../FileIcon.tsx';
+import { fileSize, rowTime, senderLabel } from '../format.ts';
 import { Notices } from '../Notices.tsx';
 import x from './Attachments.module.css';
 import { IconAttachment } from './icons.tsx';
@@ -138,7 +139,7 @@ export function AttachmentsScreen() {
             return (
               <li key={`${a.messageId}:${a.part}`} className={x.row}>
                 <span aria-hidden="true" className={x.ext}>
-                  {extLabel(a.filename, a.type)}
+                  <FileIcon filename={a.filename} type={a.type} size={26} />
                 </span>
                 <span className={x.text}>
                   {open ? (

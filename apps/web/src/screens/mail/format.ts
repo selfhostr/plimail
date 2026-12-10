@@ -168,14 +168,6 @@ export function fileSize(bytes: number): string {
   return `${fmt(mb / 1024, 1)} Go`;
 }
 
-/** "PDF", "LOG": the extension of an attachment, at most four letters, for its chip. */
-export function extLabel(filename: string, type: string): string {
-  const ext = /\.([A-Za-z0-9]{1,4})$/.exec(filename)?.[1];
-  if (ext) return ext.toUpperCase();
-  const sub = type.split('/')[1]?.replace(/^x-/, '') ?? '';
-  return sub.slice(0, 4).toUpperCase();
-}
-
 /** The domain to ask a favicon for, or null when the sender is a person on a mail provider. */
 export function faviconDomain(email: string | null): string | null {
   const domain = email?.split('@')[1]?.trim().toLowerCase();

@@ -319,7 +319,7 @@ private struct DetailRow: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(label).plimailFont(13).foregroundStyle(Color.ink2)
-                    Text(value).plimailFont(16).foregroundStyle(Color.info).lineLimit(1)
+                    Text(value).plimailFont(16).foregroundStyle(Color.info).lineLimit(3)
                 }
                 Spacer()
                 Image(systemName: symbol).plimailFont(16).foregroundStyle(Color.ink2)

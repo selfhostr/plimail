@@ -118,7 +118,7 @@ struct AgendaView: View {
                     .plimailFont(14, weight: .medium)
                     .foregroundStyle(Color.ink)
                     .padding(.horizontal, 12)
-                    .frame(height: 36)
+                    .frame(minHeight: 36)
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.lineStrong, lineWidth: 1))
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("todayButton")
@@ -433,7 +433,7 @@ private struct AnswerButton: View {
                 .plimailFont(13, weight: .medium)
                 .foregroundStyle(tint)
                 .padding(.horizontal, 12)
-                .frame(height: 32)
+                .frame(minHeight: 32)
                 .background(filled ? Color.primaryFill : Color.clear, in: RoundedRectangle(cornerRadius: 8))
                 .overlay {
                     if !filled { RoundedRectangle(cornerRadius: 8).stroke(Color.lineStrong, lineWidth: 1) }

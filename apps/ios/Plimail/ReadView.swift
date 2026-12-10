@@ -211,7 +211,7 @@ struct ReadView: View {
                 .plimailFont(13, weight: .medium)
                 .foregroundStyle(Color.ink)
                 .padding(.horizontal, 10)
-                .frame(height: 32)
+                .frame(minHeight: 32)
                 .background(Color.lineStrong, in: RoundedRectangle(cornerRadius: 8))
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())

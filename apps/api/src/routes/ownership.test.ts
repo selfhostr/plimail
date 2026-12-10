@@ -775,6 +775,31 @@ const CASES: Record<string, Case> = {
     req: (v) => get(`/api/mail/scheduled/count?accountId=${v.accountId}`),
   },
   'mailSend.getScheduled': { error: SCHEDULED, req: (v) => get(`/api/mail/scheduled/${v.scheduledId}`) },
+  // Mail transfer: another user's account is not found, before any folder, message or byte is read
+  'mailTransfer.export': {
+    error: ACCOUNT,
+    req: (v) => get(`/api/mail-transfer/export?accountId=${v.accountId}&folder=INBOX`),
+  },
+  'mailTransfer.check': {
+    error: ACCOUNT,
+    req: (v) =>
+      post('/api/mail-transfer/check', {
+        accountId: v.accountId,
+        folder: 'INBOX',
+        messageIds: [v.messageRef],
+      }),
+  },
+  'mailTransfer.import': {
+    error: ACCOUNT,
+    req: (v) =>
+      post('/api/mail-transfer/import', {
+        accountId: v.accountId,
+        folder: 'INBOX',
+        messages: [
+          { raw: Buffer.from('Subject: x\r\nMessage-ID: <t@x>\r\n\r\nbody\r\n').toString('base64') },
+        ],
+      }),
+  },
   'mailSend.getScheduledAttachment': {
     status: 404,
     noControl: 'the scheduled message has no attachment',

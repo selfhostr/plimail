@@ -1,10 +1,11 @@
 // Texts of the instance administration. They move to the app's i18n with the rest of `src/strings.ts`.
+import { defineStrings, formatDate, formatNumber } from '../i18n/core.ts';
 
 import { type AdminSectionId, adminTitle } from './sections.ts';
 
 export { type AdminSectionId, adminSectionIds, isAdminSectionId } from './sections.ts';
 
-export const ad = {
+export const ad = defineStrings('admin.strings.ad', {
   title: adminTitle,
   nav: "Sections de l'administration",
   back: 'Retour : Administration',
@@ -429,14 +430,23 @@ export const ad = {
       admin_invite_delete: 'Invitation révoquée',
     } as Record<string, string>,
   },
-};
+
+  fmt: {
+    lessThanHour: 'dans moins d’une heure',
+    inHours: (h: number) => `dans ${h} h`,
+    tomorrow: 'demain',
+    inDays: (d: number) => `dans ${d} jours`,
+    units: ['o', 'Ko', 'Mo', 'Go', 'To'],
+    daysHours: (d: number, h: number) => `${d} j ${h} h`,
+    hoursMinutes: (h: number, m: number) => `${h} h ${m} min`,
+    minutes: (m: number) => `${m} min`,
+  },
+});
 
 /** « 2 déc. 2026 ». */
 export function day(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime())
-    ? iso
-    : d.toLocaleDateString('fr-CH', { day: 'numeric', month: 'short', year: 'numeric' });
+  return Number.isNaN(d.getTime()) ? iso : formatDate(d, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 /** « 2 déc., 14:05 ». */
@@ -444,7 +454,7 @@ export function dayTime(iso: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime())
     ? iso
-    : d.toLocaleString('fr-CH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    : formatDate(d, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
 /** « dans 3 jours », « dans 5 h » : when something will happen, from an ISO time. */
@@ -452,22 +462,26 @@ export function within(iso: string, now = Date.now()): string {
   const ms = Date.parse(iso) - now;
   if (Number.isNaN(ms)) return iso;
   const h = Math.round(ms / 3_600_000);
-  if (h < 1) return 'dans moins d’une heure';
-  if (h < 24) return `dans ${h} h`;
+  if (h < 1) return ad.fmt.lessThanHour;
+  if (h < 24) return ad.fmt.inHours(h);
   const d = Math.round(h / 24);
-  return d === 1 ? 'demain' : `dans ${d} jours`;
+  return d === 1 ? ad.fmt.tomorrow : ad.fmt.inDays(d);
 }
 
 /** 12.3 Go, 840 Mo. */
 export function bytes(n: number): string {
-  const units = ['o', 'Ko', 'Mo', 'Go', 'To'];
+  const units = ad.fmt.units;
   let v = n;
   let i = 0;
   while (v >= 1000 && i < units.length - 1) {
     v /= 1000;
     i++;
   }
-  return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1).replace('.', ',')} ${units[i]}`;
+  const num =
+    v >= 100 || i === 0
+      ? String(Math.round(v))
+      : formatNumber(v, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return `${num} ${units[i]}`;
 }
 
 /** « 3 j 4 h », « 5 h 12 min ». */
@@ -475,7 +489,7 @@ export function duration(seconds: number): string {
   const d = Math.floor(seconds / 86_400);
   const h = Math.floor((seconds % 86_400) / 3600);
   const m = Math.floor((seconds % 3600) / 60);
-  if (d > 0) return `${d} j ${h} h`;
-  if (h > 0) return `${h} h ${m} min`;
-  return `${m} min`;
+  if (d > 0) return ad.fmt.daysHours(d, h);
+  if (h > 0) return ad.fmt.hoursMinutes(h, m);
+  return ad.fmt.minutes(m);
 }

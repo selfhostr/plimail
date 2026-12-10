@@ -22,59 +22,80 @@ export type Def = {
   by: 'app' | 'screen';
 };
 
-const k = t.help.keys;
+/** The label is read when asked for, not when this module loads: the language can change after that. */
+function def(id: string, scope: Scope, keys: Def['keys'], label: () => string, by: Def['by']): Def {
+  return {
+    id,
+    scope,
+    keys,
+    get label() {
+      return label();
+    },
+    by,
+  };
+}
 
 export const defs: readonly Def[] = [
   // Everywhere
-  { id: 'palette', scope: 'global', keys: [['mod', 'K']], label: k.palette, by: 'app' },
+  def('palette', 'global', [['mod', 'K']], () => t.help.keys.palette, 'app'),
   // shell/sidebar.ts
-  { id: 'settings', scope: 'global', keys: [['mod', ',']], label: k.settings, by: 'app' },
-  { id: 'sidebar', scope: 'global', keys: [['mod', 'B']], label: k.sidebar, by: 'screen' },
-  { id: 'help', scope: 'global', keys: [['?']], label: k.help, by: 'app' },
-  { id: 'search', scope: 'global', keys: [['/']], label: k.search, by: 'app' },
-  { id: 'create', scope: 'global', keys: [['c']], label: k.create, by: 'app' },
-  { id: 'escape', scope: 'global', keys: [['Échap']], label: k.escape, by: 'app' },
-  { id: 'go.mail', scope: 'global', keys: [['g', 'm']], label: k.goMail, by: 'app' },
-  { id: 'go.calendar', scope: 'global', keys: [['g', 'a']], label: k.goCalendar, by: 'app' },
-  { id: 'go.contacts', scope: 'global', keys: [['g', 'c']], label: k.goContacts, by: 'app' },
-  { id: 'go.tasks', scope: 'global', keys: [['g', 't']], label: k.goTasks, by: 'app' },
-  { id: 'go.settings', scope: 'global', keys: [['g', 's']], label: k.goSettings, by: 'app' },
+  def('settings', 'global', [['mod', ',']], () => t.help.keys.settings, 'app'),
+  def('sidebar', 'global', [['mod', 'B']], () => t.help.keys.sidebar, 'screen'),
+  def('help', 'global', [['?']], () => t.help.keys.help, 'app'),
+  def('search', 'global', [['/']], () => t.help.keys.search, 'app'),
+  def('create', 'global', [['c']], () => t.help.keys.create, 'app'),
+  def('escape', 'global', [['Échap']], () => t.help.keys.escape, 'app'),
+  def('go.mail', 'global', [['g', 'm']], () => t.help.keys.goMail, 'app'),
+  def('go.calendar', 'global', [['g', 'a']], () => t.help.keys.goCalendar, 'app'),
+  def('go.contacts', 'global', [['g', 'c']], () => t.help.keys.goContacts, 'app'),
+  def('go.tasks', 'global', [['g', 't']], () => t.help.keys.goTasks, 'app'),
+  def('go.settings', 'global', [['g', 's']], () => t.help.keys.goSettings, 'app'),
   // accounts/AccountJump.tsx: the same g, then a digit
-  { id: 'go.account', scope: 'global', keys: [[...acct.help.keys]], label: acct.help.goTo, by: 'screen' },
+  {
+    id: 'go.account',
+    scope: 'global',
+    get keys() {
+      return [[...acct.help.keys]];
+    },
+    get label() {
+      return acct.help.goTo;
+    },
+    by: 'screen',
+  },
   // Mail (screens/mail/keyboard.ts)
-  { id: 'list.arrows', scope: 'mail', keys: [['↑'], ['↓']], label: k.listArrows, by: 'screen' },
-  { id: 'mail.next', scope: 'mail', keys: [['j']], label: k.next, by: 'screen' },
-  { id: 'mail.previous', scope: 'mail', keys: [['k']], label: k.previous, by: 'screen' },
-  { id: 'mail.open', scope: 'mail', keys: [['Entrée'], ['o']], label: k.open, by: 'screen' },
-  { id: 'mail.archive', scope: 'mail', keys: [['e']], label: k.archive, by: 'screen' },
-  { id: 'mail.delete', scope: 'mail', keys: [['Suppr'], ['#']], label: k.delete, by: 'screen' },
-  { id: 'mail.star', scope: 'mail', keys: [['s'], ['*']], label: k.star, by: 'screen' },
-  { id: 'mail.reply', scope: 'mail', keys: [['r']], label: k.reply, by: 'screen' },
-  { id: 'mail.replyAll', scope: 'mail', keys: [['a']], label: k.replyAll, by: 'screen' },
-  { id: 'mail.forward', scope: 'mail', keys: [['f']], label: k.forward, by: 'screen' },
-  { id: 'mail.back', scope: 'mail', keys: [['u']], label: k.back, by: 'screen' },
-  { id: 'mail.markRead', scope: 'mail', keys: [['Maj', 'I']], label: k.markRead, by: 'screen' },
-  { id: 'mail.markUnread', scope: 'mail', keys: [['Maj', 'U']], label: k.markUnread, by: 'screen' },
-  { id: 'mail.junk', scope: 'mail', keys: [['!']], label: k.junk, by: 'screen' },
-  { id: 'mail.move', scope: 'mail', keys: [['v']], label: k.move, by: 'screen' },
+  def('list.arrows', 'mail', [['↑'], ['↓']], () => t.help.keys.listArrows, 'screen'),
+  def('mail.next', 'mail', [['j']], () => t.help.keys.next, 'screen'),
+  def('mail.previous', 'mail', [['k']], () => t.help.keys.previous, 'screen'),
+  def('mail.open', 'mail', [['Entrée'], ['o']], () => t.help.keys.open, 'screen'),
+  def('mail.archive', 'mail', [['e']], () => t.help.keys.archive, 'screen'),
+  def('mail.delete', 'mail', [['Suppr'], ['#']], () => t.help.keys.delete, 'screen'),
+  def('mail.star', 'mail', [['s'], ['*']], () => t.help.keys.star, 'screen'),
+  def('mail.reply', 'mail', [['r']], () => t.help.keys.reply, 'screen'),
+  def('mail.replyAll', 'mail', [['a']], () => t.help.keys.replyAll, 'screen'),
+  def('mail.forward', 'mail', [['f']], () => t.help.keys.forward, 'screen'),
+  def('mail.back', 'mail', [['u']], () => t.help.keys.back, 'screen'),
+  def('mail.markRead', 'mail', [['Maj', 'I']], () => t.help.keys.markRead, 'screen'),
+  def('mail.markUnread', 'mail', [['Maj', 'U']], () => t.help.keys.markUnread, 'screen'),
+  def('mail.junk', 'mail', [['!']], () => t.help.keys.junk, 'screen'),
+  def('mail.move', 'mail', [['v']], () => t.help.keys.move, 'screen'),
   // A folder of the left column, while it has the focus (screens/mail/FolderNav.tsx)
-  { id: 'folder.rename', scope: 'mail', keys: [['F2']], label: k.folderRename, by: 'screen' },
-  { id: 'folder.menu', scope: 'mail', keys: [['Maj', 'F10']], label: k.folderMenu, by: 'screen' },
+  def('folder.rename', 'mail', [['F2']], () => t.help.keys.folderRename, 'screen'),
+  def('folder.menu', 'mail', [['Maj', 'F10']], () => t.help.keys.folderMenu, 'screen'),
   // screens/compose/ComposePane.tsx
-  { id: 'send', scope: 'global', keys: [['mod', 'Entrée']], label: k.send, by: 'screen' },
+  def('send', 'global', [['mod', 'Entrée']], () => t.help.keys.send, 'screen'),
   // Agenda (screens/calendar/keys.ts)
-  { id: 'calendar.today', scope: 'calendar', keys: [['t']], label: k.today, by: 'screen' },
-  { id: 'calendar.next', scope: 'calendar', keys: [['j']], label: k.nextPeriod, by: 'screen' },
-  { id: 'calendar.previous', scope: 'calendar', keys: [['k']], label: k.previousPeriod, by: 'screen' },
-  { id: 'calendar.day', scope: 'calendar', keys: [['d']], label: k.viewDay, by: 'screen' },
-  { id: 'calendar.week', scope: 'calendar', keys: [['w']], label: k.viewWeek, by: 'screen' },
-  { id: 'calendar.month', scope: 'calendar', keys: [['m']], label: k.viewMonth, by: 'screen' },
-  { id: 'calendar.list', scope: 'calendar', keys: [['l']], label: k.viewList, by: 'screen' },
+  def('calendar.today', 'calendar', [['t']], () => t.help.keys.today, 'screen'),
+  def('calendar.next', 'calendar', [['j']], () => t.help.keys.nextPeriod, 'screen'),
+  def('calendar.previous', 'calendar', [['k']], () => t.help.keys.previousPeriod, 'screen'),
+  def('calendar.day', 'calendar', [['d']], () => t.help.keys.viewDay, 'screen'),
+  def('calendar.week', 'calendar', [['w']], () => t.help.keys.viewWeek, 'screen'),
+  def('calendar.month', 'calendar', [['m']], () => t.help.keys.viewMonth, 'screen'),
+  def('calendar.list', 'calendar', [['l']], () => t.help.keys.viewList, 'screen'),
   // Contacts and tasks: the same j and k, run by `GlobalKeys` on the rows marked `data-kb-item`
-  { id: 'contacts.next', scope: 'contacts', keys: [['j']], label: k.nextContact, by: 'app' },
-  { id: 'contacts.previous', scope: 'contacts', keys: [['k']], label: k.previousContact, by: 'app' },
-  { id: 'tasks.next', scope: 'tasks', keys: [['j']], label: k.nextTask, by: 'app' },
-  { id: 'tasks.previous', scope: 'tasks', keys: [['k']], label: k.previousTask, by: 'app' },
+  def('contacts.next', 'contacts', [['j']], () => t.help.keys.nextContact, 'app'),
+  def('contacts.previous', 'contacts', [['k']], () => t.help.keys.previousContact, 'app'),
+  def('tasks.next', 'tasks', [['j']], () => t.help.keys.nextTask, 'app'),
+  def('tasks.previous', 'tasks', [['k']], () => t.help.keys.previousTask, 'app'),
 ];
 
 /** The shortcuts in force: the ones of the Tâches screen go while it is off. */

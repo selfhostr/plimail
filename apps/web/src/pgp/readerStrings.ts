@@ -1,6 +1,7 @@
 // The texts the reading pane needs: the badge, the locked message and the unlock prompt. Kept apart from strings.ts
 // (settings, composer) so the first load of the mail screen does not carry those.
-export const readerStrings = {
+import { defineStrings } from '../i18n/core.ts';
+export const readerStrings = defineStrings('pgp.readerStrings.readerStrings', {
   unlock: {
     title: 'Déverrouiller la clé',
     forKey: (email: string) => `Clé de ${email}`,
@@ -35,4 +36,4 @@ export const readerStrings = {
     partialText: 'Une partie seulement du message est signée.',
     attachments: 'Pièces jointes du message déchiffré',
   },
-};
+});

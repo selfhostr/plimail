@@ -14,10 +14,14 @@ public actor MailCache {
         public var messagesPerMailbox: Int
         /// Opened messages whose headers and body are kept, the latest ones.
         public var bodies: Int
+        /// The largest opened message kept, in bytes of its file: one with its images inline is not kept, so that
+        /// the bodies stay a few megabytes on the phone.
+        public var bodyBytes: Int
 
-        public init(messagesPerMailbox: Int = 500, bodies: Int = 200) {
+        public init(messagesPerMailbox: Int = 500, bodies: Int = 200, bodyBytes: Int = 1_000_000) {
             self.messagesPerMailbox = messagesPerMailbox
             self.bodies = bodies
+            self.bodyBytes = bodyBytes
         }
     }
 
@@ -143,12 +147,20 @@ public actor MailCache {
 
     // MARK: Opened messages
 
-    /// Keeps an opened message; past the limit, the one opened longest ago goes.
+    /// Keeps an opened message; past the limit, the one opened longest ago goes. One larger than `bodyBytes` is
+    /// not kept (nor an older copy of it).
     public func save(_ detail: MessageDetail, body: MessageBody) {
         var order = Self.read([String].self, from: indexURL) ?? []
         order.removeAll { $0 == detail.id }
+        guard let data = try? JSONEncoder().encode(OpenedMessage(detail: detail, body: body)),
+            data.count <= limits.bodyBytes
+        else {
+            remove(bodyURL(detail.id))
+            write(order, to: indexURL)
+            return
+        }
         order.insert(detail.id, at: 0)
-        write(OpenedMessage(detail: detail, body: body), to: bodyURL(detail.id))
+        write(encoded: data, to: bodyURL(detail.id))
         for dropped in order.dropFirst(limits.bodies) { remove(bodyURL(dropped)) }
         write(Array(order.prefix(limits.bodies)), to: indexURL)
     }
@@ -179,7 +191,12 @@ public actor MailCache {
     }
 
     private func write(_ value: some Encodable, to url: URL) {
-        Self.purges.run(root, ifStill: generation) { Self.write(value, to: url, root: root) }
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        write(encoded: data, to: url)
+    }
+
+    private func write(encoded data: Data, to url: URL) {
+        Self.purges.run(root, ifStill: generation) { Self.write(encoded: data, to: url, root: root) }
     }
 
     private func remove(_ url: URL) {
@@ -205,12 +222,17 @@ public actor MailCache {
 
     /// A write that fails (a full disk, a locked phone) leaves the previous file: the cache only shows less offline.
     private static func write(_ value: some Encodable, to url: URL, root: URL) {
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        write(encoded: data, to: url, root: root)
+    }
+
+    private static func write(encoded data: Data, to url: URL, root: URL) {
         let manager = FileManager.default
         do {
             if !manager.fileExists(atPath: root.path) { try createRoot(root) }
             try manager.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: directoryAttributes)
-            try JSONEncoder().encode(value).write(to: url, options: writeOptions)
+            try data.write(to: url, options: writeOptions)
         } catch {}
     }
 

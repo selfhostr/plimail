@@ -3,6 +3,7 @@ import { IconButton, IconClose } from '@plimail/ui';
 import { useRouterState } from '@tanstack/react-router';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { closeLayer, useLayer } from '../palette/openState.ts';
+import { keyName } from '../shortcuts/copy.ts';
 import { isMac } from '../shortcuts/platform.ts';
 import { allDefs, defsFor, type Scope, scopeOf } from '../shortcuts/registry.ts';
 import { t } from '../strings.ts';
@@ -13,11 +14,12 @@ const mac = isMac();
 /** A key of the registry as the OS writes it: ⌘ ⇧ ⌫ ↩ on a Mac, Ctrl Maj Suppr Entrée elsewhere. */
 export function osKey(key: string, onMac = mac): string {
   if (key === 'mod') return onMac ? '⌘' : 'Ctrl';
-  if (!onMac) return key;
-  return key === 'Maj' ? '⇧' : key === 'Suppr' ? '⌫' : key === 'Entrée' ? '↩' : key;
+  if (!onMac) return keyName(key);
+  return key === 'Maj' ? '⇧' : key === 'Suppr' ? '⌫' : key === 'Entrée' ? '↩' : keyName(key);
 }
 
-const MODIFIERS = new Set(['⌘', 'Ctrl', '⇧', 'Maj']);
+const isModifier = (key: string): boolean =>
+  key === '⌘' || key === 'Ctrl' || key === '⇧' || key === keyName('Maj');
 
 export type Group = { scope: Scope; title: string; rows: { id: string; label: string; keys: string[][] }[] };
 
@@ -67,7 +69,7 @@ export function ShortcutsHelp() {
                           {i > 0 && <span className={s.or}>{t.help.or}</span>}
                           {seq.map((key, n) => (
                             <span key={key} className={s.alt}>
-                              {n > 0 && !MODIFIERS.has(seq[n - 1] as string) && (
+                              {n > 0 && !isModifier(seq[n - 1] as string) && (
                                 <span className={s.or}>{t.help.followedBy}</span>
                               )}
                               <kbd className={s.kbd}>{key}</kbd>

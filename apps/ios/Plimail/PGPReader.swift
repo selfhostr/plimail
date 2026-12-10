@@ -73,12 +73,11 @@ final class PGPReader {
             case "partlySigned":
                 phase = .signed(.partial)
             case "encrypted", "inlineEncrypted":
-                let ids = try PGPEngine.encryptionKeyIds(analysis.armored ?? "")
                 let own = try await client.pgpOwnKeys()
+                let recipients = try await PGPEngine.recipients(of: analysis.armored ?? "", raw: raw, keys: own)
                 candidates = decryptionCandidates(
-                    own, named: { PGPEngine.keyMatches($0.armoredPublic, keyIds: ids) },
-                    hiddenRecipient: ids.contains(PGPEngine.wildcardKeyId),
-                    deliveredTo: PGPEngine.deliveryAddresses(raw))
+                    own, named: { recipients.named.contains($0.id) }, hiddenRecipient: recipients.hidden,
+                    deliveredTo: recipients.deliveredTo)
                 if candidates.isEmpty {
                     phase = .noKey
                 } else if candidates.contains(where: { PGPSession.shared.key($0.fingerprint) != nil }) {

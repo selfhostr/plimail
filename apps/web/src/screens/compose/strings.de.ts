@@ -1,0 +1,54 @@
+import type { Shape } from '../../i18n/core.ts';
+import { formatSize } from './draft.ts';
+import type { tc as fr, tcUnits as frUnits } from './strings.ts';
+export const tc: Shape<typeof fr> = {
+  invalidAddress: 'Ungültige Adresse',
+  recent: 'Zuletzt verwendet',
+  signature: 'Signatur',
+  signatureOf: (from: string) => `Signatur von ${from}`,
+  signatureImage: '+ Bild',
+  removeSignature: 'Signatur entfernen',
+  addSignature: 'Signatur hinzufügen',
+  noSignature: 'Keine Signatur',
+  dropFiles: 'Dateien hier ablegen, um sie anzuhängen',
+  limit: (used: number, max: number) => `${formatSize(used)} von ${formatSize(max)}`,
+  limitHint: (max: number) => `Bis zu ${formatSize(max)} Anhänge pro Nachricht.`,
+  tooLarge: (name: string, room: number) =>
+    room > 0
+      ? `${name} ist zu gross: Noch ${formatSize(room)} der 25 MB der Nachricht frei.`
+      : `${name} passt nicht mehr: Die 25-MB-Grenze der Nachricht ist erreicht.`,
+  reading: (name: string, pct: number) => `${name}, ${pct}%`,
+  cancelUpload: (name: string) => `Hinzufügen von ${name} abbrechen`,
+  forwarded: 'Anhang der weitergeleiteten Nachricht',
+  forwardEmlFailed: 'Die Nachricht konnte nicht angehängt werden. Versuchen Sie es erneut.',
+  pastedAttached: (name: string) => `${name} ist zu gross für den Text: Es wird angehängt.`,
+  loadingFiles: 'Anhänge des Entwurfs werden geladen…',
+  filesFailed:
+    'Die Anhänge des Entwurfs konnten nicht geladen werden: Er bleibt geschlossen, damit sie nicht verloren gehen.',
+  showQuote: 'Ursprüngliche Nachricht anzeigen',
+  hideQuote: 'Ursprüngliche Nachricht ausblenden',
+  quoteLabel: 'Ursprüngliche Nachricht',
+  confirmTitle: 'Trotzdem senden?',
+  confirmNoSubject: 'Die Nachricht hat keinen Betreff.',
+  confirmMissingAttachment: 'Der Text erwähnt einen Anhang, aber es ist keine Datei angehängt.',
+  sendAnyway: 'Senden',
+  scheduleAnyway: 'Planen',
+  templates: 'Vorlagen',
+  noTemplates: 'Keine Vorlagen. Erstellen Sie welche unter Einstellungen, Signaturen.',
+  options: 'Nachrichtenoptionen',
+  optionsTitle: 'Optionen',
+  priorityTitle: 'Priorität',
+  priorityHigh: 'Hoch',
+  priorityNormal: 'Normal',
+  priorityLow: 'Niedrig',
+  readReceipt: 'Lesebestätigung anfordern',
+  readReceiptInfo: 'Der Empfänger kann ablehnen: Eine Bestätigung ist nie garantiert.',
+  backToMessage: 'Zurück zur Nachricht',
+  waitFiles: 'Warten Sie, bis die Anhänge fertig hochgeladen sind.',
+};
+
+export const tcUnits: Shape<typeof frUnits> = {
+  byte: 'B',
+  kilo: 'KB',
+  mega: 'MB',
+};

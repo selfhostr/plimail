@@ -4,6 +4,7 @@
 import type { MessageCategory } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import { type RawBuilder, sql } from 'kysely';
+import { hasKeyword, LABEL_IDS } from '../labels/sql.ts';
 import { enabledAccounts, IS_DRAFT, NOT_PLACEHOLDER, resolveScope, SPAM_RULE, TRASH_RULE } from './store.ts';
 
 export const SNOOZED_FOLDER = 'Snoozed';
@@ -13,7 +14,8 @@ export const ROW_COLUMNS = sql`m.id, m.uid, m.folder, m.message_id, m.subject, m
   m.to_addresses, m.cc_addresses, m.reply_to, m.in_reply_to, m.thread_references, m.date, m.snippet,
   coalesce(m.is_read, false) AS is_read, coalesce(m.is_starred, false) AS is_starred,
   coalesce(m.has_attachments, false) AS has_attachments, m.account_id,
-  a.name AS account_name, a.email_address AS account_email, a.color AS account_color, m.delivery_addresses`;
+  a.name AS account_name, a.email_address AS account_email, a.color AS account_color, m.delivery_addresses,
+  ${LABEL_IDS} AS labels`;
 
 /** Fields of the list and thread rows beyond the common ones. `category` as stored (NULL is Primary). */
 export const LIST_EXTRA = sql`m.category, m.list_unsubscribe, m.list_unsubscribe_post, m.is_bulk,
@@ -35,9 +37,9 @@ export type ListOptions = {
   /** Starred rows only (the apps' "flagged" filter). */
   starredOnly?: boolean;
   /**
-   * With `starredOnly`, when the request named no folder: the Suivis list, starred mail of every folder of the
-   * account (or of every account) but Trash and Junk, each message once (`starredAnywhere`). `folder` is then
-   * not read.
+   * With `starredOnly` or a label, when the request named no folder: the Suivis list or the label's list, that
+   * mail in every folder of the account (or of every account) but Trash and Junk, each message once
+   * (`anywhere`). `folder` is then not read.
    */
   allFolders?: boolean;
   threaded: boolean;
@@ -46,6 +48,8 @@ export type ListOptions = {
   starredFirst: boolean;
   /** One category's rows only (`primary`: NULL or `primary`). */
   category?: MessageCategory;
+  /** One label's rows only, by its IMAP keyword (`null`: a label the user does not have, which keeps no row). */
+  labelKeyword?: string | null;
   /** Keyset position from `nextCursor` of the previous page; replaces `offset` (which must then be 0). */
   cursor?: ListCursor;
 };
@@ -204,17 +208,29 @@ const BIN = sql`coalesce(${TRASH_RULE} OR ${SPAM_RULE}, false)`;
 const VIEW = sql`coalesce(f.special_use IN ('\\All', '\\Flagged'), false)`;
 
 /**
- * The rows of the Suivis list: starred mail in any folder but Trash and Junk. Gmail shows one message in its
- * label folders, All Mail and Starred at once: a copy in All Mail or Starred is left out when a starred copy
- * of the same message sits in a folder of its own, and a copy in Starred when one sits in All Mail, so each
- * message is listed once (by `idx_messages_account_message_id`, on the few starred rows only).
+ * `m` passes `on` and sits in any folder but Trash and Junk. Gmail shows one message in its label folders,
+ * All Mail and Starred at once: a copy in All Mail or Starred is left out when a copy of the same message
+ * that passes `on` sits in a folder of its own, and a copy in Starred when one sits in All Mail, so each
+ * message is listed once (by `idx_messages_account_message_id`, on the few rows that pass `on` only).
  */
-const starredAnywhere = sql`m.is_starred = true AND NOT ${folderOf(BIN)} AND NOT (m.message_id IS NOT NULL
-  AND ${folderOf(VIEW)} AND EXISTS (
+const anywhere = (on: (row: 'm' | 'o') => RawBuilder<unknown>) => sql`${on('m')} AND NOT ${folderOf(BIN)}
+  AND NOT (m.message_id IS NOT NULL AND ${folderOf(VIEW)} AND EXISTS (
     SELECT 1 FROM messages o JOIN folders f ON f.account_id = o.account_id AND f.path = o.folder
     WHERE o.account_id = m.account_id AND o.message_id = m.message_id AND o.id <> m.id
-      AND o.is_deleted = false AND o.is_starred = true AND NOT ${BIN}
+      AND o.is_deleted = false AND ${on('o')} AND NOT ${BIN}
       AND (NOT ${VIEW} OR (f.special_use = '\\All' AND ${folderOf(sql`f.special_use = '\\Flagged'`)}))))`;
+
+/** The rows of the Suivis list (starred mail anywhere), or of a label's list, or both. */
+const listedAnywhere = (o: ListOptions) =>
+  anywhere((row) =>
+    sql.join(
+      [
+        ...(o.starredOnly ? [sql`${sql.ref(`${row}.is_starred`)} = true`] : []),
+        ...(o.labelKeyword !== undefined ? [hasKeyword(o.labelKeyword, row)] : []),
+      ],
+      sql` AND `,
+    ),
+  );
 
 export async function listMessages(db: Database, o: ListOptions): Promise<ListResult> {
   const accounts = await enabledAccounts(db, o.userId);
@@ -224,12 +240,12 @@ export async function listMessages(db: Database, o: ListOptions): Promise<ListRe
   if (ids.length === 0) return { messages: [], total: 0, ...(cursorPageable(o) ? { nextCursor: null } : {}) };
 
   const conds: RawBuilder<unknown>[] = [sql`m.is_deleted = false`];
-  if (o.allFolders && o.starredOnly && !snoozedView) {
+  if (o.allFolders && (o.starredOnly || o.labelKeyword !== undefined) && !snoozedView) {
     conds.push(
       scope.accountId !== null
         ? sql`m.account_id = ${scope.accountId}`
         : sql`m.account_id = ANY(${ids}::uuid[])`,
-      starredAnywhere,
+      listedAnywhere(o),
     );
   } else if (scope.accountId !== null) {
     conds.push(sql`m.account_id = ${scope.accountId}`, sql`m.folder = ${o.folder}`);
@@ -246,6 +262,7 @@ export async function listMessages(db: Database, o: ListOptions): Promise<ListRe
   // so that a partial index on it would apply unchanged.
   if (o.starredOnly) conds.push(sql`m.is_starred = true`);
   if (o.category) conds.push(categoryIs(o.category));
+  if (o.labelKeyword !== undefined) conds.push(hasKeyword(o.labelKeyword));
   conds.push(NOT_PLACEHOLDER);
   const where = sql.join(conds, sql` AND `);
 
@@ -323,7 +340,7 @@ async function countTotal(
 ): Promise<number> {
   if (o.threaded && !snoozedView) return 0;
   // The folder counters count every category and have no starred counter: these lists count their rows.
-  if ((o.category && !snoozedView) || o.starredOnly) {
+  if ((o.category && !snoozedView) || o.starredOnly || o.labelKeyword !== undefined) {
     const { rows } = await sql<{
       n: number;
     }>`SELECT count(*)::int AS n FROM messages m WHERE ${where}`.execute(db);
@@ -427,7 +444,7 @@ async function threadedPage(
            r.from_name AS reply_from_name, r.from_email AS reply_from_email, r.subject AS reply_subject,
            r.to_addresses, r.cc_addresses, r.reply_to, r.in_reply_to, r.thread_references, r.date, r.snippet,
            r.is_read, r.is_starred, r.has_attachments, r.account_id, r.account_name, r.account_email,
-           r.account_color, r.delivery_addresses, r.category, r.list_unsubscribe, r.list_unsubscribe_post,
+           r.account_color, r.delivery_addresses, r.labels, r.category, r.list_unsubscribe, r.list_unsubscribe_post,
            r.is_bulk, r.reaction_emoji, r.opener_photo AS has_contact_photo,
            coalesce(t.n, 1) AS message_count, r.unread_count,
            (p.starred - CASE WHEN r.is_starred THEN 1 ELSE 0 END) > 0 AS others_starred, p.total AS list_total

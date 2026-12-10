@@ -22,7 +22,7 @@ joue le test UI contre `MockServer/`.
 ## Widgets
 
 L'extension `Widgets/` (cible `PlimailWidgets`, identifiant `<PLIMAIL_BUNDLE_ID>.widgets`, embarquée dans l'app)
-ajoute trois widgets, à poser depuis l'écran d'accueil ou l'écran verrouillé (appui long › Modifier › Ajouter un
+ajoute quatre widgets, à poser depuis l'écran d'accueil ou l'écran verrouillé (appui long › Modifier › Ajouter un
 widget › Plimail) :
 
 - **Non lus** (petit, et écran verrouillé : rond, rectangle, ligne) : le nombre de messages non lus des boîtes de
@@ -30,16 +30,21 @@ widget › Plimail) :
 - **Derniers mails** (moyen : 3, grand : 5) : les derniers non lus, expéditeur, objet et heure ; un tap ouvre le
   message dans l'app (lien `plimail-widget://message/<compte>/<message>`, traité comme le tap d'une notification).
   Même choix de boîte.
-- **À venir** (petit, moyen, rectangle de l'écran verrouillé) : les prochains événements des 7 jours qui viennent ;
-  un tap ouvre l'Agenda.
+- **À venir** (petit, moyen, grand, rectangle de l'écran verrouillé) : les prochains événements des 7 jours qui
+  viennent, avec l'heure, le titre et la couleur du calendrier ; un tap ouvre l'Agenda.
+- **À faire** (petit, moyen, grand, rectangle de l'écran verrouillé) : les tâches ouvertes des listes CalDAV
+  (`tasks.listLists`, `tasks.listTasks`), en retard et à échéance d'abord, avec la couleur de la liste ; les tâches
+  sans échéance peuvent être masquées (Modifier le widget). L'app relit les tâches au plus toutes les 5 minutes.
 
 Les widgets ne vont jamais sur le réseau : ils lisent un instantané (`PlimailKit/Sources/PlimailWidgetData`,
 `widget-snapshot.json`) que l'app écrit dans le conteneur du groupe d'apps `group.<PLIMAIL_BUNDLE_ID>`
 (`Plimail/WidgetFeed.swift`) quand elle s'ouvre, quand elle passe en arrière-plan et quand une notification arrive
 pendant qu'elle tourne, puis elle demande à iOS de redessiner les widgets. Avec les notifications, l'extension de
-notification ajoute aussi le nouveau mail à l'instantané sans attendre l'app. Si un code PIN verrouille l'app
-(Réglages › Verrouillage, avec un délai), les widgets n'affichent que les nombres, jamais un expéditeur, un objet ou un
-événement. À la déconnexion, l'instantané est effacé.
+notification ajoute aussi le nouveau mail à l'instantané sans attendre l'app. Le code PIN de l'app ne masque rien :
+iOS cache déjà les widgets de l'écran verrouillé quand l'iPhone est verrouillé si on le lui demande (Réglages ›
+Face ID et code). Avec Réglages › Verrouillage › « Masquer le contenu des widgets » (désactivé par défaut), les
+widgets n'affichent que les nombres, jamais un expéditeur, un objet, un événement ou une tâche. À la déconnexion,
+l'instantané est effacé.
 
 Le partage passe par le groupe d'apps, une capability à signer :
 
@@ -89,8 +94,11 @@ l'app le déchiffre :
   `push.unregisterDevice`, `DELETE /register/:token` au relais, puis les clés et les notifications affichées sont
   effacées.
 - `NotificationService/` : l'extension que iOS lance pour chaque push (`mutable-content`). Elle déchiffre le champ
-  `p` avec les clés du trousseau partagé et affiche l'expéditeur et l'objet (si « Afficher l'expéditeur et l'objet »
-  est activé dans Réglages › Notifications, sinon « Nouveau message »), groupés par compte, avec le badge des non-lus
+  `p` avec les clés du trousseau partagé et affiche ce que choisit Réglages › Notifications › « Aperçu des
+  notifications » (dans les réglages partagés du groupe d'apps) : Complet (par défaut : expéditeur, objet et début du
+  texte), Expéditeur seulement, ou Aucun (« Nouveau message », et le serveur n'envoie alors ni expéditeur ni objet).
+  Le code PIN de l'app n'y change rien : « Afficher les aperçus » d'iOS protège l'écran verrouillé. Groupés par compte,
+  avec le badge des non-lus
   et l'action « Marquer comme lu ». Si quoi que ce soit échoue, elle affiche « Nouveau message ». Un tap ouvre le
   message.
 - `PlimailKit/Sources/PlimailPush` : le déchiffrement, les clés et le texte de la notification, testés avec les

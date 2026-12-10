@@ -1,22 +1,12 @@
 // Texts of the instance administration. They move to the app's i18n with the rest of `src/strings.ts`.
 
-import { type AdminSectionId, adminTitle } from './sections.ts';
+import { type AdminSectionId, adminSectionNames, adminTitle } from './sections.ts';
 
 export { type AdminSectionId, adminSectionIds, isAdminSectionId } from './sections.ts';
 
 export const ad = {
   title: adminTitle,
-  nav: "Sections de l'administration",
-  back: 'Retour : Administration',
-  sections: {
-    users: 'Utilisateurs',
-    signup: 'Inscriptions',
-    email: 'E-mail système',
-    backup: 'Sauvegarde',
-    ai: 'Assistant IA',
-    health: 'Santé',
-    audit: "Journal d'audit",
-  } satisfies Record<AdminSectionId, string>,
+  sections: adminSectionNames,
   hints: {
     users: 'Les comptes de cette instance : rôles, double authentification, sessions et suppression.',
     signup: 'Qui peut créer un compte, et les invitations envoyées.',
@@ -32,7 +22,7 @@ export const ad = {
   denied: {
     title: 'Accès réservé',
     body: "Cette page est réservée aux administrateurs de l'instance. Demandez à un administrateur si vous avez besoin d'y accéder.",
-    back: 'Retour au courrier',
+    back: 'Retour aux réglages',
   },
 
   users: {

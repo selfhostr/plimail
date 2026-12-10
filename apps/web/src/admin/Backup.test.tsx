@@ -16,7 +16,7 @@ const inFiveMinutes = () => new Date(Date.now() + 5 * 60_000).toISOString();
 
 async function open() {
   const user = userEvent.setup();
-  await renderApp('/admin/backup');
+  await renderApp('/settings/admin/backup');
   await screen.findByRole('heading', { level: 1, name: 'Sauvegarde' });
   await screen.findByRole('region', { name: 'Confirmer votre identité' });
   return user;

@@ -20,7 +20,7 @@ const notAdmin = () =>
 
 async function open(section = 'users', heading = 'Utilisateurs') {
   const user = userEvent.setup();
-  const view = await renderApp(`/admin/${section}`);
+  const view = await renderApp(`/settings/admin/${section}`);
   await screen.findByRole('heading', { level: 1, name: heading });
   return { user, ...view };
 }
@@ -39,35 +39,80 @@ async function menuAction(user: ReturnType<typeof userEvent.setup>, name: string
   await user.click(await screen.findByRole('menuitem', { name: new RegExp(`^${action}`) }));
 }
 
+const adminGroup = () =>
+  within(screen.getByRole('navigation', { name: 'Sections des réglages' })).queryByRole('group', {
+    name: 'Administration',
+  });
+
 describe('admin: access', () => {
-  it('shows « Accès réservé » to a user who is not an admin, and no link in Réglages', async () => {
+  it('shows « Accès réservé » to a user who is not an admin, under no name of an admin page', async () => {
     notAdmin();
-    await renderApp('/admin/users');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Accès réservé' })).toBeTruthy();
+    await renderApp('/settings/admin/users');
+    expect(await screen.findByRole('heading', { level: 2, name: 'Accès réservé' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Administration' })).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Utilisateurs' })).toBeNull();
+    expect(adminGroup()).toBeNull();
   });
 
-  it('hides the Administration link from Réglages for a user who is not an admin', async () => {
+  it('gives a user who is not an admin no Administration group in the navigation of Réglages', async () => {
     notAdmin();
-    await renderApp('/settings/general');
-    await screen.findByRole('heading', { level: 1, name: 'Général' });
-    expect(screen.queryByRole('link', { name: 'Administration' })).toBeNull();
+    await renderApp('/settings/system');
+    await screen.findByRole('heading', { level: 1, name: 'Système' });
+    expect(adminGroup()).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Utilisateurs' })).toBeNull();
+    expect(screen.queryByRole('link', { name: "Journal d'audit" })).toBeNull();
   });
 
-  it('links Réglages to the administration for an admin', async () => {
+  it('lists the pages of the administration in the navigation of Réglages for an admin', async () => {
     const user = userEvent.setup();
-    const { router } = await renderApp('/settings/system');
-    await user.click(await screen.findByRole('link', { name: "Ouvrir l'administration" }));
-    await screen.findByRole('heading', { level: 1, name: 'Utilisateurs' });
-    expect(router.state.location.pathname).toBe('/admin/users');
+    const { router } = await renderApp('/settings/general');
+    await screen.findByRole('heading', { level: 1, name: 'Général' });
+    const group = await waitFor(() => {
+      const g = adminGroup();
+      if (!g) throw new Error('no Administration group yet');
+      return g;
+    });
+    expect(
+      within(group)
+        .getAllByRole('link')
+        .map((a) => [a.textContent, a.getAttribute('href')]),
+    ).toEqual([
+      ['Utilisateurs', '/settings/admin/users'],
+      ['Inscriptions', '/settings/admin/signup'],
+      ['E-mail système', '/settings/admin/email'],
+      ['Sauvegarde', '/settings/admin/backup'],
+      ['Assistant IA', '/settings/admin/ai'],
+      ['Santé', '/settings/admin/health'],
+      ["Journal d'audit", '/settings/admin/audit'],
+    ]);
+    await user.click(within(group).getByRole('link', { name: 'Santé' }));
+    await screen.findByRole('dialog', { name: 'Santé' });
+    expect(router.state.location.pathname).toBe('/settings/admin/health');
+    // Another route draws the window again: the group is looked up anew.
+    const after = adminGroup();
+    expect(after && within(after).getByRole('link', { name: 'Santé' }).getAttribute('aria-current')).toBe(
+      'page',
+    );
+  });
+
+  it('no longer has a link out of Réglages in Système', async () => {
+    await renderApp('/settings/system');
+    await screen.findByRole('heading', { level: 1, name: 'Système' });
+    expect(screen.queryByRole('link', { name: "Ouvrir l'administration" })).toBeNull();
+  });
+
+  it('opens the old addresses of the administration on the same page of Réglages', async () => {
+    const { router } = await renderApp('/admin/backup');
+    await screen.findByRole('dialog', { name: 'Sauvegarde' });
+    expect(router.state.location.pathname).toBe('/settings/admin/backup');
   });
 
   it('shows « Accès réservé » when the server answers 403 (an admin demoted meanwhile)', async () => {
     server.use(
       mockRoute(listUsersRoute, () => HttpResponse.json({ error: 'Admin access required' }, { status: 403 })),
     );
-    await renderApp('/admin/users');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Accès réservé' })).toBeTruthy();
+    await renderApp('/settings/admin/users');
+    expect(await screen.findByRole('heading', { level: 2, name: 'Accès réservé' })).toBeTruthy();
   });
 });
 

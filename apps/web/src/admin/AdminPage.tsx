@@ -2,7 +2,6 @@ import { EmptyState } from '@plimail/ui';
 import { type ComponentType, useState } from 'react';
 import { Link } from 'react-aria-components';
 import { useMe } from '../app/api.ts';
-import fields from '../settings/Fields.module.css';
 import { Loading } from '../settings/kit/Kit.tsx';
 import page from '../settings/SettingsPage.module.css';
 import s from './Admin.module.css';
@@ -25,16 +24,16 @@ const content: Record<AdminSectionId, ComponentType<{ onForbidden: () => void }>
   audit: AuditSection,
 };
 
-/** « Accès réservé »: a non-admin who opens `/admin`, or an admin the server no longer treats as one. */
+/** « Accès réservé »: a non-admin on a page of the administration, or an admin the server no longer treats as one. */
 export function AccessDenied() {
   return (
     <div className={s.denied}>
       <EmptyState
-        level={1}
+        level={2}
         title={ad.denied.title}
         description={ad.denied.body}
         action={
-          <Link href="/mail" className={s.deniedLink}>
+          <Link href="/settings/general" className={s.deniedLink}>
             {ad.denied.back}
           </Link>
         }
@@ -44,8 +43,9 @@ export function AccessDenied() {
 }
 
 /**
- * One section of the administration as a full page, like Réglages. The role comes from `auth.me`; the server
- * checks it again on every admin route, and a 403 from any of them (a demoted admin) shows the same page.
+ * One page of the administration, in the settings window under its own title. The role comes from `auth.me`;
+ * the server checks it again on every admin route, and a 403 from any of them (a demoted admin) shows « Accès
+ * réservé » instead.
  */
 export function AdminPage({ section }: { section: AdminSectionId }) {
   const me = useMe();
@@ -54,14 +54,9 @@ export function AdminPage({ section }: { section: AdminSectionId }) {
   if (!me.data.user.isAdmin || forbidden) return <AccessDenied />;
   const Content = content[section];
   return (
-    <div className={page.scroll}>
-      <div className={page.column}>
-        <h1 className={page.title}>{ad.sections[section]}</h1>
-        <p className={page.sub}>{ad.hints[section]}</p>
-        <div className={fields.page}>
-          <Content onForbidden={() => setForbidden(true)} />
-        </div>
-      </div>
-    </div>
+    <>
+      <p className={page.partSub}>{ad.hints[section]}</p>
+      <Content onForbidden={() => setForbidden(true)} />
+    </>
   );
 }

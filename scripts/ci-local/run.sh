@@ -70,10 +70,11 @@ post() { # context state description
 # ---- containers ------------------------------------------------------------------------------------------
 PRE='mkdir -p /tmp/g && npm i -g --prefix /tmp/g corepack@latest >/dev/null 2>&1; export PATH=/tmp/g/bin:$PATH; corepack enable --install-directory /tmp/g/bin; pnpm config set store-dir /store >/dev/null; pnpm install --frozen-lockfile --prefer-offline >/tmp/install.log 2>&1 || { tail -40 /tmp/install.log; exit 1; }'
 ctr() { # name timeout image network env-file-or-empty command   (the token is never passed in)
-  local name=plimailci-$SHORT-$1 t=$2 image=$3 net=$4 cmd=$5 rc
+  local name=plimailci-$SHORT-$1 t=$2 image=$3 net=$4 cmd=$5 rc db=()
+  # Only the lab job of lab.yml has a test database: elsewhere the *.pg.test.ts suites skip, as in ci.yml.
+  case $1 in lab-*) db=(-e PLIMAIL_TEST_DATABASE_URL=postgres://plimail:plimail@localhost:5433/plimail_test) ;; esac
   timeout --foreground "$t" docker run --rm --init --ipc=host --name "$name" --network "$net" \
-    -u "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
-    -e PLIMAIL_TEST_DATABASE_URL=postgres://plimail:plimail@localhost:5433/plimail_test \
+    -u "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 "${db[@]}" \
     -v "$WORK:/w" -v "$ROOT/store:/store" -w /w "$image" bash -c "$PRE; $cmd"
   rc=$?
   [ $rc = 124 ] && { echo "TIMEOUT after $t"; docker rm -f "$name" >/dev/null 2>&1; }

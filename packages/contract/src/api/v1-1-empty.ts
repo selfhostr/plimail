@@ -34,9 +34,6 @@ export const PgpVerifyPasswordBody = z.object({ password: z.string().min(1).max(
 export const PgpRateLimited = ErrorBody.extend({ code: z.literal('rate_limited') });
 export const PgpVerifyPassword = z.object({ ok: z.boolean(), hasPassword: z.boolean() });
 
-/** `GET /api/contact-groups` and `/suggest`. */
-export const ContactGroupsEmpty = z.object({ groups: V11EmptyList });
-
 export const ApiTokensDisabled = z.object({
   enabled: z.literal(false),
   reauth: z.enum(['password', 'totp', 'totpSetup', 'oidc']),
@@ -78,70 +75,6 @@ export const v11EmptyRoutes = defineRoutes([
     body: PgpVerifyPasswordBody,
     responses: { 400: ErrorBody, 401: ErrorBody, 429: PgpRateLimited, 200: PgpVerifyPassword },
     spec: 'specs/api/v1-1-empty.md#pgpverifypassword',
-  },
-  {
-    id: 'contactGroups.list',
-    method: 'GET',
-    path: '/api/contact-groups',
-    auth: 'session',
-    responses: { 401: ErrorBody, 200: ContactGroupsEmpty },
-    spec: 'specs/api/v1-1-empty.md#contactgroupslist',
-  },
-  {
-    id: 'contactGroups.suggest',
-    method: 'GET',
-    path: '/api/contact-groups/suggest',
-    auth: 'session',
-    responses: { 401: ErrorBody, 200: ContactGroupsEmpty },
-    spec: 'specs/api/v1-1-empty.md#contactgroupssuggest',
-  },
-  {
-    id: 'contactGroups.get',
-    method: 'GET',
-    path: '/api/contact-groups/:id',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#contactgroupsget',
-  },
-  {
-    id: 'contactGroups.create',
-    method: 'POST',
-    path: '/api/contact-groups',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#contactgroupscreate',
-  },
-  {
-    id: 'contactGroups.rename',
-    method: 'PATCH',
-    path: '/api/contact-groups/:id',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#contactgroupsrename',
-  },
-  {
-    id: 'contactGroups.delete',
-    method: 'DELETE',
-    path: '/api/contact-groups/:id',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#contactgroupsdelete',
-  },
-  {
-    id: 'contactGroups.addMembers',
-    method: 'POST',
-    path: '/api/contact-groups/:id/members',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#contactgroupsaddmembers',
-  },
-  {
-    id: 'contactGroups.removeMember',
-    method: 'DELETE',
-    path: '/api/contact-groups/:id/members/:contactId',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#contactgroupsremovemember',
   },
   {
     id: 'apiTokens.self',

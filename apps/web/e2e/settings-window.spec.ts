@@ -95,6 +95,10 @@ test('keeps the focus inside the window and gives it back to the profile button'
     await page.keyboard.press('Tab');
     expect(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'))).toBe(true);
   }
+  // On an (i), the first Escape closes the tip the focus opened; the next one closes the window.
+  if (await page.evaluate(() => !!document.activeElement?.hasAttribute('data-infotip'))) {
+    await page.keyboard.press('Escape');
+  }
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(profile).toBeFocused();

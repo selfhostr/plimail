@@ -34,7 +34,9 @@ export function InfoTip({ children, label = k.info }: { children: ReactNode; lab
         onFocus={(e) => setFocus(keyboardFocus(e.target))}
         onBlur={() => setFocus(false)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') close();
+          // react-aria stops every key here: Escape closes an open tip, and otherwise goes on to the window.
+          if (e.key === 'Escape' && open) close();
+          else e.continuePropagation();
         }}
       >
         <svg

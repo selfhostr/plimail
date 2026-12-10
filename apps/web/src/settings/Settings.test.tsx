@@ -236,6 +236,8 @@ describe('settings page', () => {
       await user.tab();
       expect(dialog.contains(document.activeElement)).toBe(true);
     }
+    // On an (i), the first Escape closes the tip the focus opened; the next one closes the window.
+    if (document.activeElement?.hasAttribute('data-infotip')) await user.keyboard('{Escape}');
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(opener));

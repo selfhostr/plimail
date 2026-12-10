@@ -175,9 +175,11 @@ describe('settings page', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Général' })).toBeTruthy();
     expect(router.state.location.pathname).toBe('/settings/general');
     const nav = screen.getByRole('navigation', { name: 'Sections des réglages' });
+    // The pages of the administration follow in their own group (admin.test.tsx).
     expect(
       within(nav)
         .getAllByRole('link')
+        .filter((a) => !a.closest('[role="group"]'))
         .map((a) => a.textContent),
     ).toEqual([
       'Général',

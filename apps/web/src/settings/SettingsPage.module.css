@@ -103,6 +103,16 @@
   font-size: var(--fs-md);
 }
 
+/* The administration under the tabs, for an admin: set apart by a line and a small heading. */
+.navHeading {
+  margin: var(--space-6) 0 var(--space-2);
+  padding: var(--space-6) 12px 0;
+  border-top: 1px solid var(--c-line);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
 .noMatch {
   margin: var(--space-4) 12px;
   color: var(--c-ink-2);

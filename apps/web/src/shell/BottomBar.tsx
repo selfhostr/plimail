@@ -5,7 +5,7 @@ import { useTasksEnabled } from '../settings/prefs.ts';
 import { t } from '../strings.ts';
 import s from './BottomBar.module.css';
 
-export type AppId = 'mail' | 'calendar' | 'contacts' | 'tasks' | 'settings' | 'admin';
+export type AppId = 'mail' | 'calendar' | 'contacts' | 'tasks' | 'settings';
 
 const apps = [
   { id: 'mail', href: '/mail', label: t.mail, icon: <IconMail /> },
@@ -24,7 +24,7 @@ export function BottomBar({ app }: { app: AppId }) {
       <ProfileMenu
         name={name}
         label={t.profile}
-        className={cx(s.profile, (app === 'settings' || app === 'admin') && s.active)}
+        className={cx(s.profile, app === 'settings' && s.active)}
         avatarClass={s.avatar}
         nameClass={s.name}
       />

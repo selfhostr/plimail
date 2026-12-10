@@ -1,6 +1,6 @@
-// The administration at 1440×900 in both themes, on the mock server: a screenshot of each section and of the
-// dialogs that matter (delete with the typed name, the invite link), and axe with no violation. There is no
-// mockup for it: it reuses the language of Reglages.dc.html through the settings kit.
+// The administration at 1440×900 in both themes, on the mock server: its pages in the settings window, a
+// screenshot of each and of the dialogs that matter (delete with the typed name, the invite link), and axe with
+// no violation. There is no mockup for it: it reuses the language of Reglages.dc.html through the settings kit.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -31,23 +31,21 @@ async function open(page: Page, section: string, title: string, theme: string) {
   if (theme === 'light') {
     await page.goto('/settings/general');
     await page.getByText('Clair', { exact: true }).click();
-    await page
-      .getByRole('navigation', { name: 'Sections des réglages' })
-      .getByRole('link', { name: 'Système' })
-      .click();
-    await page.getByRole('link', { name: "Ouvrir l'administration" }).click();
-    await page
-      .getByRole('navigation', { name: "Sections de l'administration" })
-      .getByRole('link', { name: title })
-      .click();
+    await adminNav(page).getByRole('link', { name: title }).click();
   } else {
-    await page.goto(`/admin/${section}`);
+    await page.goto(`/settings/admin/${section}`);
   }
   await page.evaluate(() => document.fonts.ready);
   await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
   await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
   await page.waitForLoadState('networkidle');
   await expect(page.getByRole('status', { name: 'Chargement…' })).toHaveCount(0);
+}
+
+function adminNav(page: Page) {
+  return page
+    .getByRole('navigation', { name: 'Sections des réglages' })
+    .getByRole('group', { name: 'Administration' });
 }
 
 async function violations(page: Page) {
@@ -96,17 +94,27 @@ for (const theme of themes) {
     expect(await violations(page)).toEqual([]);
   });
 
-  test(`${theme} admin: the link in Réglages`, async ({ page }) => {
+  test(`${theme} admin: a group of Réglages, and the old address leads to it`, async ({ page }) => {
     mkdirSync(outDir, { recursive: true });
     await open(page, 'users', 'Utilisateurs', theme);
-    await page.getByRole('link', { name: 'Retour : Administration' }).click();
-    await page
-      .getByRole('navigation', { name: 'Sections des réglages' })
-      .getByRole('link', { name: 'Système' })
-      .click();
-    await expect(page.getByRole('link', { name: "Ouvrir l'administration" })).toBeVisible();
-    await page.screenshot({ path: join(outDir, `settings-link-${theme}.png`) });
-    await page.getByRole('link', { name: "Ouvrir l'administration" }).click();
-    await expect(page).toHaveURL(/\/admin\/users$/);
+    await expect(page.getByRole('dialog', { name: 'Utilisateurs' })).toBeVisible();
+    await expect(adminNav(page).getByRole('link')).toHaveCount(7);
+    await page.screenshot({ path: join(outDir, `settings-group-${theme}.png`) });
+    await page.goto('/admin/audit');
+    await expect(page).toHaveURL(/\/settings\/admin\/audit$/);
+    await expect(page.getByRole('dialog', { name: "Journal d'audit" })).toBeVisible();
+  });
+
+  test(`${theme} admin: a user who is not an admin sees no group and no page`, async ({ page }) => {
+    await page.addInitScript(() => {
+      (globalThis as { __mockNotAdmin?: boolean }).__mockNotAdmin = true;
+    });
+    await page.goto('/settings/general');
+    await expect(page.getByRole('heading', { level: 1, name: 'Général' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Sections des réglages' })).toBeVisible();
+    await expect(adminNav(page)).toHaveCount(0);
+    await page.goto('/settings/admin/users');
+    await expect(page.getByRole('heading', { level: 2, name: 'Accès réservé' })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Utilisateurs' })).toHaveCount(0);
   });
 }

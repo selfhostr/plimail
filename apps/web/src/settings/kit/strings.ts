@@ -26,7 +26,7 @@ export const k = defineStrings('settings.kit.strings.k', {
     calendar: "Les agendas affichés, le fuseau horaire, et les carnets d'adresses synchronisés.",
     security: "Mot de passe, double authentification, clés d'accès, jetons et sessions.",
     ai: "Résumer, traduire, rédiger. Rien ne part tant qu'il est désactivé.",
-    system: "L'administration du serveur, la version, les nouveautés et la synchronisation.",
+    system: 'La version, les nouveautés et la synchronisation.',
   } satisfies Record<SectionId, string>,
   /** The subtitle under the title of each page a tab stacks. */
   partHints: {
@@ -42,7 +42,6 @@ export const k = defineStrings('settings.kit.strings.k', {
     notifications: 'Les notifications de ce navigateur, et les comptes qui en envoient.',
     calendar: 'Les agendas affichés, le fuseau horaire et le premier jour de la semaine.',
     contacts: "Les carnets d'adresses synchronisés et ce qu'ils contiennent.",
-    admin: 'Utilisateurs, inscriptions, santé du serveur et journal.',
     about: 'La version, les licences et le code source.',
     'whats-new': 'Les nouveautés des dernières versions.',
     advanced: "La version du serveur, la synchronisation et l'index de recherche.",

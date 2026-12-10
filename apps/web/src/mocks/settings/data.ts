@@ -1,3 +1,4 @@
+import { route } from '@plimail/client';
 import { HttpResponse, http, type RequestHandler } from 'msw';
 import { dRoute } from '../../settings/data/routes.ts';
 import { body, fail, mockRoute } from './route.ts';
@@ -43,12 +44,12 @@ const file = (name: string, type: string, text: string) =>
   });
 
 export const dataHandlers: RequestHandler[] = [
-  mockRoute(dRoute('mailTransfer.check'), async ({ request }) => {
+  mockRoute(route('mailTransfer.check'), async ({ request }) => {
     const b = await body<{ accountId: string; folder: string; messageIds: string[] }>(request);
     const have = dataMock.folder.get(`${b.accountId}|${b.folder}`) ?? new Set();
     return { known: b.messageIds.filter((x) => have.has(x)) };
   }),
-  mockRoute(dRoute('mailTransfer.importBatch'), async ({ request }) => {
+  mockRoute(route('mailTransfer.import'), async ({ request }) => {
     const b = await body<{ accountId: string; folder: string; messages: { raw: string }[] }>(request);
     dataMock.batches.push(b.messages.length);
     if (dataMock.failBatches > 0) {

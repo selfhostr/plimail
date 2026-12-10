@@ -1140,6 +1140,24 @@ describe('ImapMailEngine hardening', () => {
     await t.engine.shutdown();
   });
 
+  it('append hands the internal date to the server, and none when not given', async () => {
+    const { client } = fakeClient({ capabilities: ['UIDPLUS'], folders: { Archive: [] } });
+    const dates: unknown[] = [];
+    Object.assign(client, {
+      append: async (_path: string, _raw: Buffer, _flags: string[], idate?: Date) => {
+        dates.push(idate);
+        return { destination: 'Archive', uid: 9, uidValidity: 7n };
+      },
+    });
+    const t = setup({ client });
+    await t.engine.start('a');
+    const when = new Date('2014-03-05T10:00:00Z');
+    expect(await t.engine.append('a', 'Archive', new Uint8Array(1), ['\\Seen'], when)).toBe(9);
+    await t.engine.append('a', 'Archive', new Uint8Array(1), []);
+    expect(dates).toEqual([when, undefined]);
+    await t.engine.shutdown();
+  });
+
   it('removeDraft refuses a UID it handed out once Drafts was renumbered', async () => {
     const uidValidity: Record<string, number> = { Drafts: 7 };
     const { client, calls } = fakeClient({

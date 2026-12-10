@@ -274,8 +274,18 @@ export interface MailEngine {
   removeDraft(accountId: string, folder: string, uid: number): Promise<RemoveDraftOutcome>;
   /** Expunges every message of the folder, without Message-ID checks; the number removed. */
   emptyFolder(accountId: string, folder: string): Promise<number>;
-  /** APPEND once, never retried. The new UID, or null when the server does not say (no UIDPLUS). */
-  append(accountId: string, folder: string, raw: Uint8Array, flags: Flag[]): Promise<number | null>;
+  /**
+   * APPEND once, never retried. The new UID, or null when the server does not say (no UIDPLUS).
+   * `internalDate`: the date the server stores the message with (an imported message keeps its own); absent,
+   * the time of the APPEND.
+   */
+  append(
+    accountId: string,
+    folder: string,
+    raw: Uint8Array,
+    flags: Flag[],
+    internalDate?: Date,
+  ): Promise<number | null>;
   /**
    * `\Seen` on the folder's unseen messages up to a UID ceiling, so mail that arrives meanwhile stays
    * unread. Rows the cache holds as unread when the server search runs are skipped: the caller marks its

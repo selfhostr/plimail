@@ -26,6 +26,7 @@ import { registerLabelRoutes } from './labels.ts';
 import { mailRoutes } from './mail.ts';
 import { registerMailSendRoutes } from './mail-send.ts';
 import { registerMailAttachmentRoutes } from './mailAttachments.ts';
+import { registerMailTransferRoutes } from './mailTransfer.ts';
 import { registerNotificationRoutes } from './notifications.ts';
 import { registerOAuthRoutes } from './oauth.ts';
 import { registerOidcRoutes } from './oidc.ts';
@@ -65,6 +66,7 @@ export const routeModules: RouteModule[] = [
   mailRoutes(mailRuntime),
   registerMailAttachmentRoutes,
   registerMailSendRoutes,
+  registerMailTransferRoutes,
   registerAdminSettingsRoutes,
   registerAdminBackupRoutes,
   registerAdminUserRoutes,

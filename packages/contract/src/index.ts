@@ -13,6 +13,7 @@ export * from './api/labels.ts';
 export * from './api/mail-actions.ts';
 export * from './api/mail-read.ts';
 export * from './api/mail-send.ts';
+export * from './api/mail-transfer.ts';
 export * from './api/notifications.ts';
 export * from './api/oauth.ts';
 export * from './api/pgp.ts';

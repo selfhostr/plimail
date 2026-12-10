@@ -12,6 +12,7 @@ import * as labels from './api/labels.ts';
 import * as mailActions from './api/mail-actions.ts';
 import * as mailRead from './api/mail-read.ts';
 import * as mailSend from './api/mail-send.ts';
+import * as mailTransfer from './api/mail-transfer.ts';
 import * as notifications from './api/notifications.ts';
 import * as oauth from './api/oauth.ts';
 import * as rules from './api/rules.ts';
@@ -38,6 +39,7 @@ const apiModules = {
   mailActions,
   mailRead,
   mailSend,
+  mailTransfer,
   notifications,
   oauth,
   rules,

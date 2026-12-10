@@ -463,12 +463,4 @@ export const v11EmptyRoutes = defineRoutes([
     responses: { 404: V11NotAvailable },
     spec: 'specs/api/v1-1-empty.md#securemessagespublicreply',
   },
-  {
-    id: 'diagnostics.report',
-    method: 'POST',
-    path: '/api/diagnostics/report',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#diagnosticsreport',
-  },
 ]);

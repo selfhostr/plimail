@@ -2,7 +2,7 @@
 export const y = {
   diagTitle: 'Rapport de diagnostic',
   diagInfo:
-    'Versions, état de la synchronisation de chaque compte et erreurs récentes. Aucun mot de passe, jeton, adresse ni message n’y figure.',
+    'Versions, état du serveur et de la synchronisation de chaque compte, erreurs récentes. Les comptes y sont désignés par un code : aucun mot de passe, jeton, adresse, nom de compte, serveur ni message n’y figure.',
   diagMake: 'Générer le rapport',
   diagRefresh: 'Générer à nouveau',
   diagCopy: 'Copier le rapport',

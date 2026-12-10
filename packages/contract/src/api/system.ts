@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { ErrorBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
+import { AccountErrorCode } from '../ws.ts';
 
 const SPEC = 'specs/api/system.md';
 
@@ -37,6 +38,80 @@ export const UpdateStatusBody = z.object({
   disabled: z.boolean(),
 });
 
+/**
+ * `salt` keys the pseudonyms of the report. The web sends its own (hex, 16-64 characters) and computes the
+ * same pseudonyms for the accounts of its half of the report; absent, the server draws one and returns it.
+ */
+export const DiagnosticsReportInput = z.object({
+  salt: z
+    .string()
+    .regex(/^[0-9a-f]{16,64}$/i)
+    .optional(),
+});
+
+/** A coarse service label; the host itself never leaves (a custom domain would identify its owner). */
+export const DiagnosticsProvider = z.enum([
+  'gmail',
+  'outlook',
+  'icloud',
+  'yahoo',
+  'fastmail',
+  'purelymail',
+  'zoho',
+  'proton',
+  'imap',
+  'unknown',
+]);
+
+/**
+ * One account of the caller. `ref` is `HMAC-SHA256(key = salt, message = account id)` in hex, first 10
+ * characters: stable inside one report, unlinkable between reports. No name, address, host or id.
+ */
+export const DiagnosticsAccount = z.object({
+  ref: z.string(),
+  provider: DiagnosticsProvider,
+  authType: z.enum(['oauth', 'password']),
+  enabled: z.boolean(),
+  state: z.enum(['idle', 'syncing', 'polling', 'reconnecting', 'failed', 'stopped']),
+  mode: z.enum(['idle', 'poll']).nullable(),
+  connected: z.boolean(),
+  idling: z.boolean(),
+  /** The engine's own verdict (its text is withheld: it may quote a server). */
+  problem: z.boolean(),
+  /** The account's last stored sync error, by code only. */
+  syncErrorCode: z.string().nullable(),
+  /** Errors the engine reported since this process started (at most the last 10), counted by code. */
+  recentErrors: z.partialRecord(AccountErrorCode, z.number().int()),
+  lastSyncAgeSeconds: z.number().int().nullable(),
+  folders: z.number().int(),
+  messages: z.number().int(),
+  pendingFlagPushes: z.number().int(),
+});
+
+export const DiagnosticsReportBody = z.object({
+  generatedAt: z.string(),
+  salt: z.string(),
+  server: z.object({
+    version: z.string(),
+    sha: z.string(),
+    node: z.string(),
+    uptimeSeconds: z.number().int(),
+  }),
+  database: z.object({
+    ok: z.boolean(),
+    latencyMs: z.number().int().nullable(),
+    /** The migrations this build applies at start: how many, and the name of the last. */
+    migrations: z.object({ count: z.number().int(), latest: z.string() }),
+  }),
+  totals: z.object({
+    accounts: z.number().int(),
+    folders: z.number().int(),
+    messages: z.number().int(),
+    pendingFlagPushes: z.number().int(),
+  }),
+  accounts: z.array(DiagnosticsAccount),
+});
+
 export const systemRoutes = defineRoutes([
   {
     id: 'system.health',
@@ -61,5 +136,14 @@ export const systemRoutes = defineRoutes([
     auth: 'none',
     responses: { 200: UpdateStatusBody, 500: ErrorBody },
     spec: `${SPEC}#systemupdate`,
+  },
+  {
+    id: 'diagnostics.report',
+    method: 'POST',
+    path: '/api/diagnostics/report',
+    auth: 'session',
+    body: DiagnosticsReportInput,
+    responses: { 200: DiagnosticsReportBody, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody },
+    spec: `${SPEC}#diagnosticsreport`,
   },
 ]);

@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { HealthBody, systemRoutes, UpdateStatusBody, VersionBody } from './system.ts';
 
 describe('system contract', () => {
-  it('has unique route ids and session-free auth', () => {
+  it('has unique route ids, and needs a session only for the diagnostics report', () => {
     expect(new Set(systemRoutes.map((r) => r.id)).size).toBe(systemRoutes.length);
-    for (const r of systemRoutes) expect(r.auth).toBe('none');
+    for (const r of systemRoutes)
+      expect(r.auth, r.id).toBe(r.id === 'diagnostics.report' ? 'session' : 'none');
   });
 
   it('accepts the health and version answers', () => {

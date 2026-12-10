@@ -1,6 +1,7 @@
 // The diagnostic report of Réglages > Système: what to paste into a bug report. Text only, built from what the
 // screen already knows. Nothing secret goes in: no password, token, mailbox address or message, and an error
 // text is cleaned of addresses, URLs and long opaque strings before it is written.
+import { dg } from './extra.ts';
 
 export type ReportAccount = {
   name: string;
@@ -33,48 +34,51 @@ export type ReportInput = {
 
 /** Removes what could identify a person or open a door: addresses, URLs, hex or base64 runs, `key=value` secrets. */
 export function redact(text: string): string {
+  const d = dg;
   return text
-    .replace(/[^\s<>"'()]+@[^\s<>"'()]+/g, '[adresse]')
-    .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s<>"']+/gi, '[lien]')
-    .replace(/\b(pass(word)?|pwd|token|secret|key|auth)(=|:)\s*\S+/gi, '$1$3 [masqué]')
-    .replace(/\b[A-Za-z0-9+/_-]{32,}={0,2}/g, '[masqué]')
+    .replace(/[^\s<>"'()]+@[^\s<>"'()]+/g, d.address)
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s<>"']+/gi, d.link)
+    .replace(
+      /\b(pass(word)?|pwd|token|secret|key|auth)(=|:)\s*\S+/gi,
+      (_m, key: string, _w, sep: string) => `${key}${sep} ${d.masked}`,
+    )
+    .replace(/\b[A-Za-z0-9+/_-]{32,}={0,2}/g, d.masked)
     .slice(0, 300);
 }
 
 const dash = (v: string | null | undefined) => (v && v.length > 0 ? v : '-');
 
 export function buildReport(r: ReportInput): string {
+  const d = dg;
   const lines: string[] = [
-    'Rapport de diagnostic Plimail',
-    `Généré le ${r.generatedAt}`,
+    d.title,
+    d.generated(r.generatedAt),
     '',
-    '== Versions ==',
-    `Application web : ${r.webVersion}`,
-    `Serveur : ${r.server ? `${r.server.version} (${r.server.sha.slice(0, 12)})` : 'inconnu'}`,
-    `Navigateur : ${r.userAgent}`,
-    `Langue : ${r.language}`,
+    d.versions,
+    d.web(r.webVersion),
+    d.server(r.server ? `${r.server.version} (${r.server.sha.slice(0, 12)})` : d.unknown),
+    d.browser(r.userAgent),
+    d.language(r.language),
     '',
-    `== Comptes (${r.accounts.length}) ==`,
+    d.accounts(r.accounts.length),
   ];
   r.accounts.forEach((a, i) => {
     lines.push(
-      `Compte ${i + 1} : ${a.name}`,
-      `  serveur : ${dash(a.host)}`,
-      `  actif : ${a.enabled === false ? 'non' : 'oui'}`,
-      `  dernière synchronisation : ${dash(a.lastSync)}`,
+      d.account(i + 1, a.name),
+      d.host(dash(a.host)),
+      d.active(a.enabled !== false),
+      d.lastSync(dash(a.lastSync)),
     );
     if (a.engine) {
-      lines.push(
-        `  état : ${a.engine.state}, mode ${dash(a.engine.mode)}, ${a.engine.connected ? 'connecté' : 'non connecté'}, ${a.engine.idling ? 'IDLE actif' : 'IDLE inactif'}`,
-      );
+      lines.push(d.engine(a.engine.state, dash(a.engine.mode), a.engine.connected, a.engine.idling));
     }
-    if (a.syncError) lines.push(`  erreur : ${dash(a.syncErrorCode)} ${redact(a.syncError)}`);
+    if (a.syncError) lines.push(d.error(dash(a.syncErrorCode), redact(a.syncError)));
     for (const e of a.engine?.recentErrors.slice(0, 5) ?? []) {
-      lines.push(`  erreur récente : ${e.at} ${e.code} ${redact(e.error)}`);
+      lines.push(d.recentError(e.at, e.code, redact(e.error)));
     }
   });
-  lines.push('', '== Erreurs de la page ==');
-  if (r.pageErrors.length === 0) lines.push('aucune');
+  lines.push('', d.pageErrors);
+  if (r.pageErrors.length === 0) lines.push(d.none);
   for (const e of r.pageErrors.slice(0, 10)) lines.push(`${e.at} ${redact(e.message)}`);
   return `${lines.join('\n')}\n`;
 }

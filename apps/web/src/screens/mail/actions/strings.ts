@@ -1,6 +1,7 @@
 // Texts of the second round of mail actions (categories, rules, block, junk, mute, pin, print, source,
 // attachments view). Kept beside the code so that the shared strings file stays out of this change.
-export const xt = {
+import { defineStrings } from '../../../i18n/core.ts';
+export const xt = defineStrings('screens.mail.actions.strings.xt', {
   menu: 'Actions sur ce mail',
   pin: 'Épingler en haut',
   unpin: 'Détacher',
@@ -109,4 +110,4 @@ export const xt = {
   printCc: 'Cc',
   printDate: 'Date',
   printAttachments: 'Pièces jointes',
-};
+});

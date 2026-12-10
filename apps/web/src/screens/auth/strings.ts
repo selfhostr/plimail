@@ -1,5 +1,6 @@
 // French copy of the sign-in, recovery and lock screens. Moves to `packages/i18n` with the rest of the app.
-export const a = {
+import { defineStrings } from '../../i18n/core.ts';
+export const a = defineStrings('screens.auth.strings.a', {
   brand: 'Plimail',
   username: "Nom d'utilisateur",
   password: 'Mot de passe',
@@ -136,4 +137,4 @@ export const a = {
     passkeyExpired: 'La demande a expiré. Réessayez.',
     passkeyUnavailable: "Les clés d'accès ne sont pas disponibles à cette adresse du serveur.",
   },
-} as const;
+} as const);

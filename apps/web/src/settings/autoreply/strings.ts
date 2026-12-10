@@ -1,5 +1,6 @@
 // The texts of Réglages > Répondeur.
-export const at = {
+import { defineStrings } from '../../i18n/core.ts';
+export const at = defineStrings('settings.autoreply.strings.at', {
   account: 'Compte',
   accountPick: 'Compte du répondeur',
   noAccount: 'Aucun compte IMAP actif. Ajoutez un compte mail dans Comptes pour régler son répondeur.',
@@ -58,9 +59,10 @@ export const at = {
     upstream:
       'Le serveur de messagerie ne répond pas. Rien n’a changé : sa réponse actuelle reste active tant qu’il ne peut pas être modifié.',
   },
-} as const;
+} as const);
 
-const reasons: Record<string, string> = {
+/** Why the server cannot answer by itself, by the code the API returns. */
+export const reasons = defineStrings('settings.autoreply.strings.reasons', {
   html: 'la réponse a une version HTML.',
   oauth: 'ce compte se connecte sans mot de passe (OAuth).',
   not_imap: "ce n'est pas un compte IMAP.",
@@ -73,8 +75,12 @@ const reasons: Record<string, string> = {
   other_active: 'un autre script de filtres est actif sur le serveur.',
   rejected: 'le serveur a refusé le script.',
   failed: 'le serveur de filtres a renvoyé une erreur.',
-};
+  unknown: 'raison inconnue.',
+});
 
 export function reasonText(reason: string): string {
-  return reasons[reason] ?? 'raison inconnue.';
+  return (
+    (Object.hasOwn(reasons, reason) ? (reasons as Record<string, string>)[reason] : undefined) ??
+    reasons.unknown
+  );
 }

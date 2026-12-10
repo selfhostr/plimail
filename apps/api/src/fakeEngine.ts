@@ -351,6 +351,28 @@ export class FakeMailEngine implements MailEngine {
     }
   }
 
+  /** Folders (`accountId\u0000folder`) that cannot keep keywords: `setKeywords` reports them `unsupported`. */
+  readonly noKeywordFolders = new Set<string>();
+
+  async setKeywords(refs: MessageRef[], keywords: string[], mode: 'add' | 'remove') {
+    this.record('setKeywords', [refs, keywords, mode]);
+    const applied: MessageRef[] = [];
+    const unsupported: MessageRef[] = [];
+    for (const ref of refs) {
+      if (this.noKeywordFolders.has(`${ref.accountId}\u0000${ref.folder}`)) {
+        unsupported.push(ref);
+        continue;
+      }
+      const msg = this.message(ref);
+      for (const k of keywords) {
+        if (mode === 'add') msg.flags.add(k);
+        else msg.flags.delete(k);
+      }
+      applied.push(ref);
+    }
+    return { applied, gone: [] as MessageRef[], refused: [] as Array<{ ref: MessageRef }>, unsupported };
+  }
+
   /** I6: records `guardMove` and `releaseGuard` in `calls`; `heldGuards` counts the guards not yet released. */
   heldGuards = 0;
 

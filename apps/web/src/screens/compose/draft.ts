@@ -2,6 +2,9 @@
 // `mailSend.createScheduled`. Pure: no React, no fetch.
 import type { RouteById } from '@plimail/client';
 import type { z } from 'zod';
+import { formatDate, formatNumber } from '../../i18n/core.ts';
+import { tcUnits } from './strings.ts';
+import type { ComposeFontValue } from './defaults.ts';
 
 type BodyOf<Id extends 'mailSend.send' | 'mailSend.saveDraft' | 'mailSend.createScheduled'> = z.input<
   NonNullable<RouteById<Id>['body']>
@@ -38,6 +41,8 @@ export type ReplyContext = {
 export type ForwardedFile = { messageId: string; part: string; filename?: string; size?: number };
 
 export type ComposeDraft = {
+  /** The writing defaults of the preferences when the message was opened: the style of the editor and of the sent body. */
+  font?: ComposeFontValue;
   /** `account:<id>` or `alias:<aliasId>:<accountId>`, the format of the `defaultSender` preference. */
   from: string;
   to: Recipient[];
@@ -187,6 +192,7 @@ function sendInput(d: ComposeDraft) {
     subject: d.subject,
     body: d.html,
     bodyIsHtml: true,
+    ...(d.font ? { composeFont: d.font } : {}),
     ...replyFields(d),
     ...(d.priority !== 'normal' ? { priority: d.priority } : {}),
     ...(d.readReceipt ? { readReceipt: true } : {}),
@@ -250,6 +256,7 @@ export function draftBody(d: ComposeDraft): SaveDraftBody {
     subject: d.subject,
     body: d.html,
     bodyIsHtml: true,
+    ...(d.font ? { composeFont: d.font } : {}),
     ...replyFields(d),
     ...(d.pointer
       ? {
@@ -279,10 +286,10 @@ export function prefixSubject(prefix: 'Re' | 'Fwd', subject: string | null): str
 
 /** `96 Ko`, `1,4 Mo`, as the mockup writes sizes. */
 export function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} o`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} Ko`;
+  if (bytes < 1024) return `${bytes} ${tcUnits.byte}`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} ${tcUnits.kilo}`;
   const mb = bytes / (1024 * 1024);
-  return `${mb.toLocaleString('fr-CH', { maximumFractionDigits: 1 })} Mo`;
+  return `${formatNumber(mb, { maximumFractionDigits: 1 })} ${tcUnits.mega}`;
 }
 
 /** The short type label of a file chip: its extension, upper case, at most four letters. */
@@ -296,7 +303,7 @@ export function extLabel(filename: string): string {
 }
 
 export function clockLabel(date: Date): string {
-  return date.toLocaleTimeString('fr-CH', { hour: '2-digit', minute: '2-digit' });
+  return formatDate(date, { hour: '2-digit', minute: '2-digit' });
 }
 
 /**

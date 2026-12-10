@@ -400,8 +400,8 @@ describe('the assistant in compose', () => {
       await userEvent.type(field(chat), 'Plus court{Control>}{Enter}{/Control}');
       await waitFor(() => expect(chatRequests).toHaveLength(2));
       expect(chatRequests[1]?.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
-      expect(chatRequests[1]?.context.draft.text).toMatch(/Bonjour Mathieu/);
-      expect(chatRequests[1]?.context.draft.text).toContain('!');
+      expect(chatRequests[1]?.context.draft?.text).toMatch(/Bonjour Mathieu/);
+      expect(chatRequests[1]?.context.draft?.text).toContain('!');
       expect(composeState.sends).toHaveLength(0);
       await waitFor(() => expect(within(chat).getAllByRole('button', { name: 'Insérer' })).toHaveLength(2));
       await userEvent.click(within(chat).getAllByRole('button', { name: 'Insérer' })[1] as HTMLElement);

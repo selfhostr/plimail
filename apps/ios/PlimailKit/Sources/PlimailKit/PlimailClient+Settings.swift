@@ -64,6 +64,17 @@ public struct UserSettings: Sendable, Hashable {
     }
 }
 
+/// What the mail screens follow of the user's preferences, as the web does.
+public struct MailPreferences: Sendable, Hashable {
+    /// The sender's address beside their name, in the list and in the reader, so that a display name cannot pass
+    /// for someone else's (`showSenderAddress`, on unless the user turned it off).
+    public var showSenderAddress: Bool
+
+    public init(showSenderAddress: Bool = true) {
+        self.showSenderAddress = showSenderAddress
+    }
+}
+
 extension PlimailClient {
     // MARK: Signatures
 
@@ -139,6 +150,17 @@ extension PlimailClient {
                 return UserSettings(
                     autoLockMinutes: preferences.autoLockMinutes.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) },
                     quietHours: quiet ?? QuietHours())
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    public func mailPreferences() async throws -> MailPreferences {
+        try await signedIn {
+            switch try await client.authGetPreferences() {
+            case .ok(let ok):
+                return MailPreferences(showSenderAddress: try ok.body.json.showSenderAddress ?? true)
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)
             }

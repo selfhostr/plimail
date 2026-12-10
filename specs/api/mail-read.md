@@ -64,6 +64,7 @@ columns. Each route returns a different subset; the table says which. `L` = flat
 | `account_id`                                           | uuid                           | x                 | x          | x   | x   | x   | x   |
 | `account_name`, `account_email`, `account_color`       | string                         | x                 | x          | x   | x   | x   | x   |
 | `category`                                             | string or null                 | x                 | x          | x   | x   | x   |     |
+| `labels`                                               | string[] (label ids)           | x                 | x          | x   | x   | x   | x   |
 | `list_unsubscribe`, `list_unsubscribe_post`            | string or null                 | x                 | x          | x   | x   | x   |     |
 | `unsubscribed_at`                                      | ISO string or null             |                   |            | x   | x   | x   |     |
 | `delivery_addresses`                                   | string[] or null               | x                 | x          | x   | x   | x   | x   |
@@ -218,6 +219,10 @@ thread.
   - `category`: one of the five categories keeps that category's rows only; `primary` keeps rows with a
     NULL category too. Any other value is ignored (no filter, no 400). It applies to whatever list is
     asked, the INBOX in practice: the frontend sends it on the category tabs only.
+  - `label`: new backend only. A label id (`labels.list`) keeps that label's rows only: with no `folder`, in
+    every folder of the account (or of every account) but Trash and Junk, each message once, as the Suivis
+    list; with a `folder`, in that folder (see `specs/api/labels.md`). An id that is malformed or not the user's keeps no row
+    (an empty list, not a 400). Like `category`, a flat list with a `label` counts its rows for `total`.
   - `cursor`: new backend only (#49). The `nextCursor` of the previous page; 1 to 4096 characters.
     Taken only by a **cursor list** (`sort=date`, not the Snoozed view), flat or threaded. It replaces
     `offset`, which is then ignored. See **Cursor pages**.
@@ -857,6 +862,8 @@ Message search with operators.
   `-` negates; a negated condition also matches rows where the column is null):
   - `from:` sender name or address contains. `to:` To or Cc (name or address) contains.
     `subject:` subject contains.
+  - `label:<name>` / `label:"two words"`: new backend only. Messages carrying the user's label of that name
+    (case and accents ignored); `-label:<name>` the others. See `specs/api/labels.md`.
   - `has:attachment` / `has:attachments`. `is:unread`, `is:read`, `is:starred` (other values ignored).
   - `after:<date>` (date at or after), `before:<date>` (strictly before); unparsable dates ignored.
   - `in:<name>`: folder whose path equals `<name>` or ends with `/<name>`, case-insensitive; `in:all`

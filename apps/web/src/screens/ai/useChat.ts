@@ -1,5 +1,6 @@
-// The state of one conversation with the assistant in Écrire. It lives as long as the message being written:
-// closing the panel keeps it, closing Écrire drops it.
+// The state of one conversation with the assistant. In Écrire it lives as long as the message being written:
+// closing the panel keeps it, closing Écrire drops it. In Courrier it is kept in `memory` (one conversation per
+// message), so that coming back to a message finds what was said about it.
 import { ai } from '@plimail/contract';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -13,17 +14,39 @@ export type ChatState = {
   error: unknown;
 };
 
-const empty: ChatState = { messages: [], running: false, error: null };
+/** Where a conversation is kept between two mounts: read once on mount, written when it settles. */
+export type ChatMemory = { load: () => ChatMessage[]; save: (messages: ChatMessage[]) => void };
 
-export function useChat(context: () => ChatContext) {
-  const [state, setState] = useState<ChatState>(empty);
+/** Without its empty answer: what a conversation cut short keeps. */
+const settled = (list: ChatMessage[]) => {
+  const last = list.at(-1);
+  return last?.role === 'assistant' && !last.content ? list.slice(0, -1) : list;
+};
+
+export function useChat(context: () => ChatContext, memory?: ChatMemory) {
+  const [state, setState] = useState<ChatState>(() => ({
+    messages: memory?.load() ?? [],
+    running: false,
+    error: null,
+  }));
   const ctrl = useRef<AbortController | null>(null);
   const latest = useRef(context);
   latest.current = context;
-  const messages = useRef<ChatMessage[]>([]);
+  const messages = useRef<ChatMessage[]>(state.messages);
+  const shown = useRef(state.messages);
+  shown.current = state.messages;
+  const kept = useRef(memory);
+  kept.current = memory;
   const qc = useQueryClient();
 
-  useEffect(() => () => ctrl.current?.abort(), []);
+  // Leaving (another message, the panel closed) stops the answer; what it had written so far is kept.
+  useEffect(
+    () => () => {
+      ctrl.current?.abort();
+      kept.current?.save(settled(shown.current));
+    },
+    [],
+  );
 
   const ask = useCallback(
     async (history: ChatMessage[]) => {
@@ -49,6 +72,7 @@ export function useChat(context: () => ChatContext) {
         );
         if (ctrl.current !== c) return;
         messages.current = [...history, { role: 'assistant', content: text }];
+        kept.current?.save(messages.current);
         setState({ messages: messages.current, running: false, error: null });
       } catch (error) {
         if (ctrl.current !== c || c.signal.aborted) return;
@@ -62,9 +86,9 @@ export function useChat(context: () => ChatContext) {
         // What streamed before the failure stays, so that nothing readable is lost.
         setState((s) => {
           const last = s.messages.at(-1);
-          const kept = last?.role === 'assistant' && last.content ? s.messages : history;
-          messages.current = kept;
-          return { messages: kept, running: false, error };
+          const left = last?.role === 'assistant' && last.content ? s.messages : history;
+          messages.current = left;
+          return { messages: left, running: false, error };
         });
       }
     },
@@ -91,12 +115,20 @@ export function useChat(context: () => ChatContext) {
     ctrl.current?.abort();
     ctrl.current = null;
     setState((s) => {
-      const last = s.messages.at(-1);
-      const kept = last?.role === 'assistant' && !last.content ? s.messages.slice(0, -1) : s.messages;
-      messages.current = kept;
-      return { messages: kept, running: false, error: null };
+      const left = settled(s.messages);
+      messages.current = left;
+      return { messages: left, running: false, error: null };
     });
   }, []);
 
-  return { state, send, stop, retry };
+  /** Starts over: the conversation is forgotten, an answer being written stops. */
+  const reset = useCallback(() => {
+    ctrl.current?.abort();
+    ctrl.current = null;
+    messages.current = [];
+    kept.current?.save([]);
+    setState({ messages: [], running: false, error: null });
+  }, []);
+
+  return { state, send, stop, retry, reset };
 }

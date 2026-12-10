@@ -31,7 +31,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .badge]
+        await WidgetFeed.shared.mailChanged()
+        return [.banner, .list, .badge]
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
@@ -169,6 +170,7 @@ final class PushCenter {
                     of: link.messageId,
                     in: delivered.map { ($0.request.identifier, $0.request.content.userInfo) }))
             MailReadEvent.post(messageId: link.messageId)
+            WidgetFeed.shared.mailChanged()
             await refreshBadge(client: client, markedRead: 1)
         default:
             break

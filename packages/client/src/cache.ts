@@ -185,7 +185,17 @@ function patchRow(row: unknown, byId: Map<string, FlagChange>): unknown {
       next[key] = value;
     }
   }
+  // A labelling (`labels.apply`) sends the message's whole label list; a row from a server without labels has
+  // no `labels` key and is left as it is.
+  if (Array.isArray(change.labels) && 'labels' in r && !sameList(r.labels, change.labels)) {
+    next ??= { ...r };
+    next.labels = change.labels;
+  }
   return next ?? row;
+}
+
+function sameList(a: unknown, b: readonly string[]): boolean {
+  return Array.isArray(a) && a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
 function mapSame<T>(items: readonly T[], fn: (item: T) => T): readonly T[] {

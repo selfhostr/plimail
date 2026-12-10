@@ -1,8 +1,8 @@
 // What the list and the reading pane print: day groups, times, senders, recipients, attachment sizes.
+
+import { locale } from '../../i18n/core.ts';
 import { dayDiff } from '../../shell/when.ts';
 import { t } from '../../strings.ts';
-
-const LOCALE = 'fr';
 
 /**
  * The formatters, made once: `toLocaleDateString` builds a new one on each call, which costs tens of
@@ -15,13 +15,16 @@ const formats = {
   full: { dateStyle: 'full', timeStyle: 'short' },
 } satisfies Record<string, Intl.DateTimeFormatOptions>;
 
-const made = new Map<keyof typeof formats, Intl.DateTimeFormat>();
+/** Keyed by language too: the formatters made in one language are not the ones of the next. */
+const made = new Map<string, Intl.DateTimeFormat>();
 
 function format(date: Date, kind: keyof typeof formats): string {
-  let f = made.get(kind);
+  const tag = locale();
+  const key = `${tag}:${kind}`;
+  let f = made.get(key);
   if (!f) {
-    f = new Intl.DateTimeFormat(LOCALE, formats[kind]);
-    made.set(kind, f);
+    f = new Intl.DateTimeFormat(tag, formats[kind]);
+    made.set(key, f);
   }
   return f.format(date);
 }
@@ -127,7 +130,7 @@ export function rowLabel(
 /** The letter of the reading pane's avatar. */
 export function initial(label: string): string {
   const letter = [...label.trim()][0];
-  return letter ? letter.toLocaleUpperCase(LOCALE) : '?';
+  return letter ? letter.toLocaleUpperCase(locale()) : '?';
 }
 
 /**
@@ -157,7 +160,7 @@ export function fileSize(bytes: number): string {
   if (!(bytes > 0)) return '';
   if (bytes < 1024) return `${bytes} o`;
   const fmt = (n: number, digits: number) =>
-    n.toLocaleString(LOCALE, { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+    n.toLocaleString(locale(), { maximumFractionDigits: digits, minimumFractionDigits: 0 });
   const kb = bytes / 1024;
   if (kb < 1024) return `${fmt(Math.round(kb), 0)} Ko`;
   const mb = kb / 1024;

@@ -139,7 +139,7 @@ struct FilterChip: View {
             Text(title)
                 .plimailFont(13, weight: selected ? .semibold : .regular)
                 .padding(.horizontal, 12)
-                .frame(height: height)
+                .frame(minHeight: height)
                 .foregroundStyle(selected ? Color.onPrimary : Color.ink)
                 .background(selected ? Color.primaryFill : Color.surface2, in: Capsule())
                 .frame(minHeight: 44)
@@ -183,7 +183,7 @@ struct FloatingButton: View {
                 if let title { Text(title).plimailFont(15, weight: .semibold) }
             }
             .padding(.horizontal, title == nil ? 0 : 20)
-            .frame(width: title == nil ? 56 : nil, height: title == nil ? 56 : 52)
+            .frame(minWidth: title == nil ? 56 : nil, minHeight: title == nil ? 56 : 52)
             .foregroundStyle(Color.onPrimary)
             .background(Color.primaryFill, in: Capsule())
             .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
@@ -223,16 +223,33 @@ struct ToastView: View {
     }
 }
 
-/// A placeholder in the middle of an empty or failed list.
+/// A placeholder in the middle of an empty or failed list: a symbol, the text, and "Réessayer" after a failure.
 struct EmptyState: View {
     let text: String
+    var symbol: String?
+    var retry: (() -> Void)?
 
     var body: some View {
-        Text(text)
-            .plimailFont(15)
-            .foregroundStyle(Color.ink2)
-            .multilineTextAlignment(.center)
-            .padding(32)
+        VStack(spacing: 12) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .plimailFont(30, weight: .light)
+                    .foregroundStyle(Color.ink3)
+                    .accessibilityHidden(true)
+            }
+            Text(text)
+                .plimailFont(15)
+                .foregroundStyle(Color.ink2)
+                .multilineTextAlignment(.center)
+            if let retry {
+                Button("Réessayer", action: retry)
+                    .plimailFont(15, weight: .medium)
+                    .foregroundStyle(Color.info)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityIdentifier("retryButton")
+            }
+        }
+        .padding(32)
     }
 }
 

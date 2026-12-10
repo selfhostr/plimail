@@ -1,20 +1,12 @@
 // A task's repeat rule (RFC 5545 RRULE) as the detail panel edits it: a frequency, an interval and, for a
 // weekly rule, the days. Any rule outside that (COUNT, UNTIL, BYMONTHDAY, ...) is `unsupported`: the panel
 // shows it and leaves it alone, so a task made elsewhere never loses what the panel cannot express.
+import { tk } from './copy.ts';
+
 export type Freq = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
 export const DAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'] as const;
 export type Day = (typeof DAYS)[number];
 export type Rule = { freq: Freq; interval: number; byday: Day[] };
-
-export const DAY_NAMES: Record<Day, string> = {
-  MO: 'lundi',
-  TU: 'mardi',
-  WE: 'mercredi',
-  TH: 'jeudi',
-  FR: 'vendredi',
-  SA: 'samedi',
-  SU: 'dimanche',
-};
 
 export const WORKDAYS: Day[] = ['MO', 'TU', 'WE', 'TH', 'FR'];
 
@@ -62,29 +54,17 @@ export function repeatKind(rrule: string | null): RepeatKind {
   return 'custom';
 }
 
-const UNIT: Record<Freq, [string, string]> = {
-  DAILY: ['jour', 'jours'],
-  WEEKLY: ['semaine', 'semaines'],
-  MONTHLY: ['mois', 'mois'],
-  YEARLY: ['an', 'ans'],
-};
-
 /** « Chaque lundi », « Toutes les 2 semaines », « Chaque jour ouvré ». */
 export function ruleLabel(rrule: string | null): string | null {
   const rule = parseRule(rrule);
   if (rule === null) return null;
-  if (rule === 'unsupported') return 'Répétition personnalisée';
-  const [one, many] = UNIT[rule.freq];
+  if (rule === 'unsupported') return tk.customRepeat;
   const days = rule.byday;
   if (rule.freq === 'WEEKLY' && days.length > 0) {
-    const names = days.map((d) => DAY_NAMES[d]);
+    const names = days.map((d) => tk.dayNames[d]);
     const every = days.length === WORKDAYS.length && WORKDAYS.every((d) => days.includes(d));
-    if (rule.interval === 1) {
-      if (every) return 'Chaque jour ouvré';
-      return `Chaque ${names.join(', ').replace(/, ([^,]*)$/, ' et $1')}`;
-    }
-    return `Toutes les ${rule.interval} semaines : ${names.join(', ')}`;
+    if (rule.interval === 1) return every ? tk.everyWorkday : tk.everyDays(names);
+    return tk.everyWeeksOn(rule.interval, names);
   }
-  if (rule.interval === 1) return rule.freq === 'YEARLY' ? 'Chaque année' : `Chaque ${one}`;
-  return `${rule.freq === 'WEEKLY' ? 'Toutes' : 'Tous'} les ${rule.interval} ${many}`;
+  return tk.every[rule.freq](rule.interval);
 }

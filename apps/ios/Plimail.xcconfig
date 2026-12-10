@@ -12,8 +12,14 @@ PLIMAIL_APS_ENVIRONMENT[config=Debug] = development
 // Push needs the aps-environment and App Group entitlements, which a free Personal Team cannot sign: off (an
 // unsigned build, as on the CI) unless Local.xcconfig sets PLIMAIL_PUSH = YES.
 PLIMAIL_PUSH = NO
-PLIMAIL_ENTITLEMENTS_NO =
-PLIMAIL_ENTITLEMENTS_YES = Plimail.entitlements
-CODE_SIGN_ENTITLEMENTS = $(PLIMAIL_ENTITLEMENTS_$(PLIMAIL_PUSH))
+// The App Group alone, without push, is what the widgets need to read the app's snapshot: on with push, or on its
+// own with PLIMAIL_USE_APP_GROUP = YES in Local.xcconfig (README, "Widgets"). Off, the widgets ask to open Plimail.
+PLIMAIL_USE_APP_GROUP = $(PLIMAIL_PUSH)
+// The entitlements by $(PLIMAIL_PUSH)_$(PLIMAIL_USE_APP_GROUP); the extensions' xcconfig name their own file.
+PLIMAIL_ENTITLEMENTS_NO_NO =
+PLIMAIL_ENTITLEMENTS_NO_YES = Plimail-AppGroup.entitlements
+PLIMAIL_ENTITLEMENTS_YES_NO = Plimail.entitlements
+PLIMAIL_ENTITLEMENTS_YES_YES = Plimail.entitlements
+CODE_SIGN_ENTITLEMENTS = $(PLIMAIL_ENTITLEMENTS_$(PLIMAIL_PUSH)_$(PLIMAIL_USE_APP_GROUP))
 
 #include? "Local.xcconfig"

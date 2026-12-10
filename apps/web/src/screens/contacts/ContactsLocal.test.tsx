@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
+import { seedContactGroup } from '../../mocks/contactGroups.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
@@ -117,5 +118,69 @@ describe('the contacts of the app on the contacts screen', () => {
     await renderApp('/contacts');
     await screen.findByRole('link', { name: /Xavier Auto/ });
     expect(calls.map((u) => u.searchParams.get('offset'))).toContain('2');
+  });
+  it('shows the groups of the server on the contacts of the app and filters by them', async () => {
+    seedContactGroup('Voisins', [mine[0]?.id as string]);
+    seedContactGroup('Vide');
+    serve([...mine, ...collected]);
+    const user = userEvent.setup();
+    await renderApp('/contacts');
+    const nav = screen.getByRole('navigation', { name: 'Contacts et groupes' });
+    expect(await within(nav).findByRole('link', { name: /Voisins ?1/ })).toBeTruthy();
+    expect(within(nav).getByRole('link', { name: /Vide/ })).toBeTruthy();
+    const list = screen.getByRole('region', { name: 'Liste des contacts' });
+    await user.click(within(nav).getByRole('link', { name: /Voisins/ }));
+    await waitFor(() => expect(within(list).queryByRole('link', { name: /Yann Collet/ })).toBeNull());
+    expect(within(list).getByRole('link', { name: /Zoé Perret/ })).toBeTruthy();
+  });
+
+  it('puts a contact of the app in a new group and takes it out again', async () => {
+    serve(mine);
+    server.use(
+      http.get('*/api/contacts/:id', ({ params }) =>
+        HttpResponse.json({ ...mine[0], id: params.id, photo_data: null, vcard: null }),
+      ),
+    );
+    const seen: string[] = [];
+    server.events.on('request:start', ({ request }) => {
+      if (request.method !== 'GET' && request.url.includes('/api/contact-groups')) {
+        seen.push(`${request.method} ${new URL(request.url).pathname}`);
+      }
+    });
+    const user = userEvent.setup();
+    await renderApp(`/contacts?c=local:${mine[0]?.id}`);
+    const card = await screen.findByRole('complementary', { name: 'Fiche contact' });
+    await user.click(await within(card).findByRole('button', { name: '+ Groupe' }));
+    await user.type(within(card).getByRole('combobox', { name: 'Ajouter à un groupe' }), 'Voisins{Enter}');
+    expect(await within(card).findByText('Voisins')).toBeTruthy();
+    expect(within(card).queryByRole('alert')).toBeNull();
+    expect(seen[0]).toBe('POST /api/contact-groups');
+    expect(seen[1]).toMatch(/^POST \/api\/contact-groups\/[^/]+\/members$/);
+
+    await user.click(within(card).getByRole('button', { name: 'Retirer du groupe Voisins' }));
+    await waitFor(() => expect(within(card).queryByText('Voisins')).toBeNull());
+    expect(seen.at(-1)).toMatch(/^DELETE \/api\/contact-groups\/[^/]+\/members\/[^/]+$/);
+    server.events.removeAllListeners('request:start');
+  });
+
+  it('renames and deletes a group of the app in one call each', async () => {
+    seedContactGroup('Voisins', [mine[0]?.id as string]);
+    serve(mine);
+    const user = userEvent.setup();
+    const { router } = await renderApp('/contacts?group=Voisins');
+    await user.click(await screen.findByRole('button', { name: 'Renommer le groupe' }));
+    const form = await screen.findByRole('dialog', { name: 'Renommer le groupe' });
+    const input = within(form).getByRole('textbox', { name: 'Nouveau nom du groupe' });
+    await user.clear(input);
+    await user.type(input, 'Quartier{Enter}');
+    await waitFor(() => expect(router.state.location.search).toEqual({ group: 'Quartier' }));
+    const nav = screen.getByRole('navigation', { name: 'Contacts et groupes' });
+    expect(await within(nav).findByRole('link', { name: /Quartier ?1/ })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Supprimer le groupe' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Supprimer le groupe' }),
+    );
+    await waitFor(() => expect(within(nav).queryByRole('link', { name: /Quartier/ })).toBeNull());
+    expect(await screen.findByRole('link', { name: /Zoé Perret/ })).toBeTruthy();
   });
 });

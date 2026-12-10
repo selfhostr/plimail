@@ -8,6 +8,7 @@ export * from './api/auth-qr.ts';
 export * from './api/autoreply.ts';
 export * from './api/calendar.ts';
 export * from './api/categories.ts';
+export * from './api/contact-groups.ts';
 export * from './api/contacts.ts';
 export * from './api/dav-discovery.ts';
 export * from './api/exports.ts';

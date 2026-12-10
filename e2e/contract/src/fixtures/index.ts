@@ -10,6 +10,7 @@ import authQr from './auth-qr.ts';
 import autoreply from './autoreply.ts';
 import calendar from './calendar.ts';
 import categories from './categories.ts';
+import contactGroups from './contact-groups.ts';
 import contacts from './contacts.ts';
 import dav from './dav.ts';
 import exportsFixtures from './exports.ts';
@@ -43,6 +44,7 @@ const domainFiles: readonly DomainFixtures[] = [
   autoreply,
   calendar,
   categories,
+  contactGroups,
   contacts,
   dav,
   exportsFixtures,

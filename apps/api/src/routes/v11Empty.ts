@@ -26,8 +26,6 @@ const redirect =
 
 /** Routes that are not the default `404 not_available`, by contract id. */
 const SPECIAL: Record<string, Answer> = {
-  'contactGroups.list': json({ groups: [] }),
-  'contactGroups.suggest': json({ groups: [] }),
   'integrations.list': json({}),
   'oidc.start': redirect(OIDC_REDIRECT),
   'oidc.callback': redirect(OIDC_REDIRECT),

@@ -26,6 +26,9 @@ import { tc } from '../../compose/strings.ts';
 import { ConfirmDialog, Frame } from '../Dialogs.tsx';
 import { fullDate } from '../format.ts';
 import type { Entry } from '../items.ts';
+import { LabelFormDialog } from '../labels/LabelFormDialogLazy.tsx';
+import { labelSubmenu } from '../labels/LabelMenu.tsx';
+import { type MailLabel, useLabelActions, useLabelMap, useLabels } from '../labels/labels.ts';
 import s from '../MailScreen.module.css';
 import { notify } from '../Notices.tsx';
 import p from '../Popover.module.css';
@@ -63,6 +66,8 @@ export type ExtraKey =
   | 'forward'
   | 'forwardEml'
   | 'toggleRead'
+  | `label:${string}`
+  | 'labelNew'
   | `category:${string}`;
 
 /** Whether the folder is the account's junk folder: "Pas indésirable" replaces "Signaler". */
@@ -100,6 +105,7 @@ export function extraItems(
    * an icon on each entry and take their print entries from `printItems`, higher up.
    */
   scope: 'menu' | 'context' = 'menu',
+  labels: readonly MailLabel[] = [],
 ): ReactElement[] {
   const current = categoryOf(target.category);
   const menu = scope === 'menu';
@@ -120,6 +126,12 @@ export function extraItems(
     );
   }
   items.push(
+    labelSubmenu(
+      target.labels,
+      labels,
+      (id) => onAction(id === null ? 'labelNew' : `label:${id}`),
+      icon('label'),
+    ),
     <SubmenuTrigger key="category">
       <MenuItem id="category" className={p.item}>
         {icon('category')}
@@ -211,6 +223,7 @@ type Dialogs =
   | { kind: 'block'; target: Target }
   | { kind: 'rule'; target: Target }
   | { kind: 'source'; id: string }
+  | { kind: 'label'; target: Target }
   | null;
 
 export function ExtraProvider({
@@ -222,6 +235,8 @@ export function ExtraProvider({
   children: ReactNode;
 }) {
   const actions = useExtraActions();
+  const labelActions = useLabelActions();
+  const labelNames = useLabelMap();
   const mail = useMailActions();
   const qc = useQueryClient();
   const accountList = useAccounts();
@@ -253,11 +268,15 @@ export function ExtraProvider({
       openContext: (target, at) => setMenu({ target, ...at }),
       run: (key, target, isJunk) => {
         if (key.startsWith('category:')) return actions.setCategory(target, key.slice('category:'.length));
+        if (key.startsWith('label:'))
+          return void labelActions.toggle([target.entry], key.slice('label:'.length), labelNames);
         switch (key) {
           case 'pin':
             return actions.pin(target, !target.pinned);
           case 'mute':
             return actions.mute(target, !target.muted);
+          case 'labelNew':
+            return setDialog({ kind: 'label', target });
           case 'rule':
             return setDialog({ kind: 'rule', target });
           case 'block':
@@ -291,7 +310,7 @@ export function ExtraProvider({
         }
       },
     }),
-    [actions, mail, onLeave, forwardEml],
+    [actions, labelActions, labelNames, mail, onLeave, forwardEml],
   );
 
   const who = (tg: Target) => tg.fromName || tg.fromEmail || '';
@@ -314,6 +333,15 @@ export function ExtraProvider({
           void actions.block(fromEmail, name);
         }}
       />
+      {dialog?.kind === 'label' ? (
+        <LabelFormDialog
+          onClose={() => setDialog(null)}
+          onSaved={(saved) => {
+            const target = dialog.target;
+            void labelActions.apply([target.entry.id], { add: [saved.id] }, new Map([[saved.id, saved]]));
+          }}
+        />
+      ) : null}
       <Suspense fallback={null}>
         {dialog?.kind === 'rule' ? (
           <RuleDialog
@@ -361,6 +389,7 @@ function ContextMenu({
   const anchor = useRef<HTMLSpanElement>(null);
   const { target } = menu;
   const isJunk = useIsJunk(target.entry.accountId, target.entry.folder);
+  const labels = useLabels();
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
   const act = (key: ExtraKey) => {
@@ -408,7 +437,7 @@ function ContextMenu({
               {target.entry.isRead ? t.messages.markUnread : t.messages.markRead}
             </MenuItem>
             {printItems(target)}
-            {extraItems(target, isJunk, act, 'context')}
+            {extraItems(target, isJunk, act, 'context', labels.data ?? [])}
           </Menu>
         </Popover>
       ) : null}

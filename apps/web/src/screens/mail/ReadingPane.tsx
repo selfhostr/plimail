@@ -70,6 +70,8 @@ import {
 import { IconContrast, IconMore, IconReply } from './icons.tsx';
 import type { Entry } from './items.ts';
 import { useShortcuts } from './keyboard.ts';
+import { LabelChips } from './labels/LabelChips.tsx';
+import { useLabels } from './labels/labels.ts';
 import { MovePopover } from './MoveMenu.tsx';
 import { notify } from './Notices.tsx';
 import { OriginalDialog } from './Original.tsx';
@@ -139,10 +141,18 @@ type Shown = Pick<
   | 'account_id'
   | 'account_email'
   | 'folder'
+  | 'labels'
 >;
 
 export function entryOfDetail(d: Shown): Entry {
-  return { id: d.id, accountId: d.account_id, folder: d.folder, isRead: d.is_read, isStarred: d.is_starred };
+  return {
+    id: d.id,
+    accountId: d.account_id,
+    folder: d.folder,
+    isRead: d.is_read,
+    isStarred: d.is_starred,
+    labels: d.labels,
+  };
 }
 
 /**
@@ -287,6 +297,7 @@ function Toolbar({
 }: Props & { detail: Detail; ai: ReactNode; aiToggle: ReactNode }) {
   const entry = entryOfDetail(detail);
   const extra = useExtra();
+  const labels = useLabels();
   const target = targetOf(detail, entry, threadId);
   const isJunk = useIsJunk(detail.account_id, detail.folder);
   const notifyMenu = useNotifyMenu({
@@ -408,7 +419,7 @@ function Toolbar({
                   {detail.unsubscribed_at ? t.unsubscribe.done : t.unsubscribe.action}
                 </MenuItem>
               ) : null}
-              {extraItems(target, isJunk, (key) => extra.run(key, target, isJunk))}
+              {extraItems(target, isJunk, (key) => extra.run(key, target, isJunk), 'menu', labels.data ?? [])}
               {notifyMenu.items.length > 0 ? <Separator className={p.separator} /> : null}
               {notifyMenu.items.map((item) => (
                 <MenuItem key={item.id} id={item.id} className={p.item}>
@@ -486,6 +497,11 @@ function Conversation(
       <h2 className={s.subject}>
         <Marked text={detail.subject?.trim() || t.messages.noSubject} />
       </h2>
+      {detail.labels && detail.labels.length > 0 ? (
+        <div className={s.labels}>
+          <LabelChips ids={detail.labels} max={20} large />
+        </div>
+      ) : null}
       <MessageView
         {...props}
         m={detail}

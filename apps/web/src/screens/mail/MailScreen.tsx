@@ -22,10 +22,14 @@ import { useExtraActions } from './actions/useExtraActions.ts';
 import { BulkBar } from './BulkBar.tsx';
 import type { ListPage, Row, ThreadResult } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
-import { endDrag, setRowDragImage, startDrag, useDropHandler } from './dnd.ts';
+import { endDrag, setRowDragImage, startDrag, useDropHandler, useLabelDropHandler } from './dnd.ts';
 import { buildItems, type Entry, entries, type ThreadState } from './items.ts';
 import { listTarget, typingIn, useShortcuts } from './keyboard.ts';
 import { ListResizer } from './ListResizer.tsx';
+import { LabelFormDialog } from './labels/LabelFormDialogLazy.tsx';
+import { LabelPopover } from './labels/LabelMenu.tsx';
+import { useLabelActions, useLabelMap, useLabels } from './labels/labels.ts';
+import { lb } from './labels/strings.ts';
 import { sortable } from './listSort.ts';
 import { useListWidth } from './listWidth.ts';
 import s from './MailScreen.module.css';
@@ -77,6 +81,7 @@ const bareTarget = (entry: Entry): Target => ({
   muted: false,
   threadId: null,
   listUnsubscribe: null,
+  labels: entry.labels ?? [],
 });
 
 export function MailScreen({
@@ -105,6 +110,10 @@ export function MailScreen({
   const extraActions = useExtraActions();
   const listPaneRef = useRef<HTMLElement>(null);
   const [moving, setMoving] = useState(false);
+  const [labelling, setLabelling] = useState<Entry[] | null>(null);
+  const [creatingLabel, setCreatingLabel] = useState<Entry[] | null>(null);
+  const labels = useLabels();
+  const labelActions = useLabelActions();
   const hidden = useHiddenIds();
   useUndoKeys();
   usePendingOverlay();
@@ -119,11 +128,14 @@ export function MailScreen({
   const folders = useFolders(scope.accountId ?? '', !unified);
   const account = accounts.data?.find((a) => a.id === scope.accountId);
   const folder = folders.data?.find((f) => f.path === scope.folder);
+  const labelNames = useLabelMap();
   const title = scope.snoozed
     ? t.snooze.view
-    : unified
-      ? t.allInboxes
-      : [folder ? folderLabel(folder) : scope.folder, account?.name].filter(Boolean).join(' · ');
+    : scope.label
+      ? (labelNames.get(scope.label)?.name ?? lb.menu)
+      : unified
+        ? t.allInboxes
+        : [folder ? folderLabel(folder) : scope.folder, account?.name].filter(Boolean).join(' · ');
 
   const searching = q.length > 0;
   const listScope = scope;
@@ -333,6 +345,10 @@ export function MailScreen({
   useDropHandler(({ path, label }) => {
     if (dragging) move(dragging, path, label);
   });
+  useLabelDropHandler((ids, labelId) => {
+    if (!requireNetwork()) return;
+    void labelActions.apply(ids, { add: [labelId] }, labelNames);
+  });
   const onDragStart = (e: DragEvent, entry: Entry) => {
     const inSelection = selection.ids.has(entry.id);
     const group = inSelection ? selected : [entry];
@@ -419,6 +435,11 @@ export function MailScreen({
       case 'move': {
         const list = targets();
         if (list.length > 0 && new Set(list.map((e) => e.accountId)).size === 1) setMoving(true);
+        return;
+      }
+      case 'label': {
+        const list = targets();
+        if (list.length > 0) setLabelling(list);
         return;
       }
       case 'images':
@@ -531,6 +552,35 @@ export function MailScreen({
               isOpen={moving}
               onOpenChange={setMoving}
               onMove={(target) => move(targets(), target.path, target.label)}
+            />
+          ) : null}
+          {labelling ? (
+            <LabelPopover
+              labels={labels.data ?? []}
+              selected={labelling.map((e) => e.labels)}
+              triggerRef={listPaneRef}
+              isOpen
+              onOpenChange={(open) => {
+                if (!open) setLabelling(null);
+              }}
+              onToggle={(id) => {
+                const list = labelling;
+                setLabelling(null);
+                if (id === null) setCreatingLabel(list);
+                else if (requireNetwork()) void labelActions.toggle(list, id, labelNames);
+              }}
+            />
+          ) : null}
+          {creatingLabel ? (
+            <LabelFormDialog
+              onClose={() => setCreatingLabel(null)}
+              onSaved={(saved) =>
+                void labelActions.apply(
+                  creatingLabel.map((e) => e.id),
+                  { add: [saved.id] },
+                  new Map([[saved.id, saved]]),
+                )
+              }
             />
           ) : null}
           <ListResizer width={listWidth} onChange={setListWidth} />

@@ -13,6 +13,7 @@ import { calendarMoreHandlers } from './calendarMore.ts';
 import { composeHandlers, signatureSwitch } from './compose.ts';
 import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
+import { labelHandlers } from './labels.ts';
 import { mailActionHandlers } from './mailActions2.ts';
 import { mailExtraHandlers } from './mailExtras.ts';
 import * as mail from './mailFixtures.ts';
@@ -58,6 +59,7 @@ export const mailHandlers = [
       accountId: q.get('accountId'),
       folder: q.get('folder'),
       category: q.get('category'),
+      label: q.get('label'),
       offset: Number(q.get('offset') ?? 0),
       limit: Number(q.get('limit') ?? 50),
     };
@@ -392,6 +394,7 @@ export const handlers = [
   ),
   ...contactWrites(),
   ...mailHandlers,
+  ...labelHandlers,
   ...aiChatHandlers,
   ...aiHandlers,
   ...adminHandlers,

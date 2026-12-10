@@ -1,7 +1,9 @@
+import { route } from '@plimail/client';
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api } from '../app/api.ts';
 import * as fx from '../mocks/fixtures.ts';
 import { server } from '../mocks/server.ts';
 import { renderApp } from '../test/renderApp.tsx';
@@ -167,6 +169,30 @@ describe('upcoming', () => {
       'Point shadow runDemain, 10:00',
       'DentisteJeudi, 14:30',
     ]);
+  });
+
+  it('lists one calendar when the menu in its header says so, and keeps the choice', async () => {
+    const user = userEvent.setup();
+    await renderApp('/mail');
+    const region = screen.getByRole('region', { name: 'À venir' });
+    await within(region).findAllByRole('listitem');
+    await user.click(within(region).getByRole('button', { name: 'Agendas de la tuile « À venir »' }));
+    const menu = await screen.findByRole('menu', { name: 'Agendas de la tuile « À venir »' });
+    expect(
+      within(menu)
+        .getAllByRole('menuitemradio')
+        .map((i) => i.textContent),
+    ).toEqual(['Tous les agendas', 'Perso', 'selfhostr', 'Famille', 'Jours fériés']);
+    await user.click(within(menu).getByRole('menuitemradio', { name: 'selfhostr' }));
+    await waitFor(() =>
+      expect(
+        within(region)
+          .getAllByRole('listitem')
+          .map((li) => li.textContent),
+      ).toEqual(['DentisteJeudi, 14:30']),
+    );
+    const prefs = await api.call(route('auth.getPreferences'), {});
+    expect(prefs.upcomingCalendarId).toBe(fx.calendars[1]?.id);
   });
 
   it('collapses', async () => {

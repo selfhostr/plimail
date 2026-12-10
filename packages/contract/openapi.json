@@ -36783,6 +36783,9 @@
           "defaultCalendarId": {
             "type": "string"
           },
+          "upcomingCalendarId": {
+            "type": "string"
+          },
           "tasksEnabled": {
             "type": "boolean"
           },

@@ -6,6 +6,7 @@ export const t = {
   mailboxes: 'Boîtes aux lettres',
   upcoming: 'À venir',
   upcomingEmpty: 'Rien cette semaine.',
+  upcomingFilter: { label: 'Agendas de la tuile « À venir »', all: 'Tous les agendas' },
   upcomingUnavailable: 'Agenda indisponible.',
   today: "Aujourd'hui",
   tomorrow: 'Demain',

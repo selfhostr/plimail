@@ -4,7 +4,7 @@
 .popover {
   min-width: 220px;
   max-width: 320px;
-  padding: var(--space-3);
+  padding: var(--space-2) var(--space-4);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-card);
   background: var(--c-surface-2);
@@ -27,10 +27,10 @@
   display: flex;
   align-items: center;
   gap: var(--space-6);
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-4) var(--space-6);
   border-radius: var(--radius-control);
   color: var(--c-ink);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
   cursor: pointer;
   outline: none;
 }
@@ -72,12 +72,12 @@
 .filter {
   display: flex;
   align-items: center;
-  height: 38px;
+  height: var(--size-control);
   margin-bottom: var(--space-2);
-  padding: 0 var(--space-5);
+  padding: 0 var(--space-6);
   border-radius: var(--radius-control);
   background: var(--c-canvas);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
 }
 
 .filterInput {
@@ -86,7 +86,7 @@
   border: 0;
   background: transparent;
   color: var(--c-ink);
-  font: var(--fs-base) var(--font-ui);
+  font: var(--fs-md) var(--font-ui);
   outline: none;
 }
 
@@ -96,13 +96,13 @@
 
 .empty {
   margin: 0;
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-4) var(--space-6);
   color: var(--c-ink-2);
   font-size: var(--fs-md);
 }
 
 .separator {
   height: 1px;
-  margin: var(--space-2) var(--space-3);
+  margin: var(--space-2) var(--space-4);
   background: var(--c-line-strong);
 }

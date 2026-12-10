@@ -3,7 +3,7 @@
   display: inline-flex;
   gap: 2px;
   margin: 0;
-  padding: 3px;
+  padding: 2px 4px;
   border: 0;
   border-radius: var(--radius-control);
   background: var(--c-surface-2);
@@ -53,8 +53,8 @@
 }
 
 .sel {
-  height: var(--size-app-button);
-  padding: 0 var(--space-5);
+  height: var(--size-control);
+  padding: 0 var(--space-6);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-control);
   background: var(--c-surface-2);
@@ -127,8 +127,8 @@
 
 .keyBtn {
   min-width: 72px;
-  height: var(--size-app-button);
-  padding: 0 var(--space-5);
+  height: var(--size-control);
+  padding: 0 var(--space-6);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-item);
   background: var(--c-surface-2);

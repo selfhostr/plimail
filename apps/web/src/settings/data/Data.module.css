@@ -47,7 +47,7 @@
 }
 
 .progressText {
-  margin: var(--space-3) 0 0;
+  margin: var(--space-2) 0 0;
   font-size: var(--fs-sm);
 }
 
@@ -65,13 +65,13 @@
 }
 
 .previewList {
-  margin: var(--space-3) 0 0;
+  margin: var(--space-2) 0 0;
   padding-left: var(--space-6, 20px);
   font-size: var(--fs-sm);
 }
 
 .failure {
-  padding: var(--space-3) 0;
+  padding: var(--space-2) 0;
   font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }

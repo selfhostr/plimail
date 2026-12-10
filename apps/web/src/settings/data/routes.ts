@@ -18,14 +18,6 @@ export const MessageOutcome = z.object({
   error: z.string().optional(),
 });
 
-export const ExportJob = z.object({
-  id: z.string(),
-  status: z.enum(['queued', 'running', 'ready', 'failed']),
-  progress: z.number().int().min(0).max(100),
-  size: z.number().int().nullable(),
-  error: z.string().nullable(),
-});
-
 export const Deletion = z.object({ scheduledFor: z.string().nullable() });
 
 export const dataRoutes = defineRoutes([
@@ -87,24 +79,6 @@ export const dataRoutes = defineRoutes([
     body: z.object({ vcf: z.string() }),
     responses: { 200: ImportResult, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody },
     spec: 'specs/api/address-books.md#addressbooksimport',
-  },
-  {
-    id: 'exports.start',
-    method: 'POST',
-    path: '/api/exports',
-    auth: 'session',
-    body: z.object({ scopes: z.array(z.enum(['mail', 'calendar', 'contacts', 'tasks', 'settings'])).min(1) }),
-    responses: { 200: ExportJob, 401: ErrorBody, 409: ErrorBody, 429: ErrorBody },
-    spec: 'specs/api/exports.md#exportsstart',
-  },
-  {
-    id: 'exports.get',
-    method: 'GET',
-    path: '/api/exports/:id',
-    auth: 'session',
-    params: Id,
-    responses: { 200: ExportJob, 401: ErrorBody, 404: ErrorBody },
-    spec: 'specs/api/exports.md#exportsget',
   },
   {
     id: 'auth.deletionStatus',

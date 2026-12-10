@@ -88,6 +88,16 @@ describe('settings data: export', () => {
     expect(localStorage.getItem('plimail.exportJob')).toBe('job-1');
   }, 15_000);
 
+  it('asks for the data Plimail holds, not for mail, and says the mail stays at the provider', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/data');
+    expect(
+      await screen.findByText(/Vos mails restent chez votre fournisseur : utilisez l’export \.mbox/),
+    ).toBeTruthy();
+    await user.click(await screen.findByRole('button', { name: "Préparer l'archive" }));
+    await waitFor(() => expect(dataMock.exportScopes).toEqual(['settings', 'contacts', 'calendar', 'rules']));
+  });
+
   it('finds the job again after a reload', async () => {
     dataMock.jobs.set('job-1', { id: 'job-1', status: 'ready', progress: 100, size: 2048, error: null });
     localStorage.setItem('plimail.exportJob', 'job-1');

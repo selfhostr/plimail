@@ -23,6 +23,8 @@ export const d = {
   none: 'Rien à exporter',
   choose: 'Choisir…',
   allTitle: 'Tout exporter',
+  allHint:
+    'Réglages, comptes (sans mots de passe), signatures, règles, contacts et agendas. Vos mails restent chez votre fournisseur : utilisez l’export .mbox par dossier ou votre client IMAP. Les tâches restent sur votre serveur CalDAV.',
   allStart: "Préparer l'archive",
   allStarting: 'Démarrage…',
   allQueued: 'En attente de démarrage',

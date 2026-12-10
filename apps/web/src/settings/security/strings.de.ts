@@ -239,7 +239,8 @@ export const sec: Shape<typeof fr> = {
     gone: 'Dieses Token existiert nicht mehr.',
     revokeError: 'Widerruf nicht möglich. Versuchen Sie es gleich noch einmal.',
     createTitle: 'Neues API-Token',
-    createIntro: 'Das Token handelt in Ihrem Namen mit den gewählten Berechtigungen, ohne Passwort, bis es abläuft.',
+    createIntro:
+      'Das Token handelt in Ihrem Namen mit den gewählten Berechtigungen, ohne Passwort, bis es abläuft.',
     name: 'Name',
     namePlaceholder: 'Sicherungsskript',
     scopesLegend: 'Berechtigungen',
@@ -248,7 +249,8 @@ export const sec: Shape<typeof fr> = {
     password: 'Passwort',
     code: '6-stelliger Code',
     submit: 'Erstellen',
-    totpSetup: 'Dieser Server verlangt die Zwei-Faktor-Authentifizierung: Aktivieren Sie sie, bevor Sie ein Token erstellen.',
+    totpSetup:
+      'Dieser Server verlangt die Zwei-Faktor-Authentifizierung: Aktivieren Sie sie, bevor Sie ein Token erstellen.',
     sso: 'Ihr Konto meldet sich per SSO an: Token können hier nicht erstellt werden.',
     errors: {
       wrong_password: 'Falsches Passwort.',

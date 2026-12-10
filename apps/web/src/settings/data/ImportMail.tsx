@@ -1,11 +1,10 @@
-import { ApiError } from '@plimail/client';
+import { ApiError, route } from '@plimail/client';
 import { useRef, useState } from 'react';
 import { api } from '../../app/api.ts';
 import { ErrorText, List, Note, PrimaryButton, Row, Status, TextButton } from '../kit/Kit.tsx';
 import s from './Data.module.css';
 import { type MboxMessage, readMbox, toBase64 } from './mbox.ts';
 import { Controls, Progress, pick, Select, useAccountFolders, whyFailed } from './parts.tsx';
-import { dRoute } from './routes.ts';
 import { d } from './strings.ts';
 
 const BATCH_MESSAGES = 50;
@@ -28,7 +27,7 @@ async function checkKnown(accountId: string, folder: string, ids: string[]): Pro
   const known = new Set<string>();
   try {
     for (let i = 0; i < ids.length; i += 500) {
-      const r = await api.call(dRoute('mailTransfer.check'), {
+      const r = await api.call(route('mailTransfer.check'), {
         body: { accountId, folder, messageIds: ids.slice(i, i + 500) },
       });
       for (const id of r.known) known.add(id);
@@ -101,7 +100,7 @@ export function ImportMail() {
       batch = [];
       bytes = 0;
       try {
-        const r = await api.call(dRoute('mailTransfer.importBatch'), {
+        const r = await api.call(route('mailTransfer.import'), {
           body: {
             accountId: account,
             folder: dest,
@@ -137,6 +136,8 @@ export function ImportMail() {
           results.set(index, { status: 'skipped', subject: m.subject });
           continue;
         }
+        // A batch stays under BATCH_BYTES, or holds one larger message alone: the server takes 35 MB a request.
+        if (batch.length > 0 && bytes + m.raw.length > BATCH_BYTES) await flush();
         batch.push({ index, m });
         bytes += m.raw.length;
         if (batch.length >= BATCH_MESSAGES || bytes >= BATCH_BYTES) await flush();

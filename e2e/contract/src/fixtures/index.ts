@@ -14,6 +14,7 @@ import dav from './dav.ts';
 import mailActions from './mail-actions.ts';
 import mailRead from './mail-read.ts';
 import mailSend from './mail-send.ts';
+import mailTransfer from './mail-transfer.ts';
 import notifications from './notifications.ts';
 import push from './push.ts';
 import rules from './rules.ts';
@@ -42,6 +43,7 @@ const domainFiles: readonly DomainFixtures[] = [
   mailActions,
   mailRead,
   mailSend,
+  mailTransfer,
   notifications,
   push,
   rules,

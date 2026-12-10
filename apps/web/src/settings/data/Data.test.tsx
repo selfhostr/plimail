@@ -160,6 +160,22 @@ describe('settings data: import mbox', () => {
     expect(dataMock.imported).toEqual(['a@x', 'b@x']);
   });
 
+  it('sends a large message alone rather than over the batch size', async () => {
+    const body = 'x'.repeat(3 * 1024 * 1024);
+    const text = ['big1@x', 'big2@x', 'small@x']
+      .map(
+        (id, i) =>
+          `From a@x.test Mon Dec  1 10:00:00 2026\nMessage-ID: <${id}>\nSubject: Mail ${i + 1}\n\n${i < 2 ? body : 'petit'}\n\n`,
+      )
+      .join('');
+    const user = await pick(new File([text], 'boite.mbox', { type: 'application/mbox' }));
+    await user.click(await screen.findByRole('button', { name: 'Importer' }));
+    expect(
+      await screen.findByText('3 importés, 0 ignoré, 0 en erreur', undefined, { timeout: 10_000 }),
+    ).toBeTruthy();
+    expect(dataMock.batches).toEqual([1, 2]);
+  }, 20_000);
+
   it('refuses a file that holds no message', async () => {
     await pick(new File(['hello'], 'x.mbox'));
     expect(await screen.findByText(/ne contient aucun message/)).toBeTruthy();

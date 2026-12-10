@@ -80,6 +80,7 @@ export const defs: readonly Def[] = [
   def('mail.markUnread', 'mail', [['Maj', 'U']], () => t.help.keys.markUnread, 'screen'),
   def('mail.junk', 'mail', [['!']], () => t.help.keys.junk, 'screen'),
   def('mail.move', 'mail', [['v']], () => t.help.keys.move, 'screen'),
+  def('mail.label', 'mail', [['l']], () => t.help.keys.label, 'screen'),
   // A folder of the left column, while it has the focus (screens/mail/FolderNav.tsx)
   def('folder.rename', 'mail', [['F2']], () => t.help.keys.folderRename, 'screen'),
   def('folder.menu', 'mail', [['Maj', 'F10']], () => t.help.keys.folderMenu, 'screen'),

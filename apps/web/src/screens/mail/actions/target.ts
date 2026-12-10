@@ -14,6 +14,8 @@ export type Target = {
   /** The conversation, when the message has one: what muting acts on. */
   threadId: string | null;
   listUnsubscribe: string | null;
+  /** The ids of the user's labels on the message. */
+  labels: readonly string[];
 };
 
 type Source = Row | ThreadMsg | Detail;
@@ -30,5 +32,6 @@ export function targetOf(m: Source, entry: Entry, threadId: string | null): Targ
     muted: flag(m, 'is_muted'),
     threadId,
     listUnsubscribe: 'list_unsubscribe' in m ? m.list_unsubscribe : null,
+    labels: m.labels ?? [],
   };
 }

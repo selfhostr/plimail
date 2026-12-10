@@ -1,5 +1,7 @@
 // `POST /api/ai/chat` (contract in screens/ai/chat.ts), mocked: the answer streams word by word and quotes what
 // the request carried, so that a test can see the draft and the message being answered reached the server.
+// Without a draft (the Assistant of Courrier) it says whether it reads an open message; "résume" gets a summary
+// and "réponse" a whole reply.
 // A request to agree for Thursday, or to be more polite, gets a whole body, as the server's prompt asks for one.
 // Messages stand in for failures: "panne" answers 502 `ai_unreachable`, "quota" 429 `ai_quota` (retryAfter 90),
 // "sans clé" 409 `ai_not_configured`.
@@ -29,6 +31,15 @@ function answerTo(req: ChatRequest): string {
   if (asked.includes('jeudi')) return 'Bonjour,\n\nC’est d’accord pour jeudi, je serai là.\n\nBelle journée,';
   if (asked.includes('poli')) {
     return 'Bonjour,\n\nMerci beaucoup pour votre message. Je reviens vers vous dès que possible.\n\nBien cordialement,';
+  }
+  if (!req.context.draft) {
+    // The Assistant of Courrier: the open message, or nothing.
+    if (!req.context.message) return 'Aucun mail n’est ouvert : je réponds à votre question seule.';
+    if (asked.includes('résume')) {
+      return 'Résumé du fil :\n- Le lancement peut se faire ce soir.\n- Il attend votre validation. (Je lis le message ouvert et son fil.)';
+    }
+    if (asked.includes('réponse')) return 'Bonjour,\n\nJe valide, vous pouvez lancer ce soir.\n\nMerci,';
+    return 'Je lis le message ouvert et son fil.';
   }
   const draft = req.context.draft.text.trim();
   const quoted = draft

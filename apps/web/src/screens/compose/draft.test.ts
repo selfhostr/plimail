@@ -137,3 +137,13 @@ describe('compose draft', () => {
     expect(nextMondayMorning(new Date(2026, 11, 5, 9, 0))).toEqual(new Date(2026, 11, 7, 8, 0));
   });
 });
+
+describe('writing defaults', () => {
+  it('sends the font of the draft in the body, the draft and the scheduled message, and none when unset', () => {
+    const font = { family: 'Arial, Helvetica, sans-serif', size: '14px', color: '#1a73e8' };
+    expect(sendBody(draft({ font }), 10)).toMatchObject({ composeFont: font });
+    expect(draftBody(draft({ font }))).toMatchObject({ composeFont: font });
+    expect(sendBody(draft(), 10)).not.toHaveProperty('composeFont');
+    expect(draftBody(draft())).not.toHaveProperty('composeFont');
+  });
+});

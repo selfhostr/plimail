@@ -355,8 +355,8 @@ export function registerAiRoutes(api: Api): void {
     { onInvalid: invalidRequest },
   );
 
-  // A conversation about the mail being written (specs/api/ai.md#aichat): always a stream. The context
-  // (the draft, the message answered) comes with every request and the server reads that message itself.
+  // A conversation about the mail being written or read (specs/api/ai.md#aichat): always a stream. The context
+  // (the draft, the message answered or open) comes with every request and the server reads that message itself.
   api.route(
     ai.chat,
     async (c, { body }) => {
@@ -367,6 +367,16 @@ export function registerAiRoutes(api: Api): void {
       if (last?.role !== 'user' || !last.content.trim()) {
         return bad(c, 'invalid_request', 'The last message must be a non-empty message of the user');
       }
+      // One mail in context: the one answered while writing, or the one open while reading.
+      const { draft, replyTo, message } = body.context;
+      if (draft ? message : replyTo) {
+        return bad(
+          c,
+          'invalid_request',
+          draft ? 'message goes without a draft, replyTo with one' : 'replyTo needs a draft',
+        );
+      }
+      const mailRef = draft ? replyTo : (message ?? null);
       const target = targetFor(c, userId, r);
       if (target instanceof Response) return target;
       const { services } = r;
@@ -378,8 +388,8 @@ export function registerAiRoutes(api: Api): void {
       try {
         // Read again on every message, from the user's own rows: a message of someone else is a 404.
         let mail: string | undefined;
-        if (body.context.replyTo) {
-          mail = await readThread(userId, body.context.replyTo.messageId);
+        if (mailRef) {
+          mail = await readThread(userId, mailRef.messageId);
           if (mail === undefined) {
             run.refund();
             return c.json({ error: 'Message not found' }, 404);
@@ -387,7 +397,7 @@ export function registerAiRoutes(api: Api): void {
         }
         const chat = buildChatConversation({
           messages: body.messages,
-          draft: body.context.draft,
+          draft,
           mail,
         });
         // Errors up to here (refused, unreachable, quota) are JSON: the stream starts only on a 2xx.

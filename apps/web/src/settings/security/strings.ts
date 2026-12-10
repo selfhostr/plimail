@@ -1,4 +1,5 @@
-export const sec = {
+import { defineStrings } from '../../i18n/core.ts';
+export const sec = defineStrings('settings.security.strings.sec', {
   password: {
     title: 'Mot de passe',
     label: 'Mot de passe',
@@ -260,4 +261,4 @@ export const sec = {
     copy: 'Copier le jeton',
     done: "J'ai copié le jeton",
   },
-};
+});

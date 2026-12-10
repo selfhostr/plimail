@@ -1,5 +1,6 @@
 import { Button, IconCalendar, IconContacts, IconMail, IconSearch, IconStar } from '@plimail/ui';
 import { useState } from 'react';
+import { locale } from '../../i18n/core.ts';
 import { t } from '../../strings.ts';
 import s from './Detail.module.css';
 import { displayName, FAVORITES, initials, isFavorite } from './model.ts';
@@ -30,7 +31,7 @@ export function birthdayText(v: string): string {
   const m = /^(?:(\d{4})|-)-(\d{2})-(\d{2})$/.exec(v);
   if (!m) return v;
   const date = new Date(Date.UTC(m[1] ? Number(m[1]) : 2000, Number(m[2]) - 1, Number(m[3])));
-  return new Intl.DateTimeFormat('fr', {
+  return new Intl.DateTimeFormat(locale(), {
     day: 'numeric',
     month: 'long',
     ...(m[1] ? { year: 'numeric' } : {}),

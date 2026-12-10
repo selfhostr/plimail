@@ -37,8 +37,7 @@ final class SignInFlowUITests: XCTestCase {
         let server = app.textFields["serverField"]
         XCTAssertTrue(server.waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["scanQRButton"].isEnabled)
-        tap(server, in: app)
-        server.typeText(mockURL)
+        type(mockURL, into: server, in: app)
         if let shot {
             tap(app.staticTexts["Plimail"], in: app)  // closes the keyboard, as in the mockup
             screenshot(shot)
@@ -52,16 +51,13 @@ final class SignInFlowUITests: XCTestCase {
         let app = launchAtCredentials("1-serveur")
 
         let username = app.textFields["usernameField"]
-        tap(username, in: app)
-        username.typeText("alex")
+        type("alex", into: username, in: app)
         let password = app.secureTextFields["passwordField"]
-        tap(password, in: app)
-        password.typeText("demo-password")
+        type("demo-password", into: password, in: app)
         screenshot("2-identifiant")
         let code = app.textFields["totpField"]
         XCTAssertTrue(tap(app.buttons["signInButton"], in: app, until: code))
-        tap(code, in: app)
-        code.typeText("123456")
+        type("123456", into: code, in: app)
         screenshot("3-double-authentification")
         _ = tap(app.buttons["verifyButton"], in: app, until: app.staticTexts["Dîner samedi ?"])
 
@@ -266,8 +262,8 @@ final class SignInFlowUITests: XCTestCase {
         app.activate()
         XCTAssertTrue(app.staticTexts["lockTitle"].waitForExistence(timeout: 15))
         screenshot("18-verrouillage")
+        // Four boxes for the account's four-digit PIN: the fourth digit unlocks by itself, without "OK".
         for digit in ["1", "2", "3", "4"] { tap(app.buttons["key-\(digit)"], in: app) }
-        tap(app.buttons["lockSubmit"], in: app)
         XCTAssertTrue(app.staticTexts["lockTitle"].waitForDisappearance())
         XCTAssertTrue(app.buttons["devicesRow"].exists)
     }
@@ -365,11 +361,9 @@ final class SignInFlowUITests: XCTestCase {
     func testWrongPasswordShowsAnError() throws {
         let app = launchAtCredentials()
         let username = app.textFields["usernameField"]
-        tap(username, in: app)
-        username.typeText("alex")
+        type("alex", into: username, in: app)
         let password = app.secureTextFields["passwordField"]
-        tap(password, in: app)
-        password.typeText("wrong")
+        type("wrong", into: password, in: app)
         tap(app.buttons["signInButton"], in: app)
 
         let error = app.staticTexts["errorMessage"]
@@ -384,15 +378,12 @@ final class SignInFlowUITests: XCTestCase {
     func testOfflineShowsTheKeptMail() throws {
         let app = launchAtCredentials()
         let username = app.textFields["usernameField"]
-        tap(username, in: app)
-        username.typeText("alex")
+        type("alex", into: username, in: app)
         let password = app.secureTextFields["passwordField"]
-        tap(password, in: app)
-        password.typeText("demo-password")
+        type("demo-password", into: password, in: app)
         let code = app.textFields["totpField"]
         XCTAssertTrue(tap(app.buttons["signInButton"], in: app, until: code))
-        tap(code, in: app)
-        code.typeText("123456")
+        type("123456", into: code, in: app)
         _ = tap(app.buttons["verifyButton"], in: app, until: app.staticTexts["Dîner samedi ?"])
         XCTAssertTrue(waitPastSavePasswordPrompt(app, until: app.staticTexts["Dîner samedi ?"]))
         tap(app.staticTexts["Dîner samedi ?"], in: app)
@@ -413,6 +404,7 @@ final class SignInFlowUITests: XCTestCase {
         // Closed for longer than the account's delay: the kept mail opens behind the PIN, which only the server checks.
         if offline.staticTexts["lockTitle"].waitForExistence(timeout: 5) {
             screenshot("20-hors-ligne-verrou")
+            // The fourth digit sends the PIN; refused offline, it stays typed and "OK" sends it again.
             for digit in ["1", "2", "3", "4"] { offline.buttons["key-\(digit)"].tap() }
             tap(offline.buttons["lockSubmit"], in: offline)
             XCTAssertTrue(
@@ -472,6 +464,18 @@ final class SignInFlowUITests: XCTestCase {
         element.tap()
     }
 
+    /// Types `text` into a field once it holds the keyboard focus. The tap that gives it can be lost: the offer to
+    /// save the password slides in when the password field goes, and takes the focus with it; the field is then
+    /// tapped again rather than typed into without the focus, which fails the test.
+    @MainActor
+    private func type(_ text: String, into field: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<3 {
+            tap(field, in: app)
+            if field.waitForKeyboardFocus() { break }
+        }
+        field.typeText(text)
+    }
+
     /// Taps `element` until `target` shows: once more when the first tap was lost (it can land while the keyboard
     /// still moves), never when the screen already changed.
     @MainActor
@@ -514,6 +518,13 @@ final class SignInFlowUITests: XCTestCase {
 }
 
 extension XCUIElement {
+    /// Whether the keyboard types into this element now (`hasKeyboardFocus`, which XCUIElement answers by key).
+    func waitForKeyboardFocus(timeout: TimeInterval = 5) -> Bool {
+        let predicate = NSPredicate(format: "hasKeyboardFocus == true")
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout)
+            == .completed
+    }
+
     func waitForDisappearance(timeout: TimeInterval = 15) -> Bool {
         let predicate = NSPredicate(format: "exists == false")
         return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout)

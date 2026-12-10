@@ -201,6 +201,12 @@
         },
         "is_starred": {
           "type": "boolean"
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [

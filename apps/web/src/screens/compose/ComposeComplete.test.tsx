@@ -10,6 +10,7 @@ import { composeState, resetComposeMock } from '../../mocks/compose.ts';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { emitCommand } from '../../palette/bus.ts';
+import { t } from '../../strings.ts';
 import { findFromPicker, pickFrom, sendLater } from '../../test/fromPicker.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { CHIP_TYPE } from './Recipients.tsx';
@@ -212,6 +213,47 @@ describe('signature', () => {
     await userEvent.click(within(again.pane).getByRole('button', { name: /^Envoyer/ }));
     await waitFor(() => expect(composeState.sends).toHaveLength(1));
     expect((composeState.sends[0] as Sent).editedSignature).toBe('');
+  });
+});
+
+describe('writing defaults', () => {
+  function withFont() {
+    server.use(
+      http.get(`*${route('auth.getPreferences').path}`, () =>
+        HttpResponse.json({
+          ...fx.preferences,
+          defaultSender: `account:${fx.accounts[1]?.id}`,
+          composeFontFamily: 'Georgia, serif',
+          composeFontSize: '16px',
+          composeFontColor: '#188038',
+        }),
+      ),
+    );
+  }
+
+  it('shows them in the editor and sends them as the style of the body', async () => {
+    withFont();
+    const { pane } = await openNew();
+    const body = within(pane).getByRole('textbox', { name: t.composer.body });
+    expect(body.style.fontFamily).toContain('Georgia');
+    expect(body.style.fontSize).toBe('16px');
+    expect(body.style.color).toBe('rgb(24, 128, 56)');
+    await addTo('mathieu@selfhostr.test');
+    await subject('Point');
+    await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
+    await waitFor(() => expect(composeState.sends).toHaveLength(1));
+    expect(composeState.sends[0]).toMatchObject({
+      composeFont: { family: 'Georgia, serif', size: '16px', color: '#188038' },
+    });
+  });
+
+  it('sends no style when none is chosen', async () => {
+    const { pane } = await openNew();
+    await addTo('mathieu@selfhostr.test');
+    await subject('Point');
+    await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
+    await waitFor(() => expect(composeState.sends).toHaveLength(1));
+    expect(composeState.sends[0]).not.toHaveProperty('composeFont');
   });
 });
 

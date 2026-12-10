@@ -184,7 +184,7 @@ describe('settings page', () => {
       'Comptes et identités',
       'Courrier',
       'Agenda et contacts',
-      'Sécurité et confidentialité',
+      'Sécurité',
       'Assistant IA',
       'Système',
     ]);
@@ -202,7 +202,7 @@ describe('settings page', () => {
   it('opens over the mail when the address is typed, and Échap goes back to the mail', async () => {
     const user = userEvent.setup();
     const { router } = await renderApp('/settings/security');
-    await screen.findByRole('dialog', { name: 'Sécurité et confidentialité' });
+    await screen.findByRole('dialog', { name: 'Sécurité' });
     // The app stays mounted behind the window.
     expect(document.querySelector('[data-settings-backdrop]')).toBeTruthy();
     await user.keyboard('{Escape}');
@@ -252,7 +252,7 @@ describe('settings page', () => {
       within(nav)
         .getAllByRole('link')
         .map((a) => a.textContent),
-    ).toEqual(['Sécurité et confidentialité']);
+    ).toEqual(['Sécurité']);
     await user.clear(within(dialog).getByRole('searchbox', { name: 'Rechercher un réglage' }));
     // A page of a tab is found under its tab.
     await user.type(within(dialog).getByRole('searchbox', { name: 'Rechercher un réglage' }), 'signature');

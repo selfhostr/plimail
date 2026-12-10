@@ -315,6 +315,17 @@ describe('default calendar', () => {
   });
 });
 
+describe('account colours', () => {
+  it('keeps showAccountColors as a boolean', () => {
+    expect(normalizePreferencesPatch({ showAccountColors: false })).toEqual({
+      set: { showAccountColors: false },
+    });
+    expect(normalizePreferencesPatch({ showAccountColors: true })).toEqual({
+      set: { showAccountColors: true },
+    });
+  });
+});
+
 describe('saved searches', () => {
   const id = '5B0D3C3E-2F43-4F6B-9A8E-0C1D2E3F4A5B';
   const ERROR = { error: 'savedSearches must be an array of { id, name, q }' };

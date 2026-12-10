@@ -1000,7 +1000,7 @@ export const t = {
     accounts: 'Comptes et identités',
     mail: 'Courrier',
     calendar: 'Agenda et contacts',
-    security: 'Sécurité et confidentialité',
+    security: 'Sécurité',
     ai: 'Assistant IA',
     system: 'Système',
   },
@@ -1038,6 +1038,8 @@ export const t = {
     densityNormal: 'Normale',
     densityAiry: 'Aérée',
     threads: 'Regrouper en fils de discussion',
+    accountColors: 'Couleur des comptes',
+    accountColorsHint: 'Un repère de couleur par compte dans les listes qui réunissent plusieurs boîtes.',
     markRead: 'Marquer comme lu',
     markReadOptions: {
       immediate: "À l'ouverture",

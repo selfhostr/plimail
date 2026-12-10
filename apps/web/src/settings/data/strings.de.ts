@@ -26,6 +26,8 @@ export const d: Shape<typeof fr> = {
   none: 'Nichts zu exportieren',
   choose: 'Auswählen…',
   allTitle: 'Alles exportieren',
+  allHint:
+    'Einstellungen, Konten (ohne Passwörter), Signaturen, Regeln, Kontakte und Kalender. Ihre E-Mails bleiben bei Ihrem Anbieter: Nutzen Sie den .mbox-Export pro Ordner oder Ihr IMAP-Programm. Aufgaben bleiben auf Ihrem CalDAV-Server.',
   allStart: 'Archiv vorbereiten',
   allStarting: 'Wird gestartet…',
   allQueued: 'Wartet auf den Start',

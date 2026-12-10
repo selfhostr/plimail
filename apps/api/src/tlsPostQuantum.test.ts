@@ -9,13 +9,19 @@ describe('post-quantum TLS key exchange', () => {
 
   it('logs info when available', () => {
     const out: string[] = [];
-    logPostQuantumTls({ info: (_o, m) => void out.push(`info ${m}`), warn: (_o, m) => void out.push(`warn ${m}`) }, true);
+    logPostQuantumTls(
+      { info: (_o, m) => void out.push(`info ${m}`), warn: (_o, m) => void out.push(`warn ${m}`) },
+      true,
+    );
     expect(out).toEqual(['info tls post-quantum key exchange available']);
   });
 
   it('warns when missing', () => {
     const out: string[] = [];
-    logPostQuantumTls({ info: (_o, m) => void out.push(`info ${m}`), warn: (_o, m) => void out.push(`warn ${m}`) }, false);
+    logPostQuantumTls(
+      { info: (_o, m) => void out.push(`info ${m}`), warn: (_o, m) => void out.push(`warn ${m}`) },
+      false,
+    );
     expect(out).toHaveLength(1);
     expect(out[0]).toMatch(/^warn tls post-quantum key exchange available: false/);
   });

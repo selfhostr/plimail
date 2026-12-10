@@ -1,3 +1,4 @@
+import { route } from '@plimail/client';
 import { HttpResponse, http, type RequestHandler } from 'msw';
 import { dRoute } from '../../settings/data/routes.ts';
 import { body, fail, mockRoute } from './route.ts';
@@ -23,6 +24,8 @@ export const dataMock = {
   received: 0,
   downloads: [] as string[],
   jobs: new Map<string, Job>(),
+  /** The scopes of the last archive asked for. */
+  exportScopes: [] as string[],
   jobPolls: 0,
   deletion: { scheduledFor: null as string | null },
   deletions: [] as { password: string; confirmation: string }[],
@@ -102,12 +105,13 @@ export const dataHandlers: RequestHandler[] = [
     dataMock.davImports.push({ kind: 'vcf', id: String(params.id), text: b.vcf });
     return { imported: 3, skipped: 0, failed: [] };
   }),
-  mockRoute(dRoute('exports.start'), () => {
+  mockRoute(route('exports.start'), async ({ request }) => {
+    dataMock.exportScopes = (await body<{ scopes: string[] }>(request)).scopes;
     const job: Job = { id: 'job-1', status: 'queued', progress: 0, size: null, error: null };
     dataMock.jobs.set(job.id, job);
     return job;
   }),
-  mockRoute(dRoute('exports.get'), ({ params }) => {
+  mockRoute(route('exports.get'), ({ params }) => {
     const job = dataMock.jobs.get(String(params.id));
     if (!job) return fail(404, 'Not found');
     dataMock.jobPolls++;
@@ -118,7 +122,7 @@ export const dataHandlers: RequestHandler[] = [
     }
     return job;
   }),
-  http.get('*/api/exports/:id/download', () => file('plimail-export.zip', 'application/zip', 'PK')),
+  http.get('*/api/exports/:id/download', () => file('plimail-export.tar.gz', 'application/gzip', 'GZ')),
   mockRoute(dRoute('auth.deletionStatus'), () => dataMock.deletion),
   mockRoute(dRoute('auth.scheduleDeletion'), async ({ request }) => {
     const b = await body<{ password: string; confirmation: string }>(request);
@@ -142,6 +146,7 @@ export function resetDataMocks() {
   dataMock.received = 0;
   dataMock.downloads.length = 0;
   dataMock.jobs.clear();
+  dataMock.exportScopes = [];
   dataMock.jobPolls = 0;
   dataMock.deletion = { scheduledFor: null };
   dataMock.deletions.length = 0;

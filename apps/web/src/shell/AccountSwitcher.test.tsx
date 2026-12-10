@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 const PUBLIC_ID = '00000000-0000-4000-8000-0000000000ff';
-const { hasPassword: _p, hasLockPin: _l, locked: _k, ...noe } = fx.me;
+const { hasPassword: _p, hasLockPin: _l, lockPinLength: _n, locked: _k, ...noe } = fx.me;
 const pub = { ...noe, id: PUBLIC_ID, username: 'public', displayName: 'Public', isAdmin: false };
 const NOE_HANDLE = 'a'.repeat(32);
 const PUB_HANDLE = 'b'.repeat(32);
@@ -32,7 +32,9 @@ function twoUsers() {
     http.get(`*${route('auth.me').path}`, () =>
       HttpResponse.json({
         user: {
-          ...(active === 'noe' ? fx.me : { ...pub, hasPassword: true, hasLockPin: false, locked: false }),
+          ...(active === 'noe'
+            ? fx.me
+            : { ...pub, hasPassword: true, hasLockPin: false, lockPinLength: null, locked: false }),
         },
       }),
     ),

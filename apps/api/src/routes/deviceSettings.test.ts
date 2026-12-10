@@ -110,7 +110,10 @@ describe('settings with a device token', () => {
       status: 200,
       body: { ok: true },
     });
-    expect((await call('GET', '/api/auth/me')).body.user.hasLockPin).toBe(true);
+    expect((await call('GET', '/api/auth/me')).body.user).toMatchObject({
+      hasLockPin: true,
+      lockPinLength: 4,
+    });
     // The app checks the PIN on its own lock screen with auth.unlock; a wrong one is a 401 without `code`
     // (not `invalid_token`): the token stays valid.
     expect(await call('POST', '/api/auth/unlock', { pin: '1234' })).toEqual({

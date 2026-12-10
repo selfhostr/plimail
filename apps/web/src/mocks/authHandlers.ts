@@ -27,6 +27,8 @@ function initial(): SessionState {
 let state: SessionState = initial();
 let wrongPins = 0;
 let pin = '1234';
+/** What the server keeps in `lockPinLength`: set with the PIN, learned at an unlock, unknown at start. */
+let pinLength: number | null = null;
 /** As the server's `reauthAt`: a sign-in in this page, until a lock (a PIN unlock is not a sign-in). */
 let fresh = false;
 
@@ -35,6 +37,7 @@ export function resetMockSession(next: SessionState = 'signedIn') {
   state = next;
   wrongPins = 0;
   pin = '1234';
+  pinLength = null;
   fresh = false;
 }
 
@@ -54,7 +57,7 @@ const err = (status: number, error: string, extra: object = {}) => json({ error,
 const signedIn = (extra: object = {}) => {
   state = 'signedIn';
   fresh = true;
-  const { hasPassword: _p, hasLockPin: _l, locked: _k, ...user } = fx.me;
+  const { hasPassword: _p, hasLockPin: _l, lockPinLength: _n, locked: _k, ...user } = fx.me;
   return json({ user, ...extra });
 };
 
@@ -86,7 +89,15 @@ export function authHandlers() {
       if (state === 'signedOut') return err(401, 'Not authenticated');
       // Two-factor follows what Réglages > Sécurité did in this page, and starts as the fixture says.
       const totpEnabled = security.totpTouched ? security.totpEnabled : fx.me.totpEnabled;
-      return json({ user: { ...fx.me, totpEnabled, hasLockPin: true, locked: state === 'locked' } });
+      return json({
+        user: {
+          ...fx.me,
+          totpEnabled,
+          hasLockPin: true,
+          lockPinLength: pinLength,
+          locked: state === 'locked',
+        },
+      });
     }),
     on('auth.registrationStatus', () => json({ open: true, internalAuthDisabled: false })),
     on('passkeys.status', () => json({ available: true, rpId: 'localhost' })),
@@ -124,7 +135,7 @@ export function authHandlers() {
     }),
     // One user on this browser by default; the switcher tests add others with `server.use`.
     on('auth.browserSessions', () => {
-      const { hasPassword: _p, hasLockPin: _l, locked: _k, ...user } = fx.me;
+      const { hasPassword: _p, hasLockPin: _l, lockPinLength: _n, locked: _k, ...user } = fx.me;
       const active = { id: 'a'.repeat(32), active: true, locked: state === 'locked', user };
       return json({ sessions: state === 'signedOut' ? [] : [active], max: 5 });
     }),
@@ -143,6 +154,7 @@ export function authHandlers() {
       const refused = pinRefusal(b.currentPin);
       if (refused) return refused;
       pin = b.pin;
+      pinLength = b.pin.length;
       return json({ ok: true });
     }),
     on('auth.removeLockPin', async (request) => {
@@ -161,6 +173,7 @@ export function authHandlers() {
         return json({ error: 'Incorrect PIN', attemptsLeft: 5 - wrongPins }, 401);
       }
       wrongPins = 0;
+      pinLength = pin.length;
       state = 'signedIn';
       return json({ ok: true });
     }),

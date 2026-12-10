@@ -50,7 +50,10 @@ const examples: Record<string, [number, unknown]> = {
   'auth.enrollmentSetup': [200, QR],
   'auth.enrollmentEnable': [200, { user: { ...USER, totpEnabled: true }, recoveryCodes: ['abcde-fghjk'] }],
   'auth.logout': [200, { ok: true, endSessionUrl: null }],
-  'auth.me': [200, { user: { ...USER, hasPassword: true, hasLockPin: false, locked: false } }],
+  'auth.me': [
+    200,
+    { user: { ...USER, hasPassword: true, hasLockPin: false, lockPinLength: null, locked: false } },
+  ],
   'auth.sessions': [
     200,
     {

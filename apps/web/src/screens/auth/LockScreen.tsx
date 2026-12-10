@@ -1,7 +1,8 @@
 // The lock screen (`locked` in `auth.me`, or a 423 from any call). The app stays mounted behind it, hidden,
 // so what was open comes back after the PIN. What shows behind the card is a drawn silhouette, not the app.
-// PINs are 4 to 6 digits (`auth.setLockPin`), so there are six boxes: the sixth digit unlocks by itself, a
-// shorter PIN is sent with Enter.
+// PINs are 4 to 6 digits (`auth.setLockPin`). The server says how many in `lockPinLength`: that many boxes, and
+// the last digit unlocks by itself. While it is unknown (a PIN from before it was kept, until the next unlock)
+// there are six boxes: the sixth digit unlocks by itself, a shorter PIN is sent with Enter.
 import { ApiError, route, SessionExpiredError } from '@plimail/client';
 import { cx } from '@plimail/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -13,8 +14,7 @@ import s from './LockScreen.module.css';
 import { useSignOut } from './queries.ts';
 import { a } from './strings.ts';
 
-const PIN_LENGTH = 6;
-const BOXES = Array.from({ length: PIN_LENGTH }, (_, i) => i);
+const MAX_PIN = 6;
 const GHOST_ROWS = [
   ['55%', '85%'],
   ['40%', '70%'],
@@ -65,12 +65,15 @@ export function LockScreen({ user }: { user: Me | undefined }) {
   const router = useRouter();
   const signOut = useSignOut();
   const hasPin = user?.hasLockPin !== false;
+  const length = user?.lockPinLength ?? MAX_PIN;
+  const boxes = Array.from({ length }, (_, i) => i);
 
   const unlock = useMutation({
     mutationFn: (code: string) => api.call(route('auth.unlock'), { body: { pin: code } }),
-    onSuccess: () => {
+    onSuccess: (_, code) => {
+      // The server learns the length of an older PIN from this unlock; the cache does too.
       queryClient.setQueryData<{ user: Me }>(['auth.me'], (old) =>
-        old ? { user: { ...old.user, locked: false } } : old,
+        old ? { user: { ...old.user, locked: false, lockPinLength: code.length } } : old,
       );
       // Everything that failed with 423 behind the lock loads again.
       void queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'auth.me' });
@@ -94,6 +97,8 @@ export function LockScreen({ user }: { user: Me | undefined }) {
       }
       if (err instanceof ApiError && err.status === 401) {
         setFailure(null);
+        // The PIN may have been changed on another device: the length shown is read again.
+        void queryClient.invalidateQueries({ queryKey: ['auth.me'] });
         const left = typeof body?.attemptsLeft === 'number' ? body.attemptsLeft : null;
         setWrong((w) => ({ left, round: (w?.round ?? 0) + 1 }));
         return;
@@ -112,15 +117,15 @@ export function LockScreen({ user }: { user: Me | undefined }) {
 
   const onChange = (value: string) => {
     if (unlock.isPending) return;
-    const digits = value.replace(/\D/g, '').slice(0, PIN_LENGTH);
+    const digits = value.replace(/\D/g, '').slice(0, length);
     setPin(digits);
     if (wrong) setWrong(null);
-    if (digits.length === PIN_LENGTH) send(digits);
+    if (digits.length === length) send(digits);
   };
 
   const name = user ? (user.displayName ?? user.username) : null;
   const error = wrong ? (wrong.left === null ? a.lock.wrong : a.lock.triesLeft(wrong.left)) : failure;
-  const done = unlock.isPending && pin.length === PIN_LENGTH;
+  const done = unlock.isPending && pin.length === length;
   const errorId = 'lock-error';
 
   return (
@@ -156,7 +161,7 @@ export function LockScreen({ user }: { user: Me | undefined }) {
                 type="password"
                 inputMode="numeric"
                 autoComplete="off"
-                maxLength={PIN_LENGTH}
+                maxLength={length}
                 value={pin}
                 onChange={(e) => onChange(e.target.value)}
                 // biome-ignore lint/a11y/noAutofocus: the PIN is the only thing this screen asks for
@@ -165,7 +170,7 @@ export function LockScreen({ user }: { user: Me | undefined }) {
                 aria-describedby={error ? errorId : undefined}
               />
               <span key={wrong?.round ?? 0} className={cx(s.pinRow, !!wrong && s.shake)} aria-hidden="true">
-                {BOXES.map((i) => (
+                {boxes.map((i) => (
                   <span
                     key={i}
                     className={cx(s.box, i === pin.length && s.next, done && s.done, !!wrong && s.wrong)}

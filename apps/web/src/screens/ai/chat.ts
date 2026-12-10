@@ -6,14 +6,23 @@
 //   POST /api/ai/chat      Accept: text/event-stream      X-Requested-With: Plimail
 //   200 text/event-stream:  `event: delta` `data: {"text": "..."}` (any number of times, pieces to append),
 //                           then `event: done` `data: {}`; or `event: error` `data: {"error": "...", "code": AiErrorCode, "retryAfter"?: n}`.
+//                           Search mode (`context.search`): `event: search` `data: {"query"}` for each search the
+//                           model runs, and one `event: found` `data: {"messages": AiFoundMessage[]}` before `done`.
 //   Errors before the first byte are JSON `{ error, code }` with the same codes and statuses as `ai.run`.
 import { NetworkError } from '@plimail/client';
-import { AiErrorCode as Codes, SseDelta } from '@plimail/contract';
+import { type AiFoundMessage, AiErrorCode as Codes, SseDelta, SseFound, SseSearch } from '@plimail/contract';
 import { AiRunError, codeOf, errorOf, retryAfterOf, sseParser } from './run.ts';
 
 export const CHAT_PATH = '/api/ai/chat';
 
-export type ChatMessage = { role: 'user' | 'assistant'; content: string };
+export type ChatMessage = {
+  role: 'user' | 'assistant';
+  content: string;
+  /** Search mode: the searches the model ran for this answer, as it ran them. */
+  searches?: string[];
+  /** Search mode: the messages found, from the server's rows. */
+  found?: AiFoundMessage[];
+};
 
 export type ChatContext = {
   /** What is being written, as plain text; null in Courrier, where nothing is. */
@@ -22,6 +31,8 @@ export type ChatContext = {
   replyTo: { messageId: string } | null;
   /** The message open in Courrier, without a draft only: read by the server like `replyTo`. */
   message?: { messageId: string } | null;
+  /** "Chercher dans mes mails": the model searches the user's mail. Without a draft and a message only. */
+  search?: boolean;
 };
 
 export type ChatRequest = { messages: ChatMessage[]; context: ChatContext };
@@ -29,10 +40,33 @@ export type ChatRequest = { messages: ChatMessage[]; context: ChatContext };
 /** Longest conversation sent: the oldest messages go first. */
 export const CHAT_MAX_MESSAGES = 30;
 
+/** Longest message the server takes (AI_CHAT_MAX_CONTENT). */
+const MAX_CONTENT = 20_000;
+
+/**
+ * A message as the server takes it: role and text. An answer of search mode carries the messages it listed
+ * (subject, sender, date), so that "only the ones of 2025" can search again from there.
+ */
+export function wireMessage(m: ChatMessage): { role: ChatMessage['role']; content: string } {
+  if (!m.found?.length) return { role: m.role, content: m.content };
+  const list = m.found
+    .map((f) => [f.date?.slice(0, 10), f.fromName || f.fromEmail, f.subject].filter(Boolean).join(' · '))
+    .join('\n');
+  return { role: m.role, content: `${m.content}\n\n[Listed:\n${list}]`.slice(0, MAX_CONTENT) };
+}
+
+export type ChatAnswer = { text: string; found?: AiFoundMessage[] };
+
 export async function streamChat(
   request: ChatRequest,
-  opts: { signal?: AbortSignal; onText?: (text: string) => void; fetch?: typeof fetch } = {},
-): Promise<string> {
+  opts: {
+    signal?: AbortSignal;
+    onText?: (text: string) => void;
+    /** Search mode: a search the model runs now. */
+    onSearch?: (query: string) => void;
+    fetch?: typeof fetch;
+  } = {},
+): Promise<ChatAnswer> {
   const doFetch = opts.fetch ?? fetch;
   let res: Response;
   try {
@@ -43,7 +77,10 @@ export async function streamChat(
         'Content-Type': 'application/json',
         'X-Requested-With': 'Plimail',
       },
-      body: JSON.stringify({ ...request, messages: request.messages.slice(-CHAT_MAX_MESSAGES) }),
+      body: JSON.stringify({
+        ...request,
+        messages: request.messages.slice(-CHAT_MAX_MESSAGES).map(wireMessage),
+      }),
       credentials: 'same-origin',
       signal: opts.signal,
     });
@@ -55,6 +92,7 @@ export async function streamChat(
   if (!res.body) throw new AiRunError('ai_unreachable', 'no stream');
 
   let text = '';
+  let found: AiFoundMessage[] | undefined;
   let finished = false;
   let failure: Error | null = null;
   const parser = sseParser(({ event, data }) => {
@@ -71,6 +109,13 @@ export async function streamChat(
       if (!delta.success) return;
       text += delta.data.text;
       opts.onText?.(text);
+    } else if (event === 'search') {
+      const search = SseSearch.safeParse(json);
+      if (search.success) opts.onSearch?.(search.data.query);
+    } else if (event === 'found') {
+      const list = SseFound.safeParse(json);
+      if (!list.success) failure = new AiRunError('unknown', 'unreadable found event');
+      else found = list.data.messages;
     } else if (event === 'done') {
       finished = true;
     } else if (event === 'error') {
@@ -101,5 +146,5 @@ export async function streamChat(
   if (failure) throw failure;
   // A stream cut before its `done` is a failure, not a shorter answer.
   if (!finished) throw new AiRunError('ai_unreachable', 'the stream ended before its end');
-  return text;
+  return found ? { text, found } : { text };
 }

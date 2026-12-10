@@ -20,7 +20,7 @@ export type ChatMemory = { load: () => ChatMessage[]; save: (messages: ChatMessa
 /** Without its empty answer: what a conversation cut short keeps. */
 const settled = (list: ChatMessage[]) => {
   const last = list.at(-1);
-  return last?.role === 'assistant' && !last.content ? list.slice(0, -1) : list;
+  return last?.role === 'assistant' && !last.content && !last.found ? list.slice(0, -1) : list;
 };
 
 export function useChat(context: () => ChatContext, memory?: ChatMemory) {
@@ -57,21 +57,23 @@ export function useChat(context: () => ChatContext, memory?: ChatMemory) {
       setState({ messages: [...history, { role: 'assistant', content: '' }], running: true, error: null });
       try {
         // The draft is read now, not when the panel opened: it is what the user has written since.
-        const text = await streamChat(
+        let partial: ChatMessage = { role: 'assistant', content: '' };
+        const show = (next: ChatMessage) => {
+          partial = next;
+          if (ctrl.current === c) setState((s) => ({ ...s, messages: [...history, next] }));
+        };
+        const answer = await streamChat(
           { messages: history, context: latest.current() },
           {
             signal: c.signal,
-            onText: (partial) => {
-              if (ctrl.current === c)
-                setState((s) => ({
-                  ...s,
-                  messages: [...history, { role: 'assistant', content: partial }],
-                }));
-            },
+            onText: (text) => show({ ...partial, content: text }),
+            onSearch: (query) => show({ ...partial, searches: [...(partial.searches ?? []), query] }),
           },
         );
         if (ctrl.current !== c) return;
-        messages.current = [...history, { role: 'assistant', content: text }];
+        const done: ChatMessage = { ...partial, role: 'assistant', content: answer.text };
+        if (answer.found) done.found = answer.found;
+        messages.current = [...history, done];
         kept.current?.save(messages.current);
         setState({ messages: messages.current, running: false, error: null });
       } catch (error) {

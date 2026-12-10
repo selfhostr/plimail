@@ -12,12 +12,6 @@ export const ImportResult = z.object({
   failed: z.array(z.object({ uid: z.string().nullable(), error: z.string() })),
 });
 
-export const MessageOutcome = z.object({
-  index: z.number().int(),
-  status: z.enum(['imported', 'skipped', 'failed']),
-  error: z.string().optional(),
-});
-
 export const ExportJob = z.object({
   id: z.string(),
   status: z.enum(['queued', 'running', 'ready', 'failed']),
@@ -29,45 +23,6 @@ export const ExportJob = z.object({
 export const Deletion = z.object({ scheduledFor: z.string().nullable() });
 
 export const dataRoutes = defineRoutes([
-  {
-    // Which of these Message-IDs the folder already holds.
-    id: 'mailTransfer.check',
-    method: 'POST',
-    path: '/api/mail-transfer/check',
-    auth: 'session',
-    body: z.object({ accountId: z.string(), folder: z.string(), messageIds: z.array(z.string()).max(500) }),
-    responses: {
-      200: z.object({ known: z.array(z.string()) }),
-      400: ErrorBody,
-      401: ErrorBody,
-      404: ErrorBody,
-    },
-    spec: 'specs/api/mail-transfer.md#mailtransfercheck',
-  },
-  {
-    // `raw` is the RFC 822 message in base64. Idempotent: a message already in the folder (same Message-ID,
-    // or same content hash when it has none) comes back `skipped`, so a retry never duplicates.
-    id: 'mailTransfer.importBatch',
-    method: 'POST',
-    path: '/api/mail-transfer/import',
-    auth: 'session',
-    body: z.object({
-      accountId: z.string(),
-      folder: z.string(),
-      messages: z
-        .array(z.object({ raw: z.string() }))
-        .min(1)
-        .max(50),
-    }),
-    responses: {
-      200: z.object({ results: z.array(MessageOutcome) }),
-      400: ErrorBody,
-      401: ErrorBody,
-      404: ErrorBody,
-      413: ErrorBody,
-    },
-    spec: 'specs/api/mail-transfer.md#mailtransferimport',
-  },
   {
     id: 'calendar.importIcs',
     method: 'POST',

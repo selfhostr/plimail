@@ -20,9 +20,10 @@ export async function appendMessage(
   folder: string,
   raw: Uint8Array,
   flags: readonly string[] = ['\\Seen'],
+  internalDate?: Date,
 ): Promise<AppendResult> {
   return withClient(accountId, async (client) => {
-    const res = await client.append(folder, Buffer.from(raw), [...flags]);
+    const res = await client.append(folder, Buffer.from(raw), [...flags], internalDate);
     if (!res) throw new ActionError('append_failed', `APPEND to ${folder} failed`);
     const told = res.uidValidity == null ? null : Number(res.uidValidity);
     if (res.uid) return { uid: res.uid, folder: res.destination, uidValidity: told };

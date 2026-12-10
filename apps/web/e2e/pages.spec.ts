@@ -43,7 +43,8 @@ async function viaSystem(page: Page) {
   await page.keyboard.press('Control+,');
   await page
     .getByRole('navigation', { name: 'Sections des réglages' })
-    .getByRole('link', { name: 'Système' })
+    // Exact: « E-mail système » of the Administration group matches too otherwise.
+    .getByRole('link', { name: 'Système', exact: true })
     .click();
 }
 

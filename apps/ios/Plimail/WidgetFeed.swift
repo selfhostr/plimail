@@ -22,12 +22,15 @@ final class WidgetFeed {
     /// Which read `running` is: a cancelled one must not clear the handle of the next.
     private var generation = 0
     private var lastRead: Date?
-    /// The signed-in client and its lock, as AppModel last gave them: what a notification's refresh reads with.
+    /// The signed-in client and the content choice, as AppModel last gave them: what a notification's refresh reads with.
     private var source: (client: PlimailClient, hidesContent: Bool)?
 
-    /// Reads the server and writes the snapshot. `hidesContent`: the account's PIN locks the app, so no sender, subject
-    /// or event leaves it. A read already under way, or one made less than 30 seconds ago (unless `force`), is enough.
+    /// Reads the server and writes the snapshot. `hidesContent`: the user hides the widgets' content (Réglages ›
+    /// Verrouillage), so no sender, subject, event or task leaves the app. A read already under way, or one made less
+    /// than 30 seconds ago (unless `force`), is enough, unless it was made with the other choice.
     func refresh(client: PlimailClient, hidesContent: Bool, force: Bool = false) {
+        // A read under way for the other choice must not write its snapshot.
+        if let source, source.hidesContent != hidesContent { cancelRead() }
         source = (client, hidesContent)
         guard store.isAvailable, client.hasCredential, running == nil else { return }
         if !force, let lastRead, Date.now.timeIntervalSince(lastRead) < Self.minimumInterval { return }
@@ -47,6 +50,23 @@ final class WidgetFeed {
             if self.generation == mine { self.running = nil }
             background.end()
         }
+    }
+
+    /// The user hides the widgets' content, or shows it again. Hidden at once, from the snapshot already written:
+    /// without waiting for the server, or for a network at all. AppModel then reads the server again.
+    func hidesContentChanged(_ hides: Bool) {
+        cancelRead()
+        lastRead = nil
+        if let source { self.source = (source.client, hides) }
+        guard hides, store.isAvailable, let shown = store.load(), !shown.hidesContent else { return }
+        try? store.save(shown.withoutContent())
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    private func cancelRead() {
+        running?.cancel()
+        running = nil
+        generation += 1
     }
 
     /// A new mail came in, or one was marked read from its notification, while the app runs.

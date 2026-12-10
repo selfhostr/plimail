@@ -5,7 +5,8 @@ import UserNotifications
 import WidgetKit
 
 /// Runs for each push of the relay (`mutable-content`): decrypts the instance's ciphertext with this install's keys
-/// (in the App Group's Keychain) and shows the sender and the subject, grouped by mail account, with "Marquer comme
+/// (in the App Group's Keychain) and shows the sender, the subject and the start of the text, as far as the user's
+/// choice goes (Réglages › Notifications, in the App Group's defaults), grouped by mail account, with "Marquer comme
 /// lu". Whatever fails, the generic "Nouveau message" shows: never the relay's placeholder, never nothing.
 final class NotificationService: UNNotificationServiceExtension {
     private var contentHandler: ((UNNotificationContent) -> Void)?
@@ -20,7 +21,8 @@ final class NotificationService: UNNotificationServiceExtension {
         let push = PushReceiver.push(userInfo: request.content.userInfo, keys: PushKeyStore.main.load())
         // First: once the notification is handed over, iOS may end the extension.
         if let push { Self.updateWidgets(with: push) }
-        deliver(push.map { MailNotification($0) } ?? .generic)
+        let preview = NotificationPreview.load(from: NotificationPreview.mainDefaults)
+        deliver(push.map { MailNotification($0, preview: preview) } ?? .generic)
     }
 
     /// The widgets count the new mail at once, without waiting for the app to be opened (WidgetSnapshot).

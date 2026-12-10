@@ -48,6 +48,7 @@ const tokenOf = (ctx: Ctx) => {
   return { token: url.slice(url.lastIndexOf('/') + 1) };
 };
 const NEW_RECURRENCE = 'new route (#49, recurrence): the old backend has none';
+const NEW_SUBSCRIPTION = 'new route (calendar subscriptions by URL): the old backend has none';
 
 type Occurrence = { eventId: string; summary: string };
 
@@ -661,6 +662,15 @@ export default defineFixtures({
       phase: 'write',
       params: async (ctx) => ({ id: await calendarId(ctx) }),
       legacySkip: NEW_ICS,
+    },
+  ],
+  'calendar.subscribeIcs': [
+    {
+      // Refused before any connection: the contract run reaches no outside network.
+      name: 'private address',
+      body: { url: 'https://127.0.0.1/feed.ics' },
+      expectStatus: 400,
+      legacySkip: NEW_SUBSCRIPTION,
     },
   ],
 });

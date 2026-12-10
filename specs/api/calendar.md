@@ -356,6 +356,12 @@ Response 200: array ordered by account creation then display name (or server nam
 `name` is `displayName` when set, else `serverName`. `displayName` is null when unset. `color` falls back from
 the user's colour to the server's, then `#6366f1`. Source: `routes/calendar.js` 66-72, 249-260.
 
+After the user's CalDAV calendars come the calendars subscribed to by URL (see `calendar.subscribeIcs`), in the
+order they were added, ignored ones only with `all=1`; then the accepted shares. A subscribed calendar is its own
+account (`accountId` is its id, `accountName` the feed's host), always `readOnly: true`, `serverName` the
+feed's own name, and carries `subscription: { host, lastRefreshAt, lastError, nextRefreshAt }` (no other
+calendar has that field). They are not in the change feed of `sync.changes` yet.
+
 ## calendar.updateCalendar
 
 `PATCH /api/calendar/calendars/:id`. Auth: session. These are the calendar settings.
@@ -368,6 +374,9 @@ Response 200: the calendar object. 404 `Not found`.
 Side effects: `ignored: true` on a calendar that was not ignored deletes its local events (the server is
 untouched); `ignored: false` on an ignored one clears its `ctag` and starts a background sync of the account.
 Source: `routes/calendar.js` 262-298.
+
+A subscribed calendar takes the same body with the same checks. Ignoring it deletes its stored events and stops
+its refresh; taking it back makes it due at once and fetches it in the background.
 
 ## calendar.createCalendar
 
@@ -392,8 +401,9 @@ refusal or an unreachable server is 502 `{ error }`. Extended `MKCOL` (RFC 5689)
 
 `DELETE /api/calendar/calendars/:id`. Auth: session. New in the rewrite (#49, 2026-12-02 18:39).
 
-`:id` must be one of the user's calendars (ignored ones included), else 404 `Not found`. `CALDAV_READ_ONLY`:
-503 `caldav_read_only`, before anything else. A calendar the server lists as read-only is refused with 403
+`:id` must be one of the user's calendars (ignored ones included), else 404 `Not found`. A calendar subscribed
+to by URL is unsubscribed: its row and events are deleted, nothing is sent anywhere, and `CALDAV_READ_ONLY`
+does not hold it back. Otherwise `CALDAV_READ_ONLY`: 503 `caldav_read_only`, before anything else. A calendar the server lists as read-only is refused with 403
 `read_only` without asking the server.
 
 Effect: `DELETE` of the collection on the server, without a version (servers give collections no stable
@@ -410,7 +420,8 @@ Response 200 `{ "ok": true }`.
 
 Query: `from`, `to` (anything `Date.parse` accepts, required, `to > from`, at most 400 days apart), `tz`
 (optional, max 100 chars, the viewer's zone for floating events; not validated here, an unknown zone is
-ignored while expanding). Only visible, non-ignored calendars are read.
+ignored while expanding). Only visible, non-ignored calendars are read, subscribed ones included (their events
+`readOnly: true`, `eventId` the id of the stored event of the feed).
 
 Response 200 `{ "events": [Occurrence] }`. Order: by resource, not globally sorted: the front sorts.
 
@@ -1014,6 +1025,8 @@ Source: new route; the splitting follows `calendar.publicFeed` (one VTIMEZONE pe
 `GET /api/calendar/calendars/:id/export`. Auth: session (the web downloads it by a plain link, same origin).
 404 `Calendar not found` for a calendar that is not the user's or is ignored.
 
+A subscribed calendar is exported from the events of its last good fetch.
+
 Response 200 `text/calendar; charset=utf-8`, `Content-Disposition: attachment; filename="<name>.ics";
 filename*=UTF-8''<name>.ics` (the display name, else the name; control and path characters removed, at most 100
 characters, non-ASCII as `_` in `filename`), `Cache-Control: no-store`. The body is one VCALENDAR
@@ -1021,3 +1034,76 @@ characters, non-ASCII as `_` in `filename`), `Cache-Control: no-store`. The body
 the calendar's local copy as the server sent it: series with their exceptions and `EXDATE`, `VALARM`,
 attendees. Unlike `calendar.publicFeed`, private (`CLASS:PRIVATE` or `CONFIDENTIAL`) events are kept: this is
 the owner's own copy. Importing the export into the same calendar skips every event (same UIDs).
+
+## calendar.subscribeIcs
+
+`POST /api/calendar/subscriptions`. Auth: session. New in the rewrite (the web's "S'abonner à une URL"
+dialog). A read-only calendar fed by a remote iCalendar document (a public holiday calendar, a sports schedule,
+the private "secret address" of another calendar service). Nothing is ever written back to it.
+
+Body: `url` (string, at most 2048 characters), `name` (optional, at most 200 characters; CR/LF turned into
+spaces, trimmed; it becomes the calendar's `displayName`), `color` (optional `#RRGGBB`, else 400 `Invalid
+color`; default `#6366f1`, stored in lower case).
+
+The address: `webcal://` and `webcals://` are read as `https://`; any other scheme than https is 400
+`{ code: "https_only" }`; a user name or password in it is 400 `{ code: "credentials" }` (never stored, never
+sent); an address that does not parse is 400 `{ code: "invalid_url" }`; the fragment is dropped. The same
+address subscribed to again answers the existing calendar, unchanged (keyed on its SHA-256 per user). At most 50
+subscriptions per user, else 400 `{ code: "too_many" }`. One fetch at a time per user; others wait.
+
+The fetch goes through the outbound guard of the mail image proxy (`apps/api/src/mail/outbound.ts`): https
+only on every hop, the host checked as written (reserved names, IP literals in any spelling), then resolved,
+every address public, and the socket opened to the checked address (no second lookup); at most 5 redirects, each
+checked the same way; no cookie, no referrer, no credential; 15 s for the answer to start, 60 s in all; at most
+5 000 000 bytes (a larger `Content-Length` is refused before reading). The admin's `allowPrivateHosts` does not
+apply: a feed is never fetched from a private or reserved address. The body is decoded with the `charset` of
+`Content-Type` (UTF-8 by default, RFC 5545).
+
+Answers: a private or reserved address, on the first hop or after a redirect, is 400 `{ code: "blocked" }`; a
+body over the cap is 400 `{ code: "too_large" }`; an answer other than 200 is 502 `The server answered HTTP
+<status>`; a timeout, too many redirects or an unreachable server is 502. Nothing is stored after any of them.
+
+Reading: the document is split like `calendar.importIcs` (`splitImport`: first line `BEGIN:VCALENDAR` else 400
+`{ code: "not_vcalendar" }`, balanced components else 400 `{ code: "malformed" }`, one event per UID with its
+exceptions and the VTIMEZONEs it names). More than 5 000 events is 400 `{ code: "too_many_events" }`. An event
+that cannot be read is left out (logged as a count). The feed's `X-WR-CALNAME` is the calendar's `serverName`,
+else the host.
+
+Response 200: the calendar, as `calendar.listCalendars` lists it (`readOnly: true`, `subscription` set).
+
+### Storage
+
+`calendar_subscriptions` (migration `0067_calendar_subscriptions`): the URL encrypted under `ENCRYPTION_KEY`
+(`url_enc`, it may carry a private token), its SHA-256 (`url_hash`), the host, the names, color, `visible`,
+`ignored`, the last `ETag` and `Last-Modified`, `last_refresh_at`, `last_error`, `failures`,
+`next_refresh_at`. `calendar_subscription_events`: one row per UID of the last good fetch (`ical`,
+`range_start`, `range_end` as for `calendar_events`). Both go with the user (and the events with the
+subscription). A backup carries the subscriptions (without secrets: left out), not their events: a restored
+subscription is fetched again at once. The logs name the subscription id and the host, never the URL.
+
+### Refresh
+
+Each API process looks every 5 minutes for subscriptions that are due and not ignored, claims up to 10 at a time
+(`FOR UPDATE SKIP LOCKED`, then a 10-minute lease written into `next_refresh_at`, so two processes never fetch
+the same one) and fetches them one after the other, with `If-None-Match` / `If-Modified-Since` when the last
+answer gave a validator:
+
+- `304`: nothing changes; it counts as a success.
+- `200`: the stored events become those of the feed in one transaction: new UIDs added, changed ones rewritten,
+  missing ones deleted, unchanged ones untouched. The feed's name follows `X-WR-CALNAME`.
+- A success sets `last_refresh_at`, clears `last_error` and `failures`, and makes it due again in 1 hour.
+- Any failure (the answers above, an unreadable document, too many events) keeps the events of the last good
+  fetch, records the reason in `last_error` (what the API shows; never the URL), and makes it due again after
+  1 hour × 2^(failures in a row − 1), at most 24 hours. It is logged (`warn`) with the host and the count of
+  failures in a row.
+- A fetch in flight when the process stops is aborted and recorded nowhere; the lease brings it back.
+
+### Read-only
+
+A subscribed calendar is, to every write route, a read-only calendar: `calendar.createEvent`,
+`calendar.importIcs` and an `updateEvent` that moves an event into it are 403 `{ code: "read_only" }`, and so
+are `calendar.updateEvent`, `calendar.deleteEvent`, `calendar.replyEvent`, `calendar.setEventReminders` and
+`calendar.setEventRecurrence` on one of its events (after the `CALDAV_READ_ONLY` 503, as for any calendar).
+`calendar.getEventReminders` and `calendar.getEventRecurrence` read its events like the others. Not shared,
+not searched (`calendar.searchEvents`) and without reminders (`calendar.dueReminders`): a subscription shows the
+feed, it does not alert.

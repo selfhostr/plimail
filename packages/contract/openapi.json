@@ -16428,6 +16428,91 @@
         }
       }
     },
+    "/api/calendar/subscriptions": {
+      "post": {
+        "operationId": "calendar_subscribeIcs",
+        "tags": [
+          "calendar"
+        ],
+        "description": "specs/api/calendar.md#calendarsubscribeics",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "maxLength": 2048
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "color": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Calendar"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/calendar/calendars/{id}/export": {
       "get": {
         "operationId": "calendar_exportIcs",
@@ -34402,6 +34487,9 @@
           },
           "readOnly": {
             "type": "boolean"
+          },
+          "subscription": {
+            "$ref": "#/components/schemas/CalendarSubscription"
           }
         },
         "required": [
@@ -34470,6 +34558,38 @@
           "lastError",
           "calendarCount",
           "eventCount"
+        ]
+      },
+      "CalendarSubscription": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "lastRefreshAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lastError": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nextRefreshAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "host",
+          "lastRefreshAt",
+          "lastError",
+          "nextRefreshAt"
         ]
       },
       "CancelSendResult": {

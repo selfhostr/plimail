@@ -87,19 +87,6 @@ export const localCalendarRoutes = defineRoutes([
     responses: { 200: Ok, 401: ErrorBody, 403: Coded, 404: ErrorBody, 502: ErrorBody },
     spec: `${SPEC}#calendardeletecalendar`,
   },
-  {
-    id: 'calendar.subscribeIcs',
-    method: 'POST',
-    path: '/api/calendar/subscriptions',
-    auth: 'session',
-    body: z.object({
-      url: z.string().url(),
-      name: z.string().max(200).optional(),
-      color: z.string().optional(),
-    }),
-    responses: { 200: Calendar, 400: Coded, 401: ErrorBody, 502: ErrorBody },
-    spec: `${SPEC}#calendarsubscribeics`,
-  },
 ]);
 
 /** Calendar sharing: in the contract since the API implemented it (`calendar.listShares` and the routes after it). */
@@ -159,7 +146,6 @@ export const calRoutes = {
   addInvitation: localCalendarRoutes[1],
   createCalendar: localCalendarRoutes[2],
   deleteCalendar: localCalendarRoutes[3],
-  subscribeIcs: localCalendarRoutes[4],
 };
 
 export type MessageInvitationT = z.output<typeof MessageInvitation>;

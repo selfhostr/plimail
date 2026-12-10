@@ -23,9 +23,12 @@ struct RootView: View {
         Group {
             switch model.screen {
             case .launching:
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.canvas.ignoresSafeArea())
+                VStack(spacing: 20) {
+                    PlimailMark()
+                    ProgressView().tint(Color.ink2)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.canvas.ignoresSafeArea())
             case .server:
                 ServerView()
             case .signIn:

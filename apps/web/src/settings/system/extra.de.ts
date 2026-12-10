@@ -24,13 +24,18 @@ export const dg: Shape<typeof fr> = {
   serverTitle: '== Server ==',
   serverUnavailable: 'Serverteil nicht verfügbar',
   node: (node: string, uptime: number) => `Node: ${node}, läuft seit ${uptime} s`,
-  database: (state: string, latest: string, count: number) => `Datenbank: ${state}, Migration ${latest} (${count})`,
+  database: (state: string, latest: string, count: number) =>
+    `Datenbank: ${state}, Migration ${latest} (${count})`,
   databaseOk: (ms: number | null) => `ok (${ms ?? '?'} ms)`,
   databaseDown: 'antwortet nicht',
-  totals: (accounts: number, folders: number, messages: number, flags: number) => `Gesamt: ${accounts} Konten, ${folders} Ordner, ${messages} zwischengespeicherte Nachrichten, ${flags} ausstehende Markierungsänderungen`,
-  serverAccount: (ref: string, provider: string, oauth: boolean, on: boolean) => `Konto ${ref}: ${provider}, ${oauth ? 'OAuth' : 'Passwort'}, ${on ? 'aktiv' : 'deaktiviert'}`,
-  serverEngine: (state: string, mode: string, connected: boolean, idling: boolean, problem: boolean) => `  Engine: ${state}, Modus ${mode}, ${connected ? 'verbunden' : 'nicht verbunden'}, ${idling ? 'IDLE aktiv' : 'IDLE inaktiv'}${problem ? ', Problem gemeldet' : ''}`,
-  serverSync: (age: number | null, folders: number, messages: number, flags: number) => `  letzte Synchronisierung vor ${age ?? '?'} s, ${folders} Ordner, ${messages} Nachrichten, ${flags} ausstehende Markierungen`,
+  totals: (accounts: number, folders: number, messages: number, flags: number) =>
+    `Gesamt: ${accounts} Konten, ${folders} Ordner, ${messages} zwischengespeicherte Nachrichten, ${flags} ausstehende Markierungsänderungen`,
+  serverAccount: (ref: string, provider: string, oauth: boolean, on: boolean) =>
+    `Konto ${ref}: ${provider}, ${oauth ? 'OAuth' : 'Passwort'}, ${on ? 'aktiv' : 'deaktiviert'}`,
+  serverEngine: (state: string, mode: string, connected: boolean, idling: boolean, problem: boolean) =>
+    `  Engine: ${state}, Modus ${mode}, ${connected ? 'verbunden' : 'nicht verbunden'}, ${idling ? 'IDLE aktiv' : 'IDLE inaktiv'}${problem ? ', Problem gemeldet' : ''}`,
+  serverSync: (age: number | null, folders: number, messages: number, flags: number) =>
+    `  letzte Synchronisierung vor ${age ?? '?'} s, ${folders} Ordner, ${messages} Nachrichten, ${flags} ausstehende Markierungen`,
   savedError: (code: string) => `  gespeicherter Fehler: ${code}`,
   recentErrors: (list: string) => `  letzte Fehler: ${list}`,
   none: 'keine',

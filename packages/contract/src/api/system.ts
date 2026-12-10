@@ -111,6 +111,7 @@ export const DiagnosticsReportBody = z.object({
   }),
   accounts: z.array(DiagnosticsAccount),
 });
+export type DiagnosticsReportBody = z.infer<typeof DiagnosticsReportBody>;
 
 export const systemRoutes = defineRoutes([
   {

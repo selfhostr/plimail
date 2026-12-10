@@ -89,9 +89,12 @@ export function authHandlers() {
       if (state === 'signedOut') return err(401, 'Not authenticated');
       // Two-factor follows what Réglages > Sécurité did in this page, and starts as the fixture says.
       const totpEnabled = security.totpTouched ? security.totpEnabled : fx.me.totpEnabled;
+      // The browser tests set `__mockNotAdmin` to sign in as a user who is not an admin.
+      const isAdmin = fx.me.isAdmin && !(globalThis as { __mockNotAdmin?: boolean }).__mockNotAdmin;
       return json({
         user: {
           ...fx.me,
+          isAdmin,
           totpEnabled,
           hasLockPin: true,
           lockPinLength: pinLength,

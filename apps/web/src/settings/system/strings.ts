@@ -1,4 +1,4 @@
-// Texts of Réglages > Système: the administration link, À propos and Quoi de neuf.
+// Texts of Réglages > Système: À propos and Quoi de neuf.
 import { defineStrings } from '../../i18n/core.ts';
 export const y = defineStrings('settings.system.strings.y', {
   diagTitle: 'Rapport de diagnostic',
@@ -9,9 +9,6 @@ export const y = defineStrings('settings.system.strings.y', {
   diagCopy: 'Copier le rapport',
   diagCopied: 'Rapport copié.',
   diagCopyFailed: 'Le navigateur a refusé la copie : sélectionnez le texte et copiez-le à la main.',
-  adminTitle: 'Administration du serveur',
-  adminOpen: 'Ouvrir',
-  adminOpenLabel: "Ouvrir l'administration",
   versions: 'Versions',
   web: 'Application web',
   server: 'Serveur',

@@ -1,11 +1,14 @@
 import { IconClose } from '@plimail/ui';
 import { useRouter } from '@tanstack/react-router';
-import { useEffect, useId, useRef, useState } from 'react';
+import { Suspense, useEffect, useId, useRef, useState } from 'react';
 import { Dialog, Modal, ModalOverlay } from 'react-aria-components';
+import { type AdminSectionId, adminSectionNames, adminTitle } from '../admin/sections.ts';
 import { useMe } from '../app/api.ts';
+import { AdminPage } from '../app/lazy.ts';
 import { t } from '../strings.ts';
 import { backgroundView } from './background.ts';
 import { type Part, sectionContent } from './content.tsx';
+import { Loading } from './kit/Kit.tsx';
 import { k } from './kit/strings.ts';
 import { SettingsNav } from './SettingsNav.tsx';
 import s from './SettingsPage.module.css';
@@ -16,10 +19,20 @@ import { type PartId, type SectionId, sectionName } from './sections.tsx';
  * address still names the tab and the page (`/settings/about`, or the `#rules` of an older address); closing
  * (the cross, Échap, a click on the dim) goes back to the view the user came from, or to the mail.
  * A tab with several pages stacks them under their own titles; `part` is the one to bring into view.
+ * `admin` names a page of the administration (`/settings/admin/users`), which an admin finds in the same
+ * navigation; it shows instead of the tab.
  */
-export function SettingsPage({ section, part }: { section: SectionId; part?: PartId | null }) {
+export function SettingsPage({
+  section,
+  part,
+  admin,
+}: {
+  section: SectionId;
+  part?: PartId | null;
+  admin?: AdminSectionId;
+}) {
   const content = sectionContent[section];
-  const isAdmin = useMe().data?.user.isAdmin === true;
+  const me = useMe().data?.user;
   const router = useRouter();
   const titleId = useId();
   const [query, setQuery] = useState('');
@@ -30,10 +43,10 @@ export function SettingsPage({ section, part }: { section: SectionId; part?: Par
     if (!part) return;
     document.getElementById(`settings-${part}`)?.scrollIntoView?.({ block: 'start' });
   }, [part]);
-  const parts: Part[] | null = Array.isArray(content)
-    ? content.filter((p) => p.id !== 'admin' || isAdmin)
-    : null;
-  const Single = Array.isArray(content) ? null : content;
+  const parts: Part[] | null = admin ? null : Array.isArray(content) ? content : null;
+  const Single = admin || Array.isArray(content) ? null : content;
+  // A user who is not an admin never sees the name of an admin page, only « Accès réservé » under this title.
+  const title = admin ? (me && !me.isAdmin ? adminTitle : adminSectionNames[admin]) : sectionName(section);
   return (
     <ModalOverlay
       isOpen
@@ -47,11 +60,11 @@ export function SettingsPage({ section, part }: { section: SectionId; part?: Par
         <Dialog aria-labelledby={titleId} data-settings-window="" ref={dialogRef} className={s.dialog}>
           {({ close }) => (
             <>
-              <SettingsNav section={section} query={query} onQuery={setQuery} />
+              <SettingsNav section={section} admin={admin} query={query} onQuery={setQuery} />
               <div className={s.content}>
                 <header className={s.head}>
                   <h1 id={titleId} className={s.title}>
-                    {sectionName(section)}
+                    {title}
                   </h1>
                   <button
                     type="button"
@@ -64,7 +77,12 @@ export function SettingsPage({ section, part }: { section: SectionId; part?: Par
                 </header>
                 <div className={s.scroll}>
                   {/* Keyed by the tab: another tab is another page, which fades in rather than swapping under the pointer. */}
-                  <div key={section} className={`${s.column} motion-fade-in`}>
+                  <div key={admin ? `admin/${admin}` : section} className={`${s.column} motion-fade-in`}>
+                    {admin && (
+                      <Suspense fallback={<Loading />}>
+                        <AdminPage section={admin} />
+                      </Suspense>
+                    )}
                     {Single && <Single />}
                     {parts?.map(({ id, Content }) => (
                       <section key={id} id={`settings-${id}`} aria-label={t.parts[id]} className={s.part}>

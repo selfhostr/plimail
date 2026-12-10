@@ -140,15 +140,19 @@ public enum UnlockResult: Sendable, Equatable {
 public struct LockSettings: Sendable, Hashable, Codable {
     public var hasPin: Bool
     public var minutes: Int
+    /// How many digits the PIN has (4 to 6, `lockPinLength`): the lock screen draws that many boxes and checks the
+    /// PIN at its last digit. Nil when the server does not say (a PIN set before it counted them).
+    public var pinLength: Int?
 
     /// Whether coming back after `away` seconds asks for the PIN.
     public func locks(after away: TimeInterval) -> Bool {
         hasPin && minutes > 0 && away >= TimeInterval(minutes * 60)
     }
 
-    public init(hasPin: Bool, minutes: Int) {
+    public init(hasPin: Bool, minutes: Int, pinLength: Int? = nil) {
         self.hasPin = hasPin
         self.minutes = minutes
+        self.pinLength = pinLength.flatMap { (4...6).contains($0) ? $0 : nil }
     }
 }
 
@@ -372,8 +376,12 @@ extension PlimailClient {
     public func lockSettings() async throws -> LockSettings {
         try await signedIn {
             let hasPin: Bool
+            let pinLength: Int?
             switch try await client.authMe() {
-            case .ok(let ok): hasPin = try ok.body.json.user.hasLockPin
+            case .ok(let ok):
+                let user = try ok.body.json.user
+                hasPin = user.hasLockPin
+                pinLength = user.lockPinLength
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)
             }
@@ -384,7 +392,7 @@ extension PlimailClient {
             {
                 minutes = value
             }
-            return LockSettings(hasPin: hasPin, minutes: minutes)
+            return LockSettings(hasPin: hasPin, minutes: minutes, pinLength: hasPin ? pinLength : nil)
         }
     }
 

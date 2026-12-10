@@ -4,6 +4,7 @@ process.env.TZ = 'Europe/Zurich';
 import { cleanup, configure } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll } from 'vitest';
 import { resetAccountOpen } from '../accounts/collapsed.ts';
+import { resetContactGroups } from '../mocks/contactGroups.ts';
 import { resetContacts } from '../mocks/contactsFixtures.ts';
 import { resetMailExtras } from '../mocks/mailExtras.ts';
 import { resetMailMock } from '../mocks/mailFixtures.ts';
@@ -41,6 +42,7 @@ afterEach(() => {
   resetNotices();
   resetMailMock();
   resetContacts();
+  resetContactGroups();
   resetPerfMock();
   resetMailExtras();
   resetOnboardingMock();

@@ -27,7 +27,6 @@ import {
   useCreateContact,
   useDeleteContact,
   useImportContacts,
-  useLocalGroups,
   useUpdateContact,
 } from './queries.ts';
 import type { ContactDetail } from './routes.ts';
@@ -67,7 +66,6 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
   const remove = useDeleteContact();
   const importer = useImportContacts();
   const changeGroup = useChangeGroup();
-  const local = useLocalGroups();
   const go = (href: string) => router.history.push(href);
 
   const inBook = search.book ? contacts.filter((x) => x.bookId === search.book) : contacts;
@@ -193,7 +191,6 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
   const changeGroupOf = async (group: string, to: string | null) => {
     const cards = contacts.filter((x) => x.categories.includes(group));
     const { failed: bad } = await changeGroup.mutateAsync({ group, to, cards });
-    local.drop(group, to ?? undefined);
     closeDialog();
     go(contactsHref(to ? { group: to } : {}));
     toasts.push(

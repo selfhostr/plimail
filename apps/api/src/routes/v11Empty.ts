@@ -26,8 +26,6 @@ const redirect =
 
 /** Routes that are not the default `404 not_available`, by contract id. */
 const SPECIAL: Record<string, Answer> = {
-  'contactGroups.list': json({ groups: [] }),
-  'contactGroups.suggest': json({ groups: [] }),
   'apiTokens.self': (c) => c.json({ error: 'This endpoint needs an API token' }, 401),
   'apiTokens.list': json({
     enabled: false,

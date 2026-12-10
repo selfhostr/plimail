@@ -6,6 +6,8 @@ import { installInputModality } from './a11y/inputModality.ts';
 import { createQueryClient } from './app/api.ts';
 import { installPageErrors } from './app/pageErrors.ts';
 import { makeRouter, preloadScreens } from './app/router.tsx';
+import { initLanguage } from './i18n/core.ts';
+import { LanguageRoot } from './i18n/react.tsx';
 import { prepareOffline } from './offline/offline.ts';
 import { ErrorBoundary } from './pages/ErrorBoundary.tsx';
 import { listenEarlyPaletteKey } from './palette/openState.ts';
@@ -14,6 +16,8 @@ import './styles/global.css';
 
 async function main() {
   installPageErrors();
+  // Before anything is drawn: the first screen is in the language of the browser, not French then redrawn.
+  await initLanguage();
   installInputModality();
   listenEarlyPaletteKey();
   if (import.meta.env.MODE === 'mock') {
@@ -26,12 +30,15 @@ async function main() {
   const root = document.getElementById('root');
   if (!root) throw new Error('#root is missing');
   const queryClient = createQueryClient();
+  const router = makeRouter();
   await prepareOffline(queryClient);
   createRoot(root).render(
     <StrictMode>
       <ErrorBoundary>
         <QueryClientProvider client={queryClient}>
-          <RouterProvider router={makeRouter()} />
+          <LanguageRoot>
+            <RouterProvider router={router} />
+          </LanguageRoot>
         </QueryClientProvider>
       </ErrorBoundary>
     </StrictMode>,

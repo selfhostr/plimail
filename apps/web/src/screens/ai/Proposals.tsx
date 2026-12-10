@@ -6,6 +6,7 @@ import { Button } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, useCalendars } from '../../app/api.ts';
+import { swissLocale } from '../../shell/swissLocale.ts';
 import { useTaskLists } from '../tasks/api.ts';
 import { taskRoutes } from '../tasks/contract.ts';
 import s from './Ai.module.css';
@@ -16,8 +17,8 @@ function dueLabel(due: ProposedTask['due']): string | null {
   const d = due.dateOnly ? new Date(`${due.value}T12:00:00`) : new Date(due.value);
   if (Number.isNaN(d.getTime())) return due.value;
   return due.dateOnly
-    ? d.toLocaleDateString('fr-CH', { weekday: 'long', day: 'numeric', month: 'long' })
-    : d.toLocaleString('fr-CH', {
+    ? d.toLocaleDateString(swissLocale(), { weekday: 'long', day: 'numeric', month: 'long' })
+    : d.toLocaleString(swissLocale(), {
         weekday: 'long',
         day: 'numeric',
         month: 'long',

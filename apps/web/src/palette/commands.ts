@@ -8,6 +8,7 @@ import { folderHref } from '../shell/MailNav.tsx';
 import { t } from '../strings.ts';
 import { ts } from '../syncstatus/strings.ts';
 import type { CommandId } from './bus.ts';
+import { pk } from './copy.ts';
 
 export type Group = 'actions' | 'go' | 'settings';
 
@@ -53,21 +54,22 @@ export function buildCommands(
   foldersOf: (accountId: string) => Folder[] | undefined,
 ): Command[] {
   const p = t.palette;
+  const k = pk.keywords;
   const list: Command[] = [
     {
       id: 'compose',
       group: 'actions',
       label: p.compose,
-      keywords: 'nouveau mail message rédiger',
+      keywords: k.compose,
       run: 'compose',
       to: '/mail',
     },
-    { id: 'newTask', group: 'actions', label: p.newTask, keywords: 'todo tâche ajouter', to: '/tasks' },
+    { id: 'newTask', group: 'actions', label: p.newTask, keywords: k.newTask, to: '/tasks' },
     {
       id: 'newList',
       group: 'actions',
       label: p.newList,
-      keywords: 'tâches liste todo ajouter',
+      keywords: k.newList,
       run: 'newList',
       to: '/tasks',
     },
@@ -75,7 +77,7 @@ export function buildCommands(
       id: 'newContact',
       group: 'actions',
       label: p.newContact,
-      keywords: 'carnet adresses fiche ajouter',
+      keywords: k.newContact,
       run: 'newContact',
       to: '/contacts',
     },
@@ -83,7 +85,7 @@ export function buildCommands(
       id: 'importContacts',
       group: 'actions',
       label: p.importContacts,
-      keywords: 'carnet adresses vcard vcf fichier',
+      keywords: k.importContacts,
       run: 'importContacts',
       to: '/contacts',
     },
@@ -91,11 +93,11 @@ export function buildCommands(
       id: 'newEvent',
       group: 'actions',
       label: p.newEvent,
-      keywords: 'rendez-vous agenda ajouter',
+      keywords: k.newEvent,
       run: 'newEvent',
       to: '/calendar',
     },
-    { id: 'go:unified', group: 'go', label: t.allInboxes, keywords: 'courrier réception', to: '/mail' },
+    { id: 'go:unified', group: 'go', label: t.allInboxes, keywords: k.unified, to: '/mail' },
   ];
   for (const a of sortAccounts(accounts)) {
     list.push({
@@ -113,35 +115,35 @@ export function buildCommands(
         group: 'go',
         label: folderLabel(f),
         hint: a.name,
-        keywords: `${f.path} dossier boîte ${a.email_address}`,
+        keywords: `${f.path} ${k.folder} ${a.email_address}`,
         to: folderHref(a.id, f.path),
       });
     }
   }
   list.push(
-    { id: 'go:mail', group: 'go', label: t.mail, keywords: 'écran', to: '/mail' },
-    { id: 'go:calendar', group: 'go', label: t.calendar, keywords: 'écran calendrier', to: '/calendar' },
-    { id: 'go:contacts', group: 'go', label: t.contacts, keywords: 'écran carnet adresses', to: '/contacts' },
-    { id: 'go:tasks', group: 'go', label: t.tasks, keywords: 'écran todo', to: '/tasks' },
+    { id: 'go:mail', group: 'go', label: t.mail, keywords: k.mail, to: '/mail' },
+    { id: 'go:calendar', group: 'go', label: t.calendar, keywords: k.calendar, to: '/calendar' },
+    { id: 'go:contacts', group: 'go', label: t.contacts, keywords: k.contacts, to: '/contacts' },
+    { id: 'go:tasks', group: 'go', label: t.tasks, keywords: k.tasks, to: '/tasks' },
     {
       id: 'go:help',
       group: 'go',
       label: pg.menu.help,
-      keywords: 'raccourcis faq documentation aide',
+      keywords: k.help,
       to: '/help',
     },
     {
       id: 'go:about',
       group: 'go',
       label: pg.menu.about,
-      keywords: 'version licence crédits',
+      keywords: k.about,
       to: '/settings/about',
     },
     {
       id: 'whatsnew',
       group: 'go',
       label: pg.menu.news,
-      keywords: 'nouveautés version mise à jour',
+      keywords: k.whatsnew,
       to: '/settings/whats-new',
     },
   );
@@ -151,7 +153,7 @@ export function buildCommands(
       group: 'settings',
       label: p.sections[s],
       hint: t.settings,
-      keywords: 'réglage paramètre préférence',
+      keywords: k.settings,
       to: `/settings/${s}`,
     });
   }

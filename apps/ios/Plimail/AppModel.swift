@@ -366,14 +366,20 @@ final class AppModel {
     /// The app is back: the PIN when it was away long enough, then a token refresh when one is due.
     func didReturn() async {
         guard case .mail = screen else { return }
+        // The lock the account had last applies at once: the mail does not show while the server is asked (up to
+        // the request's timeout on a bad network). The server's answer then applies too.
+        lockIfAwayLongEnough()
         await confirmSession()
         await loadLock()
-        if let left = defaults.object(forKey: Self.leftKey) as? Date, !locked {
-            locked = lockSettings?.locks(after: Date.now.timeIntervalSince(left)) ?? false
-            forgetKeysIfLocked()
-        }
+        lockIfAwayLongEnough()
         defaults.removeObject(forKey: Self.leftKey)
         await refreshIfDue()
+    }
+
+    private func lockIfAwayLongEnough() {
+        guard let left = defaults.object(forKey: Self.leftKey) as? Date, !locked else { return }
+        locked = lockSettings?.locks(after: Date.now.timeIntervalSince(left)) ?? false
+        forgetKeysIfLocked()
     }
 
     /// The OpenPGP keys opened on this phone do not outlive the lock.

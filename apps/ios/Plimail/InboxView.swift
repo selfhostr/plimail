@@ -133,6 +133,11 @@ struct InboxView: View {
             }
         }
         .onChange(of: scope) { selection = nil }
+        // A firm tap when a long press starts the selection.
+        .sensoryFeedback(trigger: selection != nil) { was, now in
+            if !was && now { return SensoryFeedback.impact(weight: .medium) }
+            return nil
+        }
     }
 
     private var header: some View {

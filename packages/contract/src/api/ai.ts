@@ -244,6 +244,12 @@ export const AiChatContext = z.object({
   replyTo: AiChatMessageRef.nullable(),
   /** The message open in the reading pane (without a `draft` only): read by the server like `replyTo`. */
   message: AiChatMessageRef.nullable().optional(),
+  /**
+   * "Chercher dans mes mails": the model may search the user's own mail (a tool the server runs with the
+   * user's search) and gets headers and short snippets of what it finds, never a body. Without a `draft` and
+   * without a `message` only.
+   */
+  search: z.boolean().optional(),
 });
 export type AiChatContext = z.infer<typeof AiChatContext>;
 
@@ -254,13 +260,48 @@ export const AiChatBody = z.object({
 });
 export type AiChatInput = z.input<typeof AiChatBody>;
 
+// ── ai.chat with `context.search` ──
+
+/** Searches the model may run for one message of the user, at most. */
+export const AI_SEARCH_MAX_SEARCHES = 4;
+/** Results of one search the model gets, at most (the newest first). */
+export const AI_SEARCH_MAX_RESULTS = 10;
+/** Characters of a subject, and of a snippet, the model gets at most. */
+export const AI_SEARCH_MAX_FIELD = 200;
+/** Messages of the `found` event at most. */
+export const AI_SEARCH_MAX_SHOWN = 20;
+
+/** A message the search found, from the user's own rows (never from the model): what the list shows. */
+export const AiFoundMessage = z.object({
+  /** The message row id, as `mail.getMessage` takes it. */
+  id: z.string(),
+  accountId: z.string(),
+  folder: z.string(),
+  subject: z.string().nullable(),
+  fromName: z.string().nullable(),
+  fromEmail: z.string().nullable(),
+  /** ISO 8601, null when the message has no date. */
+  date: z.string().nullable(),
+  snippet: z.string().nullable(),
+  isRead: z.boolean(),
+  hasAttachments: z.boolean(),
+});
+export type AiFoundMessage = z.infer<typeof AiFoundMessage>;
+
+/** `data` of an `event: search` (search mode): the model runs this search, in the search language. */
+export const SseSearch = z.object({ query: z.string() });
+/** `data` of the one `event: found` of search mode, just before `done`: possibly empty. */
+export const SseFound = z.object({ messages: z.array(AiFoundMessage).max(AI_SEARCH_MAX_SHOWN) });
+
 /** `data` of the chat stream's last `event: done`. */
 export const SseDone = z.object({});
 /** `data` of an `event: error` of the chat stream; `retryAfter` (seconds) only with `ai_quota`. */
 export const SseChatError = SseError.extend({ retryAfter: z.number().int().nullable().optional() });
 /**
  * The 200 of `ai.chat` is `text/event-stream`: `event: delta` (`SseDelta`) any number of times, then one
- * `event: done` (`SseDone`), or one `event: error` (`SseChatError`) instead. This schema is the raw text.
+ * `event: done` (`SseDone`), or one `event: error` (`SseChatError`) instead. In search mode, `event: search`
+ * (`SseSearch`) for each search run, then one `event: found` (`SseFound`) just before `done`. This schema is
+ * the raw text.
  */
 export const AiChatStream = z.string();
 
@@ -335,7 +376,9 @@ export const aiRoutes = defineRoutes([
       429: AiQuotaError,
       502: AiUpstreamError,
     },
-    stream: { events: { delta: SseDelta, done: SseDone, error: SseChatError } },
+    stream: {
+      events: { delta: SseDelta, search: SseSearch, found: SseFound, done: SseDone, error: SseChatError },
+    },
     spec: 'specs/api/ai.md#aichat',
   },
 ] as const);

@@ -5701,6 +5701,12 @@
                   "delta": {
                     "$ref": "#/components/schemas/SseDelta"
                   },
+                  "search": {
+                    "$ref": "#/components/schemas/SseSearch"
+                  },
+                  "found": {
+                    "$ref": "#/components/schemas/SseFound"
+                  },
                   "done": {
                     "$ref": "#/components/schemas/SseDone"
                   },
@@ -32516,6 +32522,9 @@
             "required": [
               "messageId"
             ]
+          },
+          "search": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -32595,6 +32604,68 @@
           "ai_quota",
           "ai_unreachable",
           "ai_provider_error"
+        ]
+      },
+      "AiFoundMessage": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "accountId": {
+            "type": "string"
+          },
+          "folder": {
+            "type": "string"
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fromName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fromEmail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "snippet": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "isRead": {
+            "type": "boolean"
+          },
+          "hasAttachments": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "accountId",
+          "folder",
+          "subject",
+          "fromName",
+          "fromEmail",
+          "date",
+          "snippet",
+          "isRead",
+          "hasAttachments"
         ]
       },
       "AiInstancePatch": {
@@ -44273,6 +44344,32 @@
         "required": [
           "error",
           "code"
+        ]
+      },
+      "SseFound": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiFoundMessage"
+            }
+          }
+        },
+        "required": [
+          "messages"
+        ]
+      },
+      "SseSearch": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
         ]
       },
       "StartExportBody": {

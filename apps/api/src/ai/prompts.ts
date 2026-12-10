@@ -5,6 +5,7 @@ import type { AiAction, ProposedEvent, ProposedTask, Tone } from '@plimail/contr
 import { z } from 'zod';
 import { unusableAnswer } from './errors.ts';
 import type { Chat, Turn } from './providers.ts';
+import { searchTask } from './search.ts';
 
 export type PromptInput = {
   action: AiAction;
@@ -93,6 +94,8 @@ export type ChatInput = {
   draft: { subject: string; text: string; to: string[] } | null;
   /** The thread being answered, or the one open without a draft, as plain text (threadText); undefined when none. */
   mail?: string;
+  /** Search mode (no draft, no mail): the current time, for "last month". */
+  search?: Date;
 };
 
 const CHAT_TASK = [
@@ -144,7 +147,7 @@ export function buildChatConversation(i: ChatInput): Chat {
   }
   if (i.mail !== undefined) parts.push(`<mail>\n${defuse(i.mail, 'mail')}\n</mail>`);
   parts.push(`Message of the user:\n${last}`);
-  const task = i.draft ? CHAT_TASK : READ_CHAT_TASK;
+  const task = i.draft ? CHAT_TASK : i.search ? searchTask(i.search) : READ_CHAT_TASK;
   return { system: `${BASE} ${task}`, history: kept, user: parts.join('\n\n'), json: false };
 }
 

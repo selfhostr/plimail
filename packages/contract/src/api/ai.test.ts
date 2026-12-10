@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   AI_CHAT_MAX_MESSAGES,
+  AI_SEARCH_MAX_SHOWN,
   AiChatBody,
   AiDisabledError,
   AiInstancePatch,
@@ -18,6 +19,8 @@ import {
   SseDelta,
   SseDone,
   SseError,
+  SseFound,
+  SseSearch,
 } from './ai.ts';
 
 const specFile = readFileSync(new URL('../../../../specs/api/ai.md', import.meta.url), 'utf8');
@@ -197,5 +200,38 @@ describe('ai contract', () => {
     expect(SseDone.parse({})).toEqual({});
     expect(SseChatError.parse({ error: 'later', code: 'ai_quota', retryAfter: 30 })).toBeTruthy();
     expect(SseChatError.parse({ error: 'cut', code: 'ai_unreachable' })).toBeTruthy();
+  });
+});
+
+describe('ai.chat search mode', () => {
+  const found = {
+    id: '00000000-0000-4000-8000-000000000001',
+    accountId: '00000000-0000-4000-8000-000000000002',
+    folder: 'INBOX',
+    subject: 'Facture novembre',
+    fromName: 'Swisscom',
+    fromEmail: 'billing@swisscom.example',
+    date: '2026-11-03T08:00:00.000Z',
+    snippet: 'Votre facture',
+    isRead: true,
+    hasAttachments: true,
+  };
+
+  it('takes `search` in the context and types the search and found events', () => {
+    const body = AiChatBody.parse({
+      messages: [{ role: 'user', content: 'la facture Swisscom de novembre' }],
+      context: { draft: null, replyTo: null, search: true },
+    });
+    expect(body.context.search).toBe(true);
+    expect(AiChatBody.safeParse({ ...body, context: { ...body.context, search: 'yes' } }).success).toBe(
+      false,
+    );
+    expect(SseSearch.parse({ query: 'from:swisscom after:2026-11-01' })).toBeTruthy();
+    expect(SseFound.parse({ messages: [found] }).messages).toHaveLength(1);
+    expect(SseFound.parse({ messages: [] }).messages).toEqual([]);
+    const tooMany = Array.from({ length: AI_SEARCH_MAX_SHOWN + 1 }, () => found);
+    expect(SseFound.safeParse({ messages: tooMany }).success).toBe(false);
+    expect(ai.chat.stream?.events).toHaveProperty('found');
+    expect(ai.chat.stream?.events).toHaveProperty('search');
   });
 });

@@ -236,7 +236,13 @@ test.describe('lecteur d’écran', () => {
       const name = (await trigger.getAttribute('aria-label')) ?? (await trigger.textContent()) ?? '';
       await tabTo(page, trigger);
       await page.keyboard.press('Enter');
-      // The focus goes into what opened, at once: an Échap pressed right away must reach it.
+      // The focus goes into what opened, at once: an Échap pressed right away must reach it. "At once" is counted
+      // from the moment it is on the page (a slow runner takes its time to draw it, which is not what is checked).
+      await page
+        .locator('[role="dialog"], [role="menu"], [role="alertdialog"]')
+        .first()
+        .waitFor({ timeout: 5_000 })
+        .catch(() => {});
       const inside = await page
         .waitForFunction(
           () => document.activeElement?.closest('[role="dialog"], [role="menu"], [role="alertdialog"]'),

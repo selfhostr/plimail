@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { chatRequests } from '../../mocks/aiChat.ts';
+import { chatRequests, setChatPace } from '../../mocks/aiChat.ts';
 import { resetAiMock } from '../../mocks/aiFixtures.ts';
 import { composeState, message, resetComposeMock } from '../../mocks/compose.ts';
 import * as fx from '../../mocks/fixtures.ts';
@@ -347,16 +347,36 @@ describe('the assistant in compose', () => {
     expect(within(dialog).queryByText(/OpenAI/)).toBeNull();
   });
 
-  describe('Discuter', () => {
+  describe('Assistant, the conversation beside the draft', () => {
     beforeEach(() => {
       chatRequests.length = 0;
+      setChatPace(0);
     });
+    afterEach(() => setChatPace(10));
 
     async function openChat(pane: HTMLElement) {
-      const dialog = await openAssistant(pane);
-      await userEvent.click(within(dialog).getByRole('menuitem', { name: /Discuter/ }));
-      return screen.findByRole('region', { name: 'Discuter avec l’IA' });
+      await userEvent.click(await within(pane).findByRole('button', { name: 'Assistant' }));
+      return screen.findByRole('region', { name: 'Assistant de rédaction' });
     }
+    const field = (chat: HTMLElement) =>
+      within(chat).getByRole('textbox', { name: 'Votre demande à l’assistant' });
+
+    it('opens from a labelled button of the bar, beside the form and not inside it', async () => {
+      const { pane } = await openNew();
+      const toggle = await within(pane).findByRole('button', { name: 'Assistant' });
+      expect(toggle.textContent).toBe('Assistant');
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      const chat = await openChat(pane);
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      expect(toggle.getAttribute('aria-controls')).toBe(chat.id);
+      expect(pane.querySelector('form')?.contains(chat)).toBe(false);
+      expect(chat.parentElement?.getAttribute('data-assistant')).toBe('open');
+      await waitFor(() => expect(document.activeElement).toBe(field(chat)));
+      // The sparkle menu keeps the one-shot rewrites; the conversation is no longer hidden in it.
+      await userEvent.click(within(pane).getByRole('button', { name: "Rédiger avec l'IA" }));
+      const dialog = await screen.findByRole('dialog', { name: 'Assistant IA' });
+      expect(within(dialog).queryByRole('menuitem', { name: /Discuter/ })).toBeNull();
+    });
 
     it('sends the draft with each message, streams the answer, and inserts it only when asked', async () => {
       const { pane } = await openNew();
@@ -364,9 +384,8 @@ describe('the assistant in compose', () => {
       await userEvent.click(bodyEditor());
       await userEvent.keyboard('Bonjour Mathieu');
       const chat = await openChat(pane);
-      const field = within(chat).getByRole('textbox', { name: 'Votre message à l’IA' });
-      await userEvent.type(field, 'Propose une suite{Enter}');
-      await within(chat).findByRole('button', { name: 'Insérer dans le brouillon' });
+      await userEvent.type(field(chat), 'Propose une suite{Enter}');
+      await within(chat).findByRole('button', { name: 'Insérer' });
       expect(chatRequests).toHaveLength(1);
       expect(chatRequests[0]).toEqual({
         messages: [{ role: 'user', content: 'Propose une suite' }],
@@ -378,19 +397,70 @@ describe('the assistant in compose', () => {
       // The draft changes, and the next message carries the whole conversation and the new text.
       await userEvent.click(bodyEditor());
       await userEvent.keyboard(' !');
-      await userEvent.type(field, 'Plus court{Control>}{Enter}{/Control}');
+      await userEvent.type(field(chat), 'Plus court{Control>}{Enter}{/Control}');
       await waitFor(() => expect(chatRequests).toHaveLength(2));
       expect(chatRequests[1]?.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
       expect(chatRequests[1]?.context.draft.text).toMatch(/Bonjour Mathieu/);
       expect(chatRequests[1]?.context.draft.text).toContain('!');
       expect(composeState.sends).toHaveLength(0);
+      await waitFor(() => expect(within(chat).getAllByRole('button', { name: 'Insérer' })).toHaveLength(2));
+      await userEvent.click(within(chat).getAllByRole('button', { name: 'Insérer' })[1] as HTMLElement);
+      await waitFor(() => expect(bodyEditor().textContent).toMatch(/Voici une proposition/));
+      // Inserted, not replaced: what was written is still there.
+      expect(bodyEditor().textContent).toContain('Bonjour Mathieu');
+      expect(within(chat).getByText('Texte inséré dans le brouillon.')).toBeTruthy();
+    });
+
+    it('replaces the whole draft with an answer on Remplacer le brouillon', async () => {
+      const { pane } = await openNew();
+      await userEvent.click(bodyEditor());
+      await userEvent.keyboard('ok jeudi');
+      const chat = await openChat(pane);
+      await userEvent.click(within(chat).getByRole('button', { name: 'Rends-le plus poli' }));
+      await within(chat).findByRole('button', { name: 'Remplacer le brouillon' });
+      expect(chatRequests[0]?.messages).toEqual([{ role: 'user', content: 'Rends-le plus poli' }]);
+      expect(bodyEditor().textContent).toBe('ok jeudi');
+      await userEvent.type(field(chat), 'Réponds que je suis d’accord pour jeudi{Enter}');
       await waitFor(() =>
-        expect(within(chat).getAllByRole('button', { name: 'Insérer dans le brouillon' })).toHaveLength(2),
+        expect(within(chat).getAllByRole('button', { name: 'Remplacer le brouillon' })).toHaveLength(2),
       );
       await userEvent.click(
-        within(chat).getAllByRole('button', { name: 'Insérer dans le brouillon' })[1] as HTMLElement,
+        within(chat).getAllByRole('button', { name: 'Remplacer le brouillon' })[1] as HTMLElement,
       );
-      await waitFor(() => expect(bodyEditor().textContent).toMatch(/Voici une proposition/));
+      await waitFor(() =>
+        expect(bodyEditor().textContent).toBe(
+          'Bonjour,C’est d’accord pour jeudi, je serai là.Belle journée,',
+        ),
+      );
+      expect(within(chat).getByText('Brouillon remplacé.')).toBeTruthy();
+    });
+
+    it('keeps the conversation while writing when the panel closes and opens again', async () => {
+      const { pane } = await openNew();
+      let chat = await openChat(pane);
+      await userEvent.type(field(chat), 'Rends-le plus poli{Enter}');
+      await within(chat).findByRole('button', { name: 'Remplacer le brouillon' });
+      const toggle = within(pane).getByRole('button', { name: 'Assistant' });
+      await userEvent.click(toggle);
+      expect(screen.queryByRole('region', { name: 'Assistant de rédaction' })).toBeNull();
+      expect(document.activeElement).toBe(toggle);
+      chat = await openChat(pane);
+      expect(within(chat).getByText('Rends-le plus poli')).toBeTruthy();
+      expect(within(chat).getByText(/Merci beaucoup pour votre message/)).toBeTruthy();
+    });
+
+    it('stops an answer on Arrêter and keeps what was written', async () => {
+      setChatPace(40);
+      const { pane } = await openNew();
+      const chat = await openChat(pane);
+      await userEvent.type(field(chat), 'Propose une suite{Enter}');
+      await within(chat).findByText(/Voici/);
+      await userEvent.click(within(chat).getByRole('button', { name: 'Arrêter' }));
+      expect(within(chat).queryByRole('button', { name: 'Arrêter' })).toBeNull();
+      expect(within(chat).getByRole('button', { name: 'Envoyer' })).toBeTruthy();
+      const kept = within(chat).getByText(/Voici/).textContent ?? '';
+      await new Promise((r) => setTimeout(r, 200));
+      expect(within(chat).getByText(/Voici/).textContent).toBe(kept);
     });
 
     it('gives the message being answered with the draft', async () => {
@@ -399,11 +469,8 @@ describe('the assistant in compose', () => {
       await findFromPicker(document.body, 3000);
       const pane = screen.getByRole('region', { name: 'Réponse' });
       const chat = await openChat(pane);
-      await userEvent.type(
-        within(chat).getByRole('textbox', { name: 'Votre message à l’IA' }),
-        'Réponds{Enter}',
-      );
-      await within(chat).findByRole('button', { name: 'Insérer dans le brouillon' });
+      await userEvent.type(field(chat), 'Réponds{Enter}');
+      await within(chat).findByRole('button', { name: 'Insérer' });
       expect(within(chat).getByText(/Je lis aussi le message/)).toBeTruthy();
       expect(chatRequests[0]?.context.replyTo).toEqual({ messageId: message.id });
     });
@@ -411,19 +478,53 @@ describe('the assistant in compose', () => {
     it('says when the assistant is unreachable and asks again on Réessayer', async () => {
       const { pane } = await openNew();
       const chat = await openChat(pane);
-      await userEvent.type(
-        within(chat).getByRole('textbox', { name: 'Votre message à l’IA' }),
-        'panne{Enter}',
-      );
-      expect(await within(chat).findByRole('alert')).toBeTruthy();
+      await userEvent.type(field(chat), 'panne{Enter}');
+      expect((await within(chat).findByRole('alert')).textContent).toMatch(/injoignable/);
       expect(within(chat).getByRole('button', { name: 'Réessayer' })).toBeTruthy();
+    });
+
+    it('sends to the settings when the key is missing', async () => {
+      const { pane } = await openNew();
+      const chat = await openChat(pane);
+      await userEvent.type(field(chat), 'sans clé{Enter}');
+      expect((await within(chat).findByRole('alert')).textContent).toMatch(
+        /choisissez un fournisseur et sa clé/,
+      );
+      expect(within(chat).getByRole('link', { name: "Ouvrir les réglages de l'assistant" })).toBeTruthy();
+    });
+
+    it('counts a quota down before Réessayer', async () => {
+      const { pane } = await openNew();
+      const chat = await openChat(pane);
+      await userEvent.type(field(chat), 'quota{Enter}');
+      expect((await within(chat).findByRole('alert')).textContent).toMatch(/Quota atteint/);
+      expect(within(chat).getByRole('timer').textContent).toBe('Réessayez dans 1:30.');
+      expect(within(chat).getByRole('button', { name: 'Réessayer' }).hasAttribute('disabled')).toBe(true);
+    });
+
+    it('says the assistant is off, with the way to turn it on, rather than failing', async () => {
+      resetAiMock({ enabled: false }, 0);
+      const { pane } = await openNew();
+      const chat = await openChat(pane);
+      expect(await within(chat).findByText("L'assistant IA est désactivé : rien n'est envoyé.")).toBeTruthy();
+      expect(within(chat).getByRole('link', { name: 'Activer dans les réglages' })).toBeTruthy();
+      expect(within(chat).queryByRole('textbox')).toBeNull();
+    });
+
+    it('has no Assistant button where the server offers no assistant', async () => {
+      resetAiMock({ providers: [], enabled: false }, 0);
+      const { pane } = await openNew();
+      await userEvent.click(within(pane).getByRole('button', { name: "Rédiger avec l'IA" }));
+      const dialog = await screen.findByRole('dialog', { name: 'Assistant IA' });
+      await within(dialog).findByText("L'assistant IA est désactivé par l'administrateur.");
+      expect(within(pane).queryByRole('button', { name: 'Assistant' })).toBeNull();
     });
 
     it('closes with Échap without closing the message', async () => {
       const { pane } = await openNew();
       const chat = await openChat(pane);
-      await userEvent.type(within(chat).getByRole('textbox', { name: 'Votre message à l’IA' }), 'x{Escape}');
-      expect(screen.queryByRole('region', { name: 'Discuter avec l’IA' })).toBeNull();
+      await userEvent.type(field(chat), 'x{Escape}');
+      expect(screen.queryByRole('region', { name: 'Assistant de rédaction' })).toBeNull();
       expect(screen.getByRole('region', { name: 'Nouveau message' })).toBeTruthy();
     });
   });

@@ -228,10 +228,13 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
 }
 
 function HeaderButtons({
+  assistant,
   ai,
   onPopOut,
   onClose,
 }: {
+  /** The Assistant button, which opens the conversation beside the draft. */
+  assistant?: ReactNode;
   ai?: ReactNode;
   /** Absent while the form loads, or in the window of its own. */
   onPopOut?: () => void;
@@ -240,6 +243,8 @@ function HeaderButtons({
   const chrome = useChrome();
   return (
     <>
+      {/* A folded window is only its bar: the conversation it would open has no room there. */}
+      {chrome?.minimized ? null : assistant}
       {/* The assistant needs the editor: while the form loads, its button is shown inert. */}
       {ai ?? (
         <button type="button" className={s.iconBtn} aria-label={t.composer.ai} aria-disabled="true">
@@ -724,7 +729,12 @@ export function ComposeForm(props: {
     >
       <header className={s.header} onPointerDown={chrome?.onGripDown}>
         <h2 className={s.title}>{title}</h2>
-        <HeaderButtons ai={assistant.menu} onPopOut={popOut} onClose={() => void close()} />
+        <HeaderButtons
+          assistant={assistant.toggle}
+          ai={assistant.menu}
+          onPopOut={popOut}
+          onClose={() => void close()}
+        />
       </header>
       <input
         ref={fileInput}
@@ -737,152 +747,156 @@ export function ComposeForm(props: {
           e.currentTarget.value = '';
         }}
       />
-      <form
-        className={s.form}
-        onSubmit={(e) => {
-          e.preventDefault();
-          request(null);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.defaultPrevented) {
+      {/* The assistant's conversation sits beside the draft, not in it: both stay readable at once. */}
+      <div className={s.split} data-assistant={assistant.aside ? 'open' : undefined}>
+        <form
+          className={s.form}
+          onSubmit={(e) => {
             e.preventDefault();
             request(null);
-          }
-        }}
-      >
-        <div className={s.row}>
-          <span aria-hidden="true" className={s.label}>
-            {t.composer.from}
-          </span>
-          <Picker
-            id="compose-from"
-            label={t.composer.from}
-            value={draft.from}
-            options={identities.map((i) => ({ value: i.value, label: identityOption(i) }))}
-            onChange={(from) => update({ from })}
-          />
-        </div>
-        <RecipientRow
-          field="to"
-          label={t.composer.to}
-          value={draft.to}
-          onChange={(to) => update({ to })}
-          onInvalid={(text) => setInvalid((v) => ({ ...v, to: text }))}
-          onDropChip={moveChip('to')}
-          autoFocus={!focusBody && draft.to.length === 0}
-          trailing={
-            showCc ? null : (
-              // A plain button: a React Aria one inside the combobox would become its trigger.
-              <button type="button" className={s.ccToggle} onClick={() => setShowCc(true)}>
-                {t.composer.ccBcc}
-              </button>
-            )
-          }
-        />
-        {showCc && (
-          <>
-            <RecipientRow
-              field="cc"
-              label={t.composer.cc}
-              value={draft.cc}
-              onChange={(cc) => update({ cc })}
-              onInvalid={(text) => setInvalid((v) => ({ ...v, cc: text }))}
-              onDropChip={moveChip('cc')}
-            />
-            <RecipientRow
-              field="bcc"
-              label={t.composer.bcc}
-              value={draft.bcc}
-              onChange={(bcc) => update({ bcc })}
-              onInvalid={(text) => setInvalid((v) => ({ ...v, bcc: text }))}
-              onDropChip={moveChip('bcc')}
-            />
-          </>
-        )}
-        <div className={s.row}>
-          <label htmlFor="compose-subject" className={s.label}>
-            {t.composer.subject}
-          </label>
-          <input
-            id="compose-subject"
-            className={s.subject}
-            value={draft.subject}
-            onChange={(e) => update({ subject: e.target.value })}
-          />
-        </div>
-
-        {assistant.panel}
-        {/* A click below the text puts the caret at its end, as in a page. */}
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: the editor inside is the keyboard target. */}
-        <div
-          className={s.body}
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) {
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.defaultPrevented) {
               e.preventDefault();
-              editor?.commands.focus('end');
+              request(null);
             }
           }}
         >
-          {editor ? <EditorBody editor={editor} /> : null}
-          {draft.signature !== 'inText' ? (
-            <SignatureBlock
-              html={signatureHtml}
-              off={draft.signature === 'off'}
-              onToggle={(off) => update({ signature: off ? 'off' : 'auto' })}
+          <div className={s.row}>
+            <span aria-hidden="true" className={s.label}>
+              {t.composer.from}
+            </span>
+            <Picker
+              id="compose-from"
+              label={t.composer.from}
+              value={draft.from}
+              options={identities.map((i) => ({ value: i.value, label: identityOption(i) }))}
+              onChange={(from) => update({ from })}
             />
-          ) : null}
-          <QuoteFold text={draft.reply?.quotedBody} />
-          <Attachments
-            files={draft.attachments}
-            uploads={uploads}
-            forwarded={draft.reply?.forwardedAttachments ?? []}
-            usedBytes={usedBytes(draft)}
-            onRemove={(id) =>
-              update({ attachments: draftRef.current.attachments.filter((x) => x.id !== id) })
+          </div>
+          <RecipientRow
+            field="to"
+            label={t.composer.to}
+            value={draft.to}
+            onChange={(to) => update({ to })}
+            onInvalid={(text) => setInvalid((v) => ({ ...v, to: text }))}
+            onDropChip={moveChip('to')}
+            autoFocus={!focusBody && draft.to.length === 0}
+            trailing={
+              showCc ? null : (
+                // A plain button: a React Aria one inside the combobox would become its trigger.
+                <button type="button" className={s.ccToggle} onClick={() => setShowCc(true)}>
+                  {t.composer.ccBcc}
+                </button>
+              )
             }
-            onCancel={cancelUpload}
-            onRemoveForwarded={(part) => {
-              const reply = draftRef.current.reply;
-              if (!reply) return;
-              update({
-                reply: {
-                  ...reply,
-                  forwardedAttachments: (reply.forwardedAttachments ?? []).filter((f) => f.part !== part),
-                },
-              });
+          />
+          {showCc && (
+            <>
+              <RecipientRow
+                field="cc"
+                label={t.composer.cc}
+                value={draft.cc}
+                onChange={(cc) => update({ cc })}
+                onInvalid={(text) => setInvalid((v) => ({ ...v, cc: text }))}
+                onDropChip={moveChip('cc')}
+              />
+              <RecipientRow
+                field="bcc"
+                label={t.composer.bcc}
+                value={draft.bcc}
+                onChange={(bcc) => update({ bcc })}
+                onInvalid={(text) => setInvalid((v) => ({ ...v, bcc: text }))}
+                onDropChip={moveChip('bcc')}
+              />
+            </>
+          )}
+          <div className={s.row}>
+            <label htmlFor="compose-subject" className={s.label}>
+              {t.composer.subject}
+            </label>
+            <input
+              id="compose-subject"
+              className={s.subject}
+              value={draft.subject}
+              onChange={(e) => update({ subject: e.target.value })}
+            />
+          </div>
+
+          {assistant.panel}
+          {/* A click below the text puts the caret at its end, as in a page. */}
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: the editor inside is the keyboard target. */}
+          <div
+            className={s.body}
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) {
+                e.preventDefault();
+                editor?.commands.focus('end');
+              }
             }}
-          />
-        </div>
+          >
+            {editor ? <EditorBody editor={editor} /> : null}
+            {draft.signature !== 'inText' ? (
+              <SignatureBlock
+                html={signatureHtml}
+                off={draft.signature === 'off'}
+                onToggle={(off) => update({ signature: off ? 'off' : 'auto' })}
+              />
+            ) : null}
+            <QuoteFold text={draft.reply?.quotedBody} />
+            <Attachments
+              files={draft.attachments}
+              uploads={uploads}
+              forwarded={draft.reply?.forwardedAttachments ?? []}
+              usedBytes={usedBytes(draft)}
+              onRemove={(id) =>
+                update({ attachments: draftRef.current.attachments.filter((x) => x.id !== id) })
+              }
+              onCancel={cancelUpload}
+              onRemoveForwarded={(part) => {
+                const reply = draftRef.current.reply;
+                if (!reply) return;
+                update({
+                  reply: {
+                    ...reply,
+                    forwardedAttachments: (reply.forwardedAttachments ?? []).filter((f) => f.part !== part),
+                  },
+                });
+              }}
+            />
+          </div>
 
-        {editor ? (
-          <Toolbar editor={editor} onAttach={() => fileInput.current?.click()} />
-        ) : (
-          <div className={s.toolbar} />
-        )}
+          {editor ? (
+            <Toolbar editor={editor} onAttach={() => fileInput.current?.click()} />
+          ) : (
+            <div className={s.toolbar} />
+          )}
 
-        <footer className={s.footer}>
-          <span className={error ? s.statusError : s.status} role={error ? 'alert' : 'status'}>
-            {status}
-          </span>
-          <Button className={s.iconBtn} aria-label={t.composer.deleteDraft} onPress={askDelete}>
-            <IconTrash />
-          </Button>
-          <TemplatesButton onInsert={(html) => editor?.chain().focus().insertContent(html).run()} />
-          <OptionsButton
-            priority={draft.priority}
-            readReceipt={draft.readReceipt}
-            sign={pgpc.sign}
-            onChange={update}
-            onSign={pgpc.setSign}
-          />
-          <SendButton
-            busy={busy}
-            encrypted={{ reason: pgpc.cannotEncrypt }}
-            onSchedule={(at) => request(at)}
-            onEncrypted={() => request(null, true)}
-          />
-        </footer>
-      </form>
+          <footer className={s.footer}>
+            <span className={error ? s.statusError : s.status} role={error ? 'alert' : 'status'}>
+              {status}
+            </span>
+            <Button className={s.iconBtn} aria-label={t.composer.deleteDraft} onPress={askDelete}>
+              <IconTrash />
+            </Button>
+            <TemplatesButton onInsert={(html) => editor?.chain().focus().insertContent(html).run()} />
+            <OptionsButton
+              priority={draft.priority}
+              readReceipt={draft.readReceipt}
+              sign={pgpc.sign}
+              onChange={update}
+              onSign={pgpc.setSign}
+            />
+            <SendButton
+              busy={busy}
+              encrypted={{ reason: pgpc.cannotEncrypt }}
+              onSchedule={(at) => request(at)}
+              onEncrypted={() => request(null, true)}
+            />
+          </footer>
+        </form>
+        {assistant.aside}
+      </div>
 
       {dragging ? (
         <div className={s.dropZone} aria-hidden="true">

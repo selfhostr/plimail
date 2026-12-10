@@ -1,0 +1,170 @@
+// The Assistant of Courrier: a column at the right of every screen that talks about the message open, one
+// conversation per message, and turns an answer into a reply only on its button.
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { chatRequests, setChatPace } from '../../mocks/aiChat.ts';
+import { resetAiMock } from '../../mocks/aiFixtures.ts';
+import { id } from '../../mocks/fixtures.ts';
+import * as mail from '../../mocks/mailFixtures.ts';
+import { renderApp } from '../../test/renderApp.tsx';
+import { useCompose } from '../compose/store.ts';
+import { DOCK_MAX_CONVERSATIONS, loadConversation, resetDock, saveConversation } from './dock.ts';
+
+const thread = id(7001);
+const opener = id(7003);
+
+const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 900 });
+  Element.prototype.scrollTo ??= () => {};
+  // A reply opens Écrire, whose editor asks for the caret's coordinates jsdom does not lay out.
+  Range.prototype.getClientRects = () => Object.assign([], { item: () => null }) as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+  document.elementFromPoint = () => null;
+});
+afterAll(() => {
+  if (clientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight);
+});
+
+beforeEach(() => {
+  resetAiMock({}, 0);
+  mail.resetMailMock();
+  resetDock();
+  chatRequests.length = 0;
+  setChatPace(0);
+  useCompose.setState({ session: null });
+});
+afterEach(() => setChatPace(10));
+
+const reading = () => screen.getByRole('region', { name: 'Lecture' });
+const dock = () => screen.findByRole('region', { name: 'Assistant' });
+const field = (panel: HTMLElement) =>
+  within(panel).getByRole('textbox', { name: 'Votre demande à l’assistant' });
+
+async function openOn(path: string) {
+  const view = await renderApp(path);
+  await within(reading()).findByRole('heading', { name: 'Re: shadow run G3' });
+  const toggle = await within(reading()).findByRole('button', { name: 'Assistant' });
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  await userEvent.click(toggle);
+  const panel = await dock();
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(toggle.getAttribute('aria-controls')).toBe(panel.id);
+  return { ...view, panel, toggle };
+}
+
+describe('the Assistant column', () => {
+  it('opens beside the reading pane, outside it, and the server reads the open message', async () => {
+    const { panel } = await openOn(`/mail?m=${thread}`);
+    expect(reading().contains(panel)).toBe(false);
+    expect(panel.textContent).toContain('À propos de « Re: shadow run G3 »');
+    expect(panel.textContent).toContain('Le texte part chez Mistral AI.');
+    await waitFor(() => expect(document.activeElement).toBe(field(panel)));
+    await userEvent.type(field(panel), 'Résume ce fil{Enter}');
+    await within(panel).findByText(/Je lis le message ouvert et son fil/);
+    expect(chatRequests).toEqual([
+      {
+        messages: [{ role: 'user', content: 'Résume ce fil' }],
+        context: { draft: null, replyTo: null, message: { messageId: thread } },
+      },
+    ]);
+  });
+
+  it('keeps one conversation per message: another message starts afresh, coming back finds it', async () => {
+    const { panel, router } = await openOn(`/mail?m=${thread}`);
+    await userEvent.type(field(panel), 'Résume ce fil{Enter}');
+    await within(panel).findByText(/Je lis le message ouvert et son fil/);
+
+    await act(() => router.history.push(`/mail?m=${opener}`));
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Assistant' }).textContent).not.toMatch(/Résumé du fil/),
+    );
+    const other = screen.getByRole('region', { name: 'Assistant' });
+    // Moving through the list does not pull the caret into the column.
+    expect(document.activeElement).not.toBe(field(other));
+    await userEvent.type(field(other), 'Propose une réponse{Enter}');
+    await within(other).findByRole('button', { name: 'Répondre avec ce texte' });
+    expect(chatRequests.at(-1)?.context.message).toEqual({ messageId: opener });
+    expect(chatRequests.at(-1)?.messages).toHaveLength(1);
+
+    await act(() => router.history.push(`/mail?m=${thread}`));
+    const back = screen.getByRole('region', { name: 'Assistant' });
+    await within(back).findByText(/Résumé du fil/);
+    expect(within(back).queryByText(/Je valide/)).toBeNull();
+    // The conversation goes on: the next request carries what was said about this message.
+    await userEvent.type(field(back), 'Et pour moi ?{Enter}');
+    await waitFor(() =>
+      expect(chatRequests.at(-1)?.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user']),
+    );
+
+    // Nouvelle conversation forgets it.
+    await within(back).findAllByRole('button', { name: 'Répondre avec ce texte' });
+    await userEvent.click(within(back).getByRole('button', { name: 'Nouvelle conversation' }));
+    expect(within(back).queryByText(/Résumé du fil/)).toBeNull();
+    expect(loadConversation(thread)).toEqual([]);
+  });
+
+  it('turns an answer into a reply to the open message only on its button', async () => {
+    const { panel } = await openOn(`/mail?m=${thread}`);
+    await userEvent.type(field(panel), 'Propose une réponse{Enter}');
+    const reply = await within(panel).findByRole('button', { name: 'Répondre avec ce texte' });
+    expect(useCompose.getState().session).toBeNull();
+    await userEvent.click(reply);
+    const session = useCompose.getState().session;
+    expect(session?.mode).toBe('reply');
+    expect(session?.messageId).toBe(thread);
+    expect(session?.prefill?.text).toBe('Bonjour,\n\nJe valide, vous pouvez lancer ce soir.\n\nMerci,');
+    expect(within(panel).getByRole('status').textContent).toBe('Réponse ouverte dans Écrire.');
+  });
+
+  it('closes on Échap and gives the caret back to its button', async () => {
+    const { panel, toggle } = await openOn(`/mail?m=${thread}`);
+    fireEvent.keyDown(field(panel), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Assistant' })).toBeNull());
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it('opens from any screen with Ctrl J, and with no message open sends nothing of the mailbox', async () => {
+    await renderApp('/contacts');
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+    const panel = await dock();
+    await within(panel).findByText(/Aucun mail ouvert/);
+    await userEvent.type(field(panel), 'Aide-moi à écrire un mail{Enter}');
+    await within(panel).findByText(/je réponds à votre question seule/);
+    expect(chatRequests[0]?.context).toEqual({ draft: null, replyTo: null, message: null });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Nouveau mail avec ce texte' }));
+    expect(useCompose.getState().session?.mode).toBe('new');
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Assistant' })).toBeNull());
+  });
+
+  it('says what is wrong when the assistant is off, and sends nothing', async () => {
+    resetAiMock({ enabled: false }, 0);
+    const { panel } = await openOn(`/mail?m=${thread}`);
+    expect(panel.textContent).toContain("L'assistant IA est désactivé : rien n'est envoyé.");
+    expect(within(panel).getByRole('link', { name: 'Activer dans les réglages' })).toBeTruthy();
+    expect(within(panel).queryByRole('textbox')).toBeNull();
+    expect(chatRequests).toHaveLength(0);
+  });
+
+  it('has no button where the instance offers no assistant', async () => {
+    resetAiMock({ enabled: false, providers: [] }, 0);
+    await renderApp(`/mail?m=${thread}`);
+    await within(reading()).findByRole('heading', { name: 'Re: shadow run G3' });
+    await within(reading()).findByRole('button', { name: 'Assistant IA' });
+    expect(within(reading()).queryByRole('button', { name: 'Assistant' })).toBeNull();
+  });
+});
+
+describe('the memory of the conversations', () => {
+  it('keeps the newest ones only, per user and per message, and forgets an emptied one', () => {
+    for (let i = 0; i <= DOCK_MAX_CONVERSATIONS; i++) {
+      saveConversation(`m${i}`, [{ role: 'user', content: String(i) }]);
+    }
+    expect(loadConversation('m0')).toEqual([]);
+    expect(loadConversation(`m${DOCK_MAX_CONVERSATIONS}`)).toHaveLength(1);
+    saveConversation('m1', []);
+    expect(loadConversation('m1')).toEqual([]);
+  });
+});

@@ -142,6 +142,17 @@ describe('ai contract', () => {
     expect(AiChatBody.parse({ messages, context })).toBeTruthy();
     expect(AiChatBody.parse({ messages, context: { ...context, replyTo: null } })).toBeTruthy();
     expect(AiChatBody.safeParse({ messages: [], context }).success).toBe(false);
+    expect(
+      AiChatBody.parse({
+        messages,
+        context: { draft: null, replyTo: null, message: { messageId: context.replyTo.messageId } },
+      }).context.message,
+    ).toEqual({ messageId: context.replyTo.messageId });
+    expect(AiChatBody.parse({ messages, context: { draft: null, replyTo: null } }).context.draft).toBeNull();
+    expect(
+      AiChatBody.safeParse({ messages, context: { ...context, message: { messageId: 'x'.repeat(101) } } })
+        .success,
+    ).toBe(false);
     const many = Array.from({ length: AI_CHAT_MAX_MESSAGES + 1 }, () => messages[0]);
     expect(AiChatBody.safeParse({ messages: many, context }).success).toBe(false);
     expect(AiChatBody.safeParse({ messages: [{ role: 'system', content: 'x' }], context }).success).toBe(

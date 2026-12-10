@@ -27,14 +27,25 @@ extension PlimailClient {
     /// is not known yet or a request fails: the caller then keeps a safe estimate rather than a wrong number.
     public func unreadInboxTotal() async -> Int? {
         guard let accounts = try? await accounts() else { return nil }
-        var total = 0
-        for account in accounts {
-            guard let boxes = try? await mailboxes(accountId: account.id),
-                let unread = boxes.first(where: { $0.role == .inbox })?.unreadCount
-            else { return nil }
-            total += unread
+        // Every account at once: the badge is read again after each read and on each return to the app.
+        return await withTaskGroup(of: Int?.self, returning: Int?.self) { group in
+            for account in accounts {
+                let id = account.id
+                group.addTask {
+                    guard let boxes = try? await self.mailboxes(accountId: id) else { return nil }
+                    return boxes.first(where: { $0.role == .inbox })?.unreadCount
+                }
+            }
+            var total = 0
+            for await unread in group {
+                guard let unread else {
+                    group.cancelAll()
+                    return nil
+                }
+                total += unread
+            }
+            return total
         }
-        return total
     }
 }
 

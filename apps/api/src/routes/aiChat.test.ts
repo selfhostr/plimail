@@ -234,6 +234,49 @@ describe('ai.chat: answers', () => {
   });
 });
 
+describe('ai.chat: reading', () => {
+  it('without a draft: the open message read by the server, the reading prompt, no draft block', async () => {
+    const w = await world();
+    await enable(w);
+    const id = await seedMessage(w);
+    fake.handler = (_req, res) => sendSse(res, openaiStream(['Un ', 'résumé']));
+    const res = await chat(w, {
+      messages: [{ role: 'user', content: 'Résume ce fil' }],
+      context: { draft: null, replyTo: null, message: { messageId: id } },
+    });
+    expect(await events(res)).toEqual([
+      { event: 'delta', data: { text: 'Un ' } },
+      { event: 'delta', data: { text: 'résumé' } },
+      { event: 'done', data: {} },
+    ]);
+    const sent = sentBody();
+    expect(sent.messages[0].content).toContain('reading their mail');
+    expect(sent.messages[0].content).not.toContain('is writing an email');
+    const last = sent.messages.at(-1).content as string;
+    expect(last).not.toContain('<draft>');
+    expect(last).toMatch(
+      /^<mail>\n[\s\S]*Earlier: can we meet\?[\s\S]*The vault code is 4417[\s\S]*\n<\/mail>/,
+    );
+    expect(last.endsWith('Message of the user:\nRésume ce fil')).toBe(true);
+    expect(w.deps.ai?.running.size).toBe(0);
+  });
+
+  it('no draft and no message open: the question alone', async () => {
+    const w = await world();
+    await enable(w);
+    fake.handler = (_req, res) => sendSse(res, openaiStream(['Oui']));
+    await (
+      await chat(w, {
+        messages: [{ role: 'user', content: 'Bonjour' }],
+        context: { draft: null, replyTo: null },
+      })
+    ).text();
+    const sent = sentBody();
+    expect(sent.messages.at(-1).content).toBe('Message of the user:\nBonjour');
+    expect(sent.messages[0].content).toContain('without that block, no email is open');
+  });
+});
+
 describe('ai.chat: failures', () => {
   it('off: 403 ai_disabled, nothing sent', async () => {
     const w = await world(null);
@@ -297,9 +340,14 @@ describe('ai.chat: failures', () => {
     const w = await world();
     await enable(w);
     for (const messageId of [id, 'not-a-uuid']) {
-      const res = await chat(w, ask('Résume', messageId));
-      expect(res.status).toBe(404);
-      expect(await res.json()).toEqual({ error: 'Message not found' });
+      for (const body of [
+        ask('Résume', messageId),
+        { ...ask('Résume'), context: { draft: null, replyTo: null, message: { messageId } } },
+      ]) {
+        const res = await chat(w, body);
+        expect(res.status).toBe(404);
+        expect(await res.json()).toEqual({ error: 'Message not found' });
+      }
     }
     expect(fake.requests).toHaveLength(0);
     expect(w.deps.ai?.running.size).toBe(0);
@@ -327,6 +375,9 @@ describe('ai.chat: caps', () => {
         context: { draft, replyTo: null },
       },
       ask('   '),
+      // One mail in context: `message` without a draft only, `replyTo` with one only.
+      { ...ask('x'), context: { draft, replyTo: null, message: { messageId: 'm' } } },
+      { ...ask('x'), context: { draft: null, replyTo: { messageId: 'm' } } },
     ];
     for (const body of bodies) {
       const res = await chat(w, body);

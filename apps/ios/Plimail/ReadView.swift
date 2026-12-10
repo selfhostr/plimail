@@ -30,6 +30,10 @@ struct ReadView: View {
     @State private var downloading: String?
     /// The OpenPGP reading of a signed or encrypted message.
     @State private var pgp: PGPReader?
+    /// The task that reads it: stopped when the message changes or the reader goes.
+    @State private var pgpTask: Task<Void, Never>?
+    /// The sender's address shown with a tap on the name, when the user turned it off beside the name.
+    @State private var revealsAddress = false
 
     init(
         summary: MessageSummary, neighbours: [MessageSummary], scope: MailScope,
@@ -112,6 +116,7 @@ struct ReadView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
         .task(id: current.id) { await load() }
+        .onDisappear { pgpTask?.cancel() }
         // The reader closes once the sheet is gone: popping it while the sheet still animates out can be ignored.
         .sheet(
             isPresented: $moving,
@@ -159,22 +164,38 @@ struct ReadView: View {
     private var sender: some View {
         let name = detail?.from?.label ?? current.sender
         let email = detail?.from?.email ?? current.fromEmail ?? ""
+        let hasAddress = !email.isEmpty && email.caseInsensitiveCompare(name) != .orderedSame
+        // The address beside the name, so that a display name cannot pass for someone else's, as on the web; turned
+        // off in the preferences, the name alone, the address a tap away. On a second line when both do not fit.
+        let showsAddress = hasAddress && (store.preferences.showSenderAddress || revealsAddress)
+        let nameText = Text(name)
+            .plimailFont(15, weight: .semibold)
+            .foregroundStyle(Color.ink)
+            .accessibilityValue(hasAddress && !showsAddress ? email : "")
+            .accessibilityIdentifier("senderName")
+        let emailText = Text(email)
+            .plimailFont(13)
+            .foregroundStyle(Color.ink2)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .textSelection(.enabled)
+            .accessibilityIdentifier("senderEmail")
         return HStack(alignment: .center, spacing: 12) {
             InitialAvatar(initial: current.senderInitial)
             VStack(alignment: .leading, spacing: 2) {
-                Text(name)
-                    .plimailFont(15, weight: .semibold)
-                    .foregroundStyle(Color.ink)
-                    .lineLimit(2)
-                    .accessibilityIdentifier("senderName")
-                if !email.isEmpty, email != name {
-                    Text(email)
-                        .plimailFont(13)
-                        .foregroundStyle(Color.ink2)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-                        .accessibilityIdentifier("senderEmail")
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        nameText.lineLimit(1)
+                        if showsAddress { emailText }
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        nameText.lineLimit(2)
+                        if showsAddress { emailText }
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if hasAddress, !store.preferences.showSenderAddress { revealsAddress.toggle() }
                 }
                 Text(recipientsLine)
                     .plimailFont(13)
@@ -211,7 +232,7 @@ struct ReadView: View {
                 .plimailFont(13, weight: .medium)
                 .foregroundStyle(Color.ink)
                 .padding(.horizontal, 10)
-                .frame(height: 32)
+                .frame(minHeight: 32)
                 .background(Color.lineStrong, in: RoundedRectangle(cornerRadius: 8))
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -329,6 +350,9 @@ struct ReadView: View {
         failure = nil
         pgp?.cancelUnlock()
         pgp = nil
+        pgpTask?.cancel()
+        pgpTask = nil
+        revealsAddress = false
         bodyHeight = 1
         if let sample = store.sample {
             detail = sample.detail
@@ -346,12 +370,20 @@ struct ReadView: View {
         do {
             async let headers = client.message(id: id)
             async let body = client.body(messageId: id)
+            // A message opened before shows at once as this phone kept it, and the server's copy replaces it. Not an
+            // OpenPGP one: its body is drawn only once its reading has started.
+            if let kept = await store.keptMessage(id: id), kept.body.pgp == nil, current.id == id, detail == nil {
+                detail = kept.detail
+                content = kept.body
+            }
             let (loadedDetail, loadedBody) = try await (headers, body)
+            // Stepped to another message meanwhile: this answer is not for the screen any more.
+            guard current.id == id else { return }
             detail = loadedDetail
             content = loadedBody
             store.remember(loadedDetail, body: loadedBody)
             // Not awaited: the verdict or the decryption must not hold up marking the message read.
-            Task { await readPGP(loadedDetail, loadedBody, client: client) }
+            pgpTask = Task { await readPGP(loadedDetail, loadedBody, client: client) }
             if !loadedDetail.isRead {
                 try await client.setRead(messageId: id, true)
                 detail?.isRead = true
@@ -359,7 +391,7 @@ struct ReadView: View {
                 await PushCenter.shared.refreshBadge(client: client)
             }
         } catch {
-            guard let message = model.failure(error) else { return }
+            guard let message = model.failure(error), current.id == id else { return }
             if detail == nil || content == nil {
                 // The server out of reach: the copy this phone kept, if it was opened before.
                 if let kept = await store.keptMessage(id: id), current.id == id {
@@ -386,10 +418,13 @@ struct ReadView: View {
         let store = self.store
         let model = self.model
         guard store.sample == nil else { return }
+        let id = current.id
         showingImages = true
         defer { showingImages = false }
         do {
-            content = try await store.client.body(messageId: current.id, remoteImages: true)
+            let withImages = try await store.client.body(messageId: id, remoteImages: true)
+            // Not over the body of the message stepped to meanwhile.
+            if current.id == id { content = withImages }
         } catch {
             if let message = model.failure(error) { store.show(message, isError: true) }
         }
@@ -609,31 +644,41 @@ struct MoveSheet: View {
     let currentPath: String
     let choose: (Mailbox) -> Void
     @State private var mailboxes: [Mailbox]?
+    /// Why the list is empty: the app's toast is behind this sheet.
+    @State private var failure: String?
+
+    private var targets: [Mailbox] { (mailboxes ?? []).filter { $0.path != currentPath } }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                Card {
-                    ForEach((mailboxes ?? []).filter { $0.path != currentPath }) { mailbox in
-                        Button {
-                            dismiss()
-                            choose(mailbox)
-                        } label: {
-                            HStack {
-                                Text(mailbox.title).plimailFont(16).foregroundStyle(Color.ink)
-                                Spacer()
+                if mailboxes == nil {
+                    ProgressView().tint(Color.ink2).frame(maxWidth: .infinity).padding(32)
+                } else if targets.isEmpty {
+                    EmptyState(text: failure ?? String(localized: "Aucun autre dossier."))
+                        .frame(maxWidth: .infinity)
+                } else {
+                    Card {
+                        ForEach(targets) { mailbox in
+                            Button {
+                                dismiss()
+                                choose(mailbox)
+                            } label: {
+                                HStack {
+                                    Text(mailbox.title).plimailFont(16).foregroundStyle(Color.ink)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 48)
+                                .contentShape(Rectangle())
                             }
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 48)
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .overlay(alignment: .bottom) { RowDivider() }
+                            .accessibilityIdentifier("moveTo-\(mailbox.path)")
                         }
-                        .buttonStyle(.plain)
-                        .overlay(alignment: .bottom) { RowDivider() }
-                        .accessibilityIdentifier("moveTo-\(mailbox.path)")
                     }
+                    .padding(16)
                 }
-                .padding(16)
-                .overlay { if mailboxes == nil { ProgressView().tint(Color.ink2) } }
             }
             .background(Color.canvas.ignoresSafeArea())
             .navigationTitle("Déplacer vers")
@@ -659,8 +704,8 @@ struct MoveSheet: View {
         do {
             mailboxes = try await store.client.mailboxes(accountId: accountId).filter { !$0.isHidden }.sortedForDisplay()
         } catch {
+            failure = model.failure(error) ?? String(localized: "Impossible de charger les dossiers.")
             mailboxes = []
-            if let message = model.failure(error) { store.show(message, isError: true) }
         }
     }
 }

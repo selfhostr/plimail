@@ -1,5 +1,6 @@
 // Texts of the multi-account features.
-export const m = {
+import { defineStrings } from '../i18n/core.ts';
+export const m = defineStrings('accounts.strings.m', {
   dot: (name: string) => `Compte ${name}`,
   filter: {
     label: 'Filtrer par compte',
@@ -32,4 +33,4 @@ export const m = {
     } as Record<string, string>,
   },
   receivedOn: (name: string) => `Reçu sur ${name}`,
-};
+});

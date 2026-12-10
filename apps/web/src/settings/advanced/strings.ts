@@ -1,4 +1,5 @@
-export const a = {
+import { defineStrings, formatDate } from '../../i18n/core.ts';
+export const a = defineStrings('settings.advanced.strings.a', {
   versionTitle: 'Version',
   version: 'Plimail',
   versionUnknown: 'Inconnue',
@@ -7,7 +8,7 @@ export const a = {
   checking: 'Vérification…',
   upToDate: 'À jour',
   checkedAt: (at: Date) =>
-    `Vérifié à ${new Intl.DateTimeFormat('fr-CH', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(at)}`,
+    `Vérifié à ${formatDate(at, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`,
   available: (v: string) => `Version ${v} disponible`,
   disabled: "Vérification désactivée par l'administrateur",
   unknownLatest: 'Dernière version inconnue',
@@ -32,4 +33,4 @@ export const a = {
   alreadyRunning: 'Déjà en cours',
   failed: 'Impossible de lancer la reconstruction. Réessayez dans un instant.',
   actionError: 'Impossible de lancer la synchronisation. Réessayez dans un instant.',
-};
+});

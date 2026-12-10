@@ -7,6 +7,7 @@ import { smtpDisabled } from '@plimail/smtp';
 import type { Context } from 'hono';
 import type { z } from 'zod';
 import type { AppEnv } from '../env.ts';
+import { listLabels } from '../labels/store.ts';
 import {
   bulkArchive,
   bulkDelete,
@@ -348,6 +349,11 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
         cursor = cursorPageable({ folder, sort: order.sort }) ? decodeCursor(query.cursor, order) : undefined;
         if (!cursor) return fail(c, 400, 'Invalid cursor');
       }
+      // A label the user does not have (or a malformed id) keeps no row: an empty list, not an error.
+      const labelKeyword =
+        query.label === undefined
+          ? undefined
+          : ((await listLabels(db, c.get('userId'))).find((l) => l.id === query.label)?.keyword ?? null);
       return c.json(
         await listMessages(db, {
           userId: c.get('userId'),
@@ -357,10 +363,12 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
           ...(cursor ? { offset: 0, cursor } : {}),
           unreadOnly: query.unreadOnly === 'true',
           starredOnly: query.starredOnly === 'true',
-          // No folder named: the Suivis list of the apps, every folder but Trash and Junk.
-          allFolders: query.starredOnly === 'true' && query.folder === undefined,
+          // No folder named: the Suivis list of the apps, or a label's list, every folder but Trash and Junk.
+          allFolders:
+            (query.starredOnly === 'true' || labelKeyword !== undefined) && query.folder === undefined,
           ...order,
           ...(category.success ? { category: category.data } : {}),
+          ...(labelKeyword !== undefined ? { labelKeyword } : {}),
         }),
       );
     },

@@ -1,5 +1,6 @@
 // Texts of Réglages > Comptes.
-export const a = {
+import { defineStrings } from '../../i18n/core.ts';
+export const a = defineStrings('settings.accounts.strings.a', {
   oauth: {
     title: 'Connexion par le fournisseur',
     hint: 'Sans mot de passe : tu confirmes chez le fournisseur, Plimail ne voit jamais ton mot de passe.',
@@ -275,4 +276,4 @@ export const a = {
       urlHint: 'Par exemple https://contacts.exemple.ch/dav/',
     },
   },
-};
+});

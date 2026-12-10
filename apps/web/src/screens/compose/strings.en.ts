@@ -1,0 +1,53 @@
+import type { Shape } from '../../i18n/core.ts';
+import { formatSize } from './draft.ts';
+import type { tc as fr, tcUnits as frUnits } from './strings.ts';
+export const tc: Shape<typeof fr> = {
+  invalidAddress: 'Invalid address',
+  recent: 'Recent',
+  signature: 'Signature',
+  signatureOf: (from: string) => `Signature of ${from}`,
+  signatureImage: '+ image',
+  removeSignature: 'Remove signature',
+  addSignature: 'Add signature',
+  noSignature: 'No signature',
+  dropFiles: 'Drop files to attach them',
+  limit: (used: number, max: number) => `${formatSize(used)} of ${formatSize(max)}`,
+  limitHint: (max: number) => `Up to ${formatSize(max)} of attachments per message.`,
+  tooLarge: (name: string, room: number) =>
+    room > 0
+      ? `${name} is too large: ${formatSize(room)} left of the message's 25 MB.`
+      : `${name} won't fit: the message's 25 MB limit is reached.`,
+  reading: (name: string, pct: number) => `${name}, ${pct}%`,
+  cancelUpload: (name: string) => `Cancel adding ${name}`,
+  forwarded: 'Attachment of the forwarded message',
+  forwardEmlFailed: "The message couldn't be attached. Try again.",
+  pastedAttached: (name: string) => `${name} is too large for the text: it is attached.`,
+  loadingFiles: 'Loading the draft attachments…',
+  filesFailed: "The draft attachments couldn't be loaded: it stays closed so they are not lost.",
+  showQuote: 'Show original message',
+  hideQuote: 'Hide original message',
+  quoteLabel: 'Original message',
+  confirmTitle: 'Send anyway?',
+  confirmNoSubject: 'The message has no subject.',
+  confirmMissingAttachment: 'The text mentions an attachment, but no file is attached.',
+  sendAnyway: 'Send',
+  scheduleAnyway: 'Schedule',
+  templates: 'Templates',
+  noTemplates: 'No templates. Create some in Settings, Signatures.',
+  options: 'Message options',
+  optionsTitle: 'Options',
+  priorityTitle: 'Priority',
+  priorityHigh: 'High',
+  priorityNormal: 'Normal',
+  priorityLow: 'Low',
+  readReceipt: 'Request a read receipt',
+  readReceiptInfo: 'The recipient can decline: a receipt is never guaranteed.',
+  backToMessage: 'Back to the message',
+  waitFiles: 'Wait for the attachments to finish uploading.',
+};
+
+export const tcUnits: Shape<typeof frUnits> = {
+  byte: 'B',
+  kilo: 'KB',
+  mega: 'MB',
+};

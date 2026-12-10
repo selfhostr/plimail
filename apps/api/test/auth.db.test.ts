@@ -172,6 +172,7 @@ describe('registration and sign-in', () => {
     expect((await b.get('/api/auth/me')).body.user).toMatchObject({
       hasPassword: true,
       hasLockPin: false,
+      lockPinLength: null,
       locked: false,
     });
     expect((await register(app, 'bob')).r).toEqual({
@@ -787,6 +788,28 @@ describe('profile, lock and preferences', () => {
       signedOut: true,
     });
     expect((await b.get('/api/auth/me')).status).toBe(401);
+  });
+
+  it('the PIN length is kept at setLockPin, learned at unlock for an older PIN, and dropped with the PIN', async () => {
+    const { app } = build();
+    const { b } = await register(app, 'alice');
+    const length = async () => (await b.get('/api/auth/me')).body.user.lockPinLength;
+    expect(await length()).toBeNull();
+    await b.post('/api/auth/lock-pin', { pin: '48152' });
+    expect(await length()).toBe(5);
+    // A PIN from before the length was kept: unknown until the next right unlock.
+    await db.updateTable('users').set({ preferences: sql`preferences - 'lockPinLength'` }).execute();
+    const me = (await b.get('/api/auth/me')).body.user;
+    expect(me).toMatchObject({ hasLockPin: true, lockPinLength: null });
+    await b.post('/api/auth/lock');
+    expect((await b.post('/api/auth/unlock', { pin: '00000' })).status).toBe(401);
+    expect(await length()).toBeNull();
+    expect((await b.post('/api/auth/unlock', { pin: '48152' })).body).toEqual({ ok: true });
+    expect(await length()).toBe(5);
+    await b.post('/api/auth/lock-pin', { pin: '4815', currentPin: '48152' });
+    expect(await length()).toBe(4);
+    await b.req('DELETE', '/api/auth/lock-pin', { currentPin: '4815' });
+    expect(await length()).toBeNull();
   });
 
   it('a forgotten PIN: changed or removed without it only within 10 minutes of a full sign-in', async () => {

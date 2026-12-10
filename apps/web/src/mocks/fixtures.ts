@@ -26,6 +26,7 @@ export const me: In<typeof MeUser> = {
   totpEnabled: true,
   hasPassword: true,
   hasLockPin: false,
+  lockPinLength: null,
   locked: false,
 };
 

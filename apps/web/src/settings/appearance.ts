@@ -1,5 +1,6 @@
-// Text size and list density (Réglages > Général), kept as the old preferences `fontSize` and `layout`:
-// the old app wrote `compact` and `comfortable` for the list, and a size name for the text.
+// Text size and density (Réglages > Général), kept as the old preferences `fontSize` and `layout`: the old app
+// wrote `compact` and `comfortable` for its list, and a size name for the text. The density now spaces the whole
+// app (global.css), not only the mail list.
 import { useEffect } from 'react';
 
 export type TextSize = 'small' | 'normal' | 'large';
@@ -15,7 +16,7 @@ export const layoutValue: Record<Density, string> = {
   airy: 'comfortable',
 };
 
-/** Puts the choices on <html>, where global.css and the list's styles read them. */
+/** Puts the choices on <html>, where global.css reads them. */
 export function applyAppearance(root: HTMLElement, p: { fontSize?: unknown; layout?: unknown } | undefined) {
   root.dataset.textSize = textSizeOf(p?.fontSize);
   root.dataset.density = densityOf(p?.layout);

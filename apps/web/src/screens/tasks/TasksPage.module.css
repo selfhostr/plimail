@@ -8,7 +8,7 @@
 .scroller {
   flex: 1;
   min-width: 0;
-  padding: 16px 40px 0;
+  padding: calc(var(--density-pane) - 8px) calc(var(--density-pane) + 16px) 0;
   overflow-y: auto;
 }
 
@@ -174,8 +174,8 @@
   grid-template-columns: 22px minmax(0, 1fr) auto;
   gap: var(--space-6);
   align-items: center;
-  min-height: 40px;
-  padding: var(--space-2) var(--space-8);
+  min-height: calc(var(--size-control) + 8px);
+  padding: calc(var(--density-row) - 4px) var(--space-8);
   border-radius: var(--radius-block);
   color: var(--c-ink);
   font-size: var(--fs-md);

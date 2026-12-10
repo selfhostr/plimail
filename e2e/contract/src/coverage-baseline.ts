@@ -52,6 +52,19 @@ export const baseline: readonly Exemption[] = [
   { route: 'calendar.replyEvent', want: 403, reason: REASON },
   { route: 'calendar.replyEvent', want: 409, reason: REASON },
   { route: 'calendar.replyInvitation', want: 409, reason: REASON },
+  // A 403 needs a group of source `category`, which only a CardDAV client's CATEGORIES make: no route creates one.
+  { route: 'contactGroups.rename', want: 403, reason: 'needs a category group, made only by a CardDAV push' },
+  { route: 'contactGroups.delete', want: 403, reason: 'needs a category group, made only by a CardDAV push' },
+  {
+    route: 'contactGroups.addMembers',
+    want: 403,
+    reason: 'needs a category group, made only by a CardDAV push',
+  },
+  {
+    route: 'contactGroups.removeMember',
+    want: 403,
+    reason: 'needs a category group, made only by a CardDAV push',
+  },
   { route: 'contacts.create', want: 409, reason: REASON },
   { route: 'contacts.update', want: 400, reason: REASON },
   { route: 'contacts.update', want: 409, reason: REASON },

@@ -3,6 +3,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { api } from '../../app/api.ts';
 import {
   cardOf,
+  groupRoutes,
   inputOf,
   isLocalBook,
   isLocalId,
@@ -13,7 +14,7 @@ import {
 } from './local.ts';
 import { bookRoutes, type Contact, type ContactWriteT } from './routes.ts';
 
-const LOCAL_GROUPS = ['contacts.localGroups'] as const;
+const GROUPS = ['contactGroups.list'] as const;
 
 export function useBooks() {
   return useQuery({
@@ -57,8 +58,12 @@ export function useAllContacts() {
     })),
   });
   const ownRows = own.data?.rows ?? [];
-  const contacts: Contact[] = [...ownRows.map(cardOf), ...results.flatMap((r) => r.data?.contacts ?? [])];
-  const failed = books.isError || own.isError || results.some((r) => r.isError);
+  const { memberOf, isError: groupsFailed } = useGroupMembership();
+  const contacts: Contact[] = [
+    ...ownRows.map((r) => cardOf(r, memberOf.get(r.id))),
+    ...results.flatMap((r) => r.data?.contacts ?? []),
+  ];
+  const failed = books.isError || own.isError || groupsFailed || results.some((r) => r.isError);
   return {
     books: books.isPending || own.isPending ? undefined : [...localBooks(ownRows), ...(books.data ?? [])],
     contacts,
@@ -84,25 +89,81 @@ export function useContactDetail(id: string | undefined, enabled: boolean) {
   });
 }
 
-/** Groups created in the column that no card holds yet: a group exists on the server only through its cards. */
+type GroupList = Awaited<ReturnType<typeof listGroups>>;
+
+/** The groups of the app (`contactGroups.*`) with their members: a contact of the app is in these groups. */
+async function listGroups(signal?: AbortSignal) {
+  const { groups } = await api.call(groupRoutes.list, {}, { signal });
+  const members = await Promise.all(
+    groups.map(async (g) =>
+      g.member_count > 0
+        ? (await api.call(groupRoutes.get, { params: { id: g.id } }, { signal })).members.map((m) => m.id)
+        : [],
+    ),
+  );
+  return groups.map((g, i) => ({ id: g.id, name: g.name, source: g.source, members: members[i] ?? [] }));
+}
+
+function useGroupList() {
+  return useQuery({ queryKey: GROUPS, queryFn: ({ signal }) => listGroups(signal) });
+}
+
+/** For each contact of the app (by its row id), the names of the groups it is in. */
+function useGroupMembership() {
+  const query = useGroupList();
+  const memberOf = new Map<string, string[]>();
+  for (const g of query.data ?? []) {
+    for (const id of g.members) memberOf.set(id, [...(memberOf.get(id) ?? []), g.name]);
+  }
+  return { memberOf, isError: query.isError };
+}
+
+const refreshGroups = (qc: ReturnType<typeof useQueryClient>) => {
+  void qc.invalidateQueries({ queryKey: GROUPS });
+};
+
+/** The group named `name`, made when the user has none by that name (another tab may make it first). */
+async function groupNamed(qc: ReturnType<typeof useQueryClient>, name: string) {
+  const known = (list: GroupList | undefined) =>
+    list?.find((g) => g.name.toLowerCase() === name.toLowerCase());
+  const cached = known(qc.getQueryData<GroupList>(GROUPS));
+  if (cached) return cached.id;
+  try {
+    return (await api.call(groupRoutes.create, { body: { name } })).id;
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.status !== 409) throw err;
+    const found = known(await listGroups());
+    if (!found) throw err;
+    return found.id;
+  }
+}
+
+/** Puts a contact of the app in exactly the groups named, through the group routes. */
+async function setLocalGroups(qc: ReturnType<typeof useQueryClient>, id: string, names: string[]) {
+  const contactId = rawId(id);
+  const list = qc.getQueryData<GroupList>(GROUPS) ?? (await listGroups());
+  const now = list.filter((g) => g.members.includes(contactId));
+  for (const name of names) {
+    if (now.some((g) => g.name === name)) continue;
+    const groupId = await groupNamed(qc, name);
+    await api.call(groupRoutes.addMembers, { params: { id: groupId }, body: { contactIds: [contactId] } });
+  }
+  for (const g of now) {
+    if (names.includes(g.name)) continue;
+    await api.call(groupRoutes.removeMember, { params: { id: g.id, contactId } });
+  }
+}
+
+/** The names of the groups of the app, the empty ones included, and a way to make one from the column. */
 export function useLocalGroups() {
   const qc = useQueryClient();
-  const query = useQuery({
-    queryKey: LOCAL_GROUPS,
-    queryFn: () => [] as string[],
-    staleTime: Number.POSITIVE_INFINITY,
-    gcTime: Number.POSITIVE_INFINITY,
-  });
+  const query = useGroupList();
   return {
-    groups: query.data ?? [],
-    add: (name: string) =>
-      qc.setQueryData<string[]>(LOCAL_GROUPS, (old = []) => (old.includes(name) ? old : [...old, name])),
-    /** Drops a group, or renames it when `to` is given. */
-    drop: (name: string, to?: string) =>
-      qc.setQueryData<string[]>(LOCAL_GROUPS, (old = []) => {
-        const rest = old.filter((g) => g !== name);
-        return to && !rest.includes(to) && old.includes(name) ? [...rest, to] : rest;
-      }),
+    groups: (query.data ?? []).map((g) => g.name),
+    add: async (name: string) => {
+      await groupNamed(qc, name);
+      refreshGroups(qc);
+    },
   };
 }
 
@@ -120,15 +181,19 @@ export function saveErrorOf(err: unknown): SaveError {
 export function useSetGroups() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ contact, categories }: { contact: Contact; categories: string[] }) => {
-      // A contact of the app has no groups: refuse loudly rather than pretend it was saved.
-      if (isLocalId(contact.id)) return Promise.reject(noGroups());
+    mutationFn: async ({ contact, categories }: { contact: Contact; categories: string[] }) => {
+      // A contact of the app is in server groups, a card of an address book has vCard categories.
+      if (isLocalId(contact.id)) {
+        await setLocalGroups(qc, contact.id, categories);
+        return { ...contact, categories };
+      }
       return api.call(bookRoutes.updateContact, {
         params: { id: contact.id },
         body: { categories, etag: contact.etag },
       });
     },
     onSuccess: (saved) => {
+      refreshGroups(qc);
       qc.setQueryData<{ contacts: Contact[]; truncated: boolean }>(
         ['addressBooks.listContacts', { id: saved.bookId }],
         (old) => old && { ...old, contacts: old.contacts.map((c) => (c.id === saved.id ? saved : c)) },
@@ -141,10 +206,8 @@ export function useSetGroups() {
   });
 }
 
-/** The groups are vCard categories, which the contacts of the app do not have: the screen shows it as read-only. */
-const noGroups = () => new ApiError('contacts.update', 503, { error: 'Groups are not available' });
-
 const refreshLists = (qc: ReturnType<typeof useQueryClient>) => {
+  refreshGroups(qc);
   void qc.invalidateQueries({ queryKey: LOCAL_LIST });
   void qc.invalidateQueries({ queryKey: ['addressBooks.listContacts'] });
   void qc.invalidateQueries({ queryKey: ['addressBooks.list'] });
@@ -213,11 +276,22 @@ export function useChangeGroup() {
   return useMutation({
     mutationFn: async ({ group, to, cards }: { group: string; to: string | null; cards: Contact[] }) => {
       let failed = 0;
+      const held = await api.call(groupRoutes.list, {}).catch(() => ({ groups: [] }));
+      const own = held.groups.find((g) => g.source === 'local' && g.name === group);
+      if (own) {
+        try {
+          if (to) await api.call(groupRoutes.rename, { params: { id: own.id }, body: { name: to } });
+          else await api.call(groupRoutes.remove, { params: { id: own.id } });
+        } catch {
+          failed++;
+        }
+      }
       for (const card of cards) {
         const rest = card.categories.filter((g) => g !== group);
         const categories = to && !rest.includes(to) ? [...rest, to] : rest;
         try {
-          if (isLocalId(card.id)) throw noGroups();
+          // The cards of the app are in a server group, changed once below.
+          if (isLocalId(card.id)) continue;
           await api.call(bookRoutes.updateContact, {
             params: { id: card.id },
             body: { categories, etag: card.etag },

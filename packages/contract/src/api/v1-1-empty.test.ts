@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   AiStatusOff,
-  ContactGroupsEmpty,
   PgpKdf,
   PgpVerifyPassword,
   V11EmptyList,
@@ -55,7 +54,6 @@ describe('v1-1-empty contract', () => {
   it('accepts the empty answers', () => {
     expect(V11EmptyList.parse([])).toEqual([]);
     expect(V11EmptyList.safeParse([{}]).success).toBe(false);
-    expect(ContactGroupsEmpty.parse({ groups: [] })).toBeTruthy();
   });
 
   it('accepts the PGP routes V1 implements', () => {

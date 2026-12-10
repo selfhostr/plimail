@@ -1,7 +1,7 @@
 # API: contacts and CardDAV
 
-Scope: `/api/contacts` (V1) and the CardDAV **server** mounted at `/carddav` (V1). `contact-groups` is V1.1
-and specified elsewhere; `/api/search/contacts` (autocomplete) belongs to the search spec. Source root: `backend/src/`
+Scope: `/api/contacts` (V1) and the CardDAV **server** mounted at `/carddav` (V1). `contact-groups` is in
+`contact-groups.md`; `/api/search/contacts` (autocomplete) belongs to the search spec. Source root: `backend/src/`
 of the old backend; `routes/contacts.js`, `routes/carddav.js`, `utils/vcard.js` unless named.
 
 ## Conventions

@@ -54,6 +54,8 @@ struct RootView: View {
             }
         }
         .preferredColorScheme(appearance.colorScheme)
+        // A tapped widget (plimail-widget://).
+        .onOpenURL { url in WidgetRoute.shared.open(url) }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background: model.didLeave()

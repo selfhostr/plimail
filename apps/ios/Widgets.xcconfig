@@ -1,0 +1,8 @@
+// The widget extension: the app's identity and switches (Plimail.xcconfig, then Local.xcconfig), its own bundle
+// identifier under the app's, and its own entitlements (the App Group only).
+#include "Plimail.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = $(PLIMAIL_BUNDLE_ID).widgets
+PLIMAIL_ENTITLEMENTS_NO_YES = Widgets/Widgets.entitlements
+PLIMAIL_ENTITLEMENTS_YES_NO = Widgets/Widgets.entitlements
+PLIMAIL_ENTITLEMENTS_YES_YES = Widgets/Widgets.entitlements

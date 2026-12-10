@@ -53,6 +53,12 @@ struct MainView: View {
         .onChange(of: PushCenter.shared.opening, initial: true) { _, link in
             if link != nil { tab = .mail }
         }
+        // A tapped widget opens its tab.
+        .onChange(of: WidgetRoute.shared.tab, initial: true) { _, requested in
+            guard let requested else { return }
+            tab = requested
+            WidgetRoute.shared.tab = nil
+        }
     }
 
     /// The bar of the mockups: the surface ground, a line on top, the ink for the chosen tab, grey for the others.

@@ -1,4 +1,5 @@
-export const t = {
+import { defineStrings } from '../../i18n/core.ts';
+export const t = defineStrings('settings.contacts.strings.t', {
   title: "Carnets d'adresses",
   noAccountBefore: "Aucun compte CardDAV n'est connecté. Ajoutez-en un dans ",
   noAccountLink: 'Réglages > Comptes',
@@ -17,4 +18,4 @@ export const t = {
   syncFailed: (reason: string) => `La synchronisation a échoué : ${reason}`,
   syncBusy: 'Une synchronisation est déjà en cours pour ce compte.',
   syncLimited: 'Trop de synchronisations de suite. Réessayez dans un instant.',
-};
+});

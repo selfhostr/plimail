@@ -7,8 +7,8 @@ import { y } from './strings.ts';
 export function WhatsNewPart() {
   return (
     <Group title={y.newsIntro(WEB_VERSION)} wide>
-      {news.length === 0 && <Empty>{y.newsEmpty}</Empty>}
-      {news.map((n) => (
+      {news().length === 0 && <Empty>{y.newsEmpty}</Empty>}
+      {news().map((n) => (
         <Row key={n.title} label={n.title} hint={n.text} />
       ))}
     </Group>

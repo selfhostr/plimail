@@ -1,5 +1,6 @@
 // The texts of Réglages > Signatures.
-export const sg = {
+import { defineStrings } from '../../i18n/core.ts';
+export const sg = defineStrings('settings.signatures.strings.sg', {
   templates: 'Modèles de réponse',
   templatesInfo:
     'Des textes prêts à insérer dans un message, depuis le bouton « Modèles » de la fenêtre d’écriture.',
@@ -74,4 +75,4 @@ export const sg = {
   imageRate: "Trop d'images envoyées d'un coup. Réessayez dans une minute.",
   imageUnreadable: "Cette image n'a pas pu être lue.",
   imageError: "Impossible d'envoyer l'image. Réessayez dans un instant.",
-};
+});

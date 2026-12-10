@@ -1,6 +1,7 @@
 // "Plus tard": set a message aside until a chosen time (`mail.snooze`); the server brings it back then.
 import type { RefObject } from 'react';
 import { Menu, MenuItem, Popover } from 'react-aria-components';
+import { swissLocale } from '../../shell/swissLocale.ts';
 import { t } from '../../strings.ts';
 import p from './Popover.module.css';
 
@@ -35,16 +36,14 @@ export function snoozePresets(now: Date): Preset[] {
   return out;
 }
 
-const whenFormat = new Intl.DateTimeFormat('fr-CH', {
-  weekday: 'short',
-  day: 'numeric',
-  month: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-});
-
 export function snoozeWhen(d: Date): string {
-  return whenFormat.format(d);
+  return new Intl.DateTimeFormat(swissLocale(), {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(d);
 }
 
 export function SnoozePopover({

@@ -18,6 +18,7 @@ import {
 import { defaultIdentity, type Identity, identitiesOf, identityOption } from '../../accounts/identities.ts';
 import { replyIdentity } from '../../accounts/reply.ts';
 import { type Account, api, useAccounts } from '../../app/api.ts';
+import { formatDate } from '../../i18n/core.ts';
 import { usePgpCompose } from '../../pgp/ComposePgp.tsx';
 import { pgpErrorText } from '../../pgp/send.ts';
 import { pgp } from '../../pgp/strings.ts';
@@ -478,7 +479,7 @@ export function ComposeForm(props: {
       closeCompose();
       showToast({
         text: t.composer.scheduled(
-          at.toLocaleString('fr-CH', {
+          formatDate(at, {
             weekday: 'long',
             day: 'numeric',
             month: 'long',

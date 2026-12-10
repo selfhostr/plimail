@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { api } from '../app/api.ts';
+import { locale } from '../i18n/core.ts';
 import { InfoTip } from '../settings/kit/InfoTip.tsx';
 import { kit, PrimaryButton, TextButton } from '../settings/kit/Kit.tsx';
 import { createError } from './errors.ts';
@@ -52,7 +53,8 @@ function place(loc: { city: string | null; country: string | null } | null): str
   return parts.length ? parts.join(', ') : t.unknown;
 }
 
-const clock = (iso: string) => new Date(iso).toLocaleTimeString('fr', { hour: '2-digit', minute: '2-digit' });
+const clock = (iso: string) =>
+  new Date(iso).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
 
 function useLongPoll(id: string, enabled: boolean) {
   const last = useRef<{ id: string; status: string } | null>(null);

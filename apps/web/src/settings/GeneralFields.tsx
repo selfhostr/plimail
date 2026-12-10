@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { LANGUAGES, type Language } from '../i18n/languages.ts';
 import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
 import type { Density, TextSize } from './appearance.ts';
@@ -16,57 +17,69 @@ import {
 
 type GroupId = 'display' | 'reading' | 'sending';
 
-const g = t.general;
-
 const undoValues = [10, 5, 30, 0] as const;
 
 /** The Général settings of docs/design/Reglages.dc.html, group by group. */
 const groups: Record<GroupId, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
   display: (h) => (
     <>
-      <Row label={g.theme}>
+      <Row label={t.general.theme}>
         {() => (
           <Segmented<Theme>
-            legend={g.theme}
+            legend={t.general.theme}
             value={h.general.theme}
             onChange={h.setTheme}
             options={[
-              { value: 'dark', label: g.themeDark },
-              { value: 'light', label: g.themeLight },
-              { value: 'system', label: g.themeSystem },
+              { value: 'dark', label: t.general.themeDark },
+              { value: 'light', label: t.general.themeLight },
+              { value: 'system', label: t.general.themeSystem },
             ]}
           />
         )}
       </Row>
-      <Row label={g.textSize}>
+      <Row label={t.general.language}>
+        {(aria) => (
+          <Select<Language>
+            {...aria}
+            aria-label={t.general.language}
+            value={h.general.language}
+            onChange={h.setLanguage}
+            options={LANGUAGES.map((l) => ({
+              value: l.code,
+              label: l.status === 'review' ? `${l.name} (${t.general.toReview})` : l.name,
+            }))}
+          />
+        )}
+      </Row>
+      <Row label={t.general.textSize}>
         {() => (
           <Segmented<TextSize>
-            legend={g.textSize}
+            legend={t.general.textSize}
             value={h.general.textSize}
             onChange={h.setTextSize}
             options={[
-              { value: 'small', label: g.sizeSmall },
-              { value: 'normal', label: g.sizeNormal },
-              { value: 'large', label: g.sizeLarge },
+              { value: 'small', label: t.general.sizeSmall },
+              { value: 'normal', label: t.general.sizeNormal },
+              { value: 'large', label: t.general.sizeLarge },
             ]}
           />
         )}
       </Row>
-      <Row label={g.density} hint={g.densityHint}>
+      <Row label={t.general.density} hint={t.general.densityHint}>
         {() => (
           <Segmented<Density>
-            legend={g.density}
+            legend={t.general.density}
             value={h.general.density}
             onChange={h.setDensity}
             options={[
-              { value: 'compact', label: g.densityCompact },
-              { value: 'normal', label: g.densityNormal },
-              { value: 'airy', label: g.densityAiry },
+              { value: 'compact', label: t.general.densityCompact },
+              { value: 'normal', label: t.general.densityNormal },
+              { value: 'airy', label: t.general.densityAiry },
             ]}
           />
         )}
       </Row>
-      <Row label={g.threads}>
+      <Row label={t.general.threads}>
         {(aria) => (
           <Toggle
             {...aria}
@@ -88,21 +101,21 @@ const groups: Record<GroupId, (h: ReturnType<typeof useGeneral>) => ReactNode> =
   ),
   reading: (h) => (
     <>
-      <Row label={g.markRead}>
+      <Row label={t.general.markRead}>
         {(aria) => (
           <Select<MarkRead>
             {...aria}
             value={h.general.markRead}
             onChange={h.setMarkRead}
             options={[
-              { value: 'immediate', label: g.markReadOptions.immediate },
-              { value: 'delay', label: g.markReadOptions.delay(h.general.markReadDelay) },
-              { value: 'manual', label: g.markReadOptions.manual },
+              { value: 'immediate', label: t.general.markReadOptions.immediate },
+              { value: 'delay', label: t.general.markReadOptions.delay(h.general.markReadDelay) },
+              { value: 'manual', label: t.general.markReadOptions.manual },
             ]}
           />
         )}
       </Row>
-      <Row label={g.senderAddress} info={g.senderAddressHint}>
+      <Row label={t.general.senderAddress} info={t.general.senderAddressHint}>
         {(aria) => (
           <Toggle
             {...aria}
@@ -111,7 +124,7 @@ const groups: Record<GroupId, (h: ReturnType<typeof useGeneral>) => ReactNode> =
           />
         )}
       </Row>
-      <Row label={g.images} info={g.imagesHint}>
+      <Row label={t.general.images} info={t.general.imagesHint}>
         {(aria) => (
           <Select<ImagesMode>
             {...aria}
@@ -127,16 +140,16 @@ const groups: Record<GroupId, (h: ReturnType<typeof useGeneral>) => ReactNode> =
         )}
       </Row>
       <ImageWhitelist />
-      <Row label={g.receipt}>
+      <Row label={t.general.receipt}>
         {(aria) => (
           <Select<ReceiptMode>
             {...aria}
             value={h.general.receipts}
             onChange={(readReceiptReply) => h.patch.mutate({ readReceiptReply })}
             options={[
-              { value: 'ask', label: g.receiptAsk },
-              { value: 'always', label: g.receiptAlways },
-              { value: 'never', label: g.receiptNever },
+              { value: 'ask', label: t.general.receiptAsk },
+              { value: 'always', label: t.general.receiptAlways },
+              { value: 'never', label: t.general.receiptNever },
             ]}
           />
         )}
@@ -145,17 +158,17 @@ const groups: Record<GroupId, (h: ReturnType<typeof useGeneral>) => ReactNode> =
   ),
   sending: (h) => (
     <>
-      <Row label={g.undo}>
+      <Row label={t.general.undo}>
         {(aria) => (
           <Select
             {...aria}
             value={h.general.undoDelay}
             onChange={(undoSendDelay) => h.patch.mutate({ undoSendDelay })}
-            options={undoValues.map((value) => ({ value, label: g.undoDelays[value] }))}
+            options={undoValues.map((value) => ({ value, label: t.general.undoDelays[value] }))}
           />
         )}
       </Row>
-      <Row label={g.shortcuts}>
+      <Row label={t.general.shortcuts}>
         {(aria) => (
           <Toggle
             {...aria}

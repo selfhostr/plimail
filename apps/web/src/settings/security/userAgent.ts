@@ -1,3 +1,4 @@
+import { agent } from './extra.ts';
 /** « Firefox sur Linux » from a user agent string: simple on purpose, it is a hint to recognise a device. */
 export function describeAgent(ua: string | null): string | null {
   if (!ua) return null;
@@ -25,6 +26,6 @@ export function describeAgent(ua: string | null): string | null {
             : /Linux/.test(ua)
               ? 'Linux'
               : null;
-  if (browser && os) return `${browser} sur ${os}`;
+  if (browser && os) return agent.browserOn(browser, os);
   return browser ?? os;
 }

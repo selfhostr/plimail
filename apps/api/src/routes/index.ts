@@ -19,6 +19,7 @@ import { registerCalendarRoutes } from './calendar.ts';
 import { registerCalendarIcsRoutes } from './calendarIcs.ts';
 import { registerCalendarRecurrenceRoutes } from './calendarRecurrence.ts';
 import { registerCalendarShareRoutes } from './calendarShares.ts';
+import { registerCalendarSubscriptionRoutes } from './calendarSubscriptions.ts';
 import { CategoryTasks, categoryRoutes } from './categories.ts';
 import { registerContactGroupRoutes } from './contactGroups.ts';
 import { registerContactsRoutes } from './contacts.ts';
@@ -61,6 +62,7 @@ export const routeModules: RouteModule[] = [
   registerCalendarIcsRoutes,
   registerCalendarShareRoutes,
   registerCalendarRecurrenceRoutes,
+  registerCalendarSubscriptionRoutes,
   categoryRoutes(categoryTasks),
   registerContactGroupRoutes,
   registerContactsRoutes,

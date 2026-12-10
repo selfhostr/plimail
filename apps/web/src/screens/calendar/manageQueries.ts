@@ -51,7 +51,7 @@ export function useSubscribeIcs() {
   const refresh = useRefresh();
   return useMutation({
     mutationFn: (body: { url: string; name?: string; color?: string }) =>
-      api.call(calRoutes.subscribeIcs, { body }),
+      api.call(route('calendar.subscribeIcs'), { body }),
     onSettled: refresh,
   });
 }

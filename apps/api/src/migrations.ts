@@ -709,6 +709,46 @@ const APP_MIGRATIONS: Migration[] = [
     name: '0066_push_device_xwing_key',
     statements: ['ALTER TABLE push_devices ADD COLUMN IF NOT EXISTS xwing_key TEXT'],
   },
+  {
+    // specs/api/calendar.md#calendarsubscribeics: calendars subscribed to by URL and the events of their last good
+    // fetch. Two new tables, nothing existing touched (a subscription has no CalDAV account, so it cannot live in
+    // `calendars`); the old backend ignores them after a rollback. The URL is stored under ENCRYPTION_KEY
+    // (`url_enc`, it may carry a private token) and found again by its SHA-256 (`url_hash`).
+    name: '0067_calendar_subscriptions',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS calendar_subscriptions (
+        id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id          UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        url_enc          TEXT NOT NULL,
+        url_hash         TEXT NOT NULL,
+        host             TEXT NOT NULL,
+        name             TEXT NOT NULL,
+        display_name     TEXT,
+        color            TEXT NOT NULL,
+        visible          BOOLEAN NOT NULL DEFAULT true,
+        ignored          BOOLEAN NOT NULL DEFAULT false,
+        etag             TEXT,
+        last_modified    TEXT,
+        last_refresh_at  TIMESTAMPTZ,
+        last_error       TEXT,
+        failures         INTEGER NOT NULL DEFAULT 0,
+        next_refresh_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+        created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`,
+      'CREATE UNIQUE INDEX IF NOT EXISTS calendar_subscriptions_user_url_key ON calendar_subscriptions (user_id, url_hash)',
+      'CREATE INDEX IF NOT EXISTS calendar_subscriptions_due_idx ON calendar_subscriptions (next_refresh_at)',
+      `CREATE TABLE IF NOT EXISTS calendar_subscription_events (
+        id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        subscription_id  UUID NOT NULL REFERENCES calendar_subscriptions(id) ON DELETE CASCADE,
+        uid              TEXT NOT NULL,
+        ical             TEXT NOT NULL,
+        range_start      TIMESTAMPTZ NOT NULL,
+        range_end        TIMESTAMPTZ
+      )`,
+      'CREATE UNIQUE INDEX IF NOT EXISTS calendar_subscription_events_uid_key ON calendar_subscription_events (subscription_id, uid)',
+      'CREATE INDEX IF NOT EXISTS calendar_subscription_events_range_idx ON calendar_subscription_events (subscription_id, range_start)',
+    ],
+  },
 ];
 
 /**

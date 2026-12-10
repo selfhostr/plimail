@@ -9,6 +9,7 @@ import type { AuthServices } from './auth/services.ts';
 import type { CalendarServices } from './calendar/services.ts';
 import type { CategoryListDeps } from './categories/sources.ts';
 import type { DavDiscoveryServices } from './davDiscovery/services.ts';
+import type { Outbound } from './mail/outbound.ts';
 import type { OAuthSignIn } from './oauth/service.ts';
 import type { PasswordVerifier, PgpDirectory } from './pgpDirectory.ts';
 import type { RulesRunner } from './rules/runner.ts';
@@ -118,6 +119,11 @@ export type AppDeps = {
    * on the guarded outbound fetch and `mailAccounts.discoveryDns` (davDiscovery/services.ts). Tests set doubles.
    */
   davDiscovery?: DavDiscoveryServices;
+  /**
+   * The fetch of calendars subscribed to by URL (calendar/subscriptions.ts). Absent in production: the guarded
+   * outbound fetch (mail/outbound.ts). Tests set a double.
+   */
+  calendarFeeds?: Outbound;
   /** Backup settings for tests: a cheaper passphrase derivation (scrypt N = 2^kdfLogN). Default 2^17. */
   backup?: { kdfLogN?: number };
 };

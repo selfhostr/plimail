@@ -5,6 +5,8 @@ export const c = defineStrings('settings.calendar.strings.c', {
   listLabel: (account: string) => `Agendas de ${account}`,
   visible: (name: string) => `Afficher ${name}`,
   readOnly: 'Lecture seule',
+  subscriptionFailed: (error: string) =>
+    `Abonnement en lecture seule. Dernière mise à jour échouée : ${error}`,
   ignored: 'Ignoré',
   menu: (name: string) => name,
   rename: 'Modifier',

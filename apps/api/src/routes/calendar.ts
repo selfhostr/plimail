@@ -46,6 +46,15 @@ import {
   UUID_RE,
 } from '../calendar/store.ts';
 import {
+  listSubscriptions,
+  publicSubscription,
+  refreshSubscription,
+  removeSubscription,
+  subscriptionDeps,
+  subscriptionEventsBetween,
+  updateSubscription,
+} from '../calendar/subscriptions.ts';
+import {
   attendeeFirst,
   badZone,
   COLOR_RE,
@@ -372,11 +381,14 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
   api.route(R['calendar.listCalendars'], async (c, { query }) => {
     const userId = c.get('userId');
     const rows = await listCalendars(db, userId, query.all === '1');
+    // Calendars subscribed to by URL: read-only, each one its own account.
+    const subscribed = await listSubscriptions(db, userId, query.all === '1');
     // Calendars shared with the user and accepted: read-only, grouped under the owner (never the owner's account).
     const shared = (await sharedWithUser(db, userId)).filter((s) => s.status === 'active');
     return c.json(
       [
         ...rows.map(publicCalendar),
+        ...subscribed.map(publicSubscription),
         ...shared.map((s) =>
           publicCalendar({
             id: s.calendar_id,
@@ -403,19 +415,38 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       if (!UUID_RE.test(params.id)) return notFound(c);
       const { visible, color, displayName, ignored } = body;
       if (color !== undefined && !COLOR_RE.test(color)) return bad(c, 'Invalid color');
+      const name =
+        displayName === undefined || displayName === null
+          ? displayName
+          : displayName.replace(/[\r\n]+/g, ' ').trim() || null;
       const before = await db
         .selectFrom('calendars')
         .select(['ignored', 'account_id'])
         .where('id', '=', params.id)
         .where('user_id', '=', userId)
         .executeTakeFirst();
-      if (!before) return notFound(c);
+      if (!before) {
+        const sub = await updateSubscription(db, userId, params.id, {
+          visible,
+          color,
+          displayName: name,
+          ignored,
+        });
+        if (!sub) return notFound(c);
+        if (sub.unignored) {
+          const sd = subscriptionDeps(deps);
+          rt.background(
+            refreshSubscription(sd, sub.row),
+            deps.log,
+            'refresh after un-ignoring a subscription',
+          );
+        }
+        return c.json(publicSubscription(sub.row), 200);
+      }
       const set: Record<string, unknown> = {};
       if (visible !== undefined) set.visible = visible;
       if (color !== undefined) set.color = color;
-      if (displayName !== undefined) {
-        set.display_name = displayName === null ? null : displayName.replace(/[\r\n]+/g, ' ').trim() || null;
-      }
+      if (displayName !== undefined) set.display_name = name;
       if (ignored !== undefined) {
         set.ignored = ignored;
         if (ignored !== before.ignored) set.ctag = null;
@@ -514,9 +545,13 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
   );
 
   api.route(R['calendar.deleteCalendar'], async (c, { params }) => {
+    const userId = c.get('userId');
+    // Unsubscribing writes to no calendar server: CALDAV_READ_ONLY does not hold it back.
+    if (UUID_RE.test(params.id) && (await removeSubscription(db, userId, params.id))) {
+      return c.json({ ok: true as const }, 200);
+    }
     const off = calendarWritesOff(c);
     if (off) return off;
-    const userId = c.get('userId');
     if (!UUID_RE.test(params.id)) return notFound(c);
     const calendar = await db
       .selectFrom('calendars as c')
@@ -558,6 +593,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         .where('e.range_start', '<', new Date(toMs))
         .where((eb) => eb.or([eb('e.range_end', 'is', null), eb('e.range_end', '>', new Date(fromMs))]))
         .execute();
+      rows.push(...(await subscriptionEventsBetween(db, userId, fromMs, toMs)));
       // Accepted shares: the owner's rows, shown read-only (the owner's own visibility choice does not apply).
       const sharedIds = await acceptedCalendarIds(db, userId);
       if (sharedIds.length) {

@@ -41,12 +41,36 @@ export const ta = {
     inserted: 'Texte inséré dans le brouillon.',
     thinking: 'L’assistant écrit…',
     log: 'Conversation avec l’assistant',
+    reset: 'Nouvelle conversation',
     suggestions: [
       'Rends-le plus poli',
       'Raccourcis-le',
       'Corrige les fautes',
       'Propose une réponse au message',
     ],
+  },
+  /** The Assistant of Courrier, beside the reading pane, open from any screen. */
+  dock: {
+    button: 'Assistant',
+    title: 'Assistant',
+    about: (subject: string) => `À propos de « ${subject} »`,
+    readContext:
+      'L’assistant lit le mail ouvert et les messages précédents de son fil, quand vous lui écrivez. Chaque mail a sa propre conversation.',
+    noMail:
+      'Aucun mail ouvert : l’assistant ne lit rien de votre boîte. Ouvrez un mail pour en parler, ou demandez un texte.',
+    readSuggestions: [
+      'Résume ce fil',
+      'Qu’attend-on de moi ?',
+      'Propose une réponse',
+      'Y a-t-il une date ou une échéance ?',
+    ],
+    freeSuggestions: ['Aide-moi à écrire un mail', 'Comment dire non poliment ?'],
+    placeholder: 'Ex. : résume ce fil en trois points',
+    reply: 'Répondre avec ce texte',
+    replied: 'Réponse ouverte dans Écrire.',
+    newMail: 'Nouveau mail avec ce texte',
+    newMailDone: 'Nouveau mail ouvert dans Écrire.',
+    noSubject: '(sans objet)',
   },
   tones: { formal: 'Plus formel', friendly: 'Plus amical', direct: 'Plus direct' } satisfies Record<
     Tone,

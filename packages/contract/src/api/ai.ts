@@ -1,6 +1,6 @@
-// The AI assistant (specs/api/ai.md): per-user settings and one route that runs an action. Off unless the
-// operator allows at least one provider (`AI_PROVIDERS`) and the user turns it on; until then nothing is
-// sent anywhere. Shape asked for by the frontend on issue #49 (`noe/web-ai`), with the deviations listed
+// The AI assistant (specs/api/ai.md): per-user settings, the instance's account an admin sets for everyone,
+// and the routes that run. Off unless the instance offers an account (its own, or the providers a user may
+// connect their own account to) and the user turns it on; until then nothing is sent anywhere. Shape asked for by the frontend on issue #49 (`noe/web-ai`), with the deviations listed
 // in the spec.
 //
 // `ai.run` answers in two ways. With `Accept: text/event-stream` and a text action, a stream of `delta`
@@ -54,8 +54,26 @@ export const AiProvider = z.object({
 });
 export type AiProvider = z.infer<typeof AiProvider>;
 
+/** The instance's account as a user sees it: who gets the text and the model, never its key or address. */
+export const AiInstanceAccount = z.object({
+  provider: z.string(),
+  label: z.string(),
+  /** Imposed by the admin: a user cannot change it. */
+  model: z.string(),
+  local: z.boolean(),
+});
+export type AiInstanceAccount = z.infer<typeof AiInstanceAccount>;
+
 export const AiSettings = z.object({
   enabled: z.boolean(),
+  /**
+   * The account the runs use: `instance` (the admin's, `instance`) when the user has picked no provider of
+   * their own or may not, `personal` (`provider`, `model`, `baseUrl` and the key below) otherwise.
+   */
+  source: z.enum(['instance', 'personal']),
+  /** The instance's account, when it is ready for this user; null otherwise. */
+  instance: AiInstanceAccount.nullable(),
+  /** The user's own account, as stored (used only when `source` is `personal`). */
   provider: z.string().nullable(),
   model: z.string().nullable(),
   baseUrl: z.string().nullable(),
@@ -63,14 +81,20 @@ export const AiSettings = z.object({
   hasKey: z.boolean(),
   /** BCP 47 tag, the target of "Translate" when the request does not say otherwise. */
   translateTo: z.string(),
-  /** What the operator allows to this user. Empty: the assistant is not available. */
+  /**
+   * The providers this user may connect their own account to: empty when the admin does not allow it. With
+   * `instance` null too, the assistant is not available.
+   */
   providers: z.array(AiProvider),
 });
 export type AiSettingsData = z.output<typeof AiSettings>;
 
 export const AiSettingsPatch = z.object({
   enabled: z.boolean().optional(),
-  /** An id of `providers`, or null. */
+  /**
+   * An id of `providers` (the user's own account), or null (the instance's). `model`, `baseUrl` and `apiKey`
+   * belong to the user's own account: a value for them while the instance's is in use is refused (403).
+   */
   provider: z.string().max(40).nullable().optional(),
   model: z.string().max(200).nullable().optional(),
   /** Only for a provider with `needsBaseUrl`; https, public host. */
@@ -80,6 +104,40 @@ export const AiSettingsPatch = z.object({
   translateTo: z.string().max(35).optional(),
 });
 export type AiSettingsPatch = z.input<typeof AiSettingsPatch>;
+
+/** The instance's account and the policy on personal accounts, as an admin reads them. Never the key. */
+export const AiInstanceSettings = z.object({
+  /** An id of `providers`, or null: no account of the instance. */
+  provider: z.string().nullable(),
+  /** The address the admin typed, for a provider with `needsBaseUrl`. */
+  baseUrl: z.string().nullable(),
+  /** Null: the provider's `defaultModel`. */
+  model: z.string().nullable(),
+  /** A key the server can use is stored. The key itself is never sent back. */
+  hasKey: z.boolean(),
+  /** Users may connect their own account and use it instead of the instance's. */
+  allowPersonal: z.boolean(),
+  /** Nothing was saved from the administration yet: these are the environment's defaults (`AI_*`). */
+  fromEnvironment: z.boolean(),
+  /** Provider, address, model and (when needed) key are all there: users can run on this account. */
+  ready: z.boolean(),
+  /** Every provider the server knows, with what the environment sets for it. */
+  providers: z.array(AiProvider),
+  /** The ids users may pick for their own account when it is allowed. */
+  personalProviders: z.array(z.string()),
+});
+export type AiInstanceSettingsData = z.output<typeof AiInstanceSettings>;
+
+export const AiInstancePatch = z.object({
+  provider: z.string().max(40).nullable().optional(),
+  model: z.string().max(200).nullable().optional(),
+  /** Only for a provider with `needsBaseUrl`; https, public host. */
+  baseUrl: z.string().max(2000).nullable().optional(),
+  /** Write only. `null` (or an empty string) deletes the stored key. */
+  apiKey: z.string().max(4000).nullable().optional(),
+  allowPersonal: z.boolean().optional(),
+});
+export type AiInstancePatch = z.input<typeof AiInstancePatch>;
 
 export const ReadAction = z.enum(['ask', 'summarize', 'reply', 'translate', 'tasks', 'event']);
 export const WriteAction = z.enum(['improve', 'shorten', 'fix', 'tone', 'draft']);
@@ -212,8 +270,25 @@ export const aiRoutes = defineRoutes([
     path: '/api/ai/settings',
     auth: 'session',
     body: AiSettingsPatch,
-    responses: { 200: AiSettings, 400: AiError, 401: ErrorBody },
+    responses: { 200: AiSettings, 400: AiError, 401: ErrorBody, 403: AiError },
     spec: 'specs/api/ai.md#aiupdatesettings',
+  },
+  {
+    id: 'ai.getInstance',
+    method: 'GET',
+    path: '/api/ai/instance',
+    auth: 'session',
+    responses: { 200: AiInstanceSettings, 401: ErrorBody, 403: ErrorBody },
+    spec: 'specs/api/ai.md#aigetinstance',
+  },
+  {
+    id: 'ai.updateInstance',
+    method: 'PUT',
+    path: '/api/ai/instance',
+    auth: 'session',
+    body: AiInstancePatch,
+    responses: { 200: AiInstanceSettings, 400: AiError, 401: ErrorBody, 403: ErrorBody },
+    spec: 'specs/api/ai.md#aiupdateinstance',
   },
   {
     id: 'ai.run',
@@ -256,6 +331,6 @@ export const aiRoutes = defineRoutes([
   },
 ] as const);
 
-const [getSettings, updateSettings, run, chat] = aiRoutes;
+const [getSettings, updateSettings, getInstance, updateInstance, run, chat] = aiRoutes;
 /** The routes by name, as the frontend imports them. */
-export const ai = { getSettings, updateSettings, run, chat } as const;
+export const ai = { getSettings, updateSettings, getInstance, updateInstance, run, chat } as const;

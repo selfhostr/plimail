@@ -127,6 +127,22 @@ private func signedInCache(
         #expect(await cache.message(id: "z")?.body.attachments.first?.filename == "a.pdf")
     }
 
+    @Test func aBodyTooLargeIsNotKept() async {
+        let root = temporaryRoot()
+        defer { MailCache.purge(root: root) }
+        let cache = signedInCache(root, limits: .init(messagesPerMailbox: 10, bodies: 5, bodyBytes: 4_000))
+        let (small, smallBody) = opened("s")
+        await cache.save(small, body: smallBody)
+        let (big, bigBody) = opened("b")
+        await cache.save(big, body: bigBody)
+        #expect(await cache.message(id: "b") != nil)
+        // Opened again with its images inline: the copy kept before goes too, the other message stays.
+        let inline = MessageBody(html: "<img src=\"data:image/png;base64,\(String(repeating: "A", count: 8_000))\">", text: nil)
+        await cache.save(big, body: inline)
+        #expect(await cache.message(id: "b") == nil)
+        #expect(await cache.message(id: "s") == MailCache.OpenedMessage(detail: small, body: smallBody))
+    }
+
     @Test func accountsAndMailboxesComeBack() async {
         let root = temporaryRoot()
         defer { MailCache.purge(root: root) }

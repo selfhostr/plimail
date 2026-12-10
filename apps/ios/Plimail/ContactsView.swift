@@ -26,6 +26,8 @@ struct ContactsView: View {
     @State private var total: Int?
     @State private var loaded = false
     @State private var failed = false
+    /// The search and filter `contacts` answers.
+    @State private var shown: Key?
     @State private var creating = false
     @State private var path: [Contact] = []
 
@@ -147,15 +149,25 @@ struct ContactsView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 0)
+        .refreshable { await load() }
         .overlay {
             if !loaded {
                 ProgressView().tint(Color.ink2)
             } else if contacts.isEmpty {
-                EmptyState(
-                    text: failed
-                        ? String(localized: "Impossible de charger les contacts.")
-                        : query.isEmpty ? String(localized: "Aucun contact.") : String(localized: "Aucun résultat."))
+                if failed {
+                    EmptyState(
+                        text: String(localized: "Impossible de charger les contacts."), symbol: "exclamationmark.triangle"
+                    ) {
+                        loaded = false
+                        Task { await load() }
+                    }
+                } else if query.isEmpty {
+                    EmptyState(text: String(localized: "Aucun contact."), symbol: "person.2")
+                } else {
+                    EmptyState(text: String(localized: "Aucun résultat."), symbol: "magnifyingglass")
+                }
             }
         }
     }
@@ -173,16 +185,20 @@ struct ContactsView: View {
             loaded = true
             return
         }
+        let key = Key(query: query, filter: filter)
         do {
             if !query.isEmpty { try await Task.sleep(for: .milliseconds(250)) }
             let page = try await store.client.contacts(query: query, collected: filter.collected)
             contacts = page.contacts
+            shown = key
             if query.isEmpty, filter == .all { total = page.total }
             failed = false
         } catch is CancellationError {
             return
         } catch {
             guard model.failure(error) != nil else { return }
+            // Not the previous search's contacts as if they answered this one.
+            if shown != key { contacts = [] }
             failed = true
         }
         loaded = true
@@ -313,7 +329,7 @@ private struct DetailRow: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(label).plimailFont(13).foregroundStyle(Color.ink2)
-                    Text(value).plimailFont(16).foregroundStyle(Color.info).lineLimit(1)
+                    Text(value).plimailFont(16).foregroundStyle(Color.info).lineLimit(3)
                 }
                 Spacer()
                 Image(systemName: symbol).plimailFont(16).foregroundStyle(Color.ink2)

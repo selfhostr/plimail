@@ -614,31 +614,41 @@ struct MoveSheet: View {
     let currentPath: String
     let choose: (Mailbox) -> Void
     @State private var mailboxes: [Mailbox]?
+    /// Why the list is empty: the app's toast is behind this sheet.
+    @State private var failure: String?
+
+    private var targets: [Mailbox] { (mailboxes ?? []).filter { $0.path != currentPath } }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                Card {
-                    ForEach((mailboxes ?? []).filter { $0.path != currentPath }) { mailbox in
-                        Button {
-                            dismiss()
-                            choose(mailbox)
-                        } label: {
-                            HStack {
-                                Text(mailbox.title).plimailFont(16).foregroundStyle(Color.ink)
-                                Spacer()
+                if mailboxes == nil {
+                    ProgressView().tint(Color.ink2).frame(maxWidth: .infinity).padding(32)
+                } else if targets.isEmpty {
+                    EmptyState(text: failure ?? String(localized: "Aucun autre dossier."))
+                        .frame(maxWidth: .infinity)
+                } else {
+                    Card {
+                        ForEach(targets) { mailbox in
+                            Button {
+                                dismiss()
+                                choose(mailbox)
+                            } label: {
+                                HStack {
+                                    Text(mailbox.title).plimailFont(16).foregroundStyle(Color.ink)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 48)
+                                .contentShape(Rectangle())
                             }
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 48)
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .overlay(alignment: .bottom) { RowDivider() }
+                            .accessibilityIdentifier("moveTo-\(mailbox.path)")
                         }
-                        .buttonStyle(.plain)
-                        .overlay(alignment: .bottom) { RowDivider() }
-                        .accessibilityIdentifier("moveTo-\(mailbox.path)")
                     }
+                    .padding(16)
                 }
-                .padding(16)
-                .overlay { if mailboxes == nil { ProgressView().tint(Color.ink2) } }
             }
             .background(Color.canvas.ignoresSafeArea())
             .navigationTitle("Déplacer vers")
@@ -664,8 +674,8 @@ struct MoveSheet: View {
         do {
             mailboxes = try await store.client.mailboxes(accountId: accountId).filter { !$0.isHidden }.sortedForDisplay()
         } catch {
+            failure = model.failure(error) ?? String(localized: "Impossible de charger les dossiers.")
             mailboxes = []
-            if let message = model.failure(error) { store.show(message, isError: true) }
         }
     }
 }

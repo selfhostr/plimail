@@ -4,9 +4,12 @@
 import type { AiRunInput, ReadAction } from '@plimail/contract';
 import { Button } from '@plimail/ui';
 import { type ReactNode, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
+import { Button as AriaButton } from 'react-aria-components';
 import { EventProposal, TasksProposal } from '../../app/lazy.ts';
 import s from './Ai.module.css';
 import { AiMenu, type AiMenuItem } from './AiMenu.tsx';
+import { useAssistantDock } from './dock.ts';
+import { IconChat } from './icons.tsx';
 import { useAiRun, useAiSettings } from './queries.ts';
 import { ResultPanel } from './ResultPanel.tsx';
 import { languageLabel, languages, ta } from './strings.ts';
@@ -62,6 +65,8 @@ export function useReadAssistant(message: Message | undefined, { onReplyDraft }:
     else if (key === 'tasks' || key === 'event') act(key, { timeZone: zone() });
     else if (key === 'summarize' || key === 'reply') act(key);
   };
+
+  const toggle = <DockToggle available={(settings.data?.providers.length ?? 0) > 0} />;
 
   const menu = (
     <AiMenu
@@ -127,7 +132,27 @@ export function useReadAssistant(message: Message | undefined, { onReplyDraft }:
     );
   }
 
-  return { menu, panel };
+  return { menu, panel, toggle };
+}
+
+/** The button that opens the Assistant column; hidden where the server offers no assistant at all. */
+export function DockToggle({ available }: { available: boolean }) {
+  const open = useAssistantDock((x) => x.open);
+  const toggle = useAssistantDock((x) => x.toggle);
+  if (!available) return null;
+  return (
+    <AriaButton
+      className={s.assistantToggle}
+      data-assistant-toggle=""
+      aria-expanded={open}
+      aria-controls={open ? 'assistant-dock' : undefined}
+      aria-keyshortcuts="Control+J Meta+J"
+      onPress={toggle}
+    >
+      <IconChat size="sm" />
+      {ta.dock.button}
+    </AriaButton>
+  );
 }
 
 /**
@@ -141,7 +166,7 @@ export function ReadAssistantHost({
 }: {
   message: Message | undefined;
   onReplyDraft?: (text: string) => void;
-  children: (assistant: { menu: ReactNode; panel: ReactNode }) => ReactNode;
+  children: (assistant: { menu: ReactNode; panel: ReactNode; toggle: ReactNode }) => ReactNode;
 }) {
   return children(useReadAssistant(message, { onReplyDraft }));
 }

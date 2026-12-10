@@ -1,12 +1,13 @@
-// The assistant of Écrire, beside the draft: a conversation that sees the draft and the message being answered.
-// An answer goes in the draft only on Remplacer le brouillon or Insérer. Text is rendered as text, never as markup.
-import { IconButton, IconClose, Button as UiButton } from '@plimail/ui';
-import { useEffect, useRef, useState } from 'react';
+// A conversation with the assistant: beside the draft in Écrire (it sees the draft and the message answered),
+// and beside the reading pane in Courrier (it sees the message open). An answer goes anywhere only on one of
+// its buttons. Text is rendered as text, never as markup.
+import { IconButton, IconClose, IconPlus, Button as UiButton } from '@plimail/ui';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button, Link } from 'react-aria-components';
 import s from './Ai.module.css';
 import { aiBlocker } from './AiMenu.tsx';
 import { IconSparkle } from './icons.tsx';
-import { useAiSettings } from './queries.ts';
+import { providerOf, useAiSettings } from './queries.ts';
 import { RunFailure } from './ResultPanel.tsx';
 import { AiRunError } from './run.ts';
 import { ta } from './strings.ts';
@@ -17,25 +18,48 @@ const c = ta.chat;
 /** Failures the user fixes in Réglages › Assistant IA, not by asking again. */
 const SETTINGS_CODES = new Set(['ai_disabled', 'ai_not_configured', 'ai_provider_error']);
 
-type Applied = { index: number; how: 'replaced' | 'inserted' | 'copied' };
+/** What an answer can become, besides copied: put in the draft, or the start of a reply. */
+export type AnswerAction = {
+  id: string;
+  label: string;
+  /** Said once it is done. */
+  done: string;
+  run: (text: string) => void;
+};
+
+type Applied = { index: number; how: string };
 
 export function ChatPanel({
   id,
   chat,
-  onReplace,
-  onInsert,
+  title = c.title,
+  intro = c.context,
+  about,
+  suggestions = c.suggestions,
+  placeholder = c.placeholder,
+  actions,
   onClose,
+  className,
+  autoFocus = true,
 }: {
   id?: string;
   chat: ReturnType<typeof useChat>;
-  /** Puts this text in place of the draft's body. */
-  onReplace: (text: string) => void;
-  /** Puts this text in the draft, at the caret. */
-  onInsert: (text: string) => void;
+  title?: string;
+  /** What the assistant reads, said before the first message. */
+  intro?: ReactNode;
+  /** What the conversation is about (the subject of the message open), under the title. */
+  about?: string;
+  suggestions?: readonly string[];
+  placeholder?: string;
+  /** The buttons under an answer, before Copier. */
+  actions: readonly AnswerAction[];
   onClose: () => void;
+  className?: string;
+  /** The field takes the caret once the assistant can run. */
+  autoFocus?: boolean;
 }) {
   const settings = useAiSettings();
-  const { state, send, stop, retry } = chat;
+  const { state, send, stop, retry, reset } = chat;
   const [text, setText] = useState('');
   const [applied, setApplied] = useState<Applied | null>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -43,8 +67,9 @@ export function ChatPanel({
   const blocked = aiBlocker(settings);
   const ready = !blocked;
 
+  const focusFirst = useRef(autoFocus);
   useEffect(() => {
-    if (ready) input.current?.focus();
+    if (ready && focusFirst.current) input.current?.focus();
   }, [ready]);
   // The newest words stay in view while the answer grows.
   // biome-ignore lint/correctness/useExhaustiveDependencies: scrolls when the text changes.
@@ -65,12 +90,13 @@ export function ChatPanel({
   };
   const settingsError =
     state.error instanceof AiRunError && SETTINGS_CODES.has(state.error.code) ? state.error.code : null;
+  const provider = providerOf(settings.data);
 
   return (
     <section
       id={id}
-      className={s.chat}
-      aria-label={c.title}
+      className={className ? `${s.chat} ${className}` : s.chat}
+      aria-label={title}
       aria-busy={state.running}
       onKeyDown={(e) => {
         // Nothing typed here reaches the message's own shortcuts (Ctrl+Entrée sends it, Échap closes it).
@@ -85,7 +111,22 @@ export function ChatPanel({
         <span className={s.panelIcon}>
           <IconSparkle size="sm" />
         </span>
-        <h3 className={s.panelTitle}>{c.title}</h3>
+        <h3 className={s.panelTitle}>
+          {title}
+          {about ? <span className={s.chatAbout}>{about}</span> : null}
+        </h3>
+        {state.messages.length > 0 ? (
+          <IconButton
+            size="sm"
+            aria-label={c.reset}
+            icon={<IconPlus size="sm" />}
+            onPress={() => {
+              setApplied(null);
+              reset();
+              input.current?.focus();
+            }}
+          />
+        ) : null}
         <IconButton size="sm" aria-label={ta.panel.close} icon={<IconClose size="sm" />} onPress={onClose} />
       </div>
       {blocked ? (
@@ -95,9 +136,14 @@ export function ChatPanel({
           <div className={s.chatLog} ref={log} role="log" aria-label={c.log} aria-live="polite">
             {state.messages.length === 0 ? (
               <>
-                <p className={s.chatHint}>{c.context}</p>
+                <p className={s.chatHint}>{intro}</p>
+                {provider ? (
+                  <p className={s.chatHint}>
+                    {provider.local ? ta.sendsToLocal(provider.label) : ta.sendsTo(provider.label)}
+                  </p>
+                ) : null}
                 <div className={s.suggestions}>
-                  {c.suggestions.map((q) => (
+                  {suggestions.map((q) => (
                     <Button key={q} className={s.suggestion} onPress={() => ask(q)}>
                       {q}
                     </Button>
@@ -124,22 +170,17 @@ export function ChatPanel({
                   {m.role === 'assistant' && m.content && !writing ? (
                     <>
                       <div className={s.turnActions}>
-                        <UiButton
-                          onPress={() => {
-                            onReplace(m.content);
-                            setApplied({ index: i, how: 'replaced' });
-                          }}
-                        >
-                          {c.replace}
-                        </UiButton>
-                        <UiButton
-                          onPress={() => {
-                            onInsert(m.content);
-                            setApplied({ index: i, how: 'inserted' });
-                          }}
-                        >
-                          {c.insert}
-                        </UiButton>
+                        {actions.map((a) => (
+                          <UiButton
+                            key={a.id}
+                            onPress={() => {
+                              a.run(m.content);
+                              setApplied({ index: i, how: a.id });
+                            }}
+                          >
+                            {a.label}
+                          </UiButton>
+                        ))}
                         <UiButton
                           onPress={() => {
                             void navigator.clipboard
@@ -150,9 +191,9 @@ export function ChatPanel({
                           {done === 'copied' ? c.copied : c.copy}
                         </UiButton>
                       </div>
-                      {done === 'replaced' || done === 'inserted' ? (
+                      {done && done !== 'copied' ? (
                         <p role="status" className={s.chatHint}>
-                          {done === 'replaced' ? c.replaced : c.inserted}
+                          {actions.find((a) => a.id === done)?.done}
                         </p>
                       ) : null}
                     </>
@@ -177,7 +218,7 @@ export function ChatPanel({
               ref={input}
               className={s.chatInput}
               aria-label={c.inputLabel}
-              placeholder={c.placeholder}
+              placeholder={placeholder}
               rows={2}
               maxLength={4000}
               value={text}

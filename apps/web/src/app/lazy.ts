@@ -53,6 +53,10 @@ export const OAuthResultNotice = lazyRouteComponent(
   'OAuthResultNotice',
 );
 export const PgpHost = lazyRouteComponent(() => import('../pgp/PgpReader.tsx'), 'PgpHost');
+export const AssistantDock = lazyRouteComponent(
+  () => import('../screens/ai/AssistantDock.tsx'),
+  'AssistantDock',
+);
 export const ReadAssistantHost = lazyRouteComponent(
   () => import('../screens/ai/ReadAssistant.tsx'),
   'ReadAssistantHost',
@@ -117,6 +121,7 @@ const all = [
   ResetPage,
   IcsAttachmentButton,
   ReadAssistantHost,
+  AssistantDock,
   PgpHost,
   AddAccountFlow,
 ];

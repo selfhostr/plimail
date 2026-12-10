@@ -43,6 +43,7 @@ import { Marked } from '../../search/Highlight.tsx';
 import { type NotifyMenuKey, useNotifyMenu } from '../../settings/notifications/useNotifyMenu.ts';
 import { usePatchPreferences } from '../../settings/prefs.ts';
 import { t } from '../../strings.ts';
+import { usePublishDockMail } from '../ai/dock.ts';
 import { isIcsAttachment } from '../calendar/isIcs.ts';
 import { textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
@@ -172,6 +173,8 @@ export function ReadingPane(props: Props) {
   useEffect(() => setFind(null), [id]);
   const message = useMessage(id);
   const detail = message.data?.id === id ? message.data : undefined;
+  // The Assistant column talks about the message shown here.
+  usePublishDockMail(detail ? { id: detail.id, subject: detail.subject } : null);
   // The assistant is a chunk of its own: asked for as soon as a message is, so that it is there before the message.
   useEffect(() => {
     if (id) void load(ReadAssistantHost);
@@ -232,6 +235,7 @@ export function ReadingPane(props: Props) {
                   detail={detail}
                   ai={assistant.panel}
                   aiMenu={assistant.menu}
+                  aiToggle={assistant.toggle}
                   {...props}
                 />
               )}
@@ -270,6 +274,7 @@ const isMenuKey = (key: unknown): key is MenuKey => MENU_KEYS.includes(String(ke
 function Toolbar({
   detail,
   ai,
+  aiToggle,
   actions,
   onArchive,
   onDelete,
@@ -279,7 +284,7 @@ function Toolbar({
   now,
   threadId,
   ownAddresses,
-}: Props & { detail: Detail; ai: ReactNode }) {
+}: Props & { detail: Detail; ai: ReactNode; aiToggle: ReactNode }) {
   const entry = entryOfDetail(detail);
   const extra = useExtra();
   const target = targetOf(detail, entry, threadId);
@@ -327,6 +332,7 @@ function Toolbar({
 
   return (
     <>
+      {aiToggle}
       <MenuTrigger>
         <Button className={s.replyButton} icon={<IconReply />} aria-label={m.reply}>
           <IconChevronDown size="sm" />
@@ -466,8 +472,10 @@ async function unsubscribe(id: string) {
 }
 
 /** The open message, then the other messages of its thread, newest first, folded until opened. */
-function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: ReactNode }) {
-  const { detail, ai, aiMenu, threadId, unified } = props;
+function Conversation(
+  props: Props & { detail: Detail; ai: ReactNode; aiMenu: ReactNode; aiToggle: ReactNode },
+) {
+  const { detail, ai, aiMenu, aiToggle, threadId, unified } = props;
   const thread = useThread(threadId, unified);
   const hidden = useHiddenIds();
   const others = (thread.data?.messages ?? [])
@@ -484,7 +492,7 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
         primary
         count={props.threadCount}
         ai={ai}
-        toolbar={<Toolbar key={detail.id} {...props} detail={detail} ai={aiMenu} />}
+        toolbar={<Toolbar key={detail.id} {...props} detail={detail} ai={aiMenu} aiToggle={aiToggle} />}
       />
       {others.length > 0 ? (
         <section aria-label={t.thread.others} className={s.others}>

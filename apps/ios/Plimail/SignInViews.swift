@@ -9,67 +9,75 @@ struct ServerView: View {
     @FocusState private var editing: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 16) {
-                PlimailMark()
-                Text("Plimail")
-                    .kerning(-0.28)
-                    .plimailFont(28, weight: .semibold)
-                Text("Connectez-vous à votre serveur Plimail.")
-                    .plimailFont(15)
-                    .foregroundStyle(Color.ink2)
-                    .multilineTextAlignment(.center)
-            }
-            .padding(.top, 40)
+        // Scrolls when the screen is too short for it (landscape, the keyboard, large text); else the buttons
+        // sit at the bottom.
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    VStack(spacing: 16) {
+                        PlimailMark()
+                        Text("Plimail")
+                            .kerning(-0.28)
+                            .plimailFont(28, weight: .semibold)
+                        Text("Connectez-vous à votre serveur Plimail.")
+                            .plimailFont(15)
+                            .foregroundStyle(Color.ink2)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.top, 40)
 
-            FieldBox(label: "Serveur") {
-                TextField("", text: $address, prompt: Text(verbatim: "mail.exemple.org").foregroundStyle(Color.ink3))
-                    .keyboardType(.URL)
-                    .textContentType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.continue)
-                    .onSubmit(connect)
-                    .focused($editing)
-                    .accessibilityIdentifier("serverField")
-            }
-            .padding(.top, 48)
+                    FieldBox(label: "Serveur") {
+                        TextField("", text: $address, prompt: Text(verbatim: "mail.exemple.org").foregroundStyle(Color.ink3))
+                            .keyboardType(.URL)
+                            .textContentType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.continue)
+                            .onSubmit(connect)
+                            .focused($editing)
+                            .accessibilityIdentifier("serverField")
+                    }
+                    .padding(.top, 48)
 
-            ErrorText(message: model.errorMessage)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 12)
+                    ErrorText(message: model.errorMessage)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 12)
 
-            Spacer(minLength: 24)
+                    Spacer(minLength: 24)
 
-            VStack(spacing: 12) {
-                // Pairing with a signed-in computer: the QR holds the server, no address to type.
-                Button { scanning = true } label: {
-                    Label("Scanner un QR code", systemImage: "qrcode.viewfinder")
+                    VStack(spacing: 12) {
+                        // Pairing with a signed-in computer: the QR holds the server, no address to type.
+                        Button { scanning = true } label: {
+                            Label("Scanner un QR code", systemImage: "qrcode.viewfinder")
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(model.busy)
+                        .accessibilityIdentifier("scanQRButton")
+
+                        Button(action: connect) {
+                            if model.busy { ProgressView().tint(Color.ink) } else { Text("Identifiant et mot de passe") }
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .disabled(model.busy || address.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .accessibilityIdentifier("credentialsButton")
+
+                        Text("Le QR code s'affiche dans Plimail sur ordinateur :\nRéglages › Sécurité › Appareils.")
+                            .plimailFont(13)
+                            .lineSpacing(3)
+                            .foregroundStyle(Color.ink2)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 8)
+                    }
                 }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(model.busy)
-                .accessibilityIdentifier("scanQRButton")
-
-                Button(action: connect) {
-                    if model.busy { ProgressView().tint(Color.ink) } else { Text("Identifiant et mot de passe") }
-                }
-                .buttonStyle(SecondaryButtonStyle())
-                .disabled(model.busy || address.trimmingCharacters(in: .whitespaces).isEmpty)
-                .accessibilityIdentifier("credentialsButton")
-
-                Text("Le QR code s'affiche dans Plimail sur ordinateur :\nRéglages › Sécurité › Appareils.")
-                    .plimailFont(13)
-                    .lineSpacing(3)
-                    .foregroundStyle(Color.ink2)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 8)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 16)
+                .frame(minHeight: proxy.size.height)
+                .contentShape(Rectangle())
+                .onTapGesture { editing = false }
             }
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 16)
-        .contentShape(Rectangle())
-        .onTapGesture { editing = false }
         .background(Color.canvas.ignoresSafeArea())
         .foregroundStyle(Color.ink)
         .onAppear { address = model.savedAddress }
@@ -167,32 +175,39 @@ private struct StepScreen<Fields: View, Action: View>: View {
     @ViewBuilder let action: Action
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button(action: backAction) {
-                Label(back, systemImage: "chevron.left").plimailFont(16)
+        // Scrolls when the screen is too short for it (landscape, the keyboard, large text).
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Button(action: backAction) {
+                        Label(back, systemImage: "chevron.left").plimailFont(16)
+                    }
+                    .foregroundStyle(Color.info)
+                    .frame(minHeight: 44)
+                    .padding(.leading, -4)
+
+                    Text(title)
+                        .plimailFont(28, weight: .semibold)
+                        .padding(.top, 16)
+                    Text(subtitle)
+                        .plimailFont(15)
+                        .foregroundStyle(Color.ink2)
+                        .padding(.top, 6)
+
+                    VStack(spacing: 16) { fields }
+                        .padding(.top, 32)
+                    ErrorText(message: model.errorMessage)
+                        .padding(.top, 12)
+
+                    Spacer(minLength: 24)
+                    action
+                }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 16)
+                .frame(minHeight: proxy.size.height)
             }
-            .foregroundStyle(Color.info)
-            .frame(minHeight: 44)
-            .padding(.leading, -4)
-
-            Text(title)
-                .plimailFont(28, weight: .semibold)
-                .padding(.top, 16)
-            Text(subtitle)
-                .plimailFont(15)
-                .foregroundStyle(Color.ink2)
-                .padding(.top, 6)
-
-            VStack(spacing: 16) { fields }
-                .padding(.top, 32)
-            ErrorText(message: model.errorMessage)
-                .padding(.top, 12)
-
-            Spacer(minLength: 24)
-            action
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 16)
         .background(Color.canvas.ignoresSafeArea())
         .foregroundStyle(Color.ink)
     }

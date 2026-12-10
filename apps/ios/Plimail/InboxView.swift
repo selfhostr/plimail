@@ -166,7 +166,14 @@ struct InboxView: View {
                         .accessibilityIdentifier("selectionDoneButton")
                 }
             }
-            if store.isOffline && store.sample == nil { OfflineBanner() }
+            if store.isOffline && store.sample == nil {
+                OfflineBanner()
+            } else if failed, !feed.messages.isEmpty {
+                // The list on screen is the one this phone kept: the server did not give a newer one.
+                OfflineBanner(
+                    text: "Liste non mise à jour : le serveur n'a pas pu la donner. Tirez pour réessayer.",
+                    symbol: "exclamationmark.triangle", identifier: "staleBanner")
+            }
             chips
             SearchField(text: $query, prompt: String(localized: "Rechercher"))
         }
@@ -801,10 +808,13 @@ struct InboxView: View {
         let model = self.model
         let list = $feed
         let found = $results
+        // Once only: the list may have been read again meanwhile, with the message still on the server.
         let putBack: @MainActor () -> Void = {
-            if let index { list.wrappedValue.messages.insert(message, at: min(index, list.wrappedValue.messages.count)) }
-            if let resultIndex, found.wrappedValue != nil {
-                found.wrappedValue!.insert(message, at: min(resultIndex, found.wrappedValue!.count))
+            if let index, !list.wrappedValue.messages.contains(where: { $0.id == message.id }) {
+                list.wrappedValue.messages.insert(message, at: min(index, list.wrappedValue.messages.count))
+            }
+            if let resultIndex, let shown = found.wrappedValue, !shown.contains(where: { $0.id == message.id }) {
+                found.wrappedValue?.insert(message, at: min(resultIndex, shown.count))
             }
         }
         store.show(
@@ -952,10 +962,14 @@ extension [Mailbox] {
     .background(Color.canvas)
 }
 
-/// The discreet line over the list while the phone has no network.
+/// The discreet line over the list while the phone has no network, or when the server gave no newer list.
 private struct OfflineBanner: View {
+    var text: LocalizedStringKey = "Hors ligne · courrier enregistré sur ce téléphone"
+    var symbol = "wifi.slash"
+    var identifier = "offlineBanner"
+
     var body: some View {
-        Label("Hors ligne · courrier enregistré sur ce téléphone", systemImage: "wifi.slash")
+        Label(text, systemImage: symbol)
             .font(.footnote)
             .foregroundStyle(Color.ink2)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -963,7 +977,7 @@ private struct OfflineBanner: View {
             .padding(.vertical, 8)
             .background(Color.surface2, in: RoundedRectangle(cornerRadius: 10))
             .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("offlineBanner")
+            .accessibilityIdentifier(identifier)
     }
 }
 

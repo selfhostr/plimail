@@ -337,13 +337,18 @@ struct NotificationsView: View {
         return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
+    /// Only a successful read enables the controls: one touch would otherwise save the defaults over the
+    /// server's hours.
     private func load() async {
         let store = self.store
         let model = self.model
-        defer { loaded = true }
-        guard store.sample == nil else { return }
+        guard store.sample == nil else {
+            loaded = true
+            return
+        }
         do {
             hours = try await store.client.settings().quietHours
+            loaded = true
         } catch {
             failure = model.failure(error)
         }
@@ -456,13 +461,17 @@ struct LockSettingsView: View {
             .accessibilityIdentifier(id)
     }
 
+    /// Only a successful read enables the delay: "Jamais" is the default, not the account's setting.
     private func load() async {
         let store = self.store
         let model = self.model
-        defer { loaded = true }
-        guard store.sample == nil else { return }
+        guard store.sample == nil else {
+            loaded = true
+            return
+        }
         do {
             minutes = try await store.client.settings().autoLockMinutes ?? 0
+            loaded = true
         } catch {
             failure = model.failure(error)
         }

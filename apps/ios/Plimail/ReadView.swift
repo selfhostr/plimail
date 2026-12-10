@@ -211,7 +211,7 @@ struct ReadView: View {
                 .plimailFont(13, weight: .medium)
                 .foregroundStyle(Color.ink)
                 .padding(.horizontal, 10)
-                .frame(height: 32)
+                .frame(minHeight: 32)
                 .background(Color.lineStrong, in: RoundedRectangle(cornerRadius: 8))
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -347,6 +347,8 @@ struct ReadView: View {
             async let headers = client.message(id: id)
             async let body = client.body(messageId: id)
             let (loadedDetail, loadedBody) = try await (headers, body)
+            // Stepped to another message meanwhile: this answer is not for the screen any more.
+            guard current.id == id else { return }
             detail = loadedDetail
             content = loadedBody
             store.remember(loadedDetail, body: loadedBody)
@@ -359,7 +361,7 @@ struct ReadView: View {
                 await PushCenter.shared.refreshBadge(client: client)
             }
         } catch {
-            guard let message = model.failure(error) else { return }
+            guard let message = model.failure(error), current.id == id else { return }
             if detail == nil || content == nil {
                 // The server out of reach: the copy this phone kept, if it was opened before.
                 if let kept = await store.keptMessage(id: id), current.id == id {
@@ -386,10 +388,13 @@ struct ReadView: View {
         let store = self.store
         let model = self.model
         guard store.sample == nil else { return }
+        let id = current.id
         showingImages = true
         defer { showingImages = false }
         do {
-            content = try await store.client.body(messageId: current.id, remoteImages: true)
+            let withImages = try await store.client.body(messageId: id, remoteImages: true)
+            // Not over the body of the message stepped to meanwhile.
+            if current.id == id { content = withImages }
         } catch {
             if let message = model.failure(error) { store.show(message, isError: true) }
         }
@@ -609,31 +614,41 @@ struct MoveSheet: View {
     let currentPath: String
     let choose: (Mailbox) -> Void
     @State private var mailboxes: [Mailbox]?
+    /// Why the list is empty: the app's toast is behind this sheet.
+    @State private var failure: String?
+
+    private var targets: [Mailbox] { (mailboxes ?? []).filter { $0.path != currentPath } }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                Card {
-                    ForEach((mailboxes ?? []).filter { $0.path != currentPath }) { mailbox in
-                        Button {
-                            dismiss()
-                            choose(mailbox)
-                        } label: {
-                            HStack {
-                                Text(mailbox.title).plimailFont(16).foregroundStyle(Color.ink)
-                                Spacer()
+                if mailboxes == nil {
+                    ProgressView().tint(Color.ink2).frame(maxWidth: .infinity).padding(32)
+                } else if targets.isEmpty {
+                    EmptyState(text: failure ?? String(localized: "Aucun autre dossier."))
+                        .frame(maxWidth: .infinity)
+                } else {
+                    Card {
+                        ForEach(targets) { mailbox in
+                            Button {
+                                dismiss()
+                                choose(mailbox)
+                            } label: {
+                                HStack {
+                                    Text(mailbox.title).plimailFont(16).foregroundStyle(Color.ink)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 48)
+                                .contentShape(Rectangle())
                             }
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 48)
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .overlay(alignment: .bottom) { RowDivider() }
+                            .accessibilityIdentifier("moveTo-\(mailbox.path)")
                         }
-                        .buttonStyle(.plain)
-                        .overlay(alignment: .bottom) { RowDivider() }
-                        .accessibilityIdentifier("moveTo-\(mailbox.path)")
                     }
+                    .padding(16)
                 }
-                .padding(16)
-                .overlay { if mailboxes == nil { ProgressView().tint(Color.ink2) } }
             }
             .background(Color.canvas.ignoresSafeArea())
             .navigationTitle("Déplacer vers")
@@ -659,8 +674,8 @@ struct MoveSheet: View {
         do {
             mailboxes = try await store.client.mailboxes(accountId: accountId).filter { !$0.isHidden }.sortedForDisplay()
         } catch {
+            failure = model.failure(error) ?? String(localized: "Impossible de charger les dossiers.")
             mailboxes = []
-            if let message = model.failure(error) { store.show(message, isError: true) }
         }
     }
 }

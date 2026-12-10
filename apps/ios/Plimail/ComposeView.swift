@@ -780,7 +780,7 @@ struct FlowLayout: Layout {
         var line: CGFloat = 0
         var widest: CGFloat = 0
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            let size = fitted(subview, width)
             if x > 0, x + size.width > width {
                 x = 0
                 y += line + spacing
@@ -798,7 +798,7 @@ struct FlowLayout: Layout {
         var y = bounds.minY
         var line: CGFloat = 0
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            let size = fitted(subview, bounds.width)
             if x > bounds.minX, x + size.width > bounds.maxX {
                 x = bounds.minX
                 y += line + spacing
@@ -811,6 +811,13 @@ struct FlowLayout: Layout {
             x += size.width + spacing
             line = max(line, size.height)
         }
+    }
+
+    /// A view's own size, no wider than a line: a long address is cut short rather than drawn past the edge.
+    private func fitted(_ subview: LayoutSubview, _ width: CGFloat) -> CGSize {
+        let natural = subview.sizeThatFits(.unspecified)
+        guard natural.width > width else { return natural }
+        return subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
     }
 }
 

@@ -37,14 +37,6 @@ export const PgpVerifyPassword = z.object({ ok: z.boolean(), hasPassword: z.bool
 /** `GET /api/contact-groups` and `/suggest`. */
 export const ContactGroupsEmpty = z.object({ groups: V11EmptyList });
 
-export const ApiTokensDisabled = z.object({
-  enabled: z.literal(false),
-  reauth: z.enum(['password', 'totp', 'totpSetup', 'oidc']),
-  expiryChoices: z.array(z.number()).length(0),
-  maxTokens: z.number(),
-  tokens: V11EmptyList,
-});
-
 /** The only AI route that answers 200: every AI control in the front reads `enabled`. */
 export const AiStatusOff = z.object({
   enabled: z.literal(false),
@@ -142,38 +134,6 @@ export const v11EmptyRoutes = defineRoutes([
     auth: 'session',
     responses: { 401: ErrorBody, 404: V11NotAvailable },
     spec: 'specs/api/v1-1-empty.md#contactgroupsremovemember',
-  },
-  {
-    id: 'apiTokens.self',
-    method: 'GET',
-    path: '/api/api-tokens/self',
-    auth: 'none',
-    responses: { 401: ErrorBody },
-    spec: 'specs/api/v1-1-empty.md#apitokensself',
-  },
-  {
-    id: 'apiTokens.list',
-    method: 'GET',
-    path: '/api/api-tokens',
-    auth: 'session',
-    responses: { 401: ErrorBody, 200: ApiTokensDisabled },
-    spec: 'specs/api/v1-1-empty.md#apitokenslist',
-  },
-  {
-    id: 'apiTokens.create',
-    method: 'POST',
-    path: '/api/api-tokens',
-    auth: 'session',
-    responses: { 401: ErrorBody, 403: ErrorBody },
-    spec: 'specs/api/v1-1-empty.md#apitokenscreate',
-  },
-  {
-    id: 'apiTokens.revoke',
-    method: 'DELETE',
-    path: '/api/api-tokens/:id',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#apitokensrevoke',
   },
   {
     id: 'integrations.list',

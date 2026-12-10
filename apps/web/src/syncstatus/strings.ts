@@ -1,7 +1,9 @@
 // French copy of the sync status page, the account dots and the notification centre.
-const n = (count: number) => count.toLocaleString('fr');
+import { defineStrings, formatNumber } from '../i18n/core.ts';
 
-export const ts = {
+const n = (count: number) => formatNumber(count);
+
+export const ts = defineStrings('syncstatus.strings.ts', {
   title: 'État de la synchronisation',
   sub: "Ce que le serveur sait de chaque compte, dossier par dossier. Une valeur que le serveur n'a pas relevée récemment est marquée comme telle.",
   nav: 'État de la synchronisation',
@@ -161,4 +163,4 @@ export const ts = {
     releaseNotes: 'Notes de version',
     noSubject: '(sans objet)',
   },
-};
+});

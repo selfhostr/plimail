@@ -59,7 +59,7 @@ function headBlock(header: PrintHeader, labels: PrintLabels): string {
 
 function paper(title: string, css: string, body: string): string {
   return [
-    '<!doctype html><html lang="fr"><head><meta charset="utf-8">',
+    `<!doctype html><html lang="${escapeHtml(document.documentElement.lang || 'fr')}"><head><meta charset="utf-8">`,
     `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src 'self' data:">`,
     `<title>${escapeHtml(title)}</title>`,
     `<style>${css}</style>`,

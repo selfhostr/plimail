@@ -1,5 +1,6 @@
 // French copy of the extra pages: errors, 404, help, about, what's new, tab titles.
-export const p = {
+import { defineStrings } from '../i18n/core.ts';
+export const p = defineStrings('pages.strings.p', {
   appName: 'Plimail',
   backToMail: 'Retour au courrier',
   reload: 'Recharger',
@@ -103,6 +104,6 @@ export const p = {
     logout: 'Se déconnecter',
   },
   titles: { notFound: 'Page introuvable', error: 'Erreur' },
-};
+});
 export const DOCS_URL = 'https://github.com/selfhostr/plimail#readme';
 export const SOURCE_URL = 'https://github.com/selfhostr/plimail';

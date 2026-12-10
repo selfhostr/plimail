@@ -6,6 +6,7 @@
 // number the server has not observed recently is never shown as if it were certain.
 import type { BackfillProgress } from '@plimail/client';
 import type { Account, Folder } from '../app/api.ts';
+import { formatDate } from '../i18n/core.ts';
 import type { AccountSyncStatus, FolderSyncStatus } from './routes.ts';
 import { ts } from './strings.ts';
 
@@ -36,10 +37,8 @@ export function causeOf(code: string | null | undefined): Cause {
   return { id, ...ts.causes[id], action: causeAction[id] };
 }
 
-const LOCALE = 'fr';
-
 function time(at: Date): string {
-  return at.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+  return formatDate(at, { hour: '2-digit', minute: '2-digit' });
 }
 
 /** "à l'instant", "il y a 4 min", "il y a 3 h", then "le 30 nov. à 08:00". */
@@ -48,7 +47,7 @@ export function agoLabel(at: Date, now: Date): string {
   if (ms < 60_000) return ts.ago.now;
   if (ms < 3_600_000) return ts.ago.minutes(Math.floor(ms / 60_000));
   if (ms < 12 * 3_600_000) return ts.ago.hours(Math.floor(ms / 3_600_000));
-  return ts.ago.on(at.toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' }), time(at));
+  return ts.ago.on(formatDate(at, { day: 'numeric', month: 'short' }), time(at));
 }
 
 /** "25 min", "3 h", "2 jours". */

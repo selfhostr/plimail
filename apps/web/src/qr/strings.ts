@@ -1,6 +1,7 @@
 // Texts of the QR sign-in screens (specs/api/auth.md#qr-sign-in): connect a phone from Réglages > Sécurité,
 // sign a browser in from the phone on the login page.
-export const qr = {
+import { defineStrings } from '../i18n/core.ts';
+export const qr = defineStrings('qr.strings.qr', {
   soon: 'Bientôt disponible',
   secureOnly: 'Disponible uniquement sur une connexion sécurisée (HTTPS).',
   qrLabel: 'Code QR',
@@ -77,4 +78,4 @@ export const qr = {
     error: 'La connexion n’a pas pu aboutir. Générez un nouveau code.',
     back: 'Utiliser un mot de passe',
   },
-};
+});

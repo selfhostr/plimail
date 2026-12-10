@@ -1,5 +1,6 @@
 // French UI copy of the shell. It moves to `packages/i18n` (English keys, fr catalogue) when that lands.
-export const t = {
+import { defineStrings } from './i18n/core.ts';
+export const t = defineStrings('shell', {
   skipToContent: 'Aller au contenu',
   compose: 'Écrire',
   allInboxes: 'Toutes les boîtes',
@@ -1030,7 +1031,7 @@ export const t = {
     themeLight: 'Clair',
     themeSystem: 'Système',
     language: 'Langue',
-    languages: { fr: 'Français', en: 'English', de: 'Deutsch' },
+    toReview: 'à relire',
     textSize: 'Taille du texte',
     sizeSmall: 'Petite',
     sizeNormal: 'Normale',
@@ -1451,4 +1452,4 @@ export const t = {
       finish: 'Ouvrir mon courrier',
     },
   },
-} as const;
+} as const);

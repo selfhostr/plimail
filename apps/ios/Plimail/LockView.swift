@@ -4,7 +4,10 @@ import SwiftUI
 
 /// docs/design/mobile/Lock.dc.html: the account's PIN when the app comes back after the account's delay, checked
 /// by the server (`auth.unlock`: five wrong ones sign this device out), or Face ID / Touch ID on this device.
-/// A PIN has 4 to 6 digits: "OK" sends it, so that a longer PIN never burns a try at its fourth digit.
+/// A PIN has 4 to 6 digits, and the server says how many (`lockPinLength`): that many boxes, and the last digit
+/// sends it by itself, as on the web. While the length is unknown (a PIN set before the server counted them, until
+/// its next unlock) "OK" sends a shorter PIN, so that it never burns a try at its fourth digit, and the sixth digit
+/// sends it by itself.
 struct LockView: View {
     @Environment(AppModel.self) private var model
     let user: User
@@ -14,6 +17,12 @@ struct LockView: View {
     @State private var biometry: LABiometryType = .none
 
     private let keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
+
+    /// The PIN's length when the server knows it.
+    private var length: Int? { model.lockSettings?.pinLength }
+    private var maxDigits: Int { length ?? 6 }
+    /// "OK": for a PIN of unknown length, or to send again a full PIN the server could not check (offline).
+    private var canSubmit: Bool { pin.count >= 4 && !checking && (length == nil || pin.count == length) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,13 +37,13 @@ struct LockView: View {
                 .foregroundStyle(message == nil ? Color.ink2 : Color.warningInk)
                 .padding(.top, 6)
                 .accessibilityIdentifier("lockMessage")
-            dots.padding(.top, 36)
+            boxes.padding(.top, 36)
             Button(String(localized: "OK")) { Task { await submit() } }
                 .plimailFont(16, weight: .semibold)
                 .foregroundStyle(Color.info)
                 .frame(minWidth: 44, minHeight: 44)
-                .opacity(pin.count >= 4 && !checking ? 1 : 0)
-                .disabled(pin.count < 4 || checking)
+                .opacity(canSubmit ? 1 : 0)
+                .disabled(!canSubmit)
                 .accessibilityIdentifier("lockSubmit")
                 .padding(.vertical, 8)
             keypad
@@ -58,17 +67,22 @@ struct LockView: View {
         }
     }
 
-    private var dots: some View {
-        HStack(spacing: 18) {
-            ForEach(0..<max(4, pin.count), id: \.self) { index in
-                Circle()
-                    .fill(index < pin.count ? Color.ink : Color.clear)
-                    .overlay { if index >= pin.count { Circle().stroke(Color.connector, lineWidth: 2) } }
-                    .frame(width: 14, height: 14)
+    /// One box per digit: the PIN's length when known, else at least four and one more per digit typed.
+    private var boxes: some View {
+        HStack(spacing: 10) {
+            ForEach(0..<(length ?? max(4, pin.count)), id: \.self) { index in
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(index == pin.count ? Color.info : Color.connector, lineWidth: 2)
+                    .frame(width: 36, height: 44)
+                    .overlay {
+                        if index < pin.count { Circle().fill(Color.ink).frame(width: 12, height: 12) }
+                    }
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(localized: "\(pin.count) chiffres saisis"))
+        .accessibilityLabel(
+            length.map { String(localized: "\(pin.count) chiffres saisis sur \($0)") }
+                ?? String(localized: "\(pin.count) chiffres saisis"))
     }
 
     private var keypad: some View {
@@ -100,12 +114,14 @@ struct LockView: View {
     }
 
     private func type(_ digit: String) {
-        guard pin.count < 6 else { return }
+        guard pin.count < maxDigits, !checking else { return }
         message = nil
         pin += digit
+        if pin.count == maxDigits { Task { await submit() } }
     }
 
     private func submit() async {
+        guard !checking, pin.count >= 4 else { return }
         checking = true
         defer { checking = false }
         switch await model.unlock(pin: pin) {

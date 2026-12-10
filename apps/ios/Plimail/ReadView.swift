@@ -32,6 +32,8 @@ struct ReadView: View {
     @State private var pgp: PGPReader?
     /// The task that reads it: stopped when the message changes or the reader goes.
     @State private var pgpTask: Task<Void, Never>?
+    /// The sender's address shown with a tap on the name, when the user turned it off beside the name.
+    @State private var revealsAddress = false
 
     init(
         summary: MessageSummary, neighbours: [MessageSummary], scope: MailScope,
@@ -162,22 +164,38 @@ struct ReadView: View {
     private var sender: some View {
         let name = detail?.from?.label ?? current.sender
         let email = detail?.from?.email ?? current.fromEmail ?? ""
+        let hasAddress = !email.isEmpty && email.caseInsensitiveCompare(name) != .orderedSame
+        // The address beside the name, so that a display name cannot pass for someone else's, as on the web; turned
+        // off in the preferences, the name alone, the address a tap away. On a second line when both do not fit.
+        let showsAddress = hasAddress && (store.preferences.showSenderAddress || revealsAddress)
+        let nameText = Text(name)
+            .plimailFont(15, weight: .semibold)
+            .foregroundStyle(Color.ink)
+            .accessibilityValue(hasAddress && !showsAddress ? email : "")
+            .accessibilityIdentifier("senderName")
+        let emailText = Text(email)
+            .plimailFont(13)
+            .foregroundStyle(Color.ink2)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .textSelection(.enabled)
+            .accessibilityIdentifier("senderEmail")
         return HStack(alignment: .center, spacing: 12) {
             InitialAvatar(initial: current.senderInitial)
             VStack(alignment: .leading, spacing: 2) {
-                Text(name)
-                    .plimailFont(15, weight: .semibold)
-                    .foregroundStyle(Color.ink)
-                    .lineLimit(2)
-                    .accessibilityIdentifier("senderName")
-                if !email.isEmpty, email != name {
-                    Text(email)
-                        .plimailFont(13)
-                        .foregroundStyle(Color.ink2)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-                        .accessibilityIdentifier("senderEmail")
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        nameText.lineLimit(1)
+                        if showsAddress { emailText }
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        nameText.lineLimit(2)
+                        if showsAddress { emailText }
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if hasAddress, !store.preferences.showSenderAddress { revealsAddress.toggle() }
                 }
                 Text(recipientsLine)
                     .plimailFont(13)
@@ -334,6 +352,7 @@ struct ReadView: View {
         pgp = nil
         pgpTask?.cancel()
         pgpTask = nil
+        revealsAddress = false
         bodyHeight = 1
         if let sample = store.sample {
             detail = sample.detail

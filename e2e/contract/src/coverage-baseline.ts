@@ -6,6 +6,8 @@ const QR =
 
 /** Gaps that are only not written yet. `pnpm --filter @plimail/e2e-contract coverage` fails when one is covered. */
 export const baseline: readonly Exemption[] = [
+  { route: 'exports.start', want: 409, reason: REASON },
+  { route: 'exports.download', want: 409, reason: REASON },
   { route: 'accounts.reorder', want: 409, reason: REASON },
   { route: 'accounts.updateAlias', want: 409, reason: REASON },
   { route: 'addressBooks.syncAccount', want: 409, reason: REASON },

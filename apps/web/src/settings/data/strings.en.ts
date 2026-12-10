@@ -26,6 +26,8 @@ export const d: Shape<typeof fr> = {
   none: 'Nothing to export',
   choose: 'Choose…',
   allTitle: 'Export everything',
+  allHint:
+    'Settings, accounts (without passwords), signatures, rules, contacts and calendars. Your mail stays with your provider: use the .mbox export per folder or your IMAP client. Tasks stay on your CalDAV server.',
   allStart: 'Prepare the archive',
   allStarting: 'Starting…',
   allQueued: 'Waiting to start',

@@ -27,6 +27,7 @@ export const k: Shape<typeof frK> = {
   /** The subtitle under the title of each page a tab stacks. */
   partHints: {
     behaviour: 'Come la posta reagisce alle tue azioni.',
+    compose: 'Il carattere, la dimensione e il colore del testo di ogni nuovo messaggio.',
     shortcuts: 'I tasti per le azioni dell’elenco dei messaggi.',
     accounts:
       'Le tue caselle, i calendari CalDAV e le rubriche CardDAV, e il loro stato di sincronizzazione.',

@@ -537,6 +537,7 @@ export const part2: Pick<
       folderRename: 'Rinomina la cartella (nella barra laterale)',
       folderMenu: 'Menu della cartella (nella barra laterale)',
       listArrows: 'Scorri l’elenco e apri il messaggio (↑ ↓, Home, Fine, Pag↑, Pag↓)',
+      assistant: 'Apri o chiudi l’assistente IA',
       next: 'Messaggio successivo',
       previous: 'Messaggio precedente',
       open: 'Apri il messaggio',

@@ -94,6 +94,7 @@ export const part3: Pick<
   /** The pages a tab stacks, under their own titles. */
   parts: {
     behaviour: 'Verhalten',
+    compose: 'Verfassen',
     shortcuts: 'Tastenkürzel',
     accounts: 'Konten',
     data: 'Daten und Datenschutz',
@@ -116,6 +117,18 @@ export const part3: Pick<
     themeSystem: 'System',
     language: 'Sprache',
     toReview: 'zu prüfen',
+    composeFont: 'Schriftart',
+    composeFontInfo:
+      'Gilt für jede neue Nachricht, Antwort und Weiterleitung und ist für den Empfänger sichtbar.',
+    composeFontDefault: 'Standard des Clients',
+    composeSize: 'Grösse',
+    composeSizeDefault: 'Standard',
+    composeColor: 'Textfarbe',
+    composeColorDefault: 'Standard',
+    composePlain: 'Als reinen Text senden',
+    composePlainHint: 'Ohne Formatierung: Nachrichten werden ohne HTML-Teil gesendet.',
+    composePreview: 'Vorschau',
+    composePreviewText: 'Guten Tag, hier eine Vorschau des Texts Ihrer Nachrichten. 0123456789',
     textSize: 'Textgrösse',
     sizeSmall: 'Klein',
     sizeNormal: 'Normal',

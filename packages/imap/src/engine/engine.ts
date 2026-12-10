@@ -50,7 +50,9 @@ import {
   removeMessages,
   renameFolder,
   type SetFlagsReport,
+  type SetKeywordsReport,
   setFlags,
+  setKeywords,
 } from '../actions/index.ts';
 import { type ActionLogger, fetchIdentities, groupBy, KeyedMutex } from '../actions/types.ts';
 import {
@@ -898,7 +900,7 @@ export class ImapMailEngine implements MailEngine {
   /** STORE on every ref that still names its message (UIDVALIDITY, then Message-ID); per-ref answer. */
   async setFlagsReport(refs: MessageRef[], flags: Flag[], mode: 'add' | 'remove'): Promise<SetFlagsReport> {
     this.refuseIfReadOnly('setFlags');
-    if (refs.length === 0) return { applied: [], gone: [], refused: [] };
+    if (refs.length === 0) return { applied: [], gone: [], refused: [], skipped: [] };
     let report: SetFlagsReport;
     const counts = this.countsAfterStore(refs);
     try {
@@ -920,6 +922,36 @@ export class ImapMailEngine implements MailEngine {
           gone: report.gone.length,
         },
         'setFlags: refs that no longer name their message were not touched',
+      );
+      for (const [, group] of groupBy(untouched, (r) => `${r.accountId}\u0000${r.folder}`)) {
+        const [first] = group;
+        if (first) this.syncInBackground(first.accountId, first.folder);
+      }
+    }
+    return report;
+  }
+
+  /**
+   * Adds or removes IMAP keywords (the labels' `$plimail_...` flags). Same checks as `setFlagsReport`; a
+   * folder whose PERMANENTFLAGS cannot keep a keyword answers in `unsupported` and is left untouched. No
+   * durable retry: a failure throws and the caller says so, since nothing is promised to the user that the
+   * server did not confirm.
+   */
+  async setKeywords(
+    refs: MessageRef[],
+    keywords: string[],
+    mode: 'add' | 'remove',
+  ): Promise<SetKeywordsReport> {
+    this.refuseIfReadOnly('setFlags');
+    if (refs.length === 0 || keywords.length === 0) {
+      return { applied: [], gone: [], refused: [], unsupported: [] };
+    }
+    const report = await setKeywords(this.withClient, refs, keywords, mode);
+    const untouched = [...report.refused.map((r) => r.ref), ...report.gone];
+    if (untouched.length > 0) {
+      this.log.warn(
+        { refused: report.refused.length, gone: report.gone.length },
+        'setKeywords: refs that no longer name their message were not touched',
       );
       for (const [, group] of groupBy(untouched, (r) => `${r.accountId}\u0000${r.folder}`)) {
         const [first] = group;

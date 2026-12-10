@@ -1193,6 +1193,7 @@ describe('ImapMailEngine hardening', () => {
       applied: [ref(3, '<m3@x>', 7)],
       gone: [ref(9, '<m9@x>', 7)],
       refused: [{ ref: other, reason: 'mismatch' }],
+      skipped: [],
     });
     expect(stores()).toEqual([{ name: 'flagsAdd', args: ['3', ['\\Seen']] }]);
     // a vanished message is nothing left to flag, not a refusal

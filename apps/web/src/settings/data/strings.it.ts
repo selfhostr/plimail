@@ -26,6 +26,8 @@ export const d: Shape<typeof fr> = {
   none: 'Niente da esportare',
   choose: 'Scegli…',
   allTitle: 'Esporta tutto',
+  allHint:
+    'Impostazioni, account (senza password), firme, regole, contatti e calendari. La posta resta presso il tuo fornitore: usa l’esportazione .mbox per cartella o il tuo client IMAP. Le attività restano sul tuo server CalDAV.',
   allStart: 'Prepara l’archivio',
   allStarting: 'Avvio…',
   allQueued: 'In attesa di avvio',

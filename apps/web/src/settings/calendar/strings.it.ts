@@ -1,0 +1,26 @@
+import type { Shape } from '../../i18n/core.ts';
+import type { c as fr } from './strings.ts';
+export const c: Shape<typeof fr> = {
+  calendarsTitle: 'Calendari',
+  empty: 'Nessun calendario. Aggiungi un account CalDAV in Account.',
+  listLabel: (account: string) => `Calendari di ${account}`,
+  visible: (name: string) => `Mostra ${name}`,
+  readOnly: 'Sola lettura',
+  ignored: 'Ignorato',
+  menu: (name: string) => name,
+  rename: 'Modifica',
+  ignore: 'Ignora questo calendario',
+  unignore: 'Non ignorare più',
+  editTitle: 'Modifica calendario',
+  nameLabel: 'Nome visualizzato',
+  nameHint: 'Lascia vuoto per usare il nome del server.',
+  colorLabel: 'Colore',
+  prefsTitle: 'Visualizzazione',
+  timezone: 'Fuso orario',
+  weekStart: 'Primo giorno della settimana',
+  weeks: { monday: 'Lunedì', sunday: 'Domenica', saturday: 'Sabato' },
+  defaultCalendar: 'Calendario predefinito',
+  defaultCalendarHint: 'Quello per un nuovo evento. Altrimenti, l’ultimo calendario usato.',
+  tasks: 'Mostra le attività',
+  lastUsed: 'L’ultimo usato',
+};

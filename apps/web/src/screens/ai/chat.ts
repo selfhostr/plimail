@@ -1,12 +1,9 @@
-// The chat of "Discuter" in Écrire: the conversation so far goes to the server with each message, together with
-// what is being written and the message being answered, and the answer streams back.
-//
-// THE CONTRACT with the server (not in `@plimail/contract` yet; the mock is mocks/aiChat.ts):
+// The chat with the assistant: the conversation so far goes to the server with each message, together with
+// the context (what is being written and the message answered in Écrire, the message open in Courrier), and
+// the answer streams back. Contract: `ai.chat` (packages/contract/src/api/ai.ts, specs/api/ai.md#aichat); the
+// mock is mocks/aiChat.ts.
 //
 //   POST /api/ai/chat      Accept: text/event-stream      X-Requested-With: Plimail
-//   { "messages": [{ "role": "user" | "assistant", "content": string }, ...],   // the whole conversation, last = user
-//     "context":  { "draft":   { "subject": string, "text": string, "to": string[] },   // plain text, as typed now
-//                   "replyTo": { "messageId": string } | null } }                       // the server reads that mail itself
 //   200 text/event-stream:  `event: delta` `data: {"text": "..."}` (any number of times, pieces to append),
 //                           then `event: done` `data: {}`; or `event: error` `data: {"error": "...", "code": AiErrorCode, "retryAfter"?: n}`.
 //   Errors before the first byte are JSON `{ error, code }` with the same codes and statuses as `ai.run`.
@@ -19,8 +16,12 @@ export const CHAT_PATH = '/api/ai/chat';
 export type ChatMessage = { role: 'user' | 'assistant'; content: string };
 
 export type ChatContext = {
-  draft: { subject: string; text: string; to: string[] };
+  /** What is being written, as plain text; null in Courrier, where nothing is. */
+  draft: { subject: string; text: string; to: string[] } | null;
+  /** The message answered, with a draft only: the server reads that mail itself. */
   replyTo: { messageId: string } | null;
+  /** The message open in Courrier, without a draft only: read by the server like `replyTo`. */
+  message?: { messageId: string } | null;
 };
 
 export type ChatRequest = { messages: ChatMessage[]; context: ChatContext };

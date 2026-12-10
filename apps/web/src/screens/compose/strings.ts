@@ -1,7 +1,9 @@
 // The texts of the complete composer, next to the base ones in `src/strings.ts` (`t.composer`).
+
+import { defineStrings } from '../../i18n/core.ts';
 import { formatSize } from './draft.ts';
 
-export const tc = {
+export const tc = defineStrings('screens.compose.strings.tc', {
   invalidAddress: 'Adresse non valide',
   recent: 'Récent',
   signature: 'Signature',
@@ -45,4 +47,11 @@ export const tc = {
   readReceiptInfo: 'Le destinataire peut refuser : un accusé n’est jamais garanti.',
   backToMessage: 'Revenir au message',
   waitFiles: 'Attendez la fin de l’ajout des pièces jointes.',
-};
+});
+
+/** The byte units `formatSize` writes after a number. */
+export const tcUnits = defineStrings('screens.compose.strings.tcUnits', {
+  byte: 'o',
+  kilo: 'Ko',
+  mega: 'Mo',
+});

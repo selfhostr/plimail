@@ -33,7 +33,12 @@ export const UploadedAttachment = z.object({
  */
 export const ForwardedAttachment = z.object({ messageId: uuid, part: z.string() });
 
-export const ComposeFont = z.object({ family: z.string().optional(), size: z.string().optional() });
+export const ComposeFont = z.object({
+  family: z.string().optional(),
+  size: z.string().optional(),
+  /** `#rrggbb`: the default colour of the text. */
+  color: z.string().optional(),
+});
 
 /**
  * An OpenPGP message the browser made (RFC 3156), on an immediate send only (a scheduled message and a draft still

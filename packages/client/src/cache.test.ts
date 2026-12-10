@@ -336,6 +336,15 @@ describe('patchFlags', () => {
   it('does not add a field a row does not have', () => {
     expect(patchFlags({ id: 'm1', is_read: true }, byId)).toEqual({ id: 'm1', is_read: true });
   });
+
+  it('replaces the labels of a row that has them, and leaves a row without labels alone', () => {
+    const labelled = new Map([['m1', { id: 'm1', labels: ['a', 'b'] }]]);
+    const rows = { messages: [{ id: 'm1', labels: ['a'] }] };
+    const next = patchFlags(rows, labelled) as typeof rows;
+    expect(next.messages[0]?.labels).toEqual(['a', 'b']);
+    expect(patchFlags(next, labelled)).toBe(next);
+    expect(patchFlags({ id: 'm1', is_read: true }, labelled)).toEqual({ id: 'm1', is_read: true });
+  });
 });
 
 /** A promise the test settles by hand. */

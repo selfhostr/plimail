@@ -1,12 +1,12 @@
-// Réglages › Assistant IA: on or off, the provider, its key, the default translation language. The key goes
-// to the server and never comes back: the page only knows whether one is stored.
+// Réglages › Assistant IA: on or off, the account (the instance's, set by an admin with its model, or the
+// user's own: provider, key, model), the default translation language. A key goes to the server and never
+// comes back: the page only knows whether one is stored.
 
 import { ApiError } from '@plimail/client';
-import type { AiSettingsData } from '@plimail/contract';
 import { Button } from '@plimail/ui';
 import { Fragment, useState } from 'react';
 import a from '../screens/ai/Ai.module.css';
-import { useAiSettings, useUpdateAiSettings } from '../screens/ai/queries.ts';
+import { isAvailable, providerOf, useAiSettings, useUpdateAiSettings } from '../screens/ai/queries.ts';
 import { languages, ta } from '../screens/ai/strings.ts';
 import { Row, Select, Toggle } from './Controls.tsx';
 import { ErrorText, Grid, Group } from './kit/Kit.tsx';
@@ -23,7 +23,7 @@ export function AiFields() {
     return <ErrorText>{st.loadError}</ErrorText>;
   }
   const data = query.data;
-  if (data.providers.length === 0) {
+  if (!isAvailable(data)) {
     return (
       <Grid>
         <Group title={st.adminOff}>
@@ -33,10 +33,15 @@ export function AiFields() {
     );
   }
 
-  const provider = data.providers.find((p) => p.id === data.provider) ?? null;
+  const personal = data.source === 'personal';
+  const provider = personal ? (data.providers.find((p) => p.id === data.provider) ?? null) : null;
+  const sendsTo = providerOf(data);
   /** A change of provider or address that wipes the stored key says so once the server answers. */
   const moveAway = (patch: { provider?: string | null; baseUrl?: string | null }) =>
-    update.mutate(patch, { onSuccess: (next) => setCleared(data.hasKey && !next.hasKey) });
+    update.mutate(patch, {
+      // Back on the instance's account, the user's own key is no business of the page.
+      onSuccess: (next) => setCleared(data.hasKey && !next.hasKey && next.source === 'personal'),
+    });
   return (
     <>
       <Grid>
@@ -51,28 +56,43 @@ export function AiFields() {
         <Group title={st.sections.provider}>
           <Row
             label={st.provider}
+            info={data.instance && data.providers.length > 0 ? st.instanceHint : undefined}
             hint={[
-              provider ? (provider.local ? ta.sendsToLocal(provider.label) : ta.sendsTo(provider.label)) : '',
-              data.hasKey ? st.providerKeyWarning : '',
+              sendsTo ? (sendsTo.local ? ta.sendsToLocal(sendsTo.label) : ta.sendsTo(sendsTo.label)) : '',
+              personal && data.hasKey ? st.providerKeyWarning : '',
+              data.providers.length === 0 ? st.instanceOnly : '',
             ]
               .filter(Boolean)
               .join(' ')}
           >
-            {(aria) => (
-              <Select<string>
-                {...aria}
-                value={data.provider ?? ''}
-                onChange={(id) => moveAway({ provider: id || null })}
-                options={[
-                  ...(data.provider ? [] : [{ value: '', label: st.chooseProvider }]),
-                  ...data.providers.map((p) => ({
-                    value: p.id,
-                    label: p.local ? `${p.label}, ${st.providerLocal}` : p.label,
-                  })),
-                ]}
-              />
-            )}
+            {(aria) =>
+              data.providers.length === 0 && data.instance ? (
+                <span>{st.instanceOption(data.instance.label)}</span>
+              ) : (
+                <Select<string>
+                  {...aria}
+                  value={personal ? (data.provider ?? '') : ''}
+                  onChange={(id) => moveAway({ provider: id || null })}
+                  options={[
+                    ...(data.instance
+                      ? [{ value: '', label: st.instanceOption(data.instance.label) }]
+                      : personal
+                        ? []
+                        : [{ value: '', label: st.chooseProvider }]),
+                    ...data.providers.map((p) => ({
+                      value: p.id,
+                      label: p.local ? `${p.label}, ${st.providerLocal}` : p.label,
+                    })),
+                  ]}
+                />
+              )
+            }
           </Row>
+          {!personal && data.instance ? (
+            <Row label={st.model} hint={st.instanceModel}>
+              {() => <code>{data.instance?.model}</code>}
+            </Row>
+          ) : null}
           {provider ? (
             <Fragment key={provider.id}>
               {provider.needsBaseUrl ? (
@@ -93,7 +113,7 @@ export function AiFields() {
               />
               {provider.needsKey ? (
                 <KeyRow
-                  data={data}
+                  hasKey={data.hasKey}
                   onSave={(apiKey) => {
                     setCleared(false);
                     update.mutate({ apiKey });
@@ -137,8 +157,8 @@ export function AiFields() {
   );
 }
 
-/** A text setting saved when the field is left, not on each key. */
-function TextRow({
+/** A text setting saved when the field is left, not on each key. Also on the administration's AI page. */
+export function TextRow({
   label,
   info,
   value,
@@ -174,14 +194,22 @@ function TextRow({
   );
 }
 
-/** The key is typed, sent, and forgotten by the page. */
-function KeyRow({ data, onSave }: { data: AiSettingsData; onSave: (key: string | null) => void }) {
-  const [editing, setEditing] = useState(!data.hasKey);
+/** The key is typed, sent, and forgotten by the page. Also on the administration's AI page. */
+export function KeyRow({
+  hasKey,
+  onSave,
+  hint = st.keyHint,
+}: {
+  hasKey: boolean;
+  onSave: (key: string | null) => void;
+  hint?: string;
+}) {
+  const [editing, setEditing] = useState(!hasKey);
   const [key, setKey] = useState('');
   return (
-    <Row label={st.key} hint={data.hasKey ? st.keyStored : st.keyNone} info={st.keyHint}>
+    <Row label={st.key} hint={hasKey ? st.keyStored : st.keyNone} info={hint}>
       {(aria) =>
-        editing || !data.hasKey ? (
+        editing || !hasKey ? (
           <form
             className={a.keyForm}
             onSubmit={(e) => {

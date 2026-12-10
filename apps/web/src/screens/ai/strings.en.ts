@@ -8,6 +8,27 @@ export const ta: Shape<typeof fr> = {
   askPlaceholder: 'Ask something about this email…',
   draftLabel: 'Write from a few words',
   draftPlaceholder: 'A few words about what you want to write…',
+  assistantItem: { label: 'Assistant', hint: 'A conversation in the right-hand column' },
+  aiButton: 'AI',
+  search: {
+    button: 'Search with AI',
+    title: 'Search my mail',
+    intro:
+      'Describe the email you are looking for in your own words: the AI runs searches in your mailbox and lists what it finds.',
+    notice: (provider: string) =>
+      `AI search sends your request, the headers and short snippets of the emails found to ${provider}. Never the whole text of an email.`,
+    noticeLocal: (provider: string) =>
+      `AI search sends your request, the headers and short snippets of the emails found to this server's model (${provider}): nothing leaves the server.`,
+    placeholder: 'E.g. the Swisscom invoice from November',
+    suggestions: ['The Swisscom invoice from November', "Marc's emails about the quote", 'My train tickets'],
+    searching: 'Searching your mail…',
+    searched: (query: string) => `Search: ${query}`,
+    searchesLabel: 'Searches run',
+    foundLabel: (n: number) => (n === 1 ? '1 email found' : `${n} emails found`),
+    none: 'No email found.',
+    noSender: '(unknown sender)',
+    attachment: ', with attachment',
+  },
   read: {
     summarize: { label: 'Summarize', hint: 'The key points of the thread in 3 lines' },
     reply: { label: 'Write a reply', hint: 'A draft to review before sending' },
@@ -22,8 +43,6 @@ export const ta: Shape<typeof fr> = {
     tone: { label: 'Change the tone', hint: 'More formal, friendlier or more direct' },
   },
   chat: {
-    button: 'Assistant',
-    buttonHint: 'Chat with the writing assistant',
     title: 'Writing assistant',
     context:
       'The assistant reads your draft (subject, recipients, text) and the message you are replying to. Nothing in the draft changes without your click.',
@@ -50,9 +69,9 @@ export const ta: Shape<typeof fr> = {
     ],
   },
   dock: {
-    button: 'Assistant',
     title: 'Assistant',
     about: (subject: string) => `About “${subject}”`,
+    composeAbout: (subject: string) => `Draft “${subject}”`,
     readContext:
       'The assistant reads the open message and the earlier messages of its thread when you write to it. Each message has its own conversation.',
     noMail:

@@ -5,8 +5,12 @@
 // A request to agree for Thursday, or to be more polite, gets a whole body, as the server's prompt asks for one.
 // Messages stand in for failures: "panne" answers 502 `ai_unreachable`, "quota" 429 `ai_quota` (retryAfter 90),
 // "sans clé" 409 `ai_not_configured`.
+// Search mode (`context.search`) searches the mail fixtures with each word of 4 letters or more of the request in
+// turn, as the model would, until one finds something: a `search` event for each, then `found` and a sentence.
+import type { AiFoundMessage } from '@plimail/contract';
 import { HttpResponse, http } from 'msw';
 import { CHAT_PATH, type ChatRequest } from '../screens/ai/chat.ts';
+import { searchResults } from './mailFixtures.ts';
 
 /** The requests the mock received, for the tests. */
 export const chatRequests: ChatRequest[] = [];
@@ -25,6 +29,34 @@ export function setChatPace(ms: number) {
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** What search mode does with the request: the searches run, what they found, the sentence. */
+function searchFor(req: ChatRequest): { queries: string[]; found: AiFoundMessage[]; text: string } {
+  const asked = req.messages.at(-1)?.content.toLowerCase() ?? '';
+  const words = asked.match(/[\p{L}\d]{4,}/gu) ?? [];
+  const queries: string[] = [];
+  let found: AiFoundMessage[] = [];
+  for (const word of words.slice(0, 4)) {
+    queries.push(word);
+    found = searchResults(new Date(), word, { limit: 5 }).messages.map((m) => ({
+      id: m.id,
+      accountId: m.account_id,
+      folder: m.folder,
+      subject: m.subject,
+      fromName: m.from_name,
+      fromEmail: m.from_email,
+      date: m.date,
+      snippet: m.snippet,
+      isRead: m.is_read,
+      hasAttachments: m.has_attachments,
+    }));
+    if (found.length) break;
+  }
+  const text = found.length
+    ? `J’ai trouvé ${found.length === 1 ? 'un mail' : `${found.length} mails`} qui correspond${found.length === 1 ? '' : 'ent'}.`
+    : 'Je n’ai trouvé aucun mail qui corresponde.';
+  return { queries, found, text };
+}
 
 function answerTo(req: ChatRequest): string {
   const asked = req.messages.at(-1)?.content.toLowerCase() ?? '';
@@ -70,13 +102,21 @@ export const aiChatHandlers = [
       );
     }
     const enc = new TextEncoder();
-    const pieces = answerTo(body).match(/\S+\s*|\s+/g) ?? [];
+    const send = (event: string, data: unknown) =>
+      enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    const search = body.context.search ? searchFor(body) : null;
+    const pieces = (search ? search.text : answerTo(body)).match(/\S+\s*|\s+/g) ?? [];
     const stream = new ReadableStream<Uint8Array>({
       async start(ctrl) {
+        for (const query of search?.queries ?? []) {
+          if (paceMs) await wait(paceMs * 5);
+          ctrl.enqueue(send('search', { query }));
+        }
         for (const p of pieces) {
           if (paceMs) await wait(paceMs);
           ctrl.enqueue(enc.encode(`event: delta\ndata: ${JSON.stringify({ text: p })}\n\n`));
         }
+        if (search) ctrl.enqueue(send('found', { messages: search.found }));
         ctrl.enqueue(enc.encode('event: done\ndata: {}\n\n'));
         ctrl.close();
       },

@@ -14,6 +14,7 @@ import { folderLabel, folderRole } from '../../shell/folders.ts';
 import { shortcutsEnabled } from '../../shortcuts/enabled.ts';
 import { t } from '../../strings.ts';
 import { SyncButton } from '../../syncbutton/SyncButton.tsx';
+import { AiSearchButton } from '../ai/AiSearchButton.tsx';
 import { openCompose } from '../compose/store.ts';
 import { categoryOf } from './actions/categories.ts';
 import { ExtraProvider } from './actions/ExtraHost.tsx';
@@ -531,6 +532,7 @@ export function MailScreen({
               ) : (
                 <div className={s.searchRow}>
                   <SearchBox q={q} acc={acc} cat={cat} onCategory={filterCategory} onSearch={search} />
+                  <AiSearchButton />
                   {sortable(scope, searching) && (
                     <SortMenu
                       scope={scope}

@@ -245,7 +245,6 @@ export function ReadingPane(props: Props) {
                   detail={detail}
                   ai={assistant.panel}
                   aiMenu={assistant.menu}
-                  aiToggle={assistant.toggle}
                   {...props}
                 />
               )}
@@ -284,7 +283,6 @@ const isMenuKey = (key: unknown): key is MenuKey => MENU_KEYS.includes(String(ke
 function Toolbar({
   detail,
   ai,
-  aiToggle,
   actions,
   onArchive,
   onDelete,
@@ -294,7 +292,7 @@ function Toolbar({
   now,
   threadId,
   ownAddresses,
-}: Props & { detail: Detail; ai: ReactNode; aiToggle: ReactNode }) {
+}: Props & { detail: Detail; ai: ReactNode }) {
   const entry = entryOfDetail(detail);
   const extra = useExtra();
   const labels = useLabels();
@@ -343,7 +341,6 @@ function Toolbar({
 
   return (
     <>
-      {aiToggle}
       <MenuTrigger>
         <Button className={s.replyButton} icon={<IconReply />} aria-label={m.reply}>
           <IconChevronDown size="sm" />
@@ -483,10 +480,8 @@ async function unsubscribe(id: string) {
 }
 
 /** The open message, then the other messages of its thread, newest first, folded until opened. */
-function Conversation(
-  props: Props & { detail: Detail; ai: ReactNode; aiMenu: ReactNode; aiToggle: ReactNode },
-) {
-  const { detail, ai, aiMenu, aiToggle, threadId, unified } = props;
+function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: ReactNode }) {
+  const { detail, ai, aiMenu, threadId, unified } = props;
   const thread = useThread(threadId, unified);
   const hidden = useHiddenIds();
   const others = (thread.data?.messages ?? [])
@@ -508,7 +503,7 @@ function Conversation(
         primary
         count={props.threadCount}
         ai={ai}
-        toolbar={<Toolbar key={detail.id} {...props} detail={detail} ai={aiMenu} aiToggle={aiToggle} />}
+        toolbar={<Toolbar key={detail.id} {...props} detail={detail} ai={aiMenu} />}
       />
       {others.length > 0 ? (
         <section aria-label={t.thread.others} className={s.others}>

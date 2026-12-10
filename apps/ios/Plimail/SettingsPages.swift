@@ -761,14 +761,17 @@ private struct PGPImportSheet: View {
             }
         }
         .presentationBackground(Color.canvas)
-        .onChange(of: text) { _, value in inspect(value) }
+        // Read again at each change, off the main thread; a newer text cancels the reading of the one before.
+        .task(id: text) { await inspect(text) }
     }
 
-    private func inspect(_ value: String) {
+    private func inspect(_ value: String) async {
         keys = []
         problem = nil
         guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        guard let found = try? PGPEngine.inspect(value) else {
+        let found = try? await PGPEngine.inspect(value)
+        guard !Task.isCancelled, value == text else { return }
+        guard let found else {
             problem = String(localized: "Ce texte n'est pas une clé OpenPGP.")
             return
         }

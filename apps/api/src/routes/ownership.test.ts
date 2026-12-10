@@ -623,6 +623,10 @@ const CASES: Record<string, Case> = {
     error: MESSAGE,
     req: (v) => get(`/api/mail/messages/${v.messageId}/attachments/2/thumbnail`),
   },
+  'mail.getAttachmentScan': {
+    error: MESSAGE,
+    req: (v) => get(`/api/mail/messages/${v.messageId}/attachment-scan`),
+  },
   'mail.getAttachmentsZip': {
     error: MESSAGE,
     req: (v) => get(`/api/mail/messages/${v.messageId}/attachments.zip`),

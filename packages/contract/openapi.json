@@ -22804,6 +22804,86 @@
         }
       }
     },
+    "/api/mail/messages/{id}/attachment-scan": {
+      "get": {
+        "operationId": "mail_getAttachmentScan",
+        "tags": [
+          "mail"
+        ],
+        "description": "specs/api/mail-read.md#mailgetattachmentscan",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentScanResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/mail/messages/{id}/attachments.zip": {
       "get": {
         "operationId": "mail_getAttachmentsZip",
@@ -33321,6 +33401,70 @@
           "filename",
           "type",
           "size"
+        ]
+      },
+      "AttachmentScan": {
+        "type": "object",
+        "properties": {
+          "part": {
+            "type": "string"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/AttachmentScanVerdict"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttachmentScanReason"
+            }
+          },
+          "scanned": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "part",
+          "verdict",
+          "reasons",
+          "scanned"
+        ]
+      },
+      "AttachmentScanReason": {
+        "type": "string",
+        "enum": [
+          "dangerousExtension",
+          "riskyExtension",
+          "doubleExtension",
+          "hiddenName",
+          "typeMismatch",
+          "executableContent",
+          "macros",
+          "encryptedArchive",
+          "encryptedDocument",
+          "archiveExecutable",
+          "pdfScript"
+        ]
+      },
+      "AttachmentScanResponse": {
+        "type": "object",
+        "properties": {
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttachmentScan"
+            }
+          }
+        },
+        "required": [
+          "attachments"
+        ]
+      },
+      "AttachmentScanVerdict": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "warn",
+          "danger"
         ]
       },
       "AttachmentUpload": {

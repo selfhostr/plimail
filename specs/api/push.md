@@ -71,8 +71,12 @@ The decrypted JSON an app gets for new mail, at most 2897 bytes:
 - No mail content by default: the app fetches the message (`messageId`, the latest of the `count` new
   ones) over its authenticated connection. `unreadCount` (unread INBOX mail over the enabled accounts, the
   badge) is left out when it could not be read.
-- `from` (sender name, else address) and `subject` are added only when the install registered with
-  `previews: true`, cut on a grapheme boundary (ellipsis) to fit the relay's 3000-byte ciphertext cap.
+- `from` (sender name, else address), `subject` and `preview` (the start of the text: the message's
+  snippet, on one line, at most 600 JSON bytes; left out while the sync has not read it, which providers
+  without the snippet index never do) are added only when the install registered with `previews: true`,
+  cut on a grapheme boundary (ellipsis) to fit the relay's 3000-byte ciphertext cap: `preview` gives way
+  first, then `subject`, then `from`. The snippet is read once per push; a failed read sends the push
+  without it. What the phone then shows of them is its own setting (the iOS app: full, sender only, none).
 - Who gets a push, when, and for which folders is the same as for browser push: nothing for a muted or
   disabled account (mute is per account, there is no per-device or per-user mute), only for the folders the account notifies about (`accounts.updateNotificationFolders`,
   INBOX by default), INBOX alerts as the engine filtered them (rules that mark read, INV-23), the same
@@ -116,7 +120,7 @@ the device tokens, matched by `deviceTokenId`.
 - `keys`: `{ p256dh, auth }`, base64url, the uncompressed P-256 public key (65 bytes, starting 0x04) and the
   16-byte auth secret; anything else is 400.
 - `appVersion`: 1 to 32 characters. `locale`: BCP 47 (`fr-CH`), for the app's own wording.
-- `previews` (optional, default false): let pushes carry the sender and subject.
+- `previews` (optional, default false): let pushes carry the sender, the subject and the start of the text.
 
 The sign-in it is tied to is the request's own (see above); a `deviceTokenId` in the body is ignored.
 Registering the same endpoint again updates the row (keys, versions, locale, previews, sign-in) and keeps

@@ -14,6 +14,8 @@ struct Palette {
     let ink2: Color
     let line: Color
     let accent: Color
+    /// The warning ink: an overdue task.
+    let warning: Color
 
     init(_ scheme: ColorScheme) {
         let dark = scheme == .dark
@@ -22,6 +24,7 @@ struct Palette {
         ink2 = Color(hex: dark ? "#8a919c" : "#525252")
         line = Color(hex: dark ? "#23272e" : "#e6e6e6")
         accent = Color(hex: dark ? "#7da9ff" : "#1f5fc4")
+        warning = Color(hex: dark ? "#ff8a8a" : "#b01f1f")
     }
 }
 
@@ -106,6 +109,26 @@ enum Words {
         return date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
     }
 
+    /// A task's due: "Aujourd'hui", "Demain à 15:00", "jeu. 4 déc.", "En retard · Hier"; nil without one.
+    static func due(_ todo: WidgetSnapshot.Todo, now: Date) -> String? {
+        guard let due = todo.due else { return nil }
+        let calendar = Calendar.current
+        var text: String
+        if calendar.isDate(due, inSameDayAs: now) {
+            text = String(localized: "Aujourd'hui")
+        } else if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(due, inSameDayAs: tomorrow) {
+            text = String(localized: "Demain")
+        } else if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(due, inSameDayAs: yesterday) {
+            text = String(localized: "Hier")
+        } else {
+            text = due.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        }
+        if !todo.dueIsDay {
+            text = String(localized: "\(text) à \(due.formatted(date: .omitted, time: .shortened))")
+        }
+        return todo.isOverdue(at: now) ? String(localized: "En retard · \(text)") : text
+    }
+
     /// "Toute la journée", "En cours, jusqu'à 10:30", "09:00 – 09:30".
     static func time(_ event: WidgetSnapshot.Event, now: Date) -> String {
         if event.allDay { return "Toute la journée" }
@@ -168,10 +191,11 @@ struct NoticeView: View {
             detail: "Cette installation ne partage pas encore ses mails avec les widgets.")
     }
 
+    /// The user chose to hide the widgets' content (Réglages › Verrouillage).
     static var hidden: NoticeView {
         NoticeView(
-            symbol: "lock", title: "Contenu masqué",
-            detail: "Plimail est protégé par un code : seuls les nombres s'affichent.")
+            symbol: "eye.slash", title: String(localized: "Contenu masqué"),
+            detail: String(localized: "Affichez-le dans Plimail : Réglages › Verrouillage › Masquer le contenu des widgets."))
     }
 }
 
@@ -412,7 +436,11 @@ struct AgendaWidgetView: View {
     }
 
     private func events(_ snapshot: WidgetSnapshot) -> [WidgetSnapshot.Event] {
-        let limit = family == .systemMedium ? 3 : 2
+        let limit = switch family {
+        case .systemLarge: 5
+        case .systemMedium: 3
+        default: 2
+        }
         let all = snapshot.upcoming(at: entry.date, limit: WidgetSnapshot.eventLimit)
         return Array(all.filter { entry.showsAllDay || !$0.allDay }.prefix(limit))
     }
@@ -449,7 +477,7 @@ struct AgendaWidgetView: View {
                     Text("dans les 7 prochains jours").font(.caption).foregroundStyle(palette.ink2)
                     Spacer(minLength: 0)
                 } else {
-                    VStack(alignment: .leading, spacing: family == .systemSmall ? 8 : 6) {
+                    VStack(alignment: .leading, spacing: family == .systemMedium ? 6 : 8) {
                         ForEach(events) { event in row(event, palette: palette) }
                     }
                     Spacer(minLength: 0)
@@ -479,6 +507,140 @@ struct AgendaWidgetView: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(palette.ink2)
                     .lineLimit(1)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: À faire
+
+struct TodoWidgetView: View {
+    let entry: TodoEntry
+    @Environment(\.widgetFamily) private var family
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        content
+            .modifier(WidgetGround())
+            .widgetURL(WidgetLink.agenda.url)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch entry.state {
+        case .unavailable: NoticeView.unavailable
+        case .empty: NoticeView.openApp
+        case .ready(let snapshot):
+            if snapshot.hidesContent {
+                NoticeView.hidden
+            } else if snapshot.todos == nil {
+                NoticeView(
+                    symbol: "checklist", title: String(localized: "Ouvrez Plimail"),
+                    detail: String(localized: "Les tâches n'ont pas encore pu être lues."))
+            } else {
+                face(todos(snapshot))
+            }
+        }
+    }
+
+    /// Undated tasks come last: leaving them out leaves the first dated ones as they were.
+    private func todos(_ snapshot: WidgetSnapshot) -> [WidgetSnapshot.Todo] {
+        let all = snapshot.openTodos(limit: WidgetSnapshot.todoLimit)
+        return Array(all.filter { entry.showsUndated || $0.due != nil }.prefix(Self.limit(family)))
+    }
+
+    /// The tasks shown in a family; the timeline asks for the same number.
+    static func limit(_ family: WidgetFamily) -> Int {
+        switch family {
+        case .systemLarge: 7
+        case .systemMedium: 4
+        default: 2
+        }
+    }
+
+    private static func title(_ todo: WidgetSnapshot.Todo) -> String {
+        todo.title.isEmpty ? String(localized: "(sans titre)") : todo.title
+    }
+
+    @ViewBuilder
+    private func face(_ todos: [WidgetSnapshot.Todo]) -> some View {
+        let palette = Palette(scheme)
+        switch family {
+        case .accessoryRectangular:
+            VStack(alignment: .leading, spacing: 1) {
+                Label("À faire", systemImage: "checklist").font(.headline).widgetAccentable()
+                if todos.isEmpty {
+                    Text("Rien à faire").font(.body)
+                } else {
+                    ForEach(todos) { todo in
+                        Text(Self.title(todo)).font(.caption).lineLimit(1).privacySensitive()
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+        default:
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 6) {
+                    Image(systemName: "checklist").font(.subheadline.weight(.medium)).foregroundStyle(palette.ink2)
+                    Text("À faire").font(.subheadline.weight(.semibold)).foregroundStyle(palette.ink)
+                    Spacer(minLength: 0)
+                }
+                .accessibilityAddTraits(.isHeader)
+                .padding(.bottom, 8)
+                if todos.isEmpty {
+                    Spacer(minLength: 0)
+                    Image(systemName: "checkmark.circle").font(.title3).foregroundStyle(palette.ink2)
+                    Text("Rien à faire").font(.subheadline.weight(.medium)).foregroundStyle(palette.ink)
+                    Spacer(minLength: 0)
+                } else {
+                    VStack(alignment: .leading, spacing: family == .systemMedium ? 5 : 7) {
+                        ForEach(todos) { todo in row(todo, palette: palette) }
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+
+    /// The list's colour as a ring, the title, and the due under it; on one line in the medium widget, which is
+    /// wide but short.
+    private func row(_ todo: WidgetSnapshot.Todo, palette: Palette) -> some View {
+        let overdue = todo.isOverdue(at: entry.date)
+        let due = Words.due(todo, now: entry.date)
+        let title = Text(Self.title(todo))
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(palette.ink)
+            .lineLimit(family == .systemSmall ? 2 : 1)
+            .privacySensitive()
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "circle")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(todo.color.map { Color(hex: $0) } ?? palette.accent)
+                .accessibilityHidden(true)
+            if family == .systemMedium {
+                title
+                Spacer(minLength: 4)
+                if let due {
+                    Text(due)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(overdue ? palette.warning : palette.ink2)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 1) {
+                    title
+                    if let due {
+                        Text(due)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(overdue ? palette.warning : palette.ink2)
+                            .lineLimit(1)
+                    }
+                }
             }
         }
         .fixedSize(horizontal: false, vertical: true)

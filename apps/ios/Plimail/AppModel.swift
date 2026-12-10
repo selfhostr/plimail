@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import PlimailKit
+import PlimailWidgetData
 import UIKit
 
 /// Where the app is in sign-in, and the client once there is a server. The app holds a device token
@@ -47,6 +48,10 @@ final class AppModel {
     private(set) var lockSettings: LockSettings?
     /// The mail opened on the kept session because the server could not be reached: it is checked once it can.
     private var unconfirmed = false
+    /// Réglages › Verrouillage › Masquer le contenu des widgets: the widgets then show counts, never a sender, a
+    /// subject, an event or a task. Off by default, PIN or not: iOS hides the lock screen's widgets while the phone
+    /// is locked when the user asks it to, and that choice is the user's.
+    private(set) var widgetsHideContent = false
 
     private let defaults: UserDefaults
     private let store: any CredentialStore
@@ -54,6 +59,7 @@ final class AppModel {
     init(defaults: UserDefaults = .standard, store: any CredentialStore = KeychainCredentialStore(account: "credential")) {
         self.defaults = defaults
         self.store = store
+        widgetsHideContent = WidgetPrivacy.hidesContent(in: defaults)
         if ProcessInfo.processInfo.arguments.contains("-reset") {
             for key in [Self.serverKey, Self.refreshedKey, Self.leftKey] { defaults.removeObject(forKey: key) }
             store.save(nil)
@@ -386,11 +392,14 @@ final class AppModel {
 
     // MARK: Widgets
 
-    /// The account's PIN locks the app after a delay: the widgets then show counts, never a sender, a subject or an
-    /// event. Unknown (the lock not read yet): hidden too.
-    var widgetsHideContent: Bool {
-        guard let lockSettings else { return true }
-        return lockSettings.hasPin && lockSettings.minutes > 0
+    /// Réglages › Verrouillage › Masquer le contenu des widgets.
+    func setWidgetsHideContent(_ hides: Bool) {
+        guard hides != widgetsHideContent else { return }
+        widgetsHideContent = hides
+        WidgetPrivacy.setHidesContent(hides, in: defaults)
+        // The widgets follow at once, then their snapshot is read again with or without the content.
+        WidgetFeed.shared.hidesContentChanged(hides)
+        refreshWidgets(force: true)
     }
 
     /// Writes the widgets' snapshot from the server (WidgetFeed), once signed in and online.

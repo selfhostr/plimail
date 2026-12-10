@@ -12,6 +12,8 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
     public static let messagesPerAccount = 5
     /// The events kept, by start.
     public static let eventLimit = 20
+    /// The open tasks kept, in the order the widget shows them.
+    public static let todoLimit = 20
     /// The pushes remembered, so that a push delivered twice is not counted twice.
     static let pushMemory = 20
 
@@ -75,6 +77,35 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
         }
     }
 
+    /// An open task (VTODO) of the user's CalDAV task lists.
+    public struct Todo: Codable, Sendable, Equatable, Identifiable {
+        public var id: String
+        public var title: String
+        /// The instant for a due time; the local midnight of the day for a due date.
+        public var due: Date?
+        /// `due` is a day, not a time.
+        public var dueIsDay: Bool
+        /// 1 (highest) to 9; nil when the task has none.
+        public var priority: Int?
+        /// The list's `#rrggbb`.
+        public var color: String?
+
+        public init(id: String, title: String, due: Date?, dueIsDay: Bool, priority: Int?, color: String?) {
+            self.id = id
+            self.title = title
+            self.due = due
+            self.dueIsDay = dueIsDay
+            self.priority = priority
+            self.color = color
+        }
+
+        /// Its due time or day has passed at `now`: a due day once the next day began.
+        public func isOverdue(at now: Date, calendar: Calendar = .current) -> Bool {
+            guard let due else { return false }
+            return dueIsDay ? due < calendar.startOfDay(for: now) : due < now
+        }
+    }
+
     public var version: Int
     public var updatedAt: Date
     public var accounts: [Account]
@@ -82,26 +113,40 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
     public var messages: [Message]
     /// The coming events, by start; nil while the agenda could not be read.
     public var events: [Event]?
-    /// The account locks the app with a PIN: no sender, subject or event reaches a widget, only the counts.
+    /// The open tasks, overdue and due first; nil while they could not be read.
+    public var todos: [Todo]?
+    /// When `todos` was read from the server: tasks are read live from CalDAV, so not at every refresh.
+    public var todosReadAt: Date?
+    /// The user chose to hide the widgets' content (Réglages › Verrouillage): no sender, subject, event or task
+    /// reaches a widget, only the counts.
     public var hidesContent: Bool
     /// The last pushed message ids (lowercased), newest first.
     public var pushed: [String]
 
     public init(
-        updatedAt: Date, accounts: [Account], messages: [Message], events: [Event]?, hidesContent: Bool,
-        pushed: [String] = []
+        updatedAt: Date, accounts: [Account], messages: [Message], events: [Event]?, todos: [Todo]? = nil,
+        todosReadAt: Date? = nil, hidesContent: Bool, pushed: [String] = []
     ) {
         version = Self.currentVersion
         self.updatedAt = updatedAt
         self.accounts = accounts
         self.messages = hidesContent ? [] : messages
         self.events = hidesContent ? nil : events
+        self.todos = hidesContent ? nil : todos
+        self.todosReadAt = hidesContent ? nil : todosReadAt
         self.hidesContent = hidesContent
         self.pushed = pushed
     }
 }
 
 extension WidgetSnapshot {
+    /// The same counts, without anything the mail, the agenda or the tasks say: written at once when the user hides
+    /// the widgets' content, before the server is read again.
+    public func withoutContent() -> WidgetSnapshot {
+        WidgetSnapshot(
+            updatedAt: updatedAt, accounts: accounts, messages: [], events: nil, hidesContent: true, pushed: pushed)
+    }
+
     public func account(_ id: String) -> Account? {
         accounts.first { $0.id.lowercased() == id.lowercased() }
     }
@@ -128,6 +173,34 @@ extension WidgetSnapshot {
     /// When the list of `upcoming(at:limit:)` changes on its own: each end of an event it shows, after `now`.
     public func agendaChanges(after now: Date, limit: Int) -> [Date] {
         Array(Set(upcoming(at: now, limit: limit).map(\.end).filter { $0 > now })).sorted()
+    }
+
+    /// The open tasks: overdue and due ones by due (a due day before the tasks due at a time that day),
+    /// then the ones without a due date by priority (1 first, none last), then by title.
+    public func openTodos(limit: Int) -> [Todo] {
+        Array((todos ?? []).sorted(by: Self.todoOrder).prefix(max(limit, 0)))
+    }
+
+    /// When the tasks shown change their look on their own: each due time after `now` (it becomes overdue) and the
+    /// next midnight ("Demain" becomes "Aujourd'hui", a due day passes).
+    public func todoChanges(after now: Date, limit: Int, calendar: Calendar = .current) -> [Date] {
+        let dues = openTodos(limit: limit).filter { !$0.dueIsDay }.compactMap(\.due).filter { $0 > now }
+        let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))
+        return Array(Set(dues + [midnight].compactMap { $0 })).sorted()
+    }
+
+    public static func todoOrder(_ a: Todo, _ b: Todo) -> Bool {
+        switch (a.due, b.due) {
+        case let (x?, y?) where x != y: return x < y
+        case (_?, _?):
+            if a.dueIsDay != b.dueIsDay { return a.dueIsDay }
+        case (_?, nil): return true
+        case (nil, _?): return false
+        case (nil, nil): break
+        }
+        let (p, q) = (a.priority.flatMap { $0 > 0 ? $0 : nil } ?? 10, b.priority.flatMap { $0 > 0 ? $0 : nil } ?? 10)
+        if p != q { return p < q }
+        return a.title.localizedStandardCompare(b.title) == .orderedAscending
     }
 
     /// Newest first; a message without a date last.

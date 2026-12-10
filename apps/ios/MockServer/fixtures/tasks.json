@@ -1,0 +1,157 @@
+{
+  "lists": [
+    {
+      "id": "ca000001-0000-4000-8000-000000000001.aHR0cHM6Ly9kYXYuZXhhbXBsZS5vcmcvYWxleC9wZXJzby8",
+      "accountId": "ca000001-0000-4000-8000-000000000001",
+      "accountName": "Radicale",
+      "name": "Perso",
+      "color": "#2fd17c",
+      "readOnly": false
+    },
+    {
+      "id": "ca000001-0000-4000-8000-000000000001.aHR0cHM6Ly9kYXYuZXhhbXBsZS5vcmcvYWxleC90cmF2YWlsLw",
+      "accountId": "ca000001-0000-4000-8000-000000000001",
+      "accountName": "Radicale",
+      "name": "Travail",
+      "color": "#f2b033",
+      "readOnly": false
+    }
+  ],
+  "errors": [],
+  "tasks": {
+    "ca000001-0000-4000-8000-000000000001.aHR0cHM6Ly9kYXYuZXhhbXBsZS5vcmcvYWxleC9wZXJzby8": [
+      {
+        "id": "ca000001-0000-4000-8000-000000000001.aHR0cHM6Ly9kYXYuZXhhbXBsZS5vcmcvYWxleC9wZXJzby8.dDAwMDAwMDA1",
+        "listId": "ca000001-0000-4000-8000-000000000001.aHR0cHM6Ly9kYXYuZXhhbXBsZS5vcmcvYWxleC9wZXJzby8",
+        "etag": "\"e1\"",
+        "uid": "t1@example.org",
+        "summary": "Payer la facture d'électricité",
+        "description": null,
+        "start": null,
+        "due": {
+          "value": "2026-12-02",
+          "dateOnly": true,
+          "tzid": null
+        },
+        "status": "NEEDS-ACTION",
+        "completed": null,
+        "priority": null,
+        "categories": [],
+        "parentUid": null,
+        "rrule": null,
+        "messageId": null,
+        "reminderMinutes": null,
+        "sortOrder": null
+      },
+      {
+        "id": "ca000001-0000-4000-8000-000000000001.aHR0cHM6Ly9kYXYuZXhhbXBsZS5vcmcvYWxleC9wZXJzby8.dDAwMDAwMDA2",
+        "listId": "ca000001-0000-4000-8000-000000000001.aHR0cHM6Ly9kYXYuZXhhbXBsZS5vcmcvYWxleC9wZXJzby8",
+        "etag": "\"e2\"",
+        "uid": "t2@example.org",
+        "summary": "Acheter du pain",
+        "description": null,
+        "start": null,
+        "due": null,
+        "status": "NEEDS-ACTION",
+        "completed": null,
+        "priority": 1,
+        "categories": [],
+        "parentUid": null,
+        "rrule": null,
+        "messageId": null,
+        "reminderMinutes": null,
+        "sortOrder": null
+      },
+      {
+        "id": "ca000001-0000-4000-8000-000000000001.aHR0cHM6Ly9kYXYuZXhhbXBsZS5vcmcvYWxleC9wZXJzby8.dDAwMDAwMDA3",
+        "listId": "ca000001-0000-4000-8000-000000000001.aHR0cHM6Ly9kYXYuZXhhbXBsZS5vcmcvYWxleC9wZXJzby8",
+        "etag": "\"e3\"",
+        "uid": "t3@example.org",
+        "summary": "Rendre les livres",
+        "description": null,
+        "start": null,
+        "due": {
+          "value": "2026-12-01",
+          "dateOnly": true,
+          "tzid": null
+        },
+        "status": "COMPLETED",
+        "completed": "2026-12-01T17:00:00Z",
+        "priority": null,
+        "categories": [],
+        "parentUid": null,
+        "rrule": null,
+        "messageId": null,
+        "reminderMinutes": null,
+        "sortOrder": null
+      }
+    ],
+    "ca000001-0000-4000-8000-000000000001.aHR0cHM6Ly9kYXYuZXhhbXBsZS5vcmcvYWxleC90cmF2YWlsLw": [
+      {
+        "id": "ca000001-0000-4000-8000-000000000001.aHR0cHM6Ly9kYXYuZXhhbXBsZS5vcmcvYWxleC90cmF2YWlsLw.dDAwMDAwMDA4",
+        "listId": "ca000001-0000-4000-8000-000000000001.aHR0cHM6Ly9kYXYuZXhhbXBsZS5vcmcvYWxleC90cmF2YWlsLw",
+        "etag": "\"e4\"",
+        "uid": "t4@example.org",
+        "summary": "Envoyer le rapport",
+        "description": null,
+        "start": null,
+        "due": {
+          "value": "2026-12-03T15:00:00Z",
+          "dateOnly": false,
+          "tzid": null
+        },
+        "status": "IN-PROCESS",
+        "completed": null,
+        "priority": 5,
+        "categories": [],
+        "parentUid": null,
+        "rrule": null,
+        "messageId": null,
+        "reminderMinutes": null,
+        "sortOrder": null
+      },
+      {
+        "id": "ca000001-0000-4000-8000-000000000001.aHR0cHM6Ly9kYXYuZXhhbXBsZS5vcmcvYWxleC90cmF2YWlsLw.dDAwMDAwMDA5",
+        "listId": "ca000001-0000-4000-8000-000000000001.aHR0cHM6Ly9kYXYuZXhhbXBsZS5vcmcvYWxleC90cmF2YWlsLw",
+        "etag": "\"e5\"",
+        "uid": "t5@example.org",
+        "summary": "Préparer la revue",
+        "description": null,
+        "start": null,
+        "due": {
+          "value": "2026-12-04T09:00:00",
+          "dateOnly": false,
+          "tzid": "Europe/Zurich"
+        },
+        "status": "NEEDS-ACTION",
+        "completed": null,
+        "priority": null,
+        "categories": [],
+        "parentUid": null,
+        "rrule": null,
+        "messageId": null,
+        "reminderMinutes": null,
+        "sortOrder": null
+      },
+      {
+        "id": "ca000001-0000-4000-8000-000000000001.aHR0cHM6Ly9kYXYuZXhhbXBsZS5vcmcvYWxleC90cmF2YWlsLw.dDAwMDAwMDA6",
+        "listId": "ca000001-0000-4000-8000-000000000001.aHR0cHM6Ly9kYXYuZXhhbXBsZS5vcmcvYWxleC90cmF2YWlsLw",
+        "etag": "\"e6\"",
+        "uid": "t6@example.org",
+        "summary": "Réserver la salle",
+        "description": null,
+        "start": null,
+        "due": null,
+        "status": "CANCELLED",
+        "completed": null,
+        "priority": null,
+        "categories": [],
+        "parentUid": null,
+        "rrule": null,
+        "messageId": null,
+        "reminderMinutes": null,
+        "sortOrder": null
+      }
+    ]
+  }
+}

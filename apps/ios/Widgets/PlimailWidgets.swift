@@ -13,6 +13,7 @@ struct PlimailWidgets: WidgetBundle {
         UnreadWidget()
         LatestMailWidget()
         AgendaWidget()
+        TodoWidget()
     }
 }
 
@@ -78,6 +79,13 @@ struct AgendaIntent: WidgetConfigurationIntent {
     var showsAllDay: Bool
 }
 
+struct TodoIntent: WidgetConfigurationIntent {
+    static let title: LocalizedStringResource = "À faire"
+
+    @Parameter(title: "Tâches sans échéance", default: true)
+    var showsUndated: Bool
+}
+
 // MARK: Timelines
 
 /// What a mail widget draws: the snapshot, or why there is none.
@@ -92,6 +100,12 @@ struct AgendaEntry: TimelineEntry {
     let date: Date
     let state: SnapshotState
     let showsAllDay: Bool
+}
+
+struct TodoEntry: TimelineEntry {
+    let date: Date
+    let state: SnapshotState
+    let showsUndated: Bool
 }
 
 enum SnapshotState: Sendable {
@@ -164,6 +178,33 @@ struct AgendaProvider: AppIntentTimelineProvider {
     }
 }
 
+struct TodoProvider: AppIntentTimelineProvider {
+    func placeholder(in context: Context) -> TodoEntry {
+        TodoEntry(date: .now, state: .ready(SampleSnapshot.value), showsUndated: true)
+    }
+
+    func snapshot(for configuration: TodoIntent, in context: Context) async -> TodoEntry {
+        TodoEntry(
+            date: .now, state: context.isPreview ? SnapshotState.forGallery() : SnapshotState.read(),
+            showsUndated: configuration.showsUndated)
+    }
+
+    /// An entry now, at each due time of a task shown (it turns overdue) and at midnight ("Demain" becomes
+    /// "Aujourd'hui", a due day passes); then WidgetKit asks again.
+    func timeline(for configuration: TodoIntent, in context: Context) async -> Timeline<TodoEntry> {
+        let now = Date.now
+        let state = SnapshotState.read()
+        var dates = [now]
+        if case .ready(let snapshot) = state {
+            dates += snapshot.todoChanges(after: now, limit: TodoWidgetView.limit(context.family))
+        }
+        let entries = Array(Set(dates)).sorted().prefix(12).map {
+            TodoEntry(date: $0, state: state, showsUndated: configuration.showsUndated)
+        }
+        return Timeline(entries: entries, policy: .atEnd)
+    }
+}
+
 // MARK: Widgets
 
 struct UnreadWidget: Widget {
@@ -200,8 +241,21 @@ struct AgendaWidget: Widget {
             AgendaWidgetView(entry: entry)
         }
         .configurationDisplayName("À venir")
-        .description("Vos prochains événements de l'agenda.")
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular])
+        .description("Vos prochains événements de l'agenda, avec l'heure et la couleur du calendrier.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
+    }
+}
+
+struct TodoWidget: Widget {
+    static let kind = "PlimailTodo"
+
+    var body: some WidgetConfiguration {
+        AppIntentConfiguration(kind: Self.kind, intent: TodoIntent.self, provider: TodoProvider()) { entry in
+            TodoWidgetView(entry: entry)
+        }
+        .configurationDisplayName("À faire")
+        .description("Vos tâches ouvertes : en retard et à échéance d'abord.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
     }
 }
 
@@ -242,6 +296,17 @@ enum SampleSnapshot {
                     id: "e3", title: "Sport", location: nil, start: now.addingTimeInterval(90_000),
                     end: now.addingTimeInterval(93_600), allDay: false, color: "#2fd17c"),
             ],
+            todos: [
+                WidgetSnapshot.Todo(
+                    id: "t1", title: "Payer la facture d'électricité", due: Calendar.current.startOfDay(for: now),
+                    dueIsDay: true, priority: nil, color: "#2fd17c"),
+                WidgetSnapshot.Todo(
+                    id: "t2", title: "Envoyer le rapport", due: now.addingTimeInterval(14_400), dueIsDay: false,
+                    priority: 5, color: "#f2b033"),
+                WidgetSnapshot.Todo(
+                    id: "t3", title: "Acheter du pain", due: nil, dueIsDay: false, priority: 1, color: "#2fd17c"),
+            ],
+            todosReadAt: now,
             hidesContent: false)
     }()
 }

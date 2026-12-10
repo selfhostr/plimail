@@ -6,7 +6,7 @@ import type { PushSender } from './sender.ts';
 /**
  * What a native app gets (specs/api/push.md#payload). No mail content by default: the account, the folder,
  * how many and which message, so the app fetches the rest over its own authenticated connection. The
- * sender and the subject only when the install asked for previews.
+ * sender, the subject and the start of the text only when the install asked for previews.
  */
 export type MobilePushPayload = {
   v: 1;
@@ -21,10 +21,18 @@ export type MobilePushPayload = {
   from?: string;
   /** Only with previews on. */
   subject?: string;
+  /** The start of the text, on one line: only with previews on, and when the message's snippet is known. */
+  preview?: string;
 };
 
 const encoder = new TextEncoder();
 const MAX_FROM_JSON_BYTES = 300;
+/** A few lines under the subject on a lock screen, not the message. */
+const MAX_PREVIEW_JSON_BYTES = 600;
+/** Below this, a cut text says nothing: left out. */
+const MIN_PREVIEW_JSON_BYTES = 24;
+
+const jsonBytes = (text: string) => encoder.encode(JSON.stringify(text)).length - 2;
 
 export function mobileNewMailPayload(
   accountId: string,
@@ -33,6 +41,8 @@ export function mobileNewMailPayload(
   count: number,
   previews: boolean,
   unreadCount?: number,
+  /** The latest message's snippet (`messages.snippet`), when the sync read it. */
+  snippet?: string | null,
 ): MobilePushPayload {
   const latest = messages[messages.length - 1];
   if (!latest) throw new Error('mobileNewMailPayload needs at least one message');
@@ -46,20 +56,23 @@ export function mobileNewMailPayload(
   };
   if (unreadCount !== undefined) payload.unreadCount = unreadCount;
   if (!previews) return payload;
-  // The folder is a path of any length too, but the app needs it whole: previews give way first.
+  // The folder is a path of any length too, but the app needs it whole: previews give way first, the text
+  // before the subject, the subject before the sender.
   const room =
-    MAX_PAYLOAD_JSON_BYTES - encoder.encode(JSON.stringify({ ...payload, from: '', subject: '' })).length;
+    MAX_PAYLOAD_JSON_BYTES -
+    encoder.encode(JSON.stringify({ ...payload, from: '', subject: '', preview: '' })).length;
   if (room <= 16) return payload;
   const from = truncateGraphemes(
     latest.fromName || latest.fromEmail || '',
     Math.min(MAX_FROM_JSON_BYTES, Math.floor(room / 2)),
   );
-  const subject = truncateGraphemes(
-    latest.subject ?? '',
-    room - encoder.encode(JSON.stringify(from)).length + 2,
-  );
+  const subject = truncateGraphemes(latest.subject ?? '', room - jsonBytes(from));
+  const left = Math.min(MAX_PREVIEW_JSON_BYTES, room - jsonBytes(from) - jsonBytes(subject));
+  const text = (snippet ?? '').replace(/\s+/g, ' ').trim();
+  const preview = left >= MIN_PREVIEW_JSON_BYTES ? truncateGraphemes(text, left) : '';
   if (from) payload.from = from;
   if (subject) payload.subject = subject;
+  if (preview) payload.preview = preview;
   return payload;
 }
 

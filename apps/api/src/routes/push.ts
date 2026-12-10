@@ -3,7 +3,8 @@
 // the app registers with the relay itself and gives us the relay endpoint and its Web Push keys.
 import { pushRoutes } from '@plimail/contract';
 import { PushDeviceStore } from '@plimail/push';
-import type { AppDeps } from '../env.ts';
+import type { Context } from 'hono';
+import type { AppDeps, AppEnv } from '../env.ts';
 import type { Api } from '../route.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -64,45 +65,80 @@ export function registerPushRoutes(api: Api): void {
 
   api.route(list, async (c) => c.json({ devices: await store.list(c.get('userId')) }, 200));
 
-  api.route(register, async (c, { body }) => {
-    // Each call is a transaction under an advisory lock: an app registers at start and on a token change only.
-    const rate = api.deps.mailAccounts.rateLimiter.consume(
-      `push-register:${c.get('userId')}`,
-      REGISTERS_PER_MINUTE,
-      60_000,
-    );
-    if (rate.limited) {
-      c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
-      return c.json({ error: 'Too many push registrations. Try again in a minute.' }, 429);
-    }
-    const relay = relayOrigin();
-    if (!relay) return c.json({ error: 'Native push is not configured on this server.' }, 503);
-    if (!onRelay(body.endpoint, relay)) {
-      return c.json({ error: "Push endpoint is not on this instance's relay." }, 400);
-    }
-    if (!validKeys(body.keys.p256dh, body.keys.auth)) return c.json({ error: 'Invalid push keys.' }, 400);
-    // The install lives as long as the sign-in that registered it: the device token of a bearer request
-    // (auth/bearer.ts sets `session.deviceId`), else the cookie session. Never an id from the body.
-    const session = c.get('session') as { id: string | null; deviceId?: string | null };
-    const signIn = session.deviceId
-      ? { deviceTokenId: session.deviceId }
-      : session.id
-        ? { sessionId: session.id }
-        : null;
-    if (!signIn) return c.json({ error: 'Not authenticated' }, 401);
-    const device = await store.upsert(c.get('userId'), {
-      platform: body.platform,
-      endpoint: body.endpoint,
-      p256dh: body.keys.p256dh,
-      auth: body.keys.auth,
-      signIn,
-      appVersion: body.appVersion,
-      locale: body.locale,
-      previews: body.previews ?? false,
-    });
-    if (!device) return c.json({ error: 'Too many devices registered: remove one first.' }, 409);
-    return c.json({ device }, 200);
-  });
+  // A refused registration means a phone that never gets a push while everything looks fine: log why.
+  const refused = (c: Context<AppEnv>, reason: string, detail?: unknown) => {
+    api.deps.log.warn({ userId: c.get('userId'), reason, detail }, 'push device registration refused');
+  };
+
+  api.route(
+    register,
+    async (c, { body }) => {
+      // Each call is a transaction under an advisory lock: an app registers at start and on a token change only.
+      const rate = api.deps.mailAccounts.rateLimiter.consume(
+        `push-register:${c.get('userId')}`,
+        REGISTERS_PER_MINUTE,
+        60_000,
+      );
+      if (rate.limited) {
+        c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
+        refused(c, 'rate_limited');
+        return c.json({ error: 'Too many push registrations. Try again in a minute.' }, 429);
+      }
+      const relay = relayOrigin();
+      if (!relay) {
+        refused(c, 'no_relay');
+        return c.json({ error: 'Native push is not configured on this server.' }, 503);
+      }
+      if (!onRelay(body.endpoint, relay)) {
+        refused(c, 'endpoint_not_on_relay', { relay });
+        return c.json({ error: "Push endpoint is not on this instance's relay." }, 400);
+      }
+      if (!validKeys(body.keys.p256dh, body.keys.auth)) {
+        refused(c, 'invalid_keys');
+        return c.json({ error: 'Invalid push keys.' }, 400);
+      }
+      // The install lives as long as the sign-in that registered it: the device token of a bearer request
+      // (auth/bearer.ts sets `session.deviceId`), else the cookie session. Never an id from the body.
+      const session = c.get('session') as { id: string | null; deviceId?: string | null };
+      const signIn = session.deviceId
+        ? { deviceTokenId: session.deviceId }
+        : session.id
+          ? { sessionId: session.id }
+          : null;
+      if (!signIn) {
+        refused(c, 'no_sign_in');
+        return c.json({ error: 'Not authenticated' }, 401);
+      }
+      const device = await store.upsert(c.get('userId'), {
+        platform: body.platform,
+        endpoint: body.endpoint,
+        p256dh: body.keys.p256dh,
+        auth: body.keys.auth,
+        signIn,
+        appVersion: body.appVersion,
+        locale: body.locale,
+        previews: body.previews ?? false,
+      });
+      if (!device) {
+        refused(c, 'too_many_devices');
+        return c.json({ error: 'Too many devices registered: remove one first.' }, 409);
+      }
+      return c.json({ device }, 200);
+    },
+    {
+      onInvalid: (c, part, error) => {
+        // Field paths and messages only: the values are keys and endpoints.
+        refused(c, 'invalid_body', {
+          part,
+          issues: error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+        });
+        return c.json(
+          { error: `Invalid ${part}: ${error.issues.map((i) => i.path.join('.')).join(', ')}` },
+          400,
+        );
+      },
+    },
+  );
 
   api.route(
     unregister,

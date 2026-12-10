@@ -6,6 +6,8 @@ export const c: Shape<typeof fr> = {
   listLabel: (account: string) => `Calendari di ${account}`,
   visible: (name: string) => `Mostra ${name}`,
   readOnly: 'Sola lettura',
+  subscriptionFailed: (error: string) =>
+    `Iscrizione in sola lettura. Ultimo aggiornamento non riuscito: ${error}`,
   ignored: 'Ignorato',
   menu: (name: string) => name,
   rename: 'Modifica',

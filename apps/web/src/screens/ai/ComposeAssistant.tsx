@@ -15,7 +15,8 @@ import { ResultPanel } from './ResultPanel.tsx';
 import { ta } from './strings.ts';
 import { useChat } from './useChat.ts';
 
-export const writeItems: readonly AiMenuItem[] = [
+/** A function, not a constant: the labels follow the language in force. */
+export const writeItems = (): readonly AiMenuItem[] => [
   { id: 'improve', glyph: '✦', ...ta.write.improve },
   { id: 'shorten', glyph: '−', ...ta.write.shorten },
   { id: 'fix', glyph: '✓', ...ta.write.fix },
@@ -99,7 +100,7 @@ export function useComposeAssistant(
       label={ta.composeButton}
       className={triggerClassName}
       field={{ label: ta.draftLabel, placeholder: ta.draftPlaceholder }}
-      items={writeItems}
+      items={writeItems()}
       onAsk={(prompt) => act('draft', { prompt })}
       onAction={(key) => {
         if (key.startsWith('tone:')) act('tone', { tone: key.slice(5) as Tone });
@@ -112,8 +113,20 @@ export function useComposeAssistant(
     <ChatPanel
       id={chatId}
       chat={chat}
-      onReplace={(text) => latest.current.replace(text)}
-      onInsert={(text) => latest.current.insert(text)}
+      actions={[
+        {
+          id: 'replace',
+          label: ta.chat.replace,
+          done: ta.chat.replaced,
+          run: (text) => latest.current.replace(text),
+        },
+        {
+          id: 'insert',
+          label: ta.chat.insert,
+          done: ta.chat.inserted,
+          run: (text) => latest.current.insert(text),
+        },
+      ]}
       onClose={closeChat}
     />
   ) : null;

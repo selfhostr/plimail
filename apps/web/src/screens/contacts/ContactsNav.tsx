@@ -44,7 +44,7 @@ export function ContactsNav() {
   const commit = () => {
     const clean = name.trim();
     if (clean) {
-      local.add(clean);
+      void local.add(clean).catch(() => undefined);
       router.history.push(contactsHref({ group: clean }));
     }
     setName('');

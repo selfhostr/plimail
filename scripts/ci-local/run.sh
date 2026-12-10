@@ -108,7 +108,7 @@ s_contract() {
   ctr contract 15m $NODE host '
     mkdir -p contract-logs
     export DATABASE_URL=postgres://plimail:plimail@localhost:5433/plimail_contract PORT=13100 ALLOW_PRIVATE_IMAP_HOSTS=true ALLOW_NONSTANDARD_PORTS=true
-    export CONTRACT_DOMAINS=auth,admin,api-tokens,accounts,exports,mail-transfer,signatures,system,rules,block-list,v11-empty,contacts,dav,calendar,address-books,tasks,sender-favicons,categories,labels,mail-read,mail-actions,mail-send CONTRACT_SKIP=
+    export CONTRACT_DOMAINS=auth,admin,api-tokens,accounts,contact-groups,exports,mail-transfer,signatures,system,rules,block-list,v11-empty,contacts,dav,calendar,address-books,tasks,sender-favicons,categories,labels,mail-read,mail-actions,mail-send CONTRACT_SKIP=
     SESSION_SECRET="$(openssl rand -hex 32)" ENCRYPTION_KEY="$(openssl rand -hex 32)" APP_URL="http://localhost:$PORT" TRUST_PROXY_HOPS=0 \
       nohup pnpm --filter @plimail/api start > contract-logs/api.log 2>&1 &
     for _ in $(seq 60); do curl -fsS "http://localhost:$PORT/api/health" >/dev/null 2>&1 && break; sleep 1; done

@@ -375,6 +375,8 @@ extension PlimailClient {
     /// Whether the account has a PIN, and after how long away the app asks for it.
     public func lockSettings() async throws -> LockSettings {
         try await signedIn {
+            // Both at once: the mail waits for this before it opens, and on every return to the app.
+            async let preferences = client.authGetPreferences()
             let hasPin: Bool
             let pinLength: Int?
             switch try await client.authMe() {
@@ -387,7 +389,7 @@ extension PlimailClient {
             }
             // Unreadable preferences: lock after 5 minutes rather than never.
             var minutes = 5
-            if case .ok(let ok) = try await client.authGetPreferences(),
+            if case .ok(let ok) = try await preferences,
                 let text = try? ok.body.json.autoLockMinutes, let value = Int(text), value >= 0
             {
                 minutes = value

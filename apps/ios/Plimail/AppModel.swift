@@ -94,9 +94,11 @@ final class AppModel {
     }
 
     private func resume(_ client: PlimailClient) async {
+        // Asked alongside the user: the mail opens a round trip sooner.
+        async let lock = try? client.lockSettings()
         do {
             let user = try await client.currentUser()
-            await loadLock()
+            if let settings = await lock { lockSettings = settings }
             // Coming back to a closed app counts as coming back: the time away is the time it was closed.
             let away = (defaults.object(forKey: Self.leftKey) as? Date).map { Date.now.timeIntervalSince($0) } ?? .infinity
             locked = lockSettings?.locks(after: away) ?? false

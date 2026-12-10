@@ -295,10 +295,13 @@ describe('settings page', () => {
     expect(screen.getByRole('switch', { name: 'Raccourcis clavier' })).toHaveProperty('checked', true);
   });
 
-  it('offers no control that changes nothing: Langue and Réponse par défaut are not there', async () => {
+  it('offers the language, and no control that changes nothing (Réponse par défaut)', async () => {
     await renderApp('/settings/general');
     await screen.findByRole('heading', { level: 1, name: 'Général' });
-    expect(screen.queryByRole('combobox', { name: 'Langue' })).toBeNull();
+    const language = screen.getByRole('combobox', { name: 'Langue' });
+    const options = [...language.querySelectorAll('option')].map((o) => o.textContent ?? '');
+    for (const name of ['Français', 'English', 'Deutsch', 'Italiano'])
+      expect(options.join('|')).toContain(name);
     expect(screen.queryByRole('radio', { name: 'Répondre à tous' })).toBeNull();
   });
 

@@ -4,6 +4,7 @@
 import type { CreateEventBody, UpdateEventBody } from '@plimail/contract';
 import type { z } from 'zod';
 import type { Occurrence } from '../../app/api.ts';
+import { currentLanguage } from '../../i18n/core.ts';
 import { allDaySpan } from './layout.ts';
 import { expressible, fromContract, problemOf, type Rule, sameRule, toContract } from './recurrence.ts';
 import { legacyMinutes, type Reminder, relative, sameReminders } from './reminders.ts';
@@ -202,7 +203,8 @@ export function sameGuests(a: Guest[], b: Guest[]): boolean {
   return a.length === b.length && a.every((g, i) => key(g) === (b[i] ? key(b[i]) : ''));
 }
 
-const MAIL = { lang: 'fr' } as const;
+/** The language of the mail the server sends about the change: the app's own. */
+const mail = () => ({ lang: currentLanguage() });
 
 function guests(list: Guest[]) {
   return list.map((g) => ({ email: g.email, ...(g.name ? { name: g.name } : {}) }));
@@ -230,7 +232,7 @@ export function createBody(d: Draft, zone: string): CreateBody | null {
   const range = draftRange(d, zone);
   if (!range) return null;
   return {
-    ...MAIL,
+    ...mail(),
     calendarId: d.calendarId,
     summary: d.summary.trim(),
     location: d.location.trim() || null,
@@ -256,7 +258,7 @@ export type Scope = 'this' | 'following' | 'all';
 export function updateBody(d: Draft, initial: Draft, zone: string, scope: Scope): UpdateBody | null {
   const range = draftRange(d, zone);
   if (!range) return null;
-  const body: UpdateBody = { ...MAIL, scope };
+  const body: UpdateBody = { ...mail(), scope };
   if (d.summary.trim() !== initial.summary.trim()) body.summary = d.summary.trim();
   if (d.location.trim() !== initial.location.trim()) body.location = d.location.trim() || null;
   if (d.description.trim() !== initial.description.trim()) body.description = d.description.trim() || null;
@@ -318,7 +320,7 @@ export function isUnchanged(d: Draft, initial: Draft, zone: string): boolean {
 export function moveBody(o: Occurrence, start: Date, end: Date, zone: string): UpdateBody {
   const scope = o.isRecurring ? 'this' : 'all';
   const body: UpdateBody = {
-    ...MAIL,
+    ...mail(),
     scope,
     allDay: false,
     start: start.toISOString(),
@@ -349,7 +351,7 @@ export function duplicateBody(o: Occurrence, zone: string): CreateBody | null {
 
 /** The write that moves an event (the whole series) to another calendar. */
 export function calendarBody(calendarId: string): UpdateBody {
-  return { ...MAIL, scope: 'all', calendarId };
+  return { ...mail(), scope: 'all', calendarId };
 }
 
 function wallMs(day: string, time: string): number | null {

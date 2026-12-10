@@ -19,7 +19,6 @@ const n = (f: number, wave: OscillatorType, vol: number, at: number, dur: number
 
 export const SOUNDS = {
   tritone: {
-    label: 'Tri-ton',
     notes: [
       n(1047, 'sine', 0.32, 0, 0.12),
       n(1319, 'sine', 0.32, 0.14, 0.12),
@@ -27,7 +26,6 @@ export const SOUNDS = {
     ],
   },
   marimba: {
-    label: 'Marimba',
     notes: [
       n(784, 'sine', 0.38, 0, 0.85),
       n(988, 'sine', 0.34, 0.22, 0.85),
@@ -35,7 +33,6 @@ export const SOUNDS = {
     ],
   },
   xylophone: {
-    label: 'Xylophone',
     notes: [
       n(523, 'triangle', 0.38, 0, 0.4),
       n(659, 'triangle', 0.38, 0.18, 0.4),
@@ -43,7 +40,6 @@ export const SOUNDS = {
     ],
   },
   belltower: {
-    label: 'Cloche',
     notes: [
       n(220, 'sine', 0.35, 0, 2.5),
       n(550, 'sine', 0.18, 0, 2),
@@ -53,11 +49,9 @@ export const SOUNDS = {
     ],
   },
   vibraphone: {
-    label: 'Vibraphone',
     notes: [n(622, 'sine', 0.32, 0, 2), n(1244, 'sine', 0.07, 0, 1.4), n(1866, 'sine', 0.03, 0, 0.9)],
   },
   fanfare: {
-    label: 'Fanfare',
     notes: [
       n(523, 'triangle', 0.22, 0, 0.18),
       n(659, 'triangle', 0.22, 0.2, 0.18),
@@ -66,17 +60,14 @@ export const SOUNDS = {
     ],
   },
   windchimes: {
-    label: 'Carillon',
     notes: [1319, 1568, 1760, 2093, 1480, 1661, 1976].map((f, i) =>
       n(f, 'triangle', 0.16, [0, 0.14, 0.29, 0.41, 0.57, 0.71, 0.84][i] ?? 0, 0.9),
     ),
   },
   bamboo: {
-    label: 'Bambou',
     notes: [n(900, 'triangle', 0.45, 0, 0.1, 250), n(900, 'triangle', 0.45, 0.22, 0.1, 250)],
   },
   orchestra: {
-    label: 'Orchestre',
     notes: [
       n(55, 'sine', 0.35, 0, 0.65),
       n(110, 'sine', 0.25, 0, 0.55),
@@ -85,9 +76,8 @@ export const SOUNDS = {
       n(880, 'triangle', 0.05, 0, 0.2),
     ],
   },
-  slack: { label: 'Bulle', notes: [n(520, 'sine', 0.45, 0, 0.22, 180)] },
+  slack: { notes: [n(520, 'sine', 0.45, 0, 0.22, 180)] },
   tweet: {
-    label: 'Gazouillis',
     notes: [
       n(1200, 'sine', 0.24, 0, 0.13, 2000),
       n(1400, 'sine', 0.24, 0.18, 0.13, 2200),

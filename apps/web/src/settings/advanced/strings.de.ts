@@ -1,0 +1,37 @@
+import { formatDate, type Shape } from '../../i18n/core.ts';
+import type { a as fr } from './strings.ts';
+export const a: Shape<typeof fr> = {
+  versionTitle: 'Version',
+  version: 'Plimail',
+  versionUnknown: 'Unbekannt',
+  update: 'Updates',
+  check: 'Prüfen',
+  checking: 'Wird geprüft…',
+  upToDate: 'Auf dem neuesten Stand',
+  checkedAt: (at: Date) =>
+    `Geprüft um ${formatDate(at, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`,
+  available: (v: string) => `Version ${v} verfügbar`,
+  disabled: 'Prüfung vom Administrator deaktiviert',
+  unknownLatest: 'Neueste Version unbekannt',
+  release: 'Release ansehen',
+  updateError: 'Updates konnten nicht geprüft werden.',
+  syncTitle: 'Synchronisierung',
+  syncAll: 'Jetzt synchronisieren',
+  syncAllAction: 'Synchronisieren',
+  syncFolders: 'Ordner neu einlesen',
+  syncFoldersAction: 'Neu einlesen',
+  started: 'Gestartet',
+  indexTitle: 'Suchindex',
+  indexEmpty: 'Noch kein E-Mail-Konto.',
+  listLabel: 'Konten für die Neuindizierung',
+  rebuild: 'Index neu aufbauen',
+  rebuildLabel: (name: string) => `Index von ${name} neu aufbauen`,
+  confirmTitle: 'Index neu aufbauen?',
+  confirmBody: (name: string) =>
+    `Plimail liest alle Ordner von ${name} erneut vom Mailserver ein. Je nach Grösse des Postfachs kann das lange dauern und den Mailserver belasten. Die E-Mails selbst werden nicht verändert.`,
+  confirm: 'Neu aufbauen',
+  rebuildStarted: 'Neuaufbau gestartet',
+  alreadyRunning: 'Läuft bereits',
+  failed: 'Der Neuaufbau konnte nicht gestartet werden. Bitte gleich noch einmal versuchen.',
+  actionError: 'Die Synchronisierung konnte nicht gestartet werden. Bitte gleich noch einmal versuchen.',
+};

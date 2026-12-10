@@ -1,5 +1,6 @@
 // Dragging an all-day or several-days event: it moves by whole days, and its last edge grows or shrinks by whole days.
 import type { Occurrence } from '../../app/api.ts';
+import { currentLanguage } from '../../i18n/core.ts';
 import type { UpdateBody } from './draft.ts';
 import { addDays, instantAt, isoDay, parseIsoDay, wall } from './zone.ts';
 
@@ -17,7 +18,7 @@ export function daysOfDrag(dx: number, dy: number, w: number, h: number, weekRow
  */
 export function shiftBody(o: Occurrence, move: number, grow: number, zone: string): UpdateBody | null {
   const scope = o.isRecurring ? 'this' : 'all';
-  const body: UpdateBody = { lang: 'fr', scope };
+  const body: UpdateBody = { lang: currentLanguage(), scope };
   if (scope === 'this') {
     if (!o.recurrenceId) return null;
     body.recurrenceId = o.recurrenceId;

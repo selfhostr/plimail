@@ -1,5 +1,6 @@
 // Texts of the second round of the agenda (invitations in the mail, calendar management, list view, shortcuts).
-export const tc = {
+import { defineStrings } from '../../i18n/core.ts';
+export const tc = defineStrings('screens.calendar.moreStrings.tc', {
   list: 'Liste',
   listEmpty: 'Aucun événement à venir.',
   listLabel: 'Prochains événements',
@@ -106,9 +107,9 @@ export const tc = {
     leave: (name: string) => `Ne plus suivre ${name}`,
     answerFailed: "La réponse n'a pas pu être envoyée.",
   },
-};
+});
 
-export const tr = {
+export const tr = defineStrings('screens.calendar.moreStrings.tr', {
   none: 'Aucun',
   custom: 'Personnalisé…',
   absolute: 'À une date précise…',
@@ -138,9 +139,9 @@ export const tr = {
     dismiss: 'Fermer',
     dismissOf: (title: string) => `Fermer le rappel de ${title}`,
   },
-};
+});
 
-export const trc = {
+export const trc = defineStrings('screens.calendar.moreStrings.trc', {
   never: 'Jamais',
   presets: {
     DAILY: 'Tous les jours',
@@ -196,9 +197,9 @@ export const trc = {
     moved: (from: string) => `Déplacé, prévu ${from}`,
     edited: 'Modifié',
   },
-};
+});
 
-export const ti = {
+export const ti = defineStrings('screens.calendar.moreStrings.ti', {
   menuImport: 'Importer un fichier .ics',
   menuImportHere: 'Importer dans cet agenda',
   menuExport: 'Exporter en .ics',
@@ -233,4 +234,4 @@ export const ti = {
   unreachable: "Le serveur d'agenda a refusé l'import.",
   addToCalendar: "Ajouter à l'agenda",
   addAttachment: (name: string) => `Ajouter ${name} à l'agenda`,
-};
+});

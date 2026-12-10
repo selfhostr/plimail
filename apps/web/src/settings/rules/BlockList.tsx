@@ -2,6 +2,7 @@ import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../../app/api.ts';
+import { swissLocale } from '../../shell/swissLocale.ts';
 import {
   ConfirmDialog,
   Empty,
@@ -41,7 +42,7 @@ export function BlockList() {
             <li key={e.id}>
               <Row
                 label={e.email_address}
-                hint={rt.blockedOn(new Date(e.created_at).toLocaleDateString('fr-CH'))}
+                hint={rt.blockedOn(new Date(e.created_at).toLocaleDateString(swissLocale()))}
               >
                 <TextButton
                   danger

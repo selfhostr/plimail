@@ -4,6 +4,7 @@
 import type { RouteContract } from '@plimail/contract';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
 import type { z } from 'zod';
+import { apiTokenGate, apiTokenInputRefusal } from './auth/apiTokenAllowlist.ts';
 import type { AppDeps, AppEnv } from './env.ts';
 import { requireAdmin, requireAuth } from './guards.ts';
 
@@ -93,7 +94,8 @@ export function createApi(app: Hono<AppEnv>, deps: AppDeps, opts: CreateApiOptio
       if (other) throw new Error(`route ${contract.id} (${key}) is registered twice (${other})`);
       seen.set(key, contract.id);
 
-      const guards: MiddlewareHandler<AppEnv>[] = [];
+      // An API token reaches only the routes of its allowlist, whatever their own guard.
+      const guards: MiddlewareHandler<AppEnv>[] = [apiTokenGate(contract.id)];
       if (ropts.guard === 'admin') guards.push(requireAdmin);
       else if (contract.auth === 'session') guards.push(requireAuth);
 
@@ -125,6 +127,11 @@ export function createApi(app: Hono<AppEnv>, deps: AppDeps, opts: CreateApiOptio
           if (!parsed.success) return invalid(c, part, parsed.error);
           input[part] = parsed.data;
         }
+        // A raw-body route reads its body itself: a token's request is checked on the JSON it holds all the same.
+        const refused = await apiTokenInputRefusal(c, contract.id, () =>
+          ropts.rawBody ? readJsonBody(c).catch(() => undefined) : Promise.resolve(input.body),
+        );
+        if (refused) return refused;
         const res = await handler(c, input as RouteInput<typeof contract>);
         return opts.validateResponses ? checkResponse(contract, res) : res;
       };

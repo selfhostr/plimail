@@ -4,6 +4,7 @@ import * as accounts from './api/accounts.ts';
 import * as addressBooks from './api/address-books.ts';
 import * as admin from './api/admin.ts';
 import * as ai from './api/ai.ts';
+import * as apiTokens from './api/api-tokens.ts';
 import * as auth from './api/auth.ts';
 import * as calendar from './api/calendar.ts';
 import * as categories from './api/categories.ts';
@@ -31,6 +32,7 @@ const apiModules = {
   addressBooks,
   admin,
   ai,
+  apiTokens,
   auth,
   calendar,
   categories,

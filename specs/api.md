@@ -79,9 +79,9 @@ answer `500` or a framework `404`. The full rules and the per-route answers are 
 - **Reads answer empty**, in the old shape with nothing in it (`[]`, `{ "providers": [] }`, ...), because
   screens map over the fields without a guard.
 - **Writes answer `404 { "error": "Not available in this version", "code": "not_available" }`.**
-- **Exceptions**, each marked in its route: `409` for `pgp.addKey`, `403` for `apiTokens.create`, `302`
+- **Exceptions**, each marked in its route: `409` for `pgp.addKey`, `302`
   redirects for the browser navigations (`/auth/oidc/*`; the OAuth account sign-in is real, [api/oauth.md](api/oauth.md)), `200` empty for the two real PGP
-  routes, and `401` for `apiTokens.self`.
+  routes.
 - Nothing is stored: no table, no event, no job.
 
 Removed features (`ai`, `secure-messages`) follow the same convention. The old AI routes
@@ -111,7 +111,7 @@ checked against the contract when this table was written.
 | `/api/admin`                                 | `admin.js`                                     | 21                 | [admin.md](api/admin.md)                                                                                                                                                                                                    |
 | `/api/totp`                                  | `totp.js`                                      | 4                  | [auth.md](api/auth.md)                                                                                                                                                                                                      |
 | `/api/passkeys`                              | `passkeys.js`                                  | 8                  | [auth.md](api/auth.md)                                                                                                                                                                                                      |
-| `/api/api-tokens`                            | `apiTokens.js`                                 | 4                  | [v1-1-empty.md](api/v1-1-empty.md)                                                                                                                                                                                          |
+| `/api/api-tokens`                            | `apiTokens.js`                                 | 4                  | [api-tokens.md](api/api-tokens.md)                                                                                                                                                                                          |
 | `/api/rules`                                 | `rules.js`                                     | 7                  | [v1-1-empty.md](api/v1-1-empty.md)                                                                                                                                                                                          |
 | `/api/block-list`                            | `blockList.js`                                 | 3                  | [v1-1-empty.md](api/v1-1-empty.md)                                                                                                                                                                                          |
 | `/api/contacts`                              | `contacts.js`                                  | 7                  | [contacts.md](api/contacts.md)                                                                                                                                                                                              |
@@ -137,7 +137,7 @@ checked against the contract when this table was written.
 - `GET /auth/oidc/:slug/start` and `/callback`: described in prose in `auth.md` only. Closed: `oidc.start`
   and `oidc.callback` in `v1-1-empty.md` and its contract.
 - `GET /api/api-tokens/self`: not called by the frontend, and in no spec. Closed: `apiTokens.self` in
-  `v1-1-empty.md` and its contract (always `401` in V1).
+  [api/api-tokens.md](api/api-tokens.md) and its contract.
 - CardDAV (`/carddav/...`) does not fit `RouteContract` (WebDAV methods, XML and vCard bodies, Basic auth), so
   it has its own module, `packages/contract/src/dav.ts` (`davRoutes`), checked by `contract.test.ts` like the others.
 - Every path the frontend calls through `utils/api.js` (245 `request()` calls) and its raw `fetch()` calls

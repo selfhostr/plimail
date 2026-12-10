@@ -58,6 +58,12 @@ const justified: readonly Exemption[] = [
     reason:
       "mode sieve with another active script that cannot include Plimail's: the lab's Dovecot has include, and the run must not take over the lab user's active script (apps/api unit tests cover it)",
   },
+  {
+    route: 'apiTokens.create',
+    want: 409,
+    reason:
+      'the 20-token limit or a sign-in change during the creation: the run would fill the admin with tokens (apps/api routes/apiTokens.test.ts covers both)',
+  },
   // OpenPGP keys: every write needs a key pair generated with OpenPGP.js, which the contract run does not carry.
   ...(['success', 400, 404, 409] as const).map(
     (want): Exemption => ({

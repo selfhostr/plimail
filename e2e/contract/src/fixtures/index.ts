@@ -4,6 +4,7 @@ import accounts from './accounts.ts';
 import addressBooks from './address-books.ts';
 import admin from './admin.ts';
 import ai from './ai.ts';
+import apiTokens from './api-tokens.ts';
 import auth from './auth.ts';
 import authQr from './auth-qr.ts';
 import autoreply from './autoreply.ts';
@@ -36,6 +37,7 @@ const domainFiles: readonly DomainFixtures[] = [
   addressBooks,
   admin,
   ai,
+  apiTokens,
   auth,
   authQr,
   autoreply,

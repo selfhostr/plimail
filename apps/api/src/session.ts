@@ -4,6 +4,7 @@
 // (pgSessionStore.ts) in the app, MemorySessionStore in the tests.
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Context, MiddlewareHandler } from 'hono';
+import type { ApiTokenAuth } from './auth/apiTokens.ts';
 
 export const SESSION_COOKIE = 'connect.sid';
 export const SESSION_IDLE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -235,6 +236,12 @@ export class Session {
    * id. Such a session is never stored and sends no cookie; `id` is then `device:<deviceId>`.
    */
   deviceId: string | null = null;
+  /**
+   * Set when a personal API token (`Authorization: Bearer plm_...`, auth/bearer.ts) authenticated the request.
+   * Such a session is never stored and sends no cookie; `id` is then `api-token:<id>`. Only the routes of
+   * auth/apiTokenAllowlist.ts answer it.
+   */
+  apiToken: ApiTokenAuth | null = null;
   private loaded: string;
   private existed: boolean;
 

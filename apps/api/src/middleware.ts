@@ -180,12 +180,13 @@ const DEVICE_LOGIN = /^\/api\/auth\/device-login(?:\/enrollment\/(?:setup|enable
 
 /**
  * A mutating /api request must carry X-Requested-With (any value), which a cross-site form cannot set. Not
- * needed with a device token: a browser never attaches `Authorization: Bearer` on its own (a cross-site page
- * would need a CORS preflight the server refuses), so the header proves the caller holds the token.
+ * needed with a device or API token: a browser never attaches `Authorization: Bearer` on its own (a cross-site
+ * page would need a CORS preflight the server refuses), so the header proves the caller holds the token.
  */
 export const csrfGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (CSRF_SAFE.has(c.req.method) || c.req.header('x-requested-with')) return next();
-  if (c.get('session').deviceId || DEVICE_LOGIN.test(c.req.path)) return next();
+  const session = c.get('session');
+  if (session.deviceId || session.apiToken || DEVICE_LOGIN.test(c.req.path)) return next();
   return c.json({ error: 'Missing required X-Requested-With header' }, 403);
 };
 
@@ -205,8 +206,8 @@ const NO_EXPECTED_USER =
 export const expectedUserGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
   const expected = c.req.header(EXPECTED_USER_HEADER);
   const session = c.get('session');
-  // A device token names its own user; the header is for browsers.
-  const userId = session.deviceId ? undefined : session.userId;
+  // A device or API token names its own user; the header is for browsers.
+  const userId = session.deviceId || session.apiToken ? undefined : session.userId;
   if (expected && userId && expected !== userId) {
     return c.json({ error: 'Another user is active in this browser', code: USER_SWITCHED }, 409);
   }

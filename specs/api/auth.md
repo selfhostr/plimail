@@ -25,11 +25,12 @@ Every `/api` request goes through these steps, in this order
    generic handler turned the parser error into `500 "Internal server error"`). A body that is not JSON
    (another content type, or none) reads as `{}`, as in the old backend.
 4. Session lookup from the cookie (see [Session](#session)), or, new, from a device token sent as
-   `Authorization: Bearer` (see [Device tokens](#device-tokens), which also gives the precedence).
+   `Authorization: Bearer` (see [Device tokens](#device-tokens), which also gives the precedence), or from a
+   personal API token (`Bearer plm_...`, [api-tokens.md](api-tokens.md#request-chain)).
 5. CSRF guard: a `POST`, `PUT`, `PATCH` or `DELETE` without an `X-Requested-With` header (any value;
    the frontend sends `Plimail`) answers `403 { "error": "Missing required X-Requested-With header" }`.
    `GET`, `HEAD` and `OPTIONS` pass. (Source: `backend/src/middleware/csrfGuard.js:13-20`)
-   New: a request authenticated by a device token, `POST /api/auth/device-login` and its two enrollment
+   New: a request authenticated by a device token or an API token, `POST /api/auth/device-login` and its two enrollment
    steps (`/api/auth/device-login/enrollment/setup` and `/enable`) pass without it (no cookie is involved,
    see [Device tokens](#device-tokens)).
 6. Screen lock gate: a session with `locked = true` gets
@@ -38,8 +39,9 @@ Every `/api` request goes through these steps, in this order
    query string), and the session-less recipient routes of a secure message
    (`/api/s/:token/meta`, `/open`, `/reply`, V1.1-empty). (Source: `backend/src/middleware/screenLock.js:8-20`)
 
-The old backend's API tokens (`api_tokens`, `/api/api-tokens`) are V1.1 and are not described here. The
-only bearer credential of V1 is the native apps' [device token](#device-tokens).
+The personal API tokens (`api_tokens`, `/api/api-tokens`, `Bearer plm_...`) have their own spec,
+[api-tokens.md](api-tokens.md): they reach only the routes of an allowlist. The other bearer credential is the
+native apps' [device token](#device-tokens).
 
 ### Authentication guards
 

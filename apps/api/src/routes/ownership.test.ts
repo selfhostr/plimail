@@ -1194,6 +1194,8 @@ const EXEMPT: Record<string, string> = {
     'a browser navigation answering 302: another user’s accountId redirects with oauth_error=account_not_found and stores no flow (routes/oauth.test.ts, "refuses to repair an account that is not the user’s"); no engine, SMTP or CalDAV',
   'oauth.microsoftStart':
     'a browser navigation answering 302: another user’s accountId redirects with oauth_error=account_not_found and stores no flow (routes/oauth.test.ts, "refuses to repair an account that is not the user’s"); no engine, SMTP or CalDAV',
+  'apiTokens.revoke':
+    'the delete is scoped to the session user in SQL; another user’s token answers 404 and stays usable (apiTokens.test.ts, "deletes the own token only"); no engine, SMTP or CalDAV',
   'mailSend.sendStatus':
     'held send ids are kept per user in memory; another user reads `unknown` (held.test.ts)',
   'mailSend.cancelSend':

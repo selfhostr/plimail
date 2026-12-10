@@ -1159,6 +1159,10 @@ const EXEMPT: Record<string, string> = {
     'held send ids are kept per user in memory; another user reads `unknown` (held.test.ts)',
   'mailSend.sendHeldNow':
     'held send ids are kept per user in memory; another user reads `unknown` (held.test.ts)',
+  'exports.get':
+    'job ids are random and kept per user in memory; another user reads 404 as for an unknown id (exports.test.ts, "keeps an export to its owner")',
+  'exports.download':
+    'job ids are random and kept per user in memory; another user reads 404 as for an unknown id (exports.test.ts, "keeps an export to its owner")',
   'calendar.publicFeed':
     'no session: the token in the path is the credential (calendarShares.test.ts, public link); no engine, SMTP or CalDAV',
   'calendar.listEvents': 'no id: the calendars are the user’s',

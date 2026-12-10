@@ -28,6 +28,7 @@ import s from './Compose.module.css';
 import { ConfirmSend } from './ConfirmSend.tsx';
 import { preSendWarnings, type Warning } from './checks.ts';
 import { useChrome } from './chrome.ts';
+import { composeFontOf } from './defaults.ts';
 import {
   type Attachment,
   addRecipients,
@@ -213,6 +214,8 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
       };
     }
   }
+  // A draft already carries the font it was opened with; a new message, a reply or a forward takes the defaults.
+  initial = { ...initial, font: initial.font ?? composeFontOf(prefs.data) };
   return (
     <ComposeForm
       title={title}
@@ -638,6 +641,7 @@ export function ComposeForm(props: {
 
   const editor = useComposeEditor({
     html: initial.html,
+    font: initial.font,
     onChange: ({ html, text }) => update({ html, text }),
     onSend: () => request(null),
     onPasteImages: pasteImages,

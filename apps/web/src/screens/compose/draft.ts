@@ -2,6 +2,7 @@
 // `mailSend.createScheduled`. Pure: no React, no fetch.
 import type { RouteById } from '@plimail/client';
 import type { z } from 'zod';
+import type { ComposeFontValue } from './defaults.ts';
 
 type BodyOf<Id extends 'mailSend.send' | 'mailSend.saveDraft' | 'mailSend.createScheduled'> = z.input<
   NonNullable<RouteById<Id>['body']>
@@ -38,6 +39,8 @@ export type ReplyContext = {
 export type ForwardedFile = { messageId: string; part: string; filename?: string; size?: number };
 
 export type ComposeDraft = {
+  /** The writing defaults of the preferences when the message was opened: the style of the editor and of the sent body. */
+  font?: ComposeFontValue;
   /** `account:<id>` or `alias:<aliasId>:<accountId>`, the format of the `defaultSender` preference. */
   from: string;
   to: Recipient[];
@@ -187,6 +190,7 @@ function sendInput(d: ComposeDraft) {
     subject: d.subject,
     body: d.html,
     bodyIsHtml: true,
+    ...(d.font ? { composeFont: d.font } : {}),
     ...replyFields(d),
     ...(d.priority !== 'normal' ? { priority: d.priority } : {}),
     ...(d.readReceipt ? { readReceipt: true } : {}),
@@ -250,6 +254,7 @@ export function draftBody(d: ComposeDraft): SaveDraftBody {
     subject: d.subject,
     body: d.html,
     bodyIsHtml: true,
+    ...(d.font ? { composeFont: d.font } : {}),
     ...replyFields(d),
     ...(d.pointer
       ? {

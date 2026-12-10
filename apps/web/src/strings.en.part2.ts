@@ -543,6 +543,7 @@ export const part2: Pick<
       markUnread: 'Mark as unread',
       junk: 'Report as junk',
       move: 'Move to a folder',
+      label: 'Label',
       send: 'Send the message',
       palette: 'Command palette',
       settings: 'Open settings',

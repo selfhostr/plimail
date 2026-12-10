@@ -18,7 +18,7 @@ export const k: Shape<typeof frK> = {
   hints: {
     general: 'Applies to all your accounts, on this device and the others.',
     accounts: 'Your mailboxes, calendars and address books, their sync status, and your data.',
-    mail: 'Rules and filters, autoreply, signatures and notifications.',
+    mail: 'Rules and filters, autoreply, signatures, labels and notifications.',
     calendar: 'The calendars shown, the time zone, and the synced address books.',
     security: 'Password, two-factor authentication, passkeys, tokens and sessions.',
     ai: 'Summarize, translate, write. Nothing is sent while it is turned off.',
@@ -31,6 +31,7 @@ export const k: Shape<typeof frK> = {
     accounts: 'Your mailboxes, CalDAV calendars and CardDAV address books, and their sync status.',
     data: 'Export, import, remove an account or delete your Plimail account.',
     signatures: 'A library of signatures, then which one goes with each account and each identity.',
+    labels: 'Free-form labels to put on your emails, kept on the IMAP server.',
     rules: 'What happens to incoming mail: Plimail rules and server filters.',
     autoreply: 'An automatic reply while you are away, account by account, once per sender.',
     notifications: 'Notifications from this browser, and the accounts that send them.',

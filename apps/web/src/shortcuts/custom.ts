@@ -27,6 +27,7 @@ export const customizable: readonly Customizable[] = [
   { id: 'back', shortcut: 'back', def: 'mail.back', key: 'u' },
   { id: 'junk', shortcut: 'junk', def: 'mail.junk', key: '!' },
   { id: 'move', shortcut: 'move', def: 'mail.move', key: 'v' },
+  { id: 'label', shortcut: 'label', def: 'mail.label', key: 'l' },
 ];
 
 /** Keys the rest of the app owns: choosing one would shadow it. */

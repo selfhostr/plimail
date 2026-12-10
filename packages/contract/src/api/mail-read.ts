@@ -65,6 +65,11 @@ export const MessageRowBase = z.object({
   account_email: z.string(),
   account_color: z.string(),
   delivery_addresses: z.array(z.string()).nullable(),
+  /**
+   * New backend only: ids of the user's labels on the message (`labels.list`), the labels whose IMAP keyword
+   * the message carries. Absent from the old backend: a client reads absent as none.
+   */
+  labels: z.array(z.string()).optional(),
 });
 
 const Unsubscribe = {
@@ -206,6 +211,11 @@ export const ListMessagesQuery = z.object({
   starredFirst: QueryFlag.optional(),
   /** One of the five categories (`primary` = NULL or `primary`); any other value is ignored. */
   category: z.string().optional(),
+  /**
+   * New backend only: a label id (`labels.list`): that label's messages only, in every folder but Trash and
+   * Junk when no `folder` is named. An id that is not the user's gives an empty list.
+   */
+  label: z.string().optional(),
   /** New backend only: `nextCursor` of the previous page, for `sort=date` outside Snoozed. Replaces `offset`. */
   cursor: z.string().min(1).max(4096).optional(),
 });

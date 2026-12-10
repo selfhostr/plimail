@@ -129,6 +129,7 @@ struct SignInView: View {
 struct TOTPView: View {
     @Environment(AppModel.self) private var model
     @State private var code = ""
+    @FocusState private var codeFocused: Bool
 
     var body: some View {
         StepScreen(
@@ -141,6 +142,7 @@ struct TOTPView: View {
                     .keyboardType(.numberPad)
                     .textContentType(.oneTimeCode)
                     .plimailFont(20, weight: .medium, digits: true)
+                    .focused($codeFocused)
                     .accessibilityIdentifier("totpField")
             }
         } action: {
@@ -152,6 +154,12 @@ struct TOTPView: View {
             .buttonStyle(PrimaryButtonStyle())
             .disabled(model.busy || code.filter(\.isNumber).count < 6)
             .accessibilityIdentifier("verifyButton")
+        }
+        // The keyboard comes up on the code at once, as the step is only that field. Once the password field has
+        // gone and its keyboard with it: focused during the switch of screens, the field can lose it again.
+        .task {
+            do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+            codeFocused = true
         }
     }
 }

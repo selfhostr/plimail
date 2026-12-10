@@ -894,6 +894,7 @@ export const t = {
       palette: 'Palette de commandes',
       settings: 'Ouvrir les réglages',
       sidebar: 'Replier ou déplier la colonne de gauche',
+      assistant: 'Ouvrir ou fermer l’assistant IA',
       help: 'Afficher cette aide',
       escape: 'Fermer une fenêtre ou un menu, quitter un champ',
       search: 'Chercher',

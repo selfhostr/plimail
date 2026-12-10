@@ -551,6 +551,7 @@ export const part2: Pick<
       markUnread: 'Segna come non letto',
       junk: 'Segnala come spam',
       move: 'Sposta in una cartella',
+      label: 'Etichetta',
       send: 'Invia il messaggio',
       palette: 'Riquadro comandi',
       settings: 'Apri le impostazioni',

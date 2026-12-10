@@ -205,6 +205,20 @@ const mailSnoozed = createRoute({
   },
 });
 
+/** One label's mail, in every folder of every account but Trash and Junk (the left column's « Étiquettes »). */
+const mailLabel = createRoute({
+  getParentRoute: () => root,
+  path: '/mail/label/$label',
+  validateSearch: mailSearch,
+  component: function LabelMail() {
+    const { label } = mailLabel.useParams();
+    const { m, q, acc } = mailLabel.useSearch();
+    return (
+      <MailScreen key={`label/${label}`} scope={{ folder: 'INBOX', label }} openId={m} q={q} acc={acc} />
+    );
+  },
+});
+
 const mailScheduled = createRoute({
   getParentRoute: () => root,
   path: '/mail/scheduled',
@@ -394,6 +408,7 @@ export const routeTree = top.addChildren([
     index,
     mail,
     mailSnoozed,
+    mailLabel,
     mailScheduled,
     mailAttachments,
     mailFolder,

@@ -1,6 +1,7 @@
 // Dragging messages from the list onto a folder of the left column moves them there. The list says what is
 // being dragged; a folder accepts it only when every message belongs to its account (a move never crosses
-// accounts), and hands the drop to the mail screen, which owns the move and its undo.
+// accounts), and hands the drop to the mail screen, which owns the move and its undo. A label of the left
+// column takes messages of any account and puts itself on them.
 import { type DragEvent, useEffect, useEffectEvent, useState } from 'react';
 
 export const DRAG_TYPE = 'application/x-plimail-messages';
@@ -9,13 +10,15 @@ export type Dragged = { ids: string[]; accountIds: string[] };
 
 let dragging: Dragged | null = null;
 let onDrop: ((folder: { accountId: string; path: string; label: string }) => void) | null = null;
+let onLabelDrop: ((ids: string[], labelId: string) => void) | null = null;
 
 /** Called by the list when a drag starts and ends. */
 export function startDrag(e: DragEvent, payload: Dragged, label: string) {
   dragging = payload;
   // Whatever the browser filled in for the element pressed (a favicon's URL): never a link to drop elsewhere.
   e.dataTransfer.clearData();
-  e.dataTransfer.effectAllowed = 'move';
+  // `copy` is a label dropped on: the messages stay where they are.
+  e.dataTransfer.effectAllowed = 'copyMove';
   e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(payload));
   e.dataTransfer.setData('text/plain', label);
 }
@@ -36,6 +39,43 @@ export function useDropHandler(
       if (onDrop === h) onDrop = null;
     };
   }, []);
+}
+
+/** The mail screen labels what is dropped on a label while it is shown. */
+export function useLabelDropHandler(handler: (ids: string[], labelId: string) => void) {
+  const fire = useEffectEvent(handler);
+  useEffect(() => {
+    const h: typeof onLabelDrop = (ids, labelId) => fire(ids, labelId);
+    onLabelDrop = h;
+    return () => {
+      if (onLabelDrop === h) onLabelDrop = null;
+    };
+  }, []);
+}
+
+/** Props for a label of the left column, and whether messages are held over it. */
+export function useLabelDrop(labelId: string) {
+  const [over, setOver] = useState(false);
+  const takes = () => !!dragging && !!onLabelDrop;
+  return {
+    isOver: over,
+    dropProps: {
+      onDragOver: (e: DragEvent) => {
+        if (!takes()) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        if (!over) setOver(true);
+      },
+      onDragLeave: () => setOver(false),
+      onDrop: (e: DragEvent) => {
+        setOver(false);
+        if (!takes() || !dragging) return;
+        e.preventDefault();
+        onLabelDrop?.(dragging.ids, labelId);
+        dragging = null;
+      },
+    },
+  };
 }
 
 function accepts(accountId: string): boolean {

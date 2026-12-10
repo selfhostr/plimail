@@ -39,7 +39,14 @@ export function pageSize(offset: number): number {
  * One account's folder, the unified INBOX when `accountId` is absent, or the Snoozed view of every account
  * (`snoozed`), which the server always answers flat.
  */
-export type Scope = { accountId?: string; folder: string; snoozed?: boolean; category?: string };
+export type Scope = {
+  accountId?: string;
+  folder: string;
+  snoozed?: boolean;
+  category?: string;
+  /** A label id: that label's mail in every folder but Trash and Junk (the server's `label` with no folder). */
+  label?: string;
+};
 
 /** The folder name the server gives the Snoozed view. */
 export const SNOOZED = 'Snoozed';
@@ -47,6 +54,8 @@ export const SNOOZED = 'Snoozed';
 /** The list's query: one row per thread when `threaded` (« Regrouper en fils de discussion »), else per message. */
 export function listQuery(scope: Scope, threaded = true, order: ListOrder = defaultOrder) {
   if (scope.snoozed) return { folder: SNOOZED };
+  if (scope.label)
+    return { ...orderQuery(order), label: scope.label, ...(threaded ? { threaded: 'true' } : {}) };
   return {
     ...orderQuery(order),
     ...(scope.accountId ? { accountId: scope.accountId, folder: scope.folder } : { folder: 'INBOX' }),

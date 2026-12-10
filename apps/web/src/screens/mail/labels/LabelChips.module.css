@@ -1,0 +1,58 @@
+.chips {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 96px;
+  height: 18px;
+  padding: 0 var(--space-4);
+  overflow: hidden;
+  border-radius: var(--radius-chip);
+  background: color-mix(in srgb, var(--label) 18%, transparent);
+  color: var(--c-ink-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-regular);
+  white-space: nowrap;
+}
+
+.chip > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--label);
+}
+
+.more {
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+}
+
+.big .chip {
+  max-width: 180px;
+  height: 22px;
+  padding: 0 var(--space-4);
+  font-size: var(--fs-sm);
+}
+
+/* The left column's label rows: a dot in the label's colour where a folder has its icon. */
+.navDot {
+  display: block;
+  width: 8px;
+  height: 8px;
+  margin: 4px;
+  border-radius: 50%;
+  background: var(--label);
+}

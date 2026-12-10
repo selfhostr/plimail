@@ -59,6 +59,7 @@ import {
   useDraggedFolder,
 } from '../screens/mail/folderMove.ts';
 import { useHiddenFolders } from '../screens/mail/hiddenFolders.ts';
+import { LabelsNav } from '../screens/mail/labels/LabelsNav.tsx';
 import { SmartFolders } from '../search/SmartFolders.tsx';
 import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
@@ -204,6 +205,7 @@ export function MailNav({ compact = false }: { compact?: boolean }) {
         <p role="status" className="sr-only">
           {announce}
         </p>
+        <LabelsNav />
         <SmartFolders />
       </nav>
     </>

@@ -22,7 +22,7 @@ export const k: Shape<typeof frK> = {
     calendar: 'I calendari mostrati, il fuso orario e le rubriche sincronizzate.',
     security: 'Password, autenticazione a due fattori, passkey, token e sessioni.',
     ai: 'Riassumere, tradurre, scrivere. Finché è disattivata, non viene inviato nulla.',
-    system: 'Amministrazione del server, versione, novità e sincronizzazione.',
+    system: 'Versione, novità e sincronizzazione.',
   },
   /** The subtitle under the title of each page a tab stacks. */
   partHints: {
@@ -39,7 +39,6 @@ export const k: Shape<typeof frK> = {
     notifications: 'Le notifiche di questo browser e gli account che le inviano.',
     calendar: 'I calendari mostrati, il fuso orario e il primo giorno della settimana.',
     contacts: 'Le rubriche sincronizzate e il loro contenuto.',
-    admin: 'Utenti, registrazioni, stato del server e log.',
     about: 'La versione, le licenze e il codice sorgente.',
     'whats-new': 'Le novità delle ultime versioni.',
     advanced: 'La versione del server, la sincronizzazione e l’indice di ricerca.',

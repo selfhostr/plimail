@@ -2,7 +2,7 @@ import { IconClose } from '@plimail/ui';
 import { useRouter } from '@tanstack/react-router';
 import { Suspense, useEffect, useId, useRef, useState } from 'react';
 import { Dialog, Modal, ModalOverlay } from 'react-aria-components';
-import { type AdminSectionId, adminSectionNames, adminTitle } from '../admin/sections.ts';
+import type { AdminSectionId } from '../admin/sections.ts';
 import { useMe } from '../app/api.ts';
 import { AdminPage } from '../app/lazy.ts';
 import { t } from '../strings.ts';
@@ -46,7 +46,7 @@ export function SettingsPage({
   const parts: Part[] | null = admin ? null : Array.isArray(content) ? content : null;
   const Single = admin || Array.isArray(content) ? null : content;
   // A user who is not an admin never sees the name of an admin page, only « Accès réservé » under this title.
-  const title = admin ? (me && !me.isAdmin ? adminTitle : adminSectionNames[admin]) : sectionName(section);
+  const title = admin ? (me && !me.isAdmin ? t.admin.title : t.admin.pages[admin]) : sectionName(section);
   return (
     <ModalOverlay
       isOpen

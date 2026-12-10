@@ -3,8 +3,6 @@ import type { ad as fr } from './strings.ts';
 
 export const ad: Shape<typeof fr> = {
   title: 'Administration',
-  nav: 'Administration sections',
-  back: 'Back: Administration',
   sections: {
     users: 'Users',
     signup: 'Sign-ups',
@@ -27,7 +25,7 @@ export const ad: Shape<typeof fr> = {
   denied: {
     title: 'Restricted access',
     body: 'This page is reserved for instance administrators. Ask an administrator if you need access.',
-    back: 'Back to mail',
+    back: 'Back to settings',
   },
 
   users: {
@@ -318,32 +316,38 @@ export const ad: Shape<typeof fr> = {
   },
 
   ai: {
-    title: 'Allowed providers',
-    info: 'These settings come from the server’s environment variables, read at startup: change them in the .env file, then restart the instance. Each user then turns the assistant on for themselves.',
-    readOnly: 'Read-only: set by the server environment.',
-    off: 'The assistant is turned off on this instance, or for your account.',
-    offHint:
-      'To turn it on for the instance, list at least one provider in AI_PROVIDERS (ollama, openai-compatible, mistral, anthropic), then restart. If that is already done, the assistant was turned off for your user on the Users page.',
-    variable: 'Variable',
-    providersVar: 'AI_PROVIDERS',
-    local: 'Local: your mail stays with you',
-    remote: 'Hosted: the text of emails is sent to the provider',
-    key: 'API key',
-    keyUser: 'Provided by each user',
-    keyNone: 'No key needed',
-    address: 'Address',
-    addressUser: 'Given by each user',
-    addressOperator: 'Set by the instance',
-    model: 'Default model',
-    modelNone: 'None: the user has to name one',
-    modelVar: (id: string) =>
-      ({
-        ollama: 'AI_OLLAMA_MODEL',
-        'openai-compatible': 'AI_OPENAI_COMPATIBLE_MODEL',
-        mistral: 'AI_MISTRAL_MODEL',
-        anthropic: 'AI_ANTHROPIC_MODEL',
-      })[id] ?? 'AI_<PROVIDER>_MODEL',
-    changeModel: (v: string) => `Change it with ${v}`,
+    title: 'Instance account',
+    info: 'The account every user of the instance uses for the assistant, with its model: a user cannot change it. Each user still turns the assistant on for themselves, and nothing is sent while it is off.',
+    fromEnvironment: 'Defaults read from the server environment',
+    environmentNote:
+      'These values come from the environment variables (AI_PROVIDERS, AI_*_MODEL, AI_*_URL). From the first change saved here, the settings of this page are the ones that count.',
+    state: 'State',
+    ready: 'Ready: users can use it',
+    notReady: (missing: string) => `Incomplete: ${missing}`,
+    missingProvider: 'no provider',
+    missingAddress: 'address missing',
+    missingModel: 'model missing',
+    missingKey: 'key missing',
+    provider: 'Provider',
+    none: 'None',
+    local: 'on this server',
+    address: 'Server address',
+    addressHint:
+      'In https, on a public address. A private service (a neighbouring Ollama) is declared in the server environment (AI_OLLAMA_URL, AI_OPENAI_COMPATIBLE_URL).',
+    model: 'Imposed model',
+    modelHint: (defaultModel: string | null) =>
+      defaultModel
+        ? `The model of everyone who uses the instance’s account. Default: ${defaultModel}.`
+        : 'The model of everyone who uses the instance’s account. Required: this provider has no default.',
+    modelRequired: 'Model name',
+    keyHint:
+      'Stored on the server, encrypted. It is never shown again, here or to users. Changing the provider or the address erases it.',
+    personalTitle: 'Personal accounts',
+    allowPersonal: 'Allow personal accounts',
+    allowPersonalHint:
+      'Each user can then connect their own account (their provider, key and model) in their settings and use it instead of the instance’s. Off, everyone uses the instance’s account.',
+    personalProviders: 'Offered providers',
+    personalNone: 'None',
     loadError: 'Could not read the assistant configuration.',
   },
 
@@ -412,6 +416,7 @@ export const ad: Shape<typeof fr> = {
       admin_totp_disable: '2FA reset',
       admin_password_set: 'Password set',
       admin_settings_update: 'Instance settings updated',
+      admin_ai_update: 'Instance AI assistant updated',
       admin_invite_create: 'Invitation created',
       admin_invite_delete: 'Invitation revoked',
     },

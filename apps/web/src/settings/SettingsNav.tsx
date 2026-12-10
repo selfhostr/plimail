@@ -1,6 +1,6 @@
 import { IconSearch, NavItem } from '@plimail/ui';
 import { type ReactNode, useId, useMemo } from 'react';
-import { type AdminSectionId, adminSectionIds, adminSectionNames, adminTitle } from '../admin/sections.ts';
+import { type AdminSectionId, adminSectionIds } from '../admin/sections.ts';
 import { useAccounts, useMe } from '../app/api.ts';
 import { t } from '../strings.ts';
 import { sectionContent } from './content.tsx';
@@ -28,8 +28,8 @@ export function filterNav(query: string): { id: SectionId; parts: PartId[] }[] {
 /** The pages of the administration the search leaves: all of them when it names the group itself. */
 export function filterAdmin(query: string): AdminSectionId[] {
   const q = fold(query.trim());
-  if (!q || fold(adminTitle).includes(q)) return [...adminSectionIds];
-  return adminSectionIds.filter((id) => fold(adminSectionNames[id]).includes(q));
+  if (!q || fold(t.admin.title).includes(q)) return [...adminSectionIds];
+  return adminSectionIds.filter((id) => fold(t.admin.pages[id]).includes(q));
 }
 
 const adminIcons: Record<AdminSectionId, ReactNode> = {
@@ -105,7 +105,7 @@ export function SettingsNav({
           <div role="group" aria-labelledby={adminHeading} className={s.navGroup}>
             {/* Not a heading: the window's outline starts at the title of the page on the right. */}
             <p id={adminHeading} className={s.navHeading}>
-              {adminTitle}
+              {t.admin.title}
             </p>
             {adminShown.map((id) => (
               <NavItem
@@ -114,7 +114,7 @@ export function SettingsNav({
                 icon={adminIcons[id]}
                 isActive={admin === id && !query}
               >
-                {adminSectionNames[id]}
+                {t.admin.pages[id]}
               </NavItem>
             ))}
           </div>

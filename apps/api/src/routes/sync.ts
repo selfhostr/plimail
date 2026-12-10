@@ -52,6 +52,28 @@ export class RecentErrors {
   }
 }
 
+const rings = new WeakMap<object, RecentErrors>();
+
+/**
+ * The errors of one engine, shared by every route that reads them (`sync.status`, `diagnostics.report`): the
+ * ring is made, and subscribed to the engine, the first time it is asked for.
+ */
+export function recentErrorsOf(
+  engine: Pick<Api['deps']['engine'], 'on'>,
+  now: () => number = Date.now,
+): RecentErrors {
+  let ring = rings.get(engine);
+  if (!ring) {
+    const made = new RecentErrors();
+    ring = made;
+    rings.set(engine, made);
+    engine.on('account_error', (e) =>
+      made.add(e.accountId, { at: new Date(now()).toISOString(), code: e.code, error: e.error }),
+    );
+  }
+  return ring;
+}
+
 /**
  * The engine's own `state` when it gives one (the real engine does), else read from the other fields
  * (the fake engine, or an engine without the field).
@@ -72,10 +94,7 @@ const iso = (v: Date | string | null | undefined): string | null =>
 export function registerSyncRoutes(api: Api, now: () => number = Date.now): void {
   const [status] = syncRoutes; // sync.now lives in syncNow.ts
   const { engine, db } = api.deps;
-  const recent = new RecentErrors();
-  engine.on('account_error', (e) =>
-    recent.add(e.accountId, { at: new Date(now()).toISOString(), code: e.code, error: e.error }),
-  );
+  const recent = recentErrorsOf(engine, now);
 
   api.route(status, async (c) => {
     const userId = c.get('userId');

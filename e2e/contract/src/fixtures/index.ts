@@ -22,6 +22,7 @@ import { withIdErrors } from './shared-errors.ts';
 import sieve from './sieve.ts';
 import signatures from './signatures.ts';
 import sync from './sync.ts';
+import system from './system.ts';
 import tasks from './tasks.ts';
 import type { DomainFixtures } from './types.ts';
 import v11Empty from './v1-1-empty.ts';
@@ -49,6 +50,7 @@ const domainFiles: readonly DomainFixtures[] = [
   senderFavicons,
   signatures,
   sync,
+  system,
   tasks,
   v11Empty,
 ];

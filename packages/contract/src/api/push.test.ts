@@ -57,6 +57,7 @@ describe('push contract', () => {
     expect(body?.safeParse(ok).success).toBe(true);
     expect(body?.safeParse({ ...ok, deviceTokenId: 'dt_1', previews: true }).success).toBe(true);
     expect(body?.safeParse({ ...ok, platform: 'web' }).success).toBe(false);
+    expect(body?.safeParse({ ...ok, locale: 'fr-CH-u-hc-h23-mu-celsius' }).success).toBe(true);
     expect(body?.safeParse({ ...ok, locale: 'not a locale' }).success).toBe(false);
     expect(body?.safeParse({ ...ok, keys: { p256dh: 'x', auth: AUTH } }).success).toBe(false);
     expect(body?.safeParse({ ...ok, appVersion: '' }).success).toBe(false);

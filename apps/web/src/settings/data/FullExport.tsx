@@ -1,10 +1,11 @@
+import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../../app/api.ts';
 import { ErrorText, Group, Row, Status, TextButton } from '../kit/Kit.tsx';
 import { downloadFile } from './download.ts';
 import { Controls, Progress, whyFailed } from './parts.tsx';
-import { downloadPaths, dRoute } from './routes.ts';
+import { downloadPaths } from './routes.ts';
 import { d } from './strings.ts';
 
 const STORAGE_KEY = 'plimail.exportJob';
@@ -40,8 +41,8 @@ export function FullExport() {
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const start = useMutation({
     mutationFn: () =>
-      api.call(dRoute('exports.start'), {
-        body: { scopes: ['mail', 'calendar', 'contacts', 'tasks', 'settings'] },
+      api.call(route('exports.start'), {
+        body: { scopes: ['settings', 'contacts', 'calendar', 'rules'] },
       }),
     onSuccess: (job) => {
       remember(job.id);
@@ -53,7 +54,7 @@ export function FullExport() {
     queryKey: ['exports.get', { id: jobId }],
     enabled: jobId !== null,
     retry: false,
-    queryFn: ({ signal }) => api.call(dRoute('exports.get'), { params: { id: jobId ?? '' } }, { signal }),
+    queryFn: ({ signal }) => api.call(route('exports.get'), { params: { id: jobId ?? '' } }, { signal }),
     refetchInterval: (q) =>
       q.state.data?.status === 'queued' || q.state.data?.status === 'running' ? 1500 : false,
   });
@@ -67,7 +68,7 @@ export function FullExport() {
   };
 
   return (
-    <Group title={d.allTitle} wide>
+    <Group title={d.allTitle} hint={d.allHint} wide>
       <Row label={d.allTitle}>
         <Controls>
           {(!jobId || gone) && (
@@ -95,7 +96,7 @@ export function FullExport() {
             <TextButton
               onPress={() => {
                 setDownloadError(null);
-                downloadFile(downloadPaths.archive(j.id), undefined, 'plimail-export.zip').catch(() =>
+                downloadFile(downloadPaths.archive(j.id), undefined, 'plimail-export.tar.gz').catch(() =>
                   setDownloadError(d.downloadFailed(d.allTitle)),
                 );
               }}

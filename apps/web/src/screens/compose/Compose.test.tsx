@@ -10,6 +10,7 @@ import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { currentFrom, findFromPicker, pickFrom, sendLater } from '../../test/fromPicker.ts';
 import { renderApp } from '../../test/renderApp.tsx';
+import { resetDock } from '../ai/dock.ts';
 import { AUTOSAVE_MS } from './ComposePane.tsx';
 import { useCompose } from './store.ts';
 
@@ -94,10 +95,16 @@ describe('compose', () => {
       expect(within(pane).getByRole('button', { name })).toBeTruthy();
     }
     expect(within(pane).queryByRole('combobox', { name: 'Cc' })).toBeNull();
-    // The assistant is live; the own-window entry is in the chevron menu (ComposeWindow.test).
-    expect(
-      within(pane).getByRole('button', { name: "Rédiger avec l'IA" }).getAttribute('aria-disabled'),
-    ).toBeNull();
+    // The assistant is live, its button at the foot of the window with its name written, none in the header;
+    // the own-window entry is in the chevron menu (ComposeWindow.test).
+    const ai = within(pane).getByRole('button', { name: "Rédiger avec l'IA" });
+    expect(ai.getAttribute('aria-disabled')).toBeNull();
+    expect(ai.textContent).toBe('IA');
+    const footer = pane.querySelector('footer') as HTMLElement;
+    expect(footer.contains(ai)).toBe(true);
+    expect(footer.firstElementChild).toBe(ai);
+    expect(pane.querySelector('header')?.querySelector('[aria-label="Rédiger avec l\'IA"]')).toBeNull();
+    expect(within(pane).queryByRole('button', { name: 'Assistant' })).toBeNull();
     expect(within(pane).getByRole('button', { name: 'Ouvrir dans une nouvelle fenêtre' })).toBeTruthy();
   });
 
@@ -303,7 +310,10 @@ describe('compose', () => {
 });
 
 describe('the assistant in compose', () => {
-  beforeEach(() => resetAiMock({}, 0));
+  beforeEach(() => {
+    resetAiMock({}, 0);
+    resetDock();
+  });
 
   async function openAssistant(pane: HTMLElement) {
     await userEvent.click(within(pane).getByRole('button', { name: "Rédiger avec l'IA" }));
@@ -347,7 +357,7 @@ describe('the assistant in compose', () => {
     expect(within(dialog).queryByText(/OpenAI/)).toBeNull();
   });
 
-  describe('Assistant, the conversation beside the draft', () => {
+  describe('Assistant, the first entry of the AI menu: the one Assistant column, about the draft', () => {
     beforeEach(() => {
       chatRequests.length = 0;
       setChatPace(0);
@@ -355,27 +365,34 @@ describe('the assistant in compose', () => {
     afterEach(() => setChatPace(10));
 
     async function openChat(pane: HTMLElement) {
-      await userEvent.click(await within(pane).findByRole('button', { name: 'Assistant' }));
-      return screen.findByRole('region', { name: 'Assistant de rédaction' });
+      const dialog = await openAssistant(pane);
+      await userEvent.click(within(dialog).getByRole('menuitem', { name: /^Assistant/ }));
+      return screen.findByRole('region', { name: 'Assistant' });
     }
     const field = (chat: HTMLElement) =>
       within(chat).getByRole('textbox', { name: 'Votre demande à l’assistant' });
 
-    it('opens from a labelled button of the bar, beside the form and not inside it', async () => {
+    it('opens from the first entry of the AI menu, in the Assistant column outside the window', async () => {
       const { pane } = await openNew();
-      const toggle = await within(pane).findByRole('button', { name: 'Assistant' });
-      expect(toggle.textContent).toBe('Assistant');
-      expect(toggle.getAttribute('aria-expanded')).toBe('false');
-      const chat = await openChat(pane);
-      expect(toggle.getAttribute('aria-expanded')).toBe('true');
-      expect(toggle.getAttribute('aria-controls')).toBe(chat.id);
-      expect(pane.querySelector('form')?.contains(chat)).toBe(false);
-      expect(chat.parentElement?.getAttribute('data-assistant')).toBe('open');
+      await userEvent.type(within(pane).getByRole('textbox', { name: 'Objet' }), 'Devis');
+      const dialog = await openAssistant(pane);
+      const items = within(dialog).getAllByRole('menuitem');
+      expect(items.map((i) => i.textContent?.split(/(?=Une conversation)/)[0])).toEqual([
+        '❝Assistant',
+        expect.stringMatching(/^✦Améliorer/),
+        expect.stringMatching(/^−Raccourcir/),
+        expect.stringMatching(/^✓Corriger/),
+        expect.stringMatching(/^≈Changer le ton/),
+      ]);
+      await userEvent.click(items[0] as HTMLElement);
+      const chat = await screen.findByRole('region', { name: 'Assistant' });
+      expect(chat.id).toBe('assistant-dock');
+      expect(pane.contains(chat)).toBe(false);
+      expect(chat.textContent).toContain('Brouillon « Devis »');
+      expect(chat.textContent).toContain('L’assistant lit votre brouillon');
       await waitFor(() => expect(document.activeElement).toBe(field(chat)));
-      // The sparkle menu keeps the one-shot rewrites; the conversation is no longer hidden in it.
-      await userEvent.click(within(pane).getByRole('button', { name: "Rédiger avec l'IA" }));
-      const dialog = await screen.findByRole('dialog', { name: 'Assistant IA' });
-      expect(within(dialog).queryByRole('menuitem', { name: /Discuter/ })).toBeNull();
+      // One panel: there is no conversation of Écrire's own.
+      expect(screen.getAllByRole('region', { name: /^Assistant/ })).toHaveLength(1);
     });
 
     it('sends the draft with each message, streams the answer, and inserts it only when asked', async () => {
@@ -440,10 +457,9 @@ describe('the assistant in compose', () => {
       let chat = await openChat(pane);
       await userEvent.type(field(chat), 'Rends-le plus poli{Enter}');
       await within(chat).findByRole('button', { name: 'Remplacer le brouillon' });
-      const toggle = within(pane).getByRole('button', { name: 'Assistant' });
-      await userEvent.click(toggle);
-      expect(screen.queryByRole('region', { name: 'Assistant de rédaction' })).toBeNull();
-      expect(document.activeElement).toBe(toggle);
+      await userEvent.click(within(chat).getByRole('button', { name: 'Fermer' }));
+      expect(screen.queryByRole('region', { name: 'Assistant' })).toBeNull();
+      expect(document.activeElement).toBe(within(pane).getByRole('button', { name: "Rédiger avec l'IA" }));
       chat = await openChat(pane);
       expect(within(chat).getByText('Rends-le plus poli')).toBeTruthy();
       expect(within(chat).getByText(/Merci beaucoup pour votre message/)).toBeTruthy();
@@ -505,26 +521,45 @@ describe('the assistant in compose', () => {
     it('says the assistant is off, with the way to turn it on, rather than failing', async () => {
       resetAiMock({ enabled: false }, 0);
       const { pane } = await openNew();
-      const chat = await openChat(pane);
+      const dialog = await openAssistant(pane);
+      expect(
+        await within(dialog).findByText("L'assistant IA est désactivé : rien n'est envoyé."),
+      ).toBeTruthy();
+      expect(within(dialog).getByRole('link', { name: 'Activer dans les réglages' })).toBeTruthy();
+      expect(within(dialog).queryByRole('menuitem')).toBeNull();
+      // Ctrl J opens the column all the same, which says so too and sends nothing.
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Assistant IA' })).toBeNull());
+      fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+      const chat = await screen.findByRole('region', { name: 'Assistant' });
       expect(await within(chat).findByText("L'assistant IA est désactivé : rien n'est envoyé.")).toBeTruthy();
-      expect(within(chat).getByRole('link', { name: 'Activer dans les réglages' })).toBeTruthy();
       expect(within(chat).queryByRole('textbox')).toBeNull();
+      expect(chatRequests).toHaveLength(0);
     });
 
-    it('has no Assistant button where the server offers no assistant', async () => {
+    it('offers no Assistant where the server offers no assistant', async () => {
       resetAiMock({ providers: [], enabled: false }, 0);
       const { pane } = await openNew();
-      await userEvent.click(within(pane).getByRole('button', { name: "Rédiger avec l'IA" }));
-      const dialog = await screen.findByRole('dialog', { name: 'Assistant IA' });
+      const dialog = await openAssistant(pane);
       await within(dialog).findByText("L'assistant IA est désactivé par l'administrateur.");
+      expect(within(dialog).queryByRole('menuitem')).toBeNull();
       expect(within(pane).queryByRole('button', { name: 'Assistant' })).toBeNull();
+    });
+
+    it('goes back to the mail when Écrire closes', async () => {
+      const { pane } = await openNew();
+      await openChat(pane);
+      act(() => useCompose.getState().closeCompose());
+      await waitFor(() =>
+        expect(screen.getByRole('region', { name: 'Assistant' }).textContent).toMatch(/Aucun mail ouvert/),
+      );
     });
 
     it('closes with Échap without closing the message', async () => {
       const { pane } = await openNew();
       const chat = await openChat(pane);
       await userEvent.type(field(chat), 'x{Escape}');
-      expect(screen.queryByRole('region', { name: 'Assistant de rédaction' })).toBeNull();
+      expect(screen.queryByRole('region', { name: 'Assistant' })).toBeNull();
       expect(screen.getByRole('region', { name: 'Nouveau message' })).toBeTruthy();
     });
   });

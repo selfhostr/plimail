@@ -8,6 +8,31 @@ export const ta: Shape<typeof fr> = {
   askPlaceholder: 'Chiedi qualcosa su questa email…',
   draftLabel: 'Scrivi a partire da poche parole',
   draftPlaceholder: 'Poche parole su ciò che vuoi scrivere…',
+  assistantItem: { label: 'Assistente', hint: 'Una conversazione nella colonna di destra' },
+  aiButton: 'IA',
+  search: {
+    button: "Cerca con l'IA",
+    title: 'Cerca nelle mie e-mail',
+    intro:
+      "Descrivi con parole tue l'e-mail che cerchi: l'IA fa delle ricerche nella tua casella e ti elenca ciò che trova.",
+    notice: (provider: string) =>
+      `La ricerca IA invia la tua richiesta, le intestazioni e brevi estratti delle e-mail trovate a ${provider}. Mai il testo intero di un'e-mail.`,
+    noticeLocal: (provider: string) =>
+      `La ricerca IA invia la tua richiesta, le intestazioni e brevi estratti delle e-mail trovate al modello di questo server (${provider}): nulla lascia il server.`,
+    placeholder: 'Es.: la fattura Swisscom di novembre',
+    suggestions: [
+      'La fattura Swisscom di novembre',
+      'Le e-mail di Marc sul preventivo',
+      'I miei biglietti del treno',
+    ],
+    searching: 'Ricerca nelle tue e-mail…',
+    searched: (query: string) => `Ricerca: ${query}`,
+    searchesLabel: 'Ricerche fatte',
+    foundLabel: (n: number) => (n === 1 ? '1 e-mail trovata' : `${n} e-mail trovate`),
+    none: 'Nessuna e-mail trovata.',
+    noSender: '(mittente sconosciuto)',
+    attachment: ', con allegato',
+  },
   read: {
     summarize: { label: 'Riassumi', hint: 'I punti chiave della conversazione in 3 righe' },
     reply: { label: 'Scrivi una risposta', hint: 'Una bozza da rivedere prima dell’invio' },
@@ -22,8 +47,6 @@ export const ta: Shape<typeof fr> = {
     tone: { label: 'Cambia il tono', hint: 'Più formale, più cordiale o più diretto' },
   },
   chat: {
-    button: 'Assistente',
-    buttonHint: 'Chatta con l’assistente di scrittura',
     title: 'Assistente di scrittura',
     context:
       'L’assistente legge la tua bozza (oggetto, destinatari, testo) e il messaggio a cui stai rispondendo. Nulla cambia nella bozza senza un tuo clic.',
@@ -50,9 +73,9 @@ export const ta: Shape<typeof fr> = {
     ],
   },
   dock: {
-    button: 'Assistente',
     title: 'Assistente',
     about: (subject: string) => `Riguardo a «${subject}»`,
+    composeAbout: (subject: string) => `Bozza «${subject}»`,
     readContext:
       'L’assistente legge il messaggio aperto e i messaggi precedenti della conversazione quando gli scrivi. Ogni messaggio ha la sua conversazione.',
     noMail:

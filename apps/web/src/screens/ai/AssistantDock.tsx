@@ -1,56 +1,80 @@
-// The column of the Assistant of Courrier (dock.ts): one conversation per message open, kept while the tab lives,
-// the open message read by the server with each request (`ai.chat` without a draft). An answer becomes a reply
-// or a new message only on its button, and then only as the start of a draft in Écrire.
+// The Assistant column (dock.ts), the one conversation panel of the app, in its three modes:
+// - `read`: one conversation per message open, kept while the tab lives, the open message read by the server
+//   with each request (`ai.chat` without a draft). An answer becomes a reply or a new message only on its button.
+// - `compose`: the draft of Écrire, read with each request; an answer goes into it only on Remplacer or Insérer.
+// - `search`: "Chercher dans mes mails" (`ai.chat` with `context.search`), the messages found listed as links.
 import { useEffect, useMemo, useRef } from 'react';
 import { textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
 import s from './Ai.module.css';
 import { type AnswerAction, ChatPanel } from './ChatPanel.tsx';
-import { type DockMail, loadConversation, saveConversation, useAssistantDock } from './dock.ts';
+import type { ChatContext } from './chat.ts';
+import {
+  closeDock,
+  composeConversation,
+  type DockCompose,
+  type DockMail,
+  loadConversation,
+  SEARCH_CONVERSATION,
+  saveConversation,
+  useAssistantDock,
+} from './dock.ts';
+import { providerOf, useAiSettings } from './queries.ts';
 import { ta } from './strings.ts';
 import { useChat } from './useChat.ts';
 
 const d = ta.dock;
 
 export function AssistantDock() {
+  const mode = useAssistantDock((x) => x.mode);
   const mail = useAssistantDock((x) => x.mail);
-  const setOpen = useAssistantDock((x) => x.setOpen);
-  // The field takes the caret when the column opens, not when the list moves to another message under it.
+  const compose = useAssistantDock((x) => x.compose);
+  // The field takes the caret when the column opens or changes mode, not when the list moves to another message.
   const opening = useRef(true);
+  const shownMode = useRef(mode);
+  if (shownMode.current !== mode) {
+    shownMode.current = mode;
+    opening.current = true;
+  }
   useEffect(() => {
     opening.current = false;
-  }, []);
-  const close = () => {
-    setOpen(false);
-    (
-      document.querySelector<HTMLElement>('[data-assistant-toggle]') ?? document.getElementById('main')
-    )?.focus();
-  };
+  });
+  const close = closeDock;
   // Another message, another conversation: the one about the message left is kept for when it comes back.
-  return <DockChat key={mail?.id ?? ''} mail={mail} autoFocus={opening.current} onClose={close} />;
+  if (mode === 'search') return <SearchChat key="search" autoFocus={opening.current} onClose={close} />;
+  if (mode === 'compose' && compose) {
+    return (
+      <ComposeChat
+        key={`compose:${compose.key}`}
+        compose={compose}
+        autoFocus={opening.current}
+        onClose={close}
+      />
+    );
+  }
+  return <ReadChat key={mail?.id ?? ''} mail={mail} autoFocus={opening.current} onClose={close} />;
 }
 
-function DockChat({
-  mail,
-  autoFocus,
-  onClose,
-}: {
-  mail: DockMail | null;
-  autoFocus: boolean;
-  onClose: () => void;
-}) {
-  const mailId = mail?.id ?? null;
+type Common = { autoFocus: boolean; onClose: () => void };
+
+function useKeptChat(key: string | null, context: () => ChatContext) {
   const memory = useMemo(
     () => ({
-      load: () => loadConversation(mailId),
-      save: (messages: Parameters<typeof saveConversation>[1]) => saveConversation(mailId, messages),
+      load: () => loadConversation(key),
+      save: (messages: Parameters<typeof saveConversation>[1]) => saveConversation(key, messages),
     }),
-    [mailId],
+    [key],
   );
-  const chat = useChat(
-    () => ({ draft: null, replyTo: null, message: mailId ? { messageId: mailId } : null }),
-    memory,
-  );
+  return useChat(context, memory);
+}
+
+function ReadChat({ mail, autoFocus, onClose }: Common & { mail: DockMail | null }) {
+  const mailId = mail?.id ?? null;
+  const chat = useKeptChat(mailId, () => ({
+    draft: null,
+    replyTo: null,
+    message: mailId ? { messageId: mailId } : null,
+  }));
   const start = (text: string) => ({ html: textToParagraphs(text), text });
   const actions: AnswerAction[] = mailId
     ? [
@@ -81,6 +105,52 @@ function DockChat({
       suggestions={mail ? d.readSuggestions : d.freeSuggestions}
       placeholder={d.placeholder}
       actions={actions}
+      autoFocus={autoFocus}
+      onClose={onClose}
+    />
+  );
+}
+
+function ComposeChat({ compose, autoFocus, onClose }: Common & { compose: DockCompose }) {
+  // The draft is read when a message goes, not when the column opened: it is what the user has written since.
+  const chat = useKeptChat(composeConversation(compose.key), () => compose.chatContext());
+  return (
+    <ChatPanel
+      id="assistant-dock"
+      className={s.dock}
+      chat={chat}
+      title={d.title}
+      about={d.composeAbout(compose.subject().trim() || d.noSubject)}
+      intro={ta.chat.context}
+      suggestions={ta.chat.suggestions}
+      placeholder={ta.chat.placeholder}
+      actions={[
+        { id: 'replace', label: ta.chat.replace, done: ta.chat.replaced, run: compose.replace },
+        { id: 'insert', label: ta.chat.insert, done: ta.chat.inserted, run: compose.insert },
+      ]}
+      autoFocus={autoFocus}
+      onClose={onClose}
+    />
+  );
+}
+
+function SearchChat({ autoFocus, onClose }: Common) {
+  const settings = useAiSettings();
+  const chat = useKeptChat(SEARCH_CONVERSATION, () => ({ draft: null, replyTo: null, search: true }));
+  const provider = providerOf(settings.data);
+  const q = ta.search;
+  return (
+    <ChatPanel
+      id="assistant-dock"
+      className={s.dock}
+      chat={chat}
+      title={d.title}
+      about={q.title}
+      intro={q.intro}
+      notice={provider ? (provider.local ? q.noticeLocal : q.notice)(provider.label) : undefined}
+      suggestions={q.suggestions}
+      placeholder={q.placeholder}
+      actions={[]}
       autoFocus={autoFocus}
       onClose={onClose}
     />

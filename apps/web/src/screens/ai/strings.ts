@@ -9,6 +9,31 @@ export const ta = defineStrings('screens.ai.strings.ta', {
   askPlaceholder: 'Demander quelque chose sur ce mail…',
   draftLabel: 'Rédiger à partir de quelques mots',
   draftPlaceholder: 'Quelques mots sur ce que vous voulez écrire…',
+  assistantItem: { label: 'Assistant', hint: 'Une conversation dans la colonne de droite' },
+  aiButton: 'IA',
+  search: {
+    button: "Chercher avec l'IA",
+    title: 'Chercher dans mes mails',
+    intro:
+      "Décrivez avec vos mots le mail que vous cherchez : l'IA lance des recherches dans votre boîte et vous liste ce qu'elle trouve.",
+    notice: (provider: string) =>
+      `La recherche IA envoie votre demande, les en-têtes et de courts extraits des mails trouvés à ${provider}. Jamais le texte entier d'un mail.`,
+    noticeLocal: (provider: string) =>
+      `La recherche IA envoie votre demande, les en-têtes et de courts extraits des mails trouvés au modèle de ce serveur (${provider}) : rien ne quitte le serveur.`,
+    placeholder: 'Ex. : la facture Swisscom de novembre',
+    suggestions: [
+      'La facture Swisscom de novembre',
+      'Les mails de Marc sur le devis',
+      'Mes billets de train',
+    ],
+    searching: 'Recherche dans vos mails…',
+    searched: (query: string) => `Recherche : ${query}`,
+    searchesLabel: 'Recherches lancées',
+    foundLabel: (n: number) => (n === 1 ? '1 mail trouvé' : `${n} mails trouvés`),
+    none: 'Aucun mail trouvé.',
+    noSender: '(expéditeur inconnu)',
+    attachment: ', avec pièce jointe',
+  },
   read: {
     summarize: { label: 'Résumer', hint: 'Les points clés du fil en 3 lignes' },
     reply: { label: 'Rédiger une réponse', hint: 'Un brouillon à relire avant envoi' },
@@ -23,8 +48,6 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     tone: { label: 'Changer le ton', hint: 'Plus formel, plus amical ou plus direct' },
   },
   chat: {
-    button: 'Assistant',
-    buttonHint: 'Discuter avec l’assistant de rédaction',
     title: 'Assistant de rédaction',
     context:
       'L’assistant lit votre brouillon (objet, destinataires, texte) et le message auquel vous répondez. Rien ne change dans le brouillon sans votre clic.',
@@ -52,9 +75,9 @@ export const ta = defineStrings('screens.ai.strings.ta', {
   },
   /** The Assistant of Courrier, beside the reading pane, open from any screen. */
   dock: {
-    button: 'Assistant',
     title: 'Assistant',
     about: (subject: string) => `À propos de « ${subject} »`,
+    composeAbout: (subject: string) => `Brouillon « ${subject} »`,
     readContext:
       'L’assistant lit le mail ouvert et les messages précédents de son fil, quand vous lui écrivez. Chaque mail a sa propre conversation.',
     noMail:

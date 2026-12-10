@@ -2,7 +2,7 @@
 // change shows on the next read. Routes not in the contract yet come from `admin/proposedRoutes.ts`.
 import { route } from '@plimail/client';
 import type { AuthEvent, SystemEmailConfig } from '@plimail/contract';
-import type { RequestHandler } from 'msw';
+import { HttpResponse, http, type RequestHandler } from 'msw';
 import type { z } from 'zod';
 import {
   type AdminStatus,
@@ -249,6 +249,14 @@ export const adminMock = {
   status: seedStatus() as AdminStatus | null,
   /** Sessions closed per user id. */
   revoked: [] as string[],
+  /** What the admin must confirm with, and until when the last confirmation counts. */
+  reauth: 'password' as 'password' | 'totp' | 'totpSetup' | 'oidc',
+  confirmedUntil: null as string | null,
+  /** The secret a confirmation must carry (password or code). */
+  reauthSecret: 'correct-horse',
+  /** The bodies `backupPrepare` and the restore calls received, to check what leaves the browser. */
+  prepareBodies: [] as Record<string, unknown>[],
+  restoreCalls: [] as { query: Record<string, string>; passphrase: string | null; bytes: number }[],
   /** The `createInvite` bodies received. */
   inviteBodies: [] as unknown[],
   /** The system email as the server shows it (password masked), or null. */
@@ -259,6 +267,28 @@ export const adminMock = {
   systemEmailTestError: null as string | null,
   systemEmailTests: 0,
 };
+
+const PLAN_HASH = 'a'.repeat(64);
+const BACKUP_ID = '0b6f0f6e-6d9b-4c3f-9a53-5b1f2f6a0c11';
+
+/** The dry run's plan for the mock archive: other users exist, so a wipe confirmation is needed. */
+export function mockPlan() {
+  return {
+    dryRun: true as const,
+    mode: 'replace' as const,
+    backupId: BACKUP_ID,
+    createdAt: '2026-12-01T08:30:00.000Z',
+    app: { name: 'plimail', version: '0.1.0' },
+    includesSecrets: true,
+    counts: { users: 3, accounts: 5, rules: 12 },
+    existing: { users: 7, accounts: 14 },
+    needsWipeConfirm: true,
+    alreadyRestored: false,
+    staysSignedIn: true,
+    warnings: [{ code: 'passkeys_excluded', message: 'Passkeys are never part of a backup.' }],
+    planHash: PLAN_HASH,
+  };
+}
 
 export function resetAdminMocks() {
   adminMock.users = seedUsers();
@@ -272,6 +302,10 @@ export function resetAdminMocks() {
   adminMock.systemEmailBodies = [];
   adminMock.systemEmailTestError = null;
   adminMock.systemEmailTests = 0;
+  adminMock.reauth = 'password';
+  adminMock.confirmedUntil = null;
+  adminMock.prepareBodies = [];
+  adminMock.restoreCalls = [];
 }
 
 function log(type: string, username: string | null) {
@@ -430,6 +464,67 @@ export const adminHandlers: RequestHandler[] = [
   mockRoute(route('admin.deleteSystemEmail'), () => {
     adminMock.systemEmail = null;
     return { ok: true };
+  }),
+  mockRoute(route('admin.backupReauth'), () => ({
+    reauth: adminMock.reauth,
+    confirmedUntil: adminMock.confirmedUntil,
+  })),
+  mockRoute(route('admin.backupConfirm'), async ({ request }) => {
+    const b = await body<{ password?: string; totpCode?: string }>(request);
+    if (String(b.password ?? b.totpCode ?? '') !== adminMock.reauthSecret) {
+      return fail(400, 'Incorrect password', { reauth: adminMock.reauth });
+    }
+    adminMock.confirmedUntil = new Date(Date.now() + 5 * 60_000).toISOString();
+    return { confirmedUntil: adminMock.confirmedUntil };
+  }),
+  mockRoute(route('admin.backupPrepare'), async ({ request }) => {
+    const b = await body<Record<string, unknown>>(request);
+    adminMock.prepareBodies.push(b);
+    if (!adminMock.confirmedUntil) {
+      return fail(403, 'Confirm it is you before a backup or a restore.', { code: 'reauth_required' });
+    }
+    return {
+      token: 'f'.repeat(64),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      filename: 'plimail-backup-2026-12-07.tar.gz',
+      backupId: BACKUP_ID,
+      size: 48_213,
+      includesSecrets: b.includeSecrets !== false,
+      counts: { users: 7, accounts: 14 },
+      warnings: [{ code: 'passkeys_excluded', message: 'Passkeys are never part of a backup.' }],
+    };
+  }),
+  http.post('*/api/admin/backup/restore', async ({ request }) => {
+    const q = Object.fromEntries(new URL(request.url).searchParams);
+    adminMock.restoreCalls.push({
+      query: q,
+      passphrase: request.headers.get('x-backup-passphrase'),
+      bytes: (await request.arrayBuffer()).byteLength,
+    });
+    if (request.headers.get('x-backup-passphrase') === encodeURIComponent('wrong-passphrase-1')) {
+      return fail(400, 'Wrong passphrase', { code: 'wrong_passphrase' });
+    }
+    if (q.dryRun) return HttpResponse.json(mockPlan());
+    if (q.planHash !== PLAN_HASH) return fail(400, 'A plan is required', { code: 'plan_required' });
+    if (mockPlan().needsWipeConfirm && q.confirm !== 'wipe') {
+      return fail(409, 'Confirm the wipe', { code: 'wipe_required' });
+    }
+    const lines = [
+      { kind: 'users', rows: 3 },
+      { kind: 'accounts', rows: 8 },
+      {
+        ok: true,
+        mode: 'replace',
+        backupId: BACKUP_ID,
+        rows: 20,
+        counts: { users: 3, accounts: 5, rules: 12 },
+        alreadyRestored: false,
+        signedOut: false,
+      },
+    ];
+    return new HttpResponse(`${lines.map((l) => JSON.stringify(l)).join('\n')}\n`, {
+      headers: { 'Content-Type': 'application/x-ndjson' },
+    });
   }),
   mockRoute(route('admin.getAuthEvents'), ({ request }) => {
     const q = new URL(request.url).searchParams;

@@ -235,7 +235,8 @@ export const sec: Shape<typeof fr> = {
     gone: 'This token no longer exists.',
     revokeError: 'Could not revoke. Try again in a moment.',
     createTitle: 'New API token',
-    createIntro: 'The token acts on your behalf with the permissions you choose, without a password, until it expires.',
+    createIntro:
+      'The token acts on your behalf with the permissions you choose, without a password, until it expires.',
     name: 'Name',
     namePlaceholder: 'Backup script',
     scopesLegend: 'Permissions',

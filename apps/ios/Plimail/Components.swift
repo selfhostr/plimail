@@ -223,16 +223,33 @@ struct ToastView: View {
     }
 }
 
-/// A placeholder in the middle of an empty or failed list.
+/// A placeholder in the middle of an empty or failed list: a symbol, the text, and "Réessayer" after a failure.
 struct EmptyState: View {
     let text: String
+    var symbol: String?
+    var retry: (() -> Void)?
 
     var body: some View {
-        Text(text)
-            .plimailFont(15)
-            .foregroundStyle(Color.ink2)
-            .multilineTextAlignment(.center)
-            .padding(32)
+        VStack(spacing: 12) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .plimailFont(30, weight: .light)
+                    .foregroundStyle(Color.ink3)
+                    .accessibilityHidden(true)
+            }
+            Text(text)
+                .plimailFont(15)
+                .foregroundStyle(Color.ink2)
+                .multilineTextAlignment(.center)
+            if let retry {
+                Button("Réessayer", action: retry)
+                    .plimailFont(15, weight: .medium)
+                    .foregroundStyle(Color.info)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityIdentifier("retryButton")
+            }
+        }
+        .padding(32)
     }
 }
 

@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Dialog, DialogTrigger, Link, Menu, MenuItem, Popover } from 'react-aria-components';
 import s from './Ai.module.css';
 import { IconSparkle } from './icons.tsx';
-import { isConfigured, providerOf, useAiSettings } from './queries.ts';
+import { isAvailable, isConfigured, providerOf, useAiSettings } from './queries.ts';
 import { ta } from './strings.ts';
 
 export type AiMenuItem = {
@@ -161,7 +161,7 @@ export function aiBlocker(settings: ReturnType<typeof useAiSettings>, onLeave?: 
     );
   }
   const data = settings.data;
-  if (data.providers.length === 0) {
+  if (!isAvailable(data)) {
     return (
       <div className={s.off}>
         <p>{ta.unavailable}</p>

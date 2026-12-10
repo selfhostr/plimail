@@ -133,4 +133,42 @@ describe('Réglages › Assistant IA', () => {
     expect(await within(main).findByText("Désactivé par l'administrateur")).toBeTruthy();
     expect(within(main).queryByRole('switch')).toBeNull();
   });
+
+  describe("the instance's account", () => {
+    const instanceAccount = {
+      provider: 'openai-compatible',
+      label: 'Compatible OpenAI',
+      model: 'mistralai/mistral-small-3.2-24b-instruct',
+      local: false,
+    };
+
+    it('is offered first, with the model the administrator imposes and no field to change it', async () => {
+      resetAiMock({ provider: null, hasKey: false, instance: instanceAccount }, 0);
+      const { main, user } = await open();
+      const select = within(main).getByRole('combobox', { name: 'Fournisseur' }) as HTMLSelectElement;
+      expect(select.value).toBe('');
+      expect(select.options[0]?.textContent).toBe("Compte de l'instance, Compatible OpenAI");
+      expect(within(main).getByText('mistralai/mistral-small-3.2-24b-instruct')).toBeTruthy();
+      expect(within(main).getByText(/Choisi par l'administrateur/)).toBeTruthy();
+      expect(within(main).queryByRole('textbox', { name: 'Modèle' })).toBeNull();
+      expect(within(main).queryByLabelText('Clé API')).toBeNull();
+      // An account of one's own: its provider, its key, its model.
+      await user.selectOptions(select, 'mistral');
+      expect(await within(main).findByRole('textbox', { name: 'Modèle' })).toBeTruthy();
+      expect(within(main).getByLabelText('Clé API')).toBeTruthy();
+      // And back to the instance's.
+      await user.selectOptions(select, '');
+      await waitFor(() => expect(within(main).queryByRole('textbox', { name: 'Modèle' })).toBeNull());
+      expect(puts).toEqual([{ provider: 'mistral' }, { provider: null }]);
+    });
+
+    it('is the only choice when the administrator does not allow personal accounts', async () => {
+      resetAiMock({ provider: null, hasKey: false, instance: instanceAccount, providers: [] }, 0);
+      const { main } = await open();
+      expect(within(main).queryByRole('combobox', { name: 'Fournisseur' })).toBeNull();
+      expect(within(main).getByText("Compte de l'instance, Compatible OpenAI")).toBeTruthy();
+      expect(within(main).getByText(/vous ne pouvez pas brancher le vôtre/)).toBeTruthy();
+      expect(within(main).queryByRole('textbox')).toBeNull();
+    });
+  });
 });

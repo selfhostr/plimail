@@ -12,7 +12,7 @@ export const ad = defineStrings('admin.strings.ad', {
     users: 'Les comptes de cette instance : rôles, double authentification, sessions et suppression.',
     signup: 'Qui peut créer un compte, et les invitations envoyées.',
     backup: "Télécharger une sauvegarde de la configuration de l'instance, ou la restaurer.",
-    ai: "Les fournisseurs que l'instance autorise pour l'assistant, et leur modèle par défaut.",
+    ai: "Le compte d'assistant IA de l'instance, son modèle, et si chacun peut brancher le sien.",
     email:
       "Le compte SMTP par lequel l'instance envoie ses propres mails : invitations et réinitialisations.",
     health:
@@ -322,32 +322,38 @@ export const ad = defineStrings('admin.strings.ad', {
   },
 
   ai: {
-    title: 'Fournisseurs autorisés',
-    info: "Ces réglages viennent des variables d'environnement du serveur, lues au démarrage : ils se changent dans le fichier .env puis en redémarrant l'instance. Chaque utilisateur active ensuite l'assistant pour lui-même.",
-    readOnly: "Lecture seule : défini par l'environnement du serveur.",
-    off: "L'assistant est désactivé sur cette instance, ou pour votre compte.",
-    offHint:
-      "Pour l'activer sur l'instance, listez au moins un fournisseur dans AI_PROVIDERS (ollama, openai-compatible, mistral, anthropic), puis redémarrez. Si c'est déjà fait, l'assistant a été désactivé pour votre utilisateur dans la page Utilisateurs.",
-    variable: 'Variable',
-    providersVar: 'AI_PROVIDERS',
-    local: 'Local : le courrier reste chez vous',
-    remote: 'Hébergé : le texte des mails est envoyé au fournisseur',
-    key: 'Clé API',
-    keyUser: 'Fournie par chaque utilisateur',
-    keyNone: 'Aucune clé nécessaire',
-    address: 'Adresse',
-    addressUser: 'Donnée par chaque utilisateur',
-    addressOperator: "Fixée par l'instance",
-    model: 'Modèle par défaut',
-    modelNone: "Aucun : l'utilisateur doit en nommer un",
-    modelVar: (id: string) =>
-      ({
-        ollama: 'AI_OLLAMA_MODEL',
-        'openai-compatible': 'AI_OPENAI_COMPATIBLE_MODEL',
-        mistral: 'AI_MISTRAL_MODEL',
-        anthropic: 'AI_ANTHROPIC_MODEL',
-      })[id] ?? 'AI_<FOURNISSEUR>_MODEL',
-    changeModel: (v: string) => `À changer avec ${v}`,
+    title: "Compte de l'instance",
+    info: "Le compte que tous les utilisateurs de l'instance utilisent pour l'assistant, avec son modèle : un utilisateur ne peut pas le changer. Chacun active encore l'assistant pour lui-même, et rien n'est envoyé tant qu'il est désactivé.",
+    fromEnvironment: "Valeurs par défaut lues dans l'environnement du serveur",
+    environmentNote:
+      "Ces valeurs viennent des variables d'environnement (AI_PROVIDERS, AI_*_MODEL, AI_*_URL). Dès le premier changement enregistré ici, ce sont les réglages de cette page qui comptent.",
+    state: 'État',
+    ready: 'Prêt : les utilisateurs peuvent s’en servir',
+    notReady: (missing: string) => `Incomplet : ${missing}`,
+    missingProvider: 'aucun fournisseur',
+    missingAddress: 'adresse manquante',
+    missingModel: 'modèle manquant',
+    missingKey: 'clé manquante',
+    provider: 'Fournisseur',
+    none: 'Aucun',
+    local: 'sur ce serveur',
+    address: 'Adresse du serveur',
+    addressHint:
+      "En https, sur une adresse publique. Un service privé (un Ollama voisin) se déclare dans l'environnement du serveur (AI_OLLAMA_URL, AI_OPENAI_COMPATIBLE_URL).",
+    model: 'Modèle imposé',
+    modelHint: (defaultModel: string | null) =>
+      defaultModel
+        ? `Le modèle de tous ceux qui utilisent le compte de l'instance. Par défaut : ${defaultModel}.`
+        : "Le modèle de tous ceux qui utilisent le compte de l'instance. Obligatoire : ce fournisseur n'en a pas par défaut.",
+    modelRequired: 'Nom du modèle',
+    keyHint:
+      "Enregistrée sur le serveur et chiffrée. Elle n'est jamais réaffichée, ni ici ni aux utilisateurs. Changer de fournisseur ou d'adresse l'efface.",
+    personalTitle: 'Comptes personnels',
+    allowPersonal: 'Autoriser les comptes personnels',
+    allowPersonalHint:
+      "Chaque utilisateur peut alors brancher son propre compte (son fournisseur, sa clé, son modèle) dans ses réglages et l'utiliser à la place de celui de l'instance. Désactivé, tout le monde utilise le compte de l'instance.",
+    personalProviders: 'Fournisseurs proposés',
+    personalNone: 'Aucun',
     loadError: "Impossible de lire la configuration de l'assistant.",
   },
 
@@ -416,6 +422,7 @@ export const ad = defineStrings('admin.strings.ad', {
       admin_totp_disable: '2FA réinitialisée',
       admin_password_set: 'Mot de passe défini',
       admin_settings_update: 'Réglages de l’instance modifiés',
+      admin_ai_update: 'Assistant IA de l’instance modifié',
       admin_invite_create: 'Invitation créée',
       admin_invite_delete: 'Invitation révoquée',
     } as Record<string, string>,

@@ -95,9 +95,11 @@ final class AppModel {
     }
 
     private func resume(_ client: PlimailClient) async {
+        // Asked alongside the user: the mail opens a round trip sooner.
+        async let lock = try? client.lockSettings()
         do {
             let user = try await client.currentUser()
-            await loadLock()
+            if let settings = await lock { lockSettings = settings }
             // Coming back to a closed app counts as coming back: the time away is the time it was closed.
             let away = (defaults.object(forKey: Self.leftKey) as? Date).map { Date.now.timeIntervalSince($0) } ?? .infinity
             locked = lockSettings?.locks(after: away) ?? false
@@ -371,12 +373,12 @@ final class AppModel {
     /// The app is back: the PIN when it was away long enough, then a token refresh when one is due.
     func didReturn() async {
         guard case .mail = screen else { return }
+        // The lock the account had last applies at once: the mail does not show while the server is asked (up to
+        // the request's timeout on a bad network). The server's answer then applies too.
+        lockIfAwayLongEnough()
         await confirmSession()
         await loadLock()
-        if let left = defaults.object(forKey: Self.leftKey) as? Date, !locked {
-            locked = lockSettings?.locks(after: Date.now.timeIntervalSince(left)) ?? false
-            forgetKeysIfLocked()
-        }
+        lockIfAwayLongEnough()
         defaults.removeObject(forKey: Self.leftKey)
         await refreshIfDue()
         refreshWidgets()
@@ -397,6 +399,12 @@ final class AppModel {
         WidgetFeed.shared.refresh(client: client, hidesContent: widgetsHideContent, force: force)
     }
 
+    private func lockIfAwayLongEnough() {
+        guard let left = defaults.object(forKey: Self.leftKey) as? Date, !locked else { return }
+        locked = lockSettings?.locks(after: Date.now.timeIntervalSince(left)) ?? false
+        forgetKeysIfLocked()
+    }
+
     /// The OpenPGP keys opened on this phone do not outlive the lock.
     private func forgetKeysIfLocked() {
         if locked { PGPSession.shared.forgetAll() }
@@ -408,7 +416,14 @@ final class AppModel {
         do {
             let result = try await client.unlock(pin: pin)
             switch result {
-            case .unlocked: locked = false
+            case .unlocked:
+                locked = false
+                // A PIN set before the server counted its digits: the server learns its length from this unlock.
+                if var settings = lockSettings, settings.pinLength == nil, (4...6).contains(pin.count) {
+                    settings.pinLength = pin.count
+                    lockSettings = settings
+                    rememberSession()
+                }
             case .signedOut: sessionEnded()
             case .wrongPin: break
             }

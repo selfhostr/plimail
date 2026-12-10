@@ -24,7 +24,7 @@
 .select,
 .number,
 .date {
-  height: 32px;
+  height: var(--size-control);
   padding: 0 var(--space-4);
   border: 1px solid var(--c-line);
   border-radius: var(--radius-item);

@@ -143,8 +143,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: var(--size-chip);
+  height: var(--size-chip);
   border: 0;
   border-radius: var(--radius-chip);
   background: transparent;
@@ -173,7 +173,7 @@
   align-items: center;
   gap: var(--space-2);
   max-width: 45%;
-  height: 24px;
+  height: var(--size-chip);
   padding: 0 var(--space-4) 0 var(--space-6);
   overflow: hidden;
   border: 0;

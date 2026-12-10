@@ -431,6 +431,7 @@ async function threadedPage(
     ranked AS (
       SELECT l.*,
              count(*) FILTER (WHERE NOT l.is_read) OVER (PARTITION BY l.thread_key)::int AS unread_count,
+             bool_or(l.has_attachments) OVER (PARTITION BY l.thread_key) AS thread_attachments,
              first_value(l.subject) OVER opener AS opener_subject,
              first_value(l.from_name) OVER opener AS opener_from_name,
              first_value(l.from_email) OVER opener AS opener_from_email,
@@ -443,7 +444,7 @@ async function threadedPage(
            r.opener_subject AS subject, r.opener_from_name AS from_name, r.opener_from_email AS from_email,
            r.from_name AS reply_from_name, r.from_email AS reply_from_email, r.subject AS reply_subject,
            r.to_addresses, r.cc_addresses, r.reply_to, r.in_reply_to, r.thread_references, r.date, r.snippet,
-           r.is_read, r.is_starred, r.has_attachments, r.account_id, r.account_name, r.account_email,
+           r.is_read, r.is_starred, r.thread_attachments AS has_attachments, r.account_id, r.account_name, r.account_email,
            r.account_color, r.delivery_addresses, r.labels, r.category, r.list_unsubscribe, r.list_unsubscribe_post,
            r.is_bulk, r.reaction_emoji, r.opener_photo AS has_contact_photo,
            coalesce(t.n, 1) AS message_count, r.unread_count,

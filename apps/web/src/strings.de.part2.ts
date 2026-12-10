@@ -43,6 +43,7 @@ export const part2: Pick<
     noSubject: '(kein Betreff)',
     unreadSuffix: 'ungelesen',
     starredSuffix: 'markiert',
+    attachmentsSuffix: 'mit Anhängen',
     showThread: 'Nachrichten der Unterhaltung anzeigen',
     star: 'Diese Nachricht markieren',
     favorite: 'Zu Favoriten hinzufügen',

@@ -137,6 +137,14 @@ export const Preferences = z.object({
   hiddenFolders: z.array(z.unknown()).optional(),
   listSort: z.record(z.string(), ListSortEntry).optional(),
   defaultSender: z.string().optional(),
+  /** New default of every message written (Réglages › Courrier › Rédaction): a CSS font stack. Absent or empty: the client's font. */
+  composeFontFamily: z.string().optional(),
+  /** `8px` to `72px`. Absent or empty: the client's size. */
+  composeFontSize: z.string().optional(),
+  /** `#rrggbb`. Absent or empty: the client's colour. */
+  composeFontColor: z.string().optional(),
+  /** Send as plain text, with no HTML part. Absent: `false`. */
+  plaintextEmail: z.boolean().optional(),
   customCss: z.string().optional(),
   /** New key: the calendar's time zone, an IANA name (`Europe/Zurich`). Absent: the browser's zone. */
   calendarTimezone: z.string().optional(),

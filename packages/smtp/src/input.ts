@@ -8,7 +8,7 @@ export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 export const MAX_ATTACHMENT_BYTES = 26_214_400;
 
 export type Priority = 'high' | 'normal' | 'low';
-export type ComposeFont = { family?: string; size?: string };
+export type ComposeFont = { family?: string; size?: string; color?: string };
 export type Upload = { filename: string; content: string; contentType?: string };
 export type ForwardedPartRef = { messageId: string; part: string };
 
@@ -88,6 +88,7 @@ function recipientLists(b: Record<string, unknown>): { to: string[]; cc: string[
   return lists;
 }
 
+// The message of the spec; `color` (#rrggbb) is a Plimail addition that fails with it too.
 const FONT_ERROR = 'composeFont must be { family, size } with a CSS font stack and a size such as "11px"';
 // The family lands in a style attribute: names, commas, spaces, hyphens and quotes only, and double
 // quotes become single ones so the attribute cannot be closed early. Sizes are whole px from 8 to 72.
@@ -113,6 +114,14 @@ function fontSize(value: unknown): string | undefined | false {
   return m && n >= 8 && n <= 72 ? `${n}px` : false;
 }
 
+function fontColor(value: unknown): string | undefined | false {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') return false;
+  const v = value.trim();
+  if (v === '') return undefined;
+  return /^#[0-9a-fA-F]{6}$/.test(v) ? v.toLowerCase() : false;
+}
+
 /** undefined when there is no font to apply; throws the spec's 400 for anything malformed. */
 export function checkComposeFont(value: unknown): ComposeFont | undefined {
   if (value === undefined || value === null) return undefined;
@@ -120,9 +129,10 @@ export function checkComposeFont(value: unknown): ComposeFont | undefined {
   const v = value as Record<string, unknown>;
   const family = fontFamily(v.family);
   const size = fontSize(v.size);
-  if (family === false || size === false) throw new SendError(400, FONT_ERROR);
-  if (!family && !size) return undefined;
-  return { ...(family ? { family } : {}), ...(size ? { size } : {}) };
+  const color = fontColor(v.color);
+  if (family === false || size === false || color === false) throw new SendError(400, FONT_ERROR);
+  if (!family && !size && !color) return undefined;
+  return { ...(family ? { family } : {}), ...(size ? { size } : {}), ...(color ? { color } : {}) };
 }
 
 /** Decoded size of base64 uploads, as the spec counts it: ceil(length * 0.75). */

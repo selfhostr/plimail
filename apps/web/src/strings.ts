@@ -1007,6 +1007,7 @@ export const t = {
   /** The pages a tab stacks, under their own titles. */
   parts: {
     behaviour: 'Comportement',
+    compose: 'Rédaction',
     shortcuts: 'Raccourcis clavier',
     accounts: 'Comptes',
     data: 'Données et confidentialité',
@@ -1071,6 +1072,18 @@ export const t = {
     afterRemoveList: 'Revenir à la liste',
     afterRemoveNext: 'Ouvrir le mail suivant',
     afterRemovePrevious: 'Ouvrir le mail précédent',
+    composeFont: 'Police',
+    composeFontInfo:
+      'Appliquée à chaque nouveau message, réponse et transfert, et visible chez le destinataire.',
+    composeFontDefault: 'Par défaut du client',
+    composeSize: 'Taille',
+    composeSizeDefault: 'Par défaut',
+    composeColor: 'Couleur du texte',
+    composeColorDefault: 'Par défaut',
+    composePlain: 'Envoyer en texte brut',
+    composePlainHint: 'Sans mise en forme : les messages partent sans partie HTML.',
+    composePreview: 'Aperçu',
+    composePreviewText: 'Bonjour, voici un aperçu du texte de vos messages. 0123456789',
     undoNoticesHint: "Désactivé, déplacer, archiver ou supprimer s'applique tout de suite, sans « Annuler ».",
   },
   folders: {

@@ -49,9 +49,31 @@ struct MainView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: store.toast?.id)
+        // A light tap for an action that can be undone, the error pattern for a failure, nothing for a notice.
+        .sensoryFeedback(trigger: store.toast.map(ToastFeel.init)) { _, feel in
+            guard let feel else { return nil }
+            if feel.isError { return SensoryFeedback.error }
+            return feel.canUndo ? SensoryFeedback.impact(weight: .light) : nil
+        }
+        // VoiceOver reads the toast as it appears: it is out of the way of the screen being read.
+        .onChange(of: store.toast?.id) {
+            if let text = store.toast?.text { UIAccessibility.post(notification: .announcement, argument: text) }
+        }
         // A tapped notification opens its message in the mail tab (InboxView).
         .onChange(of: PushCenter.shared.opening, initial: true) { _, link in
             if link != nil { tab = .mail }
+        }
+    }
+
+    private struct ToastFeel: Equatable {
+        let id: UUID
+        let isError: Bool
+        let canUndo: Bool
+
+        init(_ toast: MailStore.Toast) {
+            id = toast.id
+            isError = toast.isError
+            canUndo = toast.canUndo
         }
     }
 

@@ -444,8 +444,17 @@ export class FakeMailEngine implements MailEngine {
     return n;
   }
 
-  async append(accountId: string, folder: string, raw: Uint8Array, flags: Flag[]): Promise<number | null> {
-    this.record('append', [accountId, folder, raw, flags]);
+  async append(
+    accountId: string,
+    folder: string,
+    raw: Uint8Array,
+    flags: Flag[],
+    internalDate?: Date,
+  ): Promise<number | null> {
+    this.record(
+      'append',
+      internalDate ? [accountId, folder, raw, flags, internalDate] : [accountId, folder, raw, flags],
+    );
     return this.seed(accountId, folder, { messageId: null, flags, raw });
   }
 

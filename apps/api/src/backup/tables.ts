@@ -738,7 +738,7 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   push_subscriptions: 'tied to a browser and to the VAPID key of the .env',
   push_devices: 'tied to a device and to the push relay',
   passkeys: 'bound to the domain: users sign in with their password and add their passkeys again',
-  api_tokens: 'credentials of this instance (V1.1)',
+  api_tokens: 'credentials of this instance: users make their API tokens again',
   password_reset_tokens: 'short-lived token',
   email_otp_tokens: 'short-lived token',
   recovery_email_changes: 'pending confirmation link',

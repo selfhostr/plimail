@@ -28,15 +28,6 @@ const redirect =
 const SPECIAL: Record<string, Answer> = {
   'contactGroups.list': json({ groups: [] }),
   'contactGroups.suggest': json({ groups: [] }),
-  'apiTokens.self': (c) => c.json({ error: 'This endpoint needs an API token' }, 401),
-  'apiTokens.list': json({
-    enabled: false,
-    reauth: 'password',
-    expiryChoices: [],
-    maxTokens: 20,
-    tokens: [],
-  }),
-  'apiTokens.create': (c) => c.json({ error: 'API tokens are turned off on this server' }, 403),
   'integrations.list': json({}),
   'oidc.start': redirect(OIDC_REDIRECT),
   'oidc.callback': redirect(OIDC_REDIRECT),

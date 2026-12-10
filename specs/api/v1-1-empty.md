@@ -1,11 +1,11 @@
 # V1.1 and removed routes the frontend still calls
 
 The frontend ships unchanged, so it keeps calling routes of features that are not in V1 (`docs/PLAN.md`):
-V1.1 features (pgp, contact-groups, api-tokens, integrations, the Microsoft device-code sign-in,
+V1.1 features (pgp, contact-groups, integrations, the Microsoft device-code sign-in,
 mail-transfer, backup) and removed features (ai, secure-messages, diagnostics). This file
 lists every such call found in `frontend/src/utils/api.js`, the raw `fetch` calls in `frontend/src`, and the
 components that read the answers, and fixes the smallest answer the frontend accepts without an error screen
-or a broken page. Inbox rules and the block list are implemented: see `specs/api/rules.md`; server filters and the out-of-office reply (Sieve): `specs/api/sieve.md`; sender favicons: `specs/api/sender-favicons.md`; the OAuth sign-in of Google and Microsoft accounts and `integrations.status`: `specs/api/oauth.md`; categories: `specs/api/categories.md`, except their AI classification (`categories.aiClassify`, below). It feeds issue #19. Contract: `packages/contract/src/api/v1-1-empty.ts`.
+or a broken page. Inbox rules and the block list are implemented: see `specs/api/rules.md`; server filters and the out-of-office reply (Sieve): `specs/api/sieve.md`; sender favicons: `specs/api/sender-favicons.md`; the OAuth sign-in of Google and Microsoft accounts and `integrations.status`: `specs/api/oauth.md`; categories: `specs/api/categories.md`, except their AI classification (`categories.aiClassify`, below); API tokens: `specs/api/api-tokens.md`. It feeds issue #19. Contract: `packages/contract/src/api/v1-1-empty.ts`.
 
 Old paths below are in the old backend (`backend/src/...`); "front" paths are in `frontend/src/...`.
 
@@ -22,7 +22,7 @@ Old paths below are in the old backend (`backend/src/...`); "front" paths are in
 3. **Writes answer `404`** with `{ "error": "Not available in this version", "code": "not_available" }`.
    The frontend's `request()` turns any non-OK answer into `Error(error)` carrying `status` and `code`, and
    every call site here is inside a `try` or `.catch` that shows the text or ignores it. The exceptions are
-   marked in each route (`403` for `apiTokens.create`, `302` for the browser
+   marked in each route (`302` for the browser
    navigations, `200` empty for the two real PGP routes).
 4. **Nothing is stored.** No table, no migration, no event, no background job.
 5. A `404` with a JSON body is deliberate for writes: it is not the framework's HTML 404, so the frontend
@@ -167,49 +167,6 @@ Source: `backend/src/routes/contactGroups.js` l. 79.
 Front: Only for a listed group: never called.
 
 Source: `backend/src/routes/contactGroups.js` l. 89.
-
-## apiTokens.self
-
-`GET /api/api-tokens/self`. Accepts an API token only (`Authorization: Bearer`), no session.
-
-**V1.1-empty.** `401` `{ "error": "This endpoint needs an API token" }`. V1 issues no tokens, so the route is
-always this answer.
-
-Front: Not called by the frontend; it exists for external clients that want to check their token (the old
-route answered `{ id, name, scopes, createdAt, expiresAt, username }` for a valid token). Listed here so
-every mounted route has a spec.
-
-Source: `backend/src/routes/apiTokens.js` l. 16-22.
-
-## apiTokens.list
-
-`GET /api/api-tokens`. Session.
-
-**V1.1-empty.** `200` `{ "enabled": false, "reauth": "password", "expiryChoices": [], "maxTokens": 20, "tokens": [] }`.
-
-Front: Settings > API tokens (`ApiTokensSection.jsx` l. 137). With `enabled: false` the card shows the "turned off" notice and no form; `tokens` must be an array, `expiryChoices` an array, `maxTokens` a finite number. `reauth` is `password`, `totp`, `totpSetup` or `oidc` (what confirms a new token); use `password`. The card also shows an admin switch that PATCHes the admin setting `api_tokens_enabled` (admin spec, out of V1): it will fail there, which leaves the card on "off".
-
-Source: `backend/src/routes/apiTokens.js` l. 32-46.
-
-## apiTokens.create
-
-`POST /api/api-tokens`. Session.
-
-**V1.1-empty.** `403` `{ "error": "API tokens are turned off on this server" }` (the old backend's own answer when tokens are off).
-
-Front: The old backend already answers `403 { "error": "API tokens are turned off on this server" }` when tokens are disabled; keep that exact answer. The form is not shown while `enabled` is false.
-
-Source: `backend/src/routes/apiTokens.js` l. 48-51.
-
-## apiTokens.revoke
-
-`DELETE /api/api-tokens/:id`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Only for a listed token: never called.
-
-Source: `backend/src/routes/apiTokens.js` l. 88.
 
 ## integrations.list
 

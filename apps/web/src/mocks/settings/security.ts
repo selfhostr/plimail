@@ -1,10 +1,13 @@
 import { route } from '@plimail/client';
-import type { RequestHandler } from 'msw';
+import { HttpResponse, type RequestHandler } from 'msw';
+import { adminMock } from '../admin.ts';
 import { me } from '../fixtures.ts';
 import { body, fail, mockRoute } from './route.ts';
 
 /** The password the mock account has. */
 export const PASSWORD = 'motdepasse';
+/** What the mock's `apiTokens.create` hands out, once. */
+export const API_TOKEN = `plm_${'Mk'.repeat(21)}x`;
 /** The code the mock accepts for the TOTP setup. */
 export const TOTP_CODE = '123456';
 const SECRET = 'JBSWY3DPEHPK3PXP';
@@ -35,6 +38,17 @@ type Session = {
   userAgent: string | null;
 };
 
+type ApiToken = {
+  id: string;
+  name: string;
+  scopes: string[];
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+  lastUsedIp: string | null;
+  expired: boolean;
+};
+
 type SecurityEvent = {
   id: string;
   type: string;
@@ -49,6 +63,8 @@ const uuid = (n: number) => `00000000-0000-4000-9000-${String(n).padStart(12, '0
 
 function initial() {
   return {
+    /** `auth.me` says the user is an admin (the switch of the API tokens shows). */
+    isAdmin: true,
     hasPassword: true,
     totpEnabled: false,
     /** Set once the user turned two-factor on or off, so the app-wide `auth.me` follows. */
@@ -130,6 +146,7 @@ function initial() {
         success: true,
       },
     ] as SecurityEvent[],
+    apiTokens: [] as ApiToken[],
     /** What the mock server received, for the tests to look at. */
     calls: { passkeyOptions: 0, cancelled: 0 },
     lastPasskeyName: null as string | null,
@@ -141,7 +158,12 @@ export const security = initial();
 
 export const securityHandlers: RequestHandler[] = [
   mockRoute(route('auth.me'), () => ({
-    user: { ...me, hasPassword: security.hasPassword, totpEnabled: security.totpEnabled },
+    user: {
+      ...me,
+      isAdmin: security.isAdmin,
+      hasPassword: security.hasPassword,
+      totpEnabled: security.totpEnabled,
+    },
   })),
   mockRoute(route('auth.changePassword'), async ({ request }) => {
     const { currentPassword, newPassword } = await body<{ currentPassword: string; newPassword: string }>(
@@ -269,16 +291,54 @@ export const securityHandlers: RequestHandler[] = [
     security.devices = [];
     return { ok: true, revoked };
   }),
+  // The switch is the admin setting `api_tokens_enabled` (mocks/admin.ts), off as on a new server.
   mockRoute(route('apiTokens.list'), () => ({
-    enabled: false,
-    reauth: 'password',
-    expiryChoices: [],
+    enabled: adminMock.settings.api_tokens_enabled === 'true',
+    reauth: security.totpEnabled ? 'totp' : 'password',
+    expiryChoices: [7, 30, 90, 365],
     maxTokens: 20,
-    tokens: [],
+    tokens: security.apiTokens,
   })),
+  mockRoute(route('apiTokens.create'), async ({ request }) => {
+    if (adminMock.settings.api_tokens_enabled !== 'true') {
+      return fail(403, 'API tokens are turned off on this server', { code: 'tokens_off' });
+    }
+    const b = await body<{
+      name: string;
+      scopes: string[];
+      expiresInDays: number;
+      password?: string;
+      totpCode?: string;
+    }>(request);
+    if (security.totpEnabled && b.totpCode !== TOTP_CODE) {
+      return fail(400, 'Confirm with your current two-factor code', { code: 'wrong_code', reauth: 'totp' });
+    }
+    if (!security.totpEnabled && b.password !== PASSWORD) {
+      return fail(400, 'Incorrect password', { code: 'wrong_password', reauth: 'password' });
+    }
+    const now = Date.now();
+    const apiToken: ApiToken = {
+      id: uuid(70 + security.apiTokens.length),
+      name: b.name,
+      scopes: b.scopes,
+      createdAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + b.expiresInDays * 86_400_000).toISOString(),
+      lastUsedAt: null,
+      lastUsedIp: null,
+      expired: false,
+    };
+    security.apiTokens = [apiToken, ...security.apiTokens];
+    return HttpResponse.json({ token: API_TOKEN, apiToken }, { status: 201 });
+  }),
+  mockRoute(route('apiTokens.revoke'), ({ params }) => {
+    if (!security.apiTokens.some((x) => x.id === params.id)) return fail(404, 'API token not found');
+    security.apiTokens = security.apiTokens.filter((x) => x.id !== params.id);
+    return { ok: true };
+  }),
 ];
 
 /** Puts the mock state back as it was (between tests). */
 export function resetSecurityMocks() {
   Object.assign(security, initial());
+  delete adminMock.settings.api_tokens_enabled;
 }

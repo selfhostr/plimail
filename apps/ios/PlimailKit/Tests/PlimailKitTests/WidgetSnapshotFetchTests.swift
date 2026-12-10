@@ -1,4 +1,5 @@
 import Foundation
+import HTTPTypes
 import PlimailKitTesting
 import PlimailWidgetData
 import Testing

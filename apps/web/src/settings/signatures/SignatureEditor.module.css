@@ -25,7 +25,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--c-line);
 }
 
@@ -35,12 +35,12 @@
 }
 
 .bold {
-  font: var(--fw-bold) var(--fs-base) var(--font-ui);
+  font: var(--fw-bold) var(--fs-md) var(--font-ui);
 }
 
 .italic {
   font:
-    italic var(--fw-medium) var(--fs-base) Georgia,
+    italic var(--fw-medium) var(--fs-md) Georgia,
     serif;
 }
 
@@ -48,10 +48,10 @@
   display: block;
   min-height: 120px;
   max-height: 260px;
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-4) var(--space-6);
   overflow-y: auto;
   color: var(--c-ink-body);
-  font: var(--fs-base) / 1.55 var(--font-ui);
+  font: var(--fs-lg) / 1.55 var(--font-ui);
   cursor: text;
 }
 
@@ -71,13 +71,13 @@
 }
 
 .prose > * + * {
-  margin-top: var(--space-3);
+  margin-top: var(--space-2);
 }
 
 .prose ul,
 .prose ol {
   margin: 0;
-  padding-left: 22px;
+  padding-left: 24px;
 }
 
 .prose img {
@@ -129,8 +129,8 @@
 
 .linkInput {
   flex: 1;
-  height: 34px;
-  padding: 0 var(--space-5);
+  height: var(--size-control);
+  padding: 0 var(--space-6);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-control);
   background: var(--c-surface-2);

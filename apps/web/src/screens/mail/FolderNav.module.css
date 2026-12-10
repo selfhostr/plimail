@@ -43,13 +43,13 @@
   box-sizing: border-box;
   width: 100%;
   height: var(--size-nav-item);
-  padding: 0 var(--space-5);
+  padding: 0 var(--space-6);
   border: 1px solid var(--c-selected-line);
   border-radius: var(--radius-item);
   background: var(--c-surface-2);
   color: var(--c-ink);
   font: inherit;
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
   outline: none;
 }
 

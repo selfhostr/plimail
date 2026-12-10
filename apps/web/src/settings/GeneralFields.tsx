@@ -88,7 +88,7 @@ const groups: Record<GroupId, (h: ReturnType<typeof useGeneral>) => ReactNode> =
           />
         )}
       </Row>
-      <Row label={g.accountColors} info={g.accountColorsHint}>
+      <Row label={t.general.accountColors} info={t.general.accountColorsHint}>
         {(aria) => (
           <Toggle
             {...aria}
@@ -131,10 +131,10 @@ const groups: Record<GroupId, (h: ReturnType<typeof useGeneral>) => ReactNode> =
             value={h.general.images}
             onChange={(mode) => h.patch.mutate(imagesPatch(mode))}
             options={[
-              { value: 'unknown', label: g.imagesUnknown },
-              { value: 'block', label: g.imagesBlock },
-              { value: 'always', label: g.imagesAlways },
-              { value: 'never', label: g.imagesNever },
+              { value: 'unknown', label: t.general.imagesUnknown },
+              { value: 'block', label: t.general.imagesBlock },
+              { value: 'always', label: t.general.imagesAlways },
+              { value: 'never', label: t.general.imagesNever },
             ]}
           />
         )}

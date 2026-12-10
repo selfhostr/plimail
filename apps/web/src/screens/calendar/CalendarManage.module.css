@@ -2,8 +2,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: var(--size-chip);
+  height: var(--size-chip);
   padding: 0;
   border: 0;
   border-radius: var(--radius-item);
@@ -44,7 +44,7 @@
 .item {
   display: flex;
   align-items: center;
-  height: 32px;
+  height: var(--size-control);
   padding: 0 var(--space-6);
   border-radius: var(--radius-item);
   font-size: var(--fs-md);
@@ -100,7 +100,7 @@
 }
 
 .dialog {
-  padding: var(--space-10);
+  padding: calc(var(--density-pane) - 4px);
   outline: none;
 }
 
@@ -267,7 +267,7 @@
 }
 
 .smallSelect {
-  height: 28px;
+  height: var(--size-control-sm);
   padding: 0 var(--space-4);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-item);
@@ -398,7 +398,7 @@
 }
 
 .mini {
-  height: 24px;
+  height: var(--size-chip);
   padding: 0 var(--space-4);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-item);

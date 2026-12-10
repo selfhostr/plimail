@@ -10,7 +10,7 @@
   flex: 1;
   flex-direction: column;
   min-width: 0;
-  padding: var(--space-8) var(--space-12) 0;
+  padding: calc(var(--density-pane) - 8px) var(--density-pane) 0;
 }
 
 .bar {
@@ -54,7 +54,7 @@
   grid-template-columns: 36px minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
   gap: var(--space-8);
-  height: 48px;
+  height: calc(var(--size-control) + 2 * var(--density-row));
   padding: 0 var(--space-8);
   border-radius: var(--radius-block);
   color: var(--c-ink-2);

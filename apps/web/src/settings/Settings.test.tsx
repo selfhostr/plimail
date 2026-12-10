@@ -76,7 +76,7 @@ describe('settings saving', () => {
     ]);
   });
 
-  it('writes the text size and the list density, and puts them on the page', async () => {
+  it('writes the text size and the density, and puts them on the page', async () => {
     const bodies = preferencePatches;
     const { user } = await openGeneral();
     await user.click(screen.getByRole('radio', { name: 'Grande' }));

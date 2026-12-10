@@ -4,7 +4,7 @@
   flex-shrink: 0;
   gap: var(--space-10);
   width: 340px;
-  padding: 28px var(--space-12);
+  padding: calc(var(--density-pane) + 4px) var(--density-pane);
   border-left: 1px solid var(--c-line);
   overflow-y: auto;
   scrollbar-width: none;

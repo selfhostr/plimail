@@ -2,10 +2,10 @@
 
 The frontend ships unchanged, so it keeps calling routes of features that are not in V1 (`docs/PLAN.md`):
 V1.1 features (pgp, contact-groups, api-tokens, integrations, the Microsoft device-code sign-in,
-mail-transfer, backup) and removed features (ai, secure-messages, diagnostics). This file
+mail-transfer, backup) and removed features (ai, secure-messages). This file
 lists every such call found in `frontend/src/utils/api.js`, the raw `fetch` calls in `frontend/src`, and the
 components that read the answers, and fixes the smallest answer the frontend accepts without an error screen
-or a broken page. Inbox rules and the block list are implemented: see `specs/api/rules.md`; server filters and the out-of-office reply (Sieve): `specs/api/sieve.md`; sender favicons: `specs/api/sender-favicons.md`; the OAuth sign-in of Google and Microsoft accounts and `integrations.status`: `specs/api/oauth.md`; categories: `specs/api/categories.md`, except their AI classification (`categories.aiClassify`, below). It feeds issue #19. Contract: `packages/contract/src/api/v1-1-empty.ts`.
+or a broken page. Inbox rules and the block list are implemented: see `specs/api/rules.md`; server filters and the out-of-office reply (Sieve): `specs/api/sieve.md`; sender favicons: `specs/api/sender-favicons.md`; the OAuth sign-in of Google and Microsoft accounts and `integrations.status`: `specs/api/oauth.md`; categories: `specs/api/categories.md`, except their AI classification (`categories.aiClassify`, below). The diagnostics report is implemented: see `specs/api/system.md#diagnosticsreport`. It feeds issue #19. Contract: `packages/contract/src/api/v1-1-empty.ts`.
 
 Old paths below are in the old backend (`backend/src/...`); "front" paths are in `frontend/src/...`.
 
@@ -572,13 +572,3 @@ Source: `backend/src/routes/secureMessagesPublic.js` l. 95.
 Front: No session. Never reached after `meta` fails.
 
 Source: `backend/src/routes/secureMessagesPublic.js` l. 110.
-
-## diagnostics.report
-
-`POST /api/diagnostics/report`. Session.
-
-**Removed.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Body `{ salt }`. The "Diagnostics report" modal (`DiagnosticsReportModal.jsx`, `utils/diagnostics.js` l. 95) generates it on open and shows its error state with the error text; no report can be produced since the server part is the base of it.
-
-Source: `backend/src/routes/diagnostics.js` l. 13.

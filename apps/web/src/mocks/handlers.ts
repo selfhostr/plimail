@@ -5,6 +5,7 @@ import { route as contractRoute, type RouteId } from '@plimail/client';
 import { HttpResponse, http, ws } from 'msw';
 import { bookRoutes } from '../screens/contacts/routes.ts';
 import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
+import { accountRef } from '../settings/system/diagnostics.ts';
 import { adminHandlers } from './admin.ts';
 import { aiChatHandlers } from './aiChat.ts';
 import { aiHandlers } from './aiFixtures.ts';
@@ -330,6 +331,36 @@ export const handlers = [
   }),
   syncSocket(live),
   mock('system.version', () => ({ version: '0.1.0', sha: '9a3f1c7d2e4b5a60' })),
+  http.post(`*${contractRoute('diagnostics.report').path}`, async ({ request }) => {
+    const { salt } = (await request.json()) as { salt: string };
+    const accounts = await Promise.all(
+      fx.accounts.map(async (a) => ({
+        ref: (await accountRef(salt, a.id)) ?? '',
+        provider: 'imap' as const,
+        authType: 'password' as const,
+        enabled: true,
+        state: 'idle' as const,
+        mode: 'idle' as const,
+        connected: true,
+        idling: true,
+        problem: false,
+        syncErrorCode: null,
+        recentErrors: {},
+        lastSyncAgeSeconds: 42,
+        folders: 6,
+        messages: 1200,
+        pendingFlagPushes: 0,
+      })),
+    );
+    return HttpResponse.json({
+      generatedAt: new Date().toISOString(),
+      salt,
+      server: { version: '0.1.0', sha: '9a3f1c7d2e4b', node: 'v22.20.0', uptimeSeconds: 86_400 },
+      database: { ok: true, latencyMs: 2, migrations: { count: 33, latest: '0064_example' } },
+      totals: { accounts: accounts.length, folders: 36, messages: 7200, pendingFlagPushes: 0 },
+      accounts,
+    });
+  }),
   ...authHandlers(),
   ...qrHandlers(),
   mock('auth.getPreferences', () => preferences),

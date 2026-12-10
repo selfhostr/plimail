@@ -84,7 +84,7 @@ answer `500` or a framework `404`. The full rules and the per-route answers are 
   routes, and `401` for `apiTokens.self`.
 - Nothing is stored: no table, no event, no job.
 
-Removed features (`ai`, `secure-messages`, `diagnostics`) follow the same convention. The old AI routes
+Removed features (`ai`, `secure-messages`) follow the same convention. The old AI routes
 stay removed; the new frontend's assistant has its own routes in [api/ai.md](api/ai.md).
 
 ## Coverage of the old backend
@@ -125,7 +125,7 @@ checked against the contract when this table was written.
 | `/api/secure-messages`, `/api/s`             | `secureMessages.js`, `secureMessagesPublic.js` | 9                  | [v1-1-empty.md](api/v1-1-empty.md) (removed)                                                                                                                                                                                |
 | `/api/pgp`                                   | `pgp.js`                                       | 12                 | [v1-1-empty.md](api/v1-1-empty.md)                                                                                                                                                                                          |
 | `/api/sieve`                                 | `sieve.js`                                     | 7                  | [v1-1-empty.md](api/v1-1-empty.md)                                                                                                                                                                                          |
-| `/api/diagnostics`                           | `diagnostics.js`                               | 1                  | [v1-1-empty.md](api/v1-1-empty.md) (removed)                                                                                                                                                                                |
+| `/api/diagnostics`                           | `diagnostics.js`                               | 1                  | [system.md](api/system.md#diagnosticsreport)                                                                                                                                                                                |
 | `/carddav`, `/.well-known/carddav`           | `carddav.js`                                   | 3 + WebDAV methods | [contacts.md](api/contacts.md) (`dav.ts`)                                                                                                                                                                                   |
 | `/api/health`, `/api/version`, `/api/update` | `index.js` (inline)                            | 3                  | [system.md](api/system.md)                                                                                                                                                                                                  |
 | `/ws`                                        | `services/websocket.js`                        | 22 events          | [ws.md](ws.md)                                                                                                                                                                                                              |

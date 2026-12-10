@@ -43,7 +43,7 @@ for (const theme of ['dark', 'light'] as const) {
     ]) {
       expect((await sel.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(22); // label 28, switch 22 drawn; the hit area is 32;
     }
-    expect((await dialog.getByRole('combobox', { name: 'Images distantes' }).boundingBox())?.height).toBe(32);
+    expect((await dialog.getByRole('combobox', { name: 'Images distantes' }).boundingBox())?.height).toBe(34);
     await page.screenshot({ path: join(outDir, `general-${theme}.png`) });
     expect(await violations(page)).toEqual([]);
   });

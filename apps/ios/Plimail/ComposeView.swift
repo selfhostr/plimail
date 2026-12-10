@@ -430,29 +430,53 @@ struct ComposeView: View {
     }
 
     private func addFiles(_ result: Result<[URL], any Error>) {
-        guard case .success(let urls) = result else { return }
+        let urls: [URL]
+        switch result {
+        case .success(let picked):
+            urls = picked
+        case .failure(let error):
+            if (error as? CocoaError)?.code != .userCancelled {
+                failure = String(localized: "Impossible d'ouvrir ce fichier.")
+            }
+            return
+        }
+        // Said after the loop: a file attached after an unreadable one clears `failure`.
+        var unreadable: [String] = []
         for url in urls {
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             guard let data = try? Data(contentsOf: url) else {
-                failure = String(localized: "Impossible de lire \(url.lastPathComponent).")
+                unreadable.append(url.lastPathComponent)
                 continue
             }
             let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
             attach(OutgoingMessage.File(filename: url.lastPathComponent, contentType: type, data: data))
         }
+        if !unreadable.isEmpty {
+            failure = String(localized: "Impossible de lire \(unreadable.joined(separator: ", ")).")
+        }
     }
 
     private func addPhotos(_ items: [PhotosPickerItem]) async {
         guard !items.isEmpty else { return }
+        // A photo kept in iCloud may not download: say so rather than let the message go without it.
+        var missed = 0
         for item in items {
-            guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
+            guard let data = try? await item.loadTransferable(type: Data.self) else {
+                missed += 1
+                continue
+            }
             let type = item.supportedContentTypes.first
             let number = files.count + 1
             attach(
                 OutgoingMessage.File(
                     filename: "Photo-\(number).\(type?.preferredFilenameExtension ?? "jpg")",
                     contentType: type?.preferredMIMEType ?? "image/jpeg", data: data))
+        }
+        if missed > 0 {
+            failure = missed == 1
+                ? String(localized: "Une photo n'a pas pu être ajoutée.")
+                : String(localized: "\(missed) photos n'ont pas pu être ajoutées.")
         }
         photos = []
     }

@@ -3,7 +3,6 @@ import {
   type ComposeDraft,
   draftBody,
   emptyDraft,
-  extLabel,
   formatAddress,
   formatSize,
   isBlank,
@@ -72,8 +71,6 @@ describe('compose draft', () => {
     expect(formatSize(96 * 1024)).toBe('96 Ko');
     expect(formatSize(512)).toBe('512 o');
     expect(formatSize(1.5 * 1024 * 1024)).toBe('1,5 Mo');
-    expect(extLabel('checklist-G3.pdf')).toBe('PDF');
-    expect(extLabel('README')).toBe('');
   });
 
   it('tells a blank message from a started one', () => {

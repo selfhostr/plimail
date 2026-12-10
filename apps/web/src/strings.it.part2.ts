@@ -43,6 +43,7 @@ export const part2: Pick<
     noSubject: '(nessun oggetto)',
     unreadSuffix: 'non letto',
     starredSuffix: 'preferito',
+    attachmentsSuffix: 'con allegati',
     showThread: 'Mostra i messaggi della conversazione',
     star: 'Aggiungi ai preferiti questo messaggio',
     favorite: 'Aggiungi ai preferiti',

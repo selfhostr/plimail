@@ -280,6 +280,8 @@ thread.
     route shows, so a received message plus its reply in Sent counts 2.
   - `unread_count`: unread rows among the listed, deduplicated rows of the thread.
   - `others_starred`: some listed row of the thread other than this one is starred.
+  - `has_attachments`: some listed row of the thread has attachments, not only the newest (the list
+    shows a paperclip on the thread, as when one of its messages carries the file).
 - **Threads span accounts** (deliberate, INV-15). Rows are grouped by the thread key alone, not by
   (account, thread key), and `thread_id` is that bare key. In the unified INBOX, one email delivered to
   two connected accounts, or one conversation held in both, is **one** row: `account_id` and the

@@ -43,6 +43,7 @@ export const part2: Pick<
     noSubject: '(no subject)',
     unreadSuffix: 'unread',
     starredSuffix: 'starred',
+    attachmentsSuffix: 'with attachments',
     showThread: 'Show messages in the thread',
     star: 'Star this message',
     favorite: 'Add to favorites',

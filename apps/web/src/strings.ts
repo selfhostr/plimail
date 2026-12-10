@@ -1039,6 +1039,8 @@ export const t = {
     threads: 'Regrouper en fils de discussion',
     accountColors: 'Couleur des comptes',
     accountColorsHint: 'Un repère de couleur par compte dans les listes qui réunissent plusieurs boîtes.',
+    senderAddress: 'Adresse de l’expéditeur',
+    senderAddressHint: 'Affichée à côté du nom, dans la liste et à la lecture, pour repérer une usurpation.',
     markRead: 'Marquer comme lu',
     markReadOptions: {
       immediate: "À l'ouverture",

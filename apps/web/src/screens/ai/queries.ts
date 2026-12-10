@@ -31,8 +31,17 @@ export function useUpdateAiSettings() {
   });
 }
 
-/** The provider's label, and whether mail stays on the operator's side. */
+/** Whether the instance offers the assistant to this user: its own account, or providers for one of theirs. */
+export function isAvailable(settings: AiSettingsData): boolean {
+  return settings.instance !== null || settings.providers.length > 0;
+}
+
+/** The provider's label of the account in use, and whether mail stays on the operator's side. */
 export function providerOf(settings: AiSettingsData | undefined) {
+  if (settings?.source === 'instance') {
+    const i = settings.instance;
+    return i ? { label: i.label, local: i.local } : null;
+  }
   const p = settings?.providers.find((x) => x.id === settings.provider);
   return p ? { label: p.label, local: p.local } : null;
 }
@@ -45,6 +54,8 @@ export function countdown(seconds: number): string {
 
 /** Whether a stored setup can run: an address, a key and a model where the provider needs them. */
 export function isConfigured(settings: AiSettingsData): boolean {
+  // The instance's account is offered only when it is ready.
+  if (settings.source === 'instance') return settings.instance !== null;
   const p = settings.providers.find((x) => x.id === settings.provider);
   if (!p) return false;
   if (p.needsBaseUrl && !settings.baseUrl) return false;

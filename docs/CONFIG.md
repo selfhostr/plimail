@@ -356,11 +356,15 @@ bound to the public key they were created with. Changing the pair silently drops
 
 ## AI assistant
 
-**Off unless `AI_PROVIDERS` lists a provider.** With it, each user still turns the assistant on in
-Settings > AI assistant and picks a provider; until then nothing is sent anywhere. Users bring their own
-key; it is stored encrypted with `ENCRYPTION_KEY`, like the mail passwords. Behaviour and limits:
-[specs/api/ai.md](../specs/api/ai.md). An admin can still turn AI off for one user (the user toggle in
-Admin > Users, the old backend's `ai_enabled`).
+**Off unless `AI_PROVIDERS` lists a provider or an admin sets the instance's account.** An admin sets, in
+Réglages > Administration > Assistant IA, one account for everyone (provider, address, key and an imposed
+model) and whether users may connect their own instead (allowed by default). These variables are the
+defaults of that page until it is first saved: the first provider of `AI_PROVIDERS` with its address and
+model, no key, own accounts allowed; `AI_PROVIDERS` also lists the providers users may connect their own
+account to. Each user still turns the assistant on in Réglages > Assistant IA; until then nothing is sent
+anywhere. Keys are stored encrypted with `ENCRYPTION_KEY`, like the mail passwords, and never shown again.
+Behaviour and limits: [specs/api/ai.md](../specs/api/ai.md#instance-account). An admin can still turn AI off
+for one user (the user toggle in Admin > Users, the old backend's `ai_enabled`).
 
 All read at start by `apps/api` (`src/ai/config.ts`); an invalid value stops the start (and fails
 `--check-config`) with the variable named.

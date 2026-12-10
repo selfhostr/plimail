@@ -1,65 +1,108 @@
-import { useAiSettings } from '../screens/ai/queries.ts';
-import { ErrorText, Grid, Group, Loading, Note, Row, Status } from '../settings/kit/Kit.tsx';
-import s from './Admin.module.css';
+import type { AiInstanceSettingsData } from '@plimail/contract';
+import { Fragment, useEffect } from 'react';
+import { KeyRow, TextRow } from '../settings/AiFields.tsx';
+import { Row, Select, Toggle } from '../settings/Controls.tsx';
+import { ErrorText, Grid, Group, Row as KitRow, Loading, Note, Status } from '../settings/kit/Kit.tsx';
+import { errorText, isForbidden, useAiInstance, useUpdateAiInstance } from './queries.ts';
 import { ad } from './strings.ts';
 
 const t = ad.ai;
 
 /**
- * The instance's AI configuration, read only: the operator sets it in the environment (`AI_PROVIDERS`,
- * `AI_*_MODEL`), so the page shows what the server offers and names the variable that changes each value.
- * It reads `ai.getSettings`, which lists the providers offered to the signed-in admin.
+ * The assistant of the instance: the account everyone uses (provider, address, key and the model, imposed),
+ * and whether users may connect their own account instead. Until it is saved here, the environment gives the
+ * defaults (`AI_PROVIDERS`, `AI_*_MODEL`). The key goes to the server and never comes back.
  */
-export function AiSection() {
-  const query = useAiSettings();
-  return (
-    <Grid>
-      <Group title={t.title} info={t.info} hint={t.readOnly} wide>
-        {query.isPending ? (
-          <Loading />
-        ) : query.isError ? (
-          <ErrorText>{t.loadError}</ErrorText>
-        ) : query.data.providers.length === 0 ? (
-          <div className={s.form}>
-            <Status tone="muted">{t.off}</Status>
-            <Note>{t.offHint}</Note>
-          </div>
-        ) : (
-          <Providers providers={query.data.providers} />
-        )}
-      </Group>
-    </Grid>
-  );
+export function AiSection({ onForbidden }: { onForbidden: () => void }) {
+  const query = useAiInstance();
+  useEffect(() => {
+    if (isForbidden(query.error)) onForbidden();
+  }, [query.error, onForbidden]);
+  if (query.isPending) return <Loading />;
+  if (query.isError) return isForbidden(query.error) ? null : <ErrorText>{t.loadError}</ErrorText>;
+  return <Form data={query.data} />;
 }
 
-function Providers({
-  providers,
-}: {
-  providers: {
-    id: string;
-    label: string;
-    local: boolean;
-    needsKey: boolean;
-    needsBaseUrl: boolean;
-    defaultModel: string | null;
-  }[];
-}) {
+function Form({ data }: { data: AiInstanceSettingsData }) {
+  const update = useUpdateAiInstance();
+  const provider = data.providers.find((p) => p.id === data.provider) ?? null;
+  const missing = [
+    !provider ? t.missingProvider : '',
+    provider?.needsBaseUrl && !data.baseUrl ? t.missingAddress : '',
+    provider && !(data.model ?? provider.defaultModel) ? t.missingModel : '',
+    provider?.needsKey && !data.hasKey ? t.missingKey : '',
+  ].filter(Boolean);
+  const personal = data.providers.filter((p) => data.personalProviders.includes(p.id)).map((p) => p.label);
   return (
     <>
-      <Row label={t.providersVar} hint={t.variable}>
-        <code>{providers.map((p) => p.id).join(', ')}</code>
-      </Row>
-      {providers.map((p) => (
-        <section key={p.id} aria-label={p.label}>
-          <h3 className={s.sub}>{p.label}</h3>
-          <Row label={p.local ? t.local : t.remote} />
-          <Row label={t.key} hint={p.needsKey ? t.keyUser : t.keyNone} />
-          <Row label={t.address} hint={p.needsBaseUrl ? t.addressUser : t.addressOperator} />
-          <Row label={t.model} hint={t.changeModel(t.modelVar(p.id))}>
-            <code>{p.defaultModel ?? t.modelNone}</code>
+      <Grid>
+        <Group title={t.title} info={t.info} hint={data.fromEnvironment ? t.fromEnvironment : undefined} wide>
+          <KitRow label={t.state}>
+            {data.ready ? (
+              <Status tone="ok">{t.ready}</Status>
+            ) : (
+              <Status tone="warn">{t.notReady(missing.join(', '))}</Status>
+            )}
+          </KitRow>
+          <Row label={t.provider}>
+            {(aria) => (
+              <Select<string>
+                {...aria}
+                value={data.provider ?? ''}
+                onChange={(id) => update.mutate({ provider: id || null })}
+                options={[
+                  { value: '', label: t.none },
+                  ...data.providers.map((p) => ({
+                    value: p.id,
+                    label: p.local ? `${p.label}, ${t.local}` : p.label,
+                  })),
+                ]}
+              />
+            )}
           </Row>
-        </section>
-      ))}
+          {provider ? (
+            <Fragment key={provider.id}>
+              {provider.needsBaseUrl ? (
+                <TextRow
+                  label={t.address}
+                  info={t.addressHint}
+                  value={data.baseUrl ?? ''}
+                  onSave={(v) => update.mutate({ baseUrl: v || null })}
+                />
+              ) : null}
+              <TextRow
+                label={t.model}
+                info={t.modelHint(provider.defaultModel)}
+                value={data.model ?? ''}
+                prefill={provider.defaultModel ?? ''}
+                placeholder={provider.defaultModel ? undefined : t.modelRequired}
+                onSave={(v) => update.mutate({ model: v || null })}
+              />
+              {provider.needsKey ? (
+                <KeyRow
+                  hasKey={data.hasKey}
+                  hint={t.keyHint}
+                  onSave={(apiKey) => update.mutate({ apiKey })}
+                />
+              ) : null}
+            </Fragment>
+          ) : null}
+        </Group>
+        <Group title={t.personalTitle} wide>
+          <Row label={t.allowPersonal} info={t.allowPersonalHint}>
+            {(aria) => (
+              <Toggle
+                {...aria}
+                checked={data.allowPersonal}
+                onChange={(allowPersonal) => update.mutate({ allowPersonal })}
+              />
+            )}
+          </Row>
+          <KitRow label={t.personalProviders} hint={personal.length ? personal.join(', ') : t.personalNone} />
+        </Group>
+      </Grid>
+      {data.fromEnvironment && <Note>{t.environmentNote}</Note>}
+      {update.isError ? <ErrorText>{errorText(update.error)}</ErrorText> : null}
     </>
   );
 }

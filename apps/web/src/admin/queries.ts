@@ -1,5 +1,6 @@
 // The administration's reads and writes. Query keys start with the route id, like the rest of the app.
 import { ApiError, route } from '@plimail/client';
+import { type AiInstancePatch, ai } from '@plimail/contract';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../app/api.ts';
 import { k } from '../settings/kit/strings.ts';
@@ -279,5 +280,27 @@ export function useBackupPrepare() {
       api.call(route('admin.backupPrepare'), { body }),
     // A refusal for a lapsed confirmation sends the page back to the confirmation.
     onError: () => qc.invalidateQueries({ queryKey: ['admin.backupReauth'] }),
+  });
+}
+
+const aiInstanceKey = [ai.getInstance.id] as const;
+
+/** The instance's account of the assistant (`ai.getInstance`): never its key, only whether one is stored. */
+export function useAiInstance() {
+  return useQuery({
+    queryKey: aiInstanceKey,
+    queryFn: ({ signal }) => api.call(ai.getInstance, {}, { signal }),
+  });
+}
+
+export function useUpdateAiInstance() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: AiInstancePatch) => api.call(ai.updateInstance, { body }),
+    onSuccess: (data) => {
+      qc.setQueryData(aiInstanceKey, data);
+      // What users see (the instance's account, the providers of their own) follows.
+      void qc.invalidateQueries({ queryKey: [ai.getSettings.id] });
+    },
   });
 }

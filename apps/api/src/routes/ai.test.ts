@@ -42,6 +42,11 @@ afterAll(async () => {
   await fake?.close();
   await t?.close();
 });
+afterEach(async () => {
+  // The instance's account is instance-wide: each test starts without one (the environment's defaults).
+  await t.pool.query("DELETE FROM system_settings WHERE key = 'ai_instance'");
+  await t.pool.query("DELETE FROM instance_keys WHERE name = 'ai_instance_key'");
+});
 beforeEach(() => {
   fake.requests.length = 0;
   fake.handler = (_req, res) => {
@@ -160,6 +165,8 @@ describe('ai.getSettings', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       enabled: false,
+      source: 'instance',
+      instance: null,
       provider: null,
       model: null,
       baseUrl: null,
@@ -287,6 +294,230 @@ describe('ai.updateSettings', () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code: 'ai_unavailable' });
     expect(await (await settings(w, { translateTo: 'de' })).json()).toMatchObject({ translateTo: 'de' });
+  });
+});
+
+describe("the instance's account and personal accounts", () => {
+  const INSTANCE_KEY = 'sk-or-instance-key-9876543210';
+  // As the production instance is set up: OpenRouter through the OpenAI-compatible provider, by the environment.
+  const prodEnv = () => ({
+    AI_PROVIDERS: 'openai-compatible',
+    AI_OPENAI_COMPATIBLE_URL: fake.origin,
+    AI_OPENAI_COMPATIBLE_MODEL: 'mistralai/mistral-small-3.2-24b-instruct',
+  });
+  const instance = (w: World, body?: unknown) =>
+    body === undefined ? call(w, 'GET', '/api/ai/instance') : call(w, 'PUT', '/api/ai/instance', body);
+  async function admin(env: Record<string, string>): Promise<World> {
+    const w = await world(env);
+    w.deps.users.add(w.userId, true);
+    return w;
+  }
+  /** A second user on the same instance (same services), signed in. */
+  async function peer(w: World): Promise<World> {
+    const { rows } = await t.pool.query(
+      "INSERT INTO users (username, password_hash, preferences) VALUES ($1, 'x', '{}') RETURNING id",
+      [`ai-${randomUUID()}`],
+    );
+    const userId = rows[0].id as string;
+    w.deps.users.add(userId);
+    return { ...w, userId, cookie: await loginCookie(w.deps, { userId }) };
+  }
+  const answerOk = () => {
+    fake.handler = (_req, res) => sendJson(res, 200, openaiAnswer('ok'));
+  };
+
+  it('keeps an instance set up by its environment working: a personal key runs on the operator address', async () => {
+    const w = await world(prodEnv());
+    await settings(w, { enabled: true, provider: 'openai-compatible', apiKey: KEY });
+    answerOk();
+    expect((await run(w, { action: 'improve', text: 'hi' })).status).toBe(200);
+    expect(fake.requests[0]?.headers.authorization).toBe(`Bearer ${KEY}`);
+    expect(sentBody().model).toBe('mistralai/mistral-small-3.2-24b-instruct');
+    const view = await jsonOf(await call(w, 'GET', '/api/ai/settings'));
+    // The environment's account has no key: it is not offered until an admin gives it one.
+    expect(view).toMatchObject({ source: 'personal', instance: null, hasKey: true });
+  });
+
+  it('gives everyone the account an admin sets, with its model, and never its key', async () => {
+    const a = await admin(prodEnv());
+    const before = await jsonOf(await instance(a));
+    expect(before).toMatchObject({
+      provider: 'openai-compatible',
+      model: null,
+      hasKey: false,
+      allowPersonal: true,
+      fromEnvironment: true,
+      ready: false,
+      personalProviders: ['openai-compatible'],
+    });
+    const res = await instance(a, { apiKey: INSTANCE_KEY });
+    const text = await res.text();
+    expect(res.status).toBe(200);
+    expect(text).not.toContain(INSTANCE_KEY);
+    expect(JSON.parse(text)).toMatchObject({ hasKey: true, ready: true, fromEnvironment: false });
+    expect(await (await instance(a)).text()).not.toContain(INSTANCE_KEY);
+    const stored = await t.pool.query("SELECT value FROM instance_keys WHERE name = 'ai_instance_key'");
+    expect(stored.rows[0].value).toMatch(/^enc:v1:/);
+    expect(stored.rows[0].value).not.toContain(INSTANCE_KEY);
+    const setting = await t.pool.query("SELECT value FROM system_settings WHERE key = 'ai_instance'");
+    expect(setting.rows[0].value).not.toContain(INSTANCE_KEY);
+
+    const u = await peer(a);
+    const view = await call(u, 'GET', '/api/ai/settings');
+    const viewText = await view.text();
+    expect(viewText).not.toContain(INSTANCE_KEY);
+    expect(JSON.parse(viewText)).toMatchObject({
+      source: 'instance',
+      hasKey: false,
+      instance: {
+        provider: 'openai-compatible',
+        label: 'OpenAI-compatible',
+        model: 'mistralai/mistral-small-3.2-24b-instruct',
+        local: false,
+      },
+    });
+    expect((await settings(u, { enabled: true })).status).toBe(200);
+    answerOk();
+    expect((await run(u, { action: 'improve', text: 'hi' })).status).toBe(200);
+    expect(fake.requests[0]?.headers.authorization).toBe(`Bearer ${INSTANCE_KEY}`);
+    expect(sentBody().model).toBe('mistralai/mistral-small-3.2-24b-instruct');
+
+    // The admin changes the model: it holds for everyone on the instance's account.
+    await instance(a, { model: 'mistralai/mistral-medium-3' });
+    expect((await run(u, { action: 'improve', text: 'hi' })).status).toBe(200);
+    expect(sentBody(1).model).toBe('mistralai/mistral-medium-3');
+  });
+
+  it("refuses a user who changes the instance's account or its model", async () => {
+    const a = await admin(prodEnv());
+    await instance(a, { apiKey: INSTANCE_KEY, model: 'imposed-model' });
+    const u = await peer(a);
+    for (const body of [
+      { model: 'gpt-x' },
+      { baseUrl: 'https://llm.example.org/v1' },
+      { apiKey: 'sk-mine' },
+    ]) {
+      const res = await settings(u, body);
+      expect({ body, status: res.status, json: await res.json() }).toMatchObject({
+        status: 403,
+        json: { code: 'ai_instance_managed' },
+      });
+    }
+    for (const [method, body] of [
+      ['GET', undefined],
+      ['PUT', { model: 'gpt-x' }],
+      ['PUT', { apiKey: 'sk-mine' }],
+      ['PUT', { allowPersonal: true }],
+    ] as const) {
+      const res = await call(u, method, '/api/ai/instance', body);
+      expect({ method, body, status: res.status }).toEqual({ method, body, status: 403 });
+    }
+    expect(await jsonOf(await instance(a))).toMatchObject({ model: 'imposed-model', hasKey: true });
+    await settings(u, { enabled: true });
+    answerOk();
+    expect((await run(u, { action: 'improve', text: 'hi' })).status).toBe(200);
+    expect(sentBody().model).toBe('imposed-model');
+    expect(fake.requests[0]?.headers.authorization).toBe(`Bearer ${INSTANCE_KEY}`);
+  });
+
+  it('lets an admin forbid personal accounts: the instance account is used instead', async () => {
+    const a = await admin(prodEnv());
+    await instance(a, { apiKey: INSTANCE_KEY });
+    const u = await peer(a);
+    await settings(u, { enabled: true, provider: 'openai-compatible', apiKey: KEY });
+    expect(await jsonOf(await instance(a, { allowPersonal: false }))).toMatchObject({ allowPersonal: false });
+
+    const view = await jsonOf(await call(u, 'GET', '/api/ai/settings'));
+    expect(view).toMatchObject({ source: 'instance', providers: [], enabled: true });
+    const res = await settings(u, { provider: 'openai-compatible' });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'ai_personal_disabled' });
+    answerOk();
+    expect((await run(u, { action: 'improve', text: 'hi' })).status).toBe(200);
+    expect(fake.requests[0]?.headers.authorization).toBe(`Bearer ${INSTANCE_KEY}`);
+  });
+
+  it('a user may connect an account of their own instead, with their model', async () => {
+    const a = await admin({ ...prodEnv(), AI_PROVIDERS: 'openai-compatible,mistral' });
+    await instance(a, { apiKey: INSTANCE_KEY });
+    const u = await peer(a);
+    const mine = await jsonOf(
+      await settings(u, { enabled: true, provider: 'mistral', apiKey: KEY, model: 'mistral-large' }),
+    );
+    expect(mine).toMatchObject({
+      source: 'personal',
+      provider: 'mistral',
+      model: 'mistral-large',
+      hasKey: true,
+    });
+    answerOk();
+    expect((await run(u, { action: 'improve', text: 'hi' })).status).toBe(200);
+    expect(fake.requests[0]?.host).toBe('api.mistral.ai');
+    expect(fake.requests[0]?.headers.authorization).toBe(`Bearer ${KEY}`);
+    expect(sentBody().model).toBe('mistral-large');
+    // Back to the instance's account: its key and model again.
+    expect(await jsonOf(await settings(u, { provider: null }))).toMatchObject({ source: 'instance' });
+    expect((await run(u, { action: 'improve', text: 'hi' })).status).toBe(200);
+    expect(fake.requests[1]?.headers.authorization).toBe(`Bearer ${INSTANCE_KEY}`);
+  });
+
+  it('checks what an admin sets, and forgets the key when the provider or address changes', async () => {
+    const a = await admin({ AI_PROVIDERS: 'mistral' });
+    const cases: Array<[unknown, number, string]> = [
+      [{ provider: 'openai' }, 400, 'invalid_provider'],
+      [{ provider: 'mistral', baseUrl: 'https://llm.example.org' }, 400, 'invalid_base_url'],
+      [{ provider: 'openai-compatible', baseUrl: 'http://llm.example.org' }, 400, 'invalid_base_url'],
+      [{ provider: 'ollama', baseUrl: 'https://10.0.0.5' }, 400, 'invalid_base_url'],
+      [{ model: 'x'.repeat(201) }, 400, 'invalid_request'],
+    ];
+    for (const [body, status, code] of cases) {
+      const res = await instance(a, body);
+      expect({ body, status: res.status, json: await res.json() }).toMatchObject({ status, json: { code } });
+    }
+    expect(await jsonOf(await instance(a, { apiKey: INSTANCE_KEY }))).toMatchObject({
+      hasKey: true,
+      ready: true,
+    });
+    const moved = await jsonOf(
+      await instance(a, { provider: 'openai-compatible', baseUrl: 'https://llm.example.org/v1/' }),
+    );
+    expect(moved).toMatchObject({ baseUrl: 'https://llm.example.org/v1', hasKey: false, ready: false });
+    // Without AI_PROVIDERS for it, a provider the admin picked is the one users run on.
+    expect(await jsonOf(await instance(a, { provider: null }))).toMatchObject({
+      provider: null,
+      ready: false,
+    });
+  });
+
+  it('turns the assistant on for everyone from the administration alone, with no AI_* set', async () => {
+    const a = await admin({});
+    const u = await peer(a);
+    expect(await jsonOf(await call(u, 'GET', '/api/ai/settings'))).toMatchObject({
+      instance: null,
+      providers: [],
+    });
+    expect((await settings(u, { enabled: true })).status).toBe(400);
+    await instance(a, { provider: 'mistral', apiKey: INSTANCE_KEY });
+    const view = await jsonOf(await call(u, 'GET', '/api/ai/settings'));
+    expect(view.instance).toMatchObject({ provider: 'mistral', model: 'mistral-small-latest' });
+    expect(view.providers.map((p: { id: string }) => p.id)).toEqual([
+      'ollama',
+      'openai-compatible',
+      'mistral',
+      'anthropic',
+    ]);
+    expect((await settings(u, { enabled: true })).status).toBe(200);
+  });
+
+  it('logs the change in the audit log, without the key', async () => {
+    const a = await admin(prodEnv());
+    await instance(a, { apiKey: INSTANCE_KEY });
+    const { rows } = await t.pool.query(
+      "SELECT event_type, user_id FROM auth_events WHERE event_type = 'admin_ai_update' AND user_id = $1",
+      [a.userId],
+    );
+    expect(rows).toHaveLength(1);
+    expect(a.logs.join('\n')).not.toContain(INSTANCE_KEY);
   });
 });
 

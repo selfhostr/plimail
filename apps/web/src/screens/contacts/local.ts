@@ -20,6 +20,16 @@ export const localRoutes = {
   remove: route('contacts.delete'),
 };
 
+export const groupRoutes = {
+  list: route('contactGroups.list'),
+  get: route('contactGroups.get'),
+  create: route('contactGroups.create'),
+  rename: route('contactGroups.rename'),
+  remove: route('contactGroups.delete'),
+  addMembers: route('contactGroups.addMembers'),
+  removeMember: route('contactGroups.removeMember'),
+};
+
 export const isLocalBook = (id: string): boolean => id === LOCAL_BOOK || id === AUTO_BOOK;
 export const isLocalId = (id: string): boolean => id.startsWith(PREFIX);
 export const rawId = (id: string): string => (isLocalId(id) ? id.slice(PREFIX.length) : id);
@@ -39,7 +49,7 @@ const cardValue = (
 });
 
 /** A row of `contacts.list` as a card of the screen. */
-export function cardOf(r: Row & { has_contact_photo?: boolean }): Contact {
+export function cardOf(r: Row & { has_contact_photo?: boolean }, groups: readonly string[] = []): Contact {
   const given = r.first_name ?? '';
   const family = r.last_name ?? '';
   return {
@@ -57,7 +67,7 @@ export function cardOf(r: Row & { has_contact_photo?: boolean }): Contact {
         : [],
     phones: r.phones.map(cardValue),
     organization: r.organization,
-    categories: [],
+    categories: [...groups],
     hasPhoto: r.has_contact_photo ?? false,
   };
 }

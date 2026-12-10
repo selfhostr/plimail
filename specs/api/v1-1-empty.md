@@ -1,11 +1,11 @@
 # V1.1 and removed routes the frontend still calls
 
 The frontend ships unchanged, so it keeps calling routes of features that are not in V1 (`docs/PLAN.md`):
-V1.1 features (pgp, contact-groups, api-tokens, integrations, the Microsoft device-code sign-in,
+V1.1 features (pgp, api-tokens, integrations, the Microsoft device-code sign-in,
 mail-transfer, backup) and removed features (ai, secure-messages, diagnostics). This file
 lists every such call found in `frontend/src/utils/api.js`, the raw `fetch` calls in `frontend/src`, and the
 components that read the answers, and fixes the smallest answer the frontend accepts without an error screen
-or a broken page. Inbox rules and the block list are implemented: see `specs/api/rules.md`; server filters and the out-of-office reply (Sieve): `specs/api/sieve.md`; sender favicons: `specs/api/sender-favicons.md`; the OAuth sign-in of Google and Microsoft accounts and `integrations.status`: `specs/api/oauth.md`; categories: `specs/api/categories.md`, except their AI classification (`categories.aiClassify`, below). It feeds issue #19. Contract: `packages/contract/src/api/v1-1-empty.ts`.
+or a broken page. Inbox rules and the block list are implemented: see `specs/api/rules.md`; server filters and the out-of-office reply (Sieve): `specs/api/sieve.md`; sender favicons: `specs/api/sender-favicons.md`; the OAuth sign-in of Google and Microsoft accounts and `integrations.status`: `specs/api/oauth.md`; contact groups: `specs/api/contact-groups.md`; categories: `specs/api/categories.md`, except their AI classification (`categories.aiClassify`, below). It feeds issue #19. Contract: `packages/contract/src/api/v1-1-empty.ts`.
 
 Old paths below are in the old backend (`backend/src/...`); "front" paths are in `frontend/src/...`.
 
@@ -87,86 +87,6 @@ Source: `backend/src/routes/pgp.js` l. 55-63.
 Front: **Not empty, V1 must implement it.** Body `{ password: string }` (1 to 1024 chars, else `400 password is required`; the contract lists `400` and `429`). Answers `{ ok, hasPassword }`: `ok` is whether the password is the signed-in user's account password; `hasPassword` is false (and `ok` false) for an SSO-only user with no local password. A wrong password counts as a failed sign-in against the login limiter, same budget as the login form (keyed by lowercase username and IP), `429 { error, code: "rate_limited" }` with `Retry-After` when exhausted; a right one resets it. The password change screen (`PasswordChangeSection.jsx` l. 94) calls it first and aborts with "wrong password" if `ok` is false: a 404 here would make changing the password impossible.
 
 Source: `backend/src/routes/pgp.js` l. 71-86.
-
-## contactGroups.list
-
-`GET /api/contact-groups`. Session.
-
-**V1.1-empty.** `200` `{ "groups": [] }`.
-
-Front: Contacts > Groups (`ContactGroups.jsx` l. 106): `setGroups(res.groups)`, must be an array. A failure shows `listError`.
-
-Source: `backend/src/routes/contactGroups.js` l. 20-28.
-
-## contactGroups.suggest
-
-`GET /api/contact-groups/suggest`. Session.
-
-**V1.1-empty.** `200` `{ "groups": [] }`.
-
-Front: Query `q`. The composer recipient autocomplete (`ComposeModal.jsx` l. 396, `utils/groupRecipients.js`) merges `groups.groups` above the contact suggestions; it already tolerates a failure (`.catch(() => ({ groups: [] }))`), so this route is called on every recipient keystroke: answer empty rather than 404 to keep the console clean. The old backend answered empty for `q` shorter than 2 and `400 Query too long` above 100; V1.1 may answer empty for all.
-
-Source: `backend/src/routes/contactGroups.js` l. 30-40.
-
-## contactGroups.get
-
-`GET /api/contact-groups/:id`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Only for a listed group: never called.
-
-Source: `backend/src/routes/contactGroups.js` l. 42.
-
-## contactGroups.create
-
-`POST /api/contact-groups`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Body `{ name }`. The "New group" form (`ContactGroups.jsx` l. 147, wrapped in `run`) shows the error text.
-
-Source: `backend/src/routes/contactGroups.js` l. 51.
-
-## contactGroups.rename
-
-`PATCH /api/contact-groups/:id`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Only for a listed group: never called.
-
-Source: `backend/src/routes/contactGroups.js` l. 60.
-
-## contactGroups.delete
-
-`DELETE /api/contact-groups/:id`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Only for a listed group: never called.
-
-Source: `backend/src/routes/contactGroups.js` l. 69.
-
-## contactGroups.addMembers
-
-`POST /api/contact-groups/:id/members`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Only for a listed group: never called.
-
-Source: `backend/src/routes/contactGroups.js` l. 79.
-
-## contactGroups.removeMember
-
-`DELETE /api/contact-groups/:id/members/:contactId`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Only for a listed group: never called.
-
-Source: `backend/src/routes/contactGroups.js` l. 89.
 
 ## apiTokens.self
 

@@ -11,6 +11,7 @@ import { aiHandlers } from './aiFixtures.ts';
 import { authHandlers } from './authHandlers.ts';
 import { calendarMoreHandlers } from './calendarMore.ts';
 import { composeHandlers, signatureSwitch } from './compose.ts';
+import { contactGroupHandlers } from './contactGroups.ts';
 import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
 import { mailActionHandlers } from './mailActions2.ts';
@@ -385,6 +386,7 @@ export const handlers = [
       .map((c) => ({ email: c.emails[0]?.value ?? '', name: c.formattedName }));
     return HttpResponse.json({ contacts: q.length >= 2 ? found : [] });
   }),
+  ...contactGroupHandlers,
   mockLocal(bookRoutes.list, () => cx.books),
   mockLocal(bookRoutes.listContacts, () => ({ contacts: cx.contacts, truncated: false })),
   http.get(`*${bookRoutes.getContact.path}`, ({ params }) =>

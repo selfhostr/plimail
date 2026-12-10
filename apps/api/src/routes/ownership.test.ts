@@ -126,6 +126,7 @@ type Owned = {
   /** A file uploaded for a send (`mailSend.uploadAttachment`). */
   uploadId: string;
   contactId: string;
+  contactGroupId: string;
   ruleId: string;
   blockedId: string;
   scheduledId: string;
@@ -324,6 +325,7 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
   const contact = await json(
     await as('POST', '/api/contacts', { name: 'Carl', emails: [{ value: 'carl@example.org' }] }),
   );
+  const contactGroup = await json(await as('POST', '/api/contact-groups', { name: 'Neighbours' }));
   const rule = await json(
     await as('POST', '/api/rules', {
       name: 'r',
@@ -391,6 +393,7 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     shareId,
     uploadId,
     contactId: pick(contact, 'id'),
+    contactGroupId: pick(contactGroup, 'id'),
     ruleId: pick(rule, 'id'),
     blockedId: pick(blocked, 'id'),
     scheduledId: pick(scheduled, 'id'),
@@ -456,6 +459,7 @@ const ACCOUNT = 'Account not found';
 const QR_CHALLENGE = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
 const QR_OTHER_VERIFIER = 'x'.repeat(43);
 const MESSAGE = 'Message not found';
+const GROUP = 'Group not found';
 const SCHEDULED = 'Scheduled message not found';
 const EVENT = 'Event not found';
 
@@ -1013,6 +1017,20 @@ const CASES: Record<string, Case> = {
     req: (v) => patch(`/api/contacts/${v.contactId}`, { name: 'D' }),
   },
   'contacts.delete': { error: 'Contact not found', req: (v) => del(`/api/contacts/${v.contactId}`) },
+  'contactGroups.get': { error: GROUP, req: (v) => get(`/api/contact-groups/${v.contactGroupId}`) },
+  'contactGroups.rename': {
+    error: GROUP,
+    req: (v) => patch(`/api/contact-groups/${v.contactGroupId}`, { name: 'Mine now' }),
+  },
+  'contactGroups.delete': { error: GROUP, req: (v) => del(`/api/contact-groups/${v.contactGroupId}`) },
+  'contactGroups.addMembers': {
+    error: GROUP,
+    req: (v) => post(`/api/contact-groups/${v.contactGroupId}/members`, { contactIds: [v.contactId] }),
+  },
+  'contactGroups.removeMember': {
+    error: GROUP,
+    req: (v) => del(`/api/contact-groups/${v.contactGroupId}/members/${v.contactId}`),
+  },
   'rules.create': {
     status: 403,
     error: ACCOUNT,

@@ -21,6 +21,8 @@ export type FakeOptions = {
   arrivals?: Record<string, FakeMessage[]>;
   /** UIDVALIDITY per folder, exposed as `client.mailbox.uidValidity` once the folder is locked. */
   uidValidity?: Record<string, number>;
+  /** PERMANENTFLAGS per folder, exposed as `client.mailbox.permanentFlags`; absent: the server sent none. */
+  permanentFlags?: Record<string, string[]>;
 };
 
 export function fakeClient(options: FakeOptions) {
@@ -42,11 +44,15 @@ export function fakeClient(options: FakeOptions) {
   });
   const client = {
     capabilities: new Map((options.capabilities ?? []).map((c) => [c, true])),
-    mailbox: false as false | { path: string; uidValidity: bigint },
+    mailbox: false as false | { path: string; uidValidity: bigint; permanentFlags?: Set<string> },
     async getMailboxLock(path: string) {
       selected = path;
       const uv = options.uidValidity?.[path];
-      client.mailbox = uv === undefined ? false : { path, uidValidity: BigInt(uv) };
+      const permanent = options.permanentFlags?.[path];
+      client.mailbox =
+        uv === undefined
+          ? false
+          : { path, uidValidity: BigInt(uv), ...(permanent ? { permanentFlags: new Set(permanent) } : {}) };
       record('lock', path);
       return { release: () => record('release', path) };
     },

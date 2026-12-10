@@ -22,7 +22,7 @@ export const k: Shape<typeof frK> = {
     calendar: 'The calendars shown, the time zone, and the synced address books.',
     security: 'Password, two-factor authentication, passkeys, tokens and sessions.',
     ai: 'Summarize, translate, write. Nothing is sent while it is turned off.',
-    system: 'Server administration, version, what is new and sync.',
+    system: 'Version, what is new and sync.',
   },
   /** The subtitle under the title of each page a tab stacks. */
   partHints: {
@@ -38,7 +38,6 @@ export const k: Shape<typeof frK> = {
     notifications: 'Notifications from this browser, and the accounts that send them.',
     calendar: 'The calendars shown, the time zone and the first day of the week.',
     contacts: 'The synced address books and what they contain.',
-    admin: 'Users, sign-ups, server health and log.',
     about: 'The version, licenses and source code.',
     'whats-new': 'What is new in recent versions.',
     advanced: 'The server version, sync and the search index.',

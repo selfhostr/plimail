@@ -174,6 +174,11 @@ export const ta: Shape<typeof fr> = {
     adminOffHint:
       'The AI assistant is not offered to this account. Nothing is sent to a provider; the server administrator can turn it back on.',
     chooseProvider: 'Choose…',
+    instanceOption: (label: string) => `Instance account, ${label}`,
+    instanceModel: 'Chosen by the administrator for every account of the instance.',
+    instanceOnly: 'The administrator has everyone use the instance’s account: you cannot connect your own.',
+    instanceHint:
+      'The instance’s account is the one the administrator set up for everyone. Choose a provider to use your own account, with your key and your model.',
   },
 };
 

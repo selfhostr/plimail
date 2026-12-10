@@ -1026,6 +1026,19 @@ export const t = defineStrings('shell', {
     'whats-new': 'Quoi de neuf',
     advanced: 'Avancé',
   },
+  /** The Administration group of the left column, shown to an admin, and the titles of its pages. */
+  admin: {
+    title: 'Administration',
+    pages: {
+      users: 'Utilisateurs',
+      signup: 'Inscriptions',
+      email: 'E-mail système',
+      backup: 'Sauvegarde',
+      ai: 'Assistant IA',
+      health: 'Santé',
+      audit: "Journal d'audit",
+    },
+  },
   groups: { display: 'Affichage', reading: 'Lecture', sending: 'Envoi' },
   general: {
     theme: 'Thème',

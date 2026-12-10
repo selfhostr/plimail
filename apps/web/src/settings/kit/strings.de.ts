@@ -22,7 +22,7 @@ export const k: Shape<typeof frK> = {
     calendar: 'Die angezeigten Kalender, die Zeitzone und die synchronisierten Adressbücher.',
     security: 'Passwort, Zwei-Faktor-Authentifizierung, Passkeys, Token und Sitzungen.',
     ai: 'Zusammenfassen, übersetzen, schreiben. Solange es ausgeschaltet ist, wird nichts gesendet.',
-    system: 'Serververwaltung, Version, Neuigkeiten und Synchronisierung.',
+    system: 'Version, Neuigkeiten und Synchronisierung.',
   },
   /** The subtitle under the title of each page a tab stacks. */
   partHints: {
@@ -38,7 +38,6 @@ export const k: Shape<typeof frK> = {
     notifications: 'Benachrichtigungen dieses Browsers und die Konten, die sie senden.',
     calendar: 'Die angezeigten Kalender, die Zeitzone und der erste Wochentag.',
     contacts: 'Die synchronisierten Adressbücher und ihr Inhalt.',
-    admin: 'Benutzer, Registrierungen, Serverzustand und Protokoll.',
     about: 'Die Version, Lizenzen und Quellcode.',
     'whats-new': 'Neuigkeiten in den letzten Versionen.',
     advanced: 'Die Serverversion, Synchronisierung und der Suchindex.',

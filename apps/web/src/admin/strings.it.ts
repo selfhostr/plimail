@@ -3,8 +3,6 @@ import type { ad as fr } from './strings.ts';
 
 export const ad: Shape<typeof fr> = {
   title: 'Amministrazione',
-  nav: "Sezioni dell'amministrazione",
-  back: 'Indietro: Amministrazione',
   sections: {
     users: 'Utenti',
     signup: 'Registrazioni',
@@ -28,7 +26,7 @@ export const ad: Shape<typeof fr> = {
   denied: {
     title: 'Accesso riservato',
     body: "Questa pagina è riservata agli amministratori dell'istanza. Chiedi a un amministratore se ti serve l'accesso.",
-    back: 'Torna alla posta',
+    back: 'Torna alle impostazioni',
   },
 
   users: {
@@ -325,32 +323,38 @@ export const ad: Shape<typeof fr> = {
   },
 
   ai: {
-    title: 'Provider autorizzati',
-    info: "Queste impostazioni provengono dalle variabili d'ambiente del server, lette all'avvio: si cambiano nel file .env e riavviando l'istanza. Ogni utente attiva poi l'assistente per sé.",
-    readOnly: "Sola lettura: definito dall'ambiente del server.",
-    off: "L'assistente è disattivato su questa istanza, o per il tuo account.",
-    offHint:
-      "Per attivarlo sull'istanza, elenca almeno un provider in AI_PROVIDERS (ollama, openai-compatible, mistral, anthropic), poi riavvia. Se l'hai già fatto, l'assistente è stato disattivato per il tuo utente nella pagina Utenti.",
-    variable: 'Variabile',
-    providersVar: 'AI_PROVIDERS',
-    local: 'Locale: la posta resta da te',
-    remote: 'Ospitato: il testo delle email viene inviato al provider',
-    key: 'Chiave API',
-    keyUser: 'Fornita da ogni utente',
-    keyNone: 'Nessuna chiave necessaria',
-    address: 'Indirizzo',
-    addressUser: 'Fornito da ogni utente',
-    addressOperator: "Stabilito dall'istanza",
-    model: 'Modello predefinito',
-    modelNone: "Nessuno: l'utente deve indicarne uno",
-    modelVar: (id: string) =>
-      ({
-        ollama: 'AI_OLLAMA_MODEL',
-        'openai-compatible': 'AI_OPENAI_COMPATIBLE_MODEL',
-        mistral: 'AI_MISTRAL_MODEL',
-        anthropic: 'AI_ANTHROPIC_MODEL',
-      })[id] ?? 'AI_<PROVIDER>_MODEL',
-    changeModel: (v: string) => `Da cambiare con ${v}`,
+    title: "Account dell'istanza",
+    info: "L'account che tutti gli utenti dell'istanza usano per l'assistente, con il suo modello: un utente non può cambiarlo. Ognuno attiva comunque l'assistente per sé, e nulla viene inviato finché è disattivato.",
+    fromEnvironment: "Valori predefiniti letti dall'ambiente del server",
+    environmentNote:
+      "Questi valori vengono dalle variabili d'ambiente (AI_PROVIDERS, AI_*_MODEL, AI_*_URL). Dalla prima modifica salvata qui, contano le impostazioni di questa pagina.",
+    state: 'Stato',
+    ready: 'Pronto: gli utenti possono usarlo',
+    notReady: (missing: string) => `Incompleto: ${missing}`,
+    missingProvider: 'nessun provider',
+    missingAddress: 'indirizzo mancante',
+    missingModel: 'modello mancante',
+    missingKey: 'chiave mancante',
+    provider: 'Provider',
+    none: 'Nessuno',
+    local: 'su questo server',
+    address: 'Indirizzo del server',
+    addressHint:
+      "In https, su un indirizzo pubblico. Un servizio privato (un Ollama vicino) si dichiara nell'ambiente del server (AI_OLLAMA_URL, AI_OPENAI_COMPATIBLE_URL).",
+    model: 'Modello imposto',
+    modelHint: (defaultModel: string | null) =>
+      defaultModel
+        ? `Il modello di chi usa l'account dell'istanza. Predefinito: ${defaultModel}.`
+        : "Il modello di chi usa l'account dell'istanza. Obbligatorio: questo provider non ne ha uno predefinito.",
+    modelRequired: 'Nome del modello',
+    keyHint:
+      'Salvata sul server, cifrata. Non viene mai più mostrata, né qui né agli utenti. Cambiare provider o indirizzo la cancella.',
+    personalTitle: 'Account personali',
+    allowPersonal: 'Consenti gli account personali',
+    allowPersonalHint:
+      "Ogni utente può allora collegare il proprio account (provider, chiave, modello) nelle sue impostazioni e usarlo al posto di quello dell'istanza. Disattivato, tutti usano l'account dell'istanza.",
+    personalProviders: 'Provider proposti',
+    personalNone: 'Nessuno',
     loadError: "Impossibile leggere la configurazione dell'assistente.",
   },
 
@@ -419,6 +423,7 @@ export const ad: Shape<typeof fr> = {
       admin_totp_disable: '2FA reimpostata',
       admin_password_set: 'Password impostata',
       admin_settings_update: "Impostazioni dell'istanza aggiornate",
+      admin_ai_update: "Assistente IA dell'istanza modificato",
       admin_invite_create: 'Invito creato',
       admin_invite_delete: 'Invito revocato',
     },

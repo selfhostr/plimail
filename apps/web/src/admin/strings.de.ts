@@ -3,8 +3,6 @@ import type { ad as fr } from './strings.ts';
 
 export const ad: Shape<typeof fr> = {
   title: 'Administration',
-  nav: 'Bereiche der Administration',
-  back: 'Zurück: Administration',
   sections: {
     users: 'Benutzer',
     signup: 'Registrierungen',
@@ -29,7 +27,7 @@ export const ad: Shape<typeof fr> = {
   denied: {
     title: 'Zugriff eingeschränkt',
     body: 'Diese Seite ist den Administratoren der Instanz vorbehalten. Bei Bedarf einen Administrator um Zugriff bitten.',
-    back: 'Zurück zur Mailbox',
+    back: 'Zurück zu den Einstellungen',
   },
 
   users: {
@@ -330,32 +328,38 @@ export const ad: Shape<typeof fr> = {
   },
 
   ai: {
-    title: 'Zugelassene Anbieter',
-    info: 'Diese Einstellungen stammen aus den Umgebungsvariablen des Servers, die beim Start gelesen werden: Sie werden in der .env-Datei geändert und die Instanz danach neu gestartet. Jeder Benutzer aktiviert den Assistenten anschliessend für sich selbst.',
-    readOnly: 'Nur lesbar: von der Server-Umgebung festgelegt.',
-    off: 'Der Assistent ist auf dieser Instanz oder für Ihr Konto deaktiviert.',
-    offHint:
-      'Um ihn für die Instanz zu aktivieren, tragen Sie mindestens einen Anbieter in AI_PROVIDERS ein (ollama, openai-compatible, mistral, anthropic) und starten neu. Falls das schon geschehen ist, wurde der Assistent für Ihren Benutzer auf der Seite Benutzer deaktiviert.',
-    variable: 'Variable',
-    providersVar: 'AI_PROVIDERS',
-    local: 'Lokal: Ihre Post bleibt bei Ihnen',
-    remote: 'Gehostet: Der Text der E-Mails wird an den Anbieter gesendet',
-    key: 'API-Schlüssel',
-    keyUser: 'Von jedem Benutzer angegeben',
-    keyNone: 'Kein Schlüssel nötig',
-    address: 'Adresse',
-    addressUser: 'Von jedem Benutzer angegeben',
-    addressOperator: 'Von der Instanz festgelegt',
-    model: 'Standardmodell',
-    modelNone: 'Keines: Der Benutzer muss eines angeben',
-    modelVar: (id: string) =>
-      ({
-        ollama: 'AI_OLLAMA_MODEL',
-        'openai-compatible': 'AI_OPENAI_COMPATIBLE_MODEL',
-        mistral: 'AI_MISTRAL_MODEL',
-        anthropic: 'AI_ANTHROPIC_MODEL',
-      })[id] ?? 'AI_<ANBIETER>_MODEL',
-    changeModel: (v: string) => `Änderbar mit ${v}`,
+    title: 'Konto der Instanz',
+    info: 'Das Konto, das alle Benutzer der Instanz für den Assistenten verwenden, mit seinem Modell: Ein Benutzer kann es nicht ändern. Jeder schaltet den Assistenten weiterhin selbst ein, und solange er aus ist, wird nichts gesendet.',
+    fromEnvironment: 'Standardwerte aus der Serverumgebung',
+    environmentNote:
+      'Diese Werte stammen aus den Umgebungsvariablen (AI_PROVIDERS, AI_*_MODEL, AI_*_URL). Ab der ersten hier gespeicherten Änderung gelten die Einstellungen dieser Seite.',
+    state: 'Status',
+    ready: 'Bereit: Die Benutzer können es verwenden',
+    notReady: (missing: string) => `Unvollständig: ${missing}`,
+    missingProvider: 'kein Anbieter',
+    missingAddress: 'Adresse fehlt',
+    missingModel: 'Modell fehlt',
+    missingKey: 'Schlüssel fehlt',
+    provider: 'Anbieter',
+    none: 'Keiner',
+    local: 'auf diesem Server',
+    address: 'Serveradresse',
+    addressHint:
+      'Per https, unter einer öffentlichen Adresse. Ein privater Dienst (ein benachbartes Ollama) wird in der Serverumgebung angegeben (AI_OLLAMA_URL, AI_OPENAI_COMPATIBLE_URL).',
+    model: 'Vorgegebenes Modell',
+    modelHint: (defaultModel: string | null) =>
+      defaultModel
+        ? `Das Modell aller, die das Konto der Instanz verwenden. Standard: ${defaultModel}.`
+        : 'Das Modell aller, die das Konto der Instanz verwenden. Pflicht: Dieser Anbieter hat keinen Standard.',
+    modelRequired: 'Modellname',
+    keyHint:
+      'Verschlüsselt auf dem Server gespeichert. Er wird nie wieder angezeigt, weder hier noch den Benutzern. Ein Wechsel des Anbieters oder der Adresse löscht ihn.',
+    personalTitle: 'Persönliche Konten',
+    allowPersonal: 'Persönliche Konten erlauben',
+    allowPersonalHint:
+      'Jeder Benutzer kann dann in seinen Einstellungen sein eigenes Konto (Anbieter, Schlüssel, Modell) verbinden und statt des Kontos der Instanz verwenden. Ausgeschaltet verwenden alle das Konto der Instanz.',
+    personalProviders: 'Angebotene Anbieter',
+    personalNone: 'Keiner',
     loadError: 'Die Konfiguration des Assistenten konnte nicht gelesen werden.',
   },
 
@@ -424,6 +428,7 @@ export const ad: Shape<typeof fr> = {
       admin_totp_disable: '2FA zurückgesetzt',
       admin_password_set: 'Passwort festgelegt',
       admin_settings_update: 'Instanzeinstellungen aktualisiert',
+      admin_ai_update: 'KI-Assistent der Instanz geändert',
       admin_invite_create: 'Einladung erstellt',
       admin_invite_delete: 'Einladung widerrufen',
     },

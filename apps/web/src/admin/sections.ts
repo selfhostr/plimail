@@ -1,5 +1,6 @@
-// The pages of the administration, its title and the names of its pages: what the router and the navigation of
-// Réglages need, without the texts of the pages (`strings.ts`), which load with the administration's chunk.
+// The sections of the administration and its title: what the router and the navigation of Réglages need, without
+// the texts of the pages (`strings.ts`), which load with the administration's chunk. Their names in the navigation
+// are `t.admin` of the shell's strings.
 
 export type AdminSectionId = 'users' | 'signup' | 'email' | 'backup' | 'ai' | 'health' | 'audit';
 
@@ -22,12 +23,3 @@ export function isAdminSectionId(value: string): value is AdminSectionId {
 
 export const adminTitle = 'Administration';
 
-export const adminSectionNames = {
-  users: 'Utilisateurs',
-  signup: 'Inscriptions',
-  email: 'E-mail système',
-  backup: 'Sauvegarde',
-  ai: 'Assistant IA',
-  health: 'Santé',
-  audit: "Journal d'audit",
-} as const satisfies Record<AdminSectionId, string>;

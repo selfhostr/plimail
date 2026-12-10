@@ -177,6 +177,11 @@ export const ta: Shape<typeof fr> = {
     adminOffHint:
       'Der KI-Assistent wird für dieses Konto nicht angeboten. Es wird nichts an einen Anbieter gesendet; der Serveradministrator kann ihn wieder einschalten.',
     chooseProvider: 'Auswählen…',
+    instanceOption: (label: string) => `Konto der Instanz, ${label}`,
+    instanceModel: 'Vom Administrator für alle Konten der Instanz gewählt.',
+    instanceOnly: 'Der Administrator lässt alle das Konto der Instanz verwenden: Sie können kein eigenes verbinden.',
+    instanceHint:
+      'Das Konto der Instanz hat der Administrator für alle eingerichtet. Wählen Sie einen Anbieter, um Ihr eigenes Konto mit Ihrem Schlüssel und Modell zu verwenden.',
   },
 };
 

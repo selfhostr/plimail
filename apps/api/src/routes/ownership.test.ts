@@ -1270,6 +1270,22 @@ const forwarding = (id: IdAt, mine: Owned): Row => ({
 
 /** Id fields that CASES does not send: nested, optional or secondary (INV-24 on every id of a request). */
 const NESTED: Record<string, NestedCase> = {
+  // The Assistant of Courrier: the message open, read by the server without a draft.
+  'ai.chat': {
+    error: MESSAGE,
+    req: (id) => ({
+      method: 'POST',
+      path: '/api/ai/chat',
+      body: {
+        messages: [{ role: 'user', content: 'Summary?' }],
+        context: {
+          draft: null,
+          replyTo: null,
+          message: { messageId: id('body.context.message.messageId', 'messageId') },
+        },
+      },
+    }),
+  },
   'mailSend.send': {
     ignored: ['body.aliasId', 'body.draft.accountId'],
     req: (id, mine) => ({

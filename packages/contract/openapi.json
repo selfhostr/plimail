@@ -30484,7 +30484,10 @@
         "type": "object",
         "properties": {
           "draft": {
-            "type": "object",
+            "type": [
+              "object",
+              "null"
+            ],
             "properties": {
               "subject": {
                 "type": "string",
@@ -30510,6 +30513,21 @@
             ]
           },
           "replyTo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "messageId": {
+                "type": "string",
+                "maxLength": 100
+              }
+            },
+            "required": [
+              "messageId"
+            ]
+          },
+          "message": {
             "type": [
               "object",
               "null"

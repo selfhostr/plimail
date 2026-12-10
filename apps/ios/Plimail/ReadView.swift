@@ -347,6 +347,8 @@ struct ReadView: View {
             async let headers = client.message(id: id)
             async let body = client.body(messageId: id)
             let (loadedDetail, loadedBody) = try await (headers, body)
+            // Stepped to another message meanwhile: this answer is not for the screen any more.
+            guard current.id == id else { return }
             detail = loadedDetail
             content = loadedBody
             store.remember(loadedDetail, body: loadedBody)
@@ -359,7 +361,7 @@ struct ReadView: View {
                 await PushCenter.shared.refreshBadge(client: client)
             }
         } catch {
-            guard let message = model.failure(error) else { return }
+            guard let message = model.failure(error), current.id == id else { return }
             if detail == nil || content == nil {
                 // The server out of reach: the copy this phone kept, if it was opened before.
                 if let kept = await store.keptMessage(id: id), current.id == id {
@@ -386,10 +388,13 @@ struct ReadView: View {
         let store = self.store
         let model = self.model
         guard store.sample == nil else { return }
+        let id = current.id
         showingImages = true
         defer { showingImages = false }
         do {
-            content = try await store.client.body(messageId: current.id, remoteImages: true)
+            let withImages = try await store.client.body(messageId: id, remoteImages: true)
+            // Not over the body of the message stepped to meanwhile.
+            if current.id == id { content = withImages }
         } catch {
             if let message = model.failure(error) { store.show(message, isError: true) }
         }

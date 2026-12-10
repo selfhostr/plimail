@@ -187,8 +187,10 @@ final class SignInFlowUITests: XCTestCase {
         tap(keep, in: app)
         XCTAssertTrue(draftSubject.waitForDisappearance())
 
-        // The agenda: today's events, and the answer to an invitation.
+        // The agenda: today's events, and the answer to an invitation, in the list (the grid's cards carry the
+        // answer only in their sheet).
         tap(app.tabBars.buttons["Agenda"], in: app)
+        tap(app.segmentedControls.buttons["Liste"], in: app)
         XCTAssertTrue(app.staticTexts["Point hebdo"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Réunion de jeudi (déplacée)"].exists)
         let accept = app.buttons["Accepter"]

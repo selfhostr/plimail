@@ -21,6 +21,7 @@ import { registerCalendarShareRoutes } from './calendarShares.ts';
 import { CategoryTasks, categoryRoutes } from './categories.ts';
 import { registerContactsRoutes } from './contacts.ts';
 import { registerDavDiscoveryRoutes } from './davDiscovery.ts';
+import { registerDiagnosticsRoutes } from './diagnostics.ts';
 import { registerLabelRoutes } from './labels.ts';
 import { mailRoutes } from './mail.ts';
 import { registerMailSendRoutes } from './mail-send.ts';
@@ -59,6 +60,7 @@ export const routeModules: RouteModule[] = [
   categoryRoutes(categoryTasks),
   registerContactsRoutes,
   registerDavDiscoveryRoutes,
+  registerDiagnosticsRoutes,
   registerLabelRoutes,
   mailRoutes(mailRuntime),
   registerMailAttachmentRoutes,

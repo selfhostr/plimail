@@ -2,7 +2,7 @@
 // streamed word by word as the server would. Questions stand in for failures: "quota" answers 429
 // `ai_quota` (retryAfter 90), "panne" 502 `ai_unreachable`, "refus" 502 `ai_provider_error`.
 import { route } from '@plimail/client';
-import { type AiResult, type AiSettingsData, ai } from '@plimail/contract';
+import { type AiInstanceSettingsData, type AiResult, type AiSettingsData, ai } from '@plimail/contract';
 import { HttpResponse, http } from 'msw';
 
 const providers: AiSettingsData['providers'] = [
@@ -44,6 +44,8 @@ const adminOff = (() => {
 
 const initial: AiSettingsData = {
   enabled: !adminOff,
+  source: 'personal',
+  instance: null,
   provider: 'mistral',
   model: null,
   baseUrl: null,
@@ -53,11 +55,52 @@ const initial: AiSettingsData = {
 };
 
 let settings: AiSettingsData = { ...initial };
+
+/** The instance's account as an admin sees it: from the environment, Mistral without a key yet. */
+const initialInstance: AiInstanceSettingsData = {
+  provider: 'mistral',
+  baseUrl: null,
+  model: null,
+  hasKey: false,
+  allowPersonal: true,
+  fromEnvironment: true,
+  ready: false,
+  providers,
+  personalProviders: providers.map((p) => p.id),
+};
+let instance: AiInstanceSettingsData = { ...initialInstance };
+
+/** What the users see of the instance's account and their own, after an admin's change. */
+function applyInstance() {
+  const p = providers.find((x) => x.id === instance.provider);
+  instance.ready = Boolean(
+    p &&
+      (!p.needsBaseUrl || instance.baseUrl) &&
+      (instance.model ?? p.defaultModel) &&
+      (!p.needsKey || instance.hasKey),
+  );
+  const userAllowed = !adminOff;
+  settings.instance =
+    p && instance.ready && userAllowed
+      ? { provider: p.id, label: p.label, model: instance.model ?? p.defaultModel ?? '', local: p.local }
+      : null;
+  settings.providers = instance.allowPersonal && userAllowed ? providers : [];
+  settings.source = settings.provider && settings.providers.length > 0 ? 'personal' : 'instance';
+}
+
+const available = () => settings.instance !== null || settings.providers.length > 0;
 /** Pause between two streamed pieces. Tests set 0. */
 let pace = 25;
 
-export function resetAiMock(overrides: Partial<AiSettingsData> = {}, paceMs = 25) {
+export function resetAiMock(
+  overrides: Partial<AiSettingsData> = {},
+  paceMs = 25,
+  instanceOverrides: Partial<AiInstanceSettingsData> = {},
+) {
   settings = { ...initial, ...overrides };
+  settings.source =
+    overrides.source ?? (settings.provider && settings.providers.length > 0 ? 'personal' : 'instance');
+  instance = { ...initialInstance, ...instanceOverrides };
   pace = paceMs;
   createdEvents.length = 0;
 }
@@ -203,13 +246,40 @@ export const aiHandlers = [
     return HttpResponse.json({ ok: true, eventId: crypto.randomUUID() });
   }),
   http.get(`*${ai.getSettings.path}`, () => HttpResponse.json(settings)),
+  http.get(`*${ai.getInstance.path}`, () => HttpResponse.json(instance)),
+  http.put(`*${ai.updateInstance.path}`, async ({ request }) => {
+    const patch = (await request.json()) as Partial<AiInstanceSettingsData> & { apiKey?: string | null };
+    const { apiKey, ...rest } = patch;
+    const moved =
+      (rest.provider !== undefined && rest.provider !== instance.provider) ||
+      (rest.baseUrl !== undefined && (rest.baseUrl || null) !== instance.baseUrl);
+    instance = { ...instance, ...rest, fromEnvironment: false };
+    if (moved) instance.hasKey = false;
+    if (apiKey !== undefined) instance.hasKey = apiKey !== null && apiKey !== '';
+    applyInstance();
+    return HttpResponse.json(instance);
+  }),
   http.put(`*${ai.updateSettings.path}`, async ({ request }) => {
     const patch = (await request.json()) as Partial<AiSettingsData> & { apiKey?: string | null };
     const { apiKey, ...rest } = patch;
+    if (rest.provider && settings.providers.length === 0 && settings.instance) {
+      return HttpResponse.json(
+        { error: 'Personal accounts are not allowed', code: 'ai_personal_disabled' },
+        { status: 403 },
+      );
+    }
+    const toInstance =
+      rest.provider === null || (rest.provider === undefined && settings.source === 'instance');
+    if (toInstance && [rest.model, rest.baseUrl, apiKey].some((v) => typeof v === 'string' && v !== '')) {
+      return HttpResponse.json(
+        { error: "The instance's account is set by an administrator", code: 'ai_instance_managed' },
+        { status: 403 },
+      );
+    }
     if (rest.provider && !settings.providers.some((p) => p.id === rest.provider)) {
       return HttpResponse.json({ error: 'Unknown provider', code: 'invalid_provider' }, { status: 400 });
     }
-    if (rest.enabled && settings.providers.length === 0) {
+    if (rest.enabled && !available()) {
       return HttpResponse.json(
         { error: 'The assistant is not offered on this instance', code: 'ai_unavailable' },
         { status: 400 },
@@ -225,22 +295,27 @@ export const aiHandlers = [
     const moved =
       (rest.provider !== undefined && rest.provider !== settings.provider) ||
       (rest.baseUrl !== undefined && (rest.baseUrl || null) !== settings.baseUrl);
-    settings = { ...settings, ...rest, providers: settings.providers };
+    settings = { ...settings, ...rest, providers: settings.providers, instance: settings.instance };
+    settings.source = settings.provider && settings.providers.length > 0 ? 'personal' : 'instance';
     if (moved) settings.hasKey = false;
     if (apiKey !== undefined) settings.hasKey = apiKey !== null && apiKey !== '';
     return HttpResponse.json(settings);
   }),
   http.post(`*${ai.run.path}`, async ({ request }) => {
     const b = (await request.json()) as Body;
-    if (!settings.enabled || settings.providers.length === 0) {
+    if (!settings.enabled || !available()) {
       return HttpResponse.json({ error: 'The assistant is off', code: 'ai_disabled' }, { status: 403 });
     }
     const provider = settings.providers.find((p) => p.id === settings.provider);
+    if (settings.source === 'instance' && !settings.instance) {
+      return HttpResponse.json({ error: 'No provider', code: 'ai_not_configured' }, { status: 409 });
+    }
     if (
-      !provider ||
-      (provider.needsKey && !settings.hasKey) ||
-      (provider.needsBaseUrl && !settings.baseUrl) ||
-      (!settings.model && !provider.defaultModel)
+      settings.source === 'personal' &&
+      (!provider ||
+        (provider.needsKey && !settings.hasKey) ||
+        (provider.needsBaseUrl && !settings.baseUrl) ||
+        (!settings.model && !provider.defaultModel))
     ) {
       return HttpResponse.json({ error: 'No provider', code: 'ai_not_configured' }, { status: 409 });
     }

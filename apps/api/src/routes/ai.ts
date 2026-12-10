@@ -1,12 +1,30 @@
-// The AI assistant (specs/api/ai.md): per-user settings and `ai.run`. Off unless the operator allows a
-// provider (`AI_PROVIDERS`) and the user turns it on; until then nothing leaves the server. Neither the key
-// nor any mail text is logged or sent back.
-import { type AiProvider, type AiResult, type AiSettingsData, ai, ReadAction } from '@plimail/contract';
+// The AI assistant (specs/api/ai.md): per-user settings, the instance's account (admins), `ai.run` and
+// `ai.chat`. Off unless the instance offers an account (its own, or providers for a user's own) and the user
+// turns it on; until then nothing leaves the server. No key and no mail text is logged or sent back.
+import {
+  type AiInstanceSettingsData,
+  type AiProvider,
+  type AiResult,
+  type AiSettingsData,
+  ai,
+  ReadAction,
+} from '@plimail/contract';
 import type { Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { validateHostLiteral } from '../accounts/hosts.ts';
 import { AI_OFF, type AiConfig, type AiProviderConfig } from '../ai/config.ts';
 import { AiFailure } from '../ai/errors.ts';
+import {
+  type EffectiveInstance,
+  effectiveInstance,
+  type InstanceState,
+  instanceKeyTarget,
+  instanceProvider,
+  loadInstance,
+  personalOffer,
+  type StoredInstance,
+  saveInstance,
+} from '../ai/instance.ts';
 import { type AiKeyTarget, openAiKey, sealAiKey } from '../ai/key.ts';
 import { threadText } from '../ai/mailText.ts';
 import {
@@ -20,37 +38,60 @@ import {
 import { complete, deltas, open, type Target } from '../ai/providers.ts';
 import type { AiServices } from '../ai/services.ts';
 import { loadAiState, type StoredAiSettings, saveAiSettings, type UserAiState } from '../ai/store.ts';
+import { logAuthEvent } from '../auth/events.ts';
+import { clientIp } from '../auth/http.ts';
 import type { AppEnv } from '../env.ts';
 import { MailOps } from '../mail/engine.ts';
 import type { Api } from '../route.ts';
 
 const HOUR_MS = 60 * 60 * 1000;
 
-/** The providers this user may pick: the operator's list, empty when an admin turned AI off for them. */
-function available(config: AiConfig, state: UserAiState): AiProviderConfig[] {
-  return state.allowed ? config.providers : [];
+const wire = (p: AiProviderConfig): AiProvider => ({
+  id: p.id,
+  label: p.label,
+  local: p.local,
+  needsKey: p.needsKey,
+  needsBaseUrl: p.baseUrl === null,
+  defaultModel: p.defaultModel,
+});
+
+/**
+ * What a user may use: the providers of an account of their own, and the instance's account when it is ready
+ * (`target` holds its key in clear: it never leaves the server). Nothing when an admin turned AI off for them.
+ */
+type Policy = {
+  offer: AiProviderConfig[];
+  instance: Target | null;
+};
+
+/** `personal` when the user picked a provider of their own and may use one; else the instance's account. */
+function sourceOf(policy: Policy, s: StoredAiSettings): 'instance' | 'personal' {
+  return s.provider !== null && policy.offer.length > 0 ? 'personal' : 'instance';
+}
+
+const available = (policy: Policy) => policy.offer.length > 0 || policy.instance !== null;
+
+function translateTo(state: UserAiState): string {
+  const fallback = state.language && LANGUAGE_TAG.test(state.language) ? state.language : 'en';
+  return state.settings.translateTo ?? fallback;
 }
 
 /** `hasKey` is whether a key this user can use is stored (see ai/key.ts), not whether the column is set. */
-function view(config: AiConfig, state: UserAiState, hasKey: boolean): AiSettingsData {
-  const providers: AiProvider[] = available(config, state).map((p) => ({
-    id: p.id,
-    label: p.label,
-    local: p.local,
-    needsKey: p.needsKey,
-    needsBaseUrl: p.baseUrl === null,
-    defaultModel: p.defaultModel,
-  }));
+function view(policy: Policy, state: UserAiState, hasKey: boolean): AiSettingsData {
   const s = state.settings;
-  const fallback = state.language && LANGUAGE_TAG.test(state.language) ? state.language : 'en';
+  const i = policy.instance;
   return {
-    enabled: s.enabled && providers.length > 0,
+    enabled: s.enabled && available(policy),
+    source: sourceOf(policy, s),
+    instance: i
+      ? { provider: i.provider.id, label: i.provider.label, model: i.model, local: i.provider.local }
+      : null,
     provider: s.provider,
     model: s.model,
     baseUrl: s.baseUrl,
     hasKey,
-    translateTo: s.translateTo ?? fallback,
-    providers,
+    translateTo: translateTo(state),
+    providers: policy.offer.map(wire),
   };
 }
 
@@ -81,22 +122,49 @@ export function registerAiRoutes(api: Api): void {
   const { deps } = api;
   const config = () => deps.ai?.config ?? AI_OFF;
   const invalidRequest = (c: Context<AppEnv>) => bad(c, 'invalid_request', 'Invalid request');
+  const forbidden = (c: Context<AppEnv>, code: string, error: string) => c.json({ error, code }, 403);
   // The key is bound to the address a request would go to: the operator's or vendor's for the provider,
   // else the user's own. A row whose provider or address changed (or an operator URL set later) no
   // longer opens the key.
   const targetOf = (userId: string, s: StoredAiSettings): AiKeyTarget => ({
     userId,
     provider: s.provider,
-    baseUrl: config().providers.find((p) => p.id === s.provider)?.baseUrl ?? s.baseUrl,
+    baseUrl: config().catalog.find((p) => p.id === s.provider)?.baseUrl ?? s.baseUrl,
   });
   const keyOf = (userId: string, s: StoredAiSettings) =>
     openAiKey(targetOf(userId, s), s.apiKey, deps.config.encryptionKey, deps.log);
+
+  /** The instance's account as a request target, when provider, address, model and (needed) key are there. */
+  function instanceTarget(cfg: AiConfig, eff: EffectiveInstance, inst: InstanceState): Target | null {
+    const provider = instanceProvider(cfg, eff);
+    if (!provider) return null;
+    const baseUrl = provider.baseUrl ?? eff.baseUrl;
+    const model = eff.model ?? provider.defaultModel;
+    const apiKey = openAiKey(
+      instanceKeyTarget(provider, eff),
+      inst.apiKey,
+      deps.config.encryptionKey,
+      deps.log,
+    );
+    if (!baseUrl || !model || (provider.needsKey && !apiKey)) return null;
+    // An address the admin typed is not the operator's (`trusted` is false without one): it goes through the
+    // outbound guard, as a user's.
+    return { provider, baseUrl, apiKey, model };
+  }
+
+  async function policyOf(cfg: AiConfig, state: UserAiState): Promise<Policy> {
+    if (!state.allowed || !deps.ai) return { offer: [], instance: null };
+    const inst = await loadInstance(deps.db, deps.log);
+    const eff = effectiveInstance(cfg, inst);
+    return { offer: personalOffer(cfg, eff), instance: instanceTarget(cfg, eff, inst) };
+  }
 
   api.route(ai.getSettings, async (c) => {
     c.header('Cache-Control', 'no-store');
     const userId = c.get('userId');
     const state = await loadAiState(deps.db, userId);
-    return c.json(view(config(), state, keyOf(userId, state.settings) !== null), 200);
+    const policy = await policyOf(config(), state);
+    return c.json(view(policy, state, keyOf(userId, state.settings) !== null), 200);
   });
 
   api.route(
@@ -104,15 +172,33 @@ export function registerAiRoutes(api: Api): void {
     async (c, { body }) => {
       const userId = c.get('userId');
       const state = await loadAiState(deps.db, userId);
-      const providers = available(config(), state);
+      const policy = await policyOf(config(), state);
+      const providers = policy.offer;
       const before = state.settings;
       const next: StoredAiSettings = { ...before };
 
       if (body.provider !== undefined) {
         if (body.provider === null) next.provider = null;
-        else if (!providers.some((p) => p.id === body.provider)) {
+        else if (providers.length === 0 && policy.instance) {
+          return forbidden(
+            c,
+            'ai_personal_disabled',
+            "An administrator does not allow personal accounts: the instance's account is used",
+          );
+        } else if (!providers.some((p) => p.id === body.provider)) {
           return bad(c, 'invalid_provider', 'This provider is not offered on this server');
         } else next.provider = body.provider;
+      }
+      // The instance's account is the admin's: its provider, address, model and key are not the user's to set.
+      if (
+        sourceOf(policy, next) === 'instance' &&
+        [body.model, body.baseUrl, body.apiKey].some((v) => typeof v === 'string' && v.trim() !== '')
+      ) {
+        return forbidden(
+          c,
+          'ai_instance_managed',
+          "The instance's account is set by an administrator: choose a provider of your own to change it",
+        );
       }
       const provider = providers.find((p) => p.id === next.provider);
       if (next.provider !== before.provider && provider?.baseUrl) next.baseUrl = null;
@@ -143,37 +229,140 @@ export function registerAiRoutes(api: Api): void {
         next.translateTo = body.translateTo;
       }
       if (body.enabled !== undefined) {
-        if (body.enabled && providers.length === 0) {
+        if (body.enabled && !available(policy)) {
           return bad(c, 'ai_unavailable', 'The assistant is not available on this server');
         }
         next.enabled = body.enabled;
       }
       await saveAiSettings(deps.db, userId, next);
-      return c.json(view(config(), { ...state, settings: next }, keyOf(userId, next) !== null), 200);
+      return c.json(view(policy, { ...state, settings: next }, keyOf(userId, next) !== null), 200);
     },
     { onInvalid: invalidRequest },
   );
 
-  type Ready = { services: AiServices; state: UserAiState; providers: AiProviderConfig[] };
+  // ── The instance's account (admins; the guard re-reads `users.is_admin`) ──
+
+  function instanceView(cfg: AiConfig, inst: InstanceState): AiInstanceSettingsData {
+    const eff = effectiveInstance(cfg, inst);
+    const provider = instanceProvider(cfg, eff);
+    const hasKey =
+      provider !== undefined &&
+      openAiKey(instanceKeyTarget(provider, eff), inst.apiKey, deps.config.encryptionKey, deps.log) !== null;
+    return {
+      provider: eff.provider,
+      baseUrl: eff.baseUrl,
+      model: eff.model,
+      hasKey,
+      allowPersonal: eff.allowPersonal,
+      fromEnvironment: eff.fromEnvironment,
+      ready: instanceTarget(cfg, eff, inst) !== null,
+      providers: cfg.catalog.map(wire),
+      personalProviders: personalOffer(cfg, { ...eff, allowPersonal: true, fromEnvironment: false }).map(
+        (p) => p.id,
+      ),
+    };
+  }
+
+  api.route(
+    ai.getInstance,
+    async (c) => {
+      c.header('Cache-Control', 'no-store');
+      return c.json(instanceView(config(), await loadInstance(deps.db, deps.log)), 200);
+    },
+    { guard: 'admin' },
+  );
+
+  api.route(
+    ai.updateInstance,
+    async (c, { body }) => {
+      const cfg = config();
+      const inst = await loadInstance(deps.db, deps.log);
+      const before = effectiveInstance(cfg, inst);
+      const next: StoredInstance = {
+        provider: before.provider,
+        baseUrl: before.baseUrl,
+        model: before.model,
+        allowPersonal: before.allowPersonal,
+      };
+      if (body.provider !== undefined) {
+        if (body.provider !== null && !cfg.catalog.some((p) => p.id === body.provider)) {
+          return bad(c, 'invalid_provider', 'This provider is not known to this server');
+        }
+        next.provider = body.provider;
+      }
+      const provider = cfg.catalog.find((p) => p.id === next.provider);
+      if (next.provider !== before.provider && (!provider || provider.baseUrl)) next.baseUrl = null;
+      if (body.model !== undefined) next.model = body.model?.trim() || null;
+      if (body.baseUrl !== undefined) {
+        if (!body.baseUrl?.trim()) next.baseUrl = null;
+        else {
+          if (!provider || provider.baseUrl !== null) {
+            return bad(c, 'invalid_base_url', 'This provider does not take an address');
+          }
+          const url = userBaseUrl(body.baseUrl);
+          if (!url) {
+            return bad(c, 'invalid_base_url', 'The address must be an https URL on a public host');
+          }
+          next.baseUrl = url;
+        }
+      }
+      if (body.allowPersonal !== undefined) next.allowPersonal = body.allowPersonal;
+      const target = instanceKeyTarget(provider, { ...next, fromEnvironment: false });
+      // As for a user's key: a key is never sent to another provider or address than the one it was given for.
+      let apiKey: string | null | undefined;
+      if (next.provider !== before.provider || next.baseUrl !== before.baseUrl) apiKey = null;
+      if (body.apiKey !== undefined) {
+        const key = body.apiKey?.trim();
+        apiKey = key && provider ? sealAiKey(target, key, deps.config.encryptionKey) : null;
+      }
+      await saveInstance(deps.db, next, apiKey);
+      const actor = await deps.db
+        .selectFrom('users')
+        .select('username')
+        .where('id', '=', c.get('userId'))
+        .executeTakeFirst();
+      await logAuthEvent(deps.db, deps.log, 'admin_ai_update', {
+        userId: c.get('userId'),
+        username: actor?.username ?? null,
+        actorUsername: actor?.username ?? null,
+        ip: clientIp(c),
+        success: true,
+      });
+      const saved: InstanceState = { stored: next, apiKey: apiKey === undefined ? inst.apiKey : apiKey };
+      return c.json(instanceView(cfg, saved), 200);
+    },
+    { guard: 'admin', onInvalid: invalidRequest },
+  );
+
+  type Ready = { services: AiServices; state: UserAiState; policy: Policy };
 
   /** First check of a request that would reach a provider: 403 when the assistant is off for this user. */
   async function ready(c: Context<AppEnv>, userId: string): Promise<Ready | Response> {
     const services = deps.ai;
     const state = await loadAiState(deps.db, userId);
-    const providers = services ? available(services.config, state) : [];
-    if (!services || providers.length === 0 || !state.settings.enabled) {
+    const policy: Policy = services ? await policyOf(services.config, state) : { offer: [], instance: null };
+    if (!services || !available(policy) || !state.settings.enabled) {
       return c.json(
         { error: 'The assistant is turned off: nothing was sent', code: 'ai_disabled' as const },
         403,
       );
     }
-    return { services, state, providers };
+    return { services, state, policy };
   }
 
-  /** The user's provider, address, model and key: 409 when one is missing. */
+  /** The account the user's runs go to, with its address, model and key: 409 when one is missing. */
   function targetFor(c: Context<AppEnv>, userId: string, r: Ready): Target | Response {
     const s = r.state.settings;
-    const provider = r.providers.find((p) => p.id === s.provider);
+    const notConfigured = () =>
+      c.json(
+        {
+          error: 'The assistant needs a provider, its address, a model or a key first',
+          code: 'ai_not_configured' as const,
+        },
+        409,
+      );
+    if (sourceOf(r.policy, s) === 'instance') return r.policy.instance ?? notConfigured();
+    const provider = r.policy.offer.find((p) => p.id === s.provider);
     const baseUrl = provider?.baseUrl ?? s.baseUrl;
     const apiKey = openAiKey(
       { userId, provider: provider?.id ?? null, baseUrl },
@@ -182,15 +371,7 @@ export function registerAiRoutes(api: Api): void {
       deps.log,
     );
     const model = s.model ?? provider?.defaultModel ?? null;
-    if (!provider || !baseUrl || !model || (provider.needsKey && !apiKey)) {
-      return c.json(
-        {
-          error: 'The assistant needs a provider, its address, a model or a key first',
-          code: 'ai_not_configured' as const,
-        },
-        409,
-      );
-    }
+    if (!provider || !baseUrl || !model || (provider.needsKey && !apiKey)) return notConfigured();
     return { provider, baseUrl, apiKey, model };
   }
 
@@ -279,7 +460,7 @@ export function registerAiRoutes(api: Api): void {
       if (!isRead && body.action !== 'draft' && !text) return bad(c, 'invalid_request', 'text is required');
       if (body.action === 'draft' && !text && !prompt) return bad(c, 'invalid_request', 'prompt is required');
       if (body.action === 'ask' && !prompt) return bad(c, 'invalid_request', 'prompt is required');
-      const language = options.language ?? view(services.config, state, false).translateTo;
+      const language = options.language ?? translateTo(state);
       if (!LANGUAGE_TAG.test(language)) return bad(c, 'invalid_request', 'language is not a language tag');
       const timeZone = options.timeZone ?? 'UTC';
       if (!isTimeZone(timeZone)) return bad(c, 'invalid_request', 'timeZone is not a known time zone');

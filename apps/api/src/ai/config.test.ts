@@ -8,6 +8,13 @@ describe('aiConfigFromEnv', () => {
     expect(aiConfigFromEnv({ AI_PROVIDERS: ' , ' }).providers).toEqual([]);
   });
 
+  it('knows the four providers whether listed or not, with what the environment sets for them', () => {
+    const c = aiConfigFromEnv({ AI_PROVIDERS: 'mistral', AI_OLLAMA_URL: 'http://ollama:11434' });
+    expect(c.catalog.map((p) => p.id)).toEqual(['ollama', 'openai-compatible', 'mistral', 'anthropic']);
+    expect(c.catalog[0]).toMatchObject({ baseUrl: 'http://ollama:11434', trusted: true });
+    expect(c.providers).toEqual([c.catalog[2]]);
+  });
+
   it('keeps the order, drops duplicates, ignores case and spaces', () => {
     const c = aiConfigFromEnv({ AI_PROVIDERS: 'Anthropic, mistral,anthropic' });
     expect(c.providers.map((p) => p.id)).toEqual(['anthropic', 'mistral']);

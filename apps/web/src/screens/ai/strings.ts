@@ -1,7 +1,8 @@
 // French copy of the assistant. It joins `src/strings.ts` when `packages/i18n` takes them all.
 import type { Tone } from '@plimail/contract';
+import { defineStrings } from '../../i18n/core.ts';
 
-export const ta = {
+export const ta = defineStrings('screens.ai.strings.ta', {
   assistant: 'Assistant IA',
   composeButton: "Rédiger avec l'IA",
   askLabel: "Demander à l'IA",
@@ -41,12 +42,36 @@ export const ta = {
     inserted: 'Texte inséré dans le brouillon.',
     thinking: 'L’assistant écrit…',
     log: 'Conversation avec l’assistant',
+    reset: 'Nouvelle conversation',
     suggestions: [
       'Rends-le plus poli',
       'Raccourcis-le',
       'Corrige les fautes',
       'Propose une réponse au message',
     ],
+  },
+  /** The Assistant of Courrier, beside the reading pane, open from any screen. */
+  dock: {
+    button: 'Assistant',
+    title: 'Assistant',
+    about: (subject: string) => `À propos de « ${subject} »`,
+    readContext:
+      'L’assistant lit le mail ouvert et les messages précédents de son fil, quand vous lui écrivez. Chaque mail a sa propre conversation.',
+    noMail:
+      'Aucun mail ouvert : l’assistant ne lit rien de votre boîte. Ouvrez un mail pour en parler, ou demandez un texte.',
+    readSuggestions: [
+      'Résume ce fil',
+      'Qu’attend-on de moi ?',
+      'Propose une réponse',
+      'Y a-t-il une date ou une échéance ?',
+    ],
+    freeSuggestions: ['Aide-moi à écrire un mail', 'Comment dire non poliment ?'],
+    placeholder: 'Ex. : résume ce fil en trois points',
+    reply: 'Répondre avec ce texte',
+    replied: 'Réponse ouverte dans Écrire.',
+    newMail: 'Nouveau mail avec ce texte',
+    newMailDone: 'Nouveau mail ouvert dans Écrire.',
+    noSubject: '(sans objet)',
   },
   tones: { formal: 'Plus formel', friendly: 'Plus amical', direct: 'Plus direct' } satisfies Record<
     Tone,
@@ -159,18 +184,27 @@ export const ta = {
       "L'assistant IA n'est pas proposé à ce compte. Rien n'est envoyé à un fournisseur ; l'administrateur du serveur peut le réactiver.",
     chooseProvider: 'Choisir…',
   },
-} as const;
+} as const);
 
-/** The languages offered for translation, by BCP 47 tag. */
-export const languages: readonly { tag: string; label: string }[] = [
-  { tag: 'fr', label: 'français' },
-  { tag: 'en', label: 'anglais' },
-  { tag: 'de', label: 'allemand' },
-  { tag: 'it', label: 'italien' },
-  { tag: 'es', label: 'espagnol' },
-  { tag: 'pt', label: 'portugais' },
-  { tag: 'nl', label: 'néerlandais' },
-];
+export const languageNames = defineStrings('screens.ai.strings.languageNames', {
+  fr: 'français',
+  en: 'anglais',
+  de: 'allemand',
+  it: 'italien',
+  es: 'espagnol',
+  pt: 'portugais',
+  nl: 'néerlandais',
+});
+
+/** The languages offered for translation, by BCP 47 tag. `label` is read when used, in the language in force. */
+export const languages: readonly { tag: string; label: string }[] = (
+  ['fr', 'en', 'de', 'it', 'es', 'pt', 'nl'] as const
+).map((tag) => ({
+  tag,
+  get label() {
+    return languageNames[tag];
+  },
+}));
 
 export function languageLabel(tag: string): string {
   return languages.find((l) => l.tag === tag)?.label ?? tag;

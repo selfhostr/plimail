@@ -74,7 +74,8 @@ final class PGPUnlockedKey: @unchecked Sendable {
     deinit { handle.clear() }
 }
 
-/// PGPCore's functions, off the main thread: decryption and the account password's derivation take a moment.
+/// PGPCore's functions, every one off the main thread: decryption and the account password's derivation take a
+/// moment, and so does parsing a large message or a key.
 enum PGPEngine {
     private static func decode<T: Decodable>(_ type: T.Type, _ data: Data?) throws -> T {
         guard let data else { throw PGPEngineError.code("invalidMessage") }
@@ -98,7 +99,7 @@ enum PGPEngine {
         }.value
     }
 
-    static func deliveryAddresses(_ raw: Data) -> [String] {
+    private static func deliveryAddresses(_ raw: Data) -> [String] {
         (try? Self.decode([String].self, PgpcoreDeliveryAddresses(raw))) ?? []
     }
 
@@ -117,24 +118,47 @@ enum PGPEngine {
     }
 
     /// The key IDs the message is encrypted to; `0000000000000000` is a hidden recipient.
-    static func encryptionKeyIds(_ armored: String) throws -> [String] {
+    private static func encryptionKeyIds(_ armored: String) throws -> [String] {
         var error: NSError?
         let data = PgpcoreEncryptionKeyIDs(armored, &error)
         if let error { throw Self.code(error) }
         return try Self.decode([String].self, data)
     }
 
-    static let wildcardKeyId = PgpcoreWildcardKeyID
+    private static let wildcardKeyId = PgpcoreWildcardKeyID
 
-    static func keyMatches(_ armoredKey: String, keyIds: [String]) -> Bool {
+    private static func keyMatches(_ armoredKey: String, keyIds: [String]) -> Bool {
         PgpcoreKeyMatches(armoredKey, Self.json(keyIds))
     }
 
-    static func inspect(_ armored: String) throws -> [PGPKeyInfo] {
-        var error: NSError?
-        let data = PgpcoreInspectKeys(armored, &error)
-        if let error { throw Self.code(error) }
-        return try Self.decode([PGPKeyInfo].self, data)
+    /// Who an encrypted message is for, as far as the user's keys go.
+    struct Recipients: Sendable {
+        /// The message names no recipient (a hidden one): every key is worth a try.
+        var hidden: Bool
+        /// The ids of the user's keys it is encrypted to.
+        var named: Set<String>
+        /// The addresses it was delivered to, from its own headers.
+        var deliveredTo: [String]
+    }
+
+    /// Reads the message's recipients and each of the user's keys in PGPCore. Off the main thread like every other
+    /// call into it: parsing a large message or a handful of keys there holds up the screen that has just opened.
+    static func recipients(of armored: String, raw: Data, keys: [PGPOwnKey]) async throws -> Recipients {
+        try await Task.detached(priority: .userInitiated) {
+            let ids = try Self.encryptionKeyIds(armored)
+            let named = Set(keys.filter { Self.keyMatches($0.armoredPublic, keyIds: ids) }.map(\.id))
+            return Recipients(
+                hidden: ids.contains(Self.wildcardKeyId), named: named, deliveredTo: Self.deliveryAddresses(raw))
+        }.value
+    }
+
+    static func inspect(_ armored: String) async throws -> [PGPKeyInfo] {
+        try await Task.detached(priority: .userInitiated) {
+            var error: NSError?
+            let data = PgpcoreInspectKeys(armored, &error)
+            if let error { throw Self.code(error) }
+            return try Self.decode([PGPKeyInfo].self, data)
+        }.value
     }
 
     /// Opens a private key: with its own passphrase, or for a `login` key with the account password and the user's

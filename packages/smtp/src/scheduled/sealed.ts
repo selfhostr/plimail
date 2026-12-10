@@ -61,7 +61,7 @@ export type ScheduledPayload = {
   references?: string | null;
   priority?: string;
   readReceipt?: boolean;
-  composeFont?: { family?: string; size?: string };
+  composeFont?: { family?: string; size?: string; color?: string };
   compose?: Record<string, unknown>;
   /** V1.1 (PGP): a payload with `pgp: true` is not sendable here. */
   pgp?: boolean;

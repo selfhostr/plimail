@@ -13,6 +13,7 @@ export const ad = {
     signup: 'Inscriptions',
     email: 'E-mail système',
     backup: 'Sauvegarde',
+    ai: 'Assistant IA',
     health: 'Santé',
     audit: "Journal d'audit",
   } satisfies Record<AdminSectionId, string>,
@@ -20,6 +21,7 @@ export const ad = {
     users: 'Les comptes de cette instance : rôles, double authentification, sessions et suppression.',
     signup: 'Qui peut créer un compte, et les invitations envoyées.',
     backup: "Télécharger une sauvegarde de la configuration de l'instance, ou la restaurer.",
+    ai: "Les fournisseurs que l'instance autorise pour l'assistant, et leur modèle par défaut.",
     email:
       "Le compte SMTP par lequel l'instance envoie ses propres mails : invitations et réinitialisations.",
     health:
@@ -326,6 +328,36 @@ export const ad = {
       wipe_required: 'Confirmez le remplacement des autres utilisateurs.',
       unsupported_type: 'Le fichier doit être une archive .tar.gz.',
     } as Record<string, string>,
+  },
+
+  ai: {
+    title: 'Fournisseurs autorisés',
+    info: "Ces réglages viennent des variables d'environnement du serveur, lues au démarrage : ils se changent dans le fichier .env puis en redémarrant l'instance. Chaque utilisateur active ensuite l'assistant pour lui-même.",
+    readOnly: "Lecture seule : défini par l'environnement du serveur.",
+    off: "L'assistant est désactivé sur cette instance, ou pour votre compte.",
+    offHint:
+      "Pour l'activer sur l'instance, listez au moins un fournisseur dans AI_PROVIDERS (ollama, openai-compatible, mistral, anthropic), puis redémarrez. Si c'est déjà fait, l'assistant a été désactivé pour votre utilisateur dans la page Utilisateurs.",
+    variable: 'Variable',
+    providersVar: 'AI_PROVIDERS',
+    local: 'Local : le courrier reste chez vous',
+    remote: 'Hébergé : le texte des mails est envoyé au fournisseur',
+    key: 'Clé API',
+    keyUser: 'Fournie par chaque utilisateur',
+    keyNone: 'Aucune clé nécessaire',
+    address: 'Adresse',
+    addressUser: 'Donnée par chaque utilisateur',
+    addressOperator: "Fixée par l'instance",
+    model: 'Modèle par défaut',
+    modelNone: "Aucun : l'utilisateur doit en nommer un",
+    modelVar: (id: string) =>
+      ({
+        ollama: 'AI_OLLAMA_MODEL',
+        'openai-compatible': 'AI_OPENAI_COMPATIBLE_MODEL',
+        mistral: 'AI_MISTRAL_MODEL',
+        anthropic: 'AI_ANTHROPIC_MODEL',
+      })[id] ?? 'AI_<FOURNISSEUR>_MODEL',
+    changeModel: (v: string) => `À changer avec ${v}`,
+    loadError: "Impossible de lire la configuration de l'assistant.",
   },
 
   health: {

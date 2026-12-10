@@ -15,6 +15,7 @@ const sections = [
   ['signup', 'Inscriptions'],
   ['backup', 'Sauvegarde'],
   ['email', 'E-mail système'],
+  ['ai', 'Assistant IA'],
   ['health', 'Santé'],
   ['audit', "Journal d'audit"],
 ] as const;

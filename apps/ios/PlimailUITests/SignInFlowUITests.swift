@@ -266,8 +266,8 @@ final class SignInFlowUITests: XCTestCase {
         app.activate()
         XCTAssertTrue(app.staticTexts["lockTitle"].waitForExistence(timeout: 15))
         screenshot("18-verrouillage")
+        // Four boxes for the account's four-digit PIN: the fourth digit unlocks by itself, without "OK".
         for digit in ["1", "2", "3", "4"] { tap(app.buttons["key-\(digit)"], in: app) }
-        tap(app.buttons["lockSubmit"], in: app)
         XCTAssertTrue(app.staticTexts["lockTitle"].waitForDisappearance())
         XCTAssertTrue(app.buttons["devicesRow"].exists)
     }
@@ -413,6 +413,7 @@ final class SignInFlowUITests: XCTestCase {
         // Closed for longer than the account's delay: the kept mail opens behind the PIN, which only the server checks.
         if offline.staticTexts["lockTitle"].waitForExistence(timeout: 5) {
             screenshot("20-hors-ligne-verrou")
+            // The fourth digit sends the PIN; refused offline, it stays typed and "OK" sends it again.
             for digit in ["1", "2", "3", "4"] { offline.buttons["key-\(digit)"].tap() }
             tap(offline.buttons["lockSubmit"], in: offline)
             XCTAssertTrue(

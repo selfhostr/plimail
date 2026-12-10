@@ -246,7 +246,13 @@ struct InboxView: View {
 
     private func row(_ message: MessageSummary, index: Int, showsPreview: Bool) -> some View {
         let chosen = selection?.contains(message.id) == true
-        return MessageRow(message: message, index: index, showsPreview: showsPreview)
+        let name = message.listName(ownAddresses: store.ownAddresses)
+        // The sender's address beside their name (not beside the recipients of the user's own mail).
+        let from = message.fromEmail ?? ""
+        let showsAddress = store.preferences.showSenderAddress && name == message.sender && !from.isEmpty
+            && from.caseInsensitiveCompare(name) != .orderedSame
+        let address: String? = showsAddress ? from : nil
+        return MessageRow(message: message, index: index, showsPreview: showsPreview, name: name, address: address)
             .contentShape(Rectangle())
             .overlay(alignment: .trailing) {
                 if selection != nil {
@@ -849,6 +855,10 @@ struct MessageRow: View {
     let message: MessageSummary
     let index: Int
     let showsPreview: Bool
+    /// The sender, or who the user's own mail went to (`MessageSummary.listName`).
+    var name: String?
+    /// The sender's address, shown beside the name so that a display name cannot pass for someone else's.
+    var address: String?
     /// At the accessibility text sizes a row takes several lines instead of cutting its text at one.
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -857,7 +867,8 @@ struct MessageRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             InitialAvatar(
-                initial: message.senderInitial, background: index.isMultiple(of: 2) ? Color.selected : Color.lineStrong
+                initial: shownName.first.map { String($0).uppercased() } ?? message.senderInitial,
+                background: index.isMultiple(of: 2) ? Color.selected : Color.lineStrong
             )
             .overlay(alignment: .leading) {
                 if !message.isRead {
@@ -867,10 +878,19 @@ struct MessageRow: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(message.sender)
+                    Text(shownName)
                         .plimailFont(15, weight: weight)
                         .foregroundStyle(Color.ink)
                         .lineLimit(lines)
+                        .layoutPriority(1)
+                    if let address, !typeSize.isAccessibilitySize {
+                        Text(address)
+                            .plimailFont(13)
+                            .foregroundStyle(Color.ink3)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .accessibilityIdentifier("rowSenderAddress")
+                    }
                     Spacer(minLength: 0)
                     if message.isStarred {
                         Image(systemName: "star.fill").plimailFont(11).foregroundStyle(Color.ink2)
@@ -883,6 +903,14 @@ struct MessageRow: View {
                     if let date = message.date {
                         Text(date.listLabel).plimailFont(13).foregroundStyle(Color.ink2)
                     }
+                }
+                // At the accessibility sizes the address takes its own line rather than squeeze the name.
+                if let address, typeSize.isAccessibilitySize {
+                    Text(address)
+                        .plimailFont(13)
+                        .foregroundStyle(Color.ink3)
+                        .lineLimit(lines)
+                        .accessibilityIdentifier("rowSenderAddress")
                 }
                 Text(message.subject?.isEmpty == false ? message.subject! : String(localized: "(sans objet)"))
                     .plimailFont(14, weight: weight)
@@ -903,6 +931,8 @@ struct MessageRow: View {
     }
 
     private var weight: Font.Weight { message.isRead ? .regular : .semibold }
+
+    private var shownName: String { name ?? message.sender }
 }
 
 extension View {

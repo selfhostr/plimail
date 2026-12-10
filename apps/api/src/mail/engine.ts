@@ -35,6 +35,14 @@ export type RemoveReport = { deleted: MessageRef[]; refused: MessageRef[]; faile
 
 export type FlagReport = { done: MessageRef[]; failed: MessageRef[] };
 
+/** What the engine did with keywords: stored (`applied`), left alone (`gone`, `refused`, `unsupported`). */
+export type KeywordReport = {
+  applied: MessageRef[];
+  gone: MessageRef[];
+  refused: Array<{ ref: MessageRef }>;
+  unsupported: MessageRef[];
+};
+
 export type FetchedPart = { content: Uint8Array; contentType: string | null };
 
 /** The engine lacks this capability (not in MailEngine yet). Routes answer it like a failed fetch. */
@@ -52,6 +60,11 @@ export type EngineExtras = {
   createFolder?(accountId: string, path: string): Promise<string>;
   renameFolder?(accountId: string, oldPath: string, newPath: string): Promise<void>;
   deleteFolder?(accountId: string, path: string): Promise<void>;
+  /**
+   * Adds or removes IMAP keywords (labels). `unsupported`: the folder cannot keep keywords (PERMANENTFLAGS
+   * without `\\*`), nothing was stored on those. Same checks as `setFlags` (UIDVALIDITY, Message-ID).
+   */
+  setKeywords?(refs: MessageRef[], keywords: string[], mode: 'add' | 'remove'): Promise<KeywordReport>;
   /** The "sync now" button: wakes the account's own sync cycle, never opens a connection of its own. */
   syncNow?(accountId: string): Promise<void>;
   /** Reads again which folders the account does not sync (`folder_sync_exclusions`). */
@@ -166,6 +179,44 @@ export class MailOps {
   /** `\Seen` on the folder's unseen mail up to `uidCeiling` (MailEngine.markAllRead). Throws engine errors. */
   markAllRead(accountId: string, folder: string, options: MarkAllReadOptions): Promise<MarkAllReadResult> {
     return this.engine.markAllRead(accountId, folder, options);
+  }
+
+  /**
+   * Keywords on every ref, folder by folder. Never throws: a folder whose call failed lands in `failed`.
+   * `unsupported` folders are reported so the caller can keep the label in Plimail only.
+   */
+  async setKeywords(
+    refs: MessageRef[],
+    keywords: string[],
+    mode: 'add' | 'remove',
+  ): Promise<{
+    stored: MessageRef[];
+    unsupported: MessageRef[];
+    refused: MessageRef[];
+    gone: MessageRef[];
+    failed: MessageRef[];
+  }> {
+    const out = {
+      stored: [] as MessageRef[],
+      unsupported: [] as MessageRef[],
+      refused: [] as MessageRef[],
+      gone: [] as MessageRef[],
+      failed: [] as MessageRef[],
+    };
+    if (!this.engine.setKeywords) throw new EngineUnsupportedError('setKeywords');
+    for (const group of groupByFolder(refs)) {
+      try {
+        const r = await this.engine.setKeywords(group, keywords, mode);
+        out.stored.push(...r.applied);
+        out.unsupported.push(...r.unsupported);
+        out.refused.push(...r.refused.map((x) => x.ref));
+        out.gone.push(...r.gone);
+      } catch (err) {
+        this.logFailure('setKeywords', group, err);
+        out.failed.push(...group);
+      }
+    }
+    return out;
   }
 
   /** STORE on every ref; the answer says which ones the server took. Never throws. */

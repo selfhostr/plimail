@@ -5,6 +5,7 @@ import { Button, IconButton, Skeleton } from '@plimail/ui';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button as AriaButton, Link } from 'react-aria-components';
 import { type Account, type Folder, useFolders } from '../app/api.ts';
+import { formatDate, formatNumber } from '../i18n/core.ts';
 import { oauthStartHref } from '../settings/accounts/oauth.tsx';
 import page from '../settings/FullPage.module.css';
 import { folderLabel, sidebarFolders } from '../shell/folders.ts';
@@ -25,10 +26,10 @@ import s from './SyncStatus.module.css';
 import { ts } from './strings.ts';
 import { useAccountHealths } from './useHealth.ts';
 
-const n = (v: number) => v.toLocaleString('fr');
+const n = (v: number) => formatNumber(v);
 
 function dateTime(iso: string): string {
-  return new Date(iso).toLocaleString('fr', {
+  return formatDate(iso, {
     day: 'numeric',
     month: 'short',
     hour: '2-digit',

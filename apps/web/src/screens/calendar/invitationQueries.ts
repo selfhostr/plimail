@@ -1,6 +1,7 @@
 import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../app/api.ts';
+import { currentLanguage } from '../../i18n/core.ts';
 import { calRoutes } from './localRoutes.ts';
 
 /** The invitation carried by a mail, or null when it carries none. */
@@ -37,7 +38,7 @@ export function useReplyInvitation() {
           recurrenceId: v.recurrenceId,
           status: v.status,
           ...(v.calendarId ? { calendarId: v.calendarId } : {}),
-          lang: 'fr',
+          lang: currentLanguage(),
           timezone: v.zone,
         },
       }),

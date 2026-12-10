@@ -1,7 +1,7 @@
 // "Demain, 10:00" labels of the upcoming block.
-import { t } from '../strings.ts';
 
-const LOCALE = 'fr';
+import { locale } from '../i18n/core.ts';
+import { t } from '../strings.ts';
 
 function startOfDay(d: Date): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -26,14 +26,14 @@ export function dayLabel(date: Date, now: Date): string {
   const diff = dayDiff(date, now);
   if (diff === 0) return t.today;
   if (diff === 1) return t.tomorrow;
-  if (diff > 1 && diff < 7) return capitalize(date.toLocaleDateString(LOCALE, { weekday: 'long' }));
-  return date.toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' });
+  if (diff > 1 && diff < 7) return capitalize(date.toLocaleDateString(locale(), { weekday: 'long' }));
+  return date.toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
 }
 
 export function whenLabel(start: string, allDay: boolean, now: Date): string {
   const date = parseStart(start, allDay);
   const day = dayLabel(date, now);
   if (allDay) return day;
-  const time = date.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+  const time = date.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
   return `${day}, ${time}`;
 }

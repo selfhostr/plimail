@@ -1,6 +1,7 @@
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
+import { locale } from '../../i18n/core.ts';
 import { collectDue, type Due, loadSeen, type Seen, saveSeen, visibleNow } from './dueReminders.ts';
 import { tr } from './moreStrings.ts';
 import s from './ReminderToasts.module.css';
@@ -15,16 +16,16 @@ function when(d: Due, now: Date): string {
   const minutes = Math.round((d.start.getTime() - now.getTime()) / 60_000);
   if (d.allDay)
     return tr.notice.soon(
-      new Intl.DateTimeFormat('fr', { weekday: 'long', day: 'numeric', month: 'long' }).format(d.start),
+      new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long' }).format(d.start),
     );
   if (minutes > 0)
     return tr.notice.soon(
-      new Intl.RelativeTimeFormat('fr', { numeric: 'always' }).format(minutes, 'minute') +
+      new Intl.RelativeTimeFormat(locale(), { numeric: 'always' }).format(minutes, 'minute') +
         ` (${timeLabel(d.start, browserZone())})`,
     );
   if (minutes === 0) return tr.notice.now;
   return tr.notice.started(
-    new Intl.RelativeTimeFormat('fr', { numeric: 'always' }).format(minutes, 'minute'),
+    new Intl.RelativeTimeFormat(locale(), { numeric: 'always' }).format(minutes, 'minute'),
   );
 }
 

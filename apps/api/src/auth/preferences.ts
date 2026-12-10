@@ -114,6 +114,15 @@ export function normalizeFontSize(value: unknown): string | undefined {
   return n >= 8 && n <= 72 ? `${n}px` : undefined;
 }
 
+/** `''` (default) or `#rrggbb` in lower case; undefined = refused. */
+export function normalizeFontColor(value: unknown): string | undefined {
+  if (value == null || value === '') return '';
+  if (typeof value !== 'string') return undefined;
+  const v = value.trim();
+  if (v === '') return '';
+  return /^#[0-9a-fA-F]{6}$/.test(v) ? v.toLowerCase() : undefined;
+}
+
 /** The map without default entries, or undefined when any entry is malformed. */
 export function sanitizeListSort(value: unknown): Record<string, Json> | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
@@ -272,6 +281,8 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   if (fontFamily === undefined) return { error: 'composeFontFamily must be "" or a CSS font stack' };
   const fontSize = has('composeFontSize') ? normalizeFontSize(body.composeFontSize) : null;
   if (fontSize === undefined) return { error: 'composeFontSize must be "" or a size from "8px" to "72px"' };
+  const fontColor = has('composeFontColor') ? normalizeFontColor(body.composeFontColor) : null;
+  if (fontColor === undefined) return { error: 'composeFontColor must be "" or a colour such as "#1a73e8"' };
   if (has('darkEmailBodies') && typeof body.darkEmailBodies !== 'boolean') {
     return { error: 'darkEmailBodies must be a boolean' };
   }
@@ -408,6 +419,7 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   put('listSort', listSort);
   put('composeFontFamily', fontFamily);
   put('composeFontSize', fontSize);
+  put('composeFontColor', fontColor);
   // New keys. Each one also writes the key the old backend reads, so a rollback keeps the user's
   // choice as closely as the old frontend can express it; the new key wins when both are sent.
   if (body.remoteImages != null) {

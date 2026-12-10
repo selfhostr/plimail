@@ -39,7 +39,13 @@ for (const s of states.values()) {
     await settle(page);
     if (s.prepare) await s.prepare(page);
     await settle(page);
-    const found = await scanContrast(page);
+    let found = await scanContrast(page);
+    // A control enabled by data that lands during the scan keeps its disabled opacity for a frame or two (seen on
+    // « Nouvelle liste » of Tâches): only what is still painted a moment later is a finding.
+    if (found.length > 0) {
+      await page.waitForTimeout(500);
+      found = await scanContrast(page);
+    }
     if (process.env.DARK_SHOTS)
       await page.screenshot({ path: `test-results/dark/${s.name.replace(/\W+/g, '-')}.png` });
     expect(found.map((f) => `${f.kind} ${f.ratio} ${f.el} "${f.text}" ${f.fg} on ${f.bg}`)).toEqual([]);

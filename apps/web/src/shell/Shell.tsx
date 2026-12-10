@@ -10,7 +10,6 @@ import {
 } from 'react';
 import { Announcer } from '../a11y/Announcer.tsx';
 import {
-  AdminNav,
   AssistantDock,
   CalendarNav,
   ContactsNav,
@@ -54,11 +53,7 @@ import { Upcoming } from './Upcoming.tsx';
 
 export function appOf(pathname: string): AppId {
   const first = pathname.split('/')[1];
-  return first === 'calendar' ||
-    first === 'contacts' ||
-    first === 'tasks' ||
-    first === 'settings' ||
-    first === 'admin'
+  return first === 'calendar' || first === 'contacts' || first === 'tasks' || first === 'settings'
     ? first
     : 'mail';
 }
@@ -166,11 +161,6 @@ export function Shell() {
           {app === 'contacts' && (
             <Suspense fallback={null}>
               <ContactsNav />
-            </Suspense>
-          )}
-          {app === 'admin' && (
-            <Suspense fallback={null}>
-              <AdminNav />
             </Suspense>
           )}
         </div>

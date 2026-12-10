@@ -1022,7 +1022,6 @@ export const t = defineStrings('shell', {
     notifications: 'Notifications',
     calendar: 'Agenda',
     contacts: 'Contacts',
-    admin: 'Administration',
     about: 'À propos',
     'whats-new': 'Quoi de neuf',
     advanced: 'Avancé',

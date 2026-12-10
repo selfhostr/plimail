@@ -130,13 +130,6 @@
   outline-offset: 2px;
 }
 
-/* Under the settings sections, set apart by a line: it leaves Réglages for another page. */
-.adminLink {
-  margin-top: var(--space-4);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--c-line);
-}
-
 /* A form held in a group's card: fields stacked with the padding of a row. */
 .form {
   display: flex;

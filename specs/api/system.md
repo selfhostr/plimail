@@ -1,7 +1,7 @@
 # System API
 
 Three unauthenticated, read-only routes the frontend calls outside `/api/<domain>`: a liveness probe, the
-running version, and the update check. They are defined directly in `backend/src/index.js` in the old
+running version, and the update check; plus `diagnostics.report`, the one session route here (last section). They are defined directly in `backend/src/index.js` in the old
 backend (l. 219-233), not in a router file. Contract: `packages/contract/src/api/system.ts`.
 
 All three need no session. `health` and `version` are also reachable by a screen-locked session, like `auth/unlock`, `auth/logout` and
@@ -69,3 +69,44 @@ Front: `Sidebar.jsx` l. 563 shows a banner when `updateAvailable`; a non-OK answ
 ignored.
 
 Source: `backend/src/index.js` l. 223-228; `backend/src/services/updateCheck.js` l. 46-66.
+
+## diagnostics.report
+
+`POST /api/diagnostics/report`. Session. Body `{ salt? }`, `salt` being 16 to 64 hex characters. Contract
+`DiagnosticsReportBody` in `packages/contract/src/api/system.ts`.
+
+The server half of the report that Réglages > Système lets the user copy into a bug report. The old backend
+had it (`routes/diagnostics.js`, `services/diagnosticsReport.js`: an allowlist, then a PII scrub); the web
+shipped without it and built a browser-only report. The rewrite keeps the principle: the answer is built from
+an explicit list of fields, never by dumping rows and stripping.
+
+`200`:
+
+- `generatedAt`, `salt` (the one used: the caller's, or one drawn when the body has none).
+- `server`: `version`, `sha` (first 12 characters), `node` (the runtime version), `uptimeSeconds`.
+- `database`: `ok` (a `SELECT 1` answered), `latencyMs` (null when it did not), `migrations` `{ count, latest }`,
+  the migrations bundled with this build (all are applied at start, so a running server has them).
+- `totals`: `accounts`, `folders`, `messages` (cached rows not deleted) and `pendingFlagPushes` (flag changes
+  not yet confirmed by IMAP), the sums of the per-account numbers below.
+- `accounts`: the caller's own accounts only, in the order of the settings list. Each has `ref`, `provider`,
+  `authType`, `enabled`, the engine's `state`, `mode`, `connected`, `idling`, `problem` (a boolean: the engine's
+  text can quote a server), `syncErrorCode` (the stored code), `recentErrors` (a count per error code over the
+  last 10 errors this process kept for the account: the same ring as `sync.status`), `lastSyncAgeSeconds`
+  (engine time, else the stored one), `folders`, `messages`, `pendingFlagPushes`. A disabled account reports
+  `state: "stopped"` and no engine detail.
+
+**What never leaves.** No address, account name, host, IP, username, user id, account id, folder name,
+subject, sender, error text or secret. Accounts are named by `ref = HMAC-SHA256(key = salt, message = account
+id)`, hex, first 10 characters: it is stable inside one report, differs between reports (another salt), and
+cannot be reversed to an id. The web computes the same `ref` for the accounts of its half of the report with
+the salt it sent, so the two halves line up. `provider` is a coarse label from the OAuth provider or the IMAP
+host (`gmail`, `outlook`, `icloud`, `yahoo`, `fastmail`, `purelymail`, `zoho`, `proton`; `imap` for any other
+host, `unknown` without one): the host itself is never returned. The test suite plants known values (address,
+host, name, password, ids) and asserts that none appears in the answer.
+
+**Errors.** `400` for a salt that is not 16 to 64 hex characters; `401` without a session; `429` when the
+user asks more than 6 times in a minute (in memory, per user; the report runs a few counting queries).
+A locked session is refused like the rest of `/api`. CSRF applies (it is a `POST`).
+
+**Front.** `DiagnosticsGroup` sends a fresh `salt` per report and merges the answer into the text. When the
+call fails the browser part is still produced, with a line saying the server part is unavailable.

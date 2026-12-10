@@ -13,6 +13,12 @@ import { baseline } from './coverage-baseline.ts';
  */
 const justified: readonly Exemption[] = [
   {
+    route: 'diagnostics.report',
+    want: 429,
+    reason:
+      'six reports a minute per user: the run would spend the limit of its own admin (apps/api routes/diagnostics.test.ts covers it)',
+  },
+  {
     route: 'oauth.result',
     want: 423,
     reason:

@@ -4,7 +4,7 @@ import type { y as fr } from './strings.ts';
 export const y: Shape<typeof fr> = {
   diagTitle: 'Diagnosebericht',
   diagInfo:
-    'Versionen, Synchronisierungsstatus jedes Kontos und aktuelle Fehler. Es sind weder Passwörter, Tokens, Adressen noch Nachrichten enthalten.',
+    'Versionen, Zustand des Servers und der Synchronisierung jedes Kontos, aktuelle Fehler. Konten erscheinen als Code: Es sind weder Passwörter, Tokens, Adressen, Kontonamen, Server noch Nachrichten enthalten.',
   diagMake: 'Bericht erstellen',
   diagRefresh: 'Erneut erstellen',
   diagCopy: 'Bericht kopieren',

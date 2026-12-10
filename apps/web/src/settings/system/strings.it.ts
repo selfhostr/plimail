@@ -4,7 +4,7 @@ import type { y as fr } from './strings.ts';
 export const y: Shape<typeof fr> = {
   diagTitle: 'Rapporto diagnostico',
   diagInfo:
-    'Versioni, stato di sincronizzazione di ogni account ed errori recenti. Non include password, token, indirizzi né messaggi.',
+    'Versioni, stato del server e della sincronizzazione di ogni account, errori recenti. Gli account compaiono come codice: non include password, token, indirizzi, nomi di account, server né messaggi.',
   diagMake: 'Genera il rapporto',
   diagRefresh: 'Genera di nuovo',
   diagCopy: 'Copia il rapporto',

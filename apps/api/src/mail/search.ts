@@ -8,6 +8,8 @@ import {
   SearchTimeoutError,
 } from '@plimail/imap';
 import { sql } from 'kysely';
+import { hasKeyword } from '../labels/sql.ts';
+import { foldName, listLabels } from '../labels/store.ts';
 import { ROW_COLUMNS } from './lists.ts';
 import { enabledAccounts } from './store.ts';
 
@@ -25,6 +27,26 @@ export type SearchOptions = {
   timeoutMs?: number;
 };
 
+const LABEL_FILTER = /(-?)\blabel:(?:"([^"]*)"|(\S+))/gi;
+
+/**
+ * `label:name` (or `label:"two words"`, `-label:name`) filters on one of the user's labels by name. The
+ * engine's query language does not know it, so it is taken out of the query here and handed to the plan as
+ * a condition of its own.
+ */
+export function takeLabelFilters(raw: string): {
+  q: string;
+  labels: Array<{ name: string; negate: boolean }>;
+} {
+  const labels: Array<{ name: string; negate: boolean }> = [];
+  const q = raw.replace(LABEL_FILTER, (_all, neg: string, quoted?: string, bare?: string) => {
+    const name = (quoted ?? bare ?? '').replace(/\s+/g, ' ').trim();
+    if (name) labels.push({ name, negate: neg === '-' });
+    return ' ';
+  });
+  return { q, labels };
+}
+
 /**
  * One page of search results, newest first, as message rows. The query language, the scope (the user's
  * enabled accounts only) and the WHERE clause are the engine's (`planSearch` of @plimail/imap).
@@ -35,7 +57,19 @@ export async function searchMessages(
   db: Database,
   o: SearchOptions,
 ): Promise<Record<string, unknown>[] | null> {
-  const plan = await planSearch(db, { userId: o.userId, q: o.q, accountId: o.accountId, folder: o.folder });
+  const { q, labels } = takeLabelFilters(o.q);
+  const mine = labels.length > 0 ? await listLabels(db, o.userId) : [];
+  const plan = await planSearch(db, {
+    userId: o.userId,
+    q,
+    accountId: o.accountId,
+    folder: o.folder,
+    extra: labels.map((l) => {
+      // A name the user has no label for matches nothing (and its negation everything).
+      const on = hasKeyword(mine.find((x) => foldName(x.name) === foldName(l.name))?.keyword ?? null);
+      return l.negate ? sql`NOT ${on}` : on;
+    }),
+  });
   if (plan.kind === 'no_account') return null;
   if (plan.kind === 'empty') return [];
   const timeout = Math.max(1, Math.trunc(o.timeoutMs ?? SEARCH_TIMEOUT_MS));

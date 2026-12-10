@@ -21,6 +21,11 @@ export type SetFlagsOptions = {
    * released (the engine re-reads the folder's server counts there). Its failure is not the STORE's.
    */
   afterStore?: (client: ImapFlow, accountId: string, folder: string) => Promise<void>;
+  /**
+   * Asked once the folder is selected: `false` leaves the folder's refs untouched and reports them in
+   * `skipped` (labels: a folder whose PERMANENTFLAGS cannot keep a keyword).
+   */
+  accepts?: (client: ImapFlow) => boolean;
 };
 
 export type FlagRefusal = 'mismatch' | 'unprovable' | 'uidvalidity_changed';
@@ -32,9 +37,11 @@ export type SetFlagsReport = {
   gone: MessageRef[];
   /** The UID may name another message: never touched. */
   refused: Array<{ ref: MessageRef; reason: FlagRefusal }>;
+  /** `accepts` said no for their folder: nothing was stored. */
+  skipped: MessageRef[];
 };
 
-const emptyReport = (): SetFlagsReport => ({ applied: [], gone: [], refused: [] });
+const emptyReport = (): SetFlagsReport => ({ applied: [], gone: [], refused: [], skipped: [] });
 
 /**
  * Checks each ref of one folder against the selected mailbox: UIDVALIDITY, then Message-ID. A message
@@ -79,7 +86,7 @@ export async function setFlags(
   refs: readonly MessageRef[],
   flags: readonly string[],
   mode: 'add' | 'remove',
-  { attempts = 2, retryDelayMs = 400, afterStore }: SetFlagsOptions = {},
+  { attempts = 2, retryDelayMs = 400, afterStore, accepts }: SetFlagsOptions = {},
 ): Promise<SetFlagsReport> {
   const report = emptyReport();
   for (const [accountId, forAccount] of groupBy(refs, (r) => r.accountId)) {
@@ -95,6 +102,10 @@ export async function setFlags(
               const part = emptyReport();
               const lock = await client.getMailboxLock(first.folder);
               try {
+                if (accepts && !accepts(client)) {
+                  part.skipped.push(...group);
+                  return part;
+                }
                 const ok = await checkRefs(client, group, part);
                 if (ok.length === 0) return part;
                 const apply = mode === 'add' ? client.messageFlagsAdd : client.messageFlagsRemove;
@@ -120,6 +131,7 @@ export async function setFlags(
         report.applied.push(...outcome.applied);
         report.gone.push(...outcome.gone);
         report.refused.push(...outcome.refused);
+        report.skipped.push(...outcome.skipped);
       }
     });
   }

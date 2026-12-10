@@ -21,6 +21,8 @@ export type MessageSearchOptions = {
   folder?: string;
   limit: number;
   offset: number;
+  /** Further conditions on `messages m`, ANDed with the query's own (the API's `label:`); they count as a query. */
+  extra?: RawBuilder<unknown>[];
   /** The query is cancelled past this (default SEARCH_TIMEOUT_MS) and SearchTimeoutError thrown. */
   timeoutMs?: number;
 };
@@ -151,6 +153,7 @@ export async function planSearch(db: Database, o: Omit<MessageSearchOptions, 'li
     const at = filters.length + i;
     conds.push(termCondition(folded[at] ?? '', stems[at] ?? null, t.negate));
   });
+  conds.push(...(o.extra ?? []));
   if (conds.length === 0) return { kind: 'empty', parsed } satisfies SearchPlan;
 
   // `is_deleted = false` (not coalesce) so the partial index idx_messages_search_order applies.

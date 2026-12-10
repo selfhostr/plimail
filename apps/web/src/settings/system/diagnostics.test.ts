@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { accountRef, buildReport, providerLabel, redact } from './diagnostics.ts';
 
+const account = {
+  ref: 'a1b2c3d4e5',
+  provider: 'autre',
+  enabled: true,
+  lastSync: '2026-12-03T11:59:00.000Z',
+  syncError: 'LOGIN failed for noe@example.org password=hunter2 see https://x.example/y',
+  syncErrorCode: 'auth_failed',
+  engine: {
+    state: 'failed',
+    mode: 'idle' as const,
+    connected: false,
+    idling: false,
+    recentErrors: [{ at: '2026-12-03T11:58:00.000Z', code: 'connection', error: 'ECONNRESET' }],
+  },
+};
+
 const input = {
   generatedAt: '2026-12-03T12:00:00.000Z',
   webVersion: '0.1.0',
@@ -9,23 +25,7 @@ const input = {
   hide: ['Perso', 'imap.example.org'],
   userAgent: 'Mozilla/5.0',
   language: 'fr-CH',
-  accounts: [
-    {
-      ref: 'a1b2c3d4e5',
-      provider: 'autre',
-      enabled: true,
-      lastSync: '2026-12-03T11:59:00.000Z',
-      syncError: 'LOGIN failed for noe@example.org password=hunter2 see https://x.example/y',
-      syncErrorCode: 'auth_failed',
-      engine: {
-        state: 'failed',
-        mode: 'idle' as const,
-        connected: false,
-        idling: false,
-        recentErrors: [{ at: '2026-12-03T11:58:00.000Z', code: 'connection', error: 'ECONNRESET' }],
-      },
-    },
-  ],
+  accounts: [account],
   pageErrors: [{ at: '2026-12-03T11:00:00.000Z', message: 'Boom for mathieu@example.org' }],
 };
 
@@ -58,7 +58,7 @@ describe('what identifies an account', () => {
     ...input,
     accounts: [
       {
-        ...input.accounts[0],
+        ...account,
         syncError: 'getaddrinfo ENOTFOUND imap.example.org for the Perso mailbox',
       },
     ],

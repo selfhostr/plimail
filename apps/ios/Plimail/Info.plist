@@ -23,6 +23,18 @@
 	<!-- The Keychain access group shared with the Notification Service Extension (PushKeyStore). -->
 	<key>PlimailAppGroup</key>
 	<string>$(PLIMAIL_APP_GROUP)</string>
+	<!-- The links of the widgets (WidgetLink): a message, the inbox or the agenda. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).widgets</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>plimail-widget</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Plimail lit les QR codes de connexion affichés par Plimail sur ordinateur.</string>
 	<key>NSFaceIDUsageDescription</key>

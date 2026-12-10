@@ -58,6 +58,7 @@ final class AppModel {
             for key in [Self.serverKey, Self.refreshedKey, Self.leftKey] { defaults.removeObject(forKey: key) }
             store.save(nil)
             MailCache.purge(root: MailCache.root)
+            WidgetFeed.shared.clear()
         }
         Connectivity.shared.onReconnect { [weak self] in
             guard let self else { return }
@@ -94,9 +95,11 @@ final class AppModel {
     }
 
     private func resume(_ client: PlimailClient) async {
+        // Asked alongside the user: the mail opens a round trip sooner.
+        async let lock = try? client.lockSettings()
         do {
             let user = try await client.currentUser()
-            await loadLock()
+            if let settings = await lock { lockSettings = settings }
             // Coming back to a closed app counts as coming back: the time away is the time it was closed.
             let away = (defaults.object(forKey: Self.leftKey) as? Date).map { Date.now.timeIntervalSince($0) } ?? .infinity
             locked = lockSettings?.locks(after: away) ?? false
@@ -104,9 +107,11 @@ final class AppModel {
             screen = .mail(user)
             rememberSession()
             await refreshIfDue()
+            refreshWidgets()
             Task { await PushCenter.shared.enable(client: client) }
         } catch PlimailError.unauthorized {
             MailCache.purge(root: MailCache.root)
+            WidgetFeed.shared.clear()
             screen = .server
         } catch {
             // No network, or no answer: the mail this phone kept, behind the lock the account had last.
@@ -130,6 +135,7 @@ final class AppModel {
             unconfirmed = false
             await loadLock()
             await refreshIfDue()
+            refreshWidgets()
             Task { await PushCenter.shared.enable(client: client) }
         } catch PlimailError.unauthorized {
             sessionEnded()
@@ -326,6 +332,7 @@ final class AppModel {
         locked = false
         screen = .mail(user)
         await loadLock()
+        refreshWidgets(force: true)
         // In the background: the APNs answer must not hold up the mail.
         if let client { Task { await PushCenter.shared.enable(client: client) } }
     }
@@ -359,19 +366,43 @@ final class AppModel {
     func didLeave() {
         guard case .mail = screen else { return }
         defaults.set(Date.now, forKey: Self.leftKey)
+        // What was read in the app leaves the widgets' counts.
+        refreshWidgets(force: true)
     }
 
     /// The app is back: the PIN when it was away long enough, then a token refresh when one is due.
     func didReturn() async {
         guard case .mail = screen else { return }
+        // The lock the account had last applies at once: the mail does not show while the server is asked (up to
+        // the request's timeout on a bad network). The server's answer then applies too.
+        lockIfAwayLongEnough()
         await confirmSession()
         await loadLock()
-        if let left = defaults.object(forKey: Self.leftKey) as? Date, !locked {
-            locked = lockSettings?.locks(after: Date.now.timeIntervalSince(left)) ?? false
-            forgetKeysIfLocked()
-        }
+        lockIfAwayLongEnough()
         defaults.removeObject(forKey: Self.leftKey)
         await refreshIfDue()
+        refreshWidgets()
+    }
+
+    // MARK: Widgets
+
+    /// The account's PIN locks the app after a delay: the widgets then show counts, never a sender, a subject or an
+    /// event. Unknown (the lock not read yet): hidden too.
+    var widgetsHideContent: Bool {
+        guard let lockSettings else { return true }
+        return lockSettings.hasPin && lockSettings.minutes > 0
+    }
+
+    /// Writes the widgets' snapshot from the server (WidgetFeed), once signed in and online.
+    func refreshWidgets(force: Bool = false) {
+        guard case .mail = screen, !unconfirmed, let client else { return }
+        WidgetFeed.shared.refresh(client: client, hidesContent: widgetsHideContent, force: force)
+    }
+
+    private func lockIfAwayLongEnough() {
+        guard let left = defaults.object(forKey: Self.leftKey) as? Date, !locked else { return }
+        locked = lockSettings?.locks(after: Date.now.timeIntervalSince(left)) ?? false
+        forgetKeysIfLocked()
     }
 
     /// The OpenPGP keys opened on this phone do not outlive the lock.
@@ -385,7 +416,14 @@ final class AppModel {
         do {
             let result = try await client.unlock(pin: pin)
             switch result {
-            case .unlocked: locked = false
+            case .unlocked:
+                locked = false
+                // A PIN set before the server counted its digits: the server learns its length from this unlock.
+                if var settings = lockSettings, settings.pinLength == nil, (4...6).contains(pin.count) {
+                    settings.pinLength = pin.count
+                    lockSettings = settings
+                    rememberSession()
+                }
             case .signedOut: sessionEnded()
             case .wrongPin: break
             }
@@ -406,6 +444,7 @@ final class AppModel {
         await PushCenter.shared.disable(client: client)
         await client?.logout()
         MailCache.purge(root: MailCache.root)
+        WidgetFeed.shared.clear()
         unconfirmed = false
         locked = false
         screen = .server
@@ -418,6 +457,7 @@ final class AppModel {
         Task { await PushCenter.shared.disable(client: nil) }
         store.save(nil)
         MailCache.purge(root: MailCache.root)
+        WidgetFeed.shared.clear()
         unconfirmed = false
         locked = false
         screen = .server

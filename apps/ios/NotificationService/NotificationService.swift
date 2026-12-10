@@ -1,5 +1,8 @@
+import Foundation
 import PlimailPush
+import PlimailWidgetData
 import UserNotifications
+import WidgetKit
 
 /// Runs for each push of the relay (`mutable-content`): decrypts the instance's ciphertext with this install's keys
 /// (in the App Group's Keychain) and shows the sender and the subject, grouped by mail account, with "Marquer comme
@@ -14,8 +17,22 @@ final class NotificationService: UNNotificationServiceExtension {
         let content = (request.content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
         self.contentHandler = contentHandler
         self.content = content
-        let shown = PushReceiver.notification(userInfo: request.content.userInfo, keys: PushKeyStore.main.load())
-        deliver(shown)
+        let push = PushReceiver.push(userInfo: request.content.userInfo, keys: PushKeyStore.main.load())
+        // First: once the notification is handed over, iOS may end the extension.
+        if let push { Self.updateWidgets(with: push) }
+        deliver(push.map { MailNotification($0) } ?? .generic)
+    }
+
+    /// The widgets count the new mail at once, without waiting for the app to be opened (WidgetSnapshot).
+    private static func updateWidgets(with push: NewMailPush) {
+        let store = WidgetSnapshotStore.main
+        guard var snapshot = store.load() else { return }
+        let before = snapshot
+        snapshot.recordNewMail(
+            accountId: push.accountId, folder: push.folder, count: push.count, unreadTotal: push.unreadCount,
+            messageId: push.messageId, sender: push.from, subject: push.subject, at: Date())
+        guard snapshot != before, (try? store.save(snapshot)) != nil else { return }
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     /// iOS gives about 30 seconds; decrypting takes milliseconds, so this is only a safety net.

@@ -392,7 +392,8 @@ Source: `backend/src/services/imapManager.js:4186-4187,4564,5034,5098`, `fronten
 ```
 
 Who: the API, after a read or star change made through the API, so the user's other tabs apply it in
-place.
+place. New backend only: a change may carry `labels` (the message's label ids after `labels.apply`, the
+whole list) instead of or beside `is_read` and `is_starred`.
 
 - `PATCH /api/mail/messages/:id/read` and `/star`: one change, with `accountId`, only when the value
   actually changed.

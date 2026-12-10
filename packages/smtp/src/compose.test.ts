@@ -107,6 +107,18 @@ describe('buildMessage', () => {
     expect(mail.html).toMatch(/^<div style="font-family:'Segoe UI', Arial;font-size:13px">.*<\/div><q>$/);
   });
 
+  it('puts the default text colour in the same style, and refuses one that is not #rrggbb', () => {
+    const { mail } = buildMessage(
+      validateSendInput({ ...base, body: 'x', composeFont: { size: '13px', color: '#1A73E8' } }),
+      me,
+      html,
+    );
+    expect(mail.html).toMatch(/^<div style="font-size:13px;color:#1a73e8">/);
+    expect(() =>
+      validateSendInput({ ...base, body: 'x', composeFont: { color: 'red;background:url(x)' } }),
+    ).toThrow(/composeFont/);
+  });
+
   it('sanitizes HTML bodies', () => {
     const { mail } = buildMessage(
       validateSendInput({ ...base, body: '<p>a</p><script>x</script>', bodyIsHtml: true }),

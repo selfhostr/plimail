@@ -1,6 +1,7 @@
+import { locale } from '../../i18n/core.ts';
 import type { Contact } from './routes.ts';
 
-const collator = new Intl.Collator('fr', { sensitivity: 'base' });
+const collator = () => new Intl.Collator(locale(), { sensitivity: 'base' });
 
 export function initials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
@@ -21,7 +22,8 @@ export function letterOf(name: string): string {
 }
 
 export function sortContacts(list: Contact[]): Contact[] {
-  return [...list].sort((a, b) => collator.compare(displayName(a), displayName(b)));
+  const c = collator();
+  return [...list].sort((a, b) => c.compare(displayName(a), displayName(b)));
 }
 
 export type Section = { letter: string; people: Contact[] };
@@ -39,7 +41,7 @@ export function sections(list: Contact[]): Section[] {
 
 /** Local search over what the list shows: name, e-mails, phones, organisation and groups. */
 export function matches(c: Contact, query: string): boolean {
-  const q = query.trim().toLocaleLowerCase('fr');
+  const q = query.trim().toLocaleLowerCase(locale());
   if (!q) return true;
   const digits = q.replace(/[\s.()-]/g, '');
   return [
@@ -49,7 +51,7 @@ export function matches(c: Contact, query: string): boolean {
     ...c.categories,
     ...c.phones.map((p) => p.value),
     ...(digits ? c.phones.map((p) => p.value.replace(/[\s.()-]/g, '')) : []),
-  ].some((v) => v.toLocaleLowerCase('fr').includes(q) || (digits && v.includes(digits)));
+  ].some((v) => v.toLocaleLowerCase(locale()).includes(q) || (digits && v.includes(digits)));
 }
 
 export type Group = { name: string; count: number };
@@ -59,9 +61,8 @@ export function groupsOf(list: Contact[], extra: readonly string[] = []): Group[
   const counts = new Map<string, number>();
   for (const c of list) for (const g of new Set(c.categories)) counts.set(g, (counts.get(g) ?? 0) + 1);
   for (const g of extra) if (!counts.has(g)) counts.set(g, 0);
-  return [...counts]
-    .map(([name, count]) => ({ name, count }))
-    .sort((a, b) => collator.compare(a.name, b.name));
+  const c = collator();
+  return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => c.compare(a.name, b.name));
 }
 
 /** The reserved group that holds the favourites: a vCard has no flag for it, so a card is one by its category. */

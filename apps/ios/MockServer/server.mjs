@@ -264,7 +264,9 @@ createServer(async (req, res) => {
   }
   if (route === `POST /api/auth/qr/logins/${LOGIN_REQUEST}/deny`) return send(res, 200, { ok: true });
   if (route === 'GET /api/auth/me') {
-    return send(res, 200, { user: { ...user, hasPassword: true, hasLockPin: true, locked: false } });
+    return send(res, 200, {
+      user: { ...user, hasPassword: true, hasLockPin: true, lockPinLength: 4, locked: false },
+    });
   }
   if (route === 'POST /api/auth/logout') return send(res, 200, { ok: true, endSessionUrl: null }, 'ended');
   if (route === 'GET /api/accounts') return send(res, 200, accounts);

@@ -63,7 +63,7 @@ export function WhatsNew() {
               gap: 'var(--space-6)',
             }}
           >
-            {news.map((n) => (
+            {news().map((n) => (
               <li key={n.title}>
                 <h3 className={s.text} style={{ margin: 0, fontWeight: 'var(--fw-semibold)' }}>
                   {n.title}

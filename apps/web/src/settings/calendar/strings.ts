@@ -1,4 +1,5 @@
-export const c = {
+import { defineStrings } from '../../i18n/core.ts';
+export const c = defineStrings('settings.calendar.strings.c', {
   calendarsTitle: 'Agendas',
   empty: "Aucun agenda pour l'instant. Ajoutez un compte CalDAV dans Comptes.",
   listLabel: (account: string) => `Agendas de ${account}`,
@@ -21,4 +22,4 @@ export const c = {
   defaultCalendarHint: "Celui d'un nouvel événement. Sinon, le dernier agenda utilisé.",
   tasks: 'Afficher les tâches',
   lastUsed: 'Le dernier utilisé',
-};
+});

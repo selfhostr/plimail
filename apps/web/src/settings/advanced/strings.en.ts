@@ -1,0 +1,37 @@
+import { formatDate, type Shape } from '../../i18n/core.ts';
+import type { a as fr } from './strings.ts';
+export const a: Shape<typeof fr> = {
+  versionTitle: 'Version',
+  version: 'Plimail',
+  versionUnknown: 'Unknown',
+  update: 'Updates',
+  check: 'Check',
+  checking: 'Checking…',
+  upToDate: 'Up to date',
+  checkedAt: (at: Date) =>
+    `Checked at ${formatDate(at, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`,
+  available: (v: string) => `Version ${v} available`,
+  disabled: 'Check disabled by the administrator',
+  unknownLatest: 'Latest version unknown',
+  release: 'See the release',
+  updateError: "Couldn't check for updates.",
+  syncTitle: 'Sync',
+  syncAll: 'Sync now',
+  syncAllAction: 'Sync',
+  syncFolders: 'Re-read folders',
+  syncFoldersAction: 'Re-read',
+  started: 'Started',
+  indexTitle: 'Search index',
+  indexEmpty: 'No mail account yet.',
+  listLabel: 'Accounts to reindex',
+  rebuild: 'Rebuild the index',
+  rebuildLabel: (name: string) => `Rebuild the index of ${name}`,
+  confirmTitle: 'Rebuild the index?',
+  confirmBody: (name: string) =>
+    `Plimail re-reads all the folders of ${name} from the mail server. Depending on the size of the mailbox, this can take a long time and load your mail server. The mail itself is not modified.`,
+  confirm: 'Rebuild',
+  rebuildStarted: 'Rebuild started',
+  alreadyRunning: 'Already running',
+  failed: "Couldn't start the rebuild. Try again in a moment.",
+  actionError: "Couldn't start the sync. Try again in a moment.",
+};

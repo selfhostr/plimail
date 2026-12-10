@@ -172,7 +172,7 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
         case "DELETE /api/push/devices/e0000000-0000-4000-8000-000000000001":
             return try reply(200, ["ok": true])
         case "GET /api/auth/preferences":
-            return try reply(200, ["autoLockMinutes": "1", "theme": "dark"])
+            return try reply(200, ["autoLockMinutes": "1", "theme": "dark", "showSenderAddress": false])
         case "POST /api/auth/unlock":
             if json["pin"] as? String == Self.lockPin {
                 lock.withLock { unlockFailures = 0 }
@@ -211,7 +211,9 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
         switch route {
         case "GET /api/auth/me":
             var user = try Self.fixture("user") as? [String: Any] ?? [:]
-            user.merge(["hasPassword": true, "hasLockPin": true, "locked": false]) { _, new in new }
+            user.merge(["hasPassword": true, "hasLockPin": true, "lockPinLength": Self.lockPin.count, "locked": false]) {
+                _, new in new
+            }
             return try reply(200, ["user": user])
         case "POST /api/auth/logout":
             return try reply(200, ["ok": true, "endSessionUrl": NSNull()], cookie: "ended")

@@ -1,5 +1,6 @@
 // The texts of Réglages > Règles et filtres.
-export const rt = {
+import { defineStrings } from '../../i18n/core.ts';
+export const rt = defineStrings('settings.rules.strings.rt', {
   // Règles de Plimail
   rules: 'Règles de Plimail',
   rulesHint:
@@ -229,19 +230,44 @@ export const rt = {
   vacationMoved: "La réponse d'absence se règle maintenant dans sa propre section, compte par compte.",
   vacationMovedLink: 'Ouvrir le répondeur',
   noVacationNeeded: 'Choisissez un compte compatible plus haut.',
-};
+});
 
-/** The server's English messages of the rules routes, as texts for the form. */
+/** Texts for the server messages of the rules routes that have none in `rt`. */
+export const rse = defineStrings('settings.rules.strings.rse', {
+  badRegexPattern: 'Une expression régulière est invalide ou trop complexe.',
+  regexLimit: 'Vous avez atteint la limite de 100 expressions régulières dans les règles actives.',
+  folderNotFound: "Ce dossier n'existe pas sur ce compte.",
+  tooManyConditions: 'Une règle peut avoir 20 conditions au plus.',
+  accountNotFound: "Ce compte n'existe plus.",
+});
+
+/** The server's English messages of the rules routes, as texts for the form (read on each access, in the language in force). */
 export const ruleServerErrors: Record<string, string> = {
-  'Condition value cannot be empty': rt.emptyValue,
-  'Header name is required for header conditions': rt.emptyHeader,
-  'Forward action requires one valid email address': rt.badAddress,
-  'A regex pattern may have at most 200 characters': rt.badRegex,
-  'Regex pattern is invalid or too complex (possible catastrophic backtracking)':
-    'Une expression régulière est invalide ou trop complexe.',
-  'A user may have at most 100 regex conditions across enabled rules':
-    'Vous avez atteint la limite de 100 expressions régulières dans les règles actives.',
-  'Move destination folder not found for this account': "Ce dossier n'existe pas sur ce compte.",
-  'A rule may have at most 20 conditions': 'Une règle peut avoir 20 conditions au plus.',
-  'Account not found': "Ce compte n'existe plus.",
+  get 'Condition value cannot be empty'() {
+    return rt.emptyValue;
+  },
+  get 'Header name is required for header conditions'() {
+    return rt.emptyHeader;
+  },
+  get 'Forward action requires one valid email address'() {
+    return rt.badAddress;
+  },
+  get 'A regex pattern may have at most 200 characters'() {
+    return rt.badRegex;
+  },
+  get 'Regex pattern is invalid or too complex (possible catastrophic backtracking)'() {
+    return rse.badRegexPattern;
+  },
+  get 'A user may have at most 100 regex conditions across enabled rules'() {
+    return rse.regexLimit;
+  },
+  get 'Move destination folder not found for this account'() {
+    return rse.folderNotFound;
+  },
+  get 'A rule may have at most 20 conditions'() {
+    return rse.tooManyConditions;
+  },
+  get 'Account not found'() {
+    return rse.accountNotFound;
+  },
 };

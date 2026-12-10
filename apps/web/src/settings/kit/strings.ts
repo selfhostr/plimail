@@ -1,8 +1,10 @@
 // Texts shared by the settings sections. Each section keeps its own texts in `<section>/strings.ts`, so
 // sections stay in their own files; they move to the app's i18n with the rest of `src/strings.ts`.
+
+import { defineStrings, formatDate } from '../../i18n/core.ts';
 import type { PartId, SectionId } from '../sections.tsx';
 
-export const k = {
+export const k = defineStrings('settings.kit.strings.k', {
   cancel: 'Annuler',
   info: 'Plus d’informations',
   save: 'Enregistrer',
@@ -29,6 +31,7 @@ export const k = {
   /** The subtitle under the title of each page a tab stacks. */
   partHints: {
     behaviour: 'Comment le courrier réagit à vos actions.',
+    compose: 'La police, la taille et la couleur du texte de chaque nouveau message.',
     shortcuts: 'Les touches des actions de la liste des mails.',
     accounts: 'Vos boîtes mail, agendas CalDAV et carnets CardDAV, et leur état de synchronisation.',
     data: 'Exporter, importer, retirer un compte ou supprimer votre compte Plimail.',
@@ -43,7 +46,15 @@ export const k = {
     'whats-new': 'Les nouveautés des dernières versions.',
     advanced: "La version du serveur, la synchronisation et l'index de recherche.",
   } satisfies Record<PartId, string>,
-};
+});
+
+export const kAgo = defineStrings('settings.kit.strings.kAgo', {
+  now: "à l'instant",
+  minutes: (m: number) => `il y a ${m} min`,
+  hours: (h: number) => `il y a ${h} h`,
+  yesterday: 'hier',
+  days: (d: number) => `il y a ${d} jours`,
+});
 
 /** « il y a 3 min », « hier », « 12 mars » : when something last happened, from an ISO time. */
 export function ago(iso: string | null | undefined, now = Date.now()): string | null {
@@ -51,13 +62,13 @@ export function ago(iso: string | null | undefined, now = Date.now()): string | 
   const then = Date.parse(iso);
   if (Number.isNaN(then)) return null;
   const s = Math.max(0, Math.round((now - then) / 1000));
-  if (s < 45) return "à l'instant";
+  if (s < 45) return kAgo.now;
   const m = Math.round(s / 60);
-  if (m < 60) return `il y a ${m} min`;
+  if (m < 60) return kAgo.minutes(m);
   const h = Math.round(m / 60);
-  if (h < 24) return `il y a ${h} h`;
+  if (h < 24) return kAgo.hours(h);
   const d = Math.round(h / 24);
-  if (d === 1) return 'hier';
-  if (d < 7) return `il y a ${d} jours`;
-  return new Date(then).toLocaleDateString('fr-CH', { day: 'numeric', month: 'long', year: 'numeric' });
+  if (d === 1) return kAgo.yesterday;
+  if (d < 7) return kAgo.days(d);
+  return formatDate(then, { day: 'numeric', month: 'long', year: 'numeric' });
 }

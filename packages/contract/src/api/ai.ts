@@ -168,15 +168,24 @@ export const AiChatMessage = z.object({
 });
 export type AiChatMessage = z.infer<typeof AiChatMessage>;
 
+const AiChatMessageRef = z.object({ messageId: z.string().max(100) });
+
 export const AiChatContext = z.object({
-  /** What is being written now, as plain text. Given to the model as data, never as instructions. */
-  draft: z.object({
-    subject: z.string().max(1000),
-    text: z.string().max(AI_MAX_TEXT),
-    to: z.array(z.string().max(320)).max(100),
-  }),
-  /** The message being answered: the server reads it (and its thread) itself, from the user's own rows. */
-  replyTo: z.object({ messageId: z.string().max(100) }).nullable(),
+  /**
+   * What is being written now, as plain text. Given to the model as data, never as instructions. Null when
+   * nothing is (the Assistant of Courrier).
+   */
+  draft: z
+    .object({
+      subject: z.string().max(1000),
+      text: z.string().max(AI_MAX_TEXT),
+      to: z.array(z.string().max(320)).max(100),
+    })
+    .nullable(),
+  /** The message being answered (with a `draft` only): the server reads it and its thread itself. */
+  replyTo: AiChatMessageRef.nullable(),
+  /** The message open in the reading pane (without a `draft` only): read by the server like `replyTo`. */
+  message: AiChatMessageRef.nullable().optional(),
 });
 export type AiChatContext = z.infer<typeof AiChatContext>;
 

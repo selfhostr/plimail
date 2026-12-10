@@ -6,14 +6,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import type { z } from 'zod';
 import { api } from '../app/api.ts';
+import { currentLanguage, rememberLanguage, setLanguage } from '../i18n/core.ts';
+import { type Language, toLanguage } from '../i18n/languages.ts';
 import { setUndoNotices } from '../screens/mail/undo.ts';
 import { setCustomKeys } from '../shortcuts/custom.ts';
 import { setShortcutsEnabled, setTasksEnabled } from '../shortcuts/enabled.ts';
 import { type Theme, toTheme } from '../theme.ts';
 import { type Density, densityOf, layoutValue, type TextSize, textSizeOf } from './appearance.ts';
 
-export type { Theme };
-export type Language = 'fr' | 'en' | 'de';
+export type { Language, Theme };
 /**
  * The remote images setting as Réglages shows it: `unknown` blocks the senders the user does not know
  * (`remoteImages: ask`, `remoteImagesKnown: true`, the default), `block` blocks every sender (`ask`,
@@ -50,6 +51,14 @@ export function usePreferencesQuery() {
   useEffect(() => setCustomKeys(custom), [custom]);
   const tasks = query.data?.tasksEnabled === true;
   useEffect(() => setTasksEnabled(tasks), [tasks]);
+  // The language chosen on another device or browser follows the account; none chosen keeps the browser's.
+  const language = toLanguage(query.data?.language);
+  useEffect(() => {
+    if (language && language !== currentLanguage()) {
+      rememberLanguage(language);
+      void setLanguage(language);
+    }
+  }, [language]);
   const undoNotices = query.data?.undoNotices;
   useEffect(() => {
     if (undoNotices !== undefined) setUndoNotices(undoNotices);
@@ -81,7 +90,6 @@ export function usePatchPreferences() {
   });
 }
 
-const languages: readonly string[] = ['fr', 'en', 'de'];
 const undoDelays: readonly number[] = [0, 5, 10, 30];
 
 export type General = {
@@ -131,7 +139,7 @@ export function useGeneral() {
   const p = query.data;
   const general: General = {
     theme: toTheme(p?.theme),
-    language: languages.includes(p?.language ?? '') ? (p?.language as Language) : 'fr',
+    language: toLanguage(p?.language) ?? currentLanguage(),
     threads: p?.threadedView ?? true,
     accountColors: p?.showAccountColors ?? true,
     senderAddress: p?.showSenderAddress ?? true,
@@ -151,6 +159,12 @@ export function useGeneral() {
     query,
     patch,
     general,
+    /** Switches now, remembers it in this browser for the screens before sign-in, and keeps it on the account. */
+    setLanguage: (language: Language) => {
+      rememberLanguage(language);
+      void setLanguage(language);
+      patch.mutate({ language });
+    },
     setTextSize: (size: TextSize) => patch.mutate({ fontSize: size }),
     setDensity: (d: Density) => patch.mutate({ layout: layoutValue[d] }),
     setTheme: (theme: Theme) => patch.mutate({ theme: storedTheme[theme] }),

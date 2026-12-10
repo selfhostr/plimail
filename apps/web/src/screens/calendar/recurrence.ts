@@ -1,6 +1,8 @@
 // The recurrence of an event, as the editor holds it, and what it may say. A rule is only accepted when its dates
 // are known to come out right: the editor offers no "the 31st" (a month without one has no occurrence, and
 // servers differ on what they do then), no 29 February, and always a day of the rule that is the start's own day.
+import { locale } from '../../i18n/core.ts';
+import { tx } from './extra.ts';
 import { addDays, isoDay, parseIsoDay } from './zone.ts';
 
 export type Freq = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
@@ -226,76 +228,67 @@ export function fromWire(w: WireRule | null, start: Date): Rule | null {
   }
 }
 
-// --- French. ---
+// --- In words. ---
 
-const DAY_NAMES: Record<Weekday, string> = {
-  MO: 'lundi',
-  TU: 'mardi',
-  WE: 'mercredi',
-  TH: 'jeudi',
-  FR: 'vendredi',
-  SA: 'samedi',
-  SU: 'dimanche',
-};
-export const dayName = (d: Weekday): string => DAY_NAMES[d];
-export const ordinals = ['', 'premier', 'deuxième', 'troisième', 'quatrième'];
-
-function list(items: string[]): string {
-  if (items.length <= 1) return items.join('');
-  return `${items.slice(0, -1).join(', ')} et ${items[items.length - 1]}`;
-}
+export const dayName = (d: Weekday): string => tx.dayNames[d];
+/** "premier", "deuxième"…: the word for the Nth weekday of a month, empty out of 1 to 4. */
+export const ordinal = (n: number): string => tx.ordinals[n] ?? '';
 
 function dayOfMonth(n: number): string {
-  return n === 1 ? '1er' : String(n);
+  return tx.describe.dayOfMonth(n);
 }
 
 /** "Toutes les 2 semaines le lundi et le jeudi, 10 fois": the rule in words. */
 export function describe(rule: Rule, start: Date): string {
+  const d = tx.describe;
   const n = rule.interval;
   let text: string;
   switch (rule.freq) {
     case 'DAILY':
-      text = n === 1 ? 'Tous les jours' : `Tous les ${n} jours`;
+      text = d.daily(n);
       break;
     case 'WEEKLY': {
       const days = effectiveDays(rule, start);
-      const every = n === 1 ? 'Toutes les semaines' : `Toutes les ${n} semaines`;
+      const every = d.weekly(n);
       const workdays = days.join() === 'MO,TU,WE,TH,FR';
-      if (n === 1 && days.length === 7) text = 'Tous les jours';
-      else if (workdays) text = `${every} du lundi au vendredi`;
-      else text = `${every} ${list(days.map((d) => `le ${DAY_NAMES[d]}`))}`;
+      if (n === 1 && days.length === 7) text = d.daily(1);
+      else if (workdays) text = d.workdays(every);
+      else text = `${every} ${d.onDays(days.map(dayName))}`;
       break;
     }
     case 'MONTHLY': {
-      const every = n === 1 ? 'Tous les mois' : `Tous les ${n} mois`;
-      if (rule.monthly === 'day') text = `${every} le ${dayOfMonth(start.getUTCDate())}`;
+      const every = d.monthly(n);
+      if (rule.monthly === 'day') text = d.monthlyDay(every, dayOfMonth(start.getUTCDate()));
       else {
         const wd = weekdayOf(start);
-        const nth = rule.monthly === 'last' ? 'dernier' : (ordinals[nthOf(start)] ?? '');
-        text = `${every} le ${nth} ${DAY_NAMES[wd]}`;
+        const nth = rule.monthly === 'last' ? tx.last : ordinal(nthOf(start));
+        text = d.monthlyNth(every, nth, dayName(wd));
       }
       break;
     }
     default: {
-      const date = new Intl.DateTimeFormat('fr', { timeZone: 'UTC', day: 'numeric', month: 'long' }).format(
-        start,
-      );
-      const every = n === 1 ? 'Tous les ans' : `Tous les ${n} ans`;
-      text = `${every} le ${date.replace(/^1 /, '1er ')}`;
-    }
-  }
-  if (rule.end.kind === 'count') text += `, ${rule.end.count} fois`;
-  if (rule.end.kind === 'until') {
-    const until = parseIsoDay(rule.end.until);
-    if (until)
-      text += `, jusqu'au ${new Intl.DateTimeFormat('fr', {
+      const date = new Intl.DateTimeFormat(locale(), {
         timeZone: 'UTC',
         day: 'numeric',
         month: 'long',
-        year: 'numeric',
-      })
-        .format(until)
-        .replace(/^1 /, '1er ')}`;
+      }).format(start);
+      text = d.yearlyOn(d.yearly(n), d.date(date));
+    }
+  }
+  if (rule.end.kind === 'count') text += d.times(rule.end.count);
+  if (rule.end.kind === 'until') {
+    const until = parseIsoDay(rule.end.until);
+    if (until)
+      text += d.until(
+        d.date(
+          new Intl.DateTimeFormat(locale(), {
+            timeZone: 'UTC',
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric',
+          }).format(until),
+        ),
+      );
   }
   return text;
 }

@@ -1,5 +1,6 @@
 // French UI copy of the shell. It moves to `packages/i18n` (English keys, fr catalogue) when that lands.
-export const t = {
+import { defineStrings } from './i18n/core.ts';
+export const t = defineStrings('shell', {
   skipToContent: 'Aller au contenu',
   compose: 'Écrire',
   allInboxes: 'Toutes les boîtes',
@@ -894,6 +895,7 @@ export const t = {
       palette: 'Palette de commandes',
       settings: 'Ouvrir les réglages',
       sidebar: 'Replier ou déplier la colonne de gauche',
+      assistant: 'Ouvrir ou fermer l’assistant IA',
       help: 'Afficher cette aide',
       escape: 'Fermer une fenêtre ou un menu, quitter un champ',
       search: 'Chercher',
@@ -1007,6 +1009,7 @@ export const t = {
   /** The pages a tab stacks, under their own titles. */
   parts: {
     behaviour: 'Comportement',
+    compose: 'Rédaction',
     shortcuts: 'Raccourcis clavier',
     accounts: 'Comptes',
     data: 'Données et confidentialité',
@@ -1028,7 +1031,7 @@ export const t = {
     themeLight: 'Clair',
     themeSystem: 'Système',
     language: 'Langue',
-    languages: { fr: 'Français', en: 'English', de: 'Deutsch' },
+    toReview: 'à relire',
     textSize: 'Taille du texte',
     sizeSmall: 'Petite',
     sizeNormal: 'Normale',
@@ -1071,6 +1074,18 @@ export const t = {
     afterRemoveList: 'Revenir à la liste',
     afterRemoveNext: 'Ouvrir le mail suivant',
     afterRemovePrevious: 'Ouvrir le mail précédent',
+    composeFont: 'Police',
+    composeFontInfo:
+      'Appliquée à chaque nouveau message, réponse et transfert, et visible chez le destinataire.',
+    composeFontDefault: 'Par défaut du client',
+    composeSize: 'Taille',
+    composeSizeDefault: 'Par défaut',
+    composeColor: 'Couleur du texte',
+    composeColorDefault: 'Par défaut',
+    composePlain: 'Envoyer en texte brut',
+    composePlainHint: 'Sans mise en forme : les messages partent sans partie HTML.',
+    composePreview: 'Aperçu',
+    composePreviewText: 'Bonjour, voici un aperçu du texte de vos messages. 0123456789',
     undoNoticesHint: "Désactivé, déplacer, archiver ou supprimer s'applique tout de suite, sans « Annuler ».",
   },
   folders: {
@@ -1437,4 +1452,4 @@ export const t = {
       finish: 'Ouvrir mon courrier',
     },
   },
-} as const;
+} as const);

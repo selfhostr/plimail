@@ -29,6 +29,7 @@ export const k = {
   /** The subtitle under the title of each page a tab stacks. */
   partHints: {
     behaviour: 'Comment le courrier réagit à vos actions.',
+    compose: 'La police, la taille et la couleur du texte de chaque nouveau message.',
     shortcuts: 'Les touches des actions de la liste des mails.',
     accounts: 'Vos boîtes mail, agendas CalDAV et carnets CardDAV, et leur état de synchronisation.',
     data: 'Exporter, importer, retirer un compte ou supprimer votre compte Plimail.',

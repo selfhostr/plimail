@@ -147,15 +147,25 @@ struct ContactsView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 0)
+        .refreshable { await load() }
         .overlay {
             if !loaded {
                 ProgressView().tint(Color.ink2)
             } else if contacts.isEmpty {
-                EmptyState(
-                    text: failed
-                        ? String(localized: "Impossible de charger les contacts.")
-                        : query.isEmpty ? String(localized: "Aucun contact.") : String(localized: "Aucun résultat."))
+                if failed {
+                    EmptyState(
+                        text: String(localized: "Impossible de charger les contacts."), symbol: "exclamationmark.triangle"
+                    ) {
+                        loaded = false
+                        Task { await load() }
+                    }
+                } else if query.isEmpty {
+                    EmptyState(text: String(localized: "Aucun contact."), symbol: "person.2")
+                } else {
+                    EmptyState(text: String(localized: "Aucun résultat."), symbol: "magnifyingglass")
+                }
             }
         }
     }

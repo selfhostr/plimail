@@ -27,6 +27,7 @@ export const k: Shape<typeof frK> = {
   /** The subtitle under the title of each page a tab stacks. */
   partHints: {
     behaviour: 'How mail reacts to your actions.',
+    compose: 'The font, size and color of the text of each new message.',
     shortcuts: 'The keys for the actions of the message list.',
     accounts: 'Your mailboxes, CalDAV calendars and CardDAV address books, and their sync status.',
     data: 'Export, import, remove an account or delete your Plimail account.',

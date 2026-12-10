@@ -3,8 +3,8 @@
 import type { RouteById } from '@plimail/client';
 import type { z } from 'zod';
 import { formatDate, formatNumber } from '../../i18n/core.ts';
-import { tcUnits } from './strings.ts';
 import type { ComposeFontValue } from './defaults.ts';
+import { tcUnits } from './strings.ts';
 
 type BodyOf<Id extends 'mailSend.send' | 'mailSend.saveDraft' | 'mailSend.createScheduled'> = z.input<
   NonNullable<RouteById<Id>['body']>

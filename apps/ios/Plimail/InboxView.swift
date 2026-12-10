@@ -210,8 +210,7 @@ struct InboxView: View {
 
     private var list: some View {
         let shown = displayed
-        let today = results == nil ? shown.filter { $0.date.map(Calendar.current.isDateInToday) ?? false } : []
-        let older = results == nil ? shown.filter { !($0.date.map(Calendar.current.isDateInToday) ?? false) } : []
+        let (today, older) = results == nil ? Self.splitByDay(shown) : ([], [])
         return List {
             if results != nil, !shown.isEmpty {
                 SectionLabel(text: String(localized: "Résultats"), top: 10).listRowStyle()
@@ -249,6 +248,21 @@ struct InboxView: View {
         .environment(\.defaultMinListRowHeight, 0)
         .refreshable { await sync() }
         .overlay { placeholder }
+    }
+
+    /// Today's messages and the older ones, in one pass: the list is drawn again with each change.
+    private static func splitByDay(_ messages: [MessageSummary]) -> ([MessageSummary], [MessageSummary]) {
+        let calendar = Calendar.current
+        var today: [MessageSummary] = []
+        var older: [MessageSummary] = []
+        for message in messages {
+            if let date = message.date, calendar.isDateInToday(date) {
+                today.append(message)
+            } else {
+                older.append(message)
+            }
+        }
+        return (today, older)
     }
 
     private func row(_ message: MessageSummary, index: Int, showsPreview: Bool) -> some View {

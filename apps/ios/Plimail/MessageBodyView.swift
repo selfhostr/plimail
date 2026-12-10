@@ -135,9 +135,7 @@ struct MessageBodyView: UIViewRepresentable {
     func makeCoordinator() -> BodyCoordinator { BodyCoordinator() }
 
     func makeUIView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
-        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        let configuration = BodyWebViews.configuration()
         configuration.setURLSchemeHandler(context.coordinator, forURLScheme: BodyDocument.scheme)
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.isOpaque = false
@@ -171,6 +169,28 @@ struct MessageBodyView: UIViewRepresentable {
             coordinator.fitted = false
             view.loadHTMLString(html, baseURL: BodyDocument.baseURL)
         }
+    }
+}
+
+/// What the body web views share: one data store that keeps nothing on disk, and a web view made once the mail is
+/// on screen, so that the first message opened does not wait for WebKit to start its processes.
+@MainActor
+enum BodyWebViews {
+    private static let dataStore = WKWebsiteDataStore.nonPersistent()
+    private static var warm: WKWebView?
+
+    static func configuration() -> WKWebViewConfiguration {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = dataStore
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        return configuration
+    }
+
+    static func warmUp() {
+        guard warm == nil else { return }
+        let view = WKWebView(frame: .zero, configuration: configuration())
+        view.loadHTMLString("<!doctype html><html><body></body></html>", baseURL: nil)
+        warm = view
     }
 }
 

@@ -99,11 +99,14 @@ public struct MessageSummary: Sendable, Hashable, Codable, Identifiable {
     public var isRead: Bool
     public var isStarred: Bool
     public var hasAttachments: Bool
+    /// Who it was sent to; nil in a list this phone kept before it knew them.
+    public var to: [MailAddress]?
 
     public init(
         id: String, accountId: String, subject: String?, fromName: String?, fromEmail: String?, date: Date?,
-        snippet: String?, isRead: Bool, isStarred: Bool = false, hasAttachments: Bool = false
+        snippet: String?, isRead: Bool, isStarred: Bool = false, hasAttachments: Bool = false, to: [MailAddress]? = nil
     ) {
+        self.to = to
         self.id = id
         self.accountId = accountId
         self.subject = subject
@@ -117,6 +120,18 @@ public struct MessageSummary: Sendable, Hashable, Codable, Identifiable {
     }
 
     public var sender: String { fromName?.nilIfEmpty ?? fromEmail ?? "" }
+
+    /// The name a list row shows: the sender, or for mail the user sent, who it went to ("Mathieu, Sophie"), as
+    /// the web's list does: in Envoyés every row would otherwise read the user's own name. Mail sent only to the
+    /// user's own addresses keeps the sender. `ownAddresses` are lower case.
+    public func listName(ownAddresses: Set<String>) -> String {
+        guard let from = fromEmail?.trimmingCharacters(in: .whitespaces).lowercased(), ownAddresses.contains(from)
+        else { return sender }
+        let others = (to ?? []).filter {
+            !ownAddresses.contains($0.email.trimmingCharacters(in: .whitespaces).lowercased())
+        }
+        return others.isEmpty ? sender : others.map(\.label).joined(separator: ", ")
+    }
 
     /// The first letter of the sender, for the avatar.
     public var senderInitial: String { sender.first.map { String($0).uppercased() } ?? "?" }

@@ -385,7 +385,14 @@ final class AppModel {
         do {
             let result = try await client.unlock(pin: pin)
             switch result {
-            case .unlocked: locked = false
+            case .unlocked:
+                locked = false
+                // A PIN set before the server counted its digits: the server learns its length from this unlock.
+                if var settings = lockSettings, settings.pinLength == nil, (4...6).contains(pin.count) {
+                    settings.pinLength = pin.count
+                    lockSettings = settings
+                    rememberSession()
+                }
             case .signedOut: sessionEnded()
             case .wrongPin: break
             }

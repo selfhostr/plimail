@@ -541,6 +541,7 @@ export const part2: Pick<
       folderRename: 'Ordner umbenennen (in der Seitenleiste)',
       folderMenu: 'Ordnermenü (in der Seitenleiste)',
       listArrows: 'Liste durchblättern und Nachricht öffnen (↑ ↓, Pos1, Ende, Bild↑, Bild↓)',
+      assistant: 'KI-Assistent öffnen oder schliessen',
       next: 'Nächste Nachricht',
       previous: 'Vorherige Nachricht',
       open: 'Nachricht öffnen',

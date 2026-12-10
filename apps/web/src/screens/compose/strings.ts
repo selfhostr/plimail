@@ -55,3 +55,17 @@ export const tcUnits = defineStrings('screens.compose.strings.tcUnits', {
   kilo: 'Ko',
   mega: 'Mo',
 });
+
+/** The names of the text colours of the composer and of Réglages › Rédaction. */
+export const tcColors = defineStrings('screens.compose.strings.tcColors', {
+  black: 'Noir',
+  darkGray: 'Gris foncé',
+  red: 'Rouge',
+  orange: 'Orange',
+  ochre: 'Ocre',
+  green: 'Vert',
+  blue: 'Bleu',
+  purple: 'Violet',
+  pink: 'Rose',
+  gray: 'Gris',
+});

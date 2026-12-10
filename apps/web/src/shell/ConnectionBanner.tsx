@@ -1,4 +1,5 @@
 import { type SyncView, useSyncState } from '../app/sync.ts';
+import { locale } from '../i18n/core.ts';
 import { t } from '../strings.ts';
 import s from './ConnectionBanner.module.css';
 import { dayDiff } from './when.ts';
@@ -12,9 +13,9 @@ export function latestSync(accounts: SyncView['accounts']): Date | null {
 }
 
 export function lastSyncLabel(at: Date, now: Date): string {
-  const time = at.toLocaleTimeString('fr', { hour: '2-digit', minute: '2-digit' });
+  const time = at.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
   if (dayDiff(at, now) === 0) return t.lastSyncAt(time);
-  return t.lastSyncOn(at.toLocaleDateString('fr', { day: 'numeric', month: 'short' }), time);
+  return t.lastSyncOn(at.toLocaleDateString(locale(), { day: 'numeric', month: 'short' }), time);
 }
 
 /** A thin line at the top of the page once the live connection has been down for 5 s. */

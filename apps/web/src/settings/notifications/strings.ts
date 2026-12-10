@@ -1,4 +1,5 @@
-export const n = {
+import { defineStrings } from '../../i18n/core.ts';
+export const n = defineStrings('settings.notifications.strings.n', {
   soundTitle: 'Son',
   soundLabel: 'Son d’un nouveau mail',
   soundNone: 'Aucun son',
@@ -79,4 +80,4 @@ export const n = {
   vipAdded: (address: string) => `Les mails de ${address} notifieront toujours.`,
   saveFailed: "Le réglage de notification n'a pas pu être enregistré.",
   vipRemoved: (address: string) => `${address} n'est plus un expéditeur important.`,
-};
+});

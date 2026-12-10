@@ -11,7 +11,8 @@ import { useAiRun, useAiSettings } from './queries.ts';
 import { ResultPanel } from './ResultPanel.tsx';
 import { languageLabel, languages, ta } from './strings.ts';
 
-export const readItems: readonly AiMenuItem[] = [
+/** A function, not a constant: the labels follow the language in force. */
+export const readItems = (): readonly AiMenuItem[] => [
   { id: 'summarize', glyph: '≡', ...ta.read.summarize },
   { id: 'reply', glyph: '↩', ...ta.read.reply },
   { id: 'translate', glyph: 'A', ...ta.read.translate },
@@ -67,7 +68,7 @@ export function useReadAssistant(message: Message | undefined, { onReplyDraft }:
     <AiMenu
       label={ta.assistant}
       field={{ label: ta.askLabel, placeholder: ta.askPlaceholder }}
-      items={readItems}
+      items={readItems()}
       onAsk={(prompt) => act('ask', { prompt })}
       onAction={onAction}
       crossOffset={18}

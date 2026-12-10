@@ -38,11 +38,11 @@ export const RegisterPushDeviceBody = z.object({
     auth: z.string().regex(base64url).min(22).max(24),
   }),
   appVersion: z.string().trim().min(1).max(32),
-  /** BCP 47, e.g. `fr-CH`. */
+  /** BCP 47, e.g. `fr-CH`. iOS adds the user's preferences as extensions (`fr-CH-u-hc-h23-mu-celsius`). */
   locale: z
     .string()
-    .regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,4}$/)
-    .max(35),
+    .regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,15}$/)
+    .max(128),
   /** Let the push carry the sender and subject. Default false: the app fetches the message. */
   previews: z.boolean().optional(),
 });

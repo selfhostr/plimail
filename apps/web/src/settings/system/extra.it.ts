@@ -24,13 +24,18 @@ export const dg: Shape<typeof fr> = {
   serverTitle: '== Server ==',
   serverUnavailable: 'parte server non disponibile',
   node: (node: string, uptime: number) => `Node: ${node}, attivo da ${uptime} s`,
-  database: (state: string, latest: string, count: number) => `Database: ${state}, migrazione ${latest} (${count})`,
+  database: (state: string, latest: string, count: number) =>
+    `Database: ${state}, migrazione ${latest} (${count})`,
   databaseOk: (ms: number | null) => `ok (${ms ?? '?'} ms)`,
   databaseDown: 'non risponde',
-  totals: (accounts: number, folders: number, messages: number, flags: number) => `Totale: ${accounts} account, ${folders} cartelle, ${messages} messaggi in cache, ${flags} modifiche di flag in attesa`,
-  serverAccount: (ref: string, provider: string, oauth: boolean, on: boolean) => `Account ${ref}: ${provider}, ${oauth ? 'OAuth' : 'password'}, ${on ? 'attivo' : 'disattivato'}`,
-  serverEngine: (state: string, mode: string, connected: boolean, idling: boolean, problem: boolean) => `  motore: ${state}, modalità ${mode}, ${connected ? 'connesso' : 'non connesso'}, ${idling ? 'IDLE attivo' : 'IDLE non attivo'}${problem ? ', problema segnalato' : ''}`,
-  serverSync: (age: number | null, folders: number, messages: number, flags: number) => `  ultima sincronizzazione ${age ?? '?'} s fa, ${folders} cartelle, ${messages} messaggi, ${flags} flag in attesa`,
+  totals: (accounts: number, folders: number, messages: number, flags: number) =>
+    `Totale: ${accounts} account, ${folders} cartelle, ${messages} messaggi in cache, ${flags} modifiche di flag in attesa`,
+  serverAccount: (ref: string, provider: string, oauth: boolean, on: boolean) =>
+    `Account ${ref}: ${provider}, ${oauth ? 'OAuth' : 'password'}, ${on ? 'attivo' : 'disattivato'}`,
+  serverEngine: (state: string, mode: string, connected: boolean, idling: boolean, problem: boolean) =>
+    `  motore: ${state}, modalità ${mode}, ${connected ? 'connesso' : 'non connesso'}, ${idling ? 'IDLE attivo' : 'IDLE non attivo'}${problem ? ', problema segnalato' : ''}`,
+  serverSync: (age: number | null, folders: number, messages: number, flags: number) =>
+    `  ultima sincronizzazione ${age ?? '?'} s fa, ${folders} cartelle, ${messages} messaggi, ${flags} flag in attesa`,
   savedError: (code: string) => `  errore registrato: ${code}`,
   recentErrors: (list: string) => `  errori recenti: ${list}`,
   none: 'nessuno',

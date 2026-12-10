@@ -80,6 +80,50 @@ also makes the keys saved for the previous address unreadable: those users enter
   CalDAV hrefs and URLs in calendar log lines keep the host and a 12-character hash of the whole value, never
   the path (`/calendars/<address>/...`). Errors stored on the account and shown to the user keep their words.
 
+## Post-quantum
+
+Someone can record encrypted traffic today and try to read it once quantum computers exist. A hybrid key
+exchange protects against that. Here is where Plimail has it and where it does not.
+
+Post-quantum:
+
+- Outgoing TLS from the API (IMAP, SMTP, CalDAV, OAuth, image proxy) when the server on the other side supports it.
+  Node 22 with OpenSSL 3.5 offers `X25519MLKEM768` by default. Never set `ecdhCurve`: Outlook, iCloud and Zoho do
+  not have the hybrid and would refuse the connection. At start the API logs
+  `tls post-quantum key exchange available` (a warning if it is false), and `tlsPostQuantum.test.ts` fails when
+  a Node, OpenSSL or image upgrade drops the group.
+- The Cloudflare edge and the `cloudflared` tunnel (cloudflared 2026.5 or later, post-quantum by default, with a
+  fallback to classic when it fails).
+- iOS 26 and later, for the app's own connections.
+
+Not post-quantum:
+
+- Web Push to browsers. The standard imposes P-256, so a browser cannot do better.
+- PGP, until openpgp.js supports post-quantum keys.
+- Signatures and passkeys (DKIM, TLS certificates, WebAuthn).
+- iOS 17 to 25, Android, and any IMAP or SMTP server without the hybrid. The connection works, with classic
+  key exchange only.
+
+Native push with X-Wing (a hybrid key encapsulation) is in progress in another change.
+
+### If a secret leaks
+
+Rotate only what leaked, in this order of impact.
+
+- `SESSION_SECRET`: change it and restart. Everyone is signed out.
+- Push relay token: make a new one (`openssl rand -hex 32`), put its SHA-256 in `RELAY_INSTANCES` on the relay,
+  set `PUSH_RELAY_TOKEN` on the instance, restart both.
+- VAPID keys: generate a new pair (`npx web-push generate-vapid-keys`) and set both variables. Browser
+  subscriptions are bound to the old key, so every browser must subscribe again (the user turns notifications
+  off and on).
+- Tunnel token: in the Cloudflare dashboard, refresh the tunnel token and restart `cloudflared` with the new one.
+- FCM service account: create a new key in the Firebase project, point `FCM_SERVICE_ACCOUNT_FILE` at it,
+  restart the relay, then delete the old key.
+- APNs key: create a new `.p8` in the Apple Developer account, set `APNS_KEY_FILE` and `APNS_KEY_ID`, restart
+  the relay, then revoke the old key.
+- `ENCRYPTION_KEY`: there is no rotation tool. This is a gap. If it leaks, the stored mail credentials must be
+  considered exposed: change the passwords at the providers, and every account must be added again.
+
 ## Reporting a vulnerability
 
 See [`SECURITY.md`](../SECURITY.md): use GitHub private vulnerability reporting

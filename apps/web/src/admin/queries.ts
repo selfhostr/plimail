@@ -253,3 +253,31 @@ export function useDeleteSystemEmail() {
     onSettled: () => qc.invalidateQueries({ queryKey: ['admin.getSystemEmail'] }),
   });
 }
+
+// ── Backup and restore ─────────────────────────────────────────────────────
+
+export function useBackupReauth() {
+  return useQuery({
+    queryKey: ['admin.backupReauth'],
+    queryFn: ({ signal }) => api.call(route('admin.backupReauth'), {}, { signal }),
+  });
+}
+
+export function useBackupConfirm() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { password?: string; totpCode?: string }) =>
+      api.call(route('admin.backupConfirm'), { body }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['admin.backupReauth'] }),
+  });
+}
+
+export function useBackupPrepare() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { includeSecrets: boolean; passphrase: string }) =>
+      api.call(route('admin.backupPrepare'), { body }),
+    // A refusal for a lapsed confirmation sends the page back to the confirmation.
+    onError: () => qc.invalidateQueries({ queryKey: ['admin.backupReauth'] }),
+  });
+}

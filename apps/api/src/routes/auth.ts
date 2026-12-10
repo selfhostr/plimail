@@ -91,6 +91,15 @@ const RESET_LINK_MS = 60 * 60 * 1000;
 const UNLOCK_FAILS = 5;
 const UNLOCK_WINDOW_MS = 15 * 60 * 1000;
 const LOCK_PIN_RE = /^\d{4,6}$/;
+/** Where the PIN's length is kept: `users.preferences`, no column of its own. Only the hash proves a PIN. */
+const PIN_LENGTH_KEY = 'lockPinLength';
+function storedPinLength(preferences: unknown): number | null {
+  const v =
+    preferences && typeof preferences === 'object'
+      ? (preferences as Record<string, unknown>)[PIN_LENGTH_KEY]
+      : null;
+  return typeof v === 'number' && Number.isInteger(v) && v >= 4 && v <= 6 ? v : null;
+}
 const AVATAR_RE = /^data:image\/(jpeg|png|gif|webp);base64,/;
 const REGISTRATION_LOCK = 7936352;
 const RECOVERY_EMAIL_LOCK = 7936353;
@@ -682,7 +691,7 @@ export function registerAuthRoutes(api: Api): void {
     const session = c.get('session');
     const user = await deps.db
       .selectFrom('users')
-      .select([...USER_COLUMNS, 'password_hash', 'lock_pin_hash'])
+      .select([...USER_COLUMNS, 'password_hash', 'lock_pin_hash', 'preferences'])
       .where('id', '=', c.get('userId'))
       .executeTakeFirst();
     if (!user) return c.json({ error: 'Not authenticated' }, 401);
@@ -692,6 +701,7 @@ export function registerAuthRoutes(api: Api): void {
         ...authUser(user),
         hasPassword: !!user.password_hash,
         hasLockPin: !!user.lock_pin_hash,
+        lockPinLength: user.lock_pin_hash ? storedPinLength(user.preferences) : null,
         locked: session.data.locked === true,
       },
     });
@@ -738,6 +748,16 @@ export function registerAuthRoutes(api: Api): void {
       return c.json({ error: 'Incorrect PIN', attemptsLeft: Math.max(0, UNLOCK_FAILS - fail.count) }, 401);
     }
     deps.auth.limiter.reset(failKey);
+    // A PIN set before the length was kept: the one just verified tells it.
+    if (LOCK_PIN_RE.test(pin)) {
+      await deps.db
+        .updateTable('users')
+        .set({
+          preferences: sql`COALESCE(preferences, '{}'::jsonb) || ${JSON.stringify({ [PIN_LENGTH_KEY]: pin.length })}::jsonb`,
+        })
+        .where('id', '=', userId)
+        .execute();
+    }
     // The dedicated path: a plain `locked = false` is not saved over a stored lock.
     c.get('session').unlock();
     return c.json({ ok: true as const });
@@ -776,7 +796,14 @@ export function registerAuthRoutes(api: Api): void {
     const refused = await pinChangeRefusal(c, body.currentPin);
     if (refused) return refused;
     const hash = await hashPassword(pin, PIN_COST);
-    await deps.db.updateTable('users').set({ lock_pin_hash: hash }).where('id', '=', userId).execute();
+    await deps.db
+      .updateTable('users')
+      .set({
+        lock_pin_hash: hash,
+        preferences: sql`COALESCE(preferences, '{}'::jsonb) || ${JSON.stringify({ [PIN_LENGTH_KEY]: pin.length })}::jsonb`,
+      })
+      .where('id', '=', userId)
+      .execute();
     return c.json({ ok: true as const });
   });
 
@@ -785,7 +812,14 @@ export function registerAuthRoutes(api: Api): void {
     const refused = await pinChangeRefusal(c, body.currentPin);
     if (refused === null) return c.json({ ok: true as const });
     if (refused) return refused;
-    await deps.db.updateTable('users').set({ lock_pin_hash: null }).where('id', '=', userId).execute();
+    await deps.db
+      .updateTable('users')
+      .set({
+        lock_pin_hash: null,
+        preferences: sql`COALESCE(preferences, '{}'::jsonb) - ${PIN_LENGTH_KEY}::text`,
+      })
+      .where('id', '=', userId)
+      .execute();
     return c.json({ ok: true as const });
   });
 

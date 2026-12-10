@@ -35424,6 +35424,14 @@
           "hasLockPin": {
             "type": "boolean"
           },
+          "lockPinLength": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 4,
+            "maximum": 6
+          },
           "locked": {
             "type": "boolean"
           }
@@ -35437,6 +35445,7 @@
           "totpEnabled",
           "hasPassword",
           "hasLockPin",
+          "lockPinLength",
           "locked"
         ]
       },

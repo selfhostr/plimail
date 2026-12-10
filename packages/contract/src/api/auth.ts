@@ -28,6 +28,8 @@ export const TotpEnabledBody = OkBody.extend({ recoveryCodes: z.array(z.string()
 export const MeUser = AuthUser.extend({
   hasPassword: z.boolean(),
   hasLockPin: z.boolean(),
+  /** Digits of the lock PIN (4 to 6), so the lock screen draws that many boxes; null while not known. */
+  lockPinLength: z.number().int().min(4).max(6).nullable(),
   locked: z.boolean(),
 });
 

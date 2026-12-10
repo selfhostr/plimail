@@ -243,6 +243,26 @@ describe('the lock screen', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/Code incorrect\. Encore 4 essais/);
   });
 
+  it('draws as many boxes as the PIN has digits and unlocks on the last one, without Enter', async () => {
+    resetMockSession('locked');
+    const sent: unknown[] = [];
+    server.use(
+      mock('auth.me', () => ({ user: { ...fx.me, hasLockPin: true, lockPinLength: 4, locked: true } })),
+    );
+    server.events.on('request:start', async ({ request }) => {
+      if (request.url.endsWith('/api/auth/unlock')) sent.push(await request.clone().json());
+    });
+    const { container } = await renderApp('/mail');
+    const input = (await screen.findByLabelText('Code PIN')) as HTMLInputElement;
+    expect(input.maxLength).toBe(4);
+    expect(container.querySelectorAll('[aria-hidden="true"] > span').length).toBe(4);
+    const u = user();
+    await u.type(input, '123');
+    expect(sent).toEqual([]);
+    await u.type(input, '4');
+    await waitFor(() => expect(sent).toEqual([{ pin: '1234' }]));
+  });
+
   it('says only that the code is wrong when the server gives no count', async () => {
     resetMockSession('locked');
     server.use(mock('auth.unlock', () => ({ error: 'Incorrect PIN' }), 401));

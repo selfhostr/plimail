@@ -7,11 +7,12 @@ import Image from '@tiptap/extension-image';
 import { Color, TextStyle } from '@tiptap/extension-text-style';
 import { EditorContent, type Editor as TiptapEditor, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { Suspense, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Dialog, DialogTrigger, Input, Popover } from 'react-aria-components';
 import { EmojiPicker } from '../../emoji/lazy.tsx';
 import { t } from '../../strings.ts';
 import s from './Compose.module.css';
+import { type ComposeFontValue, composeStyleOf, EDITOR_COLORS } from './defaults.ts';
 import {
   IconColor,
   IconEmoji,
@@ -25,7 +26,7 @@ import {
 import { cleanPastedHtml } from './paste.ts';
 
 /** Colours of the text: the ones a mail reader shows well on a white or a dark page. */
-const COLORS = ['#d93025', '#e8710a', '#b08800', '#188038', '#1a73e8', '#9334e6', '#c2185b', '#5f6368'];
+const COLORS = EDITOR_COLORS;
 
 export type EditorChange = { html: string; text: string };
 
@@ -39,12 +40,20 @@ export function normalizeHref(value: string): string | null {
   return `https://${v}`;
 }
 
+function cssText(style: CSSProperties): string {
+  return Object.entries(style as Record<string, string | number>)
+    .map(([k, v]) => `${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}:${v}`)
+    .join(';');
+}
+
 function filesOf(data: DataTransfer | null): File[] {
   return data ? [...data.files] : [];
 }
 
 export function useComposeEditor(opts: {
   html: string;
+  /** The writing defaults: the editor shows the text as it will be sent. */
+  font?: ComposeFontValue;
   onChange: (change: EditorChange) => void;
   onSend: () => void;
   /** Pictures pasted into the text. */
@@ -104,6 +113,7 @@ export function useComposeEditor(opts: {
         'aria-multiline': 'true',
         role: 'textbox',
         class: s.prose ?? '',
+        style: cssText(composeStyleOf(opts.font)),
       },
     },
     onUpdate: ({ editor }) => latest.current.onChange({ html: editor.getHTML(), text: editor.getText() }),

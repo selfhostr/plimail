@@ -80,8 +80,12 @@ export function textToHtml(text: string): string {
 }
 
 function wrapFont(html: string, font: ComposeFont | undefined): string {
-  if (!font || (!font.family && !font.size)) return html;
-  const style = [font.family && `font-family:${font.family}`, font.size && `font-size:${font.size}`]
+  if (!font || (!font.family && !font.size && !font.color)) return html;
+  const style = [
+    font.family && `font-family:${font.family}`,
+    font.size && `font-size:${font.size}`,
+    font.color && `color:${font.color}`,
+  ]
     .filter(Boolean)
     .join(';');
   return `<div style="${style}">${html}</div>`;

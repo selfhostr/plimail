@@ -10,12 +10,53 @@ joue le test UI contre `MockServer/`.
 2. Dans `Local.xcconfig`, mettez votre `DEVELOPMENT_TEAM` (Xcode › Réglages › Comptes, une Personal Team gratuite suffit).
 3. Changez `PLIMAIL_BUNDLE_ID` pour un identifiant à vous, un par équipe Apple (un `Local.xcconfig` d'avant les
    notifications qui change `PRODUCT_BUNDLE_IDENTIFIER` doit passer à `PLIMAIL_BUNDLE_ID` : l'extension de
-   notification prend `<PLIMAIL_BUNDLE_ID>.notifications`, et Xcode refuse une extension hors de l'identifiant de l'app).
+   notification prend `<PLIMAIL_BUNDLE_ID>.notifications`, celle des widgets `<PLIMAIL_BUNDLE_ID>.widgets`, et Xcode
+   refuse une extension hors de l'identifiant de l'app). Pour que les widgets affichent vos mails, ajoutez
+   `PLIMAIL_USE_APP_GROUP = YES` (voir « Widgets » plus bas).
 4. `brew install go xcodegen && scripts/build-pgpcore.sh && xcodegen generate`, puis ouvrez `Plimail.xcodeproj` et
    choisissez votre iPhone (`scripts/build-pgpcore.sh` construit l'OpenPGP de l'app, voir plus bas ; à relancer
    après un changement dans `PGPCore/`).
 5. Sur l'iPhone, la première fois : Réglages › Général › VPN et gestion de l'appareil › faire confiance au développeur.
 6. Avec une Personal Team, l'app expire au bout de 7 jours : relancez-la depuis Xcode.
+
+## Widgets
+
+L'extension `Widgets/` (cible `PlimailWidgets`, identifiant `<PLIMAIL_BUNDLE_ID>.widgets`, embarquée dans l'app)
+ajoute trois widgets, à poser depuis l'écran d'accueil ou l'écran verrouillé (appui long › Modifier › Ajouter un
+widget › Plimail) :
+
+- **Non lus** (petit, et écran verrouillé : rond, rectangle, ligne) : le nombre de messages non lus des boîtes de
+  réception, toutes ou une seule (appui long sur le widget › Modifier le widget › Boîte).
+- **Derniers mails** (moyen : 3, grand : 5) : les derniers non lus, expéditeur, objet et heure ; un tap ouvre le
+  message dans l'app (lien `plimail-widget://message/<compte>/<message>`, traité comme le tap d'une notification).
+  Même choix de boîte.
+- **À venir** (petit, moyen, rectangle de l'écran verrouillé) : les prochains événements des 7 jours qui viennent ;
+  un tap ouvre l'Agenda.
+
+Les widgets ne vont jamais sur le réseau : ils lisent un instantané (`PlimailKit/Sources/PlimailWidgetData`,
+`widget-snapshot.json`) que l'app écrit dans le conteneur du groupe d'apps `group.<PLIMAIL_BUNDLE_ID>`
+(`Plimail/WidgetFeed.swift`) quand elle s'ouvre, quand elle passe en arrière-plan et quand une notification arrive
+pendant qu'elle tourne, puis elle demande à iOS de redessiner les widgets. Avec les notifications, l'extension de
+notification ajoute aussi le nouveau mail à l'instantané sans attendre l'app. Si un code PIN verrouille l'app
+(Réglages › Verrouillage, avec un délai), les widgets n'affichent que les nombres, jamais un expéditeur, un objet ou un
+événement. À la déconnexion, l'instantané est effacé.
+
+Le partage passe par le groupe d'apps, une capability à signer :
+
+1. Dans `Local.xcconfig` : `PLIMAIL_USE_APP_GROUP = YES` (déjà compris dans `PLIMAIL_PUSH = YES`), puis
+   `xcodegen generate`. L'app et les deux extensions sont alors signées avec le groupe `group.<PLIMAIL_BUNDLE_ID>`
+   (`Plimail-AppGroup.entitlements`, `Widgets/Widgets.entitlements`,
+   `NotificationService/NotificationService.entitlements`).
+2. Dans Xcode, pour les cibles **Plimail**, **PlimailWidgets** et **NotificationService** : Signing & Capabilities,
+   votre équipe choisie, « Automatically manage signing » coché ; la section **App Groups** doit montrer
+   `group.<PLIMAIL_BUNDLE_ID>` coché. S'il est rouge ou décoché, cochez-le (ou le bouton ↻) : Xcode l'enregistre
+   pour votre équipe.
+3. Lancez l'app une fois et connectez-vous : les widgets se remplissent.
+
+Une Personal Team gratuite accepte en général les App Groups (pas les notifications). Si Xcode refuse quand même
+(« Personal development teams … do not support the App Groups capability »), remettez
+`PLIMAIL_USE_APP_GROUP = NO` : l'app s'installe comme avant et les widgets affichent « Ouvrez Plimail » au lieu de
+vos mails. Avec une Personal Team, chaque extension compte comme un identifiant d'app (10 par semaine au plus).
 
 ## OpenPGP
 

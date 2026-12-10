@@ -10,6 +10,7 @@ export * from './api/categories.ts';
 export * from './api/contact-groups.ts';
 export * from './api/contacts.ts';
 export * from './api/dav-discovery.ts';
+export * from './api/labels.ts';
 export * from './api/mail-actions.ts';
 export * from './api/mail-read.ts';
 export * from './api/mail-send.ts';

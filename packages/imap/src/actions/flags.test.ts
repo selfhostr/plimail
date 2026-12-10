@@ -51,7 +51,7 @@ describe('setFlags', () => {
     const t = inbox(add);
     const report = await setFlags(t.withClient, [ref(1), ref(2)], ['\\Seen'], 'add', { retryDelayMs: 0 });
     expect(add).toHaveBeenLastCalledWith('1,2', ['\\Seen'], { uid: true });
-    expect(report).toEqual({ applied: [ref(1), ref(2)], gone: [], refused: [] });
+    expect(report).toEqual({ applied: [ref(1), ref(2)], gone: [], refused: [], skipped: [] });
   });
   it('remove mode removes', async () => {
     const t = inbox();
@@ -70,7 +70,12 @@ describe('setFlags', () => {
     const t = inbox();
     const other = ref(2, { messageId: '<someone-else@x>' });
     const report = await setFlags(t.withClient, [other, ref(9)], ['\\Seen'], 'add');
-    expect(report).toEqual({ applied: [], gone: [ref(9)], refused: [{ ref: other, reason: 'mismatch' }] });
+    expect(report).toEqual({
+      applied: [],
+      gone: [ref(9)],
+      refused: [{ ref: other, reason: 'mismatch' }],
+      skipped: [],
+    });
     expect(t.stores()).toEqual([]);
   });
   it('a message without Message-ID is flagged only when its UIDVALIDITY was checked', async () => {

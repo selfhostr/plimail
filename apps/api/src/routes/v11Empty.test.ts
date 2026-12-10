@@ -9,8 +9,6 @@ const H = { 'Content-Type': 'application/json', 'X-Requested-With': 'Plimail' };
 /** The documented 404 and 409 answers are `not_available`; the exceptions are named here. */
 const EXPECTED_STATUS: Record<string, number> = {
   'ai.status': 200,
-  'apiTokens.self': 401,
-  'apiTokens.create': 403,
   'oidc.start': 302,
   'oidc.callback': 302,
 };
@@ -76,7 +74,7 @@ describe('every route of v11EmptyRoutes', () => {
         body: route.method === 'GET' ? undefined : '{}',
         redirect: 'manual',
       });
-      expect(res.status, route.id).toBe(route.id === 'apiTokens.self' ? 401 : expectedStatus(route));
+      expect(res.status, route.id).toBe(expectedStatus(route));
     }
   });
 

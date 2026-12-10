@@ -1,8 +1,10 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { adminMock } from '../../mocks/admin.ts';
 import { server } from '../../mocks/server.ts';
 import {
+  API_TOKEN,
   PASSWORD,
   RECOVERY_CODES,
   resetSecurityMocks,
@@ -35,6 +37,7 @@ const alertDialog = (name: string | RegExp) => screen.findByRole('alertdialog', 
 
 describe('security: overview', () => {
   it('shows the seven groups and the API tokens as not enabled', async () => {
+    security.isAdmin = false;
     await open();
     for (const name of [
       'Mot de passe',
@@ -50,6 +53,95 @@ describe('security: overview', () => {
     }
     expect(await screen.findByText('Pas activés sur ce serveur')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Créer|Nouveau jeton/ })).toBeNull();
+  });
+});
+
+describe('security: API tokens', () => {
+  const tokensGroup = async () =>
+    (await screen.findByRole('heading', { name: "Jetons d'API" })).closest('section') as HTMLElement;
+
+  it('lets an admin turn the tokens on for the server', async () => {
+    const user = await open();
+    const group = await tokensGroup();
+    const toggle = await within(group).findByRole('switch', {
+      name: "Autoriser les jetons d'API sur ce serveur",
+    });
+    expect(within(group).queryByRole('button', { name: 'Nouveau jeton' })).toBeNull();
+    await user.click(toggle);
+    await waitFor(() => expect(adminMock.settings.api_tokens_enabled).toBe('true'));
+    expect(await within(group).findByText('Aucun jeton.')).toBeTruthy();
+    expect(within(group).getByRole('button', { name: 'Nouveau jeton' })).toBeTruthy();
+  });
+
+  it('creates a token behind the password and shows it once, with a copy button', async () => {
+    adminMock.settings.api_tokens_enabled = 'true';
+    const user = await open();
+    const group = await tokensGroup();
+    await user.click(await within(group).findByRole('button', { name: 'Nouveau jeton' }));
+    const d = await dialog("Nouveau jeton d'API");
+    await user.type(within(d).getByRole('textbox', { name: 'Nom' }), 'Sauvegarde');
+    await user.click(within(d).getByRole('checkbox', { name: 'Envoyer des mails' }));
+    await user.type(within(d).getByLabelText('Mot de passe'), 'faux');
+    await user.click(within(d).getByRole('button', { name: 'Créer' }));
+    expect(await within(d).findByText('Mot de passe incorrect.')).toBeTruthy();
+    expect(security.apiTokens).toEqual([]);
+
+    await user.clear(within(d).getByLabelText('Mot de passe'));
+    await user.type(within(d).getByLabelText('Mot de passe'), PASSWORD);
+    await user.click(within(d).getByRole('button', { name: 'Créer' }));
+    const shown = await dialog('Copiez votre jeton');
+    expect(within(shown).getByText(API_TOKEN)).toBeTruthy();
+    await user.click(within(shown).getByRole('button', { name: 'Copier le jeton' }));
+    expect(await navigator.clipboard.readText()).toBe(API_TOKEN);
+    await user.click(within(shown).getByRole('button', { name: "J'ai copié le jeton" }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Copiez votre jeton' })).toBeNull());
+    // Gone for good: the list never holds the token.
+    expect(screen.queryByText(API_TOKEN)).toBeNull();
+    const list = await within(group).findByRole('list', { name: "Jetons d'API" });
+    expect(within(list).getByText('Sauvegarde')).toBeTruthy();
+    expect(
+      within(list).getByText(/Lire les mails, Envoyer des mails · Expire le .* · Jamais utilisé/),
+    ).toBeTruthy();
+    expect(security.apiTokens[0]).toMatchObject({ name: 'Sauvegarde', scopes: ['mail:read', 'mail:send'] });
+  });
+
+  it('asks for the two-factor code instead when it is on', async () => {
+    adminMock.settings.api_tokens_enabled = 'true';
+    security.totpEnabled = true;
+    const user = await open();
+    const group = await tokensGroup();
+    await user.click(await within(group).findByRole('button', { name: 'Nouveau jeton' }));
+    const d = await dialog("Nouveau jeton d'API");
+    expect(within(d).queryByLabelText('Mot de passe')).toBeNull();
+    await user.type(within(d).getByRole('textbox', { name: 'Nom' }), 'Script');
+    await user.type(within(d).getByRole('textbox', { name: 'Code à 6 chiffres' }), TOTP_CODE);
+    await user.click(within(d).getByRole('button', { name: 'Créer' }));
+    expect(await dialog('Copiez votre jeton')).toBeTruthy();
+  });
+
+  it('revokes a token after a confirmation', async () => {
+    adminMock.settings.api_tokens_enabled = 'true';
+    security.apiTokens = [
+      {
+        id: '00000000-0000-4000-9000-000000000077',
+        name: 'Vieux script',
+        scopes: ['mail:read'],
+        createdAt: new Date(Date.now() - 86_400_000).toISOString(),
+        expiresAt: new Date(Date.now() - 1000).toISOString(),
+        lastUsedAt: null,
+        lastUsedIp: null,
+        expired: true,
+      },
+    ];
+    const user = await open();
+    const group = await tokensGroup();
+    expect(await within(group).findByText(/Lire les mails · Expiré · Jamais utilisé/)).toBeTruthy();
+    await user.click(within(group).getByRole('button', { name: "Plus d'actions : Vieux script" }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Révoquer' }));
+    const d = await alertDialog('Révoquer « Vieux script » ?');
+    await user.click(within(d).getByRole('button', { name: 'Révoquer' }));
+    expect(await within(group).findByText('Aucun jeton.')).toBeTruthy();
+    expect(security.apiTokens).toEqual([]);
   });
 });
 

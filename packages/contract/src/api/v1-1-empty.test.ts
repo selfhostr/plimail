@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   AiStatusOff,
-  ApiTokensDisabled,
   ContactGroupsEmpty,
   PgpKdf,
   PgpVerifyPassword,
@@ -66,15 +65,6 @@ describe('v1-1-empty contract', () => {
   });
 
   it('accepts the disabled states', () => {
-    expect(
-      ApiTokensDisabled.parse({
-        enabled: false,
-        reauth: 'password',
-        expiryChoices: [],
-        maxTokens: 20,
-        tokens: [],
-      }),
-    ).toBeTruthy();
     expect(
       AiStatusOff.parse({
         enabled: false,

@@ -10,7 +10,9 @@ import {
   registeredStrings,
   setLanguage,
 } from './core.ts';
+import german from './de.ts';
 import english from './en.ts';
+import italian from './it.ts';
 import { detectLanguage, LANGUAGES, toLanguage } from './languages.ts';
 
 // Registers every French tree, so the walk below sees all of them.
@@ -39,31 +41,35 @@ function at(tree: unknown, path: string[]): unknown {
 
 afterEach(() => setLanguage('fr'));
 
-describe('English', () => {
+const complete = { English: english, German: german, Italian: italian } as const;
+
+describe.each(Object.entries(complete))('%s', (_name, tree) => {
   it('has a tree for every French namespace', () => {
-    const missing = [...registeredStrings().keys()].filter((ns) => !(ns in english));
+    const missing = [...registeredStrings().keys()].filter((ns) => !(ns in tree));
     expect(missing).toEqual([]);
   });
 
   it('has every key the French has, with the same kind of value, and nothing else', () => {
     const problems: string[] = [];
     for (const [ns, fr] of registeredStrings()) {
-      const en = english[ns];
-      if (!en) continue;
+      const own = tree[ns];
+      if (!own) continue;
       for (const leaf of leaves(fr, '')) {
         const path = leaf.path.slice(1).split('.');
-        const value = at(en, path);
+        const value = at(own, path);
         if (typeof value !== leaf.kind)
           problems.push(`${ns}${leaf.path}: ${value === undefined ? 'missing' : `is a ${typeof value}`}`);
         else if (leaf.kind === 'string' && value === '') problems.push(`${ns}${leaf.path}: empty`);
       }
       const known = new Set(leaves(fr, '').map((l) => l.path));
-      for (const leaf of leaves(en, ''))
+      for (const leaf of leaves(own, ''))
         if (!known.has(leaf.path)) problems.push(`${ns}${leaf.path}: not in the French`);
     }
     expect(problems).toEqual([]);
   });
+});
 
+describe('English', () => {
   it('answers in English once selected, and in French again after', async () => {
     const t = defineStrings('test.probe', { hello: 'Bonjour', n: (c: number) => `${c} chose` });
     expect(t.hello).toBe('Bonjour');
@@ -81,7 +87,7 @@ describe('the other languages', () => {
     const some = [...registeredStrings().entries()].find(([ns]) => ns === 'shell');
     expect(some).toBeDefined();
     for (const l of LANGUAGES) {
-      if (l.code === 'fr' || l.code === 'en') continue;
+      if (['fr', 'en', 'de', 'it'].includes(l.code)) continue;
       await setLanguage(l.code);
       const { t } = await import('../strings.ts');
       expect(typeof t.compose).toBe('string');
@@ -92,7 +98,7 @@ describe('the other languages', () => {
 
   it('have a catalogue file whose keys all exist in the French, with no empty value', async () => {
     for (const l of LANGUAGES) {
-      if (l.code === 'fr' || l.code === 'en') continue;
+      if (['fr', 'en', 'de', 'it'].includes(l.code)) continue;
       await loadLanguage(l.code);
       const flat = ((await import(`./catalogues/${l.code}.json`)) as { default: Flat }).default;
       const known = new Set<string>();

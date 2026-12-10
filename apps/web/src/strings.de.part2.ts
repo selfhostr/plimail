@@ -556,6 +556,7 @@ export const part2: Pick<
       markUnread: 'Als ungelesen markieren',
       junk: 'Als Spam melden',
       move: 'In einen Ordner verschieben',
+      label: 'Labeln',
       send: 'Nachricht senden',
       palette: 'Befehlspalette',
       settings: 'Einstellungen öffnen',

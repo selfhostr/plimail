@@ -19,8 +19,9 @@ export function sortKey(scope: { accountId?: string; folder: string }): string {
 }
 
 /** Whether the list can be sorted: the Snoozed view keeps its own order, and so does a search. */
-export function sortable(scope: { snoozed?: boolean }, searching: boolean): boolean {
-  return !scope.snoozed && !searching;
+export function sortable(scope: { snoozed?: boolean; label?: string }, searching: boolean): boolean {
+  // A label's list spans every folder: « Tout marquer comme lu » there would name the inboxes instead.
+  return !scope.snoozed && !scope.label && !searching;
 }
 
 export function orderOf(

@@ -245,7 +245,31 @@ const state = {
   pinned: new Set<string>(),
   /** Muted conversations, by thread id. */
   muted: new Set<string>(),
+  /** Label ids on a message, in the order they were put on. */
+  labels: new Map<string, string[]>(),
+  /** The user's labels (`labels.list`), reset to the two the fixtures start with. */
+  labelDefs: [] as MockLabel[],
 };
+
+export type MockLabel = { id: string; name: string; color: string; keyword: string; created_at: string };
+
+const SEED_LABELS: MockLabel[] = [
+  {
+    id: '7d1a0000-0000-4000-8000-000000000001',
+    name: 'Factures',
+    color: '#3b82f6',
+    keyword: '$plimail_0a0a0a0a0a01',
+    created_at: '2026-12-01T09:00:00.000Z',
+  },
+  {
+    id: '7d1a0000-0000-4000-8000-000000000002',
+    name: 'Voyage',
+    color: '#22c55e',
+    keyword: '$plimail_0a0a0a0a0a02',
+    created_at: '2026-12-01T09:01:00.000Z',
+  },
+];
+state.labelDefs = SEED_LABELS.map((l) => ({ ...l }));
 
 export function resetMailMock() {
   state.read.clear();
@@ -257,6 +281,8 @@ export function resetMailMock() {
   state.category.clear();
   state.pinned.clear();
   state.muted.clear();
+  state.labels.clear();
+  state.labelDefs = SEED_LABELS.map((l) => ({ ...l }));
 }
 
 export function folderOf(m: Mail): string {
@@ -326,7 +352,17 @@ function base(m: Mail, now: Date) {
     delivery_addresses: null,
     is_pinned: state.pinned.has(m.id),
     is_muted: state.muted.has(m.threadId),
+    labels: [...(state.labels.get(m.id) ?? [])],
   };
+}
+
+/** Whether the message carries the label (an id). */
+export const hasLabel = (m: Mail, labelId: string) => (state.labels.get(m.id) ?? []).includes(labelId);
+
+/** A label's list with no folder named spans every folder but Trash and Junk, as the server's does. */
+function inScope(m: Mail, folder: string, query: { folder?: string | null; label?: string | null }) {
+  if (query.label && !query.folder) return !['Trash', 'Junk'].includes(folderOf(m));
+  return folderOf(m) === folder;
 }
 
 function unsubscribe(m: Mail) {
@@ -345,13 +381,19 @@ export function threadedList(
     accountId?: string | null;
     folder?: string | null;
     category?: string | null;
+    label?: string | null;
     offset?: number;
     limit?: number;
   },
 ): { messages: In<typeof ThreadListItem>[]; total: number; threaded: true } {
   const own = accounts.find((a) => a.id === query.accountId);
   const folder = own ? (query.folder ?? 'INBOX') : 'INBOX';
-  const listed = live().filter((m) => folderOf(m) === folder && (!own || m.account.id === own.id));
+  const listed = live().filter(
+    (m) =>
+      inScope(m, folder, query) &&
+      (!own || m.account.id === own.id) &&
+      (!query.label || hasLabel(m, query.label)),
+  );
   const groups = new Map<string, Mail[]>();
   for (const m of listed) groups.set(m.threadId, [...(groups.get(m.threadId) ?? []), m]);
   const rows = [...groups.values()].map((group) => {
@@ -403,6 +445,7 @@ export function flatList(
     accountId?: string | null;
     folder?: string | null;
     category?: string | null;
+    label?: string | null;
     offset?: number;
     limit?: number;
   },
@@ -410,8 +453,9 @@ export function flatList(
   const own = accounts.find((a) => a.id === query.accountId);
   const folder = own ? (query.folder ?? 'INBOX') : 'INBOX';
   const rows = live()
-    .filter((m) => folderOf(m) === folder && (!own || m.account.id === own.id))
+    .filter((m) => inScope(m, folder, query) && (!own || m.account.id === own.id))
     .filter((m) => !query.category || (state.category.get(m.id) ?? 'primary') === query.category)
+    .filter((m) => !query.label || hasLabel(m, query.label))
     .sort(
       (a, b) =>
         Number(state.pinned.has(b.id)) - Number(state.pinned.has(a.id)) ||
@@ -640,7 +684,10 @@ export function searchResults(
     else if (key === 'to')
       test = (m) => m.to.some((a) => `${a.name} ${a.email}`.toLowerCase().includes(value));
     else if (key === 'subject') test = (m) => m.subject.toLowerCase().includes(value);
-    else if (key === 'has') test = (m) => (m.attachments?.length ?? 0) > 0;
+    else if (key === 'label') {
+      const def = state.labelDefs.find((l) => l.name.toLowerCase() === value);
+      test = (m) => (def ? hasLabel(m, def.id) : false);
+    } else if (key === 'has') test = (m) => (m.attachments?.length ?? 0) > 0;
     else if (key === 'is' && value === 'unread') test = (m) => !isRead(m);
     else if (key === 'is' && value === 'read') test = isRead;
     else if (key === 'is' && value === 'starred') test = isStarred;

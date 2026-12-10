@@ -22,7 +22,7 @@ export const k = defineStrings('settings.kit.strings.k', {
   hints: {
     general: "S'applique à tous vos comptes, sur cet appareil et les autres.",
     accounts: 'Vos boîtes mail, agendas et carnets, leur état de synchronisation, et vos données.',
-    mail: 'Règles et filtres, répondeur, signatures et notifications.',
+    mail: 'Règles et filtres, répondeur, signatures, étiquettes et notifications.',
     calendar: "Les agendas affichés, le fuseau horaire, et les carnets d'adresses synchronisés.",
     security: "Mot de passe, double authentification, clés d'accès, jetons et sessions.",
     ai: "Résumer, traduire, rédiger. Rien ne part tant qu'il est désactivé.",
@@ -36,6 +36,7 @@ export const k = defineStrings('settings.kit.strings.k', {
     accounts: 'Vos boîtes mail, agendas CalDAV et carnets CardDAV, et leur état de synchronisation.',
     data: 'Exporter, importer, retirer un compte ou supprimer votre compte Plimail.',
     signatures: 'Une bibliothèque de signatures, puis laquelle va avec chaque compte et chaque identité.',
+    labels: 'Des étiquettes libres à poser sur vos mails, gardées sur le serveur IMAP.',
     rules: 'Ce qui arrive au courrier entrant : règles de Plimail et filtres du serveur.',
     autoreply: 'Une réponse automatique pendant votre absence, compte par compte, une fois par expéditeur.',
     notifications: 'Les notifications de ce navigateur, et les comptes qui en envoient.',

@@ -18,7 +18,7 @@ export const k: Shape<typeof frK> = {
   hints: {
     general: 'Vale per tutti i tuoi account, su questo dispositivo e sugli altri.',
     accounts: 'Le tue caselle, i calendari e le rubriche, il loro stato di sincronizzazione e i tuoi dati.',
-    mail: 'Regole e filtri, risposta automatica, firme e notifiche.',
+    mail: 'Regole e filtri, risposta automatica, firme, etichette e notifiche.',
     calendar: 'I calendari mostrati, il fuso orario e le rubriche sincronizzate.',
     security: 'Password, autenticazione a due fattori, passkey, token e sessioni.',
     ai: 'Riassumere, tradurre, scrivere. Finché è disattivata, non viene inviato nulla.',
@@ -33,6 +33,7 @@ export const k: Shape<typeof frK> = {
       'Le tue caselle, i calendari CalDAV e le rubriche CardDAV, e il loro stato di sincronizzazione.',
     data: 'Esporta, importa, rimuovi un account o elimina il tuo account Plimail.',
     signatures: 'Una raccolta di firme, poi quale usare con ogni account e ogni identità.',
+    labels: 'Etichette libere da applicare alle tue email, salvate sul server IMAP.',
     rules: 'Cosa succede alla posta in arrivo: regole di Plimail e filtri del server.',
     autoreply: 'Una risposta automatica mentre sei assente, account per account, una volta per mittente.',
     notifications: 'Le notifiche di questo browser e gli account che le inviano.',

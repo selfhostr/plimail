@@ -1,7 +1,8 @@
 // The list's single-key shortcuts, with the old app's defaults (docs/FRONTEND-PLAN.md §1): j and k move,
 // Enter and o open, x selects, Escape clears the selection, e archives, # deletes, s stars, i shows the
 // open message's remote images, Delete and Backspace delete too, * stars, u goes back to the list, Shift+I and
-// Shift+U mark read and unread, ! reports junk, v moves, r, a and f reply, reply to all and forward in Écrire.
+// Shift+U mark read and unread, ! reports junk, v moves, l labels, r, a and f reply, reply to all and forward
+// in Écrire.
 import { useEffect, useEffectEvent } from 'react';
 import { customShortcutOf, movedAway } from '../../shortcuts/custom.ts';
 import { shortcutsEnabled } from '../../shortcuts/enabled.ts';
@@ -23,7 +24,8 @@ export type Shortcut =
   | 'markRead'
   | 'markUnread'
   | 'junk'
-  | 'move';
+  | 'move'
+  | 'label';
 
 type KeyLike = Pick<
   KeyboardEvent,
@@ -72,6 +74,7 @@ const ONCE: ReadonlySet<Shortcut> = new Set([
   'markUnread',
   'junk',
   'move',
+  'label',
 ]);
 
 export function shortcutOf(e: KeyLike): Shortcut | null {
@@ -124,6 +127,8 @@ function defaultShortcutOf(e: KeyLike): Shortcut | null {
       return 'junk';
     case 'v':
       return 'move';
+    case 'l':
+      return 'label';
     case 'r':
       return 'reply';
     case 'a':

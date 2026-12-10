@@ -17,6 +17,7 @@ export type MenuIconName =
   | 'pin'
   | 'mute'
   | 'category'
+  | 'label'
   | 'rule'
   | 'block'
   | 'junk'
@@ -28,6 +29,12 @@ export type MenuIconName =
   | 'vip';
 
 const paths: Record<MenuIconName, ReactNode> = {
+  label: (
+    <>
+      <path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z" />
+      <circle cx="7.5" cy="7.5" r="1.2" />
+    </>
+  ),
   reply: <path d="M10 6 4 12l6 6M4 12h9a7 7 0 0 1 7 7v1" />,
   replyAll: <path d="M8 7 3 12l5 5M13 7l-5 5 5 5M8 12h6a6 6 0 0 1 6 6v1" />,
   forward: <path d="m14 6 6 6-6 6M20 12h-9a7 7 0 0 0-7 7v1" />,

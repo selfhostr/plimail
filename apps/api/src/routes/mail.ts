@@ -18,6 +18,7 @@ import {
   moveSpam,
   setFlags,
 } from '../mail/actions.ts';
+import { AttachmentScanner } from '../mail/attachmentScanner.ts';
 import { attachmentKey, partReader, serveAttachment, serveThumbnail } from '../mail/attachmentServe.ts';
 import {
   attachmentSafetyHeaders,
@@ -281,6 +282,7 @@ export function mailRoutes(
   runtime = new MailRuntime(),
   outbound: Outbound = systemOutbound(),
   thumbnails: Thumbnails = new Thumbnails(),
+  scanner: AttachmentScanner = new AttachmentScanner(),
 ): RouteModule {
   return (api: Api) => {
     const ctx: MailContext = {
@@ -292,14 +294,14 @@ export function mailRoutes(
       runtime,
       outbound,
     };
-    registerReads(api, ctx, thumbnails);
+    registerReads(api, ctx, thumbnails, scanner);
     registerActions(api, ctx);
   };
 }
 
 const RAW_TOO_LARGE = 'Message source exceeds the 150 MB download limit.';
 
-function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
+function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scanner: AttachmentScanner) {
   /** Decoded attachment sizes learned from complete streams, for ranges and Content-Length. */
   const partSizes = new PartSizes();
   /** Users with a ZIP being built (in memory, per process). */
@@ -752,6 +754,19 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails) {
             : 'Invalid message id',
       ),
     },
+  );
+
+  api.route(
+    readRoute('mail.getAttachmentScan'),
+    async (c, { params }) => {
+      const row = await bodyRow(db, c.get('userId'), params.id);
+      if (!row) return fail(c, 404, 'Message not found');
+      const parts = attachmentsOf(row.attachments).map((a) => ({ ...a, key: attachmentKey(row, a.part) }));
+      const fetch = async (part: string) =>
+        (await withTimeout(ctx.ops.fetchPart(refOf(row), part), BODY_FETCH_TIMEOUT_MS))?.content ?? null;
+      return c.json({ attachments: await scanner.scan(parts, fetch, ctx.log, { messageId: row.id }) });
+    },
+    { onInvalid: fixed('Invalid message id') },
   );
 
   api.route(

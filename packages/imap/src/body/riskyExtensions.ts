@@ -1,6 +1,7 @@
 // Extensions the attachment warning and antispam treat as risky (SPEC.md rule 59.5: BLOCK and WARN tiers).
-// Used here only to list risky files first inside an attached message, so padding a forward with harmless
-// files cannot push a program past the cap. The canonical list belongs with antispam when it is ported.
+// Used here to list risky files first inside an attached message, so padding a forward with harmless files
+// cannot push a program past the cap, and by the attachment scan of apps/api. The canonical list belongs with
+// antispam when it is ported.
 
 const BLOCK = [
   'exe',
@@ -94,4 +95,8 @@ const WARN = [
   'rtf',
 ];
 
+/** Programs and scripts: opening one runs code. */
+export const BLOCK_EXTENSIONS: ReadonlySet<string> = new Set(BLOCK);
+/** Documents that can carry macros or script. */
+export const WARN_EXTENSIONS: ReadonlySet<string> = new Set(WARN);
 export const RISKY_EXTENSIONS: ReadonlySet<string> = new Set([...BLOCK, ...WARN]);

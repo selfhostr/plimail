@@ -90,6 +90,11 @@ final class PushCenter {
         waiting = nil
     }
 
+    /// The language of the notification text: `fr-CH`, without the user's preference extensions (`-u-hc-h23…`).
+    static var pushLocale: String {
+        Locale.current.identifier(.bcp47).components(separatedBy: "-u-").first ?? "en"
+    }
+
     func enable(client: PlimailClient) async {
         self.client = client
         // The server first: no permission asked where push cannot work.
@@ -119,7 +124,7 @@ final class PushCenter {
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
             let id = try await client.registerPushDevice(
                 endpoint: registration.endpoint, p256dh: keys.p256dh, auth: keys.auth, appVersion: version,
-                locale: Locale.current.identifier(.bcp47), previews: previews)
+                locale: Self.pushLocale, previews: previews)
             defaults.set(id, forKey: Self.installKey)
             defaults.set(
                 try JSONEncoder().encode(Saved(origin: relayURL, registration: registration, apnsToken: hex)),

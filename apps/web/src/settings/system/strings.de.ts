@@ -11,9 +11,6 @@ export const y: Shape<typeof fr> = {
   diagCopied: 'Bericht kopiert.',
   diagCopyFailed:
     'Der Browser hat das Kopieren verweigert: Markieren Sie den Text und kopieren Sie ihn von Hand.',
-  adminTitle: 'Serveradministration',
-  adminOpen: 'Öffnen',
-  adminOpenLabel: 'Administration öffnen',
   versions: 'Versionen',
   web: 'Web-App',
   server: 'Server',

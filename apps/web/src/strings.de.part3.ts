@@ -8,6 +8,7 @@ export const part3: Pick<
   | 'sort'
   | 'sections'
   | 'parts'
+  | 'admin'
   | 'groups'
   | 'general'
   | 'folders'
@@ -106,10 +107,21 @@ export const part3: Pick<
     notifications: 'Benachrichtigungen',
     calendar: 'Kalender',
     contacts: 'Kontakte',
-    admin: 'Administration',
     about: 'Info',
     'whats-new': 'Neuigkeiten',
     advanced: 'Erweitert',
+  },
+  admin: {
+    title: 'Administration',
+    pages: {
+      users: 'Benutzer',
+      signup: 'Registrierungen',
+      email: 'System-E-Mail',
+      backup: 'Backup',
+      ai: 'KI-Assistent',
+      health: 'Zustand',
+      audit: 'Protokoll',
+    },
   },
   groups: { display: 'Anzeige', reading: 'Lesen', sending: 'Senden' },
   general: {

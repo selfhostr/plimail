@@ -176,6 +176,11 @@ export const ta: Shape<typeof fr> = {
     adminOffHint:
       'L’assistente IA non è offerto a questo account. Non viene inviato nulla a un provider; l’amministratore del server può riattivarlo.',
     chooseProvider: 'Scegli…',
+    instanceOption: (label: string) => `Account dell'istanza, ${label}`,
+    instanceModel: "Scelto dall'amministratore per tutti gli account dell'istanza.",
+    instanceOnly: "L'amministratore fa usare a tutti l'account dell'istanza: non puoi collegare il tuo.",
+    instanceHint:
+      "L'account dell'istanza è quello che l'amministratore ha configurato per tutti. Scegli un provider per usare il tuo account, con la tua chiave e il tuo modello.",
   },
 };
 

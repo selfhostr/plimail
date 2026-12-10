@@ -10,7 +10,7 @@ import s from './Ai.module.css';
 import { AiMenu, type AiMenuItem } from './AiMenu.tsx';
 import { useAssistantDock } from './dock.ts';
 import { IconChat } from './icons.tsx';
-import { useAiRun, useAiSettings } from './queries.ts';
+import { isAvailable, useAiRun, useAiSettings } from './queries.ts';
 import { ResultPanel } from './ResultPanel.tsx';
 import { languageLabel, languages, ta } from './strings.ts';
 
@@ -67,7 +67,7 @@ export function useReadAssistant(message: Message | undefined, { onReplyDraft }:
     else if (key === 'summarize' || key === 'reply') act(key);
   };
 
-  const toggle = <DockToggle available={(settings.data?.providers.length ?? 0) > 0} />;
+  const toggle = <DockToggle available={settings.data !== undefined && isAvailable(settings.data)} />;
 
   const menu = (
     <AiMenu

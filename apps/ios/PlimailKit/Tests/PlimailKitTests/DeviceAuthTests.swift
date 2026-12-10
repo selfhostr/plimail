@@ -243,7 +243,20 @@ private func signedInWithToken() async throws -> (PlimailClient, FixtureTranspor
 @Suite struct Locking {
     @Test func settingsComeFromTheAccountAndItsPreferences() async throws {
         let (client, _, _) = try await signedInWithToken()
-        #expect(try await client.lockSettings() == LockSettings(hasPin: true, minutes: 1))
+        #expect(try await client.lockSettings() == LockSettings(hasPin: true, minutes: 1, pinLength: 4))
+    }
+
+    /// A session this phone kept before the PIN's length was known still opens, with no length.
+    @Test func aKeptLockWithoutThePinLengthStillReads() throws {
+        let kept = try JSONDecoder().decode(LockSettings.self, from: Data(#"{"hasPin":true,"minutes":5}"#.utf8))
+        #expect(kept == LockSettings(hasPin: true, minutes: 5))
+        #expect(kept.pinLength == nil)
+        #expect(LockSettings(hasPin: true, minutes: 5, pinLength: 9).pinLength == nil, "only 4 to 6 digits")
+    }
+
+    @Test func theMailScreensFollowTheSenderAddressPreference() async throws {
+        let (client, _, _) = try await signedInWithToken()
+        #expect(try await client.mailPreferences() == MailPreferences(showSenderAddress: false))
     }
 
     @Test func theLockFollowsTheDelayAndNeedsAPin() {

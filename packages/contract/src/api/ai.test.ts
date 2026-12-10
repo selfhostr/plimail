@@ -4,6 +4,8 @@ import {
   AI_CHAT_MAX_MESSAGES,
   AiChatBody,
   AiDisabledError,
+  AiInstancePatch,
+  AiInstanceSettings,
   AiQuotaError,
   AiResult,
   AiRunBody,
@@ -48,6 +50,8 @@ describe('ai contract', () => {
   it('accepts the settings, off and on; never a key', () => {
     const off = {
       enabled: false,
+      source: 'instance',
+      instance: null,
       provider: null,
       model: null,
       baseUrl: null,
@@ -75,6 +79,35 @@ describe('ai contract', () => {
     expect(AiSettings.parse(on)).toBeTruthy();
     expect(AiSettingsPatch.safeParse({ apiKey: 'k'.repeat(4001) }).success).toBe(false);
     expect(AiSettingsPatch.parse({ apiKey: null, provider: null })).toEqual({ apiKey: null, provider: null });
+    const onInstance = {
+      ...off,
+      enabled: true,
+      instance: { provider: 'mistral', label: 'Mistral AI', model: 'mistral-small-latest', local: false },
+    };
+    expect(AiSettings.parse(onInstance)).toEqual(onInstance);
+    expect(AiSettings.safeParse({ ...onInstance, source: 'admin' }).success).toBe(false);
+  });
+
+  it("describes the instance's account to an admin, never with its key", () => {
+    const settings = {
+      provider: 'openai-compatible',
+      baseUrl: null,
+      model: 'mistralai/mistral-small-3.2-24b-instruct',
+      hasKey: true,
+      allowPersonal: true,
+      fromEnvironment: false,
+      ready: true,
+      providers: [],
+      personalProviders: ['openai-compatible'],
+    };
+    expect(AiInstanceSettings.parse(settings)).toEqual(settings);
+    expect(Object.keys(AiInstanceSettings.parse({ ...settings, apiKey: 'sk-x' }))).not.toContain('apiKey');
+    expect(AiInstancePatch.parse({ apiKey: 'sk-x', allowPersonal: false })).toEqual({
+      apiKey: 'sk-x',
+      allowPersonal: false,
+    });
+    expect(AiInstancePatch.safeParse({ model: 'm'.repeat(201) }).success).toBe(false);
+    expect(ai.updateInstance).toMatchObject({ method: 'PUT', path: '/api/ai/instance' });
   });
 
   it('validates a run request', () => {

@@ -9,10 +9,10 @@ needs a session (`401 { "error": "Not authenticated" }` otherwise); `PUT` and `P
 
 Contract: `packages/contract/src/api/ai.ts`. Server: `apps/api/src/routes/ai.ts` and `apps/api/src/ai/`.
 
-**Off by default, twice.** The operator chooses which providers the instance offers (`AI_PROVIDERS`, see
-[Operator configuration](#operator-configuration)); none means the assistant does not exist on the instance.
-Each user then turns it on and picks a provider. Until both are true, `ai.run` and `ai.chat` answer
-`403 ai_disabled`
+**Off by default, twice.** The instance offers an account or nothing: the [instance's account](#instance-account)
+an admin sets for everyone (provider, address, key and an imposed model), and the providers a user may connect
+an account of their own to, when the admin allows it. With neither, the assistant does not exist on the
+instance. Each user then turns it on. Until both are true, `ai.run` and `ai.chat` answer `403 ai_disabled`
 and nothing is sent anywhere. The frontend names, next to every action, the provider the text goes to.
 
 ## Relation to the old backend
@@ -37,9 +37,10 @@ where they apply:
 - The key of an OpenAI-compatible address is dropped when the address changes (old code kept it only for
   the same origin, `aiProvider.js` l. 344).
 
-What changes: the provider is per user, not per instance (the operator only allows providers), the key is
-the user's, and OpenRouter and the ChatGPT device login are not offered (an OpenAI-compatible address
-covers OpenRouter).
+What changes: next to the instance's account (as the old `ai_config`, under a new key, see
+[Instance account](#instance-account)), a user may connect an account of their own when the admin allows it;
+OpenRouter and the ChatGPT device login are not offered as such (an OpenAI-compatible address covers
+OpenRouter).
 
 Source: `backend/src/routes/ai.js` l. 92-273; `backend/src/services/aiProvider.js` l. 12-489;
 `backend/migrations/0067_users_ai_enabled.sql`.
@@ -56,7 +57,9 @@ and names the variable. Details and defaults in [docs/CONFIG.md](../../docs/CONF
 | `mistral`           | `/chat/completions`, Bearer key | `https://api.mistral.ai/v1`                 | yes | false                        |
 | `anthropic`         | Messages API, `x-api-key`       | `https://api.anthropic.com`                 | yes | false                        |
 
-- `AI_PROVIDERS`: comma-separated ids above, in the order offered. Empty or unset: off.
+- `AI_PROVIDERS`: comma-separated ids above, in the order offered for a user's own account; the first one is
+  also the default of the [instance's account](#instance-account) until an admin saves it. Empty or unset:
+  nothing from the environment (an admin may still set the instance's account).
 - An address from the environment is the operator's: it may be plain `http` and on a private network
   (an Ollama next to the instance). It skips the outbound guard. Every other address (vendor, or typed by
   a user) goes through it.
@@ -65,6 +68,39 @@ and names the variable. Details and defaults in [docs/CONFIG.md](../../docs/CONF
   and `claude-opus-5-5`; none for the other two (the user must name one).
 - `AI_TIMEOUT_SECONDS` (default 120): one provider call, from the request to its last byte.
 - `AI_RUNS_PER_HOUR` (default 60): runs per user per hour. Two runs of one user at most at the same time.
+
+## Instance account
+
+One account for everyone on the instance, set by an admin in Réglages › Administration › Assistant IA
+([ai.getInstance](#aigetinstance), [ai.updateInstance](#aiupdateinstance)), and the policy on personal accounts.
+
+- **What it is:** a provider of the catalogue (the four of [Operator configuration](#operator-configuration),
+  listed in `AI_PROVIDERS` or not), its address (the operator's or vendor's when the provider has one, else
+  the one the admin types: https, public host, through the outbound guard like a user's), a model and a key.
+  The model is **imposed**: whoever uses this account runs on it, and a user cannot change it.
+- **Ready** when provider, address, model (stored, else the provider's `defaultModel`) and, for a provider
+  that needs one, a readable key are all there. Users see it (`instance` in [ai.getSettings](#aigetsettings))
+  only then.
+- **Personal accounts:** `allowPersonal` (default **true**) lets each user pick a provider of their own in
+  their settings, with their key and model, and use it instead (`source: personal`). The providers offered
+  are those of `AI_PROVIDERS`, else (no `AI_PROVIDERS`, an instance set up from the administration alone)
+  all four. With `allowPersonal` false, no provider is offered to users, a stored personal choice is kept but
+  ignored, and every run goes to the instance's account. Default true because that is what an instance
+  configured by its environment did until now (each user brings a key): turning it on by default changes
+  nothing for them, and an admin who wants one account for all turns it off.
+- **Which account a run uses:** the user's own when they picked a provider (`provider` not null) and
+  personal accounts are allowed; the instance's otherwise.
+- **Without anything saved, the environment gives the defaults:** the first provider of `AI_PROVIDERS`, its
+  operator address and `AI_<PROVIDER>_MODEL`, no key, personal accounts allowed. An instance configured by
+  its environment keeps working unchanged (its users' own keys); the first save from the administration
+  stores the values shown, and they win from then on (`fromEnvironment` false). There is no key in the
+  environment: a key is typed in the administration.
+- **Users cannot change it.** `ai.getInstance` and `ai.updateInstance` are admin routes (`403 { "error":
+  "Admin access required" }` otherwise; the guard re-reads `users.is_admin`), and `ai.updateSettings`
+  refuses a model, an address or a key while the instance's account is in use (`403 ai_instance_managed`)
+  and a provider of one's own when the admin does not allow it (`403 ai_personal_disabled`).
+- **The key is never sent back**, to the admin or anyone; only `hasKey` / `ready` say it is there.
+- A change is logged in the audit log (`auth_events`, `admin_ai_update`), without any value.
 
 ## Storage
 
@@ -91,6 +127,18 @@ never sent back, logged or put in an error.
   `hasKey` reads false and `ai.run` answers `409 ai_not_configured` when the provider needs a key. The
   user types the key again.
 
+The [instance's account](#instance-account) needs no migration either:
+
+- `system_settings` row `ai_instance`: JSON `{ "provider", "baseUrl", "model", "allowPersonal" }`, no
+  secret. Absent: the environment's defaults. A value that does not parse is logged and read as everything
+  off (no instance account, no personal accounts), never as the defaults. It is in backups with the other
+  settings and in `admin.getSettings`.
+- `instance_keys` row `ai_instance_key`: the key, sealed as a user's with the owner `instance` in place of a
+  user id (`ai-key:v2:instance:<provider>:<sha256 of the address>:<key>`), so it opens only for that provider
+  at that address, and a ciphertext copied from elsewhere does not open. Backups carry it only with secrets
+  (as every `instance_keys` row); after a restore without them, the admin types it again.
+- Not the old `ai_config` key: an old backend's value there is ignored.
+
 ## ai.getSettings
 
 `GET /api/ai/settings`. `Cache-Control: no-store`.
@@ -100,6 +148,13 @@ never sent back, logged or put in an error.
 ```json
 {
   "enabled": false,
+  "source": "personal",
+  "instance": {
+    "provider": "openai-compatible",
+    "label": "OpenAI-compatible",
+    "model": "mistralai/mistral-small-3.2-24b-instruct",
+    "local": false
+  },
   "provider": "mistral",
   "model": null,
   "baseUrl": null,
@@ -126,13 +181,20 @@ never sent back, logged or put in an error.
 }
 ```
 
-- `providers`: what the operator allows to this user, in `AI_PROVIDERS` order; empty when the instance
-  offers nothing or an admin turned AI off for the user. The frontend hides the assistant when it is empty.
+- `source`: the account the runs use, `personal` when `provider` is set and `providers` is not empty, else
+  `instance` (see [Instance account](#instance-account)).
+- `instance`: the instance's account when it is ready, with its imposed `model`; null otherwise. Never its
+  key or address.
+- `providers`: the providers this user may connect an account of their own to, in `AI_PROVIDERS` order;
+  empty when the admin does not allow personal accounts, when the instance offers nothing, or when an admin
+  turned AI off for the user (`instance` is then null too). The frontend hides the assistant when both are
+  empty.
 - `needsBaseUrl`: the user must give an address (no operator URL for this provider).
 - `defaultModel`: used when `model` is null; null means the user must name a model.
-- `enabled`: the user's switch, reported false while `providers` is empty.
-- `provider`, `model`, `baseUrl`: as stored, even when the operator no longer offers that provider (then
-  `ai.run` answers `409 ai_not_configured`).
+- `enabled`: the user's switch, reported false while neither `instance` nor `providers` is offered.
+- `provider`, `model`, `baseUrl`: the user's own account as stored, even when the operator no longer offers
+  that provider (then `ai.run` answers `409 ai_not_configured`) or personal accounts are not allowed (then
+  ignored).
 - `hasKey`: a key this user can use is stored (an unreadable one reads false, see Storage). **The key is
   never returned.**
 - `translateTo`: the stored tag, else the user's `preferences.language` when it is a language tag, else
@@ -144,15 +206,19 @@ never sent back, logged or put in an error.
 
 | Field         | Type                  | Rule                                                                                                                                                                              |
 | ------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `enabled`     | boolean               | `true` needs at least one provider offered to the user (`400 ai_unavailable` otherwise)                                                                                           |
-| `provider`    | string \| null        | an id of `providers` (`400 invalid_provider` otherwise)                                                                                                                           |
+| `enabled`     | boolean               | `true` needs the instance's account or a provider offered to the user (`400 ai_unavailable` otherwise)                                                                            |
+| `provider`    | string \| null        | an id of `providers` (`400 invalid_provider` otherwise; `403 ai_personal_disabled` when the admin allows no personal account); null: the instance's account                       |
 | `model`       | string ≤ 200 \| null  | trimmed; empty is null                                                                                                                                                            |
 | `baseUrl`     | string ≤ 2000 \| null | only for a provider with `needsBaseUrl`; `https`, no credentials, query or fragment, not a local or private literal (`400 invalid_base_url`); trailing `/` removed; empty is null |
 | `apiKey`      | string ≤ 4000 \| null | write only; trimmed; `null` or empty deletes the stored key                                                                                                                       |
 | `translateTo` | string ≤ 35           | a BCP 47 tag (`fr`, `pt-BR`; `400 invalid_language` otherwise)                                                                                                                    |
 
 `200`: the same body as `ai.getSettings`. `400 { "error", "code" }` with the codes above, or
-`invalid_request` when the body does not match the contract.
+`invalid_request` when the body does not match the contract. `403 { "error", "code" }`:
+
+- `ai_personal_disabled`: a provider of one's own while the admin allows none.
+- `ai_instance_managed`: a non-empty `model`, `baseUrl` or `apiKey` while the request leaves the user on the
+  instance's account. Its model, address and key are the admin's; `null` (clear one's own) is accepted.
 
 - A key belongs to one provider at one address: changing `provider` or `baseUrl` deletes the stored key
   unless the same request carries a new `apiKey`. So a key typed for one provider is never sent to another.
@@ -160,6 +226,54 @@ never sent back, logged or put in an error.
 - The private-host check of `baseUrl` here is the literal one; names are resolved and checked at each
   call by the outbound guard. A user who wants an Ollama on the local network asks the operator to set
   `AI_OLLAMA_URL`.
+
+## ai.getInstance
+
+`GET /api/ai/instance`. Admin (a signed-in non-admin gets `403 { "error": "Admin access required" }`).
+`Cache-Control: no-store`.
+
+`200`:
+
+```json
+{
+  "provider": "openai-compatible",
+  "baseUrl": null,
+  "model": null,
+  "hasKey": false,
+  "allowPersonal": true,
+  "fromEnvironment": true,
+  "ready": false,
+  "providers": [
+    {
+      "id": "openai-compatible",
+      "label": "OpenAI-compatible",
+      "local": false,
+      "needsKey": true,
+      "needsBaseUrl": false,
+      "defaultModel": "mistralai/mistral-small-3.2-24b-instruct"
+    }
+  ],
+  "personalProviders": ["openai-compatible"]
+}
+```
+
+- `provider`, `baseUrl`, `model`, `allowPersonal`: in force (stored, else the environment's defaults with
+  `fromEnvironment` true). `model` null: the provider's `defaultModel`.
+- `hasKey`: a key that opens for this provider and address is stored. **The key is never returned.**
+- `ready`: see [Instance account](#instance-account).
+- `providers`: the four providers with what the environment sets for them (`needsBaseUrl` false when the
+  operator or the vendor fixes the address).
+- `personalProviders`: the ids users may pick for their own account when it is allowed.
+
+## ai.updateInstance
+
+`PUT /api/ai/instance`. Admin, as above. Body, every field optional (a patch): `provider` (an id of
+`providers`, or null for no instance account; `400 invalid_provider`), `baseUrl`, `model`, `apiKey`
+(write only; null or empty deletes it), with the rules of [ai.updateSettings](#aiupdatesettings), and
+`allowPersonal` (boolean). The first save stores the values in force with the patch applied
+(`fromEnvironment` becomes false). Changing `provider` or `baseUrl` deletes the stored key unless the same
+request carries a new one. `200`: the body of `ai.getInstance`. `400 { "error", "code" }` or
+`invalid_request`. Logged in the audit log as `admin_ai_update`.
 
 ## ai.run
 
@@ -250,15 +364,15 @@ The frontend then creates the tasks (`tasks.createTask`, with the Message-ID hea
 JSON, before the first byte of a stream. A body that does not match the contract is `400 invalid_request`
 before anything else; then, in this order:
 
-| Status | `code`              | When                                                                                                                                                                      |
-| ------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 403    | `ai_disabled`       | no provider offered to the user, or the user has not turned it on: **nothing was sent**                                                                                   |
-| 400    | `invalid_request`   | body against the contract (unknown action, `text` over 50 000), a missing `messageId`, `text` or `prompt`, a bad `language` or `timeZone`                                 |
-| 409    | `ai_not_configured` | turned on, but the provider is no longer offered, or no address, model or (needed) key; a key that is unreadable (see Storage) counts as none                             |
-| 429    | `ai_quota`          | the instance's quota (`retryAfter`: seconds to the end of the hour window), a third run at once (`retryAfter: null`), or the provider's 429 (its `Retry-After`, or null)  |
-| 404    | none                | the message is not the user's (`{ "error": "Message not found" }`)                                                                                                        |
-| 502    | `ai_unreachable`    | DNS failure, connection refused, timeout, the address refused by the outbound guard, a stream cut                                                                         |
-| 502    | `ai_provider_error` | the provider answered an error (key refused, unknown model, 5xx, redirect), refused to answer, or answered something unusable (unreadable, not the asked JSON, over 4 MB) |
+| Status | `code`              | When                                                                                                                                                                                                                        |
+| ------ | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 403    | `ai_disabled`       | neither the instance's account nor a provider offered to the user, or the user has not turned it on: **nothing was sent**                                                                                                   |
+| 400    | `invalid_request`   | body against the contract (unknown action, `text` over 50 000), a missing `messageId`, `text` or `prompt`, a bad `language` or `timeZone`                                                                                   |
+| 409    | `ai_not_configured` | turned on, but the account in use lacks something: no provider picked and no instance account ready, a provider no longer offered, no address, model or (needed) key; a key that is unreadable (see Storage) counts as none |
+| 429    | `ai_quota`          | the instance's quota (`retryAfter`: seconds to the end of the hour window), a third run at once (`retryAfter: null`), or the provider's 429 (its `Retry-After`, or null)                                                    |
+| 404    | none                | the message is not the user's (`{ "error": "Message not found" }`)                                                                                                                                                          |
+| 502    | `ai_unreachable`    | DNS failure, connection refused, timeout, the address refused by the outbound guard, a stream cut                                                                                                                           |
+| 502    | `ai_provider_error` | the provider answered an error (key refused, unknown model, 5xx, redirect), refused to answer, or answered something unusable (unreadable, not the asked JSON, over 4 MB)                                                   |
 
 `error` is our own sentence, never the provider's text. A run that is refused by our quota counts; one
 refused for concurrency or a 404 does not.
@@ -398,3 +512,7 @@ The shape is the one asked for; the changes:
    limits above (`messages` 30, `content` 20 000, `draft` like `ai.run`'s `text`) added.
 10. `ai.chat` without a draft (`draft: null`, `context.message`), for the Assistant of Courrier: the same
     route rather than a second one, so the limits, quota, logs and outbound rules stay one.
+11. The instance's account ([Instance account](#instance-account), asked by Noé on 2026-12-10): an admin sets
+    one provider, address, key and imposed model for everyone, and whether users may connect their own
+    account (default yes). `ai.getSettings` gains `source` and `instance`; `ai.updateSettings` gains the two
+    `403` codes; `ai.getInstance` and `ai.updateInstance` are new.

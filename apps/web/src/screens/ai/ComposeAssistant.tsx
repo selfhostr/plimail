@@ -10,7 +10,7 @@ import { AiMenu, type AiMenuItem } from './AiMenu.tsx';
 import { ChatPanel } from './ChatPanel.tsx';
 import type { ChatContext } from './chat.ts';
 import { IconSparkle } from './icons.tsx';
-import { useAiRun, useAiSettings } from './queries.ts';
+import { isAvailable, useAiRun, useAiSettings } from './queries.ts';
 import { ResultPanel } from './ResultPanel.tsx';
 import { ta } from './strings.ts';
 import { useChat } from './useChat.ts';
@@ -82,7 +82,7 @@ export function useComposeAssistant(
 
   // Hidden where the server offers no assistant at all; switched off or unset, the panel says how to fix it.
   const toggle =
-    !settings.data || settings.data.providers.length === 0 ? null : (
+    !settings.data || !isAvailable(settings.data) ? null : (
       <AriaButton
         ref={toggleRef}
         className={s.assistantToggle}

@@ -5400,6 +5400,132 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/instance": {
+      "get": {
+        "operationId": "ai_getInstance",
+        "tags": [
+          "ai"
+        ],
+        "description": "specs/api/ai.md#aigetinstance",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiInstanceSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "ai_updateInstance",
+        "tags": [
+          "ai"
+        ],
+        "description": "specs/api/ai.md#aiupdateinstance",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiInstancePatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiInstanceSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -32471,6 +32597,100 @@
           "ai_provider_error"
         ]
       },
+      "AiInstancePatch": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200
+          },
+          "baseUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000
+          },
+          "apiKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4000
+          },
+          "allowPersonal": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AiInstanceSettings": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "baseUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasKey": {
+            "type": "boolean"
+          },
+          "allowPersonal": {
+            "type": "boolean"
+          },
+          "fromEnvironment": {
+            "type": "boolean"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiProvider"
+            }
+          },
+          "personalProviders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "provider",
+          "baseUrl",
+          "model",
+          "hasKey",
+          "allowPersonal",
+          "fromEnvironment",
+          "ready",
+          "providers",
+          "personalProviders"
+        ]
+      },
       "AiNotConfiguredError": {
         "type": "object",
         "properties": {
@@ -32652,6 +32872,39 @@
           "enabled": {
             "type": "boolean"
           },
+          "source": {
+            "type": "string",
+            "enum": [
+              "instance",
+              "personal"
+            ]
+          },
+          "instance": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "provider": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "local": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "provider",
+              "label",
+              "model",
+              "local"
+            ]
+          },
           "provider": {
             "type": [
               "string",
@@ -32685,6 +32938,8 @@
         },
         "required": [
           "enabled",
+          "source",
+          "instance",
           "provider",
           "model",
           "baseUrl",

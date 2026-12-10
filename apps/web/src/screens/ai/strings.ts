@@ -183,6 +183,12 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     adminOffHint:
       "L'assistant IA n'est pas proposé à ce compte. Rien n'est envoyé à un fournisseur ; l'administrateur du serveur peut le réactiver.",
     chooseProvider: 'Choisir…',
+    instanceOption: (label: string) => `Compte de l'instance, ${label}`,
+    instanceModel: "Choisi par l'administrateur pour tous les comptes de l'instance.",
+    instanceOnly:
+      "L'administrateur fait utiliser le compte de l'instance : vous ne pouvez pas brancher le vôtre.",
+    instanceHint:
+      "Le compte de l'instance est celui que l'administrateur a configuré pour tout le monde. Choisissez un fournisseur pour utiliser votre propre compte, avec votre clé et votre modèle.",
   },
 } as const);
 

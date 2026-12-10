@@ -3,7 +3,8 @@ import { type at as frAt, type reasons as frReasons, reasonText } from './string
 export const at: Shape<typeof frAt> = {
   account: 'Account',
   accountPick: 'Account della risposta automatica',
-  noAccount: "Nessun account IMAP attivo. Aggiungi un account di posta in Account per configurare la sua risposta automatica.",
+  noAccount:
+    'Nessun account IMAP attivo. Aggiungi un account di posta in Account per configurare la sua risposta automatica.',
 
   reply: 'Risposta automatica',
   replyHint:
@@ -26,7 +27,7 @@ export const at: Shape<typeof frAt> = {
 
   engine: 'Chi risponde',
   engineHint:
-    "Il server di posta risponde anche quando Plimail è fermo. Altrimenti Plimail risponde da solo ai messaggi che vede arrivare.",
+    'Il server di posta risponde anche quando Plimail è fermo. Altrimenti Plimail risponde da solo ai messaggi che vede arrivare.',
   modeAuto: 'Automatico (il server, quando possibile)',
   modeSieve: 'Il server di posta (Sieve)',
   modePlimail: 'Plimail',

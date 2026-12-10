@@ -5,6 +5,7 @@ export const p: Shape<typeof fr> = {
   contentHint: 'Was eine Benachrichtigung auf diesem Gerät anzeigt: Absender und Betreff, sonst nichts.',
   updateReady: 'Eine neue Version ist verfügbar.',
   reload: 'Neu laden',
-  hideContentHint: 'Die Benachrichtigung meldet nur, dass eine Nachricht eingetroffen ist, ohne Absender und Betreff.',
+  hideContentHint:
+    'Die Benachrichtigung meldet nur, dass eine Nachricht eingetroffen ist, ohne Absender und Betreff.',
   hideContentRow: 'Inhalt der Benachrichtigungen ausblenden',
 };

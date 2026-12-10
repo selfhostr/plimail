@@ -24,9 +24,9 @@ export const a: Shape<typeof fr> = {
       identity: 'Non è stato possibile verificare l’identità restituita dal provider.',
       no_refresh_token:
         'Il provider non ha concesso un accesso duraturo. Rimuovi Plimail dalle app autorizzate del tuo account, poi ricomincia.',
-      scope: 'L’accesso alla posta non è stato selezionato presso il provider. Ricomincia e accetta l’accesso alla posta.',
-      exists:
-        'Hai già questo account con una password. Eliminalo prima di ricollegarlo tramite il provider.',
+      scope:
+        'L’accesso alla posta non è stato selezionato presso il provider. Ricomincia e accetta l’accesso alla posta.',
+      exists: 'Hai già questo account con una password. Eliminalo prima di ricollegarlo tramite il provider.',
       limit: 'Troppi account o troppi tentativi. Riprova più tardi.',
       failed: 'La connessione non è stata completata. Riprova tra un attimo.',
       wrongAccount: (signedInAs: string, expected: string) =>
@@ -45,7 +45,9 @@ export const a: Shape<typeof fr> = {
     disabled: 'Disattivato',
     syncError: 'Errore di sincronizzazione',
     backfill: (synced: number, total: number | null) =>
-      total === null ? `Importazione in corso: ${synced} messaggi` : `Importazione in corso: ${synced} di ${total}`,
+      total === null
+        ? `Importazione in corso: ${synced} messaggi`
+        : `Importazione in corso: ${synced} di ${total}`,
     oauth: (p: 'google' | 'microsoft') => (p === 'google' ? 'Google' : 'Microsoft'),
     actions: {
       edit: 'Modifica',
@@ -70,7 +72,8 @@ export const a: Shape<typeof fr> = {
     title: (email: string) => `Verifica ${email}`,
     intro: (email: string) =>
       `Plimail invia un codice a ${email} per assicurarsi che questo indirizzo sia tuo. La condivisione del calendario con questo indirizzo dipende da questo.`,
-    sent: (email: string) => `Un codice è stato inviato a ${email}. Inseriscilo qui sotto (resta valido per 30 minuti).`,
+    sent: (email: string) =>
+      `Un codice è stato inviato a ${email}. Inseriscilo qui sotto (resta valido per 30 minuti).`,
     send: 'Invia il codice',
     resend: 'Invia un nuovo codice',
     confirm: 'Verifica',
@@ -79,7 +82,8 @@ export const a: Shape<typeof fr> = {
       system_email_unavailable:
         'L’invio di posta del server non è configurato. Chiedi al suo amministratore di configurarlo.',
       verification_send_failed: 'Impossibile inviare il codice. Riprova più tardi.',
-      verification_rate_limited: 'Un codice è stato appena inviato. Attendi un momento prima di richiederne un altro.',
+      verification_rate_limited:
+        'Un codice è stato appena inviato. Attendi un momento prima di richiederne un altro.',
       already_verified: 'Questo indirizzo è già verificato.',
       invalid_address: 'L’indirizzo di questo account non è un indirizzo email valido.',
       verification_code_invalid: 'Questo codice non è corretto.',
@@ -91,9 +95,11 @@ export const a: Shape<typeof fr> = {
   codes: {
     ms_imap_disabled_personal:
       'Microsoft ha disattivato IMAP per questo account personale. Attivalo nelle impostazioni del tuo account Microsoft.',
-    ms_imap_disabled_work: 'IMAP è disattivato per questo account di lavoro. Chiedi al tuo amministratore di attivarlo.',
+    ms_imap_disabled_work:
+      'IMAP è disattivato per questo account di lavoro. Chiedi al tuo amministratore di attivarlo.',
     oauth_reauth: 'La connessione è scaduta. Riconnettiti con il provider.',
-    oauth_app_config: 'L’applicazione di accesso del server è configurata male. Avvisa il suo amministratore.',
+    oauth_app_config:
+      'L’applicazione di accesso del server è configurata male. Avvisa il suo amministratore.',
     auth_failed: 'Credenziali rifiutate. Controlla nome utente e password.',
     connection: 'Impossibile raggiungere il server. Controlla host, porta e cifratura.',
   },
@@ -210,7 +216,8 @@ export const a: Shape<typeof fr> = {
     none: 'Nessun calendario o rubrica trovati per questo account.',
     refused:
       'Il server del calendario o dei contatti ha rifiutato la password dell’account di posta. Puoi aggiungerli a mano in Impostazioni > Account.',
-    failed: 'La ricerca del calendario e dei contatti non è riuscita. Puoi aggiungerli in Impostazioni > Account.',
+    failed:
+      'La ricerca del calendario e dei contatti non è riuscita. Puoi aggiungerli in Impostazioni > Account.',
     enable: 'Attiva',
     finish: 'Fine',
     enableFinish: 'Attiva e termina',

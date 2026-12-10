@@ -3,7 +3,8 @@ import { type at as frAt, type reasons as frReasons, reasonText } from './string
 export const at: Shape<typeof frAt> = {
   account: 'Konto',
   accountPick: 'Konto für die Abwesenheitsnotiz',
-  noAccount: 'Kein aktives IMAP-Konto. Fügen Sie unter Konten ein E-Mail-Konto hinzu, um dessen Abwesenheitsnotiz einzurichten.',
+  noAccount:
+    'Kein aktives IMAP-Konto. Fügen Sie unter Konten ein E-Mail-Konto hinzu, um dessen Abwesenheitsnotiz einzurichten.',
 
   reply: 'Automatische Antwort',
   replyHint:
@@ -41,7 +42,8 @@ export const at: Shape<typeof frAt> = {
     `Hier deaktiviert, aber der Mailserver konnte nicht aktualisiert werden (${reasonText(reason)}): Seine automatische Antwort bleibt aktiv, bis Plimail erfolgreich ist. Neuer Versuch alle 15 Minuten.`,
   retriedOnPassword:
     'Plimail versucht es erst wieder beim Server, sobald das Kontopasswort aktualisiert wurde (damit Ihre Adresse nicht gesperrt wird).',
-  retried: 'Plimail versucht es alle 15 Minuten erneut beim Server und übergibt ihm die Antwort so bald wie möglich.',
+  retried:
+    'Plimail versucht es alle 15 Minuten erneut beim Server und übergibt ihm die Antwort so bald wie möglich.',
   why: (reason: string) => `Der Server antwortet nicht selbst: ${reasonText(reason)}`,
 
   needBody: 'Schreiben Sie die Antwortnachricht.',

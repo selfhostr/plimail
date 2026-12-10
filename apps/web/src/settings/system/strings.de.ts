@@ -9,7 +9,8 @@ export const y: Shape<typeof fr> = {
   diagRefresh: 'Erneut erstellen',
   diagCopy: 'Bericht kopieren',
   diagCopied: 'Bericht kopiert.',
-  diagCopyFailed: 'Der Browser hat das Kopieren verweigert: Markieren Sie den Text und kopieren Sie ihn von Hand.',
+  diagCopyFailed:
+    'Der Browser hat das Kopieren verweigert: Markieren Sie den Text und kopieren Sie ihn von Hand.',
   adminTitle: 'Serveradministration',
   adminOpen: 'Öffnen',
   adminOpenLabel: 'Administration öffnen',
@@ -28,7 +29,8 @@ export const y: Shape<typeof fr> = {
   open: 'Öffnen',
   licenses: 'Lizenzen',
   ownLicense: 'Plimail',
-  ownLicenseText: 'Unter der MIT-Lizenz veröffentlicht: frei nutzbar, kopierbar und veränderbar, ohne kostenpflichtige Edition.',
+  ownLicenseText:
+    'Unter der MIT-Lizenz veröffentlicht: frei nutzbar, kopierbar und veränderbar, ohne kostenpflichtige Edition.',
   thirdParty: 'Verwendete Bibliotheken und Ressourcen',
   credits: 'Entwickelt von @laupernoe und @Theroxat, mit Hilfe von Claude.',
   newsIntro: (v: string) => `Version ${v} der Web-App.`,

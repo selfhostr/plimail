@@ -10,16 +10,16 @@ export type LanguageInfo = {
   tag: string;
   /** The name of the language in that language: what the picker shows. */
   name: string;
-  /** `complete`: every key is translated and read. `review`: partly machine-carried, a native speaker has not read it. */
+  /** `complete`: every key is translated (a typed tree, checked by tsc and a test). `review`: partly machine-carried, a native speaker has not read it. */
   status: 'complete' | 'review';
 };
 
 export const LANGUAGES: readonly LanguageInfo[] = [
   { code: 'fr', tag: 'fr', name: 'Français', status: 'complete' },
   { code: 'en', tag: 'en-GB', name: 'English', status: 'complete' },
-  { code: 'de', tag: 'de', name: 'Deutsch', status: 'review' },
+  { code: 'de', tag: 'de', name: 'Deutsch', status: 'complete' },
   { code: 'es', tag: 'es', name: 'Español', status: 'review' },
-  { code: 'it', tag: 'it', name: 'Italiano', status: 'review' },
+  { code: 'it', tag: 'it', name: 'Italiano', status: 'complete' },
   { code: 'pt-BR', tag: 'pt-BR', name: 'Português (Brasil)', status: 'review' },
   { code: 'pl', tag: 'pl', name: 'Polski', status: 'review' },
   { code: 'cs', tag: 'cs', name: 'Čeština', status: 'review' },

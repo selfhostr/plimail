@@ -35,7 +35,8 @@ export const ts: Shape<typeof fr> = {
     idleHint: 'Il server avvisa non appena arriva un messaggio.',
     poll: 'Polling',
     pollEvery: (sec: number) => `Polling ogni ${sec} s`,
-    pollHint: 'Il server viene interrogato a intervalli fissi: un messaggio può arrivare con un po’ di ritardo.',
+    pollHint:
+      'Il server viene interrogato a intervalli fissi: un messaggio può arrivare con un po’ di ritardo.',
     unknown: 'Sconosciuta',
     unknownHint: 'Il server non indica ancora la modalità di connessione.',
     disconnected: 'Non connesso',
@@ -103,7 +104,8 @@ export const ts: Shape<typeof fr> = {
     cached: 'in cache',
     ok: 'Aggiornato',
     mismatch: 'Differenza, risincronizzazione prevista',
-    mismatchHint: 'Il server e Plimail non contano lo stesso numero di messaggi: è prevista una risincronizzazione.',
+    mismatchHint:
+      'Il server e Plimail non contano lo stesso numero di messaggi: è prevista una risincronizzazione.',
     notSynced: 'Non sincronizzato',
     waiting: 'Impossibile controllare gli account',
   },

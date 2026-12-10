@@ -9,6 +9,7 @@ export const part1: Pick<
   | 'mailboxes'
   | 'upcoming'
   | 'upcomingEmpty'
+  | 'upcomingFilter'
   | 'upcomingUnavailable'
   | 'today'
   | 'tomorrow'
@@ -45,6 +46,7 @@ export const part1: Pick<
   mailboxes: 'Postfächer',
   upcoming: 'Demnächst',
   upcomingEmpty: 'Diese Woche nichts.',
+  upcomingFilter: { label: 'Kalender der Kachel «Demnächst»', all: 'Alle Kalender' },
   upcomingUnavailable: 'Kalender nicht verfügbar.',
   today: 'Heute',
   tomorrow: 'Morgen',
@@ -180,7 +182,8 @@ export const part1: Pick<
       invalid: (why: string) => `Anfrage abgelehnt: ${why}`,
       generic: 'Der Vorgang ist fehlgeschlagen. Erneut versuchen.',
       network: 'Der Server ist nicht erreichbar.',
-      inviteFailed: (why: string) => `Der Termin ist gespeichert, aber die Einladung wurde nicht gesendet: ${why}`,
+      inviteFailed: (why: string) =>
+        `Der Termin ist gespeichert, aber die Einladung wurde nicht gesendet: ${why}`,
       dismiss: 'Diese Meldung schliessen',
     },
   },
@@ -363,10 +366,14 @@ export const part1: Pick<
       save: 'Speichern',
       create: 'Erstellen',
       needName: 'Mindestens einen Namen, eine Firma oder eine E-Mail-Adresse eingeben.',
-      types: { work: 'Geschäftlich', home: 'Privat', cell: 'Mobil', other: 'Andere' } as Record<string, string>,
+      types: { work: 'Geschäftlich', home: 'Privat', cell: 'Mobil', other: 'Andere' } as Record<
+        string,
+        string
+      >,
     },
     deleteTitle: (name: string) => `${name} löschen?`,
-    deleteBody: 'Die Karte wird aus dem Adressbuch entfernt. Gleich danach kann dies rückgängig gemacht werden.',
+    deleteBody:
+      'Die Karte wird aus dem Adressbuch entfernt. Gleich danach kann dies rückgängig gemacht werden.',
     deleted: (name: string) => `${name} gelöscht.`,
     undo: 'Rückgängig',
     restored: (name: string) => `${name} wiederhergestellt.`,

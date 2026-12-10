@@ -60,7 +60,8 @@ export const pgp: Shape<typeof fr> = {
     detectedPublic: (email: string) => `Öffentlicher Schlüssel für ${email}.`,
     detectedPrivate: (email: string) => `Privater Schlüssel für ${email}.`,
     several: 'Importieren Sie jeweils nur einen Schlüssel.',
-    notProtected: 'Dieser private Schlüssel hat keine Passphrase. Wählen Sie eine: Sie schützt den Schlüssel.',
+    notProtected:
+      'Dieser private Schlüssel hat keine Passphrase. Wählen Sie eine: Sie schützt den Schlüssel.',
     passphrase: 'Passphrase',
     confirm: 'Passphrase bestätigen',
     mismatch: 'Die beiden Passphrasen stimmen nicht überein.',
@@ -74,7 +75,8 @@ export const pgp: Shape<typeof fr> = {
       other: 'Der Schlüssel konnte nicht importiert werden. Versuchen Sie es gleich noch einmal.',
     },
     done: 'Schlüssel importiert.',
-    publicDone: (n: number) => (n === 1 ? 'Öffentlicher Schlüssel importiert.' : `${n} öffentliche Schlüssel importiert.`),
+    publicDone: (n: number) =>
+      n === 1 ? 'Öffentlicher Schlüssel importiert.' : `${n} öffentliche Schlüssel importiert.`,
   },
   generateDialog: {
     title: 'Schlüsselpaar erzeugen',
@@ -123,7 +125,8 @@ export const pgp: Shape<typeof fr> = {
     password: 'Ihr Kontopasswort',
     submit: 'Schlüssel erstellen und fortfahren',
     wrong: 'Falsches Passwort.',
-    noPassword: 'Ihr Konto hat kein Passwort: Erstellen Sie Ihren Schlüssel unter Einstellungen, Sicherheit, mit einer Passphrase.',
+    noPassword:
+      'Ihr Konto hat kein Passwort: Erstellen Sie Ihren Schlüssel unter Einstellungen, Sicherheit, mit einer Passphrase.',
     tooMany: 'Zu viele Versuche. Versuchen Sie es gleich noch einmal.',
     error: 'Der Schlüssel konnte nicht erstellt werden. Die Nachricht wurde nicht gesendet.',
     cancelled: 'Der Schlüssel wurde nicht erstellt: Die Nachricht wurde nicht gesendet.',
@@ -131,9 +134,11 @@ export const pgp: Shape<typeof fr> = {
   compose: {
     info: 'Das Signieren beweist, dass die Nachricht von Ihnen stammt und nicht verändert wurde. Das Verschlüsseln macht sie nur für ihre Empfänger lesbar: Plimail sucht den öffentlichen Schlüssel jedes Empfängers in Ihrem Schlüsselbund, dann auf dessen Server (WKD). Eine verschlüsselte Nachricht wird nicht als Entwurf gespeichert und kann nicht geplant werden.',
     sign: 'Mit PGP signieren',
-    signInfo: 'Beweist, dass die Nachricht von Ihnen stammt und nicht verändert wurde. Ihr Schlüssel wird bei der ersten Verwendung erstellt.',
+    signInfo:
+      'Beweist, dass die Nachricht von Ihnen stammt und nicht verändert wurde. Ihr Schlüssel wird bei der ersten Verwendung erstellt.',
     encryptNeedsRecipients: 'Fügen Sie zuerst einen Empfänger hinzu.',
-    notScheduled: 'Eine signierte oder verschlüsselte Nachricht kann nicht geplant werden: Senden Sie sie jetzt.',
+    notScheduled:
+      'Eine signierte oder verschlüsselte Nachricht kann nicht geplant werden: Senden Sie sie jetzt.',
     noOwnKey: 'Kein PGP-Schlüssel für diese Adresse. Fügen Sie unter Einstellungen, Sicherheit, einen hinzu.',
     needKeys: (emails: string[]) =>
       `Kein öffentlicher Schlüssel für ${emails.join(', ')}. Importieren Sie sie unter Einstellungen, Sicherheit.`,
@@ -144,6 +149,7 @@ export const pgp: Shape<typeof fr> = {
     tooLarge: 'Die Anhänge sind für eine verschlüsselte Nachricht zu gross (höchstens 24 MB).',
     unlock: 'Entsperren Sie Ihren Schlüssel zum Senden.',
     failed: 'Die verschlüsselte Nachricht konnte nicht vorbereitet werden. Sie wurde nicht gesendet.',
-    keysFound: (n: number) => (n === 1 ? 'Schlüssel für den Empfänger gefunden.' : `Schlüssel für ${n} Empfänger gefunden.`),
+    keysFound: (n: number) =>
+      n === 1 ? 'Schlüssel für den Empfänger gefunden.' : `Schlüssel für ${n} Empfänger gefunden.`,
   },
 };

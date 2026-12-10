@@ -32,7 +32,8 @@ export const readerStrings: Shape<typeof fr> = {
     verifiedText: (who: string) =>
       `La firma di ${who} corrisponde al contenuto e hai verificato la sua chiave.`,
     badText: 'La firma non corrisponde al contenuto: il messaggio potrebbe essere stato alterato.',
-    unknownText: 'La chiave che ha firmato questo messaggio non è nel tuo portachiavi. Importala per verificare.',
+    unknownText:
+      'La chiave che ha firmato questo messaggio non è nel tuo portachiavi. Importala per verificare.',
     partialText: 'Solo una parte del messaggio è firmata.',
     attachments: 'Allegati del messaggio decifrato',
   },

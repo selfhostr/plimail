@@ -1,7 +1,9 @@
+import { route } from '@plimail/client';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { api } from '../app/api.ts';
 import * as fx from '../mocks/fixtures.ts';
 import { server } from '../mocks/server.ts';
 import { renderApp } from '../test/renderApp.tsx';
@@ -134,6 +136,20 @@ describe('the unified inbox', () => {
     await within(list).findAllByRole('link', { name: /Perso|selfhostr|Gmail/ });
     expect(list.querySelectorAll('[data-account-mark]').length).toBeGreaterThan(0);
     expect(within(list).queryByRole('group', { name: 'Filtrer par compte' })).toBeNull();
+  });
+
+  it('keeps the account name but drops its colour when the setting is off', async () => {
+    await api.call(route('auth.patchPreferences'), { body: { showAccountColors: false } });
+    try {
+      await renderApp('/mail');
+      const list = await screen.findByRole('region', { name: 'Liste des mails' });
+      await within(list).findAllByRole('link', { name: /Perso|selfhostr|Gmail/ });
+      expect(list.querySelectorAll('[data-account-mark]').length).toBeGreaterThan(0);
+      expect(list.querySelector('[data-account-mark]')?.textContent).toMatch(/\S/);
+      expect(list.querySelector('[data-account-mark] [data-account-dot]')).toBeNull();
+    } finally {
+      await api.call(route('auth.patchPreferences'), { body: { showAccountColors: true } });
+    }
   });
 
   it('shows no mark or filter in the folder of one account', async () => {

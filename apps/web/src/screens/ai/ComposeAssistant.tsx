@@ -112,8 +112,20 @@ export function useComposeAssistant(
     <ChatPanel
       id={chatId}
       chat={chat}
-      onReplace={(text) => latest.current.replace(text)}
-      onInsert={(text) => latest.current.insert(text)}
+      actions={[
+        {
+          id: 'replace',
+          label: ta.chat.replace,
+          done: ta.chat.replaced,
+          run: (text) => latest.current.replace(text),
+        },
+        {
+          id: 'insert',
+          label: ta.chat.insert,
+          done: ta.chat.inserted,
+          run: (text) => latest.current.insert(text),
+        },
+      ]}
       onClose={closeChat}
     />
   ) : null;

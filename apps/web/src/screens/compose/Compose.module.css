@@ -981,6 +981,16 @@
   height: 48px;
 }
 
+/* The Assistant column of Courrier stays in view: the window sits at its left, never over it. */
+:global(body:has(#assistant-dock)) .window[data-maximized="false"] {
+  right: calc(360px + var(--space-12));
+  max-width: calc(100vw - 360px - 32px);
+}
+
+:global(body:has(#assistant-dock)) .window[data-maximized="true"] {
+  right: calc(360px + 32px);
+}
+
 /* With the assistant open the window grows to its left, so that the draft keeps its width beside the conversation. */
 .window[data-minimized="false"][data-maximized="false"]:has(.split[data-assistant="open"]) {
   width: min(1000px, calc(100vw - 32px));

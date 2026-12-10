@@ -28501,6 +28501,86 @@
         }
       }
     },
+    "/api/diagnostics/report": {
+      "post": {
+        "operationId": "diagnostics_report",
+        "tags": [
+          "diagnostics"
+        ],
+        "description": "specs/api/system.md#diagnosticsreport",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiagnosticsReportInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosticsReportBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again, when the server knows it.",
+                "schema": {
+                  "description": "Seconds to wait before trying again, when the server knows it.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tasks/lists": {
       "get": {
         "operationId": "tasks_listLists",
@@ -33541,6 +33621,258 @@
           "device",
           "user"
         ]
+      },
+      "DiagnosticsAccount": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/DiagnosticsProvider"
+          },
+          "authType": {
+            "type": "string",
+            "enum": [
+              "oauth",
+              "password"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "syncing",
+              "polling",
+              "reconnecting",
+              "failed",
+              "stopped"
+            ]
+          },
+          "mode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "idle",
+              "poll",
+              null
+            ]
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "idling": {
+            "type": "boolean"
+          },
+          "problem": {
+            "type": "boolean"
+          },
+          "syncErrorCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recentErrors": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "#/components/schemas/AccountErrorCode"
+            },
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "lastSyncAgeSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "folders": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "messages": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "pendingFlagPushes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "ref",
+          "provider",
+          "authType",
+          "enabled",
+          "state",
+          "mode",
+          "connected",
+          "idling",
+          "problem",
+          "syncErrorCode",
+          "recentErrors",
+          "lastSyncAgeSeconds",
+          "folders",
+          "messages",
+          "pendingFlagPushes"
+        ]
+      },
+      "DiagnosticsProvider": {
+        "type": "string",
+        "enum": [
+          "gmail",
+          "outlook",
+          "icloud",
+          "yahoo",
+          "fastmail",
+          "purelymail",
+          "zoho",
+          "proton",
+          "imap",
+          "unknown"
+        ]
+      },
+      "DiagnosticsReportBody": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string"
+          },
+          "salt": {
+            "type": "string"
+          },
+          "server": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string"
+              },
+              "sha": {
+                "type": "string"
+              },
+              "node": {
+                "type": "string"
+              },
+              "uptimeSeconds": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "version",
+              "sha",
+              "node",
+              "uptimeSeconds"
+            ]
+          },
+          "database": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "latencyMs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "migrations": {
+                "type": "object",
+                "properties": {
+                  "count": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "latest": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "count",
+                  "latest"
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "latencyMs",
+              "migrations"
+            ]
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "accounts": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "folders": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "messages": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "pendingFlagPushes": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "accounts",
+              "folders",
+              "messages",
+              "pendingFlagPushes"
+            ]
+          },
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticsAccount"
+            }
+          }
+        },
+        "required": [
+          "generatedAt",
+          "salt",
+          "server",
+          "database",
+          "totals",
+          "accounts"
+        ]
+      },
+      "DiagnosticsReportInput": {
+        "type": "object",
+        "properties": {
+          "salt": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16,64}$"
+          }
+        }
       },
       "DiscoveredServer": {
         "type": "object",

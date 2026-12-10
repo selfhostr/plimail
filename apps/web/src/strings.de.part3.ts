@@ -64,8 +64,7 @@ export const part3: Pick<
     selectAll: 'Alle auswählen',
     markAllRead: 'Alle als gelesen markieren',
     markAllTitle: 'Alle als gelesen markieren?',
-    markAllBody:
-      'Alle Nachrichten in diesem Ordner werden als gelesen markiert, auch die nicht angezeigten.',
+    markAllBody: 'Alle Nachrichten in diesem Ordner werden als gelesen markiert, auch die nicht angezeigten.',
     markAllBodyInboxes:
       'Alle Nachrichten in den Posteingängen werden als gelesen markiert, auch die nicht angezeigten.',
     markAllConfirm: 'Als gelesen markieren',
@@ -122,10 +121,16 @@ export const part3: Pick<
     sizeNormal: 'Normal',
     sizeLarge: 'Gross',
     density: 'Listendichte',
+    densityHint: 'Abstände in der gesamten Anwendung',
     densityCompact: 'Kompakt',
     densityNormal: 'Normal',
     densityAiry: 'Grosszügig',
     threads: 'In Unterhaltungen gruppieren',
+    accountColors: 'Farben der Konten',
+    accountColorsHint: 'Eine Farbmarkierung pro Konto in Listen, die mehrere Postfächer zusammenführen.',
+    senderAddress: 'Absenderadresse',
+    senderAddressHint:
+      'Wird neben dem Namen in der Liste und beim Lesen angezeigt, um Fälschungen zu erkennen.',
     markRead: 'Als gelesen markieren',
     markReadOptions: {
       immediate: 'Beim Öffnen',
@@ -133,10 +138,12 @@ export const part3: Pick<
       manual: 'Nie automatisch',
     },
     images: 'Externe Bilder',
-    imagesHint: 'Wenn sie blockiert sind, erfährt der Absender nicht, dass du die Nachricht geöffnet hast.',
-    imagesAsk: 'Nachfragen',
+    imagesHint:
+      'Wenn sie blockiert sind, erfährt der Absender nicht, dass die Nachricht geöffnet wurde. Ein bekannter Absender steht in den Kontakten, hat bereits eine Nachricht erhalten oder gehört zu den vertrauenswürdigen Absendern.',
+    imagesUnknown: 'Unbekannte Absender blockieren',
+    imagesBlock: 'Immer blockieren',
     imagesAlways: 'Immer anzeigen',
-    imagesNever: 'Nie anzeigen',
+    imagesNever: 'Blockieren, ohne Möglichkeit zum Anzeigen',
     receipt: 'Empfangene Lesebestätigungen',
     receiptAsk: 'Nachfragen',
     receiptAlways: 'Immer senden',
@@ -152,7 +159,8 @@ export const part3: Pick<
     afterRemoveList: 'Zurück zur Liste',
     afterRemoveNext: 'Nächste Nachricht öffnen',
     afterRemovePrevious: 'Vorherige Nachricht öffnen',
-    undoNoticesHint: 'Wenn deaktiviert, werden Verschieben, Archivieren und Löschen sofort ausgeführt, ohne „Rückgängig“.',
+    undoNoticesHint:
+      'Wenn deaktiviert, werden Verschieben, Archivieren und Löschen sofort ausgeführt, ohne „Rückgängig“.',
   },
   folders: {
     inbox: 'Posteingang',
@@ -189,7 +197,8 @@ export const part3: Pick<
     emptyTitle: 'Hier gibt es nichts zu tun',
     emptyHint: 'Füge oben im Feld eine Aufgabe hinzu.',
     noLists: 'Keine Aufgabenlisten',
-    noListsHint: 'Füge in den Einstellungen ein CalDAV-Konto hinzu: Deine Aufgabenlisten werden dort synchronisiert.',
+    noListsHint:
+      'Füge in den Einstellungen ein CalDAV-Konto hinzu: Deine Aufgabenlisten werden dort synchronisiert.',
     loadError: 'Die Aufgaben konnten nicht geladen werden.',
     listsError: (account: string) => `${account}: Aufgabenliste nicht verfügbar.`,
     completeError: 'Die Aufgabe konnte nicht abgeschlossen werden, sie wurde wiederhergestellt.',
@@ -255,9 +264,15 @@ export const part3: Pick<
         'This repeat rule takes too long to work out',
         'Diese Wiederholung ist zu kompliziert zum Berechnen: Vereinfache sie.',
       ],
-      ['A repeating task needs a start or due date', 'Wähle ein Fälligkeitsdatum, um die Aufgabe zu wiederholen.'],
+      [
+        'A repeating task needs a start or due date',
+        'Wähle ein Fälligkeitsdatum, um die Aufgabe zu wiederholen.',
+      ],
       ['UNTIL must be', 'Das Enddatum der Wiederholung passt nicht zum Datum der Aufgabe.'],
-      ['A repeat rule takes COUNT or UNTIL', 'Eine Wiederholung endet nach einer Anzahl oder an einem Datum, nicht beides.'],
+      [
+        'A repeat rule takes COUNT or UNTIL',
+        'Eine Wiederholung endet nach einer Anzahl oder an einem Datum, nicht beides.',
+      ],
       ['Invalid repeat rule', 'Diese Wiederholung ist ungültig.'],
       ['A reminder needs', 'Wähle eine Fälligkeitszeit, um eine Erinnerung zu erhalten.'],
     ] as const,
@@ -418,7 +433,10 @@ export const part3: Pick<
         'Proton Mail lässt sich nur über Proton Bridge öffnen, eine App, die auf deinem Computer läuft. In Plimail: Server 127.0.0.1, Port 1143 (IMAP, STARTTLS), Port 1025 (SMTP, STARTTLS) und das von Bridge angezeigte Passwort, nicht dein Proton-Passwort. Das Zertifikat von Bridge ist selbstsigniert.',
       links: [
         ['Proton Mail Bridge installieren', 'https://proton.me/support/protonmail-bridge-install'],
-        ['Bridge-Einstellungen in einem Client', 'https://proton.me/support/protonmail-bridge-clients-apple-mail'],
+        [
+          'Bridge-Einstellungen in einem Client',
+          'https://proton.me/support/protonmail-bridge-clients-apple-mail',
+        ],
       ],
     },
     yahoo: {
@@ -436,7 +454,8 @@ export const part3: Pick<
   appPasswordHint: {
     google:
       'Gmail verlangt ein App-Passwort (Bestätigung in zwei Schritten erforderlich). Erstelle es unter myaccount.google.com/apppasswords.',
-    icloud: 'iCloud verlangt ein App-Passwort. Erstelle es unter account.apple.com, im Bereich Anmeldung und Sicherheit.',
+    icloud:
+      'iCloud verlangt ein App-Passwort. Erstelle es unter account.apple.com, im Bereich Anmeldung und Sicherheit.',
     yahoo: 'Yahoo verlangt ein App-Passwort. Erstelle es unter login.yahoo.com, im Bereich Kontosicherheit.',
   },
   state: {
@@ -478,7 +497,8 @@ export const part3: Pick<
     trustWarn:
       'Der Datenverkehr wird nicht mehr gegen die Vortäuschung dieses Servers geprüft. Nur für einen Server, der dir gehört.',
     folders: 'Zu synchronisierende Ordner',
-    foldersHint: 'Deaktiviere die Ordner, die du hier nicht brauchst. Du kannst sie in den Einstellungen ändern.',
+    foldersHint:
+      'Deaktiviere die Ordner, die du hier nicht brauchst. Du kannst sie in den Einstellungen ändern.',
     foldersSearching: 'Ordner werden gesucht…',
     foldersEmpty: 'Noch keine Ordner gefunden.',
     foldersError: 'Die Ordner konnten nicht aufgelistet werden.',

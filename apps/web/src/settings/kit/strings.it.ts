@@ -28,7 +28,8 @@ export const k: Shape<typeof frK> = {
   partHints: {
     behaviour: 'Come la posta reagisce alle tue azioni.',
     shortcuts: 'I tasti per le azioni dell’elenco dei messaggi.',
-    accounts: 'Le tue caselle, i calendari CalDAV e le rubriche CardDAV, e il loro stato di sincronizzazione.',
+    accounts:
+      'Le tue caselle, i calendari CalDAV e le rubriche CardDAV, e il loro stato di sincronizzazione.',
     data: 'Esporta, importa, rimuovi un account o elimina il tuo account Plimail.',
     signatures: 'Una raccolta di firme, poi quale usare con ogni account e ogni identità.',
     rules: 'Cosa succede alla posta in arrivo: regole di Plimail e filtri del server.',

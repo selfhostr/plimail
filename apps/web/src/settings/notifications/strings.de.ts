@@ -21,8 +21,10 @@ export const n: Shape<typeof fr> = {
   disable: 'Ausschalten',
   deniedHelp:
     'Dieser Browser blockiert die Benachrichtigungen von Plimail. In den Website-Einstellungen (Symbol links neben der Adresse) erlauben, dann die Seite neu laden.',
-  unsupported: 'Dieser Browser unterstützt keine Push-Benachrichtigungen (Service Worker oder PushManager fehlt).',
-  notConfigured: 'Push ist auf diesem Server nicht eingerichtet: Den Administrator bitten, die VAPID-Schlüssel zu definieren.',
+  unsupported:
+    'Dieser Browser unterstützt keine Push-Benachrichtigungen (Service Worker oder PushManager fehlt).',
+  notConfigured:
+    'Push ist auf diesem Server nicht eingerichtet: Den Administrator bitten, die VAPID-Schlüssel zu definieren.',
   enableError: 'Benachrichtigungen konnten nicht eingeschaltet werden. In einem Moment erneut versuchen.',
   disableError: 'Benachrichtigungen konnten nicht ausgeschaltet werden. In einem Moment erneut versuchen.',
   accountsTitle: 'Nach Konto',
@@ -39,7 +41,8 @@ export const n: Shape<typeof fr> = {
   foldersError: 'Die Ordner konnten nicht geladen werden.',
   // Important senders
   vipsTitle: 'Wichtige Absender',
-  vipsHint: 'Ihre E-Mails benachrichtigen immer, auch in den Ruhezeiten und ausserhalb der ausgewählten Ordner.',
+  vipsHint:
+    'Ihre E-Mails benachrichtigen immer, auch in den Ruhezeiten und ausserhalb der ausgewählten Ordner.',
   vipsLabel: 'Wichtige Absender',
   vipsEmpty: 'Noch keine.',
   vipAddress: 'Adresse',
@@ -49,9 +52,11 @@ export const n: Shape<typeof fr> = {
   vipRemove: (address: string) => `${address} entfernen`,
   // Muted threads
   threadsTitle: 'Stummgeschaltete Unterhaltungen',
-  threadsHint: 'Neue E-Mails in diesen Unterhaltungen kommen ohne Benachrichtigung an, auch von einem wichtigen Absender.',
+  threadsHint:
+    'Neue E-Mails in diesen Unterhaltungen kommen ohne Benachrichtigung an, auch von einem wichtigen Absender.',
   threadsLabel: 'Stummgeschaltete Unterhaltungen',
-  threadsEmpty: 'Keine stummgeschalteten Unterhaltungen. In einer Nachricht: Menü „…“ › Benachrichtigungen der Unterhaltung stummschalten.',
+  threadsEmpty:
+    'Keine stummgeschalteten Unterhaltungen. In einer Nachricht: Menü „…“ › Benachrichtigungen der Unterhaltung stummschalten.',
   threadUnmute: 'Stummschaltung aufheben',
   threadUnmuteLabel: (subject: string) => `Stummschaltung der Benachrichtigungen für „${subject}“ aufheben`,
   noSubject: '(kein Betreff)',

@@ -123,7 +123,8 @@ export const pgp: Shape<typeof fr> = {
     password: 'La password del tuo account',
     submit: 'Crea la chiave e continua',
     wrong: 'Password errata.',
-    noPassword: 'Il tuo account non ha una password: crea la tua chiave in Impostazioni, Sicurezza, con una passphrase.',
+    noPassword:
+      'Il tuo account non ha una password: crea la tua chiave in Impostazioni, Sicurezza, con una passphrase.',
     tooMany: 'Troppi tentativi. Riprova tra un attimo.',
     error: 'Impossibile creare la chiave. Il messaggio non è stato inviato.',
     cancelled: 'La chiave non è stata creata: il messaggio non è stato inviato.',
@@ -131,7 +132,8 @@ export const pgp: Shape<typeof fr> = {
   compose: {
     info: 'La firma dimostra che il messaggio proviene da te e non è stato alterato. La cifratura lo rende leggibile solo dai destinatari: Plimail cerca la chiave pubblica di ciascuno nel tuo portachiavi, poi sul loro server (WKD). Un messaggio cifrato non viene salvato come bozza e non può essere programmato.',
     sign: 'Firma con PGP',
-    signInfo: 'Dimostra che il messaggio proviene da te e non è stato alterato. La tua chiave viene creata al primo utilizzo.',
+    signInfo:
+      'Dimostra che il messaggio proviene da te e non è stato alterato. La tua chiave viene creata al primo utilizzo.',
     encryptNeedsRecipients: 'Aggiungi prima un destinatario.',
     notScheduled: 'Un messaggio firmato o cifrato non può essere programmato: invialo subito.',
     noOwnKey: 'Nessuna chiave PGP per questo indirizzo. Aggiungine una in Impostazioni, Sicurezza.',
@@ -144,6 +146,7 @@ export const pgp: Shape<typeof fr> = {
     tooLarge: 'Gli allegati sono troppo grandi per un messaggio cifrato (24 MB al massimo).',
     unlock: 'Sblocca la tua chiave per inviare.',
     failed: 'Impossibile preparare il messaggio cifrato. Non è stato inviato.',
-    keysFound: (n: number) => (n === 1 ? 'Chiave trovata per il destinatario.' : `Chiavi trovate per ${n} destinatari.`),
+    keysFound: (n: number) =>
+      n === 1 ? 'Chiave trovata per il destinatario.' : `Chiavi trovate per ${n} destinatari.`,
   },
 };

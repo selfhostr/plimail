@@ -60,7 +60,8 @@ export const tc: Shape<typeof fc> = {
     cancel: 'Abbrechen',
     colorOf: (name: string) => `Farbe von ${name}`,
     deleteTitle: 'Diesen Kalender löschen?',
-    deleteText: (name: string) => `„${name}“ und alle zugehörigen Termine werden gelöscht. Dies kann nicht rückgängig gemacht werden.`,
+    deleteText: (name: string) =>
+      `„${name}“ und alle zugehörigen Termine werden gelöscht. Dies kann nicht rückgängig gemacht werden.`,
     deleteConfirm: 'Löschen',
     failed: 'Der Vorgang ist fehlgeschlagen.',
     readOnlyServer: 'Schreibzugriffe auf Kalender sind auf diesem Server deaktiviert.',
@@ -191,7 +192,8 @@ export const trc: Shape<typeof ftrc> = {
     followingDelete: 'Nur diesen Termin, diesen und die folgenden oder die ganze Serie löschen?',
     deleteFirst: 'Dies ist der erste Termin der Serie: Die ganze Serie wird gelöscht.',
   },
-  extraFailed: 'Der Termin wurde gespeichert, seine Wiederholung (Tage, „der zweite Donnerstag“) jedoch nicht.',
+  extraFailed:
+    'Der Termin wurde gespeichert, seine Wiederholung (Tage, „der zweite Donnerstag“) jedoch nicht.',
   list: {
     cancelled: 'Abgesagt',
     moved: (from: string) => `Verschoben, geplant ${from}`,

@@ -23,7 +23,8 @@ export const tc: Shape<typeof fr> = {
   forwardEmlFailed: 'Die Nachricht konnte nicht angehängt werden. Versuchen Sie es erneut.',
   pastedAttached: (name: string) => `${name} ist zu gross für den Text: Es wird angehängt.`,
   loadingFiles: 'Anhänge des Entwurfs werden geladen…',
-  filesFailed: 'Die Anhänge des Entwurfs konnten nicht geladen werden: Er bleibt geschlossen, damit sie nicht verloren gehen.',
+  filesFailed:
+    'Die Anhänge des Entwurfs konnten nicht geladen werden: Er bleibt geschlossen, damit sie nicht verloren gehen.',
   showQuote: 'Ursprüngliche Nachricht anzeigen',
   hideQuote: 'Ursprüngliche Nachricht ausblenden',
   quoteLabel: 'Ursprüngliche Nachricht',

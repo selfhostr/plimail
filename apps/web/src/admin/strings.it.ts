@@ -8,14 +8,21 @@ export const ad: Shape<typeof fr> = {
   sections: {
     users: 'Utenti',
     signup: 'Registrazioni',
+    email: 'Email di sistema',
+    backup: 'Backup',
+    ai: 'Assistente IA',
     health: 'Stato',
     audit: 'Registro attività',
   },
   hints: {
-    users: "Gli account di questa istanza: ruoli, autenticazione a due fattori, sessioni ed eliminazione.",
+    users: 'Gli account di questa istanza: ruoli, autenticazione a due fattori, sessioni ed eliminazione.',
     signup: 'Chi può creare un account e gli inviti inviati.',
-    health: "Lo stato di ogni servizio e account di posta. Un account in errore compare qui, mai in silenzio.",
-    audit: "Accessi e azioni degli amministratori, dal più recente.",
+    email: "L'account SMTP con cui l'istanza invia le proprie email: inviti e reimpostazioni.",
+    backup: "Scarica un backup della configurazione dell'istanza, oppure ripristinalo.",
+    ai: "I provider che l'istanza consente per l'assistente e il loro modello predefinito.",
+    health:
+      'Lo stato di ogni servizio e account di posta. Un account in errore compare qui, mai in silenzio.',
+    audit: 'Accessi e azioni degli amministratori, dal più recente.',
   },
 
   denied: {
@@ -121,9 +128,9 @@ export const ad: Shape<typeof fr> = {
 
   signup: {
     modeTitle: 'Accesso',
-    mode: "Creazione di account",
+    mode: 'Creazione di account',
     modeHint:
-      "Su invito, solo un link inviato da un amministratore permette di creare un account. Chiusa: nessuna creazione di account, nemmeno su invito.",
+      'Su invito, solo un link inviato da un amministratore permette di creare un account. Chiusa: nessuna creazione di account, nemmeno su invito.',
     modes: { open: 'Aperta', invite: 'Su invito', closed: 'Chiusa' },
     closedUnavailable: '“Chiusa” non è ancora disponibile su questo server.',
     saved: 'Salvato.',
@@ -144,12 +151,14 @@ export const ad: Shape<typeof fr> = {
       body: 'Il link smetterà di funzionare.',
       action: 'Revoca',
     }),
-    closedNote: "Le registrazioni sono chiuse: un invito inviato ora non permetterà a nessuno di creare un account.",
+    closedNote:
+      'Le registrazioni sono chiuse: un invito inviato ora non permetterà a nessuno di creare un account.',
   },
 
   inviteDialog: {
     title: 'Invita qualcuno',
-    intro: "Un link di registrazione viene inviato a questo indirizzo dalla posta di sistema. Puoi anche copiarlo.",
+    intro:
+      'Un link di registrazione viene inviato a questo indirizzo dalla posta di sistema. Puoi anche copiarlo.',
     email: 'Indirizzo email',
     expiry: 'Scadenza',
     expiries: [
@@ -167,6 +176,182 @@ export const ad: Shape<typeof fr> = {
         : 'Nessuna posta di sistema configurata: copia il link e passalo tu stesso.',
     link: 'Link di registrazione',
     close: 'Chiudi',
+  },
+
+  email: {
+    title: 'Server SMTP',
+    info: "Questo account invia solo le email dell'istanza. La posta degli utenti parte dai loro account.",
+    host: 'Server SMTP',
+    port: 'Porta',
+    portHint: '465: TLS implicito. Qualsiasi altra porta: STARTTLS, con certificato verificato.',
+    user: 'Nome utente',
+    pass: 'Password',
+    passKept: 'Password salvata: lascia vuoto per mantenerla.',
+    passNone: 'Nessuna password salvata.',
+    fromName: 'Nome del mittente',
+    fromEmail: 'Indirizzo del mittente',
+    fromEmailHint: 'Per impostazione predefinita, il nome utente.',
+    save: 'Salva',
+    saved: 'Impostazioni salvate.',
+    test: 'Verifica la connessione',
+    testOk: 'Connessione al server SMTP riuscita: credenziali accettate. Nessuna email inviata.',
+    testFailed: (why: string) => `La verifica non è riuscita: ${why}`,
+    smtpOff: "L'invio di email è disattivato su questo server (SMTP_DISABLED).",
+    notConfigured: 'Nessuna email di sistema configurata: inviti e reimpostazioni non vengono inviati.',
+    configured: (host: string) => `Configurato: ${host}`,
+    remove: 'Rimuovi la configurazione',
+    removeConfirm: {
+      title: "Rimuovere la configurazione dell'email di sistema?",
+      body: 'Gli inviti e le reimpostazioni della password non verranno più inviati finché non sarà configurato un altro server.',
+      action: 'Rimuovi',
+    },
+    removed: 'Configurazione rimossa.',
+    required: 'Obbligatorio.',
+    badPort: 'Una porta da 1 a 65535.',
+  },
+
+  backup: {
+    confirmTitle: 'Conferma la tua identità',
+    confirmInfo:
+      "Un backup contiene le credenziali di tutti gli account e un ripristino sostituisce l'intera istanza: conferma che sei proprio tu. La conferma vale 5 minuti, in questa sessione.",
+    confirmedUntil: (time: string) => `Identità confermata fino alle ${time}.`,
+    password: 'Password',
+    totp: 'Codice di autenticazione a due fattori',
+    totpHint: 'Il codice a 6 cifre della tua app. Ogni codice può essere usato una sola volta.',
+    confirm: 'Conferma',
+    totpSetup:
+      "L'istanza richiede l'autenticazione a due fattori e tu non l'hai ancora attivata. Attivala in Impostazioni, Sicurezza, poi torna qui.",
+    oidc: "Il tuo account non ha una password (o l'accesso con password è disattivato): da questo account non è possibile fare un backup né un ripristino.",
+    needConfirm: 'Conferma prima la tua identità.',
+
+    exportTitle: 'Scarica un backup',
+    exportInfo:
+      'Impostazioni, utenti, account di posta, regole, calendari e contatti. La posta non è inclusa: si risincronizza dai server IMAP.',
+    secrets: 'Includi password e chiavi',
+    secretsHint:
+      'Senza di esse nessuno potrà riconnettersi agli account di posta dopo il ripristino: ogni password va reinserita.',
+    passphrase: 'Frase segreta',
+    passphraseHint:
+      'Almeno 12 caratteri. Firma il backup e cifra i segreti. Plimail non la conserva: se la perdi, il backup non si può più ripristinare.',
+    passphraseAgain: 'Conferma la frase segreta',
+    tooShort: 'Almeno 12 caratteri.',
+    mismatch: 'Le due frasi non coincidono.',
+    prepare: 'Prepara il backup',
+    ready: 'Backup pronto',
+    readyHint: (size: string, secs: number) =>
+      `${size}. Il link funziona una sola volta, per ${secs} secondi.`,
+    download: 'Scarica il backup',
+    contents: 'Contenuto',
+    withSecrets: 'Con i segreti',
+    withoutSecrets: 'Senza i segreti',
+
+    restoreTitle: 'Ripristina un backup',
+    restoreInfo:
+      'Il ripristino sostituisce utenti, account, regole, calendari e impostazioni di questa istanza con quelli del backup. Non viene scritto nulla prima della tua ultima conferma.',
+    file: 'File di backup',
+    fileHint: '.tar.gz scaricato da un’istanza Plimail.',
+    restorePassphrase: 'Frase segreta del backup',
+    analyse: 'Analizza',
+    analysing: 'Analisi…',
+    previewTitle: 'Cosa farà il ripristino',
+    previewHint: 'Per ora non viene scritto nulla.',
+    createdAt: 'Backup del',
+    version: 'Versione',
+    includesSecrets: 'Segreti',
+    toRestore: 'Dati ripristinati',
+    toRemove: 'Dati sostituiti',
+    nothingToRemove: 'Niente',
+    alreadyRestored:
+      "Questo backup corrisponde già allo stato dell'istanza: ripristinarlo non cambierebbe nulla.",
+    staysSignedIn: 'Resti connesso.',
+    signsOut: 'Verrai disconnesso: nel backup non c’è nessun amministratore con lo stesso nome.',
+    restore: 'Ripristina…',
+    restoreConfirm: {
+      title: "Sostituire l'intera istanza?",
+      body: 'Gli utenti, gli account, le regole, i calendari e le impostazioni attuali vengono eliminati e sostituiti da quelli del backup. Questa operazione è definitiva.',
+      bodyWipe: (n: number) =>
+        `Gli utenti, gli account, le regole, i calendari e le impostazioni attuali vengono eliminati e sostituiti da quelli del backup, compresi ${n} altr${n > 1 ? 'i' : 'o'} utent${n > 1 ? 'i' : 'e'} oltre a te. Questa operazione è definitiva.`,
+      word: 'RIPRISTINA',
+      typeLabel: 'Digita «RIPRISTINA» per confermare',
+      action: 'Sostituisci e ripristina',
+    },
+    running: 'Ripristino in corso…',
+    progress: (kind: string, rows: number) => `${kind}: ${rows}`,
+    done: (rows: number) => `Ripristino completato: ${rows} element${rows > 1 ? 'i' : 'o'}.`,
+    doneNothing: "Niente da ripristinare: il backup corrisponde già allo stato dell'istanza.",
+    doneSignedOut: 'Sei stato disconnesso.',
+    reload: "Ricarica l'applicazione",
+    signIn: 'Accedi di nuovo',
+
+    kinds: {
+      users: 'Utenti',
+      system: 'Impostazioni',
+      signatures: 'Firme',
+      accounts: 'Account di posta',
+      rules: 'Regole',
+      calendars: 'Calendari',
+      contacts: 'Contatti',
+      pgp: 'Chiavi PGP',
+      scheduled: 'Invii programmati',
+      snoozed: 'Email posticipate',
+    },
+    warnings: {
+      no_secrets:
+        "Senza i segreti: gli account di posta chiederanno la password, la 2FA sarà disattivata e l'accesso SSO interrotto.",
+      undecryptable_secrets:
+        'Alcuni valori non si decifrano con la chiave di questa istanza: sono stati lasciati da parte.',
+      passkeys_excluded: 'Le passkey non vengono mai salvate nel backup: ognuno dovrà registrarne di nuove.',
+      signed_out: 'Dopo il ripristino verrai disconnesso.',
+      other_version: 'Questo backup proviene da un’altra versione di Plimail.',
+    },
+    errors: {
+      reauth_required: 'Conferma prima la tua identità.',
+      job_running: 'Un backup o un ripristino è già in corso. Riprova quando è terminato.',
+      weak_passphrase: 'La frase segreta è troppo corta: almeno 12 caratteri.',
+      backup_failed: 'Il backup non è riuscito. Non è stato modificato nulla.',
+      unclassified:
+        'Il backup non è possibile finché un aggiornamento del database non viene applicato (vedi i log del server).',
+      invalid_backup: 'Questo file non è un backup Plimail valido. Non è stato modificato nulla.',
+      unsupported_format:
+        "Questo backup proviene da una versione più recente di Plimail. Aggiorna l'istanza.",
+      tampered: 'Il file è stato alterato o la frase segreta è errata. Non è stato modificato nulla.',
+      passphrase_required: 'Questo backup contiene segreti: inserisci la sua frase segreta.',
+      wrong_passphrase: 'Frase segreta errata.',
+      too_large: 'Il file è troppo grande per questa istanza.',
+      plan_changed: "Il file o l'istanza sono cambiati dopo l'analisi. Analizza di nuovo.",
+      wipe_required: 'Conferma la sostituzione degli altri utenti.',
+      unsupported_type: 'Il file deve essere un archivio .tar.gz.',
+    },
+  },
+
+  ai: {
+    title: 'Provider autorizzati',
+    info: "Queste impostazioni provengono dalle variabili d'ambiente del server, lette all'avvio: si cambiano nel file .env e riavviando l'istanza. Ogni utente attiva poi l'assistente per sé.",
+    readOnly: "Sola lettura: definito dall'ambiente del server.",
+    off: "L'assistente è disattivato su questa istanza, o per il tuo account.",
+    offHint:
+      "Per attivarlo sull'istanza, elenca almeno un provider in AI_PROVIDERS (ollama, openai-compatible, mistral, anthropic), poi riavvia. Se l'hai già fatto, l'assistente è stato disattivato per il tuo utente nella pagina Utenti.",
+    variable: 'Variabile',
+    providersVar: 'AI_PROVIDERS',
+    local: 'Locale: la posta resta da te',
+    remote: 'Ospitato: il testo delle email viene inviato al provider',
+    key: 'Chiave API',
+    keyUser: 'Fornita da ogni utente',
+    keyNone: 'Nessuna chiave necessaria',
+    address: 'Indirizzo',
+    addressUser: 'Fornito da ogni utente',
+    addressOperator: "Stabilito dall'istanza",
+    model: 'Modello predefinito',
+    modelNone: "Nessuno: l'utente deve indicarne uno",
+    modelVar: (id: string) =>
+      ({
+        ollama: 'AI_OLLAMA_MODEL',
+        'openai-compatible': 'AI_OPENAI_COMPATIBLE_MODEL',
+        mistral: 'AI_MISTRAL_MODEL',
+        anthropic: 'AI_ANTHROPIC_MODEL',
+      })[id] ?? 'AI_<PROVIDER>_MODEL',
+    changeModel: (v: string) => `Da cambiare con ${v}`,
+    loadError: "Impossibile leggere la configurazione dell'assistente.",
   },
 
   health: {

@@ -8,13 +8,21 @@ export const ad: Shape<typeof fr> = {
   sections: {
     users: 'Benutzer',
     signup: 'Registrierungen',
+    email: 'System-E-Mail',
+    backup: 'Backup',
+    ai: 'KI-Assistent',
     health: 'Zustand',
     audit: 'Protokoll',
   },
   hints: {
     users: 'Die Konten dieser Instanz: Rollen, Zwei-Faktor-Authentifizierung, Sitzungen und Löschung.',
     signup: 'Wer ein Konto erstellen darf, und die versendeten Einladungen.',
-    health: 'Der Zustand aller Dienste und E-Mail-Konten. Ein fehlerhaftes Konto erscheint hier, nie stillschweigend.',
+    email:
+      'Das SMTP-Konto, über das die Instanz ihre eigenen E-Mails versendet: Einladungen und Zurücksetzungen.',
+    backup: 'Ein Backup der Konfiguration der Instanz herunterladen oder wiederherstellen.',
+    ai: 'Die Anbieter, die die Instanz für den Assistenten zulässt, und ihr Standardmodell.',
+    health:
+      'Der Zustand aller Dienste und E-Mail-Konten. Ein fehlerhaftes Konto erscheint hier, nie stillschweigend.',
     audit: 'Anmeldungen und Aktionen von Administratoren, neueste zuerst.',
   },
 
@@ -55,7 +63,8 @@ export const ad: Shape<typeof fr> = {
 
   createDialog: {
     title: 'Benutzer erstellen',
-    intro: 'Das Konto kann sich sofort mit diesem Passwort anmelden. Das Passwort lässt sich in den Einstellungen ändern.',
+    intro:
+      'Das Konto kann sich sofort mit diesem Passwort anmelden. Das Passwort lässt sich in den Einstellungen ändern.',
     username: 'Benutzername',
     password: 'Passwort',
     passwordHint: 'Mindestens 8 Zeichen',
@@ -134,7 +143,8 @@ export const ad: Shape<typeof fr> = {
     history: 'Verwendet oder abgelaufen',
     noPending: 'Keine ausstehenden Einladungen.',
     expires: (when: string) => `Läuft ab ${when}`,
-    usedBy: (name: string | null, when: string) => (name ? `Verwendet von ${name}, ${when}` : `Verwendet ${when}`),
+    usedBy: (name: string | null, when: string) =>
+      name ? `Verwendet von ${name}, ${when}` : `Verwendet ${when}`,
     expired: (when: string) => `Abgelaufen ${when}`,
     copy: 'Link kopieren',
     copied: 'Link kopiert.',
@@ -144,12 +154,14 @@ export const ad: Shape<typeof fr> = {
       body: 'Der Link funktioniert dann nicht mehr.',
       action: 'Widerrufen',
     }),
-    closedNote: 'Die Registrierung ist geschlossen: Eine jetzt versendete Einladung erlaubt niemandem, ein Konto zu erstellen.',
+    closedNote:
+      'Die Registrierung ist geschlossen: Eine jetzt versendete Einladung erlaubt niemandem, ein Konto zu erstellen.',
   },
 
   inviteDialog: {
     title: 'Jemanden einladen',
-    intro: 'Ein Registrierungslink wird per System-Mail an diese Adresse gesendet. Er lässt sich auch kopieren.',
+    intro:
+      'Ein Registrierungslink wird per System-Mail an diese Adresse gesendet. Er lässt sich auch kopieren.',
     email: 'E-Mail-Adresse',
     expiry: 'Ablauf',
     expiries: [
@@ -167,6 +179,184 @@ export const ad: Shape<typeof fr> = {
         : 'Es ist keine System-Mail konfiguriert: den Link kopieren und selbst weitergeben.',
     link: 'Registrierungslink',
     close: 'Schliessen',
+  },
+
+  email: {
+    title: 'SMTP-Server',
+    info: 'Dieses Konto versendet nur die E-Mails der Instanz. Die Post der Benutzer geht über ihre eigenen Konten.',
+    host: 'SMTP-Server',
+    port: 'Port',
+    portHint: '465: implizites TLS. Jeder andere Port: STARTTLS, mit geprüftem Zertifikat.',
+    user: 'Benutzername',
+    pass: 'Passwort',
+    passKept: 'Passwort gespeichert: leer lassen, um es beizubehalten.',
+    passNone: 'Kein Passwort gespeichert.',
+    fromName: 'Name des Absenders',
+    fromEmail: 'Adresse des Absenders',
+    fromEmailHint: 'Standardmässig der Benutzername.',
+    save: 'Speichern',
+    saved: 'Einstellungen gespeichert.',
+    test: 'Verbindung testen',
+    testOk: 'Verbindung zum SMTP-Server hergestellt: Zugangsdaten akzeptiert. Keine E-Mail gesendet.',
+    testFailed: (why: string) => `Der Test ist fehlgeschlagen: ${why}`,
+    smtpOff: 'Der E-Mail-Versand ist auf diesem Server deaktiviert (SMTP_DISABLED).',
+    notConfigured:
+      'Keine System-E-Mail konfiguriert: Einladungen und Zurücksetzungen werden nicht versendet.',
+    configured: (host: string) => `Konfiguriert: ${host}`,
+    remove: 'Konfiguration entfernen',
+    removeConfirm: {
+      title: 'Konfiguration der System-E-Mail entfernen?',
+      body: 'Einladungen und Passwort-Zurücksetzungen werden nicht mehr versendet, bis ein anderer Server konfiguriert ist.',
+      action: 'Entfernen',
+    },
+    removed: 'Konfiguration entfernt.',
+    required: 'Pflichtfeld.',
+    badPort: 'Ein Port von 1 bis 65535.',
+  },
+
+  backup: {
+    confirmTitle: 'Identität bestätigen',
+    confirmInfo:
+      'Ein Backup enthält die Zugangsdaten aller Konten und eine Wiederherstellung ersetzt die gesamte Instanz: Bestätigen Sie, dass Sie es sind. Die Bestätigung gilt 5 Minuten, in dieser Sitzung.',
+    confirmedUntil: (time: string) => `Identität bestätigt bis ${time}.`,
+    password: 'Passwort',
+    totp: 'Code der Zwei-Faktor-Authentifizierung',
+    totpHint: 'Der 6-stellige Code Ihrer App. Jeder Code kann nur einmal verwendet werden.',
+    confirm: 'Bestätigen',
+    totpSetup:
+      'Die Instanz verlangt die Zwei-Faktor-Authentifizierung und Sie haben sie noch nicht aktiviert. Aktivieren Sie sie unter Einstellungen, Sicherheit, und kehren Sie dann hierher zurück.',
+    oidc: 'Ihr Konto hat kein Passwort (oder die Anmeldung per Passwort ist deaktiviert): Ein Backup oder eine Wiederherstellung ist mit diesem Konto nicht möglich.',
+    needConfirm: 'Bestätigen Sie zuerst Ihre Identität.',
+
+    exportTitle: 'Backup herunterladen',
+    exportInfo:
+      'Einstellungen, Benutzer, E-Mail-Konten, Regeln, Kalender und Kontakte. Die E-Mails sind nicht enthalten: Sie werden von den IMAP-Servern neu synchronisiert.',
+    secrets: 'Passwörter und Schlüssel einschliessen',
+    secretsHint:
+      'Ohne sie kann sich nach der Wiederherstellung niemand mehr bei den E-Mail-Konten anmelden: Jedes Passwort muss neu eingegeben werden.',
+    passphrase: 'Passphrase',
+    passphraseHint:
+      'Mindestens 12 Zeichen. Sie signiert das Backup und verschlüsselt die Geheimnisse. Plimail speichert sie nicht: Geht sie verloren, lässt sich das Backup nicht mehr wiederherstellen.',
+    passphraseAgain: 'Passphrase bestätigen',
+    tooShort: 'Mindestens 12 Zeichen.',
+    mismatch: 'Die beiden Passphrasen stimmen nicht überein.',
+    prepare: 'Backup vorbereiten',
+    ready: 'Backup bereit',
+    readyHint: (size: string, secs: number) =>
+      `${size}. Der Link funktioniert nur einmal, während ${secs} Sekunden.`,
+    download: 'Backup herunterladen',
+    contents: 'Inhalt',
+    withSecrets: 'Mit Geheimnissen',
+    withoutSecrets: 'Ohne Geheimnisse',
+
+    restoreTitle: 'Backup wiederherstellen',
+    restoreInfo:
+      'Die Wiederherstellung ersetzt die Benutzer, Konten, Regeln, Kalender und Einstellungen dieser Instanz durch die des Backups. Vor Ihrer letzten Bestätigung wird nichts geschrieben.',
+    file: 'Backup-Datei',
+    fileHint: '.tar.gz, von einer Plimail-Instanz heruntergeladen.',
+    restorePassphrase: 'Passphrase des Backups',
+    analyse: 'Analysieren',
+    analysing: 'Analyse…',
+    previewTitle: 'Was die Wiederherstellung tun wird',
+    previewHint: 'Bisher wurde nichts geschrieben.',
+    createdAt: 'Backup vom',
+    version: 'Version',
+    includesSecrets: 'Geheimnisse',
+    toRestore: 'Wiederhergestellte Daten',
+    toRemove: 'Ersetzte Daten',
+    nothingToRemove: 'Nichts',
+    alreadyRestored:
+      'Dieses Backup entspricht bereits dem Stand der Instanz: Eine Wiederherstellung würde nichts ändern.',
+    staysSignedIn: 'Sie bleiben angemeldet.',
+    signsOut: 'Sie werden abgemeldet: Im Backup gibt es keinen Administrator mit demselben Namen.',
+    restore: 'Wiederherstellen…',
+    restoreConfirm: {
+      title: 'Die gesamte Instanz ersetzen?',
+      body: 'Die aktuellen Benutzer, Konten, Regeln, Kalender und Einstellungen werden gelöscht und durch die des Backups ersetzt. Dieser Vorgang ist endgültig.',
+      bodyWipe: (n: number) =>
+        `Die aktuellen Benutzer, Konten, Regeln, Kalender und Einstellungen werden gelöscht und durch die des Backups ersetzt, darunter ${n} weitere${n > 1 ? '' : 'r'} Benutzer ausser Ihnen. Dieser Vorgang ist endgültig.`,
+      word: 'WIEDERHERSTELLEN',
+      typeLabel: 'Geben Sie «WIEDERHERSTELLEN» zur Bestätigung ein',
+      action: 'Ersetzen und wiederherstellen',
+    },
+    running: 'Wiederherstellung läuft…',
+    progress: (kind: string, rows: number) => `${kind}: ${rows}`,
+    done: (rows: number) => `Wiederherstellung abgeschlossen: ${rows} ${rows > 1 ? 'Einträge' : 'Eintrag'}.`,
+    doneNothing: 'Nichts wiederherzustellen: Das Backup entspricht bereits dem Stand der Instanz.',
+    doneSignedOut: 'Sie wurden abgemeldet.',
+    reload: 'Anwendung neu laden',
+    signIn: 'Erneut anmelden',
+
+    kinds: {
+      users: 'Benutzer',
+      system: 'Einstellungen',
+      signatures: 'Signaturen',
+      accounts: 'E-Mail-Konten',
+      rules: 'Regeln',
+      calendars: 'Kalender',
+      contacts: 'Kontakte',
+      pgp: 'PGP-Schlüssel',
+      scheduled: 'Geplante Sendungen',
+      snoozed: 'Zurückgestellte E-Mails',
+    },
+    warnings: {
+      no_secrets:
+        'Ohne Geheimnisse: Die E-Mail-Konten verlangen ihr Passwort, die 2FA wird deaktiviert und die SSO-Anmeldung getrennt.',
+      undecryptable_secrets:
+        'Einige Werte lassen sich mit dem Schlüssel dieser Instanz nicht entschlüsseln: Sie wurden ausgelassen.',
+      passkeys_excluded: 'Passkeys werden nie gesichert: Alle müssen neue registrieren.',
+      signed_out: 'Sie werden nach der Wiederherstellung abgemeldet.',
+      other_version: 'Dieses Backup stammt aus einer anderen Version von Plimail.',
+    },
+    errors: {
+      reauth_required: 'Bestätigen Sie zuerst Ihre Identität.',
+      job_running:
+        'Ein Backup oder eine Wiederherstellung läuft bereits. Versuchen Sie es nach Abschluss erneut.',
+      weak_passphrase: 'Die Passphrase ist zu kurz: mindestens 12 Zeichen.',
+      backup_failed: 'Das Backup ist fehlgeschlagen. Es wurde nichts geändert.',
+      unclassified:
+        'Ein Backup ist nicht möglich, solange ein Datenbank-Update nicht übernommen wurde (siehe Server-Protokolle).',
+      invalid_backup: 'Diese Datei ist kein gültiges Plimail-Backup. Es wurde nichts geändert.',
+      unsupported_format:
+        'Dieses Backup stammt aus einer neueren Version von Plimail. Aktualisieren Sie die Instanz.',
+      tampered: 'Die Datei wurde verändert oder die Passphrase ist falsch. Es wurde nichts geändert.',
+      passphrase_required: 'Dieses Backup enthält Geheimnisse: Geben Sie seine Passphrase ein.',
+      wrong_passphrase: 'Falsche Passphrase.',
+      too_large: 'Die Datei ist für diese Instanz zu gross.',
+      plan_changed: 'Die Datei oder die Instanz hat sich seit der Analyse geändert. Analysieren Sie erneut.',
+      wipe_required: 'Bestätigen Sie das Ersetzen der anderen Benutzer.',
+      unsupported_type: 'Die Datei muss ein .tar.gz-Archiv sein.',
+    },
+  },
+
+  ai: {
+    title: 'Zugelassene Anbieter',
+    info: 'Diese Einstellungen stammen aus den Umgebungsvariablen des Servers, die beim Start gelesen werden: Sie werden in der .env-Datei geändert und die Instanz danach neu gestartet. Jeder Benutzer aktiviert den Assistenten anschliessend für sich selbst.',
+    readOnly: 'Nur lesbar: von der Server-Umgebung festgelegt.',
+    off: 'Der Assistent ist auf dieser Instanz oder für Ihr Konto deaktiviert.',
+    offHint:
+      'Um ihn für die Instanz zu aktivieren, tragen Sie mindestens einen Anbieter in AI_PROVIDERS ein (ollama, openai-compatible, mistral, anthropic) und starten neu. Falls das schon geschehen ist, wurde der Assistent für Ihren Benutzer auf der Seite Benutzer deaktiviert.',
+    variable: 'Variable',
+    providersVar: 'AI_PROVIDERS',
+    local: 'Lokal: Ihre Post bleibt bei Ihnen',
+    remote: 'Gehostet: Der Text der E-Mails wird an den Anbieter gesendet',
+    key: 'API-Schlüssel',
+    keyUser: 'Von jedem Benutzer angegeben',
+    keyNone: 'Kein Schlüssel nötig',
+    address: 'Adresse',
+    addressUser: 'Von jedem Benutzer angegeben',
+    addressOperator: 'Von der Instanz festgelegt',
+    model: 'Standardmodell',
+    modelNone: 'Keines: Der Benutzer muss eines angeben',
+    modelVar: (id: string) =>
+      ({
+        ollama: 'AI_OLLAMA_MODEL',
+        'openai-compatible': 'AI_OPENAI_COMPATIBLE_MODEL',
+        mistral: 'AI_MISTRAL_MODEL',
+        anthropic: 'AI_ANTHROPIC_MODEL',
+      })[id] ?? 'AI_<ANBIETER>_MODEL',
+    changeModel: (v: string) => `Änderbar mit ${v}`,
+    loadError: 'Die Konfiguration des Assistenten konnte nicht gelesen werden.',
   },
 
   health: {

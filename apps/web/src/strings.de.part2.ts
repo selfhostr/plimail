@@ -55,7 +55,8 @@ export const part2: Pick<
     noSelection: 'Keine Nachricht geöffnet',
     noSelectionHint: 'Wählen Sie eine Nachricht in der Liste aus oder navigieren Sie mit j und k und Enter.',
     messageError: 'Diese Nachricht konnte nicht geladen werden.',
-    messageNotFound: 'Diese Nachricht existiert nicht mehr. Sie wurde möglicherweise verschoben oder gelöscht.',
+    messageNotFound:
+      'Diese Nachricht existiert nicht mehr. Sie wurde möglicherweise verschoben oder gelöscht.',
     bodyError: 'Der Nachrichteninhalt konnte nicht geladen werden.',
     bodyFrame: 'Nachrichteninhalt',
     to: 'an',
@@ -82,12 +83,16 @@ export const part2: Pick<
     cancel: 'Abbrechen',
     undo: 'Rückgängig',
     done: {
-      read: (n: number) => (n > 1 ? `${n} Nachrichten als gelesen markiert.` : 'Nachricht als gelesen markiert.'),
-      unread: (n: number) => (n > 1 ? `${n} Nachrichten als ungelesen markiert.` : 'Nachricht als ungelesen markiert.'),
+      read: (n: number) =>
+        n > 1 ? `${n} Nachrichten als gelesen markiert.` : 'Nachricht als gelesen markiert.',
+      unread: (n: number) =>
+        n > 1 ? `${n} Nachrichten als ungelesen markiert.` : 'Nachricht als ungelesen markiert.',
       star: (n: number) => (n > 1 ? `${n} Nachrichten markiert.` : 'Nachricht markiert.'),
-      unstar: (n: number) => (n > 1 ? `Markierung von ${n} Nachrichten entfernt.` : 'Markierung der Nachricht entfernt.'),
+      unstar: (n: number) =>
+        n > 1 ? `Markierung von ${n} Nachrichten entfernt.` : 'Markierung der Nachricht entfernt.',
       archived: (n: number) => (n > 1 ? `${n} Nachrichten archiviert.` : 'Nachricht archiviert.'),
-      trashed: (n: number) => (n > 1 ? `${n} Nachrichten in den Papierkorb verschoben.` : 'Nachricht in den Papierkorb verschoben.'),
+      trashed: (n: number) =>
+        n > 1 ? `${n} Nachrichten in den Papierkorb verschoben.` : 'Nachricht in den Papierkorb verschoben.',
       moved: (n: number, folder: string) =>
         n > 1 ? `${n} Nachrichten nach „${folder}“ verschoben.` : `Nachricht nach „${folder}“ verschoben.`,
       snoozed: (when: string) => `Nachricht zurückgestellt bis ${when}.`,
@@ -101,7 +106,8 @@ export const part2: Pick<
       noArchiveFolder: 'Dieses Konto hat keinen Archivordner: Die Nachricht wurde nicht archiviert.',
       delete: 'Die Nachricht konnte nicht gelöscht werden.',
       noTrash: 'Dieses Konto hat keinen Papierkorb: Die Nachricht wurde nicht gelöscht.',
-      changed: 'Diese Nachricht hat sich auf dem Server geändert und wurde nicht gelöscht. Die Liste wurde neu geladen.',
+      changed:
+        'Diese Nachricht hat sich auf dem Server geändert und wurde nicht gelöscht. Die Liste wurde neu geladen.',
       busy: 'Diese Nachricht wird bereits gelöscht.',
       notFound: 'Diese Nachricht existiert auf dem Server nicht mehr. Die Liste wurde neu geladen.',
       network: 'Der Server antwortet nicht. Nichts wurde geändert.',
@@ -214,7 +220,8 @@ export const part2: Pick<
     hiddenFolders: (n: number) => `Ausgeblendete Ordner (${n})`,
     hiddenHint: 'In der Seitenleiste ausgeblendet; der Ordner und seine Nachrichten bleiben auf dem Server.',
     newSubfolderTitle: (parent: string) => `Neuer Ordner in „${parent}“`,
-    nestedHint: 'Um mehrere Ebenen auf einmal zu erstellen, trennen Sie sie mit einem Schrägstrich: Projekte/2027.',
+    nestedHint:
+      'Um mehrere Ebenen auf einmal zu erstellen, trennen Sie sie mit einem Schrägstrich: Projekte/2027.',
     name: 'Name',
     nameRequired: 'Geben Sie dem Ordner einen Namen.',
     nameTooLong: 'Der Name darf 255 Zeichen nicht überschreiten.',
@@ -258,7 +265,8 @@ export const part2: Pick<
       empty: 'Der Ordner konnte nicht geleert werden.',
       move: 'Der Ordner konnte nicht verschoben werden.',
       markAllRead: 'Die Nachrichten konnten nicht als gelesen markiert werden.',
-      protected: 'Spezialordner (Posteingang, Gesendet, Entwürfe, Papierkorb, Spam, Archiv) bleiben an ihrem Platz.',
+      protected:
+        'Spezialordner (Posteingang, Gesendet, Entwürfe, Papierkorb, Spam, Archiv) bleiben an ihrem Platz.',
       intoItself: 'Ein Ordner kann nicht in sich selbst oder in einen seiner Unterordner verschoben werden.',
       exists: 'Hier existiert bereits ein Ordner mit diesem Namen.',
       noHierarchy: 'Dieser Server unterstützt keine Unterordner.',
@@ -291,16 +299,15 @@ export const part2: Pick<
     error: 'Die Lesebestätigung konnte nicht gesendet werden.',
   },
   images: {
-    blocked: 'Bilder zum Schutz Ihrer Privatsphäre ausgeblendet',
-    show: 'Bilder anzeigen',
-    always: (address: string) => `Immer für ${address}`,
-    alwaysDomain: (domain: string) => `Immer für ${domain}`,
-    allowed: (what: string) => `Bilder von ${what} werden immer angezeigt.`,
+    blocked: 'Zu Ihrer Sicherheit wurden einige Inhalte dieser Nachricht blockiert.',
+    region: 'Blockierter Inhalt',
+    show: 'Inhalt anzeigen',
+    always: 'Für diesen Absender immer anzeigen',
+    allowed: (what: string) => `Inhalte von ${what} werden immer angezeigt.`,
     allowError: 'Der Absender konnte nicht zu den vertrauenswürdigen Absendern hinzugefügt werden.',
     trusted: 'Vertrauenswürdige Absender',
-    trustedEmpty: 'Keine vertrauenswürdigen Absender. Bilder dieser Absender werden immer angezeigt.',
-    trustedAddress: 'Adresse',
-    trustedDomain: 'Domain',
+    trustedAddress: 'Vertrauenswürdiger Absender',
+    trustedDomain: 'Vertrauenswürdige Domain',
     remove: (what: string) => `${what} entfernen`,
     removeError: 'Der Eintrag konnte nicht entfernt werden.',
   },
@@ -347,6 +354,7 @@ export const part2: Pick<
       `Diese Nachricht trägt Ihren Namen, ${name}, stammt aber von ${real}, einer Adresse, die nicht zu Ihren Adressen gehört.`,
     // Links
     linkTo: 'Führt zu',
+    linkLeadsTo: (host: string) => `Dieser Link führt zu ${host}`,
     linkWarning: 'Verdächtiger Link',
     linkTitle: 'Dieser Link führt möglicherweise nicht dorthin, wo Sie es erwarten',
     mismatch: (shown: string, real: string) => `Der Linktext zeigt ${shown}, führt aber zu ${real}.`,
@@ -403,7 +411,8 @@ export const part2: Pick<
     clear: 'Suche löschen',
     results: (q: string) => `Ergebnisse für „${q}“`,
     noResults: 'Keine Ergebnisse',
-    noResultsHint: (q: string) => `Keine Nachricht entspricht „${q}“. Versuchen Sie from:, to:, has:attachment oder is:unread.`,
+    noResultsHint: (q: string) =>
+      `Keine Nachricht entspricht „${q}“. Versuchen Sie from:, to:, has:attachment oder is:unread.`,
     filters: {
       open: 'Suchfilter',
       title: 'Erweiterte Suche',
@@ -470,7 +479,8 @@ export const part2: Pick<
       count: (n: number) => `${n} ungelesen`,
     },
     errors: {
-      timeout: 'Die Suche hat zu lange gedauert. Schränken Sie die Anfrage ein (ein Absender, ein Datum) und versuchen Sie es erneut.',
+      timeout:
+        'Die Suche hat zu lange gedauert. Schränken Sie die Anfrage ein (ein Absender, ein Datum) und versuchen Sie es erneut.',
       tooMany: 'Zu viele Suchen hintereinander. Versuchen Sie es gleich noch einmal.',
       tooLong: 'Die Anfrage ist zu lang (höchstens 500 Zeichen).',
       network: 'Der Server antwortet nicht. Nichts wurde geändert.',
@@ -530,6 +540,7 @@ export const part2: Pick<
     keys: {
       folderRename: 'Ordner umbenennen (in der Seitenleiste)',
       folderMenu: 'Ordnermenü (in der Seitenleiste)',
+      listArrows: 'Liste durchblättern und Nachricht öffnen (↑ ↓, Pos1, Ende, Bild↑, Bild↓)',
       next: 'Nächste Nachricht',
       previous: 'Vorherige Nachricht',
       open: 'Nachricht öffnen',

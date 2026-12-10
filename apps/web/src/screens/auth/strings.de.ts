@@ -62,8 +62,10 @@ export const a: Shape<typeof fr> = {
     inviteFor: (email: string) => `Einladung für ${email}.`,
     submit: 'Konto erstellen',
     closedTitle: 'Registrierung geschlossen',
-    closedHint: 'Dieser Server nimmt neue Konten nur auf Einladung an. Den Administrator um einen Link bitten.',
-    badInvite: 'Dieser Einladungslink ist abgelaufen oder wurde bereits verwendet. Den Administrator um einen neuen bitten.',
+    closedHint:
+      'Dieser Server nimmt neue Konten nur auf Einladung an. Den Administrator um einen Link bitten.',
+    badInvite:
+      'Dieser Einladungslink ist abgelaufen oder wurde bereits verwendet. Den Administrator um einen neuen bitten.',
     haveAccount: 'Bereits ein Konto?',
   },
 
@@ -80,7 +82,8 @@ export const a: Shape<typeof fr> = {
     title: 'Neues Passwort',
     hint: 'Das Passwort des Kontos wählen. Die anderen Sitzungen werden beendet.',
     submit: 'Passwort ändern',
-    missing: 'Dieser Link ist unvollständig. Den per E-Mail erhaltenen Link erneut öffnen oder einen neuen anfordern.',
+    missing:
+      'Dieser Link ist unvollständig. Den per E-Mail erhaltenen Link erneut öffnen oder einen neuen anfordern.',
     askAgain: 'Neuen Link anfordern',
   },
 
@@ -106,13 +109,15 @@ export const a: Shape<typeof fr> = {
     later: 'Später',
     format: 'Der Code muss aus 4 bis 6 Ziffern bestehen.',
     mismatch: 'Die beiden Codes stimmen nicht überein.',
-    expired: 'Die Zeit ist abgelaufen. Den Code unter Einstellungen > Sicherheit wählen oder erneut anmelden, um es hier zu tun.',
+    expired:
+      'Die Zeit ist abgelaufen. Den Code unter Einstellungen > Sicherheit wählen oder erneut anmelden, um es hier zu tun.',
   },
 
   errors: {
     required: 'Dieses Feld ausfüllen.',
     credentials: 'Falscher Benutzername oder falsches Passwort.',
-    tooMany: 'Zu viele Versuche. Die Anmeldung ist einige Minuten lang gesperrt: Bitte später erneut versuchen.',
+    tooMany:
+      'Zu viele Versuche. Die Anmeldung ist einige Minuten lang gesperrt: Bitte später erneut versuchen.',
     tooManyCodes: 'Zu viele Versuche. In einigen Minuten erneut anmelden.',
     timedOut: 'Die Zeit ist abgelaufen. Bitte erneut anmelden.',
     code: 'Falscher Code. Prüfen, ob die Uhr des Geräts richtig geht, und erneut versuchen.',

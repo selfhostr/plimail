@@ -22,7 +22,8 @@ export const n: Shape<typeof fr> = {
   deniedHelp:
     "Questo browser blocca le notifiche di Plimail. Consentile nelle impostazioni del sito (l'icona a sinistra dell'indirizzo), poi ricarica la pagina.",
   unsupported: 'Questo browser non supporta le notifiche push (service worker o PushManager mancante).',
-  notConfigured: "Il push non è configurato su questo server: chiedi all'amministratore di definire le chiavi VAPID.",
+  notConfigured:
+    "Il push non è configurato su questo server: chiedi all'amministratore di definire le chiavi VAPID.",
   enableError: 'Impossibile attivare le notifiche. Riprova tra un attimo.',
   disableError: 'Impossibile disattivare le notifiche. Riprova tra un attimo.',
   accountsTitle: 'Per account',
@@ -33,13 +34,18 @@ export const n: Shape<typeof fr> = {
   // Folders of each account
   foldersToggle: (name: string) => `Cartelle che notificano per ${name}`,
   foldersSummary: (labels: string[]) =>
-    labels.length === 0 ? 'Nessuna cartella' : labels.length <= 2 ? labels.join(', ') : `${labels.length} cartelle`,
+    labels.length === 0
+      ? 'Nessuna cartella'
+      : labels.length <= 2
+        ? labels.join(', ')
+        : `${labels.length} cartelle`,
   foldersLabel: (name: string) => `Cartelle di ${name}`,
   foldersHint: 'La nuova posta in una cartella selezionata invia una notifica.',
   foldersError: 'Impossibile caricare le cartelle.',
   // Important senders
   vipsTitle: 'Mittenti importanti',
-  vipsHint: 'La loro posta notifica sempre, anche durante le ore di silenzio e fuori dalle cartelle selezionate.',
+  vipsHint:
+    'La loro posta notifica sempre, anche durante le ore di silenzio e fuori dalle cartelle selezionate.',
   vipsLabel: 'Mittenti importanti',
   vipsEmpty: 'Nessuno per ora.',
   vipAddress: 'Indirizzo',
@@ -49,9 +55,11 @@ export const n: Shape<typeof fr> = {
   vipRemove: (address: string) => `Rimuovi ${address}`,
   // Muted threads
   threadsTitle: 'Conversazioni silenziate',
-  threadsHint: 'La nuova posta in queste conversazioni arriva senza notifica, anche da un mittente importante.',
+  threadsHint:
+    'La nuova posta in queste conversazioni arriva senza notifica, anche da un mittente importante.',
   threadsLabel: 'Conversazioni silenziate',
-  threadsEmpty: 'Nessuna conversazione silenziata. In un messaggio, menu “…” › Silenzia le notifiche della conversazione.',
+  threadsEmpty:
+    'Nessuna conversazione silenziata. In un messaggio, menu “…” › Silenzia le notifiche della conversazione.',
   threadUnmute: 'Riattiva',
   threadUnmuteLabel: (subject: string) => `Riattiva le notifiche per “${subject}”`,
   noSubject: '(nessun oggetto)',

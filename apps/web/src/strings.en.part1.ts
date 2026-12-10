@@ -9,6 +9,7 @@ export const part1: Pick<
   | 'mailboxes'
   | 'upcoming'
   | 'upcomingEmpty'
+  | 'upcomingFilter'
   | 'upcomingUnavailable'
   | 'today'
   | 'tomorrow'
@@ -45,6 +46,7 @@ export const part1: Pick<
   mailboxes: 'Mailboxes',
   upcoming: 'Upcoming',
   upcomingEmpty: 'Nothing this week.',
+  upcomingFilter: { label: 'Calendars in the “Upcoming” tile', all: 'All calendars' },
   upcomingUnavailable: 'Calendar unavailable.',
   today: 'Today',
   tomorrow: 'Tomorrow',

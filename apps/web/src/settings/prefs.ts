@@ -89,6 +89,7 @@ export type General = {
   language: Language;
   threads: boolean;
   accountColors: boolean;
+  senderAddress: boolean;
   images: ImagesMode;
   markRead: MarkRead;
   /** Seconds before an opened message is marked read, when `markRead` is `delay`. */
@@ -133,6 +134,7 @@ export function useGeneral() {
     language: languages.includes(p?.language ?? '') ? (p?.language as Language) : 'fr',
     threads: p?.threadedView ?? true,
     accountColors: p?.showAccountColors ?? true,
+    senderAddress: p?.showSenderAddress ?? true,
     images: imagesOf(p),
     markRead: p?.markReadBehavior ?? 'immediate',
     markReadDelay: markReadDelayOf(p),

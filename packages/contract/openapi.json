@@ -36849,6 +36849,9 @@
           },
           "showAccountColors": {
             "type": "boolean"
+          },
+          "showSenderAddress": {
+            "type": "boolean"
           }
         }
       },

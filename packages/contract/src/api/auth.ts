@@ -161,6 +161,8 @@ export const Preferences = z.object({
   quietHours: QuietHours.optional(),
   /** New key, default `true`: the colour of each account in the message lists that gather several mailboxes. `false`: the name alone. */
   showAccountColors: z.boolean().optional(),
+  /** New key, default `true`: the sender's address beside the display name, in the lists and when reading. `false`: the name alone, the address on hover. */
+  showSenderAddress: z.boolean().optional(),
 });
 
 /** `PATCH /api/auth/preferences`: any subset; the server checks and normalizes each key. */

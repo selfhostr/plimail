@@ -133,6 +133,11 @@ struct InboxView: View {
             }
         }
         .onChange(of: scope) { selection = nil }
+        // A firm tap when a long press starts the selection.
+        .sensoryFeedback(trigger: selection != nil) { was, now in
+            if !was && now { return SensoryFeedback.impact(weight: .medium) }
+            return nil
+        }
     }
 
     private var header: some View {
@@ -539,10 +544,18 @@ struct InboxView: View {
         if !loaded {
             ProgressView().tint(Color.ink2)
         } else if displayed.isEmpty, results != nil || !feed.hasMore {
-            EmptyState(
-                text: failed
-                    ? String(localized: "Impossible de charger les messages.")
-                    : query.isEmpty ? String(localized: "Aucun message.") : String(localized: "Aucun résultat."))
+            if failed {
+                EmptyState(
+                    text: String(localized: "Impossible de charger les messages."), symbol: "exclamationmark.triangle"
+                ) {
+                    loaded = false
+                    store.mailChanged()
+                }
+            } else if query.isEmpty {
+                EmptyState(text: String(localized: "Aucun message."), symbol: "tray")
+            } else {
+                EmptyState(text: String(localized: "Aucun résultat."), symbol: "magnifyingglass")
+            }
         }
     }
 

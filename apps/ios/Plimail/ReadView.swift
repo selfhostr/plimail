@@ -346,6 +346,12 @@ struct ReadView: View {
         do {
             async let headers = client.message(id: id)
             async let body = client.body(messageId: id)
+            // A message opened before shows at once as this phone kept it, and the server's copy replaces it. Not an
+            // OpenPGP one: its body is drawn only once its reading has started.
+            if let kept = await store.keptMessage(id: id), kept.body.pgp == nil, current.id == id, detail == nil {
+                detail = kept.detail
+                content = kept.body
+            }
             let (loadedDetail, loadedBody) = try await (headers, body)
             detail = loadedDetail
             content = loadedBody

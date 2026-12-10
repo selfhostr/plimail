@@ -882,19 +882,85 @@
   color: var(--c-ink-2);
 }
 
-.fileProgress {
-  position: relative;
-  width: 48px;
-  height: 3px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--c-line-strong);
+.fileFailed {
+  border: 1px solid color-mix(in srgb, var(--c-warning) 40%, transparent);
+  background: color-mix(in srgb, var(--c-warning) 8%, var(--c-surface-2));
 }
 
-.fileProgressBar {
+/* The file icon, with the reading ring, the check or the failure drawn over it. */
+.fileGlyph {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+}
+
+.fileState {
   position: absolute;
-  inset: 0 auto 0 0;
-  background: var(--c-ink-2);
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--c-surface-2);
+}
+
+.fileFailed .fileState {
+  background: transparent;
+}
+
+.ringTrack {
+  fill: none;
+  stroke: var(--c-line-strong);
+  stroke-width: 2.4;
+}
+
+.ringFill {
+  fill: none;
+  stroke: var(--c-ink);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  transition: stroke-dasharray 120ms linear;
+}
+
+.markAdded {
+  fill: var(--c-signal);
+}
+
+.markFailed {
+  fill: var(--c-warning);
+}
+
+.markInk {
+  fill: none;
+  stroke: var(--c-surface);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.fileRetry {
+  height: 24px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: color-mix(in srgb, var(--c-warning) 14%, transparent);
+  color: var(--c-warning-ink);
+  font: inherit;
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+}
+
+.fileRetry:hover {
+  background: color-mix(in srgb, var(--c-warning) 22%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ringFill {
+    transition: none;
+  }
 }
 
 .dropZone {

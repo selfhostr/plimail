@@ -8,6 +8,9 @@ struct MailboxesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var scope: MailScope
     @State private var mailboxes: [String: [Mailbox]] = [:]
+    @State private var loading = true
+    /// The accounts whose folders could not be read, from the server or this phone.
+    @State private var failedAccounts: Set<String> = []
     @State private var showingHidden: Set<String> = []
     @State private var naming: NameRequest?
     @State private var nameText = ""
@@ -164,6 +167,19 @@ struct MailboxesSheet: View {
             }
             .padding(.horizontal, 4)
             Card {
+                if all.isEmpty, loading || failedAccounts.contains(account.id) {
+                    Group {
+                        if loading {
+                            ProgressView().tint(Color.ink2)
+                        } else {
+                            Text("Impossible de charger les dossiers de ce compte.")
+                                .plimailFont(14)
+                                .foregroundStyle(Color.ink2)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                }
                 ForEach(shown + (showingHidden.contains(account.id) ? hidden : [])) { mailbox in
                     MailboxRow(
                         title: mailbox.title, symbol: nil, count: mailbox.unreadCount, selected: scope == .mailbox(mailbox),
@@ -348,6 +364,7 @@ struct MailboxesSheet: View {
         let store = self.store
         if let sample = store.sample {
             mailboxes = sample.mailboxes
+            loading = false
             return
         }
         // Every account at once: one slow server does not hold back the others.
@@ -356,9 +373,15 @@ struct MailboxesSheet: View {
                 group.addTask { (account.id, try? await store.mailboxes(accountId: account.id)) }
             }
             for await (id, list) in group {
-                if let list { mailboxes[id] = list.sortedForDisplay() }
+                if let list {
+                    mailboxes[id] = list.sortedForDisplay()
+                    failedAccounts.remove(id)
+                } else {
+                    failedAccounts.insert(id)
+                }
             }
         }
+        loading = false
     }
 }
 

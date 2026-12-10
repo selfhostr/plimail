@@ -175,6 +175,11 @@
   cursor: pointer;
 }
 
+/* The ring is drawn by ::after around the whole row; the browser's own one would frame only the name. */
+.link:focus-visible {
+  outline: none;
+}
+
 .link:focus-visible::after {
   outline: 2px solid var(--c-ink);
   outline-offset: -2px;

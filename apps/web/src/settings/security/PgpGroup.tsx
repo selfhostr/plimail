@@ -8,6 +8,7 @@ import { type OwnKey, type RingKey, useKeyMutations, useKeyring, useOwnKeys } fr
 import { forgetUnlockedKey, isUnlocked } from '../../pgp/session.ts';
 import { pgp } from '../../pgp/strings.ts';
 import { notify } from '../../screens/mail/Notices.tsx';
+import { swissLocale } from '../../shell/swissLocale.ts';
 import {
   ConfirmDialog,
   Empty,
@@ -28,7 +29,7 @@ const t = pgp.settings;
 
 function when(iso: string | null): string {
   return iso
-    ? new Date(iso).toLocaleDateString('fr-CH', { day: 'numeric', month: 'long', year: 'numeric' })
+    ? new Date(iso).toLocaleDateString(swissLocale(), { day: 'numeric', month: 'long', year: 'numeric' })
     : '';
 }
 

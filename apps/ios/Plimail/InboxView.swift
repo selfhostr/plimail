@@ -133,6 +133,11 @@ struct InboxView: View {
             }
         }
         .onChange(of: scope) { selection = nil }
+        // A firm tap when a long press starts the selection.
+        .sensoryFeedback(trigger: selection != nil) { was, now in
+            if !was && now { return SensoryFeedback.impact(weight: .medium) }
+            return nil
+        }
     }
 
     private var header: some View {
@@ -166,7 +171,14 @@ struct InboxView: View {
                         .accessibilityIdentifier("selectionDoneButton")
                 }
             }
-            if store.isOffline && store.sample == nil { OfflineBanner() }
+            if store.isOffline && store.sample == nil {
+                OfflineBanner()
+            } else if failed, !feed.messages.isEmpty {
+                // The list on screen is the one this phone kept: the server did not give a newer one.
+                OfflineBanner(
+                    text: "Liste non mise à jour : le serveur n'a pas pu la donner. Tirez pour réessayer.",
+                    symbol: "exclamationmark.triangle", identifier: "staleBanner")
+            }
             chips
             SearchField(text: $query, prompt: String(localized: "Rechercher"))
         }
@@ -203,8 +215,7 @@ struct InboxView: View {
 
     private var list: some View {
         let shown = displayed
-        let today = results == nil ? shown.filter { $0.date.map(Calendar.current.isDateInToday) ?? false } : []
-        let older = results == nil ? shown.filter { !($0.date.map(Calendar.current.isDateInToday) ?? false) } : []
+        let (today, older) = results == nil ? Self.splitByDay(shown) : ([], [])
         return List {
             if results != nil, !shown.isEmpty {
                 SectionLabel(text: String(localized: "Résultats"), top: 10).listRowStyle()
@@ -244,9 +255,30 @@ struct InboxView: View {
         .overlay { placeholder }
     }
 
+    /// Today's messages and the older ones, in one pass: the list is drawn again with each change.
+    private static func splitByDay(_ messages: [MessageSummary]) -> ([MessageSummary], [MessageSummary]) {
+        let calendar = Calendar.current
+        var today: [MessageSummary] = []
+        var older: [MessageSummary] = []
+        for message in messages {
+            if let date = message.date, calendar.isDateInToday(date) {
+                today.append(message)
+            } else {
+                older.append(message)
+            }
+        }
+        return (today, older)
+    }
+
     private func row(_ message: MessageSummary, index: Int, showsPreview: Bool) -> some View {
         let chosen = selection?.contains(message.id) == true
-        return MessageRow(message: message, index: index, showsPreview: showsPreview)
+        let name = message.listName(ownAddresses: store.ownAddresses)
+        // The sender's address beside their name (not beside the recipients of the user's own mail).
+        let from = message.fromEmail ?? ""
+        let showsAddress = store.preferences.showSenderAddress && name == message.sender && !from.isEmpty
+            && from.caseInsensitiveCompare(name) != .orderedSame
+        let address: String? = showsAddress ? from : nil
+        return MessageRow(message: message, index: index, showsPreview: showsPreview, name: name, address: address)
             .contentShape(Rectangle())
             .overlay(alignment: .trailing) {
                 if selection != nil {
@@ -512,10 +544,18 @@ struct InboxView: View {
         if !loaded {
             ProgressView().tint(Color.ink2)
         } else if displayed.isEmpty, results != nil || !feed.hasMore {
-            EmptyState(
-                text: failed
-                    ? String(localized: "Impossible de charger les messages.")
-                    : query.isEmpty ? String(localized: "Aucun message.") : String(localized: "Aucun résultat."))
+            if failed {
+                EmptyState(
+                    text: String(localized: "Impossible de charger les messages."), symbol: "exclamationmark.triangle"
+                ) {
+                    loaded = false
+                    store.mailChanged()
+                }
+            } else if query.isEmpty {
+                EmptyState(text: String(localized: "Aucun message."), symbol: "tray")
+            } else {
+                EmptyState(text: String(localized: "Aucun résultat."), symbol: "magnifyingglass")
+            }
         }
     }
 
@@ -801,10 +841,13 @@ struct InboxView: View {
         let model = self.model
         let list = $feed
         let found = $results
+        // Once only: the list may have been read again meanwhile, with the message still on the server.
         let putBack: @MainActor () -> Void = {
-            if let index { list.wrappedValue.messages.insert(message, at: min(index, list.wrappedValue.messages.count)) }
-            if let resultIndex, found.wrappedValue != nil {
-                found.wrappedValue!.insert(message, at: min(resultIndex, found.wrappedValue!.count))
+            if let index, !list.wrappedValue.messages.contains(where: { $0.id == message.id }) {
+                list.wrappedValue.messages.insert(message, at: min(index, list.wrappedValue.messages.count))
+            }
+            if let resultIndex, let shown = found.wrappedValue, !shown.contains(where: { $0.id == message.id }) {
+                found.wrappedValue?.insert(message, at: min(resultIndex, shown.count))
             }
         }
         store.show(
@@ -849,6 +892,10 @@ struct MessageRow: View {
     let message: MessageSummary
     let index: Int
     let showsPreview: Bool
+    /// The sender, or who the user's own mail went to (`MessageSummary.listName`).
+    var name: String?
+    /// The sender's address, shown beside the name so that a display name cannot pass for someone else's.
+    var address: String?
     /// At the accessibility text sizes a row takes several lines instead of cutting its text at one.
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -857,7 +904,8 @@ struct MessageRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             InitialAvatar(
-                initial: message.senderInitial, background: index.isMultiple(of: 2) ? Color.selected : Color.lineStrong
+                initial: shownName.first.map { String($0).uppercased() } ?? message.senderInitial,
+                background: index.isMultiple(of: 2) ? Color.selected : Color.lineStrong
             )
             .overlay(alignment: .leading) {
                 if !message.isRead {
@@ -867,10 +915,19 @@ struct MessageRow: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(message.sender)
+                    Text(shownName)
                         .plimailFont(15, weight: weight)
                         .foregroundStyle(Color.ink)
                         .lineLimit(lines)
+                        .layoutPriority(1)
+                    if let address, !typeSize.isAccessibilitySize {
+                        Text(address)
+                            .plimailFont(13)
+                            .foregroundStyle(Color.ink3)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .accessibilityIdentifier("rowSenderAddress")
+                    }
                     Spacer(minLength: 0)
                     if message.isStarred {
                         Image(systemName: "star.fill").plimailFont(11).foregroundStyle(Color.ink2)
@@ -883,6 +940,14 @@ struct MessageRow: View {
                     if let date = message.date {
                         Text(date.listLabel).plimailFont(13).foregroundStyle(Color.ink2)
                     }
+                }
+                // At the accessibility sizes the address takes its own line rather than squeeze the name.
+                if let address, typeSize.isAccessibilitySize {
+                    Text(address)
+                        .plimailFont(13)
+                        .foregroundStyle(Color.ink3)
+                        .lineLimit(lines)
+                        .accessibilityIdentifier("rowSenderAddress")
                 }
                 Text(message.subject?.isEmpty == false ? message.subject! : String(localized: "(sans objet)"))
                     .plimailFont(14, weight: weight)
@@ -903,6 +968,8 @@ struct MessageRow: View {
     }
 
     private var weight: Font.Weight { message.isRead ? .regular : .semibold }
+
+    private var shownName: String { name ?? message.sender }
 }
 
 extension View {
@@ -952,10 +1019,14 @@ extension [Mailbox] {
     .background(Color.canvas)
 }
 
-/// The discreet line over the list while the phone has no network.
+/// The discreet line over the list while the phone has no network, or when the server gave no newer list.
 private struct OfflineBanner: View {
+    var text: LocalizedStringKey = "Hors ligne · courrier enregistré sur ce téléphone"
+    var symbol = "wifi.slash"
+    var identifier = "offlineBanner"
+
     var body: some View {
-        Label("Hors ligne · courrier enregistré sur ce téléphone", systemImage: "wifi.slash")
+        Label(text, systemImage: symbol)
             .font(.footnote)
             .foregroundStyle(Color.ink2)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -963,7 +1034,7 @@ private struct OfflineBanner: View {
             .padding(.vertical, 8)
             .background(Color.surface2, in: RoundedRectangle(cornerRadius: 10))
             .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("offlineBanner")
+            .accessibilityIdentifier(identifier)
     }
 }
 

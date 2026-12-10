@@ -75,6 +75,8 @@ export const WsFlagChange = z.object({
   id: z.string(),
   is_read: z.boolean().optional(),
   is_starred: z.boolean().optional(),
+  /** The message's label ids after a labelling (`labels.apply`), the whole list. */
+  labels: z.array(z.string()).optional(),
 });
 
 const event = <T extends string, S extends z.ZodRawShape>(type: T, shape: S) =>

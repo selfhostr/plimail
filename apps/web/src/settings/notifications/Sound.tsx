@@ -1,6 +1,7 @@
 // Réglages > Notifications: the sound of a new message, its volume and a preview.
 import { useEffect, useRef, useState } from 'react';
-import { playSound, SOUND_IDS, SOUNDS, soundOf, volumeOf } from '../../sounds/sounds.ts';
+import { sn } from '../../sounds/copy.ts';
+import { playSound, SOUND_IDS, soundOf, volumeOf } from '../../sounds/sounds.ts';
 import { Select } from '../Controls.tsx';
 import { Group, Row, TextButton } from '../kit/Kit.tsx';
 import { usePatchPreferences, usePreferencesQuery } from '../prefs.ts';
@@ -33,7 +34,7 @@ export function SoundGroup() {
           onChange={(notificationSound) => patch.mutate({ notificationSound })}
           options={[
             { value: 'none', label: n.soundNone },
-            ...SOUND_IDS.map((id) => ({ value: id as string, label: SOUNDS[id].label })),
+            ...SOUND_IDS.map((id) => ({ value: id as string, label: sn.labels[id] })),
           ]}
         />
       </Row>

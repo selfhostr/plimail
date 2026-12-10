@@ -1,4 +1,5 @@
-export const d = {
+import { defineStrings } from '../../i18n/core.ts';
+export const d = defineStrings('settings.data.strings.d', {
   unavailable: 'Pas encore disponible sur ce serveur.',
   networkError: 'Le serveur ne répond pas. Réessayez dans un instant.',
   exportTitle: 'Exporter',
@@ -100,4 +101,4 @@ export const d = {
   scheduledHint: 'Jusqu’à cette date, vous pouvez annuler : votre compte reste intact.',
   cancelDeletion: 'Annuler la suppression',
   cancelError: "L'annulation a échoué. Réessayez.",
-};
+});

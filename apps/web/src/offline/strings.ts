@@ -1,5 +1,6 @@
 // French copy of the offline mode. It moves to `packages/i18n` with the rest.
-export const ot = {
+import { defineStrings } from '../i18n/core.ts';
+export const ot = defineStrings('offline.strings.ot', {
   pending: (n: number) => (n === 1 ? '1 action en attente' : `${n} actions en attente`),
   sending: (n: number) => (n === 1 ? 'Envoi de 1 action en attente…' : `Envoi de ${n} actions en attente…`),
   hint: 'Lu, non lu et suivi partiront au retour du réseau. Archiver, déplacer et supprimer attendent le réseau.',
@@ -15,4 +16,4 @@ export const ot = {
     other: (what: string) => `Une action en attente (${what}) a été refusée par le serveur.`,
   },
   dismiss: 'Fermer',
-};
+});

@@ -22,6 +22,7 @@ import { CategoryTasks, categoryRoutes } from './categories.ts';
 import { registerContactsRoutes } from './contacts.ts';
 import { registerDavDiscoveryRoutes } from './davDiscovery.ts';
 import { registerExportRoutes } from './exports.ts';
+import { registerLabelRoutes } from './labels.ts';
 import { mailRoutes } from './mail.ts';
 import { registerMailSendRoutes } from './mail-send.ts';
 import { registerMailAttachmentRoutes } from './mailAttachments.ts';
@@ -60,6 +61,7 @@ export const routeModules: RouteModule[] = [
   registerContactsRoutes,
   registerDavDiscoveryRoutes,
   registerExportRoutes,
+  registerLabelRoutes,
   mailRoutes(mailRuntime),
   registerMailAttachmentRoutes,
   registerMailSendRoutes,

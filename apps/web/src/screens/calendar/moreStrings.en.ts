@@ -62,6 +62,10 @@ export const tc: Shape<typeof fc> = {
     deleteTitle: 'Delete this calendar?',
     deleteText: (name: string) => `“${name}” and all its events will be deleted. This cannot be undone.`,
     deleteConfirm: 'Delete',
+    unsubscribe: 'Unsubscribe',
+    unsubscribeTitle: 'Unsubscribe from this calendar?',
+    unsubscribeText: (name: string) =>
+      `“${name}” and its events will disappear from Plimail. The calendar at its original address is not changed.`,
     failed: 'The operation failed.',
     readOnlyServer: 'Calendar writes are turned off on this server.',
     badUrl: 'This address is not valid.',

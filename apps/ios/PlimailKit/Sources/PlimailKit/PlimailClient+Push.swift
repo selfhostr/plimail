@@ -128,7 +128,8 @@ public struct PushRelay: Sendable {
             "platform": "apns", "deviceToken": apnsToken, "applicationServerKey": applicationServerKey, "sandbox": sandbox,
         ])
         let (data, response) = try await session.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200,
+        // The relay answers 201 Created; any 2xx is a registration.
+        guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status),
             let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
             let endpoint = json["endpoint"] as? String
         else {

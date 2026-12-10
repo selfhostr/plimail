@@ -15,8 +15,8 @@ Old paths below are in the old backend (`backend/src/...`); "front" paths are in
    written, with the same CSRF and session behaviour as the real one (`401 { "error": "Not authenticated" }`
    without a session, except where a route is marked "No session"). That includes the CSRF guard and the
    screen lock: both hold `/api` only, never `/oauth/*`. The fixed `not_available` answers read no body,
-   so no body limit applies to the removed upload routes (`mailTransfer.import`, `secureMessages.create`,
-   `secureMessages.publicReply`).
+   so no body limit applies to the removed upload routes (`secureMessages.create`,
+   `secureMessages.publicReply`). The mbox import and the folder export are implemented: see `specs/api/mail-transfer.md`.
 2. **Reads answer empty.** The shape is the old shape with nothing in it, because the screens map over the
    fields without a guard (a list is stored as is, then mapped over). Wrong shape (a bare `{}` for a list) breaks the screen.
 3. **Writes answer `404`** with `{ "error": "Not available in this version", "code": "not_available" }`.
@@ -293,16 +293,6 @@ Front: Raw `fetch` in `api.pollMsDeviceFlow`, returns the JSON as is. Never reac
 
 Source: `backend/src/routes/oauth.js` l. 394.
 
-## mailTransfer.export
-
-`GET /api/mail-transfer/export`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Query `accountId`, `folder`, `format`. Triggered by an anchor click with `download` (`utils/mailTransfer.js` `downloadExport`), so the browser saves the JSON error as a file instead of the mailbox: the front cannot show the text. Only a folder-menu entry leads here.
-
-Source: `backend/src/routes/mailTransfer.js` l. 105.
-
 ## mailTransfer.exportSelection
 
 `POST /api/mail-transfer/export-selection`. Session.
@@ -312,16 +302,6 @@ Source: `backend/src/routes/mailTransfer.js` l. 105.
 Front: Body `{ ids }`. Raw `fetch` in `api.exportSelection`, which throws `Error(err.error)`; `MessageList.jsx` l. 2480 shows it as an error notification.
 
 Source: `backend/src/routes/mailTransfer.js` l. 127.
-
-## mailTransfer.import
-
-`POST /api/mail-transfer/import`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: The body is the file itself (`application/octet-stream`), query `accountId`, `folder`, `format`, `markSeen`, `importId`, `label`. `MailTransferDialog.jsx` counts the file as failed and shows the error text. Respond without reading the body.
-
-Source: `backend/src/routes/mailTransfer.js` l. 166.
 
 ## ai.status
 

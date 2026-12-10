@@ -1083,10 +1083,23 @@ export class ImapMailEngine implements MailEngine {
     }
   }
 
-  async append(accountId: string, folder: string, raw: Uint8Array, flags: Flag[]): Promise<number | null> {
+  async append(
+    accountId: string,
+    folder: string,
+    raw: Uint8Array,
+    flags: Flag[],
+    internalDate?: Date,
+  ): Promise<number | null> {
     this.refuseIfReadOnly('append');
     // APPEND once, never retried: a retry could store the message twice
-    const { uid, uidValidity } = await appendMessage(this.withClient, accountId, folder, raw, flags);
+    const { uid, uidValidity } = await appendMessage(
+      this.withClient,
+      accountId,
+      folder,
+      raw,
+      flags,
+      internalDate,
+    );
     if (uid !== null && uidValidity !== null) this.rememberUid(accountId, folder, uid, uidValidity);
     this.syncInBackground(accountId, folder);
     this.scheduler.scheduleCountRefresh(accountId, [folder]);

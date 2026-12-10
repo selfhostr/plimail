@@ -95,7 +95,7 @@ describe('every route of v11EmptyRoutes', () => {
   it('answers the removed upload routes without a body limit', async () => {
     const { app, cookie } = await build();
     const big = new Uint8Array(2 * 1024 * 1024);
-    for (const path of ['/api/mail-transfer/import', '/api/secure-messages', '/api/s/tok/reply']) {
+    for (const path of ['/api/secure-messages', '/api/s/tok/reply']) {
       const res = await app.request(path, {
         method: 'POST',
         headers: {

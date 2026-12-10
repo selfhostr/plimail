@@ -240,28 +240,12 @@ export const v11EmptyRoutes = defineRoutes([
     spec: 'specs/api/v1-1-empty.md#oauthmicrosoftdevicepoll',
   },
   {
-    id: 'mailTransfer.export',
-    method: 'GET',
-    path: '/api/mail-transfer/export',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#mailtransferexport',
-  },
-  {
     id: 'mailTransfer.exportSelection',
     method: 'POST',
     path: '/api/mail-transfer/export-selection',
     auth: 'session',
     responses: { 401: ErrorBody, 404: V11NotAvailable },
     spec: 'specs/api/v1-1-empty.md#mailtransferexportselection',
-  },
-  {
-    id: 'mailTransfer.import',
-    method: 'POST',
-    path: '/api/mail-transfer/import',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#mailtransferimport',
   },
   {
     id: 'ai.status',

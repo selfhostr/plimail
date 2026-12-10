@@ -13,6 +13,34 @@ import { baseline } from './coverage-baseline.ts';
  */
 const justified: readonly Exemption[] = [
   {
+    route: 'mailTransfer.import',
+    want: 413,
+    reason: 'a body over 35 MB: apps/api routes/mailTransfer.test.ts sends it, the contract run does not',
+  },
+  ...(['mailTransfer.check', 'mailTransfer.import'] as const).map((route) => ({
+    route,
+    want: 429,
+    reason:
+      '300 calls a minute, or a third batch while two run: covered by apps/api routes/mailTransfer.test.ts',
+  })),
+  {
+    route: 'mailTransfer.export',
+    want: 403,
+    reason: 'a request a browser marks cross-site: apps/api routes/mailTransfer.test.ts sends it',
+  },
+  {
+    route: 'mailTransfer.export',
+    want: 429,
+    reason:
+      'a second export while one runs, or the hourly budget: covered by apps/api routes/mailTransfer.test.ts',
+  },
+  {
+    route: 'mailTransfer.export',
+    want: 502,
+    reason:
+      'the mail server failing the folder sync: the lab server answers, apps/api routes/mailTransfer.test.ts covers it',
+  },
+  {
     route: 'oauth.result',
     want: 423,
     reason:

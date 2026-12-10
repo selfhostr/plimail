@@ -129,16 +129,30 @@
   gap: var(--space-4);
 }
 
+/* The name and the address: the address gives way first, so the name keeps its room and nothing clips. */
+.sender {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  min-width: 0;
+}
+
 .address {
+  flex: 0 1000 auto;
+  min-width: 0;
   margin-left: var(--space-4);
-  color: var(--c-ink-3);
+  overflow: hidden;
+  color: var(--c-ink-2);
   font-size: var(--fs-sm);
   font-weight: var(--fw-regular);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* The sender is the row's link; it covers the whole row, under the thread toggle and the star. */
 .link {
-  flex: 1;
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   color: var(--c-ink);
   font-size: var(--fs-md);

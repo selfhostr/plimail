@@ -99,11 +99,12 @@ test('mail screen matches the Main mockup', async ({ page }) => {
   const expected = PNG.sync.read(await page.screenshot());
 
   await openThread(page);
-  // What tells several accounts apart (their colours, the quick filter by account) came after the mockup,
-  // which shows the same six accounts without it: compared without it, as the left column in shell.spec.ts.
+  // What tells several accounts apart (their colours, the quick filter by account) and the sender's address
+  // beside the name came after the mockup, which shows neither: compared without them, as the left column in
+  // shell.spec.ts.
   await page.addStyleTag({
     content:
-      '[data-account-dot], [data-account-mark], [data-account-tag], fieldset[aria-label="Filtrer par compte"] { display: none !important; }',
+      '[data-account-dot], [data-account-mark], [data-account-tag], [data-sender-address], fieldset[aria-label="Filtrer par compte"] { display: none !important; }',
   });
   const actual = PNG.sync.read(await page.screenshot());
 

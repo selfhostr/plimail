@@ -11,7 +11,7 @@ export const tc: Shape<typeof fc> = {
   shortcuts: 'Scorciatoie: t oggi, j successivo, k precedente, d giorno, w settimana, m mese, l elenco',
   invite: {
     region: 'Invito',
-    request: "Invito a un evento",
+    request: 'Invito a un evento',
     updated: 'Evento aggiornato',
     cancelled: 'Evento annullato',
     reply: 'Rispondi a un invito',
@@ -60,7 +60,8 @@ export const tc: Shape<typeof fc> = {
     cancel: 'Annulla',
     colorOf: (name: string) => `Colore di ${name}`,
     deleteTitle: 'Eliminare questo calendario?',
-    deleteText: (name: string) => `“${name}” e tutti i suoi eventi verranno eliminati. L'operazione non può essere annullata.`,
+    deleteText: (name: string) =>
+      `“${name}” e tutti i suoi eventi verranno eliminati. L'operazione non può essere annullata.`,
     deleteConfirm: 'Elimina',
     failed: 'Operazione non riuscita.',
     readOnlyServer: 'La scrittura dei calendari è disattivata su questo server.',

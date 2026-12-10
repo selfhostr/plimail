@@ -41,13 +41,23 @@ function merge(fr: unknown, layers: readonly unknown[], flat: Flat | undefined, 
   }
   if (Array.isArray(fr)) {
     return fr.map((item, i) =>
-      merge(item, layers.map((l) => (Array.isArray(l) ? l[i] : undefined)), flat, `${path}.${i}`),
+      merge(
+        item,
+        layers.map((l) => (Array.isArray(l) ? l[i] : undefined)),
+        flat,
+        `${path}.${i}`,
+      ),
     );
   }
   if (isTree(fr)) {
     const out: Tree = {};
     for (const key of Object.keys(fr))
-      out[key] = merge(fr[key], layers.map((l) => (isTree(l) ? l[key] : undefined)), flat, `${path}.${key}`);
+      out[key] = merge(
+        fr[key],
+        layers.map((l) => (isTree(l) ? l[key] : undefined)),
+        flat,
+        `${path}.${key}`,
+      );
     return out;
   }
   return fr;

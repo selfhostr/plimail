@@ -122,10 +122,16 @@ export const part3: Pick<
     sizeNormal: 'Normale',
     sizeLarge: 'Grande',
     density: 'Densità dell’elenco',
+    densityHint: 'Spaziatura di tutta l’applicazione',
     densityCompact: 'Compatta',
     densityNormal: 'Normale',
     densityAiry: 'Comoda',
     threads: 'Raggruppa in conversazioni',
+    accountColors: 'Colori degli account',
+    accountColorsHint: 'Un indicatore colorato per ogni account negli elenchi che riuniscono più caselle.',
+    senderAddress: 'Indirizzo del mittente',
+    senderAddressHint:
+      'Mostrato accanto al nome, nell’elenco e durante la lettura, per riconoscere i tentativi di spoofing.',
     markRead: 'Segna come letto',
     markReadOptions: {
       immediate: 'All’apertura',
@@ -133,10 +139,12 @@ export const part3: Pick<
       manual: 'Mai automaticamente',
     },
     images: 'Immagini remote',
-    imagesHint: 'Bloccandole, il mittente non sa che hai aperto il messaggio.',
-    imagesAsk: 'Chiedi',
+    imagesHint:
+      'Bloccandole, il mittente non sa che hai aperto il messaggio. Un mittente noto è nei tuoi contatti, gli hai già scritto o è tra i tuoi mittenti attendibili.',
+    imagesUnknown: 'Blocca i mittenti sconosciuti',
+    imagesBlock: 'Blocca sempre',
     imagesAlways: 'Mostra sempre',
-    imagesNever: 'Non mostrare mai',
+    imagesNever: 'Blocca, senza possibilità di mostrarle',
     receipt: 'Conferme di lettura ricevute',
     receiptAsk: 'Chiedi',
     receiptAlways: 'Invia sempre',
@@ -189,7 +197,8 @@ export const part3: Pick<
     emptyTitle: 'Niente da fare qui',
     emptyHint: 'Aggiungi un’attività con il campo qui sopra.',
     noLists: 'Nessun elenco di attività',
-    noListsHint: 'Aggiungi un account CalDAV nelle impostazioni: i tuoi elenchi di attività vengono sincronizzati da lì.',
+    noListsHint:
+      'Aggiungi un account CalDAV nelle impostazioni: i tuoi elenchi di attività vengono sincronizzati da lì.',
     loadError: 'Impossibile caricare le attività.',
     listsError: (account: string) => `${account}: elenco di attività non disponibile.`,
     completeError: 'Impossibile completare l’attività, è stata ripristinata.',
@@ -257,14 +266,18 @@ export const part3: Pick<
       ],
       ['A repeating task needs a start or due date', 'Scegli una data di scadenza per ripetere l’attività.'],
       ['UNTIL must be', 'La data di fine della ripetizione non è compatibile con la data dell’attività.'],
-      ['A repeat rule takes COUNT or UNTIL', 'Una ripetizione termina dopo un certo numero di volte o a una data, non entrambi.'],
+      [
+        'A repeat rule takes COUNT or UNTIL',
+        'Una ripetizione termina dopo un certo numero di volte o a una data, non entrambi.',
+      ],
       ['Invalid repeat rule', 'Questa ripetizione non è valida.'],
       ['A reminder needs', 'Scegli un’ora di scadenza per ricevere un promemoria.'],
     ] as const,
     dayNote: {
       shortMonth:
         'I mesi che non hanno questo giorno (29, 30 o 31) vengono saltati: l’attività non si ripresenta in quel mese.',
-      leapDay: 'Il 29 febbraio esiste un anno su quattro: l’attività si ripresenta solo negli anni bisestili.',
+      leapDay:
+        'Il 29 febbraio esiste un anno su quattro: l’attività si ripresenta solo negli anni bisestili.',
     },
     repeatUnsupportedHint: 'Questa ripetizione è stata creata altrove: viene mantenuta così com’è.',
     repeatNeedsDue: 'Scegli una data di scadenza per ripetere l’attività.',
@@ -418,12 +431,16 @@ export const part3: Pick<
         'Proton Mail si apre solo tramite Proton Bridge, un’app da eseguire sul tuo computer. In Plimail: server 127.0.0.1, porta 1143 (IMAP, STARTTLS), porta 1025 (SMTP, STARTTLS) e la password mostrata da Bridge, non la password del tuo account Proton. Il certificato di Bridge è autofirmato.',
       links: [
         ['Installa Proton Mail Bridge', 'https://proton.me/support/protonmail-bridge-install'],
-        ['Impostazioni di Bridge in un client', 'https://proton.me/support/protonmail-bridge-clients-apple-mail'],
+        [
+          'Impostazioni di Bridge in un client',
+          'https://proton.me/support/protonmail-bridge-clients-apple-mail',
+        ],
       ],
     },
     yahoo: {
       name: 'Yahoo',
-      intro: 'Yahoo richiede una password per le app. Creala nelle impostazioni di sicurezza del tuo account.',
+      intro:
+        'Yahoo richiede una password per le app. Creala nelle impostazioni di sicurezza del tuo account.',
       links: [['Password per le app Yahoo', 'https://help.yahoo.com/kb/SLN15241.html']],
     },
   },

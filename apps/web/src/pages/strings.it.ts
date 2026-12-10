@@ -7,7 +7,8 @@ export const p: Shape<typeof fr> = {
   reload: 'Ricarica',
   notFound: {
     title: 'Pagina non trovata',
-    description: "Questo indirizzo non porta da nessuna parte. La pagina potrebbe essere stata spostata, oppure l'indirizzo è sbagliato.",
+    description:
+      "Questo indirizzo non porta da nessuna parte. La pagina potrebbe essere stata spostata, oppure l'indirizzo è sbagliato.",
   },
   error: {
     title: 'Qualcosa è andato storto',

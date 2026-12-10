@@ -7,7 +7,8 @@ export const p: Shape<typeof fr> = {
   reload: 'Neu laden',
   notFound: {
     title: 'Seite nicht gefunden',
-    description: 'Diese Adresse führt ins Leere. Die Seite wurde möglicherweise verschoben, oder die Adresse ist falsch geschrieben.',
+    description:
+      'Diese Adresse führt ins Leere. Die Seite wurde möglicherweise verschoben, oder die Adresse ist falsch geschrieben.',
   },
   error: {
     title: 'Etwas ist schiefgelaufen',

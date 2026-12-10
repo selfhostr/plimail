@@ -42,7 +42,8 @@ export const d: Shape<typeof fr> = {
   pickFile: 'Datei',
   reading: 'Datei wird gelesen…',
   previewCount: (n: number) => (n === 1 ? '1 Nachricht in dieser Datei' : `${n} Nachrichten in dieser Datei`),
-  previewKnown: (n: number) => (n === 0 ? 'keine bereits vorhanden' : `${n} bereits vorhanden (übersprungen)`),
+  previewKnown: (n: number) =>
+    n === 0 ? 'keine bereits vorhanden' : `${n} bereits vorhanden (übersprungen)`,
   previewFileDup: (n: number) => `${n} in der Datei doppelt (übersprungen)`,
   previewToImport: (n: number) => (n === 1 ? '1 wird importiert' : `${n} werden importiert`),
   previewNoId: (n: number) => `${n} ohne Message-ID: Der Server erkennt sie an ihrem Inhalt`,

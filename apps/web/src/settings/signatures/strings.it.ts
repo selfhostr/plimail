@@ -65,14 +65,15 @@ export const sg: Shape<typeof fr> = {
   list: 'Elenco puntato',
   formatting: 'Formattazione',
 
-  image: 'Inserisci un\'immagine',
-  imageUploading: 'Caricamento dell\'immagine…',
-  imageHint: 'PNG, JPEG, GIF o WebP, al massimo 5 MB. Puoi anche incollare o trascinare un\'immagine.',
-  imageType: 'Scegli un\'immagine PNG, JPEG, GIF o WebP.',
-  imageTooLarge: "L'immagine è troppo grande. Scegline una più piccola (al massimo 1 MB dopo il salvataggio).",
+  image: "Inserisci un'immagine",
+  imageUploading: "Caricamento dell'immagine…",
+  imageHint: "PNG, JPEG, GIF o WebP, al massimo 5 MB. Puoi anche incollare o trascinare un'immagine.",
+  imageType: "Scegli un'immagine PNG, JPEG, GIF o WebP.",
+  imageTooLarge:
+    "L'immagine è troppo grande. Scegline una più piccola (al massimo 1 MB dopo il salvataggio).",
   imageQuota:
     'Hai raggiunto il limite di 50 immagini nelle firme. Rimuovine alcune dalle tue firme prima di aggiungerne altre.',
   imageRate: 'Troppe immagini inviate insieme. Riprova tra un minuto.',
-  imageUnreadable: "Impossibile leggere questa immagine.",
+  imageUnreadable: 'Impossibile leggere questa immagine.',
   imageError: "Impossibile caricare l'immagine. Riprova tra un attimo.",
 };

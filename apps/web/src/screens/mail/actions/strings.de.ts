@@ -37,7 +37,8 @@ export const xt: Shape<typeof fr> = {
     'Künftige Nachrichten werden vom Server verworfen. Die Blockierung kann in Einstellungen › Regeln und Filter aufgehoben werden.',
   blockConfirm: 'Blockieren',
   ruleTitle: 'Regel aus dieser Nachricht erstellen',
-  ruleBody: 'Wählen, worauf die Regel zutreffen soll. Was sie bewirkt, wird anschliessend in den Einstellungen festgelegt.',
+  ruleBody:
+    'Wählen, worauf die Regel zutreffen soll. Was sie bewirkt, wird anschliessend in den Einstellungen festgelegt.',
   ruleFrom: 'Absender',
   ruleSubject: 'Betreff',
   ruleList: 'Mailingliste',
@@ -73,7 +74,8 @@ export const xt: Shape<typeof fr> = {
     title: 'Nachrichtenquelltext',
     loading: 'Quelltext wird geladen…',
     error: 'Der Quelltext konnte nicht geladen werden.',
-    truncated: (kb: number) => `Nur die ersten ${kb} KB werden angezeigt. Die .eml-Datei herunterladen, um alles zu erhalten.`,
+    truncated: (kb: number) =>
+      `Nur die ersten ${kb} KB werden angezeigt. Die .eml-Datei herunterladen, um alles zu erhalten.`,
     close: 'Schliessen',
   },
   attachments: {

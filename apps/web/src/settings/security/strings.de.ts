@@ -17,7 +17,8 @@ export const sec: Shape<typeof fr> = {
     done: 'Passwort geändert.',
     errors: {
       wrong_password: 'Das aktuelle Passwort ist falsch.',
-      password_changed: 'Das Passwort wurde in der Zwischenzeit geändert. Mit dem aktuellen Passwort neu beginnen.',
+      password_changed:
+        'Das Passwort wurde in der Zwischenzeit geändert. Mit dem aktuellen Passwort neu beginnen.',
       no_password: 'Dieses Konto meldet sich ohne Passwort an.',
       rate_limited: 'Zu viele Versuche. Bitte später erneut versuchen.',
       policy: (why: string) => `Dieses neue Passwort wurde abgelehnt: ${why}`,
@@ -34,14 +35,16 @@ export const sec: Shape<typeof fr> = {
     enable: 'Aktivieren',
     disable: 'Deaktivieren',
     setupTitle: 'Zwei-Faktor-Authentifizierung aktivieren',
-    setupIntro: 'Diesen Code mit der Authenticator-App scannen und dann den angezeigten 6-stelligen Code eingeben.',
+    setupIntro:
+      'Diesen Code mit der Authenticator-App scannen und dann den angezeigten 6-stelligen Code eingeben.',
     qrAlt: 'QR-Code zum Scannen mit der Authenticator-App',
     secretLabel: 'Oder diesen Schlüssel von Hand eingeben',
     copySecret: 'Schlüssel kopieren',
     copied: 'Kopiert',
     code: '6-stelliger Code',
     setupSubmit: 'Aktivieren',
-    setupError: 'Die Zwei-Faktor-Authentifizierung konnte nicht eingerichtet werden. Bitte gleich noch einmal versuchen.',
+    setupError:
+      'Die Zwei-Faktor-Authentifizierung konnte nicht eingerichtet werden. Bitte gleich noch einmal versuchen.',
     wrongCode: 'Dieser Code ist nicht korrekt. Die Uhr des Geräts prüfen und erneut versuchen.',
     expired: 'Die Einrichtung ist abgelaufen. Dieses Fenster schliessen und von vorn beginnen.',
     tooMany: 'Zu viele Versuche. Bitte später erneut versuchen.',
@@ -53,7 +56,8 @@ export const sec: Shape<typeof fr> = {
     disableCodeLabel: 'App-Code oder Wiederherstellungscode',
     wrongPassword: 'Falsches Passwort.',
     wrongDisableCode: 'Dieser Code ist nicht korrekt.',
-    noPassword: 'Das Konto hat kein Passwort: Einen Administrator bitten, die Zwei-Faktor-Authentifizierung zu deaktivieren.',
+    noPassword:
+      'Das Konto hat kein Passwort: Einen Administrator bitten, die Zwei-Faktor-Authentifizierung zu deaktivieren.',
     disableError: 'Deaktivieren fehlgeschlagen. Bitte gleich noch einmal versuchen.',
   },
   recovery: {

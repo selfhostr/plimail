@@ -75,7 +75,8 @@ export const part2: Pick<
     replyTo: (address: string) => `Rispondi a: ${address}`,
     react: 'Reagisci con una emoji',
     dismiss: 'Chiudi',
-    confirmDeleteTitle: (n: number) => (n > 1 ? `Eliminare definitivamente ${n} messaggi?` : 'Eliminare definitivamente?'),
+    confirmDeleteTitle: (n: number) =>
+      n > 1 ? `Eliminare definitivamente ${n} messaggi?` : 'Eliminare definitivamente?',
     confirmDeleteBody:
       'Nel Cestino e nelle Bozze, l’eliminazione cancella il messaggio dal server, senza possibilità di recupero. Tutto il resto va nel Cestino.',
     confirmDelete: 'Elimina definitivamente',
@@ -83,11 +84,15 @@ export const part2: Pick<
     undo: 'Annulla',
     done: {
       read: (n: number) => (n > 1 ? `${n} messaggi segnati come letti.` : 'Messaggio segnato come letto.'),
-      unread: (n: number) => (n > 1 ? `${n} messaggi segnati come non letti.` : 'Messaggio segnato come non letto.'),
-      star: (n: number) => (n > 1 ? `${n} messaggi aggiunti ai preferiti.` : 'Messaggio aggiunto ai preferiti.'),
-      unstar: (n: number) => (n > 1 ? `${n} messaggi rimossi dai preferiti.` : 'Messaggio rimosso dai preferiti.'),
+      unread: (n: number) =>
+        n > 1 ? `${n} messaggi segnati come non letti.` : 'Messaggio segnato come non letto.',
+      star: (n: number) =>
+        n > 1 ? `${n} messaggi aggiunti ai preferiti.` : 'Messaggio aggiunto ai preferiti.',
+      unstar: (n: number) =>
+        n > 1 ? `${n} messaggi rimossi dai preferiti.` : 'Messaggio rimosso dai preferiti.',
       archived: (n: number) => (n > 1 ? `${n} messaggi archiviati.` : 'Messaggio archiviato.'),
-      trashed: (n: number) => (n > 1 ? `${n} messaggi spostati nel Cestino.` : 'Messaggio spostato nel Cestino.'),
+      trashed: (n: number) =>
+        n > 1 ? `${n} messaggi spostati nel Cestino.` : 'Messaggio spostato nel Cestino.',
       moved: (n: number, folder: string) =>
         n > 1 ? `${n} messaggi spostati in “${folder}”.` : `Messaggio spostato in “${folder}”.`,
       snoozed: (when: string) => `Messaggio rimandato a ${when}.`,
@@ -258,7 +263,8 @@ export const part2: Pick<
       empty: 'Impossibile svuotare la cartella.',
       move: 'Impossibile spostare la cartella.',
       markAllRead: 'Impossibile segnare i messaggi come letti.',
-      protected: 'Le cartelle speciali (Posta in arrivo, Posta inviata, Bozze, Cestino, Spam, Archivio) restano dove sono.',
+      protected:
+        'Le cartelle speciali (Posta in arrivo, Posta inviata, Bozze, Cestino, Spam, Archivio) restano dove sono.',
       intoItself: 'Una cartella non può essere spostata in se stessa o in una sua sottocartella.',
       exists: 'Esiste già una cartella con questo nome qui.',
       noHierarchy: 'Questo server non supporta le sottocartelle.',
@@ -291,16 +297,15 @@ export const part2: Pick<
     error: 'Impossibile inviare la ricevuta di lettura.',
   },
   images: {
-    blocked: 'Immagini nascoste per proteggere la tua privacy',
-    show: 'Mostra immagini',
-    always: (address: string) => `Sempre per ${address}`,
-    alwaysDomain: (domain: string) => `Sempre per ${domain}`,
-    allowed: (what: string) => `Le immagini da ${what} verranno sempre mostrate.`,
+    blocked: 'Per la tua sicurezza abbiamo bloccato alcuni contenuti di questo messaggio.',
+    region: 'Contenuto bloccato',
+    show: 'Mostra il contenuto',
+    always: 'Mostra sempre per questo mittente',
+    allowed: (what: string) => `I contenuti di ${what} verranno sempre mostrati.`,
     allowError: 'Impossibile aggiungere il mittente ai mittenti attendibili.',
     trusted: 'Mittenti attendibili',
-    trustedEmpty: 'Nessun mittente attendibile. Le immagini di questi mittenti vengono sempre mostrate.',
-    trustedAddress: 'Indirizzo',
-    trustedDomain: 'Dominio',
+    trustedAddress: 'Mittente attendibile',
+    trustedDomain: 'Dominio attendibile',
     remove: (what: string) => `Rimuovi ${what}`,
     removeError: 'Impossibile rimuovere la voce.',
   },
@@ -332,8 +337,7 @@ export const part2: Pick<
       `Impossibile autenticare il mittente: questo messaggio potrebbe non provenire da ${domain}.`,
     relayedText: (domain: string) =>
       `Il controllo per ${domain} non riesce, ma un relay (mailing list, inoltro) dichiara di aver verificato il messaggio prima di modificarlo.`,
-    firstContactText:
-      'È il primo messaggio che ricevi da questo indirizzo e non gli hai mai scritto.',
+    firstContactText: 'È il primo messaggio che ricevi da questo indirizzo e non gli hai mai scritto.',
     externalText: (domain: string) => `Questo messaggio proviene dall’esterno di ${domain}.`,
     pgpEncrypted: 'Cifrato con OpenPGP. La decifratura in Plimail arriverà in seguito.',
     pgpSigned: 'Firmato con OpenPGP. Plimail non verifica ancora la firma: qui non prova nulla.',
@@ -347,6 +351,7 @@ export const part2: Pick<
       `Questo messaggio porta il tuo nome, ${name}, ma proviene da ${real}, che non è uno dei tuoi indirizzi.`,
     // Links
     linkTo: 'Porta a',
+    linkLeadsTo: (host: string) => `Questo link porta a ${host}`,
     linkWarning: 'Link sospetto',
     linkTitle: 'Questo link potrebbe non portare dove pensi',
     mismatch: (shown: string, real: string) => `Il testo del link mostra ${shown}, ma porta a ${real}.`,
@@ -403,7 +408,8 @@ export const part2: Pick<
     clear: 'Cancella la ricerca',
     results: (q: string) => `Risultati per “${q}”`,
     noResults: 'Nessun risultato',
-    noResultsHint: (q: string) => `Nessun messaggio corrisponde a “${q}”. Prova from:, to:, has:attachment o is:unread.`,
+    noResultsHint: (q: string) =>
+      `Nessun messaggio corrisponde a “${q}”. Prova from:, to:, has:attachment o is:unread.`,
     filters: {
       open: 'Filtri di ricerca',
       title: 'Ricerca avanzata',
@@ -530,6 +536,7 @@ export const part2: Pick<
     keys: {
       folderRename: 'Rinomina la cartella (nella barra laterale)',
       folderMenu: 'Menu della cartella (nella barra laterale)',
+      listArrows: 'Scorri l’elenco e apri il messaggio (↑ ↓, Home, Fine, Pag↑, Pag↓)',
       next: 'Messaggio successivo',
       previous: 'Messaggio precedente',
       open: 'Apri il messaggio',

@@ -13,10 +13,12 @@ export const a: Shape<typeof fr> = {
     reauth: 'Neu verbinden',
     errors: {
       not_configured: 'Dieser Server bietet diese Verbindung nicht an. Fragen Sie seinen Administrator.',
-      user_switched: 'In diesem Browser ist ein anderer Benutzer aktiv. Laden Sie die Seite neu und versuchen Sie es erneut.',
+      user_switched:
+        'In diesem Browser ist ein anderer Benutzer aktiv. Laden Sie die Seite neu und versuchen Sie es erneut.',
       locked: 'Der Bildschirm ist gesperrt. Entsperren Sie ihn und versuchen Sie es erneut.',
       account_not_found: 'Dieses Konto existiert nicht mehr oder verwendet diesen Anbieter nicht.',
-      session: 'Ihre Sitzung ist abgelaufen. Melden Sie sich erneut bei Plimail an und versuchen Sie es noch einmal.',
+      session:
+        'Ihre Sitzung ist abgelaufen. Melden Sie sich erneut bei Plimail an und versuchen Sie es noch einmal.',
       state: 'Diese Verbindung ist abgelaufen oder wurde bereits verwendet. Beginnen Sie erneut in Plimail.',
       denied: 'Sie haben den Zugriff beim Anbieter verweigert. Es wurde nichts hinzugefügt.',
       provider: 'Der Anbieter hat den Zugriff nicht gewährt. Versuchen Sie es gleich noch einmal.',
@@ -24,7 +26,8 @@ export const a: Shape<typeof fr> = {
       identity: 'Die vom Anbieter zurückgegebene Identität konnte nicht überprüft werden.',
       no_refresh_token:
         'Der Anbieter hat keinen dauerhaften Zugriff gewährt. Entfernen Sie Plimail aus den autorisierten Apps Ihres Kontos und beginnen Sie erneut.',
-      scope: 'Der E-Mail-Zugriff wurde beim Anbieter nicht angehakt. Beginnen Sie erneut und akzeptieren Sie den E-Mail-Zugriff.',
+      scope:
+        'Der E-Mail-Zugriff wurde beim Anbieter nicht angehakt. Beginnen Sie erneut und akzeptieren Sie den E-Mail-Zugriff.',
       exists:
         'Sie haben dieses Konto bereits mit einem Passwort. Löschen Sie es, bevor Sie es über den Anbieter neu verbinden.',
       limit: 'Zu viele Konten oder zu viele Versuche. Versuchen Sie es später erneut.',
@@ -58,7 +61,8 @@ export const a: Shape<typeof fr> = {
     unverified: 'Nicht verifizierte Adresse',
     reconnecting: (name: string) => `${name} wird neu verbunden…`,
     reconnected: (name: string) => `${name}: verbunden.`,
-    reconnectBusy: (name: string) => `${name}: Verbindung wird aufgebaut, der Server hat noch nicht geantwortet.`,
+    reconnectBusy: (name: string) =>
+      `${name}: Verbindung wird aufgebaut, der Server hat noch nicht geantwortet.`,
     reconnectFailed: (name: string, why: string) => `${name}: Verbindung fehlgeschlagen. ${why}`,
     actionError: 'Die Aktion ist fehlgeschlagen. Versuchen Sie es gleich noch einmal.',
     removeTitle: (name: string) => `Konto ${name} löschen?`,
@@ -70,7 +74,8 @@ export const a: Shape<typeof fr> = {
     title: (email: string) => `${email} verifizieren`,
     intro: (email: string) =>
       `Plimail sendet einen Code an ${email}, um sicherzustellen, dass diese Adresse Ihnen gehört. Das Teilen von Kalendern mit dieser Adresse hängt davon ab.`,
-    sent: (email: string) => `Ein Code wurde an ${email} gesendet. Geben Sie ihn unten ein (er bleibt 30 Minuten gültig).`,
+    sent: (email: string) =>
+      `Ein Code wurde an ${email} gesendet. Geben Sie ihn unten ein (er bleibt 30 Minuten gültig).`,
     send: 'Code senden',
     resend: 'Neuen Code senden',
     confirm: 'Verifizieren',
@@ -79,7 +84,8 @@ export const a: Shape<typeof fr> = {
       system_email_unavailable:
         'Der E-Mail-Versand des Servers ist nicht konfiguriert. Bitten Sie seinen Administrator, ihn einzurichten.',
       verification_send_failed: 'Der Code konnte nicht gesendet werden. Versuchen Sie es später erneut.',
-      verification_rate_limited: 'Es wurde gerade ein Code gesendet. Warten Sie einen Moment, bevor Sie einen weiteren anfordern.',
+      verification_rate_limited:
+        'Es wurde gerade ein Code gesendet. Warten Sie einen Moment, bevor Sie einen weiteren anfordern.',
       already_verified: 'Diese Adresse ist bereits verifiziert.',
       invalid_address: 'Die Adresse dieses Kontos ist keine gültige E-Mail-Adresse.',
       verification_code_invalid: 'Dieser Code ist nicht korrekt.',
@@ -91,9 +97,11 @@ export const a: Shape<typeof fr> = {
   codes: {
     ms_imap_disabled_personal:
       'Microsoft hat IMAP für dieses persönliche Konto deaktiviert. Aktivieren Sie es in den Einstellungen Ihres Microsoft-Kontos.',
-    ms_imap_disabled_work: 'IMAP ist für dieses Geschäftskonto deaktiviert. Bitten Sie Ihren Administrator, es zu aktivieren.',
+    ms_imap_disabled_work:
+      'IMAP ist für dieses Geschäftskonto deaktiviert. Bitten Sie Ihren Administrator, es zu aktivieren.',
     oauth_reauth: 'Die Verbindung ist abgelaufen. Verbinden Sie sich neu mit dem Anbieter.',
-    oauth_app_config: 'Die Anmelde-Anwendung des Servers ist falsch konfiguriert. Informieren Sie seinen Administrator.',
+    oauth_app_config:
+      'Die Anmelde-Anwendung des Servers ist falsch konfiguriert. Informieren Sie seinen Administrator.',
     auth_failed: 'Zugangsdaten abgelehnt. Prüfen Sie Benutzername und Passwort.',
     connection: 'Der Server ist nicht erreichbar. Prüfen Sie Host, Port und Verschlüsselung.',
   },
@@ -113,7 +121,8 @@ export const a: Shape<typeof fr> = {
       'mx-ispdb': 'Thunderbird-Datenbank, über den Mailserver',
       guess: 'eine Vermutung, bitte prüfen',
     },
-    detectTooMany: 'Zu viele Abfragen. Versuchen Sie es in einer Minute erneut oder geben Sie die Einstellungen von Hand ein.',
+    detectTooMany:
+      'Zu viele Abfragen. Versuchen Sie es in einer Minute erneut oder geben Sie die Einstellungen von Hand ein.',
     detectFailed: 'Die Abfrage ist fehlgeschlagen. Geben Sie die Servereinstellungen von Hand ein.',
     detectInvalid: 'Geben Sie eine gültige E-Mail-Adresse ein.',
     name: 'Kontoname',
@@ -149,7 +158,8 @@ export const a: Shape<typeof fr> = {
     test: 'Verbindung testen',
     submitAdd: 'Hinzufügen',
     submitAnyway: 'Trotzdem hinzufügen',
-    saveError: 'Dieses Konto konnte nicht gespeichert werden. Prüfen Sie die Felder und versuchen Sie es erneut.',
+    saveError:
+      'Dieses Konto konnte nicht gespeichert werden. Prüfen Sie die Felder und versuchen Sie es erneut.',
     nameRequired: 'Geben Sie dem Konto einen Namen.',
     emailRequired: 'Geben Sie eine E-Mail-Adresse ein.',
     hostRequired: 'Geben Sie den IMAP-Server ein.',
@@ -196,7 +206,8 @@ export const a: Shape<typeof fr> = {
   davOffer: {
     title: 'Kalender und Kontakte',
     searching: 'Kalender und Kontakte dieses Kontos werden gesucht…',
-    intro: 'Dieses Konto hat auch einen Kalender oder Kontakte. Haken Sie an, was synchronisiert werden soll:',
+    intro:
+      'Dieses Konto hat auch einen Kalender oder Kontakte. Haken Sie an, was synchronisiert werden soll:',
     calendar: 'Kalender aktivieren',
     contacts: 'Kontakte aktivieren',
     on: (host: string) => `auf ${host}`,
@@ -210,13 +221,16 @@ export const a: Shape<typeof fr> = {
     none: 'Für dieses Konto wurde weder ein Kalender noch ein Adressbuch gefunden.',
     refused:
       'Der Kalender- oder Kontakteserver hat das Passwort des E-Mail-Kontos abgelehnt. Sie können sie von Hand unter Einstellungen > Konten hinzufügen.',
-    failed: 'Die Suche nach Kalender und Kontakten ist fehlgeschlagen. Sie können sie unter Einstellungen > Konten hinzufügen.',
+    failed:
+      'Die Suche nach Kalender und Kontakten ist fehlgeschlagen. Sie können sie unter Einstellungen > Konten hinzufügen.',
     enable: 'Aktivieren',
     finish: 'Fertig',
     enableFinish: 'Aktivieren und fertig',
     enabled: 'Aktiviert. Die erste Synchronisierung läuft.',
-    calendarError: 'Der Kalender konnte nicht aktiviert werden. Sie können ihn unter Einstellungen > Konten hinzufügen.',
-    contactsError: 'Die Kontakte konnten nicht aktiviert werden. Sie können sie unter Einstellungen > Konten hinzufügen.',
+    calendarError:
+      'Der Kalender konnte nicht aktiviert werden. Sie können ihn unter Einstellungen > Konten hinzufügen.',
+    contactsError:
+      'Die Kontakte konnten nicht aktiviert werden. Sie können sie unter Einstellungen > Konten hinzufügen.',
   },
   dav: {
     unavailable: 'Auf diesem Server noch nicht verfügbar.',

@@ -35,7 +35,8 @@ export const ts: Shape<typeof fr> = {
     idleHint: 'Der Server meldet sofort, wenn eine Nachricht eintrifft.',
     poll: 'Abfrage',
     pollEvery: (sec: number) => `Abfrage alle ${sec} s`,
-    pollHint: 'Der Server wird in festen Abständen abgefragt: Eine Nachricht kann etwas verspätet eintreffen.',
+    pollHint:
+      'Der Server wird in festen Abständen abgefragt: Eine Nachricht kann etwas verspätet eintreffen.',
     unknown: 'Unbekannt',
     unknownHint: 'Der Server meldet den Verbindungsmodus noch nicht.',
     disconnected: 'Nicht verbunden',
@@ -99,11 +100,13 @@ export const ts: Shape<typeof fr> = {
     total: (total: string, unread: string) => `${total} · ${unread} ungelesen`,
     notKnown: 'Noch nicht gelesen',
     stale: 'Alter Wert',
-    staleHint: 'Die letzte Abfrage beim Server liegt lange zurück: Diese Zahl hat sich möglicherweise geändert.',
+    staleHint:
+      'Die letzte Abfrage beim Server liegt lange zurück: Diese Zahl hat sich möglicherweise geändert.',
     cached: 'im Cache',
     ok: 'Aktuell',
     mismatch: 'Abweichung, Neusynchronisierung geplant',
-    mismatchHint: 'Server und Plimail zählen nicht dieselbe Anzahl Nachrichten: Eine Neusynchronisierung ist geplant.',
+    mismatchHint:
+      'Server und Plimail zählen nicht dieselbe Anzahl Nachrichten: Eine Neusynchronisierung ist geplant.',
     notSynced: 'Nicht synchronisiert',
     waiting: 'Konten können nicht geprüft werden',
   },

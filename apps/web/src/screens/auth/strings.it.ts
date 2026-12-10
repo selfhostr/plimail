@@ -63,7 +63,8 @@ export const a: Shape<typeof fr> = {
     submit: 'Crea l’account',
     closedTitle: 'Registrazione chiusa',
     closedHint: 'Questo server accetta nuovi account solo su invito. Chiedi un link al tuo amministratore.',
-    badInvite: 'Questo link di invito è scaduto o è già stato usato. Chiedine uno nuovo al tuo amministratore.',
+    badInvite:
+      'Questo link di invito è scaduto o è già stato usato. Chiedine uno nuovo al tuo amministratore.',
     haveAccount: 'Hai già un account?',
   },
 
@@ -106,7 +107,8 @@ export const a: Shape<typeof fr> = {
     later: 'Più tardi',
     format: 'Il codice deve avere da 4 a 6 cifre.',
     mismatch: 'I due codici non corrispondono.',
-    expired: 'Il tempo è scaduto. Scegli il codice in Impostazioni > Sicurezza, oppure accedi di nuovo per farlo qui.',
+    expired:
+      'Il tempo è scaduto. Scegli il codice in Impostazioni > Sicurezza, oppure accedi di nuovo per farlo qui.',
   },
 
   errors: {
@@ -118,7 +120,8 @@ export const a: Shape<typeof fr> = {
     code: 'Codice errato. Controlla che l’orologio del dispositivo sia corretto, poi riprova.',
     emailCode: 'Codice errato o scaduto.',
     resendWait: 'Attendi qualche minuto prima di chiedere un nuovo codice.',
-    smtpOff: 'L’invio della posta è disattivato su questo server. Il tuo amministratore può cambiare la password.',
+    smtpOff:
+      'L’invio della posta è disattivato su questo server. Il tuo amministratore può cambiare la password.',
     server: 'Il server non risponde. Riprova tra un attimo.',
     passwordShort: 'La password deve avere almeno 8 caratteri.',
     passwordLong: 'La password è troppo lunga (al massimo 72 byte).',

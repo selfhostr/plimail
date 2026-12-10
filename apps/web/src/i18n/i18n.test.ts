@@ -57,6 +57,8 @@ describe.each(Object.entries(complete))('%s', (_name, tree) => {
       for (const leaf of leaves(fr, '')) {
         const path = leaf.path.slice(1).split('.');
         const value = at(own, path);
+        // An empty slot in the French (the unused 0 of an ordinal list) is empty in every language.
+        if (value === '' && at(fr, path) === '') continue;
         if (typeof value !== leaf.kind)
           problems.push(`${ns}${leaf.path}: ${value === undefined ? 'missing' : `is a ${typeof value}`}`);
         else if (leaf.kind === 'string' && value === '') problems.push(`${ns}${leaf.path}: empty`);

@@ -50,7 +50,8 @@ export const sg: Shape<typeof fr> = {
   aliasSignature: (email: string) => `Signatur für die Identität ${email}`,
   identity: 'Identität',
   addSignature: 'Signatur hinzufügen',
-  addSignatureHint: 'Wenn deaktiviert, bleibt die Signatur verknüpft, wird aber nicht mehr an Nachrichten angehängt.',
+  addSignatureHint:
+    'Wenn deaktiviert, bleibt die Signatur verknüpft, wird aber nicht mehr an Nachrichten angehängt.',
   addSignatureLabel: (name: string) => `Signatur hinzufügen, ${name}`,
   noAccounts: 'Noch keine Konten.',
   assignError: 'Die Signatur konnte nicht geändert werden. Versuche es gleich noch einmal.',

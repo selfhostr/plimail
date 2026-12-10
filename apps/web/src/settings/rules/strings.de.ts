@@ -220,7 +220,8 @@ export const rt: Shape<typeof rtFr> = {
       n === undefined ? 'Ein Filter ist ungültig.' : `Filter ${n + 1} ist ungültig.`,
     invalidVacation: 'Die Abwesenheitsnotiz ist ungültig.',
     unknownFolder: 'Einer der gewählten Ordner existiert in diesem Konto nicht.',
-    extension: 'Dieser Server unterstützt eine der verwendeten Funktionen nicht (fehlende Sieve-Erweiterung).',
+    extension:
+      'Dieser Server unterstützt eine der verwendeten Funktionen nicht (fehlende Sieve-Erweiterung).',
     noTrash: 'Dieses Konto hat keinen Papierkorb-Ordner für den Filter „In den Papierkorb verschieben“.',
     generic: 'Speichern fehlgeschlagen. Bitte gleich noch einmal versuchen.',
   },

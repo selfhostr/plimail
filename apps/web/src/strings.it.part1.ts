@@ -9,6 +9,7 @@ export const part1: Pick<
   | 'mailboxes'
   | 'upcoming'
   | 'upcomingEmpty'
+  | 'upcomingFilter'
   | 'upcomingUnavailable'
   | 'today'
   | 'tomorrow'
@@ -45,6 +46,7 @@ export const part1: Pick<
   mailboxes: 'Caselle di posta',
   upcoming: 'In arrivo',
   upcomingEmpty: 'Niente questa settimana.',
+  upcomingFilter: { label: 'Calendari del riquadro «In arrivo»', all: 'Tutti i calendari' },
   upcomingUnavailable: 'Calendario non disponibile.',
   today: 'Oggi',
   tomorrow: 'Domani',

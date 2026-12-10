@@ -132,7 +132,8 @@ export const rt: Shape<typeof rtFr> = {
 
   // Server filters
   server: 'Filtri del server',
-  serverHint: 'Questi filtri vengono eseguiti sul server della tua casella (Sieve), anche quando Plimail è chiuso.',
+  serverHint:
+    'Questi filtri vengono eseguiti sul server della tua casella (Sieve), anche quando Plimail è chiuso.',
   account2: 'Account',
   accountPick: 'Account per i filtri del server',
   noSieveAccount: 'Nessun account compatibile: gli account OAuth e POP3 non supportano i filtri del server.',
@@ -211,7 +212,8 @@ export const rt: Shape<typeof rtFr> = {
     `Su questo server esiste già uno script chiamato “${name}” che non è stato scritto da Plimail. Il salvataggio lo sostituisce.`,
 
   errors: {
-    readOnly: 'I filtri del server non possono essere modificati in questo momento (il server è in sola lettura).',
+    readOnly:
+      'I filtri del server non possono essere modificati in questo momento (il server è in sola lettura).',
     authFailed: 'Il server ha rifiutato la connessione ai filtri. Controlla la password dell’account.',
     upstream: 'Impossibile raggiungere il server dei filtri. Riprova tra un attimo.',
     rateLimited: 'Troppe richieste al server di posta. Riprova tra un minuto.',

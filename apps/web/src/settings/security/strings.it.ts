@@ -34,7 +34,8 @@ export const sec: Shape<typeof fr> = {
     enable: 'Attiva',
     disable: 'Disattiva',
     setupTitle: 'Attiva l’autenticazione a due fattori',
-    setupIntro: 'Scansiona questo codice con la tua app di autenticazione, poi inserisci il codice a 6 cifre mostrato.',
+    setupIntro:
+      'Scansiona questo codice con la tua app di autenticazione, poi inserisci il codice a 6 cifre mostrato.',
     qrAlt: 'Codice QR da scansionare con l’app di autenticazione',
     secretLabel: 'Oppure inserisci questa chiave a mano',
     copySecret: 'Copia la chiave',
@@ -53,7 +54,8 @@ export const sec: Shape<typeof fr> = {
     disableCodeLabel: 'Codice dell’app o codice di recupero',
     wrongPassword: 'Password errata.',
     wrongDisableCode: 'Questo codice non è corretto.',
-    noPassword: 'Il tuo account non ha una password: chiedi a un amministratore di disattivare l’autenticazione a due fattori.',
+    noPassword:
+      'Il tuo account non ha una password: chiedi a un amministratore di disattivare l’autenticazione a due fattori.',
     disableError: 'Impossibile disattivarla. Riprova tra un attimo.',
   },
   recovery: {
@@ -136,7 +138,8 @@ export const sec: Shape<typeof fr> = {
     revokeTitle: (name: string) => `Disconnettere “${name}”?`,
     revokeBody: 'Questo dispositivo dovrà accedere di nuovo.',
     revokeOthersTitle: 'Disconnettere tutte le altre sessioni?',
-    revokeOthersBody: 'Resterà aperta solo questa sessione. Gli altri dispositivi dovranno accedere di nuovo.',
+    revokeOthersBody:
+      'Resterà aperta solo questa sessione. Gli altri dispositivi dovranno accedere di nuovo.',
     gone: 'Questa sessione non esiste più.',
     isCurrent: 'Qui non puoi disconnettere la sessione corrente.',
     error: 'Impossibile disconnettere. Riprova tra un attimo.',

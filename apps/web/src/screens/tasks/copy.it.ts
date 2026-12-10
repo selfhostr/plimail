@@ -13,7 +13,11 @@ export const tk: Shape<typeof fr> = {
     SU: 'Domenica',
   },
   everyWorkday: 'Ogni giorno feriale',
-  everyDays: (names: string[]) => `Ogni ${names.join(', ').replace(/, ([^,]*)$/, ' e $1').toLowerCase()}`,
+  everyDays: (names: string[]) =>
+    `Ogni ${names
+      .join(', ')
+      .replace(/, ([^,]*)$/, ' e $1')
+      .toLowerCase()}`,
   everyWeeksOn: (n: number, names: string[]) => `Ogni ${n} settimane: ${names.join(', ').toLowerCase()}`,
   every: {
     DAILY: (n: number) => (n === 1 ? 'Ogni giorno' : `Ogni ${n} giorni`),

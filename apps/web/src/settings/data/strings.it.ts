@@ -46,7 +46,8 @@ export const d: Shape<typeof fr> = {
   previewFileDup: (n: number) => `${n} duplicati nel file (saltati)`,
   previewToImport: (n: number) => (n === 1 ? '1 verrà importato' : `${n} verranno importati`),
   previewNoId: (n: number) => `${n} senza Message-ID: il server li riconosce dal contenuto`,
-  previewUnchecked: 'Al momento non è possibile verificare i duplicati: il server li salterà durante l’importazione.',
+  previewUnchecked:
+    'Al momento non è possibile verificare i duplicati: il server li salterà durante l’importazione.',
   previewEmpty: 'Questo file non contiene messaggi. Potrebbe non essere un file mbox.',
   importAction: 'Importa',
   importing: (done: number, total: number) => `${done} di ${total}`,

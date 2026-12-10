@@ -28,7 +28,8 @@ export const y: Shape<typeof fr> = {
   open: 'Apri',
   licenses: 'Licenze',
   ownLicense: 'Plimail',
-  ownLicenseText: 'Rilasciato con licenza MIT: libero da usare, copiare e modificare, senza edizione a pagamento.',
+  ownLicenseText:
+    'Rilasciato con licenza MIT: libero da usare, copiare e modificare, senza edizione a pagamento.',
   thirdParty: 'Librerie e risorse utilizzate',
   credits: 'Scritto da @laupernoe e @Theroxat, con l’aiuto di Claude.',
   newsIntro: (v: string) => `Versione ${v} dell’app web.`,

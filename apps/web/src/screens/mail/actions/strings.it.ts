@@ -73,7 +73,8 @@ export const xt: Shape<typeof fr> = {
     title: 'Sorgente del messaggio',
     loading: 'Caricamento del sorgente…',
     error: 'Impossibile caricare il sorgente.',
-    truncated: (kb: number) => `Vengono mostrati solo i primi ${kb} KB. Scarica il file .eml per averlo per intero.`,
+    truncated: (kb: number) =>
+      `Vengono mostrati solo i primi ${kb} KB. Scarica il file .eml per averlo per intero.`,
     close: 'Chiudi',
   },
   attachments: {

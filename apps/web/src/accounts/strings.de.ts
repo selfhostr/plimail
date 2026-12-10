@@ -12,7 +12,8 @@ export const m: Shape<typeof fr> = {
   reorder: {
     handle: (name: string) => `Konto ${name} verschieben`,
     hint: 'Zum Umsortieren ziehen oder Alt + Pfeil nach oben oder unten.',
-    moved: (name: string, pos: number, total: number) => `${name} auf Position ${pos} von ${total} verschoben`,
+    moved: (name: string, pos: number, total: number) =>
+      `${name} auf Position ${pos} von ${total} verschoben`,
     error: 'Die Reihenfolge der Konten konnte nicht gespeichert werden.',
   },
   goTo: (name: string) => `Zu Konto ${name} wechseln`,

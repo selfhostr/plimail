@@ -30,6 +30,8 @@ struct ReadView: View {
     @State private var downloading: String?
     /// The OpenPGP reading of a signed or encrypted message.
     @State private var pgp: PGPReader?
+    /// The task that reads it: stopped when the message changes or the reader goes.
+    @State private var pgpTask: Task<Void, Never>?
 
     init(
         summary: MessageSummary, neighbours: [MessageSummary], scope: MailScope,
@@ -112,6 +114,7 @@ struct ReadView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
         .task(id: current.id) { await load() }
+        .onDisappear { pgpTask?.cancel() }
         // The reader closes once the sheet is gone: popping it while the sheet still animates out can be ignored.
         .sheet(
             isPresented: $moving,
@@ -329,6 +332,8 @@ struct ReadView: View {
         failure = nil
         pgp?.cancelUnlock()
         pgp = nil
+        pgpTask?.cancel()
+        pgpTask = nil
         bodyHeight = 1
         if let sample = store.sample {
             detail = sample.detail
@@ -351,7 +356,7 @@ struct ReadView: View {
             content = loadedBody
             store.remember(loadedDetail, body: loadedBody)
             // Not awaited: the verdict or the decryption must not hold up marking the message read.
-            Task { await readPGP(loadedDetail, loadedBody, client: client) }
+            pgpTask = Task { await readPGP(loadedDetail, loadedBody, client: client) }
             if !loadedDetail.isRead {
                 try await client.setRead(messageId: id, true)
                 detail?.isRead = true

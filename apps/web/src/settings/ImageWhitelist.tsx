@@ -1,6 +1,7 @@
-import { IconButton, IconClose } from '@plimail/ui';
+import { IconClose } from '@plimail/ui';
 import { t } from '../strings.ts';
 import s from './ImageWhitelist.module.css';
+import { ErrorText, IconButton, Row } from './kit/Kit.tsx';
 import { type Prefs, usePatchPreferences, usePreferencesQuery } from './prefs.ts';
 
 type Whitelist = NonNullable<Prefs['imageWhitelist']>;
@@ -35,33 +36,24 @@ export function ImageWhitelist() {
     next[kind] = (next[kind] ?? []).filter((v) => v !== value);
     patch.mutate({ imageWhitelist: next });
   };
+  if (entries.length === 0 && !patch.isError) return null;
+  // One row per entry, in the card of « Lecture » next to « Images distantes », which they belong to.
   return (
-    <section className={s.box} aria-label={t.images.trusted}>
-      <h3 className={s.title}>{t.images.trusted}</h3>
-      {entries.length === 0 ? (
-        <p className={s.empty}>{t.images.trustedEmpty}</p>
-      ) : (
-        <ul className={s.list}>
-          {entries.map((e) => (
-            <li key={`${e.kind}:${e.value}`} className={s.item}>
-              <span className={s.kind}>
-                {e.kind === 'domains' ? t.images.trustedDomain : t.images.trustedAddress}
-              </span>
-              <span className={s.value}>{e.value}</span>
-              <IconButton
-                aria-label={t.images.remove(e.value)}
-                icon={<IconClose size="sm" />}
-                onPress={() => remove(e.kind, e.value)}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-      {patch.isError ? (
-        <p role="alert" className={s.error}>
-          {t.images.removeError}
-        </p>
-      ) : null}
+    <section aria-label={t.images.trusted} className={s.entries}>
+      {entries.map((e) => (
+        <Row
+          key={`${e.kind}:${e.value}`}
+          label={e.value}
+          hint={e.kind === 'domains' ? t.images.trustedDomain : t.images.trustedAddress}
+        >
+          <IconButton
+            aria-label={t.images.remove(e.value)}
+            icon={<IconClose size="sm" />}
+            onPress={() => remove(e.kind, e.value)}
+          />
+        </Row>
+      ))}
+      {patch.isError ? <ErrorText>{t.images.removeError}</ErrorText> : null}
     </section>
   );
 }

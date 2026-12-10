@@ -1,6 +1,6 @@
 import type { Shape } from '../../i18n/core.ts';
 import { formatSize } from './draft.ts';
-import type { tc as fr, tcUnits as frUnits } from './strings.ts';
+import type { tc as fr, tcColors as frColors, tcUnits as frUnits } from './strings.ts';
 export const tc: Shape<typeof fr> = {
   invalidAddress: 'Invalid address',
   recent: 'Recent',
@@ -50,4 +50,17 @@ export const tcUnits: Shape<typeof frUnits> = {
   byte: 'B',
   kilo: 'KB',
   mega: 'MB',
+};
+
+export const tcColors: Shape<typeof frColors> = {
+  black: 'Black',
+  darkGray: 'Dark gray',
+  red: 'Red',
+  orange: 'Orange',
+  ochre: 'Ochre',
+  green: 'Green',
+  blue: 'Blue',
+  purple: 'Purple',
+  pink: 'Pink',
+  gray: 'Gray',
 };

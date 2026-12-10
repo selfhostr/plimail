@@ -8,6 +8,7 @@ struct SettingsView: View {
     @Environment(MailStore.self) private var store
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @State private var sessions: [DeviceSession]?
+    @State private var sessionsFailed = false
     @State private var confirmingSignOut = false
     @State private var connectingComputer = false
 
@@ -59,7 +60,7 @@ struct SettingsView: View {
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("connectComputerRow")
                         NavigationLink {
-                            DevicesView(sessions: sessions)
+                            DevicesView(sessions: sessions, failed: sessionsFailed)
                         } label: {
                             SettingsRow(
                                 symbol: "iphone", title: String(localized: "Appareils connectés"),
@@ -132,11 +133,13 @@ struct SettingsView: View {
             sessions = sample.sessions
             return
         }
+        // The accounts keep what this phone has when the server does not answer; the devices are read anyway.
+        if store.accounts.isEmpty { try? await store.loadAccounts() }
         do {
-            if store.accounts.isEmpty { try await store.loadAccounts() }
             sessions = try await store.client.sessions()
+            sessionsFailed = false
         } catch {
-            _ = model.failure(error)
+            sessionsFailed = model.failure(error) != nil
         }
     }
 }
@@ -265,6 +268,7 @@ private struct AppearanceView: View {
 /// The browsers and devices signed in to the account.
 private struct DevicesView: View {
     let sessions: [DeviceSession]?
+    var failed = false
 
     var body: some View {
         ScrollView {
@@ -293,6 +297,9 @@ private struct DevicesView: View {
                     .plimailFont(13)
                     .foregroundStyle(Color.ink2)
                     .padding(.horizontal, 20)
+            } else if failed {
+                EmptyState(text: String(localized: "Impossible de charger les appareils connectés."))
+                    .frame(maxWidth: .infinity)
             } else {
                 ProgressView().tint(Color.ink2).padding(40)
             }

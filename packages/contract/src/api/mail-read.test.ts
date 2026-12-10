@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { RouteContract } from '../route.ts';
 import {
   AttachmentQuery,
+  AttachmentScanResponse,
   FlatMessageList,
   MessageBody,
   MessageListResponse,
@@ -397,6 +398,25 @@ const examples: Record<string, Array<{ status: number; body: unknown }>> = {
     { status: 415, body: { error: 'Not thumbnailable' } },
     { status: 503, body: { error: 'Thumbnails are busy, try again shortly' } },
   ],
+  'mail.getAttachmentScan': [
+    {
+      status: 200,
+      body: {
+        attachments: [
+          { part: '2', verdict: 'ok', reasons: [], scanned: true },
+          { part: '3', verdict: 'warn', reasons: ['riskyExtension', 'macros'], scanned: true },
+          {
+            part: '4',
+            verdict: 'danger',
+            reasons: ['doubleExtension', 'dangerousExtension'],
+            scanned: false,
+          },
+        ],
+      },
+    },
+    { status: 200, body: { attachments: [] } },
+    { status: 404, body: { error: 'Message not found' } },
+  ],
   'mail.getAttachmentsZip': [
     { status: 200, body: new Uint8Array([0x50, 0x4b, 0x03, 0x04]) },
     { status: 404, body: { error: 'No attachments' } },
@@ -525,6 +545,25 @@ describe('mail.getAttachment', () => {
     expect(AttachmentQuery.safeParse({ inline: '1' }).success).toBe(true);
     expect(AttachmentQuery.safeParse({ inline: 'true' }).success).toBe(false);
     expect(AttachmentQuery.safeParse({ inline: '0' }).success).toBe(false);
+  });
+});
+
+describe('mail.getAttachmentScan', () => {
+  const one = { part: '2', verdict: 'warn', reasons: ['pdfScript'], scanned: true };
+
+  it('says whether the bytes were read', () => {
+    const { scanned: _, ...withoutScanned } = one;
+    expect(AttachmentScanResponse.safeParse({ attachments: [withoutScanned] }).success).toBe(false);
+  });
+
+  it('takes only the known reasons and verdicts', () => {
+    expect(AttachmentScanResponse.safeParse({ attachments: [one] }).success).toBe(true);
+    expect(AttachmentScanResponse.safeParse({ attachments: [{ ...one, reasons: ['virus'] }] }).success).toBe(
+      false,
+    );
+    expect(AttachmentScanResponse.safeParse({ attachments: [{ ...one, verdict: 'block' }] }).success).toBe(
+      false,
+    );
   });
 });
 

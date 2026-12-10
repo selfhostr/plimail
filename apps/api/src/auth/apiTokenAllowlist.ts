@@ -42,6 +42,7 @@ export const API_TOKEN_ALLOWLIST: Readonly<Record<string, AllowlistEntry>> = Obj
   'mail.getMessage': { scope: 'mail:read' },
   'mail.getBody': { scope: 'mail:read' },
   'mail.getAttachment': { scope: 'mail:read' },
+  'mail.getAttachmentScan': { scope: 'mail:read' },
   'search.messages': { scope: 'mail:read' },
 
   // Flags only: nothing a token does with this scope moves or deletes a message.

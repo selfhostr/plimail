@@ -26,6 +26,7 @@ import {
 } from './bootConfig.ts';
 import { calendarRuntime } from './calendar/runtime.ts';
 import { sealPublicLinkTokens } from './calendar/shares.ts';
+import { SubscriptionRefresher, subscriptionDeps } from './calendar/subscriptions.ts';
 import { createCalendarServices } from './calendar/wire.ts';
 import { systemCategoryListDeps } from './categories/sources.ts';
 import { installCrashHandlers, installSignalHandlers } from './crash.ts';
@@ -325,6 +326,9 @@ bindHooks({
   onRuleProblem: ruleProblemNotifier(db, notificationsOf(deps), log),
 });
 calendar.sync.start();
+// Calendars subscribed to by URL: fetched again every hour (specs/api/calendar.md#calendarsubscribeics).
+const calendarFeeds = new SubscriptionRefresher(subscriptionDeps(deps));
+calendarFeeds.start();
 // Plimail's own out-of-office replies, for accounts whose server cannot run the Sieve one (autoreply/responder.ts).
 /** How long the shutdown waits for a reply in flight (within closeEngine's budget). */
 const AUTOREPLY_STOP_MS = 2_000;
@@ -425,6 +429,7 @@ shutdown = createShutdown({
     signatureImageCleanup.stop();
     uploadPurge.stop();
     calendar.sync.stop();
+    void calendarFeeds.stop();
   },
   cancelBoot: () => {
     accountsBoot?.cancel();
@@ -465,7 +470,11 @@ shutdown = createShutdown({
   // ended pool. After the engine: its IMAP connections are closed, so that work ends quickly.
   // Category tasks left are aborted (a list fetch then writes nothing) and get a bounded wait.
   drainBackground: async () => {
-    const [, categories] = await Promise.all([calendar.idle(), categoryTasks.close(CATEGORY_CLOSE_MS)]);
+    const [, categories] = await Promise.all([
+      calendar.idle(),
+      categoryTasks.close(CATEGORY_CLOSE_MS),
+      calendarFeeds.stop(),
+    ]);
     if (!categories)
       log.error({ pending: categoryTasks.pendingCount }, 'category tasks abandoned at shutdown');
   },

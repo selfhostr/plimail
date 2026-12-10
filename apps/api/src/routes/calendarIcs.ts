@@ -18,6 +18,7 @@ import { exportFilename } from '../addressBooks/vcf.ts';
 import { calendarRuntime } from '../calendar/runtime.ts';
 import { mergeIcs } from '../calendar/shares.ts';
 import { type CalendarForWrite, loadCalendar, upsertEvent } from '../calendar/store.ts';
+import { findSubscription, subscriptionIcals } from '../calendar/subscriptions.ts';
 import { EventWrites, readOnly, writeFailure } from '../calendar/writes.ts';
 import type { AppEnv } from '../env.ts';
 import type { Api, RouteModule } from '../route.ts';
@@ -198,36 +199,39 @@ export const registerCalendarIcsRoutes: RouteModule = (api: Api) => {
   }
 
   api.route(R['calendar.exportIcs'], async (c, { params }) => {
-    const calendar = await loadCalendar(db, c.get('userId'), params.id);
+    const userId = c.get('userId');
+    const calendar = await loadCalendar(db, userId, params.id);
     if (!calendar) return calendarNotFound(c);
-    const meta = await db
-      .selectFrom('calendars')
-      .select(sql<string>`COALESCE(NULLIF(display_name, ''), name)`.as('name'))
-      .where('id', '=', calendar.id)
-      .executeTakeFirstOrThrow();
-    const rows = await db
-      .selectFrom('calendar_events')
-      .select('ical')
-      .where('calendar_id', '=', calendar.id)
-      .orderBy('range_start')
-      .orderBy('id')
-      .execute();
-    const name = meta.name || 'calendar';
+    let name: string;
+    let icals: string[];
+    if (calendar.subscription) {
+      const sub = await findSubscription(db, userId, calendar.id);
+      if (!sub) return calendarNotFound(c);
+      name = sub.display_name || sub.name || 'calendar';
+      icals = await subscriptionIcals(db, calendar.id);
+    } else {
+      const meta = await db
+        .selectFrom('calendars')
+        .select(sql<string>`COALESCE(NULLIF(display_name, ''), name)`.as('name'))
+        .where('id', '=', calendar.id)
+        .executeTakeFirstOrThrow();
+      const rows = await db
+        .selectFrom('calendar_events')
+        .select('ical')
+        .where('calendar_id', '=', calendar.id)
+        .orderBy('range_start')
+        .orderBy('id')
+        .execute();
+      name = meta.name || 'calendar';
+      icals = rows.map((r) => r.ical);
+    }
     const filename = exportFilename(name, 'ics', 'calendar');
-    return c.body(
-      await mergeIcs(
-        name,
-        rows.map((r) => r.ical),
-        { owner: true },
-      ),
-      200,
-      {
-        'Content-Type': 'text/calendar; charset=utf-8',
-        'Content-Disposition': `attachment; filename="${filename.ascii}"; filename*=UTF-8''${encodeURIComponent(filename.utf8)}`,
-        'X-Content-Type-Options': 'nosniff',
-        'Cache-Control': 'no-store',
-      },
-    );
+    return c.body(await mergeIcs(name, icals, { owner: true }), 200, {
+      'Content-Type': 'text/calendar; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${filename.ascii}"; filename*=UTF-8''${encodeURIComponent(filename.utf8)}`,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-store',
+    });
   });
 };
 

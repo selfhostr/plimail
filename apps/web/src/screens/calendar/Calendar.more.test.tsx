@@ -231,7 +231,7 @@ describe('calendar management', () => {
   it('subscribes to an ICS address, and says when the server refuses it', async () => {
     const sent: Record<string, unknown>[] = [];
     server.use(
-      http.post(`*${calRoutes.subscribeIcs.path}`, async ({ request }) => {
+      http.post(`*${route('calendar.subscribeIcs').path}`, async ({ request }) => {
         sent.push((await request.json()) as Record<string, unknown>);
         return sent.length === 1
           ? HttpResponse.json({ error: 'unreachable' }, { status: 502 })

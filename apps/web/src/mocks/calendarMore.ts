@@ -345,15 +345,21 @@ export const calendarMoreHandlers = [
     });
   }),
   http.delete(at(calRoutes.deleteCalendar.path), () => HttpResponse.json({ ok: true })),
-  http.post(at(calRoutes.subscribeIcs.path), async ({ request }) => {
+  http.post(at(route('calendar.subscribeIcs').path), async ({ request }) => {
     const b = (await request.json()) as { name?: string; color?: string; url: string };
+    const id = '00000000-0000-4000-8000-0000000000aa';
+    const host = new URL(b.url).hostname;
     return HttpResponse.json({
       ...fx.calendars[0],
-      id: '00000000-0000-4000-8000-0000000000aa',
-      name: b.name ?? b.url,
-      serverName: b.name ?? b.url,
-      color: b.color ?? '#4b6bff',
+      id,
+      accountId: id,
+      accountName: host,
+      name: b.name ?? host,
+      serverName: host,
+      displayName: b.name ?? null,
+      color: b.color ?? '#6366f1',
       readOnly: true,
+      subscription: { host, lastRefreshAt: new Date().toISOString(), lastError: null, nextRefreshAt: null },
     });
   }),
 ];

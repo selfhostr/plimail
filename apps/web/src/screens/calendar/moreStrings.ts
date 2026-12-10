@@ -61,6 +61,10 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
     deleteText: (name: string) =>
       `« ${name} » et tous ses événements seront supprimés. Cette action est définitive.`,
     deleteConfirm: 'Supprimer',
+    unsubscribe: 'Se désabonner',
+    unsubscribeTitle: 'Se désabonner de cet agenda ?',
+    unsubscribeText: (name: string) =>
+      `« ${name} » et ses événements disparaîtront de Plimail. Le calendrier à son adresse d'origine n'est pas modifié.`,
     failed: "L'opération a échoué.",
     readOnlyServer: 'Les écritures de l’agenda sont désactivées sur ce serveur.',
     badUrl: "Cette adresse n'est pas valide.",

@@ -126,7 +126,7 @@ export function CalendarMenu({
         {tc.manage.hide}
       </MenuItem>
       <MenuItem id="delete" className={d.item} data-danger>
-        {tc.manage.remove}
+        {calendar.subscription ? tc.manage.unsubscribe : tc.manage.remove}
       </MenuItem>
     </Menu>
   );
@@ -225,20 +225,26 @@ function ManageDialogs({ dialogue, close }: { dialogue: Dialogue; close: () => v
 
   if (dialogue.kind === 'delete') {
     const name = dialogue.calendar.displayName ?? dialogue.calendar.name;
+    const sub = dialogue.calendar.subscription !== undefined;
     return (
       <ScopeDialog
-        title={tc.manage.deleteTitle}
-        text={tc.manage.deleteText(name)}
+        title={sub ? tc.manage.unsubscribeTitle : tc.manage.deleteTitle}
+        text={sub ? tc.manage.unsubscribeText(name) : tc.manage.deleteText(name)}
         note={error ?? undefined}
         busy={remove.isPending}
-        choices={[{ key: 'delete', label: tc.manage.deleteConfirm, danger: true }]}
+        choices={[
+          { key: 'delete', label: sub ? tc.manage.unsubscribe : tc.manage.deleteConfirm, danger: true },
+        ]}
         onCancel={close}
         onChoose={() => void run(remove.mutateAsync(dialogue.calendar.id))}
       />
     );
   }
 
-  const accountList = [...new Map(accounts.map((c) => [c.accountId, c.accountName])).entries()];
+  // A subscribed calendar is its own account, and nothing can be created in it.
+  const accountList = [
+    ...new Map(accounts.filter((c) => !c.subscription).map((c) => [c.accountId, c.accountName])).entries(),
+  ];
   return (
     <FormDialog
       title={

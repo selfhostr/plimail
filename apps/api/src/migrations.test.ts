@@ -593,6 +593,8 @@ describe('applying to a database in each state', () => {
       'calendar_share_recipients',
       'calendar_share_recipients_backfill',
       'calendar_shares',
+      'calendar_subscription_events',
+      'calendar_subscriptions',
       'carddav_accounts',
       'carddav_books',
       'carddav_cards',

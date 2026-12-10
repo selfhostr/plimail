@@ -3,6 +3,7 @@
 import { resourceInfo } from '@plimail/calendar';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
+import { findSubscription, findSubscriptionEvent } from './subscriptions.ts';
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const FALLBACK_COLOR = '#6366f1';
@@ -208,15 +209,34 @@ export type CalendarForWrite = {
   server_url: string;
   username: string;
   password: string;
+  /** A calendar subscribed to by URL (subscriptions.ts): read-only, no server to write to. */
+  subscription?: true;
 };
 
-/** A calendar of the user that is not ignored, with its account's login. */
+/** What a subscribed calendar is to the write paths: read-only, with no CalDAV server or login. */
+const NO_SERVER = {
+  url: '',
+  server_url: '',
+  username: '',
+  password: '',
+  read_only: true,
+  subscription: true,
+} as const;
+
+/**
+ * A calendar of the user that is not ignored, with its account's login. A subscribed calendar is one too, read-only
+ * and without a server: every write route refuses it with `read_only` before it would reach a server.
+ */
 export async function loadCalendar(
   db: Database,
   userId: string,
   calendarId: string | null | undefined,
 ): Promise<CalendarForWrite | null> {
   if (!UUID_RE.test(calendarId || '')) return null;
+  const subscribed = async () => {
+    const sub = await findSubscription(db, userId, calendarId as string);
+    return sub ? { id: sub.id, user_id: sub.user_id, account_id: sub.id, ...NO_SERVER } : null;
+  };
   return (
     (await db
       .selectFrom('calendars as c')
@@ -234,7 +254,7 @@ export async function loadCalendar(
       .where('c.id', '=', calendarId as string)
       .where('c.user_id', '=', userId)
       .where('c.ignored', '=', false)
-      .executeTakeFirst()) ?? null
+      .executeTakeFirst()) ?? (await subscribed())
   );
 }
 
@@ -252,14 +272,34 @@ export type EventForWrite = {
   server_url: string;
   username: string;
   password: string;
+  /** An event of a calendar subscribed to by URL: read-only, see `loadCalendar`. */
+  subscription?: true;
 };
 
+/** An event of the user, with its calendar's account login; an event of a subscription is read-only. */
 export async function loadEvent(
   db: Database,
   userId: string,
   eventId: string,
 ): Promise<EventForWrite | null> {
   if (!UUID_RE.test(eventId)) return null;
+  const subscribed = async () => {
+    const e = await findSubscriptionEvent(db, userId, eventId);
+    if (!e) return null;
+    const { url, ...rest } = NO_SERVER;
+    return {
+      id: e.id,
+      calendar_id: e.subscription_id,
+      user_id: e.user_id,
+      href: '',
+      etag: null,
+      uid: e.uid,
+      ical: e.ical,
+      account_id: e.subscription_id,
+      calendar_url: url,
+      ...rest,
+    };
+  };
   return (
     (await db
       .selectFrom('calendar_events as e')
@@ -282,7 +322,7 @@ export async function loadEvent(
       ])
       .where('e.id', '=', eventId)
       .where('e.user_id', '=', userId)
-      .executeTakeFirst()) ?? null
+      .executeTakeFirst()) ?? (await subscribed())
   );
 }
 

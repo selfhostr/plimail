@@ -39,6 +39,21 @@ export const MailAccountForCalendar = z.object({
   connected: z.boolean(),
 });
 
+/**
+ * How a calendar subscribed to by URL (`calendar.subscribeIcs`) is kept up to date. The URL itself is not
+ * sent back: it may hold a private token.
+ */
+export const CalendarSubscription = z.object({
+  /** The host of the feed. */
+  host: z.string(),
+  /** The last fetch that succeeded (the feed read, or unchanged since). */
+  lastRefreshAt: IsoInstant.nullable(),
+  /** Why the last fetch failed; null once one succeeds. The events of the last good fetch are kept. */
+  lastError: z.string().nullable(),
+  /** When the server fetches it next (later after each failure in a row). */
+  nextRefreshAt: IsoInstant.nullable(),
+});
+
 export const Calendar = z.object({
   id: Uuid,
   accountId: Uuid,
@@ -50,6 +65,8 @@ export const Calendar = z.object({
   color: z.string(),
   visible: z.boolean(),
   readOnly: z.boolean(),
+  /** Only on a calendar subscribed to by URL: always `readOnly`, its own account (`accountId` is its id). */
+  subscription: CalendarSubscription.optional(),
 });
 
 export const Person = z.object({
@@ -876,6 +893,22 @@ export const calendarRoutes = defineRoutes([
       503: CaldavReadOnlyBody,
     },
     spec: `${SPEC}#calendarimportics`,
+  },
+  {
+    /** A read-only calendar fed by a remote .ics address, fetched by the server now and then every hour. */
+    id: 'calendar.subscribeIcs',
+    method: 'POST',
+    path: '/api/calendar/subscriptions',
+    auth: 'session',
+    body: z.object({
+      /** `https://`, or `webcal://` (read as https). */
+      url: z.string().max(2048),
+      /** Else the feed's own name (`X-WR-CALNAME`), else its host. */
+      name: z.string().max(200).optional(),
+      color: z.string().optional(),
+    }),
+    responses: { 200: Calendar, 400: CodedError, 401: ErrorBody, 502: ErrorBody },
+    spec: `${SPEC}#calendarsubscribeics`,
   },
   {
     /** The calendar as one `text/calendar` document, served as an attachment: raw bytes. */

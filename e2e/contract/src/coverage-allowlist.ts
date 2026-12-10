@@ -422,6 +422,12 @@ const justified: readonly Exemption[] = [
   },
   { route: 'mail.getImage', want: 'success', reason: 'proxies a remote image from the internet' },
   {
+    route: 'calendar.subscribeIcs',
+    want: 'success',
+    reason:
+      'fetches a feed from a public https address, which the contract run cannot reach (apps/api routes/calendarSubscriptions.test.ts covers it)',
+  },
+  {
     route: 'mailSend.getScheduledAttachment',
     want: 'success',
     reason: 'needs a scheduled message with an attachment, which needs the real engine',

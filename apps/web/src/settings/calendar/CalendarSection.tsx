@@ -32,6 +32,7 @@ type Cal = {
   color: string;
   visible: boolean;
   readOnly: boolean;
+  subscription?: { lastError: string | null };
 };
 
 const LIST_KEY = 'calendar.listCalendars';
@@ -132,7 +133,13 @@ function Calendars() {
                 <Row
                   lead={<Swatch color={cal.color} />}
                   label={cal.name}
-                  hint={cal.readOnly ? c.readOnly : undefined}
+                  hint={
+                    cal.subscription?.lastError
+                      ? c.subscriptionFailed(cal.subscription.lastError)
+                      : cal.readOnly
+                        ? c.readOnly
+                        : undefined
+                  }
                 >
                   {cal.ignored ? (
                     <Status tone="muted">{c.ignored}</Status>

@@ -72,6 +72,7 @@ import {
   pruneSyncChanges,
   rebaseForeignPositions,
 } from './sync/changes.ts';
+import { logPostQuantumTls } from './tlsPostQuantum.ts';
 import { PgUserDirectory } from './users.ts';
 import { muteAwareMapper } from './ws/mapEvent.ts';
 
@@ -202,6 +203,7 @@ const { engine, bindHooks } = createEngineWithHooks(createMailEngine, {
   policy: engineHostPolicy(mailAccounts.policy, process.env),
 });
 for (const line of boot.shadowGuards) log.warn(line);
+logPostQuantumTls(log);
 const sessions = new PgSessionStore(db);
 const auth = createAuthServices(
   new SettingsMailer(db, config.encryptionKey, log, { disabled: smtpDisabled() }),

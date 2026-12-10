@@ -17,7 +17,7 @@ import { t } from '../../strings.ts';
 import { categoryColor, categoryOf } from './actions/categories.ts';
 import x from './actions/Extra.module.css';
 import { useExtra } from './actions/ExtraHost.tsx';
-import { IconMuted, IconPin } from './actions/icons.tsx';
+import { IconAttachment, IconMuted, IconPin } from './actions/icons.tsx';
 import { xt } from './actions/strings.ts';
 import { type Target, targetOf } from './actions/target.ts';
 import type { Row, ThreadMsg } from './cache.ts';
@@ -336,6 +336,7 @@ const ItemView = memo(function ItemView({ item, shared, ...state }: ViewProps) {
           }
           email={rowEmail(item.row)}
           unread={item.unread}
+          attachments={item.row.has_attachments}
           thread={item.threadId ? { id: item.threadId, open: state.threadOpen } : null}
         />
       );
@@ -355,6 +356,7 @@ const ItemView = memo(function ItemView({ item, shared, ...state }: ViewProps) {
             time={threadTime(item.msg.date, shared.now)}
             email={item.msg.from_email}
             unread={!item.msg.is_read}
+            attachments={item.msg.has_attachments}
             thread={null}
           />
         </div>
@@ -405,10 +407,13 @@ function MessageRow(
     time: string;
     email: string | null;
     unread: boolean;
+    /** The message, or for a thread row any message of the thread, has files attached. */
+    attachments: boolean;
     thread: { id: string; open: boolean } | null;
   },
 ) {
-  const { entry, target, from, countSuffix, subject, time, unread, thread, selected, checked } = props;
+  const { entry, target, from, countSuffix, subject, time, unread, attachments, thread, selected, checked } =
+    props;
   const { on } = props.shared;
   const category = categoryOf(target.category);
   const { openContext } = useExtra();
@@ -424,6 +429,7 @@ function MessageRow(
     time,
     unread ? t.messages.unreadSuffix : null,
     entry.isStarred ? t.messages.starredSuffix : null,
+    attachments ? t.messages.attachmentsSuffix : null,
     mark?.name,
     checked ? t.bulk.checkedSuffix : null,
     target.pinned ? xt.pinned : null,
@@ -538,7 +544,7 @@ function MessageRow(
           >
             <IconStar size="sm" />
           </button>
-          {target.pinned || target.muted || category !== 'primary' ? (
+          {target.pinned || target.muted || category !== 'primary' || attachments ? (
             <span className={s.marks}>
               {category !== 'primary' ? (
                 <span
@@ -557,6 +563,11 @@ function MessageRow(
               {target.pinned ? (
                 <span role="img" aria-label={xt.pinned} title={xt.pinned}>
                   <IconPin size={12} />
+                </span>
+              ) : null}
+              {attachments ? (
+                <span role="img" aria-label={t.messages.attachments} title={t.messages.attachments} data-clip>
+                  <IconAttachment size={14} />
                 </span>
               ) : null}
             </span>

@@ -417,6 +417,7 @@ export function threadedList(
       message_count: live().filter((m) => m.threadId === newest.threadId).length,
       unread_count: group.filter((m) => !isRead(m)).length,
       others_starred: group.some((m) => m !== newest && isStarred(m)),
+      has_attachments: group.some((m) => (m.attachments?.length ?? 0) > 0),
     };
     return { row, rank: Math.min(...group.map((m) => m.rank)) };
   });

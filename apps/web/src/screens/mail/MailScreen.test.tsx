@@ -74,8 +74,13 @@ describe('message list', () => {
   it('lists every inbox by day, with sender, time and subject, and no snippet', async () => {
     await renderApp('/mail');
     expect((await link(threadRow)).getAttribute('aria-label')).toBe(
-      'Mathieu (3), Re: shadow run G3, 09:52, non lu, selfhostr', // the unified list says the account
+      'Mathieu (3), Re: shadow run G3, 09:52, non lu, avec pièces jointes, selfhostr', // the unified list says the account
     );
+    // The paperclip of a mail with files, none on one without.
+    expect(rowOf(await link(threadRow)).querySelector('[data-clip]')?.getAttribute('aria-label')).toBe(
+      'Pièces jointes',
+    );
+    expect(rowOf(await link(bankRow)).querySelector('[data-clip]')).toBeNull();
     expect(within(list()).getByText("Aujourd'hui")).toBeTruthy();
     expect(within(list()).getByText('Plus anciens')).toBeTruthy();
     expect(within(list()).getByText('Distribution effectuée : colis de Digitec')).toBeTruthy();

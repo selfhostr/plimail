@@ -18,7 +18,7 @@ export const k: Shape<typeof frK> = {
   hints: {
     general: 'Gilt für alle Konten, auf diesem und auf den anderen Geräten.',
     accounts: 'Postfächer, Kalender und Adressbücher, ihr Synchronisierungsstatus und die Daten.',
-    mail: 'Regeln und Filter, Autoantwort, Signaturen und Benachrichtigungen.',
+    mail: 'Regeln und Filter, Autoantwort, Signaturen, Labels und Benachrichtigungen.',
     calendar: 'Die angezeigten Kalender, die Zeitzone und die synchronisierten Adressbücher.',
     security: 'Passwort, Zwei-Faktor-Authentifizierung, Passkeys, Token und Sitzungen.',
     ai: 'Zusammenfassen, übersetzen, schreiben. Solange es ausgeschaltet ist, wird nichts gesendet.',
@@ -31,6 +31,7 @@ export const k: Shape<typeof frK> = {
     accounts: 'Postfächer, CalDAV-Kalender und CardDAV-Adressbücher und ihr Synchronisierungsstatus.',
     data: 'Exportieren, importieren, ein Konto entfernen oder das Plimail-Konto löschen.',
     signatures: 'Eine Signaturbibliothek, dann die Zuordnung zu jedem Konto und jeder Identität.',
+    labels: 'Freie Labels für Ihre E-Mails, auf dem IMAP-Server gespeichert.',
     rules: 'Was mit eingehender Mail geschieht: Plimail-Regeln und Serverfilter.',
     autoreply: 'Eine automatische Antwort während der Abwesenheit, pro Konto, einmal pro Absender.',
     notifications: 'Benachrichtigungen dieses Browsers und die Konten, die sie senden.',

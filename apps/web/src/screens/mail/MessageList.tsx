@@ -17,6 +17,8 @@ import { fullDate, rowLabel, rowTime, senderLabel, threadTime } from './format.t
 import { IconCheck, IconThreadChevron, ThreadConnector } from './icons.tsx';
 import type { Entry, Item } from './items.ts';
 import { isListKey } from './keyboard.ts';
+import { LabelChips } from './labels/LabelChips.tsx';
+import { useLabelMap } from './labels/labels.ts';
 import s from './MessageList.module.css';
 import { usePreferences } from './queries.ts';
 import { snoozeWhen } from './snooze.tsx';
@@ -310,6 +312,7 @@ function MessageRow(
   const { entry, target, from, countSuffix, subject, time, unread, thread } = props;
   const category = categoryOf(target.category);
   const { openContext } = useExtra();
+  const labelNames = useLabelMap();
   const selected = props.selectedId === entry.id;
   const checked = props.checked.has(entry.id);
   const mark = props.accountMarks?.get(entry.accountId);
@@ -328,6 +331,7 @@ function MessageRow(
     target.pinned ? xt.pinned : null,
     target.muted ? xt.muted : null,
     category === 'primary' ? null : xt.categories[category],
+    ...target.labels.map((id) => labelNames.get(id)?.name ?? null),
   ]
     .filter(Boolean)
     .join(', ');
@@ -456,15 +460,18 @@ function MessageRow(
           ) : null}
           <span className={s.time}>{time}</span>
         </span>
-        {mark ? (
+        {mark || target.labels.length > 0 ? (
           <span className={s.subjectLine}>
             <span className={s.subject}>
               <Marked text={subject} />
             </span>
-            <span className={s.account} data-account-mark>
-              {mark.color ? <AccountDot color={mark.color} /> : null}
-              {mark.name}
-            </span>
+            <LabelChips ids={target.labels} />
+            {mark ? (
+              <span className={s.account} data-account-mark>
+                {mark.color ? <AccountDot color={mark.color} /> : null}
+                {mark.name}
+              </span>
+            ) : null}
           </span>
         ) : (
           <span className={s.subject}>

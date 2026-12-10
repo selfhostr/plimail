@@ -92,6 +92,7 @@ describe('the registry and the screens that bind their own keys agree', () => {
       'mail.markUnread': 'markUnread',
       'mail.junk': 'junk',
       'mail.move': 'move',
+      'mail.label': 'label',
     };
     // The folder keys belong to a focused folder of the column, not to the list.
     const mail = defs.filter((d) => d.scope === 'mail' && d.id.startsWith('mail.'));

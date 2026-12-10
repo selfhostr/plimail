@@ -9,6 +9,8 @@ export type Entry = {
   folder: string;
   isRead: boolean;
   isStarred: boolean;
+  /** The ids of the user's labels on the message; absent when the server has no labels. */
+  labels?: readonly string[] | undefined;
 };
 
 export type ThreadState =
@@ -88,6 +90,7 @@ function entryOf(m: Row | ThreadMsg): Entry {
     folder: m.folder,
     isRead: m.is_read,
     isStarred: m.is_starred,
+    labels: m.labels,
   };
 }
 

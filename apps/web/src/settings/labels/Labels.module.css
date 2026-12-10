@@ -1,0 +1,46 @@
+.colors {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.swatch {
+  position: relative;
+  display: inline-block;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.swatch input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.swatch:has(input:checked) {
+  box-shadow:
+    0 0 0 2px var(--c-surface-2),
+    0 0 0 4px var(--c-ink);
+}
+
+.swatch:has(input:focus-visible) {
+  outline: 2px solid var(--c-focus, var(--c-ink));
+  outline-offset: 3px;
+}

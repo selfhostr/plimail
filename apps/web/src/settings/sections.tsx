@@ -28,6 +28,7 @@ export type PartId =
   | 'accounts'
   | 'data'
   | 'signatures'
+  | 'labels'
   | 'rules'
   | 'autoreply'
   | 'notifications'

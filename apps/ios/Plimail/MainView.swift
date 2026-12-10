@@ -63,6 +63,12 @@ struct MainView: View {
         .onChange(of: PushCenter.shared.opening, initial: true) { _, link in
             if link != nil { tab = .mail }
         }
+        // A tapped widget opens its tab.
+        .onChange(of: WidgetRoute.shared.tab, initial: true) { _, requested in
+            guard let requested else { return }
+            tab = requested
+            WidgetRoute.shared.tab = nil
+        }
         // Once the list has drawn: the first message opened then does not wait for WebKit to start.
         .task {
             do { try await Task.sleep(for: .seconds(1)) } catch { return }

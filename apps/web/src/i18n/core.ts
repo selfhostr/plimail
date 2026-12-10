@@ -24,27 +24,30 @@ const sources = new Map<string, Tree>();
 const namespaces = new WeakMap<object, string>();
 const materialized = new Map<string, Map<string, Tree>>();
 const flats = new Map<Language, Flat>();
+const trees = new Map<Language, EnglishTrees>();
 let english: EnglishTrees | undefined;
 let current: Language = DEFAULT_LANGUAGE;
 const listeners = new Set<() => void>();
 
 const isTree = (v: unknown): v is Tree => typeof v === 'object' && v !== null;
 
-function merge(fr: unknown, en: unknown, flat: Flat | undefined, path: string): unknown {
+/** `layers` are the translations to try after the language's own flat catalogue, best first (its tree, then English). */
+function merge(fr: unknown, layers: readonly unknown[], flat: Flat | undefined, path: string): unknown {
   if (typeof fr === 'string' || typeof fr === 'function') {
     const own = flat?.[path];
     if (typeof own === 'string' && typeof fr === 'string') return own;
-    if (typeof en === typeof fr) return en;
+    for (const layer of layers) if (typeof layer === typeof fr && layer !== '') return layer;
     return fr;
   }
   if (Array.isArray(fr)) {
-    const enList = Array.isArray(en) ? en : [];
-    return fr.map((item, i) => merge(item, enList[i], flat, `${path}.${i}`));
+    return fr.map((item, i) =>
+      merge(item, layers.map((l) => (Array.isArray(l) ? l[i] : undefined)), flat, `${path}.${i}`),
+    );
   }
   if (isTree(fr)) {
-    const enTree = isTree(en) ? en : {};
     const out: Tree = {};
-    for (const key of Object.keys(fr)) out[key] = merge(fr[key], enTree[key], flat, `${path}.${key}`);
+    for (const key of Object.keys(fr))
+      out[key] = merge(fr[key], layers.map((l) => (isTree(l) ? l[key] : undefined)), flat, `${path}.${key}`);
     return out;
   }
   return fr;
@@ -60,7 +63,8 @@ function treeFor(ns: string): Tree {
   }
   let tree = byNs.get(ns);
   if (!tree) {
-    tree = merge(fr, english?.[ns], current === 'en' ? undefined : flats.get(current), ns) as Tree;
+    const own = trees.get(current)?.[ns];
+    tree = merge(fr, [own, english?.[ns]], current === 'en' ? undefined : flats.get(current), ns) as Tree;
     byNs.set(ns, tree);
   }
   return tree;
@@ -140,7 +144,9 @@ export function subscribeLanguage(listener: () => void): () => void {
 export async function loadLanguage(code: Language): Promise<void> {
   if (code === 'fr') return;
   if (!english) english = (await import('./en.ts')).default;
-  if (code !== 'en' && !flats.has(code)) {
+  if (code === 'de' && !trees.has(code)) trees.set(code, (await import('./de.ts')).default);
+  else if (code === 'it' && !trees.has(code)) trees.set(code, (await import('./it.ts')).default);
+  else if (code !== 'en' && !flats.has(code)) {
     const mod = (await import(`./catalogues/${code}.json`)) as { default: Flat };
     flats.set(code, mod.default);
   }

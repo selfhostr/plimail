@@ -388,37 +388,40 @@ function MessageRow(
       </button>
       <span className={s.text}>
         <span className={s.fromLine}>
-          <a
-            draggable={false}
-            className={s.link}
-            href={props.hrefFor(entry.id)}
-            data-msg-link={entry.id}
-            aria-label={label}
-            aria-current={selected ? 'true' : undefined}
-            tabIndex={props.tabStopId === entry.id ? 0 : -1}
-            title={fullDate(props.date)}
-            onFocus={() => props.onCursor(entry.id)}
-            onClick={(e) => {
-              if (e.button === 0 && (e.ctrlKey || e.metaKey || e.shiftKey) && !e.altKey) {
+          <span className={s.sender}>
+            <a
+              draggable={false}
+              className={s.link}
+              href={props.hrefFor(entry.id)}
+              data-msg-link={entry.id}
+              aria-label={label}
+              aria-current={selected ? 'true' : undefined}
+              tabIndex={props.tabStopId === entry.id ? 0 : -1}
+              title={fullDate(props.date)}
+              onFocus={() => props.onCursor(entry.id)}
+              onClick={(e) => {
+                if (e.button === 0 && (e.ctrlKey || e.metaKey || e.shiftKey) && !e.altKey) {
+                  e.preventDefault();
+                  props.onCursor(entry.id);
+                  props.onPick(entry, e.shiftKey ? 'range' : 'toggle');
+                  return;
+                }
+                if (!isPlainClick(e)) return;
                 e.preventDefault();
                 props.onCursor(entry.id);
-                props.onPick(entry, e.shiftKey ? 'range' : 'toggle');
-                return;
-              }
-              if (!isPlainClick(e)) return;
-              e.preventDefault();
-              props.onCursor(entry.id);
-              props.onOpen(entry.id);
-            }}
-          >
-            <Marked text={from} />
-            {countSuffix}
+                props.onOpen(entry.id);
+              }}
+            >
+              <Marked text={from} />
+              {countSuffix}
+            </a>
+            {/* Beside the link, not in it: the link's name is its label, and the row's overlay still takes the click. */}
             {address ? (
               <span className={s.address} data-sender-address>
                 {address}
               </span>
             ) : null}
-          </a>
+          </span>
           <button
             type="button"
             className={s.star}

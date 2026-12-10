@@ -11,6 +11,7 @@ import {
 import { Announcer } from '../a11y/Announcer.tsx';
 import {
   AdminNav,
+  AssistantDock,
   CalendarNav,
   ContactsNav,
   OAuthResultNotice,
@@ -22,6 +23,7 @@ import { TitleSync } from '../pages/TitleSync.tsx';
 import { Overlays } from '../palette/Overlays.tsx';
 import { UpdateBanner } from '../pwa/UpdateBanner.tsx';
 import { usePwa } from '../pwa/usePwa.ts';
+import { useAssistantDock, useDockKeys } from '../screens/ai/dock.ts';
 import { ComposeLayer } from '../screens/compose/ComposeLayer.tsx';
 import { hasOAuthParams } from '../settings/accounts/oauthParams.ts';
 import { useAppearance } from '../settings/appearance.ts';
@@ -109,6 +111,8 @@ export function Shell() {
     if (theme) applyTheme(theme);
   }, [theme]);
   useAppearance(prefs);
+  useDockKeys();
+  const dockOpen = useAssistantDock((x) => x.open);
   return (
     <div className={s.app}>
       <a className="skip" href="#main">
@@ -242,6 +246,11 @@ export function Shell() {
         {settingsOpen && <Backdrop href={behind} />}
         <Outlet />
       </main>
+      {dockOpen && (
+        <Suspense fallback={null}>
+          <AssistantDock />
+        </Suspense>
+      )}
       <ComposeLayer />
       <Overlays />
       <TitleSync />

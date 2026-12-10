@@ -30,6 +30,8 @@ export const defs: readonly Def[] = [
   // shell/sidebar.ts
   { id: 'settings', scope: 'global', keys: [['mod', ',']], label: k.settings, by: 'app' },
   { id: 'sidebar', scope: 'global', keys: [['mod', 'B']], label: k.sidebar, by: 'screen' },
+  // screens/ai/dock.ts
+  { id: 'assistant', scope: 'global', keys: [['mod', 'J']], label: k.assistant, by: 'screen' },
   { id: 'help', scope: 'global', keys: [['?']], label: k.help, by: 'app' },
   { id: 'search', scope: 'global', keys: [['/']], label: k.search, by: 'app' },
   { id: 'create', scope: 'global', keys: [['c']], label: k.create, by: 'app' },

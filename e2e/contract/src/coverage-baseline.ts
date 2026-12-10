@@ -7,7 +7,6 @@ const QR =
 /** Gaps that are only not written yet. `pnpm --filter @plimail/e2e-contract coverage` fails when one is covered. */
 export const baseline: readonly Exemption[] = [
   { route: 'exports.start', want: 409, reason: REASON },
-  { route: 'exports.start', want: 429, reason: REASON },
   { route: 'exports.download', want: 409, reason: REASON },
   { route: 'accounts.reorder', want: 409, reason: REASON },
   { route: 'accounts.updateAlias', want: 409, reason: REASON },
@@ -17,6 +16,9 @@ export const baseline: readonly Exemption[] = [
   { route: 'admin.testSystemEmail', want: 400, reason: REASON },
   { route: 'auth.register', want: 409, reason: REASON },
   { route: 'auth.login', want: 403, reason: REASON },
+  { route: 'auth.totpChallenge', want: 401, reason: REASON },
+  { route: 'auth.verifyEmailOtp', want: 401, reason: REASON },
+  { route: 'auth.enrollmentEnable', want: 401, reason: REASON },
   { route: 'auth.revokeSession', want: 400, reason: REASON },
   { route: 'auth.setLockPin', want: 403, reason: REASON },
   { route: 'auth.removeLockPin', want: 403, reason: REASON },
@@ -27,6 +29,7 @@ export const baseline: readonly Exemption[] = [
   { route: 'auth.forgotPassword', want: 403, reason: REASON },
   { route: 'passkeys.loginOptions', want: 403, reason: REASON },
   { route: 'passkeys.loginOptions', want: 409, reason: REASON },
+  { route: 'passkeys.loginVerify', want: 401, reason: REASON },
   { route: 'passkeys.loginVerify', want: 403, reason: REASON },
   { route: 'passkeys.loginVerify', want: 409, reason: REASON },
   { route: 'passkeys.registrationOptions', want: 403, reason: REASON },

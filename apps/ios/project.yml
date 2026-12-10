@@ -24,7 +24,10 @@ targets:
         product: PlimailKit
       - package: PlimailKit
         product: PlimailPush
+      - package: PlimailKit
+        product: PlimailWidgetData
       - target: NotificationService
+      - target: PlimailWidgets
       # OpenPGP (PGPCore/ on GopenPGP), built by scripts/build-pgpcore.sh: a static framework, linked, not embedded.
       - framework: Vendor/Pgpcore.xcframework
         embed: false
@@ -45,12 +48,30 @@ targets:
     dependencies:
       - package: PlimailKit
         product: PlimailPush
+      - package: PlimailKit
+        product: PlimailWidgetData
     configFiles:
       Debug: NotificationService.xcconfig
       Release: NotificationService.xcconfig
     settings:
       base:
         INFOPLIST_FILE: NotificationService/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+  # The home and lock screen widgets (Widgets/): Non lus, Derniers mails, À venir. They read the snapshot the app
+  # writes into the App Group's container (PlimailWidgetData), never the network.
+  PlimailWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [Widgets]
+    dependencies:
+      - package: PlimailKit
+        product: PlimailWidgetData
+    configFiles:
+      Debug: Widgets.xcconfig
+      Release: Widgets.xcconfig
+    settings:
+      base:
+        INFOPLIST_FILE: Widgets/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"
   PlimailUITests:
     type: bundle.ui-testing

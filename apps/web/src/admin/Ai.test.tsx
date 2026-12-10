@@ -13,7 +13,7 @@ beforeEach(() => {
 });
 
 async function open() {
-  await renderApp('/admin/ai');
+  await renderApp('/settings/admin/ai');
   await screen.findByRole('heading', { level: 1, name: 'Assistant IA' });
 }
 

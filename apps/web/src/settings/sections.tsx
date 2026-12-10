@@ -32,7 +32,6 @@ export type PartId =
   | 'notifications'
   | 'calendar'
   | 'contacts'
-  | 'admin'
   | 'about'
   | 'whats-new'
   | 'advanced';

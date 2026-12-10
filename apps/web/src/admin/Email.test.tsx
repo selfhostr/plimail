@@ -13,7 +13,7 @@ beforeEach(() => {
 
 async function open() {
   const user = userEvent.setup();
-  await renderApp('/admin/email');
+  await renderApp('/settings/admin/email');
   await screen.findByRole('heading', { level: 1, name: 'E-mail système' });
   await screen.findByRole('form', { name: 'Serveur SMTP' });
   return user;

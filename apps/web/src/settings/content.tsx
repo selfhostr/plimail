@@ -17,7 +17,6 @@ import type { PartId, SectionId } from './sections.tsx';
 import { SecuritySection } from './security/SecuritySection.tsx';
 import { SignaturesSection } from './signatures/SignaturesSection.tsx';
 import { AboutPart } from './system/AboutPart.tsx';
-import { AdminPart } from './system/AdminPart.tsx';
 import { WhatsNewPart } from './system/WhatsNewPart.tsx';
 
 export type Part = { id: PartId; Content: ComponentType };
@@ -44,7 +43,6 @@ export const sectionContent: Record<SectionId, ComponentType | Part[]> = {
   security: SecuritySection,
   ai: AiFields,
   system: [
-    { id: 'admin', Content: AdminPart },
     { id: 'about', Content: AboutPart },
     { id: 'whats-new', Content: WhatsNewPart },
     { id: 'advanced', Content: AdvancedSection },

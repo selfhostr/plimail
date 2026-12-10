@@ -63,6 +63,10 @@ export const tc: Shape<typeof fc> = {
     deleteText: (name: string) =>
       `„${name}“ und alle zugehörigen Termine werden gelöscht. Dies kann nicht rückgängig gemacht werden.`,
     deleteConfirm: 'Löschen',
+    unsubscribe: 'Abo beenden',
+    unsubscribeTitle: 'Abo dieses Kalenders beenden?',
+    unsubscribeText: (name: string) =>
+      `„${name}“ und seine Termine verschwinden aus Plimail. Der Kalender an seiner ursprünglichen Adresse bleibt unverändert.`,
     failed: 'Der Vorgang ist fehlgeschlagen.',
     readOnlyServer: 'Schreibzugriffe auf Kalender sind auf diesem Server deaktiviert.',
     badUrl: 'Diese Adresse ist ungültig.',

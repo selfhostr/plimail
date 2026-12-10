@@ -63,6 +63,10 @@ export const tc: Shape<typeof fc> = {
     deleteText: (name: string) =>
       `“${name}” e tutti i suoi eventi verranno eliminati. L'operazione non può essere annullata.`,
     deleteConfirm: 'Elimina',
+    unsubscribe: 'Annulla iscrizione',
+    unsubscribeTitle: 'Annullare l’iscrizione a questo calendario?',
+    unsubscribeText: (name: string) =>
+      `«${name}» e i suoi eventi spariranno da Plimail. Il calendario al suo indirizzo originale non viene modificato.`,
     failed: 'Operazione non riuscita.',
     readOnlyServer: 'La scrittura dei calendari è disattivata su questo server.',
     badUrl: 'Questo indirizzo non è valido.',

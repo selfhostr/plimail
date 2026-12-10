@@ -2,7 +2,9 @@
 // and its body (`mail.getBody`). The original is never shown in the editor: it travels as `quotedBody`
 // and `quotedBodyHtml`, built here from the text part, escaped, so no mail HTML reaches the app's DOM.
 import type { CallResult, RouteById } from '@plimail/client';
+import { formatDate } from '../../i18n/core.ts';
 import { addRecipients, type ComposeDraft, emptyDraft, prefixSubject, type Recipient } from './draft.ts';
+import { cq } from './extra.ts';
 
 export type ComposeMode = 'new' | 'reply' | 'replyAll' | 'forward';
 export type Message = CallResult<RouteById<'mail.getMessage'>>;
@@ -18,7 +20,7 @@ function escapeHtml(s: string): string {
 
 function dateLabel(iso: string | null): string {
   if (!iso) return '';
-  return new Date(iso).toLocaleString('fr-CH', { dateStyle: 'long', timeStyle: 'short' });
+  return formatDate(iso, { dateStyle: 'long', timeStyle: 'short' });
 }
 
 function senderLabel(m: Message): string {
@@ -29,7 +31,7 @@ function senderLabel(m: Message): string {
 function quote(m: Message, body: Body | undefined, mode: 'reply' | 'forward') {
   const text = (body?.text ?? m.snippet ?? '').replace(/\r\n/g, '\n').trimEnd();
   if (mode === 'reply') {
-    const head = `Le ${dateLabel(m.date)}, ${senderLabel(m)} a écrit :`;
+    const head = cq.replyHead(dateLabel(m.date), senderLabel(m));
     const quoted = text
       .split('\n')
       .map((l) => (l ? `> ${l}` : '>'))
@@ -41,11 +43,11 @@ function quote(m: Message, body: Body | undefined, mode: 'reply' | 'forward') {
   }
   const to = (m.to_addresses ?? []).map((a) => (a.name ? `${a.name} <${a.email}>` : a.email)).join(', ');
   const lines = [
-    '---------- Message transféré ----------',
-    `De : ${senderLabel(m)}`,
-    `Date : ${dateLabel(m.date)}`,
-    `Objet : ${m.subject ?? ''}`,
-    `À : ${to}`,
+    cq.forwardTitle,
+    cq.from(senderLabel(m)),
+    cq.date(dateLabel(m.date)),
+    cq.subject(m.subject ?? ''),
+    cq.to(to),
   ];
   return {
     quotedBody: `\n\n${lines.join('\n')}\n\n${text}`,

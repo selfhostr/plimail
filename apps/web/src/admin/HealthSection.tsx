@@ -14,11 +14,10 @@ import {
 } from '../settings/kit/Kit.tsx';
 import { ago, k } from '../settings/kit/strings.ts';
 import s from './Admin.module.css';
+import { adx } from './extra.ts';
 import type { AdminStatus, ServiceState } from './proposedRoutes.ts';
 import { isForbidden, isMissing, useAdminStatus, useHealth, useVersion } from './queries.ts';
 import { ad, bytes, duration } from './strings.ts';
-
-const h = ad.health;
 
 const tone: Record<ServiceState, Tone> = { ok: 'ok', degraded: 'warn', down: 'bad', disabled: 'muted' };
 
@@ -38,10 +37,11 @@ export function failing(a: {
   lastError: string | null;
   connected: boolean;
 }): string | null {
-  return a.problem || a.lastError || (a.connected ? null : 'Non connecté');
+  return a.problem || a.lastError || (a.connected ? null : adx.notConnected);
 }
 
 function Accounts({ lines, total }: { lines: AccountLine[]; total: number }) {
+  const h = ad.health;
   const bad = lines.filter((l) => l.cause);
   return (
     <Group title={h.accountsTitle} wide>
@@ -89,6 +89,7 @@ function Full({
   onRefresh: () => void;
   refreshing: boolean;
 }) {
+  const h = ad.health;
   const diskLow = st.disk && st.disk.freeBytes / st.disk.totalBytes < 0.1;
   const started = Date.parse(st.startedAt);
   return (
@@ -158,6 +159,7 @@ function Full({
 
 /** A server without `admin.status`: the version, the overall state and the failing accounts of `/api/health`. */
 function Fallback() {
+  const h = ad.health;
   const health = useHealth();
   const version = useVersion();
   const accounts = health.data?.accounts ?? [];
@@ -206,6 +208,7 @@ function Fallback() {
 }
 
 export function HealthSection({ onForbidden }: { onForbidden: () => void }) {
+  const h = ad.health;
   const status = useAdminStatus();
   useEffect(() => {
     if (isForbidden(status.error)) onForbidden();

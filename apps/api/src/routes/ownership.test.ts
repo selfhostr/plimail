@@ -132,6 +132,9 @@ type Owned = {
   scheduledId: string;
   signatureId: string;
   signatureImageId: string;
+  /** Two of the user's labels (users.preferences.mailLabels). */
+  labelId: string;
+  otherLabelId: string;
   categorySourceId: string;
   /** One of the user's own OpenPGP keys, its private half (passphrase-protected), and a keyring entry's fingerprint. */
   pgpKeyId: string;
@@ -346,6 +349,8 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     }),
   );
   const signature = await json(await as('POST', '/api/signatures', { name: 's', content: '<p>s</p>' }));
+  const label = await json(await as('POST', '/api/labels', { name: 'l1' }));
+  const otherLabel = await json(await as('POST', '/api/labels', { name: 'l2' }));
   const image = await new PgSendStore(t.db).addSignatureImage(userId, {
     contentType: 'image/png',
     data: Buffer.from('png'),
@@ -399,6 +404,8 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     scheduledId: pick(scheduled, 'id'),
     signatureId: pick(signature, 'id') || pick((signature as Row).signature, 'id'),
     signatureImageId: pick(image, 'id'),
+    labelId: pick((label as Row).label, 'id'),
+    otherLabelId: pick((otherLabel as Row).label, 'id'),
     categorySourceId: pick(categorySource, 'id'),
     sessionHandle: sessionHandle(sessionId),
     deviceId,
@@ -1069,6 +1076,15 @@ const CASES: Record<string, Case> = {
     req: (v) => put(`/api/signatures/${v.signatureId}`, { name: 's2', content: '<p>t</p>' }),
   },
   'signatures.delete': { error: 'Signature not found', req: (v) => del(`/api/signatures/${v.signatureId}`) },
+  'labels.update': {
+    error: 'Label not found',
+    req: (v) => patch(`/api/labels/${v.labelId}`, { color: '#000000' }),
+  },
+  'labels.delete': { error: 'Label not found', req: (v) => del(`/api/labels/${v.labelId}`) },
+  'labels.apply': {
+    error: 'Label not found',
+    req: (v) => post('/api/labels/apply', { ids: [v.messageId], add: [v.labelId], remove: [v.otherLabelId] }),
+  },
 
   // OpenPGP keys and keyring: another user's key, account or fingerprint is simply not found
   'pgp.addKey': {
@@ -1288,6 +1304,32 @@ const forwarding = (id: IdAt, mine: Owned): Row => ({
 
 /** Id fields that CASES does not send: nested, optional or secondary (INV-24 on every id of a request). */
 const NESTED: Record<string, NestedCase> = {
+  // The Assistant of Courrier: the message open, read by the server without a draft.
+  'ai.chat': {
+    error: MESSAGE,
+    req: (id) => ({
+      method: 'POST',
+      path: '/api/ai/chat',
+      body: {
+        messages: [{ role: 'user', content: 'Summary?' }],
+        context: {
+          draft: null,
+          replyTo: null,
+          message: { messageId: id('body.context.message.messageId', 'messageId') },
+        },
+      },
+    }),
+  },
+  // Another user's message among the ids, with the sender's own label: answered per id, never labelled.
+  'labels.apply': {
+    status: 200,
+    check: (b) => expect(b).toMatchObject({ updated: [], failed: [{ reason: 'not_found' }] }),
+    req: (id, mine) => ({
+      method: 'POST',
+      path: '/api/labels/apply',
+      body: { ids: [id('body.ids[]', 'messageId')], add: [mine.labelId] },
+    }),
+  },
   'mailSend.send': {
     ignored: ['body.aliasId', 'body.draft.accountId'],
     req: (id, mine) => ({

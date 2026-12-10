@@ -3,4 +3,6 @@
 #include "Plimail.xcconfig"
 
 PRODUCT_BUNDLE_IDENTIFIER = $(PLIMAIL_BUNDLE_ID).notifications
-PLIMAIL_ENTITLEMENTS_YES = NotificationService/NotificationService.entitlements
+PLIMAIL_ENTITLEMENTS_NO_YES = NotificationService/NotificationService.entitlements
+PLIMAIL_ENTITLEMENTS_YES_NO = NotificationService/NotificationService.entitlements
+PLIMAIL_ENTITLEMENTS_YES_YES = NotificationService/NotificationService.entitlements

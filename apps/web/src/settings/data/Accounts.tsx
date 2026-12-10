@@ -2,6 +2,7 @@ import { ApiError, route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, useAccounts } from '../../app/api.ts';
+import { formatDate } from '../../i18n/core.ts';
 import {
   ConfirmDialog,
   Empty,
@@ -71,9 +72,7 @@ export function RemoveMailAccount() {
 
 function dateOf(iso: string): string {
   const t = Date.parse(iso);
-  return Number.isNaN(t)
-    ? iso
-    : new Date(t).toLocaleDateString('fr-CH', { day: 'numeric', month: 'long', year: 'numeric' });
+  return Number.isNaN(t) ? iso : formatDate(t, { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
 function deleteError(err: unknown): string {

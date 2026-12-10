@@ -491,3 +491,22 @@
   background: var(--c-primary);
   color: var(--c-on-primary);
 }
+
+/* The Assistant of Courrier: a column at the right of every screen, the height of the window. */
+.dock {
+  align-self: stretch;
+  width: 360px;
+  height: auto;
+  border-top: 0;
+  border-left: 1px solid var(--c-line);
+}
+
+.chatAbout {
+  display: block;
+  overflow: hidden;
+  color: var(--c-ink-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-regular);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

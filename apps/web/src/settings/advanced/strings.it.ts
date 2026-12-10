@@ -1,0 +1,37 @@
+import { formatDate, type Shape } from '../../i18n/core.ts';
+import type { a as fr } from './strings.ts';
+export const a: Shape<typeof fr> = {
+  versionTitle: 'Versione',
+  version: 'Plimail',
+  versionUnknown: 'Sconosciuta',
+  update: 'Aggiornamenti',
+  check: 'Verifica',
+  checking: 'Verifica in corso…',
+  upToDate: 'Aggiornato',
+  checkedAt: (at: Date) =>
+    `Verificato alle ${formatDate(at, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`,
+  available: (v: string) => `Versione ${v} disponibile`,
+  disabled: 'Verifica disattivata dall’amministratore',
+  unknownLatest: 'Ultima versione sconosciuta',
+  release: 'Vedi la release',
+  updateError: 'Impossibile verificare gli aggiornamenti.',
+  syncTitle: 'Sincronizzazione',
+  syncAll: 'Sincronizza ora',
+  syncAllAction: 'Sincronizza',
+  syncFolders: 'Rileggi le cartelle',
+  syncFoldersAction: 'Rileggi',
+  started: 'Avviata',
+  indexTitle: 'Indice di ricerca',
+  indexEmpty: 'Nessun account di posta.',
+  listLabel: 'Account da reindicizzare',
+  rebuild: 'Ricostruisci l’indice',
+  rebuildLabel: (name: string) => `Ricostruisci l’indice di ${name}`,
+  confirmTitle: 'Ricostruire l’indice?',
+  confirmBody: (name: string) =>
+    `Plimail rilegge tutte le cartelle di ${name} dal server di posta. A seconda delle dimensioni della casella, può richiedere molto tempo e caricare il server di posta. I messaggi non vengono modificati.`,
+  confirm: 'Ricostruisci',
+  rebuildStarted: 'Ricostruzione avviata',
+  alreadyRunning: 'Già in corso',
+  failed: 'Impossibile avviare la ricostruzione. Riprova tra un momento.',
+  actionError: 'Impossibile avviare la sincronizzazione. Riprova tra un momento.',
+};

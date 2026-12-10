@@ -120,6 +120,19 @@ describe('normalizePreferencesPatch', () => {
     });
   });
 
+  it('keeps the default text colour of new messages, the plain-text switch, and refuses a bad colour', () => {
+    expect(normalizePreferencesPatch({ composeFontColor: '#D93025', plaintextEmail: true })).toEqual({
+      set: { composeFontColor: '#d93025', plaintextEmail: true },
+    });
+    expect(normalizePreferencesPatch({ composeFontColor: '' })).toEqual({ set: { composeFontColor: '' } });
+    expect(normalizePreferencesPatch({ composeFontColor: 'red' })).toMatchObject({
+      error: expect.stringMatching(/^composeFontColor must/),
+    });
+    expect(Preferences.parse(effectivePreferences({ composeFontColor: '#d93025' }))).toMatchObject({
+      composeFontColor: '#d93025',
+    });
+  });
+
   it('bounds AI actions', () => {
     const r = normalizePreferencesPatch({
       aiActions: [

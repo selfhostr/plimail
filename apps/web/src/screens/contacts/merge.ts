@@ -1,3 +1,4 @@
+import { locale } from '../../i18n/core.ts';
 import { displayName } from './model.ts';
 import type { Address, Contact, ContactDetail, ContactWriteT } from './routes.ts';
 
@@ -21,13 +22,13 @@ export function findDuplicates(list: Contact[]): DuplicateSet[] {
   const sharedBy = new Map<string, string>();
   for (const c of list) {
     for (const e of c.emails) {
-      const key = `${c.bookId}\u0000${e.value.trim().toLocaleLowerCase('fr')}`;
+      const key = `${c.bookId}\u0000${e.value.trim().toLocaleLowerCase(locale())}`;
       if (!e.value.trim()) continue;
       const other = byEmail.get(key);
       if (other && other.id !== c.id) {
         parent.set(find(c.id), find(other.id));
         if (!sharedBy.has(find(other.id)))
-          sharedBy.set(find(other.id), e.value.trim().toLocaleLowerCase('fr'));
+          sharedBy.set(find(other.id), e.value.trim().toLocaleLowerCase(locale()));
       } else if (!other) byEmail.set(key, c);
     }
   }
@@ -45,7 +46,7 @@ export function findDuplicates(list: Contact[]): DuplicateSet[] {
 function unionBy<T>(items: T[], key: (t: T) => string): T[] {
   const seen = new Set<string>();
   return items.filter((i) => {
-    const k = key(i).trim().toLocaleLowerCase('fr');
+    const k = key(i).trim().toLocaleLowerCase(locale());
     if (seen.has(k)) return false;
     seen.add(k);
     return true;

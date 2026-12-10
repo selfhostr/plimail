@@ -11,6 +11,9 @@ let package = Package(
         // What the Notification Service Extension needs, and nothing else (it runs in 24 MB): the Web Push decryption,
         // the push keys in the shared Keychain and the notification's wording.
         .library(name: "PlimailPush", targets: ["PlimailPush"]),
+        // What the widgets show (a snapshot in the App Group's container) and their links into the app: no dependency,
+        // for the widget extension and the Notification Service Extension.
+        .library(name: "PlimailWidgetData", targets: ["PlimailWidgetData"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-openapi-generator", from: "1.14.4"),
@@ -25,6 +28,7 @@ let package = Package(
                 .product(name: "OpenAPIRuntime", package: "swift-openapi-runtime"),
                 .product(name: "OpenAPIURLSession", package: "swift-openapi-urlsession"),
                 .product(name: "HTTPTypes", package: "swift-http-types"),
+                "PlimailWidgetData",
             ],
             plugins: [.plugin(name: "OpenAPIGenerator", package: "swift-openapi-generator")]
         ),
@@ -37,12 +41,15 @@ let package = Package(
             ]
         ),
         .target(name: "PlimailPush"),
+        .target(name: "PlimailWidgetData"),
+        .testTarget(name: "PlimailWidgetDataTests", dependencies: ["PlimailWidgetData"]),
         .testTarget(name: "PlimailPushTests", dependencies: ["PlimailPush"]),
         .testTarget(
             name: "PlimailKitTests",
             dependencies: [
                 "PlimailKit",
                 "PlimailKitTesting",
+                "PlimailWidgetData",
                 .product(name: "OpenAPIRuntime", package: "swift-openapi-runtime"),
                 .product(name: "HTTPTypes", package: "swift-http-types"),
             ]

@@ -1,7 +1,8 @@
+import { defineStrings } from '../i18n/core.ts';
 import { readerStrings } from './readerStrings.ts';
 
 // The texts of OpenPGP: Réglages > Sécurité > PGP, the unlock prompt, the reader's badge and the composer's buttons.
-export const pgp = {
+export const pgp = defineStrings('pgp.strings.pgp', {
   title: 'PGP',
   settings: {
     ownTitle: 'Mes clés',
@@ -150,4 +151,4 @@ export const pgp = {
     keysFound: (n: number) =>
       n === 1 ? 'Clé trouvée pour le destinataire.' : `Clés trouvées pour ${n} destinataires.`,
   },
-};
+});

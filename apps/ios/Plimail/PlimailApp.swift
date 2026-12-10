@@ -23,9 +23,12 @@ struct RootView: View {
         Group {
             switch model.screen {
             case .launching:
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.canvas.ignoresSafeArea())
+                VStack(spacing: 20) {
+                    PlimailMark()
+                    ProgressView().tint(Color.ink2)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.canvas.ignoresSafeArea())
             case .server:
                 ServerView()
             case .signIn:
@@ -54,6 +57,8 @@ struct RootView: View {
             }
         }
         .preferredColorScheme(appearance.colorScheme)
+        // A tapped widget (plimail-widget://).
+        .onOpenURL { url in WidgetRoute.shared.open(url) }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background: model.didLeave()

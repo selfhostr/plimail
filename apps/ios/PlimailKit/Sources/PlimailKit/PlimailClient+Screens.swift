@@ -715,6 +715,6 @@ extension MessageSummary {
         self.init(
             id: row.id, accountId: row.accountId, subject: row.subject, fromName: row.fromName, fromEmail: row.fromEmail,
             date: row.date, snippet: row.snippet, isRead: row.isRead, isStarred: row.isStarred,
-            hasAttachments: row.hasAttachments)
+            hasAttachments: row.hasAttachments, to: Self.addresses(row.toAddresses))
     }
 }

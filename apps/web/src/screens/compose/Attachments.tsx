@@ -12,7 +12,53 @@ import { tc } from './strings.ts';
 /** The limit is said under the files once they near it (and always on the drop zone and the paperclip). */
 export const LIMIT_SHOWN_FROM = 0.8 * TOTAL_MAX_BYTES;
 
-export type Upload = { id: string; name: string; size: number; progress: number };
+/** A file being read, or one that could not be read (`failed`), kept to try again. */
+export type Upload = {
+  id: string;
+  name: string;
+  size: number;
+  progress: number;
+  file: File;
+  failed?: boolean;
+};
+
+const RING = 2 * Math.PI * 8;
+
+/** The ring that fills as the file is read. */
+function ProgressRing({ fraction }: { fraction: number }) {
+  const done = Math.min(1, Math.max(0, fraction));
+  return (
+    <svg viewBox="0 0 20 20" width={18} height={18} aria-hidden="true" focusable="false">
+      <circle className={s.ringTrack} cx="10" cy="10" r="8" />
+      <circle
+        className={s.ringFill}
+        cx="10"
+        cy="10"
+        r="8"
+        strokeDasharray={`${(done * RING).toFixed(2)} ${RING.toFixed(2)}`}
+        transform="rotate(-90 10 10)"
+      />
+    </svg>
+  );
+}
+
+function AddedMark() {
+  return (
+    <svg viewBox="0 0 20 20" width={18} height={18} aria-hidden="true" focusable="false">
+      <circle className={s.markAdded} cx="10" cy="10" r="9" />
+      <path className={s.markInk} d="m6 10.2 2.6 2.6L14 7.4" />
+    </svg>
+  );
+}
+
+function FailedMark() {
+  return (
+    <svg viewBox="0 0 20 20" width={18} height={18} aria-hidden="true" focusable="false">
+      <circle className={s.markFailed} cx="10" cy="10" r="9" />
+      <path className={s.markInk} d="M10 5.5v5.5M10 14h.01" />
+    </svg>
+  );
+}
 
 export function Attachments(props: {
   files: Attachment[];
@@ -21,6 +67,9 @@ export function Attachments(props: {
   usedBytes: number;
   onRemove: (id: string) => void;
   onCancel: (id: string) => void;
+  onRetry: (id: string) => void;
+  /** Files just read, whose check mark still shows. */
+  justAdded: ReadonlySet<string>;
   onRemoveForwarded: (part: string) => void;
 }) {
   const { files, uploads, forwarded, usedBytes } = props;
@@ -48,7 +97,14 @@ export function Attachments(props: {
         })}
         {files.map((a) => (
           <li key={a.id} className={s.file}>
-            <FileIcon filename={a.filename} type={a.contentType} size={20} />
+            <span className={s.fileGlyph}>
+              <FileIcon filename={a.filename} type={a.contentType} size={20} />
+              {props.justAdded.has(a.id) ? (
+                <span role="img" aria-label={tc.added(a.filename)} className={s.fileState} data-added>
+                  <AddedMark />
+                </span>
+              ) : null}
+            </span>
             {a.filename}
             <span className={s.fileSize}>{formatSize(a.size)}</span>
             <button
@@ -64,24 +120,49 @@ export function Attachments(props: {
         {uploads.map((u) => {
           const pct = Math.round(u.progress * 100);
           return (
-            <li key={u.id} className={`${s.file} ${s.fileUploading}`}>
-              <FileIcon filename={u.name} type="" size={20} />
-              {u.name}
-              <span className={s.fileSize}>{formatSize(u.size)}</span>
-              <span
-                role="progressbar"
-                aria-label={tc.reading(u.name, pct)}
-                aria-valuenow={pct}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                className={s.fileProgress}
-              >
-                <span className={s.fileProgressBar} style={{ inlineSize: `${pct}%` }} />
+            <li
+              key={u.id}
+              className={`${s.file} ${u.failed ? s.fileFailed : s.fileUploading}`}
+              data-upload={u.failed ? 'failed' : 'reading'}
+            >
+              <span className={s.fileGlyph}>
+                <FileIcon filename={u.name} type="" size={20} />
+                {u.failed ? (
+                  <span role="img" aria-label={tc.readFailed(u.name)} className={s.fileState}>
+                    <FailedMark />
+                  </span>
+                ) : (
+                  <span
+                    role="progressbar"
+                    aria-label={tc.reading(u.name, pct)}
+                    aria-valuenow={pct}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    className={s.fileState}
+                  >
+                    <ProgressRing fraction={u.progress} />
+                  </span>
+                )}
               </span>
+              {u.name}
+              {u.failed ? (
+                <button
+                  type="button"
+                  className={s.fileRetry}
+                  aria-label={tc.retryUpload(u.name)}
+                  onClick={() => props.onRetry(u.id)}
+                >
+                  {tc.retry}
+                </button>
+              ) : (
+                <span className={s.fileSize} aria-hidden="true">
+                  {pct} %
+                </span>
+              )}
               <button
                 type="button"
                 className={s.fileX}
-                aria-label={tc.cancelUpload(u.name)}
+                aria-label={u.failed ? t.composer.removeAttachment(u.name) : tc.cancelUpload(u.name)}
                 onClick={() => props.onCancel(u.id)}
               >
                 <IconChipClose />

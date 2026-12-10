@@ -46,6 +46,21 @@ export function createApp(deps: AppDeps, opts: CreateAppOptions = {}): Hono<AppE
     isSecure: (c) => requestIsSecure(c, config.trustProxy),
     now: opts.now,
   });
+  // Native push registrations: a phone that is refused anywhere in the chain never gets a push and shows
+  // nothing, so every answer on these routes is logged (method, path, status; never the body).
+  app.use('/api/push/*', async (c, next) => {
+    await next();
+    const level = c.res.status >= 400 ? 'warn' : 'info';
+    deps.log[level](
+      {
+        method: c.req.method,
+        path: c.req.path,
+        status: c.res.status,
+        bearer: !!c.req.header('authorization'),
+      },
+      'push route',
+    );
+  });
   // `/api` also takes a device token (`Authorization: Bearer`, the native apps) in place of the cookie.
   app.use('/api/*', sessionOrBearer(sessionMw));
   app.use('/oauth/*', sessionMw);

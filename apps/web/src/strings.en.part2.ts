@@ -529,6 +529,7 @@ export const part2: Pick<
       folderRename: 'Rename the folder (in the sidebar)',
       folderMenu: 'Folder menu (in the sidebar)',
       listArrows: 'Browse the list and open the message (↑ ↓, Home, End, Page Up, Page Down)',
+      assistant: 'Open or close the AI assistant',
       next: 'Next message',
       previous: 'Previous message',
       open: 'Open message',

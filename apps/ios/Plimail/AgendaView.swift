@@ -567,43 +567,46 @@ private struct EventDetailSheet: View {
     @State private var confirming = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(event.summary.isEmpty ? String(localized: "(sans titre)") : event.summary)
-                        .plimailFont(20, weight: .semibold).foregroundStyle(Color.ink)
-                    Text(event.start.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalizedFirst)
-                        .plimailFont(14).foregroundStyle(Color.ink2)
-                    Text(event.timeLabel()).plimailFont(14).foregroundStyle(Color.ink2)
+        // Scrolls, and opens to full height, when a long title or a large text size outgrows the 300 pt.
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top, spacing: 12) {
+                    RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(event.summary.isEmpty ? String(localized: "(sans titre)") : event.summary)
+                            .plimailFont(20, weight: .semibold).foregroundStyle(Color.ink)
+                        Text(event.start.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalizedFirst)
+                            .plimailFont(14).foregroundStyle(Color.ink2)
+                        Text(event.timeLabel()).plimailFont(14).foregroundStyle(Color.ink2)
+                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                .fixedSize(horizontal: false, vertical: true)
+                if canEdit {
+                    Button(action: edit) {
+                        Text("Modifier").plimailFont(16, weight: .semibold).foregroundStyle(Color.onPrimary)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .background(Color.primaryFill, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("editEventButton")
+                    Button { confirming = true } label: {
+                        Text("Supprimer").plimailFont(16, weight: .medium).foregroundStyle(Color.warningInk)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("deleteEventButton")
+                } else {
+                    Text("Cet agenda est en lecture seule.").plimailFont(14).foregroundStyle(Color.ink2)
+                }
             }
-            .fixedSize(horizontal: false, vertical: true)
-            if canEdit {
-                Button(action: edit) {
-                    Text("Modifier").plimailFont(16, weight: .semibold).foregroundStyle(Color.onPrimary)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(Color.primaryFill, in: RoundedRectangle(cornerRadius: 14))
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("editEventButton")
-                Button { confirming = true } label: {
-                    Text("Supprimer").plimailFont(16, weight: .medium).foregroundStyle(Color.warningInk)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("deleteEventButton")
-            } else {
-                Text("Cet agenda est en lecture seule.").plimailFont(14).foregroundStyle(Color.ink2)
-            }
-            Spacer(minLength: 0)
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .scrollBounceBehavior(.basedOnSize)
         .background(Color.canvas)
-        .presentationDetents([.height(300)])
+        .presentationDetents([.height(300), .large])
         .presentationBackground(Color.canvas)
         .confirmationDialog("Supprimer cet événement ?", isPresented: $confirming, titleVisibility: .visible) {
             Button("Supprimer", role: .destructive, action: delete)

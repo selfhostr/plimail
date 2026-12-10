@@ -53,6 +53,11 @@ struct MainView: View {
         .onChange(of: PushCenter.shared.opening, initial: true) { _, link in
             if link != nil { tab = .mail }
         }
+        // Once the list has drawn: the first message opened then does not wait for WebKit to start.
+        .task {
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            BodyWebViews.warmUp()
+        }
     }
 
     /// The bar of the mockups: the surface ground, a line on top, the ink for the chosen tab, grey for the others.

@@ -1,10 +1,11 @@
 import { IconSearch, NavItem } from '@plimail/ui';
-import { useMemo } from 'react';
+import { type ReactNode, useId, useMemo } from 'react';
+import { type AdminSectionId, adminSectionIds, adminSectionNames, adminTitle } from '../admin/sections.ts';
 import { useAccounts, useMe } from '../app/api.ts';
 import { t } from '../strings.ts';
 import { sectionContent } from './content.tsx';
 import s from './SettingsPage.module.css';
-import { type PartId, type SectionId, sectionIcon, sectionIds, sectionName } from './sections.tsx';
+import { Icon, type PartId, type SectionId, sectionIcon, sectionIds, sectionName } from './sections.tsx';
 
 /** Lower case, accents dropped: "securite" finds "Sécurité". */
 function fold(text: string): string {
@@ -12,13 +13,11 @@ function fold(text: string): string {
 }
 
 /** What the search leaves of the nav: the tabs that match, and under each the pages of it that do. */
-export function filterNav(query: string, isAdmin: boolean): { id: SectionId; parts: PartId[] }[] {
+export function filterNav(query: string): { id: SectionId; parts: PartId[] }[] {
   const q = fold(query.trim());
   return sectionIds.flatMap((id) => {
     const content = sectionContent[id];
-    const pages = (Array.isArray(content) ? content : [])
-      .map((p) => p.id)
-      .filter((p) => p !== 'admin' || isAdmin);
+    const pages = (Array.isArray(content) ? content : []).map((p) => p.id);
     if (!q) return [{ id, parts: [] }];
     if (fold(sectionName(id)).includes(q)) return [{ id, parts: [] }];
     const parts = pages.filter((p) => fold(t.parts[p]).includes(q));
@@ -26,20 +25,49 @@ export function filterNav(query: string, isAdmin: boolean): { id: SectionId; par
   });
 }
 
-/** The left column of the settings window: the search, the seven tabs, and who is signed in. */
+/** The pages of the administration the search leaves: all of them when it names the group itself. */
+export function filterAdmin(query: string): AdminSectionId[] {
+  const q = fold(query.trim());
+  if (!q || fold(adminTitle).includes(q)) return [...adminSectionIds];
+  return adminSectionIds.filter((id) => fold(adminSectionNames[id]).includes(q));
+}
+
+const adminIcons: Record<AdminSectionId, ReactNode> = {
+  users: (
+    <Icon d="M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5M16 4.5a3.5 3.5 0 0 1 0 7M18 15c2 .6 3.3 2.2 4 5" />
+  ),
+  signup: <Icon d="M15 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM8 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5M5 8v6M2 11h6" />,
+  backup: <Icon d="M12 3v12M7 10l5 5 5-5M4 19h16" />,
+  ai: (
+    <Icon d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z" />
+  ),
+  email: <Icon d="M3 6h18v12H3zM3 7l9 7 9-7" />,
+  health: <Icon d="M3 12h4l3-7 4 14 3-7h4" />,
+  audit: <Icon d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7" />,
+};
+
+/**
+ * The left column of the settings window: the search, the tabs, the pages of the administration under their
+ * own heading for an admin (nobody else gets them, and the server refuses its routes to anyone else), and who
+ * is signed in.
+ */
 export function SettingsNav({
   section,
+  admin,
   query,
   onQuery,
 }: {
   section: SectionId;
+  admin?: AdminSectionId | undefined;
   query: string;
   onQuery: (query: string) => void;
 }) {
   const me = useMe().data?.user;
   const accounts = useAccounts().data;
   const isAdmin = me?.isAdmin === true;
-  const shown = useMemo(() => filterNav(query, isAdmin), [query, isAdmin]);
+  const adminHeading = useId();
+  const shown = useMemo(() => filterNav(query), [query]);
+  const adminShown = useMemo(() => (isAdmin ? filterAdmin(query) : []), [query, isAdmin]);
   const name = me ? (me.displayName ?? me.username) : '';
   return (
     <div className={s.navCol}>
@@ -58,7 +86,11 @@ export function SettingsNav({
       <nav aria-label={t.settingsPage.nav} className={s.nav}>
         {shown.map(({ id, parts }) => (
           <div key={id} className={s.navGroup}>
-            <NavItem href={`/settings/${id}`} icon={sectionIcon(id)} isActive={section === id && !query}>
+            <NavItem
+              href={`/settings/${id}`}
+              icon={sectionIcon(id)}
+              isActive={section === id && !admin && !query}
+            >
               {sectionName(id)}
             </NavItem>
             {parts.map((p) => (
@@ -68,7 +100,28 @@ export function SettingsNav({
             ))}
           </div>
         ))}
-        {shown.length === 0 && <p className={s.noMatch}>{t.settingsPage.noMatch}</p>}
+        {adminShown.length > 0 && (
+          // biome-ignore lint/a11y/useSemanticElements: a group of links inside the nav, not a form fieldset
+          <div role="group" aria-labelledby={adminHeading} className={s.navGroup}>
+            {/* Not a heading: the window's outline starts at the title of the page on the right. */}
+            <p id={adminHeading} className={s.navHeading}>
+              {adminTitle}
+            </p>
+            {adminShown.map((id) => (
+              <NavItem
+                key={id}
+                href={`/settings/admin/${id}`}
+                icon={adminIcons[id]}
+                isActive={admin === id && !query}
+              >
+                {adminSectionNames[id]}
+              </NavItem>
+            ))}
+          </div>
+        )}
+        {shown.length === 0 && adminShown.length === 0 && (
+          <p className={s.noMatch}>{t.settingsPage.noMatch}</p>
+        )}
       </nav>
       <div className={s.who}>
         <span aria-hidden="true" className={s.whoAvatar}>

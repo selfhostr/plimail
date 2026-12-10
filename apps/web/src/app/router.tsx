@@ -11,7 +11,7 @@ import {
 } from '@tanstack/react-router';
 import { type ReactNode, Suspense } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
-import { isAdminSectionId } from '../admin/sections.ts';
+import { firstAdminSection, isAdminSectionId } from '../admin/sections.ts';
 import { FirstRun } from '../onboarding/FirstRun.tsx';
 import { ErrorView } from '../pages/ErrorView.tsx';
 import { NotFound } from '../pages/NotFound.tsx';
@@ -27,7 +27,6 @@ import { legacySections, type PartId, resolveSection } from '../settings/section
 import { Shell } from '../shell/Shell.tsx';
 import { Gate } from './Gate.tsx';
 import {
-  AdminNav,
   AdminPage,
   AttachmentsScreen,
   CalendarNav,
@@ -316,6 +315,9 @@ const settingsSection = createRoute({
   getParentRoute: () => root,
   path: '/settings/$section',
   beforeLoad: ({ params }) => {
+    if (params.section === 'admin') {
+      throw redirect({ to: '/settings/admin/$page', params: { page: firstAdminSection } });
+    }
     const found = resolveSection(params.section);
     if (!found) throw redirect({ to: '/settings/$section', params: { section: 'general' } });
     const legacy = legacySections[params.section];
@@ -348,11 +350,29 @@ const about = createRoute({
     throw redirect({ to: '/settings/$section', params: { section: 'about' } });
   },
 });
+/** A page of the administration, in the settings window: the server refuses its routes to anyone but an admin. */
+const settingsAdmin = createRoute({
+  getParentRoute: () => root,
+  path: '/settings/admin/$page',
+  beforeLoad: ({ params }) => {
+    if (!isAdminSectionId(params.page)) {
+      throw redirect({ to: '/settings/admin/$page', params: { page: firstAdminSection } });
+    }
+  },
+  loader: () => load(SettingsPage, AdminPage),
+  wrapInSuspense: true,
+  component: function SettingsAdmin() {
+    const { page } = settingsAdmin.useParams();
+    return isAdminSectionId(page) ? <SettingsPage section="system" admin={page} /> : null;
+  },
+});
+
+// The administration was a page of its own: its addresses open the same page in the settings window.
 const admin = createRoute({
   getParentRoute: () => root,
   path: '/admin',
   beforeLoad: () => {
-    throw redirect({ to: '/admin/$section', params: { section: 'users' } });
+    throw redirect({ to: '/settings/admin/$page', params: { page: firstAdminSection } });
   },
 });
 
@@ -360,15 +380,8 @@ const adminSection = createRoute({
   getParentRoute: () => root,
   path: '/admin/$section',
   beforeLoad: ({ params }) => {
-    if (!isAdminSectionId(params.section)) {
-      throw redirect({ to: '/admin/$section', params: { section: 'users' } });
-    }
-  },
-  loader: () => load(AdminPage, AdminNav),
-  wrapInSuspense: true,
-  component: function AdminSection() {
-    const { section } = adminSection.useParams();
-    return isAdminSectionId(section) ? <AdminPage section={section} /> : null;
+    const page = isAdminSectionId(params.section) ? params.section : firstAdminSection;
+    throw redirect({ to: '/settings/admin/$page', params: { page } });
   },
 });
 
@@ -402,6 +415,7 @@ export const routeTree = top.addChildren([
     tasks,
     settings,
     settingsSection,
+    settingsAdmin,
     help,
     about,
     admin,

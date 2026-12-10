@@ -1016,7 +1016,6 @@ export const t = {
     notifications: 'Notifications',
     calendar: 'Agenda',
     contacts: 'Contacts',
-    admin: 'Administration',
     about: 'À propos',
     'whats-new': 'Quoi de neuf',
     advanced: 'Avancé',

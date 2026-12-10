@@ -9,14 +9,7 @@ import {
   useState,
 } from 'react';
 import { Announcer } from '../a11y/Announcer.tsx';
-import {
-  AdminNav,
-  CalendarNav,
-  ContactsNav,
-  OAuthResultNotice,
-  ReminderToasts,
-  TasksNav,
-} from '../app/lazy.ts';
+import { CalendarNav, ContactsNav, OAuthResultNotice, ReminderToasts, TasksNav } from '../app/lazy.ts';
 import { SLOW_MS } from '../motion/reduced.ts';
 import { TitleSync } from '../pages/TitleSync.tsx';
 import { Overlays } from '../palette/Overlays.tsx';
@@ -52,11 +45,7 @@ import { Upcoming } from './Upcoming.tsx';
 
 export function appOf(pathname: string): AppId {
   const first = pathname.split('/')[1];
-  return first === 'calendar' ||
-    first === 'contacts' ||
-    first === 'tasks' ||
-    first === 'settings' ||
-    first === 'admin'
+  return first === 'calendar' || first === 'contacts' || first === 'tasks' || first === 'settings'
     ? first
     : 'mail';
 }
@@ -162,11 +151,6 @@ export function Shell() {
           {app === 'contacts' && (
             <Suspense fallback={null}>
               <ContactsNav />
-            </Suspense>
-          )}
-          {app === 'admin' && (
-            <Suspense fallback={null}>
-              <AdminNav />
             </Suspense>
           )}
         </div>
